@@ -759,7 +759,9 @@ export function UsageOverview({
             variant="ghost"
             iconOnly
             label={t("Refresh usage")}
-            loading={refreshing}
+            disabled={refreshing}
+            disabledReason={t("Wait for the current operation to finish")}
+            loading={refreshing && !(view !== "limits" && (firstLoad || unavailable))}
             onClick={onRefresh ?? refreshData}
           >
             <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />

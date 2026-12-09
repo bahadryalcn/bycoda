@@ -138,7 +138,7 @@ export function GithubSettings() {
           className="shrink-0"
           onClick={() => void checkStatus()}
           loading={checking}
-          loadingLabel={t("Checking")}
+          loadingLabel={t("Checking…")}
         >
           {t("Check again")}
         </Button>
@@ -781,8 +781,9 @@ export function LinearSettings() {
                   stableWidth
                   className="shrink-0"
                   size="sm"
-                  loading={teamsLoading}
-                  disabled={busy || checking}
+                  loading={teamsLoading && teams.length > 0}
+                  disabled={busy || checking || teamsLoading}
+                  disabledReason={t("Wait for the current operation to finish")}
                   onClick={() => void loadTeams()}
                 >
                   {teamsError ? t("Retry") : t("Refresh teams")}

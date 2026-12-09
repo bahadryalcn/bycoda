@@ -325,7 +325,7 @@ export function TerminalProfileDiscovery({
                 size="sm"
                 variant="ghost"
                 label={t("Find terminal profiles")}
-                loading={activeOperation === "find"}
+                loading={activeOperation === "find" && providerProfiles !== undefined}
                 disabled={disabled || busy}
                 disabledReason={disabledReason}
                 onClick={() =>

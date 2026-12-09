@@ -77,7 +77,8 @@ export function ProjectBackgroundDialog({ project, name, onClose }: Props) {
     initial?.effect ?? NEW_THREAD_BACKGROUND_EFFECT_DEFAULT,
   );
   const [revision, setRevision] = useState(projectChatBackgroundImageRevision);
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<"choose" | "remove" | null>(null);
+  const busy = busyAction !== null;
   const [error, setError] = useState<RemoteErrorView | null>(null);
   const globalPath = useSyncExternalStore(
     subscribeChatBackgroundPath,
@@ -126,7 +127,7 @@ export function ProjectBackgroundDialog({ project, name, onClose }: Props) {
   };
 
   const choose = async (previousPath?: string) => {
-    setBusy(true);
+    setBusyAction("choose");
     setError(null);
     try {
       const previous = loadProjectChatBackgroundSettings(project);
@@ -143,12 +144,12 @@ export function ProjectBackgroundDialog({ project, name, onClose }: Props) {
     } catch (cause) {
       setError(describeRemoteError(cause));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const removeImage = async () => {
-    setBusy(true);
+    setBusyAction("remove");
     setError(null);
     try {
       const previous = loadProjectChatBackgroundSettings(project);
@@ -169,7 +170,7 @@ export function ProjectBackgroundDialog({ project, name, onClose }: Props) {
     } catch (cause) {
       setError(describeRemoteError(cause));
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -243,7 +244,7 @@ export function ProjectBackgroundDialog({ project, name, onClose }: Props) {
               variant="secondary"
               motion="none"
               type="button"
-              loading={busy}
+              loading={busyAction === "choose"}
               onClick={() => void choose()}
               disabled={busy}
               className="flex min-w-0 flex-1 items-center justify-center gap-1.5"
@@ -375,7 +376,7 @@ export function ProjectBackgroundDialog({ project, name, onClose }: Props) {
             motion="none"
             type="button"
             tone="danger"
-            loading={busy}
+            loading={busyAction === "remove"}
             onClick={() => void removeImage()}
             disabled={busy}
             className="w-full"

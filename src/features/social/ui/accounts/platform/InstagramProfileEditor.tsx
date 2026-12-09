@@ -79,9 +79,15 @@ export function InstagramProfileEditor({
         <Button
           variant="secondary"
           size="sm"
-          loading={is("read")}
-          disabled={Boolean(draft) && (Boolean(avatar) || Object.keys(patch).length > 0)}
-          disabledReason={t("Save or discard your changes before reading again.")}
+          loading={is("read") && Boolean(draft)}
+          disabled={
+            is("read") || (Boolean(draft) && (Boolean(avatar) || Object.keys(patch).length > 0))
+          }
+          disabledReason={
+            is("read")
+              ? t("Wait for the current operation to finish")
+              : t("Save or discard your changes before reading again.")
+          }
           onClick={read}
         >
           {draft ? t("Refresh") : t("Read Instagram profile")}

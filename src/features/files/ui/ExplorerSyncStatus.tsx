@@ -1,7 +1,6 @@
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Text } from "../../../shared/ui/Text";
 import { InlineAction } from "../../../shared/ui/ActionHost";
-import { Spinner } from "../../../shared/ui/Spinner";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { ErrorDetails, errorHeadline, fitsOneLine } from "../../../shared/ui/ErrorDetails";
 import { formatDate } from "../../../shared/i18n";
@@ -74,7 +73,7 @@ export function ExplorerSyncStatus({
           onClick={onRefresh}
           loading={busy}
         >
-          {busy ? <Spinner size="sm" /> : <RefreshCw aria-hidden className="icon-sm" />}
+          <RefreshCw aria-hidden className="icon-sm" />
         </InlineAction>
       </Text>
     </Tooltip>

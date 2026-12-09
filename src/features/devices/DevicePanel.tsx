@@ -79,6 +79,7 @@ type DeviceOperation =
   | "capture"
   | "add"
   | "addImage"
+  | "reconcileImage"
   | "boot"
   | "setup"
   | "setupControl"
@@ -2397,15 +2398,15 @@ function DevicePanelSurface({
                     )}
                   </Text>
                   <Button
-                    loading={operation === "addImage"}
-                    disabled={unavailable("addImage")}
+                    loading={operation === "reconcileImage"}
+                    disabled={unavailable("reconcileImage")}
                     disabledReason={t(
                       "Wait for the current device action to finish, or set up the device first.",
                     )}
                     onClick={() => {
                       const attachment = draft.transferOperation!;
                       void execute(
-                        "addImage",
+                        "reconcileImage",
                         () => reconcileDeviceImageTransfer(attachment),
                         () => {
                           updateDraft((value) => ({

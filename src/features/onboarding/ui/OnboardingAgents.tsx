@@ -203,7 +203,8 @@ export function OnboardingAgents({
           iconOnly
           label={t("Refresh agent status")}
           variant="ghost"
-          loading={checking}
+          disabled={checking}
+          loading={checking && probed && listed.length > 0}
           onClick={refresh}
         >
           <RefreshCw className="icon-md" />

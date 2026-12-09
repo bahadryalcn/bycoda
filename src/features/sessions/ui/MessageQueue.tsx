@@ -611,10 +611,13 @@ export function MessageQueue({
                       ? (busyReason ?? t("Queue is waiting for the current turn to finish."))
                       : undefined)
               }
-              loading={pendingAction === "resume"}
+              loading={pendingAction === "send-next"}
               loadingLabel={t("Sending…")}
               onClick={() =>
-                trigger("resume", onResume ?? (onSteer ? () => onSteer(messages[0].id) : undefined))
+                trigger(
+                  "send-next",
+                  onResume ?? (onSteer ? () => onSteer(messages[0].id) : undefined),
+                )
               }
               startIcon={<Play className="icon-sm" />}
               className="shrink-0"

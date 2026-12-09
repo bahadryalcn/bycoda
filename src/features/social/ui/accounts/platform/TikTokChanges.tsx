@@ -227,9 +227,13 @@ export function TikTokChanges({
         <Button
           size="sm"
           variant="ghost"
-          disabled={disabled || busy}
-          disabledReason={accountBlockedReason(disabled)}
-          loading={query.isFetching}
+          disabled={disabled || busy || query.isFetching}
+          disabledReason={
+            disabled
+              ? accountBlockedReason(disabled)
+              : t("Wait for the current operation to finish")
+          }
+          loading={query.isFetching && !query.isPending}
           onClick={() => {
             query.refetch().catch(() => undefined);
           }}

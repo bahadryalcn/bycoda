@@ -419,7 +419,7 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
                 disabled={busy}
                 tone="danger"
                 loading={appearance.chatBackgroundOperation === "remove"}
-                loadingLabel={t("Loading…")}
+                loadingLabel={t("Removing…")}
                 stableWidth
               >
                 {t("Remove")}
@@ -428,7 +428,7 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
               <Button
                 onClick={() => choose()}
                 loading={busy}
-                loadingLabel={t("Loading…")}
+                loadingLabel={t("Opening…")}
                 startIcon={<ImagePlus className="icon-sm" aria-hidden />}
                 stableWidth
               >

@@ -131,7 +131,7 @@ export function GitStashSection({ cwd, enabled, hasChanges, onOpenCommit }: Prop
                     : t("There are no changes to stash.")
             }
             loading={stashAction === "create"}
-            loadingLabel={t("Working…")}
+            loadingLabel={t("Stashing…")}
             onClick={() => void run("create", () => gitStash(cwd))}
           >
             <Plus className="icon-sm" strokeWidth={1.75} />

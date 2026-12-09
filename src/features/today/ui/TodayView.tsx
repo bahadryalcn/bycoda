@@ -149,7 +149,9 @@ export function TodayView() {
             variant="ghost"
             iconOnly
             label={t("Refresh")}
-            loading={loading || refreshing}
+            disabled={loading || refreshing}
+            disabledReason={t("Wait for the current operation to finish")}
+            loading={(loading || refreshing) && Boolean(data)}
             onClick={reload}
           >
             <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />

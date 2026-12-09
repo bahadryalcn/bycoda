@@ -1492,3 +1492,132 @@ test("palette literals stay checked outside the exact art modules", () => {
     assert.equal(found(name + ".ts"), 0);
   assert.equal(found("crewMixedView.ts"), 2);
 });
+
+test("duplicate-feedback-channel rejects running status badges or labels paired with a loading button", () => {
+  const imports =
+    'import { Badge, Button, InlineAction, LiveText, LoadingText, Modal, Spinner, StatusBadge, StatusText, TabPanel } from "@/shared/ui";';
+  const count = (source) =>
+    rulesOf("src/features/demo/View.tsx", imports + source).filter(
+      (rule) => rule === "duplicate-feedback-channel",
+    ).length;
+
+  // Direct sibling running StatusBadge with the same Updating… text as the loading Button.
+  assert.equal(
+    count(
+      'const View = ({ updating }) => <div>{updating ? <StatusBadge status="running">{t("Updating…")}</StatusBadge> : null}<Button loading={updating} loadingLabel={t("Updating…")}>{t("Update")}</Button></div>;',
+    ),
+    1,
+  );
+
+  // Local helper returning an unconditional running StatusBadge rendered beside a loading Button.
+  assert.equal(
+    count(
+      [
+        "function badgeView(busy) {",
+        '  if (busy.updating) return { badge: <StatusBadge status="running">{t("Updating…")}</StatusBadge> };',
+        '  return { badge: <StatusBadge status="done">{t("Ready")}</StatusBadge> };',
+        "}",
+        "const View = ({ updating }) => {",
+        "  const { badge } = badgeView({ updating });",
+        '  return <div>{badge}<Button loading={updating} loadingLabel={t("Updating…")}>{t("Update")}</Button></div>;',
+        "};",
+      ].join("\n"),
+    ),
+    1,
+  );
+
+  // StatusText tone="running" and Retry button both showing Checking… under the same checking state.
+  assert.equal(
+    count(
+      'const View = ({ checking, available }) => <div>{checking ? <StatusText tone="running">{t("Checking…")}</StatusText> : null}{!available ? <Button loading={checking} loadingLabel={t("Checking…")}>{t("Retry")}</Button> : null}</div>;',
+    ),
+    1,
+  );
+
+  // LoadingText and Refresh button inside the same Modal sharing pending === "plan".
+  assert.equal(
+    count(
+      'const View = ({ pending }) => <Modal footer={<Button loading={pending === "plan"}>{t("Refresh")}</Button>}>{pending === "plan" && <LoadingText>{t("Checking…")}</LoadingText>}</Modal>;',
+    ),
+    1,
+  );
+
+  // Allowed: helper gates the running badge out when the action button is present, and keeps initial-load Checking.
+  assert.equal(
+    count(
+      [
+        "function badgeView(readiness, busy) {",
+        '  if (readiness.state === "loading") return { badge: <StatusBadge status="running">{t("Checking")}</StatusBadge> };',
+        '  if (busy.updating) return { badge: busy.hasButton ? null : <StatusBadge status="running">{t("Updating…")}</StatusBadge> };',
+        '  return { badge: <StatusBadge status="done">{t("Ready")}</StatusBadge> };',
+        "}",
+        "const View = ({ readiness, updating, hasButton }) => {",
+        "  const { badge } = badgeView(readiness, { updating, hasButton });",
+        '  return <div>{badge}{hasButton ? <Button loading={updating} loadingLabel={t("Updating…")}>{t("Update")}</Button> : null}<Button loading={false} loadingLabel={t("Checking…")}>{t("Check")}</Button></div>;',
+        "};",
+      ].join("\n"),
+    ),
+    0,
+  );
+
+  // Allowed: mutually exclusive StatusText (checking && !showRetry) vs Button (showRetry).
+  assert.equal(
+    count(
+      'const View = ({ checking, showRetry }) => <div>{checking && !showRetry ? <StatusText tone="running">{t("Checking…")}</StatusText> : null}{showRetry ? <Button loading={checking} loadingLabel={t("Checking…")}>{t("Retry")}</Button> : null}</div>;',
+    ),
+    0,
+  );
+
+  // Two non-exclusive buttons sharing the exact same loading flag.
+  assert.equal(
+    count(
+      'const View = ({ stopping }) => <div><Button loading={stopping} loadingLabel={t("Stopping…")}>{t("Stop")}</Button><Button loading={stopping} loadingLabel={t("Stopping…")}>{t("Stop and close")}</Button></div>;',
+    ),
+    1,
+  );
+
+  // Loading InlineAction that also nests a manual Spinner child.
+  assert.equal(
+    count(
+      "const View = ({ busy }) => <InlineAction loading={busy}>{busy ? <Spinner /> : <span />}</InlineAction>;",
+    ),
+    1,
+  );
+
+  // Plain Badge or visible LiveText matching a loading Button's pending text.
+  assert.equal(
+    count(
+      'const View = ({ stopping }) => <div><Badge variant="dot">{t("Stopping…")}</Badge><Button loading={stopping} loadingLabel={t("Stopping…")}>{t("Stop")}</Button></div>;',
+    ),
+    1,
+  );
+  assert.equal(
+    count(
+      'const View = ({ saving }) => <div><LiveText text={t("Saving…")} /><Button loading={saving} loadingLabel={t("Saving…")}>{t("Save")}</Button></div>;',
+    ),
+    1,
+  );
+
+  // Initial-load double spinner: Refresh button spins unconditionally while body LoadingText shows for !data.
+  assert.equal(
+    count(
+      'const View = ({ loading, data }) => <div><Button loading={loading}>{t("Refresh")}</Button>{loading && !data && <LoadingText />}</div>;',
+    ),
+    1,
+  );
+
+  // Allowed: Refresh button gates loading on Boolean(data) so body LoadingText owns initial load, and separate Modal/TabPanel surfaces.
+  assert.equal(
+    count(
+      'const View = ({ loading, data, open }) => <div><Button loading={loading && Boolean(data)}>{t("Refresh")}</Button>{loading && !data && <LoadingText />}{open ? <Modal><LoadingText /></Modal> : null}<TabPanel value="a"><Button loading={loading}>{t("A")}</Button></TabPanel><TabPanel value="b"><Button loading={loading}>{t("B")}</Button></TabPanel></div>;',
+    ),
+    0,
+  );
+  // Allowed: mutually exclusive step === "mic" vs step === "voice" buttons sharing a busy flag.
+  assert.equal(
+    count(
+      'const View = ({ loading, step }) => <div>{step === "mic" ? <Button loading={loading}>{t("Mic")}</Button> : null}{step === "voice" ? <Button loading={loading}>{t("Voice")}</Button> : null}</div>;',
+    ),
+    0,
+  );
+});

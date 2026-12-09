@@ -62,7 +62,14 @@ export function InstagramInsightsPanel({
             setInsights(undefined);
           }}
         />
-        <Button size="sm" variant="secondary" loading={is("insights")} onClick={read}>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={is("insights")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={is("insights") && Boolean(insights)}
+          onClick={read}
+        >
           {insights ? t("Refresh") : t("Read Instagram insights")}
         </Button>
       </div>

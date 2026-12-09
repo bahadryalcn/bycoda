@@ -115,9 +115,9 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
           variant="ghost"
           iconOnly
           label={t("Refresh copies")}
-          disabled={recovery.pendingKeys.size > 0}
+          disabled={recovery.pendingKeys.size > 0 || recovery.loading}
           disabledReason={t("A recovery operation is in progress")}
-          loading={recovery.loading}
+          loading={recovery.loading && rows.length > 0 && !recovery.error}
           onClick={() => void recovery.refresh()}
         >
           <RefreshCw className="icon-sm" strokeWidth={1.75} />

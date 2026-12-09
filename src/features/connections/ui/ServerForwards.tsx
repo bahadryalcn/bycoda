@@ -145,9 +145,9 @@ export function ServerForwards({
                 >
                   {rule.name}
                 </Text>
-                {!verified || stopping || unknown ? (
+                {verified && stopping ? null : !verified || unknown ? (
                   <Badge size="sm" tone="neutral">
-                    {verified && stopping ? t("Stopping") : t("Status unknown")}
+                    {t("Status unknown")}
                   </Badge>
                 ) : reconnecting ? (
                   <Badge size="sm" tone="neutral">
@@ -175,7 +175,8 @@ export function ServerForwards({
                 {/* Until the status is verified the badge says so; no second "unknown" control. */}
                 {verified ? (
                   <Button
-                    loading={busy === rule.id}
+                    loading={busy === rule.id || stopping}
+                    loadingLabel={stopping ? t("Stopping…") : undefined}
                     disabled={Boolean(busy) || stopping}
                     disabledReason={
                       busy || stopping ? t("Wait for the current action to finish.") : undefined
@@ -205,13 +206,7 @@ export function ServerForwards({
                       })
                     }
                   >
-                    {stopping
-                      ? t("Stopping")
-                      : unknown
-                        ? t("Retry stop")
-                        : running
-                          ? t("Stop")
-                          : t("Start")}
+                    {unknown ? t("Retry stop") : running ? t("Stop") : t("Start")}
                   </Button>
                 ) : null}
                 <span className="ms-auto">

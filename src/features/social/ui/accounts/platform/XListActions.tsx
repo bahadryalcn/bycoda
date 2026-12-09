@@ -137,8 +137,9 @@ export function XListActions({ account, client, disabled }: Props) {
         <Button
           size="sm"
           variant="secondary"
-          disabled={busy}
-          loading={read.is("lists")}
+          disabled={busy || read.is("lists")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={read.is("lists") && Boolean(lists)}
           onClick={() => void loadLists().catch(() => undefined)}
         >
           {lists ? t("Refresh") : t("Load my lists")}

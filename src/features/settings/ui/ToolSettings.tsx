@@ -615,7 +615,12 @@ function bykitSourceLabel(source: HostBykitSource): string {
 
 function bykitReadinessView(
   readiness: BykitReadiness,
-  busyState: { checkingUpdates: boolean; updating: boolean },
+  busyState: {
+    checkingUpdates: boolean;
+    updating: boolean;
+    hasUpdateAction: boolean;
+    hasCheckAction: boolean;
+  },
 ) {
   if (readiness.state === "loading") {
     return {
@@ -638,13 +643,19 @@ function bykitReadinessView(
 
     if (busyState.updating || status.updating) {
       return {
-        badge: <StatusBadge status="running">{t("Updating…")}</StatusBadge>,
+        // The Update button owns the updating progress when present; keep the badge for background updates.
+        badge: busyState.hasUpdateAction ? null : (
+          <StatusBadge status="running">{t("Updating…")}</StatusBadge>
+        ),
         description: status.available ? readyDescription : undefined,
       };
     }
     if (busyState.checkingUpdates || status.checking) {
       return {
-        badge: <StatusBadge status="running">{t("Checking")}</StatusBadge>,
+        // The Check for updates button owns the checking progress when present.
+        badge: busyState.hasCheckAction ? null : (
+          <StatusBadge status="running">{t("Checking")}</StatusBadge>
+        ),
         description: status.available ? readyDescription : undefined,
       };
     }
@@ -656,12 +667,12 @@ function bykitReadinessView(
     }
     if (status.updateAvailable && status.latestVersion) {
       return {
-        badge: (
+        badge: status.version ? (
           <StatusBadge status="warning">
-            {status.version
-              ? t("v{p0} → v{p1}", { p0: status.version, p1: status.latestVersion })
-              : t("Update available")}
+            {t("v{p0} → v{p1}", { p0: status.version, p1: status.latestVersion })}
           </StatusBadge>
+        ) : busyState.hasUpdateAction ? null : (
+          <StatusBadge status="warning">{t("Update available")}</StatusBadge>
         ),
         description: readyDescription,
       };
@@ -721,9 +732,13 @@ export function BykitSettingsPage() {
   }, [tauri]);
 
   const status = readiness.state === "ready" ? readiness.status : null;
-  const busy =
-    checkingUpdates || updating || status?.checking === true || status?.updating === true;
+  const isUpdating = updating || status?.updating === true;
+  const isChecking = checkingUpdates || status?.checking === true;
+  const busy = isChecking || isUpdating;
   const canManageUpdates = tauri && status !== null;
+  const hasUpdateAction = Boolean(
+    canManageUpdates && status.updateAvailable && status.latestVersion,
+  );
   const canEditAutoUpdate = canManageUpdates && status.autoUpdate !== undefined;
   const autoUpdate = status?.autoUpdate ?? true;
 
@@ -806,6 +821,8 @@ export function BykitSettingsPage() {
   const { badge, description: statusDescription } = bykitReadinessView(readiness, {
     checkingUpdates,
     updating,
+    hasUpdateAction,
+    hasCheckAction: canManageUpdates,
   });
 
   const hostError = status?.updateError ?? null;
@@ -852,6 +869,7 @@ export function BykitSettingsPage() {
       />
       <Row
         id="bykit-status"
+        controlWidth="wide"
         label={t("Host bykit status")}
         description={statusDescription}
         descriptionVisible
@@ -859,12 +877,12 @@ export function BykitSettingsPage() {
       >
         <div className="flex flex-wrap items-center justify-end gap-2">
           {badge}
-          {canManageUpdates && status.updateAvailable && status.latestVersion ? (
+          {hasUpdateAction && status?.latestVersion ? (
             <Button
               type="button"
               size="sm"
               variant="primary"
-              loading={updating || status.updating === true}
+              loading={isUpdating}
               loadingLabel={t("Updating…")}
               disabled={busy}
               startIcon={<ArrowDownCircle className="icon-sm" strokeWidth={1.75} aria-hidden />}
@@ -878,7 +896,8 @@ export function BykitSettingsPage() {
               type="button"
               size="sm"
               variant="ghost"
-              loading={checkingUpdates || status.checking === true}
+              loading={isChecking && !isUpdating}
+              loadingLabel={t("Checking…")}
               disabled={busy}
               startIcon={<RefreshCw className="icon-sm" strokeWidth={1.75} aria-hidden />}
               onClick={onCheckUpdates}

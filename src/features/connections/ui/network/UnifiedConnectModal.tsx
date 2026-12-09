@@ -434,7 +434,7 @@ export function UnifiedConnectModal({
                   >
                     <div className="network-inspector-header">
                       <SectionLabel as="h3">{t("Share this computer's connect link")}</SectionLabel>
-                      {onGenerateConnectScheme ? (
+                      {onGenerateConnectScheme && localConnectScheme ? (
                         <Button
                           type="button"
                           size="xs"
@@ -443,7 +443,7 @@ export function UnifiedConnectModal({
                           startIcon={<RefreshCw aria-hidden="true" className="icon-sm" />}
                           onClick={onGenerateConnectScheme}
                         >
-                          {localConnectScheme ? t("Refresh") : t("Generate")}
+                          {t("Refresh")}
                         </Button>
                       ) : null}
                     </div>

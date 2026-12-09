@@ -62,7 +62,7 @@ export function SaveBackgroundButton({
         disabled={disabled || preparing}
         disabledReason={t("Wait for the current action to finish.")}
         loading={preparing}
-        loadingLabel={t("Loading…")}
+        loadingLabel={t("Preparing…")}
         aria-label={design ? `${t("Rename")}: ${design.name}` : t("Save background")}
         onClick={() => void open()}
       >

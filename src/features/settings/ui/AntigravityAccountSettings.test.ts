@@ -159,3 +159,16 @@ it("shows discovery errors and allows retry", async () => {
   expect(container.textContent).toContain("No Antigravity models");
   expect(mock.setModels).not.toHaveBeenCalled();
 });
+
+it("shows Checking… only on the Retry button while rechecking without duplicating a status label", async () => {
+  let resolveProbe!: () => void;
+  mock.probe.mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      resolveProbe = resolve;
+    }),
+  );
+  await act(async () => root.render(createElement(AntigravityAccountSettings)));
+  expect(container.querySelector('button[aria-busy="true"]')?.textContent).toContain("Checking…");
+  expect(container.textContent?.match(/Checking…/g)?.length).toBe(1);
+  await act(async () => resolveProbe());
+});

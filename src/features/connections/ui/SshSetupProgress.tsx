@@ -74,7 +74,7 @@ export function SshSetupProgress({
       aria-busy={!waiting}
     >
       <div className="flex items-start justify-between gap-3">
-        {waiting ? (
+        {waiting || stopping ? (
           <Text wrap="anywhere" as="div" size="secondary" tone="primary" weight="medium">
             {heading}
           </Text>

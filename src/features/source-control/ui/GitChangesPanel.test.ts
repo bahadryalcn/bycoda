@@ -793,7 +793,7 @@ it("retains stash action feedback across checkout switches and recovers after fa
   // While it runs, the action is named by its loading label.
   const action = () =>
     container.querySelector<HTMLButtonElement>(
-      '[aria-label="Stash all changes"], [aria-label="Working…"]',
+      '[aria-label="Stash all changes"], [aria-label="Stashing…"]',
     )!;
   await act(async () => {
     action().click();

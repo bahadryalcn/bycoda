@@ -561,7 +561,9 @@ export function SearchView({
         data-tauri-drag-region="false"
         className="min-w-0 flex-1 select-text"
       />
-      {loading ? <Spinner size="sm" className="shrink-0" tone="secondary" /> : null}
+      {loading && (empty || rowCount > 0) ? (
+        <Spinner size="sm" className="shrink-0" tone="secondary" />
+      ) : null}
     </SearchInputGroup>
   );
 

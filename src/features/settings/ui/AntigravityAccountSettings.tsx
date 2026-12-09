@@ -88,6 +88,7 @@ export function AntigravityAccountSettings({ embedded = false }: { embedded?: bo
     if (!embedded || expanded) autoCheck();
   }, [embedded, expanded]);
 
+  const showRetry = !available || Boolean(error);
   const instructions = (
     <Text
       as="div"
@@ -96,15 +97,15 @@ export function AntigravityAccountSettings({ embedded = false }: { embedded?: bo
       className={`space-y-3 ${embedded ? "" : "px-4 py-4"}`}
     >
       <div className="flex items-center gap-2">
-        {checking ? (
+        {checking && !showRetry ? (
           <StatusText tone="running">{t("Checking…")}</StatusText>
-        ) : available ? (
+        ) : available && !checking ? (
           <StatusText tone="done">{t("Ready")}</StatusText>
-        ) : (
+        ) : !available ? (
           <Text as="span" size="caption" tone="secondary">
             {t("Install Antigravity CLI on the computer running your sessions.")}
           </Text>
-        )}
+        ) : null}
         <InfoPopover className="shrink-0" width={360}>
           <p>
             {withSlots(
@@ -161,7 +162,7 @@ export function AntigravityAccountSettings({ embedded = false }: { embedded?: bo
           </Code>
         </>
       )}
-      {!available || error ? (
+      {showRetry ? (
         <Button
           loading={checking}
           loadingLabel={t("Checking…")}

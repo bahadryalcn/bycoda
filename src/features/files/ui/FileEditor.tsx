@@ -1505,9 +1505,9 @@ export function FileEditor({
           : dirty
             ? t("Unsaved changes")
             : "";
+  // The Save button's loading spinner visually owns "saving"; LiveText stays sr-only for screen readers.
   const saveStatusVisible =
     editorClosure.closed() ||
-    saveState.status === "saving" ||
     (saveState.status === "saved" && !dirty) ||
     saveState.status === "error";
   const saveStatus = (

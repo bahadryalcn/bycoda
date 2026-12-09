@@ -656,12 +656,11 @@ it("uses the shared project picker without leaking late worktree responses", asy
   expect(picker.querySelectorAll("svg").length).toBeGreaterThanOrEqual(2);
   const create = button("Create worktree");
   expect(create.getAttribute("data-button-size")).toBe("sm");
-  // The first project's list is still loading, so the action carries its loading name.
-  const refresh = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Refresh worktrees"], [aria-label="Refreshing…"]',
-  )!;
-  // The accessible name is the label; a tooltip would only repeat it.
-  expect(await tooltipText(refresh)).toBe("");
+  // The first project's list is still loading in the body, so Refresh stays disabled instead of spinning twice.
+  const refresh = container.querySelector<HTMLButtonElement>('[aria-label="Refresh worktrees"]')!;
+  expect(refresh.getAttribute("aria-disabled")).toBe("true");
+  expect(refresh.getAttribute("aria-busy")).toBeNull();
+  expect(await tooltipText(refresh)).toBe("Wait for the current operation to finish");
   expect(refresh.getAttribute("data-button-variant")).toBe("ghost");
   expect(create.getAttribute("data-button-variant")).toBe("secondary");
   await act(async () => picker.click());
@@ -671,6 +670,12 @@ it("uses the shared project picker without leaking late worktree responses", asy
   ].find((item) => item.textContent?.includes("second-project"))!;
   expect(secondProject.querySelector("svg")).not.toBeNull();
   await act(async () => secondProject.click());
+  // Once loaded, the accessible name is the label; a tooltip would only repeat it.
+  const loadedRefresh = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Refresh worktrees"]',
+  )!;
+  expect(loadedRefresh.getAttribute("aria-disabled")).toBeNull();
+  expect(await tooltipText(loadedRefresh)).toBe("");
   expect(container.querySelector('[aria-label="Reveal second"]')).not.toBeNull();
   const help = container.querySelector('[data-setting-id="worktree-location"]')!;
   expect(help.textContent).toContain("New worktrees are created in");

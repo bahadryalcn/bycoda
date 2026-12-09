@@ -234,7 +234,7 @@ export function LocalSessionReferenceLink({
         >
           <Text as="div" size="body" tone="inherit" className="grid min-w-0 gap-3">
             <div>
-              {reading ? (
+              {reading && !error ? (
                 <LoadingText delay={false}>{t("Loading session details…")}</LoadingText>
               ) : null}
               {error ? <InlineError details={error.detail}>{error.title}</InlineError> : null}

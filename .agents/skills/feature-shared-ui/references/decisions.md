@@ -285,3 +285,16 @@ Recorded decision:
 - No `:has()` is anchored on `html`, `:root` or `body`; the owning component sets a state attribute on the root (UI drift `root-has-selector`).
 
 Rule text: docs/reference/DESIGN.md, "Keep motion cheap"
+
+## In-flight progress lives on the action button, not a sibling status badge
+
+Owner decision, 2026-12-09, source: owner UI review (translated from Turkish):
+
+> Side by side both the button and the text next to it say updating — let's fix these and add this to our rules and hardening too; I keep seeing places like this.
+
+Recorded decision:
+
+- When an operation's initiating `Button` is visible and busy (`loading` with `loadingLabel`), it is the sole visible owner of that in-flight progress. Never render a sibling running `StatusBadge`, `StatusText`, `LoadingText`, `SettingsFeedback state="loading"` or busy `Badge` for the same operation beside it; keep passive running status only when no busy button is rendered (such as initial mount load or a background update with no action button).
+- Enforced statically by UI drift `duplicate-feedback-channel` (`scripts/checks/ui-drift-view-guards.mjs`) and at runtime by `expectSingleBusyOwner` (`tests/browser/support/uiLayoutAssertions.ts`).
+
+Rule text: docs/reference/DESIGN.md ("Messages, hints and variants"), docs/reference/ui-design-system.md ("Quiet, complete operation feedback"), scripts/checks/check-ui-drift.mjs (`duplicate-feedback-channel`)

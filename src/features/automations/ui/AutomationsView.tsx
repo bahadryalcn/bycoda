@@ -386,7 +386,9 @@ function AutomationsContent({
               : t("The linked automation is unavailable on its original computer.")}
         </InlineMessage>
       )}
-      {host.fetching ? <LoadingText>{t("Loading…")}</LoadingText> : null}
+      {host.fetching && !(unreachableNames.length && !unreachableShownCentrally) ? (
+        <LoadingText>{t("Loading…")}</LoadingText>
+      ) : null}
       {assistantOpen && onLaunchAssistant ? (
         <AutomationAssistant
           cwd={cwd}

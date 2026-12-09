@@ -100,7 +100,7 @@ export function LocalDictationModelRow({
       id={`dictation-local-${model.id}`}
       label={label}
       descriptionVisible
-      description={working || pendingAction ? progressText : meta}
+      description={working || (pendingAction && pendingAction !== "download") ? progressText : meta}
     >
       {pendingAction === "download" || (!working && !model.installed) ? (
         <Button

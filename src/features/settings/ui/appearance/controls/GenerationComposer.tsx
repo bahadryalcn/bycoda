@@ -286,8 +286,12 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
             tone="accent"
             size="sm"
             className="flex-1"
-            loading={busy}
-            loadingLabel={activeJob ? generationRunningLabel(activeJob) : undefined}
+            loading={busy && activeJob?.phase !== "cancelling"}
+            loadingLabel={
+              activeJob && activeJob.phase !== "cancelling"
+                ? generationRunningLabel(activeJob)
+                : undefined
+            }
             disabled={!!blocked || busy}
             disabledReason={blocked}
             startIcon={<Sparkles />}

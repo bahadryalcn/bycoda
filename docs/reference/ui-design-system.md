@@ -290,7 +290,12 @@ before the first await and clear pending on success and failure.
 
 Keep feedback local and stable: do not replace a populated screen with a spinner
 during refresh, move controls when progress appears, or repeat the same progress in
-a button, footer and toast. Quiet actions retain their visual hierarchy while busy.
+a button, sibling running status badge/text, footer and toast. When an action Button
+shows `loading` (with `loadingLabel`), suppress any passive running `StatusBadge`,
+`StatusText` or `LoadingText` for the same operation; keep the passive status only
+when no active button is on screen (for example initial load or a background update).
+Enforced statically by UI drift `duplicate-feedback-channel` and in browser suites
+by `expectSingleBusyOwner`. Quiet actions retain their visual hierarchy while busy.
 A text action with a `startIcon` swaps that icon for the shared spinner in the same
 slot and keeps its label visible. A text action without an icon reserves nothing at
 rest (no empty gap before the label); while pending it keeps its width and accessible

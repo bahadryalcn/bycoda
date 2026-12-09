@@ -72,7 +72,7 @@ function CodeTerminalPresentation({
   const [reportError, setReportError] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const adding = useRef<Promise<boolean>>(undefined);
-  const [stopping, setStopping] = useState(false);
+  const [stopping, setStopping] = useState<false | "stop" | "close">(false);
   const working =
     !readFailure.visibleError && (state.phase === "starting" || state.phase === "running");
   const exited = state.phase === "exited";
@@ -176,8 +176,8 @@ function CodeTerminalPresentation({
                 ? t("Command status unknown")
                 : t("Command exited with code {p0}", { p0: state.exitCode });
   const starting = state.phase === "starting";
-  const stopCommand = () => {
-    setStopping(true);
+  const stopCommand = (source: "stop" | "close" = "stop") => {
+    setStopping(source);
     return controller
       .stop()
       .then(() => {
@@ -192,7 +192,7 @@ function CodeTerminalPresentation({
       onClose();
       return;
     }
-    void stopCommand()
+    void stopCommand("close")
       .then(async (stopped) => {
         // A result that could not be added stays here for another try.
         if (stopped && (await adding.current) !== false) onClose();
@@ -205,11 +205,11 @@ function CodeTerminalPresentation({
       <Button
         variant="ghost"
         tone="danger"
-        loading={stopping}
+        loading={stopping === "stop"}
         loadingLabel={t("Stopping…")}
-        disabled={stopping || starting}
+        disabled={Boolean(stopping) || starting}
         disabledReason={starting ? t("Starting…") : undefined}
-        onClick={() => void stopCommand().catch(() => {})}
+        onClick={() => void stopCommand("stop").catch(() => {})}
       >
         {t("Stop")}
       </Button>
@@ -336,7 +336,7 @@ function CodeTerminalPresentation({
       title={t("Run in terminal")}
       context={codeRunFolder(options.cwd)}
       size="xl"
-      closeDisabled={starting || stopping}
+      closeDisabled={starting || Boolean(stopping)}
       onClose={closeDialog}
       footer={
         <ModalActions start={stop}>
@@ -345,9 +345,9 @@ function CodeTerminalPresentation({
             <Button
               variant="primary"
               tone="danger"
-              loading={stopping}
+              loading={stopping === "close"}
               loadingLabel={t("Stopping…")}
-              disabled={starting || stopping}
+              disabled={starting || Boolean(stopping)}
               disabledReason={starting ? t("Starting…") : undefined}
               onClick={closeDialog}
             >
@@ -356,7 +356,7 @@ function CodeTerminalPresentation({
           ) : (
             <Button
               variant="ghost"
-              disabled={stopping}
+              disabled={Boolean(stopping)}
               disabledReason={stopping ? t("Stopping…") : undefined}
               onClick={closeDialog}
             >

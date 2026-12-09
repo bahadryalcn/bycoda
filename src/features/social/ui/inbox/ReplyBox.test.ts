@@ -520,7 +520,7 @@ it("shows suggestion progress and protects the editor while AI text is pending",
   });
   await mount(fake.client);
   await act(async () => button("Fill with AI").click());
-  expect(button("Working…").getAttribute("aria-busy")).toBe("true");
+  expect(button("Generating…").getAttribute("aria-busy")).toBe("true");
   expect(editor().disabled).toBe(true);
   expect(element.textContent).not.toContain("Sending");
   await act(async () => finish({ text: "Prepared reply", factIds: ["f1"] }));

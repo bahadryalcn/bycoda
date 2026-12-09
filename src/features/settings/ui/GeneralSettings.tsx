@@ -511,7 +511,7 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
                   ? t("Could not read update information.")
                   : t("Wait for the version to load.")
             }
-            loading={busy}
+            loading={snapshot.phase === "checking"}
             loadingLabel={snapshot.phase === "checking" ? t("Checking for updates…") : undefined}
             startIcon={
               hasUpdate ? (

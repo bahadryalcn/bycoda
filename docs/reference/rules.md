@@ -232,7 +232,7 @@ fall. Suppress one line only, always with a reason.
 - `disabled-without-reason` (`TSX in src/app and src/features (excluding tests)`)
   - disabled shared action lacks an explanation (use disabledReason or associate its visible explanation)
 - `duplicate-feedback-channel` (`TSX in src/app, src/features, src/shared (excluding tests)`)
-  - one operation or disabled action repeats the same message across feedback channels (keep one visible owner and associate its message with the control when needed)
+  - one operation, pending action, or disabled control repeats the same status across feedback channels (keep one visible owner: never spin two buttons for the same loading flag, nest a Spinner inside a loading Button/InlineAction, or pair a loading Button with a sibling running StatusBadge/StatusText/Badge/LiveText/LoadingText)
 - `endless-animation-cost` (`every CSS file in src (excluding tests)`)
   - endless (infinite) animation whose keyframes animate a property other than transform or opacity; the compositor cannot run it, so it restyles on every display refresh whatever its steps() (animate transform or opacity of an HTML box, or drive the change from a timer)
 - `feature-motion` (`src/app, src/features, shared stylesheets`)

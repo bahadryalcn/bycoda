@@ -829,7 +829,9 @@ export function InboxPrChecks({
             type="button"
             iconOnly
             label={t("Refresh checks")}
-            loading={refreshing}
+            disabled={refreshing}
+            disabledReason={t("Wait for the current operation to finish")}
+            loading={refreshing && !stale}
             onClick={onRefresh}
           >
             <RefreshCw className="icon-sm" strokeWidth={1.75} />

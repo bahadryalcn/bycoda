@@ -60,7 +60,9 @@ export function InstagramAccountMentions({
         <Button
           variant="secondary"
           size="sm"
-          loading={is("read") && !page?.next}
+          disabled={is("read")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={is("read") && Boolean(loaded) && !page?.next}
           onClick={() => read()}
         >
           {loaded ? t("Refresh") : t("Read Instagram mentions")}

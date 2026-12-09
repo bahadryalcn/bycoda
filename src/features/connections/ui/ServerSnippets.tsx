@@ -59,7 +59,8 @@ function ServerSnippetsForm({
   );
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState<"" | "saved" | "copied" | "inserted">("");
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<"copy" | "insert" | null>(null);
+  const busy = busyAction !== null;
   const [search, setSearch] = useState("");
   const createOnly = initialCommand !== undefined;
   const query = search.trim().toLocaleLowerCase();
@@ -234,19 +235,26 @@ function ServerSnippetsForm({
             {!createOnly ? (
               <Button
                 variant={onInsert ? "secondary" : "primary"}
-                loading={busy}
+                loading={busyAction === "copy"}
                 success={notice === "copied"}
                 successLabel={t("Copied")}
                 disabled={
+                  busy ||
                   !selected ||
                   selected.command !== command ||
                   !selected.reviewed ||
                   !isSingleLineCommand(command)
                 }
-                disabledReason={selected ? t("Save changes first") : t("Select a saved command")}
+                disabledReason={
+                  busy
+                    ? t("Wait for the current operation to finish")
+                    : selected
+                      ? t("Save changes first")
+                      : t("Select a saved command")
+                }
                 onClick={async () => {
                   if (!selected || busy) return;
-                  setBusy(true);
+                  setBusyAction("copy");
                   setProblem("");
                   setNotice("");
                   try {
@@ -255,7 +263,7 @@ function ServerSnippetsForm({
                   } catch {
                     setProblem(t("Couldn’t copy this command. Review and save it first."));
                   } finally {
-                    setBusy(false);
+                    setBusyAction(null);
                   }
                 }}
               >
@@ -265,17 +273,24 @@ function ServerSnippetsForm({
             {onInsert ? (
               <Button
                 variant="primary"
-                loading={busy}
+                loading={busyAction === "insert"}
                 disabled={
+                  busy ||
                   !selected ||
                   !selected.reviewed ||
                   selected.command !== command ||
                   !isSingleLineCommand(command)
                 }
-                disabledReason={selected ? t("Save changes first") : t("Select a saved command")}
+                disabledReason={
+                  busy
+                    ? t("Wait for the current operation to finish")
+                    : selected
+                      ? t("Save changes first")
+                      : t("Select a saved command")
+                }
                 onClick={async () => {
                   if (!selected || busy) return;
-                  setBusy(true);
+                  setBusyAction("insert");
                   setProblem("");
                   setNotice("");
                   try {
@@ -288,7 +303,7 @@ function ServerSnippetsForm({
                       ),
                     );
                   } finally {
-                    setBusy(false);
+                    setBusyAction(null);
                   }
                 }}
               >

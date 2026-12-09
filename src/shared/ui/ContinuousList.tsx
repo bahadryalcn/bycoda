@@ -97,7 +97,13 @@ export function CollectionFooter({
         </Button>
       ) : null}
       {hasMore && onLoadMore ? (
-        <Button variant="ghost" size="sm" loading={loading} disabled={loading} onClick={onLoadMore}>
+        <Button
+          variant="ghost"
+          size="sm"
+          loading={loading && !(error && onRetry)}
+          disabled={loading}
+          onClick={onLoadMore}
+        >
           {t("Load more")}
         </Button>
       ) : null}

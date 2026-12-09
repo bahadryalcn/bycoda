@@ -136,7 +136,8 @@ export function ShortcutEditor({
     setBusyKind(kind);
     setError(null);
     setSaved(false);
-    onFeedbackChange?.({ state: "loading" });
+    // Reset and Enable buttons own their own loading indicator; key capture (kind === null) has no button so Row feedback owns it.
+    onFeedbackChange?.(kind === null ? { state: "loading" } : null);
     try {
       await action();
       setSaved(true);
@@ -344,13 +345,7 @@ export function ShortcutEditor({
               if (focusing.current && !intent.current) return;
               beginRecording();
             }}
-            displayText={
-              busy
-                ? t("Saving…")
-                : recording
-                  ? preview || t("Record shortcut")
-                  : (display ?? t("Disabled"))
-            }
+            displayText={recording ? preview || t("Record shortcut") : (display ?? t("Disabled"))}
           />
         </div>
         <span className={styles.actionSlot}>
@@ -402,9 +397,12 @@ export function ShortcutEditor({
         >
           {error.detail ? `${error.title} ${error.detail}` : error.title}
         </SettingsFeedback>
-      ) : busy || saved ? (
-        <SettingsFeedback state={busy ? "loading" : "success"} immediate={!busy}>
-          {busy ? t("Saving…") : t("Saved")}
+      ) : (busy && busyKind === null) || saved ? (
+        <SettingsFeedback
+          state={busy && busyKind === null ? "loading" : "success"}
+          immediate={!(busy && busyKind === null)}
+        >
+          {busy && busyKind === null ? t("Saving…") : t("Saved")}
         </SettingsFeedback>
       ) : null}
     </div>

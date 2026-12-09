@@ -25,7 +25,7 @@ function readBykitFixture(): HostBykitStatus | null {
     return null;
   }
   bykitFixtureState =
-    mode === "update"
+    mode === "update" || mode === "updating"
       ? {
           available: true,
           enabled: true,
@@ -37,7 +37,7 @@ function readBykitFixture(): HostBykitStatus | null {
           updateAvailable: true,
           autoUpdate: false,
           checking: false,
-          updating: false,
+          updating: mode === "updating",
           updateError: null,
           checkedAt: 1_700_000_000_000,
         }

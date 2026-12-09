@@ -366,7 +366,7 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
               startIcon={<Sparkles className="icon-sm" strokeWidth={1.75} />}
               onClick={requestSuggestion}
               loading={busy === "suggest"}
-              loadingLabel={t("Working…")}
+              loadingLabel={t("Generating…")}
               {...suggestGate}
             >
               {t("Fill with AI")}
