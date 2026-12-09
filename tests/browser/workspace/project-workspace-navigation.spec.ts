@@ -1115,33 +1115,11 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-async function choose(panel: Locator, label: string, option: string | RegExp) {
-  const scope =
-    label === "Repository"
-      ? panel.getByRole("button", { name: "Repository", exact: true }).locator("..")
-      : panel;
-  await scope.getByRole("button", { name: new RegExp(`^${label}:`) }).click();
-  await panel
-    .page()
-    .getByRole(
-      "option",
-      typeof option === "string" ? { name: option, exact: true } : { name: option },
-    )
-    .click();
-}
-
-// The sidebar header is the only worktree selector: "All repositories" first, then every worktree.
+// The sidebar header is the only worktree selector; Changes shows only the active worktree.
 async function chooseHeaderWorktree(page: Page, option: string) {
   await page.getByRole("button", { name: "Switch worktree", exact: true }).click();
   const list = page.getByRole("dialog", { name: "Worktrees", exact: true });
-  await (
-    option === "All repositories"
-      ? // The option also carries the total change count.
-        list.getByRole("option", { name: /^All repositories\b/ })
-      : list.getByRole("option").filter({ hasText: option })
-  )
-    .first()
-    .click();
+  await list.getByRole("option").filter({ hasText: option }).first().click();
 }
 
 test("main and worktrees remain separate and usable in narrow and wide Changes panels", async ({
@@ -1151,57 +1129,43 @@ test("main and worktrees remain separate and usable in narrow and wide Changes p
   const panel = page.locator('[data-workspace-source-control="G:/wallet/api"]');
   await expect(panel).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch worktree", exact: true })).toContainText(
-    "All repositories",
+    "2 wt",
   );
-  const overview = panel.locator("[data-checkout-overview]");
-  await expect(overview.locator("[data-git-repository]")).toHaveCount(2);
-  const mainRow = overview.locator('[data-git-repository="G:/wallet/api"] button').first();
-  const taskRow = overview
-    .locator('[data-git-repository="G:/wallet-worktrees/task"] button')
-    .first();
-  await expect(mainRow).toBeVisible();
-  await expect(mainRow).toHaveAttribute("aria-current", "true");
+  await expect(panel.locator("[data-repository-switch]")).toHaveCount(0);
   for (const width of [390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await expect
       .poll(() => panel.evaluate((node) => node.scrollWidth <= node.clientWidth))
       .toBe(true);
   }
-  await taskRow.focus();
-  await page.keyboard.press("Enter");
-  await expect(taskRow).toHaveAttribute("aria-current", "true");
+  // Switching to the task worktree in the header shows its panel and files cleanly.
+  await chooseHeaderWorktree(page, "mc/task");
+  await expect(panel.getByRole("button", { name: "Branch mc/task", exact: true })).toBeVisible();
   await expect(panel.getByText("same.ts", { exact: true })).toBeVisible();
   await panel.getByText("same.ts", { exact: true }).click();
   await expect(page.getByRole("status", { name: "Selected review" })).toHaveText(
     "diff:G:/wallet-worktrees/task:G:/wallet-worktrees/task/same.ts",
   );
-  // Focusing the worktree in the header leaves one panel with its own branch picker.
-  await chooseHeaderWorktree(page, "mc/task");
-  await expect(overview).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Branch mc/task", exact: true })).toBeVisible();
-  await chooseHeaderWorktree(page, "All repositories");
-  await expect(overview.locator("[data-git-repository]")).toHaveCount(2);
-  await expect(taskRow).toHaveAttribute("aria-current", "true");
-  await expect(panel.getByText("same.ts", { exact: true })).toBeVisible();
+  await chooseHeaderWorktree(page, "main");
+  await expect(panel.getByRole("button", { name: "Branch main", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 800 });
   await page.screenshot({
     path: testInfo.outputPath("source-control-worktrees.png"),
   });
 });
 
-test("workspace Git stays in the main panel with Master-Detail strip and focused rebase", async ({
+test("workspace Git stays in the main panel with inline repository pills and focused rebase", async ({
   page,
 }, testInfo) => {
   await page.getByRole("button", { name: "Open wallet", exact: true }).click();
   const panel = page.locator('[data-workspace-source-control="G:/wallet"]');
   await expect(panel).toBeVisible();
-  await expect(panel.locator("[data-git-repository]")).toHaveCount(2);
-  const apiRow = panel.locator('[data-git-repository="G:/wallet/api"] button').first();
-  const mobileRow = panel.locator('[data-git-repository="G:/wallet/mobile"] button').first();
-  await expect(apiRow).toHaveAttribute("aria-current", "true");
+  const mobileSwitch = panel.locator('[data-repository-switch="G:/wallet/mobile"]');
+  await expect(panel).toHaveAttribute("data-active-repository", "G:/wallet/api");
+  await expect(mobileSwitch).toBeVisible();
   await expect(panel.getByRole("textbox", { name: "Commit message", exact: true })).toBeVisible();
-  await mobileRow.click();
-  await expect(mobileRow).toHaveAttribute("aria-current", "true");
+  await mobileSwitch.click();
+  await expect(panel).toHaveAttribute("data-active-repository", "G:/wallet/mobile");
   await expect(panel.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({
@@ -1214,15 +1178,11 @@ test("workspace Git stays in the main panel with Master-Detail strip and focused
   await panel.evaluate((element) => {
     element.parentElement!.style.width = "520px";
   });
-  await apiRow.click();
+  await panel.locator('[data-repository-switch="G:/wallet/api"]').click();
   await panel.getByRole("button", { name: "same.ts", exact: true }).first().click();
   await expect(page.getByRole("status", { name: "Selected review" })).toHaveText(
     "diff:G:/wallet/api:G:/wallet/api/same.ts",
   );
-  // Repository options name the repository and show its path beneath.
-  await choose(panel, "Repository", /^mobile/);
-  await expect(panel.locator("[data-git-repository]")).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
   await expect(page.getByRole("status", { name: "Selected project" })).toHaveText("G:/wallet");
 });
 

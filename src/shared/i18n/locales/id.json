@@ -16462,5 +16462,10 @@
   "Shade every other project group and grouped project row.": "Warnai setiap baris kedua grup proyek dan proyek di dalamnya.",
   "Shade every other session row in the sidebar.": "Warnai setiap baris kedua sesi di bilah samping.",
   "Shade every other session folder row in the sidebar.": "Warnai setiap baris kedua folder sesi di bilah samping.",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Kekuatan warna untuk baris bergantian. Sorotan hover, pilihan, dan warna khusus tetap terlihat di atasnya."
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Kekuatan warna untuk baris bergantian. Sorotan hover, pilihan, dan warna khusus tetap terlihat di atasnya.",
+  "No open pull request": "Tidak ada pull request terbuka",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "Cari repositori…",
+  "No matching repositories": "Tidak ada repositori yang cocok",
+  "PR": "PR"
 }

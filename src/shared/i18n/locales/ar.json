@@ -16462,5 +16462,10 @@
   "Shade every other project group and grouped project row.": "تظليل مجموعات المشاريع والمشاريع المجمّعة بالتناوب.",
   "Shade every other session row in the sidebar.": "تظليل صفوف الجلسات بالتناوب في الشريط الجانبي.",
   "Shade every other session folder row in the sidebar.": "تظليل صفوف مجلدات الجلسات بالتناوب في الشريط الجانبي.",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "قوة التظليل للصفوف المتناوبة. تبقى حالات التمرير والتحديد والألوان المخصصة واضحة فوقه."
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "قوة التظليل للصفوف المتناوبة. تبقى حالات التمرير والتحديد والألوان المخصصة واضحة فوقه.",
+  "No open pull request": "لا يوجد طلب سحب مفتوح",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "ابحث في المستودعات…",
+  "No matching repositories": "لا توجد مستودعات مطابقة",
+  "PR": "PR"
 }

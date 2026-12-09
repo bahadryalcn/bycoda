@@ -16462,5 +16462,10 @@
   "Shade every other project group and grouped project row.": "プロジェクトグループとグループ内の行を交互に色付けします。",
   "Shade every other session row in the sidebar.": "サイドバーのセッション行を交互に色付けします。",
   "Shade every other session folder row in the sidebar.": "サイドバーのセッションフォルダー行を交互に色付けします。",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "交互ストライプの色合いの強さです。ホバー、選択状態、カスタムカラーは上に表示されたままになります。"
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "交互ストライプの色合いの強さです。ホバー、選択状態、カスタムカラーは上に表示されたままになります。",
+  "No open pull request": "オープン中のプルリクエストはありません",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "リポジトリを検索…",
+  "No matching repositories": "一致するリポジトリがありません",
+  "PR": "PR"
 }

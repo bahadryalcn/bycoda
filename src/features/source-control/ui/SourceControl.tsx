@@ -8,6 +8,7 @@ import { t, useLocale } from "../../../shared/i18n/git";
 import { pathKey } from "../../../shared/lib/paths";
 import { useWorktreeFocus } from "../model/worktreeFocus";
 import { isListedWorktree } from "../model/worktreeRows";
+import { sessionCheckout } from "../model/checkoutSelection";
 import type { Worktree } from "../model/worktrees";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
@@ -110,7 +111,12 @@ function SourceControlContent({
     }
     return { paths, worktrees: byPath };
   })();
-  if (!repositoryPaths?.length && onOpenRepository && checkouts.paths.length > 1)
+  if (!repositoryPaths?.length && onOpenRepository && checkouts.paths.length > 1) {
+    const activeCheckout =
+      (focus && checkouts.paths.find((path) => pathKey(path) === pathKey(focus.path))) ??
+      sessionCheckout(cwd, checkouts.paths) ??
+      checkouts.paths[0] ??
+      cwd;
     return (
       <div className="flex h-full min-h-0 flex-1 flex-col overflow-clip">
         {discoveryNotice}
@@ -120,7 +126,8 @@ function SourceControlContent({
           paths={checkouts.paths}
           worktrees={checkouts.worktrees}
           checkouts
-          focusPath={focus?.path}
+          focusPath={activeCheckout}
+          singleRepository
           enabled={enabled}
           textHarness={textHarness}
           selectedCwd={selectedCwd}
@@ -132,6 +139,7 @@ function SourceControlContent({
         />
       </div>
     );
+  }
   if (repositoryPaths?.length && onOpenRepository)
     return (
       <WorkspaceSourceControl

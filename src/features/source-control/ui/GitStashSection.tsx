@@ -34,6 +34,8 @@ type Props = {
   enabled: boolean;
   hasChanges: boolean;
   onOpenCommit: (commit: GitHistoryCommit, pin?: boolean) => void;
+  /** True when rendered inside the bottom dock's upward Popover (no outer top border, always open). */
+  popover?: boolean;
 };
 
 let stashOpen = false;
@@ -53,11 +55,18 @@ export function stashCommit(entry: GitStashEntry): GitHistoryCommit {
 }
 
 /** Lists the repository's stashes. On another machine, needs a host with `git.actions`. */
-export function GitStashSection({ cwd, enabled, hasChanges, onOpenCommit }: Props) {
+export function GitStashSection({
+  cwd,
+  enabled,
+  hasChanges,
+  onOpenCommit,
+  popover = false,
+}: Props) {
   useLocale();
   const supported = useRemoteSupports(cwd, GIT_ACTIONS) === true;
   const active = enabled && !!cwd && cwd !== "~" && supported;
   const [open, setOpen] = useState(stashOpen);
+  const isOpen = popover || open;
   const { confirm, dialog: confirmElement } = useConfirm();
   const [busy] = useGitPanelState(cwd, "busy");
   const [stashAction, setStashAction] = useGitPanelState(cwd, "stashAction");
@@ -99,18 +108,24 @@ export function GitStashSection({ cwd, enabled, hasChanges, onOpenCommit }: Prop
 
   return (
     <div
-      {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0 border-(--ui-pane-border)")}
+      {...(popover
+        ? { className: "flex min-h-0 flex-col" }
+        : surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0"))}
     >
       {confirmElement}
       <SectionLabel
-        className="px-1"
-        collapsible
-        expanded={open}
+        className="px-1.5"
+        collapsible={!popover}
+        expanded={isOpen}
         count={entries.length}
-        onExpandedChange={() => {
-          stashOpen = !open;
-          setOpen(stashOpen);
-        }}
+        onExpandedChange={
+          popover
+            ? undefined
+            : () => {
+                stashOpen = !open;
+                setOpen(stashOpen);
+              }
+        }
         actions={
           <Button
             iconOnly
@@ -148,7 +163,7 @@ export function GitStashSection({ cwd, enabled, hasChanges, onOpenCommit }: Prop
           onRetry={refresh}
         />
       ) : null}
-      {open ? (
+      {isOpen ? (
         entries.length === 0 && !loading && !error ? (
           <EmptyState size="inline" kind="empty" inset="row" description={t("No stashes")} />
         ) : (

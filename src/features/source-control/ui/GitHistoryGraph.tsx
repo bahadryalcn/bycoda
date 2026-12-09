@@ -57,6 +57,10 @@ type Props = {
   repositories?: SectionRepositoryChoice;
   onToggleExpanded: () => void;
   onOpenCommit: (commit: GitHistoryCommit, pin?: boolean) => void;
+  /** True when rendered inside the bottom dock's upward Popover (non-collapsible header). */
+  popover?: boolean;
+  /** Notifies the dock popover when the full-screen Commit graph dialog opens or closes. */
+  onFullOpenChange?: (open: boolean) => void;
 };
 
 import { EMPTY_HISTORY_FILTERS, matchesHistoryFilters } from "../model/gitHistoryFilters";
@@ -69,6 +73,8 @@ export function GitHistoryGraph({
   repositories,
   onToggleExpanded,
   onOpenCommit,
+  popover = false,
+  onFullOpenChange,
 }: Props) {
   useLocale();
   const { copyAsync } = useCopyFeedback({ resetKeys: [cwd], successMs: 1200 });
@@ -85,6 +91,10 @@ export function GitHistoryGraph({
     EMPTY_HISTORY_FILTERS,
   );
   const [fullOpen, setFullOpen] = useState(false);
+  const setFullGraphOpen = (next: boolean) => {
+    setFullOpen(next);
+    onFullOpenChange?.(next);
+  };
   const columnsActive = fullOpen && Object.values(columnFilters).some((value) => value.trim());
   const [fullCommit, setFullCommit] = useState<GitHistoryCommit | null>(null);
   const [commitMode, setCommitMode] = useState<"changes" | "blame">("changes");
@@ -163,7 +173,7 @@ export function GitHistoryGraph({
         if (!(await discardResolution())) return;
         setFullCommit(commit);
         setCommitMode(id === "blame" ? "blame" : "changes");
-        setFullOpen(true);
+        setFullGraphOpen(true);
         return;
       case "github": {
         const url = githubCommitUrl(await gitRemotes(cwd), sha);
@@ -268,7 +278,7 @@ export function GitHistoryGraph({
 
   const closeFull = async () => {
     if (!(await discardResolution())) return;
-    setFullOpen(false);
+    setFullGraphOpen(false);
     if (!searchOpen) setQuery("");
   };
 
@@ -381,9 +391,9 @@ export function GitHistoryGraph({
     <div aria-busy={loading} className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
       <SectionLabel
         className={expanded ? "px-1.5" : "h-full px-1.5"}
-        collapsible
+        collapsible={!popover}
         expanded={expanded}
-        onExpandedChange={onToggleExpanded}
+        onExpandedChange={popover ? undefined : onToggleExpanded}
         actions={
           <>
             {repositories ? (
@@ -428,7 +438,7 @@ export function GitHistoryGraph({
                     variant="ghost"
                     motion="none"
                     type="button"
-                    onClick={() => setFullOpen(true)}
+                    onClick={() => setFullGraphOpen(true)}
                   >
                     <Maximize2 className="icon-sm" strokeWidth={1.75} />
                   </Button>

@@ -16462,5 +16462,10 @@
   "Shade every other project group and grouped project row.": "Чередовать оттенок групп проектов и вложенных проектов.",
   "Shade every other session row in the sidebar.": "Чередовать оттенок строк сессий в боковой панели.",
   "Shade every other session folder row in the sidebar.": "Чередовать оттенок папок сессий в боковой панели.",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Насыщенность оттенка чередующихся строк. Наведение, выделение и пользовательские цвета остаются поверх него."
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Насыщенность оттенка чередующихся строк. Наведение, выделение и пользовательские цвета остаются поверх него.",
+  "No open pull request": "Нет открытого pull request",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "Поиск репозиториев…",
+  "No matching repositories": "Подходящих репозиториев нет",
+  "PR": "PR"
 }

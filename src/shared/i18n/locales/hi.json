@@ -16462,5 +16462,10 @@
   "Shade every other project group and grouped project row.": "हर दूसरे प्रोजेक्ट समूह और समूहीकृत प्रोजेक्ट पंक्ति को हल्का रंग दें।",
   "Shade every other session row in the sidebar.": "साइडबार में हर दूसरी सत्र पंक्ति को हल्का रंग दें।",
   "Shade every other session folder row in the sidebar.": "साइडबार में हर दूसरी सत्र फ़ोल्डर पंक्ति को हल्का रंग दें।",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "वैकल्पिक पंक्तियों के लिए रंग की तीव्रता। होवर, चयन और कस्टम रंग इसके ऊपर दिखाई देते रहेंगे।"
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "वैकल्पिक पंक्तियों के लिए रंग की तीव्रता। होवर, चयन और कस्टम रंग इसके ऊपर दिखाई देते रहेंगे।",
+  "No open pull request": "कोई खुला पुल अनुरोध नहीं",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "रिपॉज़िटरी खोजें…",
+  "No matching repositories": "कोई मिलती-जुलती रिपॉज़िटरी नहीं",
+  "PR": "PR"
 }

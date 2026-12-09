@@ -790,9 +790,14 @@ it("retains stash action feedback across checkout switches and recovers after fa
   );
   vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [changedFile("keep.ts")] }));
   await renderPanel("/stash-feedback");
-  // While it runs, the action is named by its loading label.
+  const openStashes = async () => {
+    const trigger = container.querySelector<HTMLButtonElement>('[data-section="stashes"]')!;
+    if (trigger.getAttribute("aria-expanded") !== "true") await act(async () => trigger.click());
+  };
+  await openStashes();
+  // While it runs, the action is named by its loading label inside the Stashes popover.
   const action = () =>
-    container.querySelector<HTMLButtonElement>(
+    document.querySelector<HTMLButtonElement>(
       '[aria-label="Stash all changes"], [aria-label="Stashing…"]',
     )!;
   await act(async () => {
@@ -802,8 +807,10 @@ it("retains stash action feedback across checkout switches and recovers after fa
   expect(gitStash).toHaveBeenCalledTimes(1);
   expect(action().getAttribute("aria-busy")).toBe("true");
   await renderPanel("/other-checkout");
+  await openStashes();
   expect(action().getAttribute("aria-busy")).toBeNull();
   await renderPanel("/stash-feedback");
+  await openStashes();
   expect(action().getAttribute("aria-busy")).toBe("true");
   await act(async () => reject(new Error("index.lock exists")));
   expect(action().getAttribute("aria-busy")).toBeNull();
