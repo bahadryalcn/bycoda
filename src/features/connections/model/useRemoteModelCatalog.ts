@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { cachedRemoteCapabilities, subscribeRemoteCapabilities } from "./connections";
+import { useEnvironmentReadable } from "./remoteHealth";
 import { acquireRemoteHostRuntime } from "./remoteMachineChannel";
 import {
   parseHostModelCatalog,
@@ -124,6 +125,8 @@ export function useRemoteModelCatalog({
 }) {
   const key = remoteModelCatalogScopeKey(scope);
   const { projectId, machineId, environmentId } = scope;
+  const environmentReadable = useEnvironmentReadable(environmentId || undefined);
+  const readable = enabled && environmentReadable;
   const [state, setState] = useState<CatalogState>(() => ({
     key,
     catalog: knownCatalog(key),
@@ -132,7 +135,7 @@ export function useRemoteModelCatalog({
     settled: -1,
   }));
   // Returning to a tab or scope starts a new verification. Keep models for the picker.
-  if (state.key !== key || (!enabled && state.settled >= 0)) {
+  if (state.key !== key || (!readable && state.settled >= 0)) {
     setState({ key, catalog: knownCatalog(key), error: "", fresh: false, settled: -1 });
   }
   const [{ token: refreshToken, force: forceRefresh }, setRefresh] = useState({
@@ -156,7 +159,7 @@ export function useRemoteModelCatalog({
 
   // Reason: opens the Host stream or the polling loop for this scope and tears it down on change.
   useEffect(() => {
-    if (!enabled) return;
+    if (!readable) return;
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let release: (() => void) | undefined;
@@ -283,7 +286,7 @@ export function useRemoteModelCatalog({
     key,
     projectId,
     machineId,
-    enabled,
+    readable,
     hostEnvironmentId,
     refreshToken,
     forceRefresh,
@@ -305,14 +308,14 @@ export function useRemoteModelCatalog({
     catalog,
     // Restored models are usable, but a previous run's provider failures are not live notices.
     providerErrors:
-      enabled && current && current.settled >= 0 && !current.error
+      readable && current && current.settled >= 0 && !current.error
         ? current.catalog?.errors
         : undefined,
-    error: current?.error ?? "",
+    error: readable ? (current?.error ?? "") : "",
     /** True while the shown catalog is remembered data, not a fresh Host answer. */
     stale: catalog !== undefined && !current?.fresh,
     /** True on first open or refresh until the Host answers or fails that read. */
-    loading: enabled && current?.settled !== refreshToken,
+    loading: readable && current?.settled !== refreshToken,
     refresh,
     retry,
   };

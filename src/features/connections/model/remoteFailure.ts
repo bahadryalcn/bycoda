@@ -341,6 +341,8 @@ export function presentRemoteError(
     return t("The host on this computer is being updated. Try again when it finishes.");
   if (isHostRestartFailure(error))
     return t("The host on this computer is restarting. Try again in a moment.");
+  if (isMachineConnectingRefusal(error))
+    return t("Waiting for the connection to this computer. Try again once it is back.");
   if (classifyRemoteError(error).kind !== "unreachable") {
     const code = nativeConnectionFailureCode(error) ?? failureCode(error, remoteErrorText(error));
     if (code === "RPC_WS_DETACHED")
@@ -408,4 +410,9 @@ function isLocalHostUpdating(error: unknown): boolean {
  * never sent, so an idempotent read may ask again; no other failure qualifies. */
 export function isMachineConnectingRefusal(error: unknown): boolean {
   return remoteErrorText(error).replace(/^Error: /, "") === MACHINE_CONNECTING;
+}
+
+/** True for machine-level connection failures and native SSH-dial-in-progress refusals. */
+export function isConnectionOrConnectingError(error: unknown): boolean {
+  return isConnectionFailure(classifyRemoteError(error)) || isMachineConnectingRefusal(error);
 }

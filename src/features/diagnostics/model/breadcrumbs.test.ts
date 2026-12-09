@@ -88,6 +88,16 @@ describe("breadcrumbs", () => {
         "Machine is unreachable. bycoda Host on this computer is not answering; it may still be starting or it is stopped.",
       ),
     ).toBe("LOCAL_HOST_REFUSED");
+    expect(
+      rpcErrorCode("Machine is unreachable. Check the host and SSH tunnel, then reconnect."),
+    ).toBe("MACHINE_UNREACHABLE");
+    expect(
+      rpcErrorCode("SSH connection failed (exit 255): connect to host 100.110.53.9 port 22"),
+    ).toBe("SSH_FAILED");
+    expect(rpcErrorCode("SSH timed out. Open Settings -> Machines")).toBe("SSH_TIMEOUT");
+    expect(
+      rpcErrorCode("The host request did not complete [RPC_HOST_UNAVAILABLE] (sessions.list)."),
+    ).toBe("RPC_HOST_UNAVAILABLE");
     expect(rpcErrorCode("Machine is unreachable. private suffix")).toBe("string");
   });
 

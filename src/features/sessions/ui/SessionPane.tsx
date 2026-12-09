@@ -406,6 +406,8 @@ type Props = SessionPaneProps & {
   };
   /** An opened host conversation whose transcript has not arrived yet. */
   remoteSessionLoading?: boolean;
+  /** Shown in place of the loading spinner when an uncached host session's machine is unavailable. */
+  remoteSessionUnavailable?: ReactNode;
   remoteSessionStarted?: boolean;
   remoteSessionRetargetBlocked?: boolean;
   /** A message is on its way to the Host; the Send button shows progress under this name. */
@@ -562,6 +564,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   remoteTranscript,
   remoteFeatures,
   remoteSessionLoading = false,
+  remoteSessionUnavailable,
   remoteSessionStarted = false,
   remoteSessionRetargetBlocked = false,
   remoteDraftProjectChange,
@@ -1261,7 +1264,12 @@ const LocalSessionPane = memo(function LocalSessionPane({
   // Only a blank chat has another place for the composer (the hero). It never depends on a block:
   // a message being sent or a saved draft must not take the message box away. Split panes keep
   // the centered hero too, so an empty split never shows a dead void above a docked composer.
-  const dockComposer = remoteSessionLoading || !isEmpty || embedded || !!session.inboxAsk;
+  const dockComposer =
+    remoteSessionLoading ||
+    Boolean(remoteSessionUnavailable) ||
+    !isEmpty ||
+    embedded ||
+    !!session.inboxAsk;
   // A blank local draft chooses its project from the hero heading instead of the chip row.
   // A remote draft picks among its machine's projects while nothing has started on the host.
   const remoteDraftRetargetable =
@@ -1736,6 +1744,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     dockComposer &&
     showOwnerComposer &&
     !remoteSessionLoading &&
+    !remoteSessionUnavailable &&
     !isEmpty;
   // Stable across streamed updates, so the card in the transcript neither remounts nor re-renders.
   const transcriptQuestionReply = useStableCallback((requestId: number, reply: UserQuestionReply) =>
@@ -1985,6 +1994,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
         !session.historyLoading &&
         !session.historyLoadError &&
         !remoteSessionLoading &&
+        !remoteSessionUnavailable &&
         !remoteSessionStarted &&
         !remoteHistoryHasMore &&
         !remoteHistoryLoading &&
@@ -2423,7 +2433,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
             />
           ) : null}
           {remoteSessionLoading ? <SurfaceLoading title={t("Loading session…")} /> : null}
-          {!remoteSessionLoading && isEmpty ? (
+          {!remoteSessionLoading && remoteSessionUnavailable ? remoteSessionUnavailable : null}
+          {!remoteSessionLoading && !remoteSessionUnavailable && isEmpty ? (
             embedded || session.inboxAsk ? (
               <ScrollArea scrollbar="hidden" className="h-full min-h-0">
                 <DiscussionEmpty
@@ -2450,7 +2461,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
               />
             )
           ) : null}
-          {!remoteSessionLoading && !isEmpty ? (
+          {!remoteSessionLoading && !remoteSessionUnavailable && !isEmpty ? (
             <>
               <PaneTranscriptBlocks
                 source={remoteTranscript}

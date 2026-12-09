@@ -20,6 +20,7 @@ import {
   resetLifecycleReported,
   saveLifecycleMarks,
 } from "../model/lifecycleMarksCache";
+import { readMachineIdAvailability } from "../../connections/public/machineAvailability";
 import type { AutoSettleSettings, SessionLifecycleView } from "../model/sessionLifecycle";
 
 const POLL_SETTLING_MS = 3000;
@@ -219,6 +220,7 @@ export function useRemoteSessionLifecycleLists(machineKey: string) {
       const stop = subscribeSharedRead(
         `remote-lifecycle-list:${machineId}:${busy}`,
         async (isCurrent) => {
+          if (!readMachineIdAvailability(machineId).available) return;
           const revision = remoteRevisions.get(machineId);
           const { records } = await sessionLifecycleClient(machineId, false).list();
           if (isCurrent() && revision === remoteRevisions.get(machineId)) {

@@ -1,4 +1,4 @@
-import { useSyncExternalStore, type ReactNode } from "react";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import type { IllustrationName } from "../../../shared/ui/StateIllustration";
@@ -11,6 +11,8 @@ import {
   type MachineUnavailableReason,
 } from "../model/machineAvailability";
 import { parseRemotePath } from "../model/remoteProjects";
+import { readRemoteDownSince } from "../model/remoteHealth";
+import { FAILURE_GRACE_MS } from "../../../shared/ui/reportFailure";
 import {
   isReconnecting,
   reconnectRemoteMachine,
@@ -104,12 +106,17 @@ export function MachineUnavailable({
     () => navigator.onLine,
     () => true,
   );
+  const [mountedAt] = useState(Date.now);
+  const downSince = environmentId ? readRemoteDownSince(environmentId) : undefined;
+  const elapsedOffline = downSince === undefined ? undefined : Math.max(0, mountedAt - downSince);
   const offline = useGracedFailure({
     error: reason === "offline" ? "Machine is unreachable" : undefined,
+    graceMs:
+      elapsedOffline === undefined ? undefined : Math.max(0, FAILURE_GRACE_MS - elapsedOffline),
     scope: cwd,
   });
   if (!reason) return null;
-  if (offline.pending)
+  if (offline.pending && !(elapsedOffline !== undefined && elapsedOffline >= FAILURE_GRACE_MS))
     return (
       <div className="grid h-full place-items-center" aria-busy>
         <Spinner />

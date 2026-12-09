@@ -5,12 +5,14 @@ import {
   subscribeRemoteMachineList,
 } from "./connections";
 import { isMachineEnabled, subscribeMachineSwitch } from "./machineEnabled";
+import { localHostIdentity } from "./localHostState";
 import {
   announceRemoteRecovery,
   readRemoteConnection,
   remotePollDue as connectionPollDue,
   subscribeChanges,
 } from "./remoteHealth";
+import { environmentForMachine } from "./remoteLifecycle";
 import { parseRemotePath } from "./remoteProjects";
 
 /** Why the machine behind a remote project cannot be asked anything right now. */
@@ -45,8 +47,9 @@ const blocked = new Set<string>();
 
 /** One answer for every view, derived from the saved machine list, the machine switch and
  * the shared connection state. Returns one stable object per outcome. */
-export function readMachineAvailability(cwd: string | undefined): MachineAvailability {
-  const environmentId = cwd ? parseRemotePath(cwd)?.environmentId : undefined;
+export function readEnvironmentAvailability(
+  environmentId: string | undefined,
+): MachineAvailability {
   if (!environmentId) return AVAILABLE;
   const result = availabilityOf(environmentId);
   if (!result.available && !blocked.has(environmentId)) {
@@ -54,6 +57,17 @@ export function readMachineAvailability(cwd: string | undefined): MachineAvailab
     watchBlocked();
   }
   return result;
+}
+
+/** Availability for a machine id when its owning environment is known. */
+export function readMachineIdAvailability(machineId: string | undefined): MachineAvailability {
+  return readEnvironmentAvailability(machineId ? environmentForMachine(machineId) : undefined);
+}
+
+/** One answer for every view, derived from the saved machine list, the machine switch and
+ * the shared connection state. Returns one stable object per outcome. */
+export function readMachineAvailability(cwd: string | undefined): MachineAvailability {
+  return readEnvironmentAvailability(cwd ? parseRemotePath(cwd)?.environmentId : undefined);
 }
 
 /**
@@ -70,6 +84,7 @@ export function machineHidesView(availability: MachineAvailability, hasData: boo
 }
 
 function availabilityOf(environmentId: string): MachineAvailability {
+  if (localHostIdentity()?.environmentId === environmentId) return AVAILABLE;
   if (remoteMachinesLoaded() && !knownRemoteMachine(environmentId)) return UNAVAILABLE["not-added"];
   if (!isMachineEnabled(environmentId)) return UNAVAILABLE["turned-off"];
   switch (readRemoteConnection(environmentId).status) {
@@ -102,12 +117,15 @@ export function subscribeAvailability(listener: () => void): () => void {
   };
 }
 
+/** `readEnvironmentAvailability` for a component; re-renders only when the outcome changes. */
+export function useEnvironmentAvailability(environmentId: string | undefined): MachineAvailability {
+  const read = () => readEnvironmentAvailability(environmentId);
+  return useSyncExternalStore(environmentId ? subscribeAvailability : subscribeNothing, read, read);
+}
+
 /** `readMachineAvailability` for a component; re-renders only when the outcome changes. */
 export function useMachineAvailability(cwd: string | undefined): MachineAvailability {
-  const read = () => readMachineAvailability(cwd);
-  // A local project is always available and needs no subscription.
-  const remote = !!cwd && !!parseRemotePath(cwd);
-  return useSyncExternalStore(remote ? subscribeAvailability : subscribeNothing, read, read);
+  return useEnvironmentAvailability(cwd ? parseRemotePath(cwd)?.environmentId : undefined);
 }
 const subscribeNothing = () => () => undefined;
 

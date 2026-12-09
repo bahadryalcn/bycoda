@@ -62,6 +62,7 @@ import { remoteCreateIntent, resetRemoteCreateIntentsForTests } from "../model/r
 import {
   notifyRemoteRecovered,
   readRemoteConnection,
+  recordRemoteConnection,
   resetRemoteHealth,
   subscribeRemoteRecovered,
 } from "../model/remoteHealth";
@@ -3256,6 +3257,60 @@ it("explains a dropped connection above the session and reconnects from there", 
   await settle();
   await settle();
   expect(document.body.textContent).not.toContain("Can’t reach Home server");
+});
+
+it("suppresses model catalog connection and SSH_CONNECTING toasts while the machine is unreachable", async () => {
+  explainAtOnce();
+  catalog = new Error("Machine is unreachable right now: a connection attempt is in progress.");
+  machineDown = unreachable;
+  await render();
+  expect(document.body.textContent).toContain("Can’t reach Home server");
+  expect(document.body.textContent).not.toContain("Couldn’t load models");
+  expect(document.body.textContent).not.toContain("This computer is busy right now");
+});
+
+it("stops loading an uncached remote session while its machine is already offline and resumes on recovery", async () => {
+  explainAtOnce();
+  dispatch({
+    type: "create",
+    commandId: "existing-session",
+    projectId: "project",
+    harness: "codex",
+    model: gpt.id,
+    runtimeMode: "supervised",
+  });
+  host = {
+    ...host!,
+    session: {
+      ...host!.session,
+      blocks: [{ id: "old-message", role: "user", text: "Earlier message" }],
+    },
+  };
+  rememberRemoteSession("shell", "host-session");
+  recordRemoteConnection("env", unreachable);
+  machineDown = unreachable;
+  vi.mocked(invoke).mockClear();
+  await render();
+  const callsWhileOffline = vi
+    .mocked(invoke)
+    .mock.calls.filter(
+      ([command, input]) =>
+        command === "remote_request" &&
+        ["sessions.sync", "sessions.get", "sessions.page", "models.list"].includes(
+          (input as { method?: string } | undefined)?.method ?? "",
+        ),
+    );
+  expect(callsWhileOffline).toHaveLength(0);
+  expect(document.body.textContent).not.toContain("Loading session…");
+  await vi.waitFor(
+    () => expect(container.querySelector('[data-machine-unavailable="offline"]')).not.toBeNull(),
+    { timeout: 4_000 },
+  );
+  machineDown = undefined;
+  await act(async () => notifyRemoteRecovered("env"));
+  await settle();
+  await settle();
+  expect(document.body.textContent).toContain("Earlier message");
 });
 
 it("keeps a message sent while disconnected in the outbox and sends it once the machine answers", async () => {

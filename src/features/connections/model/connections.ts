@@ -61,7 +61,6 @@ import {
   recordRemoteConnection,
   resetRemoteConnection,
 } from "./remoteHealth";
-import { loadRemoteAutoReconnect } from "../../settings/public/settings";
 import {
   bindRemoteAttachmentReaders,
   canPreview,
@@ -510,18 +509,17 @@ export {
   clearPendingRemoteCommand,
 } from "./remoteOutbox";
 
-/** Whether a request may start a missing SSH tunnel. Always, unless the user
- * turned automatic reconnecting off: then only what the user did (`fresh`, or
- * `userInitiated`) may reconnect a machine already known to be down, and
- * background polls fail fast instead. A machine not known to be down (nothing
- * has failed yet, such as at startup) is still connected on first use. */
+/** Whether a request may start a missing SSH tunnel. Once a machine is already known
+ * to be down, only the coalesced reconnect coordinator (`fresh`) or what the user
+ * started (`userInitiated`) may dial it; background polls fail fast instead of racing
+ * the backoff ladder. A machine not known to be down (such as at startup) still connects
+ * on first use. */
 export function mayStartTunnel(machineId: string, fresh: boolean, userInitiated: boolean): boolean {
   const environmentId = cachedMachines.find((entry) => entry.id === machineId)?.environmentId;
   // A machine the owner turned off is only dialed when the owner asks.
   if (environmentId && !isMachineEnabled(environmentId) && !userInitiated) return false;
   if (fresh || userInitiated) return true;
   if (environmentId && readRemoteLifecycle(environmentId).paused) return false;
-  if (loadRemoteAutoReconnect()) return true;
   return !environmentId || !blocksSending(readRemoteConnection(environmentId).status);
 }
 
