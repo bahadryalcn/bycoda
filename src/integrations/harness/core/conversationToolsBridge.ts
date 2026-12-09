@@ -9,14 +9,18 @@ import {
 import { createBridgeLookup } from "./bridgeLookup";
 import type { ConfigurableBinaryProvider } from "../../../features/providers/model/providerBinaryPaths";
 import {
+  BYKIT_MCP_SERVER_NAME,
+  parseBykitMcp,
   parseExternalMcp,
   rebaseExternalMcp,
   withExternalMcpArgs,
+  type BykitMcpLaunch,
   type ExternalMcp,
 } from "./externalMcpLaunch";
 
 export type ConversationToolsBridge = McpBridge & {
   externalMcp?: ExternalMcp;
+  bykitMcp?: BykitMcpLaunch;
   hubGroups?: readonly ("social" | "runtime-logs")[];
 };
 
@@ -42,9 +46,12 @@ const lookup = createBridgeLookup<ConversationToolsBridge>(
           (group) => group === "social" || group === "runtime-logs",
         );
       const externalMcp = parseExternalMcp(bridge.externalMcp);
-      return externalMcp
-        ? { ...metadata, externalMcp: rebaseExternalMcp(externalMcp, metadata.mcpUrl) }
-        : metadata;
+      const bykitMcp = parseBykitMcp(bridge.bykitMcp);
+      return {
+        ...metadata,
+        ...(externalMcp ? { externalMcp: rebaseExternalMcp(externalMcp, metadata.mcpUrl) } : {}),
+        ...(bykitMcp ? { bykitMcp } : {}),
+      };
     }
     return null;
   },
@@ -173,7 +180,113 @@ export function conversationToolsAcpServers(
       env: [],
     });
   }
+  if (
+    bridge.bykitMcp &&
+    !seen.has(BYKIT_MCP_SERVER_NAME) &&
+    !(bridge.externalMcp?.servers ?? []).some((server) => server.name === BYKIT_MCP_SERVER_NAME)
+  ) {
+    seen.add(BYKIT_MCP_SERVER_NAME);
+    servers.push({
+      name: BYKIT_MCP_SERVER_NAME,
+      command: bridge.bykitMcp.command,
+      args: [...bridge.bykitMcp.args],
+      env: [],
+    });
+  }
   return servers;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseJsonRecord(value: string | undefined): Record<string, unknown> | undefined {
+  if (value === undefined) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return isPlainRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when Claude's `--mcp-config` JSON already declares a server with `name`. */
+export function hasClaudeMcpServer(args: readonly string[], name: string): boolean {
+  for (let index = 0; index < args.length - 1; index++) {
+    if (args[index] !== "--mcp-config") continue;
+    const parsed = parseJsonRecord(args[index + 1]);
+    if (
+      parsed &&
+      isPlainRecord(parsed.mcpServers) &&
+      Object.prototype.hasOwnProperty.call(parsed.mcpServers, name)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function withBykitMcpArgs(
+  provider: ConfigurableBinaryProvider | undefined,
+  args: string[],
+  bykitMcp: BykitMcpLaunch | undefined,
+  externalMcp: ExternalMcp | undefined,
+): string[] {
+  if (!bykitMcp) return args;
+  if (provider === "claude" && args[0]?.startsWith("-")) {
+    if (
+      hasClaudeMcpServer(args, BYKIT_MCP_SERVER_NAME) ||
+      externalMcp?.disable.claude.includes(BYKIT_MCP_SERVER_NAME)
+    ) {
+      return args;
+    }
+    const server = { command: bykitMcp.command, args: [...bykitMcp.args] };
+    const index = args.lastIndexOf("--mcp-config");
+    const parsed = index >= 0 ? parseJsonRecord(args[index + 1]) : undefined;
+    if (parsed && index >= 0) {
+      const next = [...args];
+      next[index + 1] = JSON.stringify({
+        ...parsed,
+        mcpServers: {
+          ...(isPlainRecord(parsed.mcpServers) ? parsed.mcpServers : {}),
+          [BYKIT_MCP_SERVER_NAME]: server,
+        },
+      });
+      return next;
+    }
+    return [
+      ...args,
+      "--mcp-config",
+      JSON.stringify({ mcpServers: { [BYKIT_MCP_SERVER_NAME]: server } }),
+    ];
+  }
+  let commandIndex = 0;
+  while (args[commandIndex] === "-c" && typeof args[commandIndex + 1] === "string")
+    commandIndex += 2;
+  if (provider === "codex" && args[commandIndex] === "app-server") {
+    const hasCodexConflict =
+      externalMcp?.disable.codex.includes(BYKIT_MCP_SERVER_NAME) ||
+      externalMcp?.servers.some(
+        (server) =>
+          server.name === BYKIT_MCP_SERVER_NAME || server.codexName === BYKIT_MCP_SERVER_NAME,
+      ) ||
+      args.some(
+        (arg, index) =>
+          index > 0 &&
+          args[index - 1] === "-c" &&
+          arg.startsWith(`mcp_servers.${BYKIT_MCP_SERVER_NAME}.`),
+      );
+    if (hasCodexConflict) return args;
+    const quote = (value: string) => JSON.stringify(value);
+    return [
+      "-c",
+      `mcp_servers.${BYKIT_MCP_SERVER_NAME}.command=${quote(bykitMcp.command)}`,
+      "-c",
+      `mcp_servers.${BYKIT_MCP_SERVER_NAME}.args=[${bykitMcp.args.map(quote).join(",")}]`,
+      ...args,
+    ];
+  }
+  return args;
 }
 
 export function conversationToolsSpawnArgs(
@@ -182,9 +295,9 @@ export function conversationToolsSpawnArgs(
   bridge: ConversationToolsBridge | null,
 ): string[] {
   if (!bridge || args.includes("--strict-mcp-config") || args.includes("--max-turns")) return args;
-  const launch = conversationToolsBridgeArgs(provider, args, bridge);
-  if (bridge.externalMcp) return withExternalMcpArgs(provider, launch, bridge.externalMcp);
-  return launch;
+  let launch = conversationToolsBridgeArgs(provider, args, bridge);
+  if (bridge.externalMcp) launch = withExternalMcpArgs(provider, launch, bridge.externalMcp);
+  return withBykitMcpArgs(provider, launch, bridge.bykitMcp, bridge.externalMcp);
 }
 
 function conversationToolsBridgeArgs(

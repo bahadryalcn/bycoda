@@ -42,23 +42,56 @@ export const wiresHostedMcp = (provider: string, delegated: boolean) =>
 /** Scoped session token; passed by env reference only, never as an argv value. */
 const HUB_TOKEN_ENV = "BYCODA_CONVERSATION_TOKEN";
 
+export type BykitMcpLaunch = {
+  command: string;
+  args: readonly string[];
+};
+
+export const BYKIT_MCP_SERVER_NAME = "bykit";
+
+/** All 8 read-only `bykit mcp` tools (`readOnlyHint: true`), auto-allowed for Claude when Bycoda wires `bykit`. */
+export const BYKIT_MCP_ALLOWED_TOOLS = [
+  "mcp__bykit__bykit_batch",
+  "mcp__bykit__bykit_find",
+  "mcp__bykit__bykit_read",
+  "mcp__bykit__bykit_symbol",
+  "mcp__bykit__bykit_json",
+  "mcp__bykit__bykit_sql",
+  "mcp__bykit__bykit_diff",
+  "mcp__bykit__bykit_log",
+] as const;
+
+export function parseBykitMcp(value: unknown): BykitMcpLaunch | undefined {
+  if (!isRecord(value)) return undefined;
+  const { command, args } = value;
+  if (typeof command !== "string") return undefined;
+  const trimmed = command.trim();
+  if (!trimmed || /[\0\r\n]/.test(trimmed)) return undefined;
+  const parsedArgs = strings(args);
+  if (!parsedArgs || parsedArgs.some((item) => /[\0\r\n]/.test(item))) return undefined;
+  return { command: trimmed, args: [...parsedArgs] };
+}
+
 /** OpenCode loads this inline document after global config; {env:VAR} resolves at runtime.
- * Verified with OpenCode v2.2.5 serve (mcp list may attach to another server). */
+ * Verified with OpenCode v2.2.5 serve (mcp list may attach to another server).
+ * Note: OpenCode v2's shared `service` daemon has no per-session child launch environment, so
+ * launch-time `bykit` MCP wiring applies to child-spawned `serve` (v1) and `acp` (v2) launches only. */
 export function opencodeConfigContent(
-  external: ExternalMcp,
+  external: ExternalMcp | undefined,
   version: 1 | 2 = 1,
+  bykitMcp?: BykitMcpLaunch,
 ): string | undefined {
   const mcp: Record<string, unknown> = {};
   for (const name of [
-    ...(external.disable.opencode ?? []),
-    ...external.servers.filter((s) => s.kind === "stdio").map((s) => s.name),
+    ...(external?.disable.opencode ?? []),
+    ...(external?.servers.filter((s) => s.kind === "stdio").map((s) => s.name) ?? []),
   ])
     mcp[name] = {
       type: "local",
       command: ["bycoda-hub-hosted"],
       ...(version === 2 ? { disabled: true } : { enabled: false }),
     };
-  for (const server of external.servers) {
+  for (const server of external?.servers ?? []) {
     if (server.passthrough) continue;
     mcp[server.name] = {
       type: "remote",
@@ -69,19 +102,32 @@ export function opencodeConfigContent(
         : { enabled: true }),
     };
   }
+  const hasBykitConflict =
+    BYKIT_MCP_SERVER_NAME in mcp ||
+    (external?.servers ?? []).some((server) => server.name === BYKIT_MCP_SERVER_NAME);
+  if (bykitMcp && !hasBykitConflict) {
+    mcp[BYKIT_MCP_SERVER_NAME] = {
+      type: "local",
+      command: [bykitMcp.command, ...bykitMcp.args],
+      ...(version === 2 ? {} : { enabled: true }),
+    };
+  }
   return Object.keys(mcp).length
     ? JSON.stringify({ mcp: version === 2 ? { servers: mcp } : mcp })
     : undefined;
 }
-/** Env for an `opencode acp` child; empty when the bridge carries no hub metadata.
- * OpenCode reads its MCP table from its own config, so the hub reaches it through this
- * inline config document in the child environment rather than through launch args. */
+/** Env for an `opencode acp` / `serve` child; empty when the bridge carries no hub or bykit metadata.
+ * OpenCode reads its MCP table from its own config, so the hub and bykit reach it through this
+ * inline config document in the child environment rather than through launch args.
+ * OpenCode v2's shared `service` daemon is not launched per session and does not receive this env. */
 export function opencodeLaunchEnv(
   external: ExternalMcp | undefined,
   autoCompact?: "on" | "off",
   version: 1 | 2 = 1,
+  bykitMcp?: BykitMcpLaunch,
 ): Record<string, string> | undefined {
-  const content = external ? opencodeConfigContent(external, version) : undefined;
+  const content =
+    external || bykitMcp ? opencodeConfigContent(external, version, bykitMcp) : undefined;
   if (autoCompact === "on" || autoCompact === "off") {
     const merged = JSON.stringify({
       ...(content ? JSON.parse(content) : {}),

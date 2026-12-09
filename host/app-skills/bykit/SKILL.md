@@ -9,6 +9,7 @@ Compact, paged CLI bundled on `PATH` for all sessions. Run `bykit <cmd> --help` 
 
 ## When to use `bykit` vs. native tools
 
+- **Parallel multi-file reads & searches (MCP)**: when the read-only `bykit` MCP server is connected, prefer `bykit_batch` (runs reads/searches in parallel with a 64 MB in-memory read cache) and its read-only tools (`bykit_find`, `bykit_read`, `bykit_symbol`, `bykit_json`, `bykit_sql`, `bykit_diff`, `bykit_log`).
 - **Tests, builds & diffs**: use `bykit run -- <cmd>` (errors first, full log path, real exit code) instead of piping through `| tail` or `| grep`, and `bykit diff`.
 - **Code exploration & structural queries**: use `bykit map`, `bykit symbol`, `bykit refs`, `bykit deps`, `bykit find`, and `bykit read a.ts:1-80 b.ts:1-60` / `--outline` / `--symbol`.
 - **Structured data & local dev**: use `bykit json`, `bykit sql`, `bykit env`, `bykit port`, `bykit wait`, `bykit http`, `bykit serve`.
@@ -77,5 +78,5 @@ Shell invocation (pick by your active shell):
 ## Paging & boundaries
 
 - Output is paged: use `--page N`, `--budget N`, and `--all` only when every result is needed. Never pipe `bykit` through `head`, `tail`, or `grep`.
-- For local web page checks or screenshots, prefer Bycoda's `headless.page` or `browser.*` tools instead of writing ad-hoc Playwright scripts or calling raw `bykit page`/`shot`.
+- For interactive or shared-browser web checks, always prefer Bycoda's `headless.page` or `browser.*` tools; `bykit page` and `bykit shot` are available for quick CLI fixture/image checks without replacing the shared browser.
 - Never run `bykit hook install` unless the owner explicitly asks (it writes workspace provider config files).

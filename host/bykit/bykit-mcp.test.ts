@@ -1,0 +1,114 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HostStore } from "../store";
+import { resetBykitCache, saveBykitEnabled } from "./bykit-hint";
+import { MINIMUM_BYKIT_MCP_VERSION, resolveBykitMcpLaunch } from "./bykit-mcp";
+
+const cleanups: (() => Promise<void>)[] = [];
+
+function createStore() {
+  const dir = mkdtempSync(join(tmpdir(), "bykit-mcp-"));
+  const host = new HostStore(join(dir, "host.db"));
+  cleanups.push(async () => {
+    await host.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return host;
+}
+
+beforeEach(() => {
+  resetBykitCache();
+  vi.useRealTimers();
+});
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0)) await cleanup();
+});
+
+describe("resolveBykitMcpLaunch", () => {
+  it("returns { command, args: ['mcp'] } when bykitInstructions is enabled and version >= 0.4.9", async () => {
+    const host = createStore();
+    const launch = await resolveBykitMcpLaunch(host, {
+      bundledPath: () => "C:\\Users\\demo\\AppData\\bycoda\\bin\\bykit.exe",
+      bundledVersion: () => MINIMUM_BYKIT_MCP_VERSION,
+    });
+    expect(launch).toEqual({
+      command: "C:\\Users\\demo\\AppData\\bycoda\\bin\\bykit.exe",
+      args: ["mcp"],
+    });
+  });
+
+  it("returns undefined when bykitInstructions is disabled", async () => {
+    const host = createStore();
+    await saveBykitEnabled(host, false);
+    const launch = await resolveBykitMcpLaunch(host, {
+      bundledPath: () => "/opt/bycoda/bin/bykit",
+      bundledVersion: () => "0.4.10",
+    });
+    expect(launch).toBeUndefined();
+  });
+
+  it("returns undefined when the active bykit version is older than 0.4.9", async () => {
+    const host = createStore();
+    expect(
+      await resolveBykitMcpLaunch(host, {
+        bundledPath: () => "/opt/bycoda/bin/bykit",
+        bundledVersion: () => "0.4.8",
+      }),
+    ).toBeUndefined();
+  });
+
+  it("re-resolves after resetBykitCache() (e.g. when BykitUpdater installs a newer version)", async () => {
+    const host = createStore();
+    let currentVersion = "0.4.8";
+    const lookup = vi.fn(async () => "/usr/local/bin/bykit");
+    const probeVersion = vi.fn(async () => currentVersion);
+    let now = 1_000;
+
+    const first = await resolveBykitMcpLaunch(host, {
+      bundledPath: () => undefined,
+      lookup,
+      probeVersion,
+      now: () => now,
+    });
+    expect(first).toBeUndefined();
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(probeVersion).toHaveBeenCalledTimes(1);
+
+    // Cached within 60s before reset
+    now += 10_000;
+    currentVersion = "0.4.10";
+    const cached = await resolveBykitMcpLaunch(host, {
+      bundledPath: () => undefined,
+      lookup,
+      probeVersion,
+      now: () => now,
+    });
+    expect(cached).toBeUndefined();
+    expect(lookup).toHaveBeenCalledTimes(1);
+
+    // Resetting cache (as BykitUpdater does) picks up the new version immediately
+    resetBykitCache();
+    const updated = await resolveBykitMcpLaunch(host, {
+      bundledPath: () => undefined,
+      lookup,
+      probeVersion,
+      now: () => now,
+    });
+    expect(updated).toEqual({ command: "/usr/local/bin/bykit", args: ["mcp"] });
+    expect(lookup).toHaveBeenCalledTimes(2);
+    expect(probeVersion).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects binary paths with control characters", async () => {
+    const host = createStore();
+    expect(
+      await resolveBykitMcpLaunch(host, {
+        bundledPath: () => "/opt/bykit\nmalicious",
+        bundledVersion: () => "0.4.10",
+      }),
+    ).toBeUndefined();
+  });
+});

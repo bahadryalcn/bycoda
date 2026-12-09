@@ -105,10 +105,10 @@ export function formatBykitHint(options?: {
   const nativeFiles = hasNativeFileTools(options?.harness);
   const ownerQueries =
     profile === "windows"
-      ? "map, find, symbol, refs, diff, json, sql, port, http"
+      ? "map, find, symbol, refs, diff, json, sql, port, http, page/shot"
       : hasRg
-        ? "map, symbol, refs, diff, json, sql, port"
-        : "map, find, symbol, refs, diff, json, sql, port";
+        ? "map, symbol, refs, diff, json, sql, port, page/shot"
+        : "map, find, symbol, refs, diff, json, sql, port, page/shot";
   const childQueries =
     profile === "windows" || !hasRg
       ? "map, find, symbol, refs, diff, json, sql"
@@ -116,14 +116,17 @@ export function formatBykitHint(options?: {
   const queries = role === "child" ? childQueries : ownerQueries;
 
   if (nativeFiles) {
-    const windowsNote =
-      profile === "windows"
-        ? " On Windows, avoid script-editing existing files (CRLF/LF & UTF-8 risk)."
-        : "";
     if (role === "child") {
+      const windowsNote =
+        profile === "windows"
+          ? " On Windows, avoid script-editing existing files (CRLF/LF & UTF-8 risk)."
+          : "";
       return `Use bykit run -- <test/build> for compact errors/logs, and bykit for ${queries}.${windowsNote}`;
     }
-    return `Use bykit run -- <test/build> for compact errors/logs, and bykit for ${queries} (bykit <cmd> --help).${windowsNote}`;
+    if (profile === "windows") {
+      return `Prefer bykit_batch MCP for multi-file reads/searches, bykit run -- <test/build> for compact logs, and bykit for ${queries}. Avoid script-editing (CRLF/LF & UTF-8).`;
+    }
+    return `Prefer bykit_batch MCP for multi-file reads/searches, bykit run -- <test/build> for compact logs, and bykit for ${queries} (bykit <cmd> --help).`;
   }
 
   if (role === "child") {
@@ -132,7 +135,7 @@ export function formatBykitHint(options?: {
   }
   const edit =
     profile === "windows"
-      ? "edit (stdin, preserves CRLF/LF & UTF-8; see bykit skill, bykit <cmd> --help)"
-      : "edit (stdin; see bykit skill, bykit <cmd> --help)";
-  return `Use bykit run -- <test/build> for compact errors/logs, and bykit for ${queries}, ${edit}.`;
+      ? "edit (stdin, CRLF/LF & UTF-8; bykit <cmd> --help)"
+      : "edit (stdin; bykit <cmd> --help)";
+  return `Use bykit_batch MCP for multi-file reads/searches, bykit run -- <test/build> for logs, and bykit for ${queries}, ${edit}.`;
 }

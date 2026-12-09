@@ -712,6 +712,15 @@ Connect another computer using an SSH forward to the loopback port.`);
       if (!found || found.session.modelSettings?.delegationParent) return false;
       return (await engine.runtimeToolCapabilities?.(found.session, "owner"))?.desktop === true;
     };
+    const { resolveBykitMcpLaunch } = await import("./bykit/bykit-mcp");
+    const { bycodaMcpOnly, nativeReadOnly } =
+      await import("../src/integrations/harness/core/nativeToolLimits");
+    backend.bykitMcp = async (sessionId) => {
+      const found = await store.session(sessionId.replace(/#\d+$/, "")).catch(() => undefined);
+      const settings = found?.session.modelSettings;
+      if (nativeReadOnly(settings) || bycodaMcpOnly(settings)) return undefined;
+      return resolveBykitMcpLaunch(store);
+    };
     await engine.ready;
     boot?.phase("runtimes");
     const { createSessionIdleGate } = await import("./providers/provider-children-idle");

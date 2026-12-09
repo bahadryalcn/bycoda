@@ -201,6 +201,15 @@ export class AcpClient {
       ]).then(([bridge, logs, conversation]) => {
         const value = params as Record<string, unknown>;
         const servers = Array.isArray(value.mcpServers) ? value.mcpServers : [];
+        const existingNames = new Set(
+          servers
+            .map((server) =>
+              server && typeof server === "object"
+                ? (server as { name?: unknown }).name
+                : undefined,
+            )
+            .filter((name): name is string => typeof name === "string"),
+        );
         return rpc.request<T>(
           method,
           {
@@ -222,7 +231,9 @@ export class AcpClient {
               ...runtimeLogsAcpServers(
                 conversation?.hubGroups?.includes("runtime-logs") ? null : logs,
               ),
-              ...conversationToolsAcpServers(conversation, this.options.provider),
+              ...conversationToolsAcpServers(conversation, this.options.provider).filter(
+                (server) => server.name !== "bykit" || !existingNames.has("bykit"),
+              ),
             ],
           },
           timeoutMs,

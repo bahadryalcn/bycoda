@@ -19,6 +19,7 @@ import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { saveDisabledModels } from "../providers/disabled-models";
 import { saveDisabledProviders } from "../providers/disabled-providers";
 import { readBykitStatus, saveBykitAutoUpdate, saveBykitEnabled } from "../bykit/bykit-hint";
+import { clearConversationToolsBridgeCache } from "../../src/integrations/harness/core/conversationToolsBridge";
 import { readAgentDevicesEnabled, saveAgentDevicesEnabled } from "../devices/device-agent-access";
 import { deviceRecordingsOf } from "../devices/device-recording";
 import { handleSshSourceRpc, type SshSourceMethod } from "../devices/ssh/ssh-source-rpc";
@@ -169,8 +170,10 @@ export async function handleDevicesRpc(
         request.params.disabledModels !== undefined
       )
         dependencies.invalidateModelCatalog();
-      if (request.params.bykitInstructions !== undefined)
+      if (request.params.bykitInstructions !== undefined) {
         await saveBykitEnabled(dependencies.engine.store, request.params.bykitInstructions);
+        clearConversationToolsBridgeCache();
+      }
       if (request.params.bykitAutoUpdate !== undefined)
         await saveBykitAutoUpdate(dependencies.engine.store, request.params.bykitAutoUpdate);
       if (request.params.stallProfiles !== undefined)
@@ -194,6 +197,7 @@ export async function handleDevicesRpc(
     }
     case "bykit.update.install": {
       const result = await dependencies.bykitUpdater.installUpdate();
+      clearConversationToolsBridgeCache();
       const bykitStatus = await readBykitStatus(dependencies.engine.store, {
         updater: dependencies.bykitUpdater,
       });

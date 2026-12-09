@@ -1,21 +1,28 @@
 import {
   opencodeConfigContent,
   parseExternalMcp,
+  type BykitMcpLaunch,
 } from "../../src/integrations/harness/core/externalMcpLaunch";
 
 /**
- * Environment that points an OpenCode child at the MCP hub: the Host's published
- * `externalMcp` fragment becomes OpenCode's inline config (`OPENCODE_CONFIG_CONTENT`),
- * which OpenCode merges after the user's global file, so hub-hosted stdio servers are
- * disabled there and reached over HTTP instead. Invalid or absent metadata yields no env.
+ * Environment that points an OpenCode child at the MCP hub and default read-only `bykit` MCP:
+ * the Host's published `externalMcp` fragment and optional `bykitMcp` launch become OpenCode's
+ * inline config (`OPENCODE_CONFIG_CONTENT`), which OpenCode merges after the user's global file.
+ * OpenCode v2's shared `service` daemon has no per-session child launch environment, so this
+ * applies to child-spawned `serve` (v1) and `acp` (v2) processes only.
  */
-export function opencodeLaunchEnv(published: unknown, version: 1 | 2): Record<string, string> {
+export function opencodeLaunchEnv(
+  published: unknown,
+  version: 1 | 2,
+  bykitMcp?: BykitMcpLaunch,
+): Record<string, string> {
   const fragment =
     published && typeof published === "object" && "externalMcp" in published
       ? (published as { externalMcp: unknown }).externalMcp
       : undefined;
   const external = parseExternalMcp(fragment);
-  const content = external ? opencodeConfigContent(external, version) : undefined;
+  const content =
+    external || bykitMcp ? opencodeConfigContent(external, version, bykitMcp) : undefined;
   return content ? { OPENCODE_CONFIG_CONTENT: content } : {};
 }
 

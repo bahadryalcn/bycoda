@@ -12,6 +12,7 @@ import {
   type SessionToolCapability,
 } from "./sessions/session-tools-relay";
 import { withBundledBykit } from "./bykit/bykit-path";
+import type { BykitMcpLaunch } from "./bykit/bykit-mcp";
 import type { SessionCaller, SessionHubLaunch } from "./sessions/session-caller";
 import { authorizeSocialAcpFrame } from "./social/social-tools";
 import { authorizeRuntimeLogsAcpFrame, type RuntimeLogAccess } from "./execution/runtime-log-tools";
@@ -136,6 +137,7 @@ type ToolPreparation = {
 
 export class HostChildBackend implements ChildBackend {
   desktopControlEnabled?: (sessionId: string) => Promise<boolean>;
+  bykitMcp?: (sessionId: string) => Promise<BykitMcpLaunch | undefined>;
   private readonly reportGrantWarning = createProbeGrantWarningFilter();
   private readonly toolRelay = new SessionToolsRelay();
   private readonly preparedTools = new Map<string, ToolPreparation>();
@@ -346,6 +348,10 @@ export class HostChildBackend implements ChildBackend {
         await Promise.all(
           (["social", "runtime-logs"] as const).map((group) => this.prepareTool(id, tools, group)),
         );
+      const bykitMcp =
+        tool && toolGroup === "conversation"
+          ? await this.bykitMcp?.(id).catch(() => undefined)
+          : undefined;
       return (
         tool
           ? {
@@ -360,6 +366,7 @@ export class HostChildBackend implements ChildBackend {
                   }
                 : {}),
               ...(await this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId, id, this.wiredOf)),
+              ...(bykitMcp ? { bykitMcp } : {}),
             }
           : null
       ) as T;
@@ -985,13 +992,14 @@ export class HostChildBackend implements ChildBackend {
           args.binaryProvider === "opencode" &&
           (launchArgs[0] === "acp" || launchArgs[0] === "serve")
         ) {
-          const published = await this.mcpHub?.externalMcp(
-            tool.mcpUrl,
-            tool.projectId,
-            id,
-            this.wiredOf,
+          const [published, bykitMcp] = await Promise.all([
+            this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId, id, this.wiredOf),
+            this.bykitMcp?.(id).catch(() => undefined),
+          ]);
+          Object.assign(
+            env,
+            opencodeLaunchEnv(published, launchArgs[0] === "acp" ? 2 : 1, bykitMcp),
           );
-          Object.assign(env, opencodeLaunchEnv(published, launchArgs[0] === "acp" ? 2 : 1));
         }
       }
       const prepareToolsMs = Math.round(elapsedSince(prepareToolsStart));
