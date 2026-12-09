@@ -4,8 +4,7 @@ import { createStore } from "../../../shared/lib/store";
 
 /** The worktree a project's header is focused on; the project folder is one too. It scopes
  * the Changes panel and where new sessions start; the session list always shows every
- * session. No focus means "All repositories": the Changes overview, and new sessions start
- * in the project folder. Kept for this run only: the app reopens on All repositories. */
+ * session. No focus defaults to the project's primary working copy. */
 export type WorktreeFocus = { path: string; branch: string | null };
 
 const listeners = createStore();

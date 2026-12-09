@@ -16462,5 +16462,6 @@
   "Shade every other project group and grouped project row.": "Cieniuj co drugą grupę projektów i wiersze wewnątrz grup.",
   "Shade every other session row in the sidebar.": "Cieniuj co drugi wiersz sesji na pasku bocznym.",
   "Shade every other session folder row in the sidebar.": "Cieniuj co drugi wiersz folderów sesji na pasku bocznym.",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensywność odcienia naprzemiennych wierszy. Podświetlenie, zaznaczenie i własne kolory pozostają widoczne powyżej."
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensywność odcienia naprzemiennych wierszy. Podświetlenie, zaznaczenie i własne kolory pozostają widoczne powyżej.",
+  "No open pull request": "Brak otwartego pull requesta"
 }

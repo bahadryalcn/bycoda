@@ -16462,5 +16462,6 @@
   "Shade every other project group and grouped project row.": "Sfuma una riga sì e una no per i gruppi di progetti e i relativi progetti.",
   "Shade every other session row in the sidebar.": "Sfuma una riga sì e una no per le sessioni nella barra laterale.",
   "Shade every other session folder row in the sidebar.": "Sfuma una riga sì e una no per le cartelle di sessioni nella barra laterale.",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensità della tinta per le righe alternate. Passaggio del mouse, selezione e colori personalizzati restano visibili sopra."
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensità della tinta per le righe alternate. Passaggio del mouse, selezione e colori personalizzati restano visibili sopra.",
+  "No open pull request": "Nessuna pull request aperta"
 }

@@ -89,7 +89,19 @@ it("shares a saved auto fetch preference with every subscribed panel", () => {
   }
 });
 
-function Panel({ repositories }: { repositories?: SectionRepositoryChoice }) {
+function Panel({
+  repositories,
+  pullRequestBranch,
+  hasRemote,
+  canCreatePr,
+  onCreatePr,
+}: {
+  repositories?: SectionRepositoryChoice;
+  pullRequestBranch?: string;
+  hasRemote?: boolean;
+  canCreatePr?: boolean;
+  onCreatePr?: () => void;
+}) {
   const pane = useRef<HTMLDivElement>(null);
   const preferences = usePanelPreferencesMenu({
     autoFetch: false,
@@ -111,6 +123,10 @@ function Panel({ repositories }: { repositories?: SectionRepositoryChoice }) {
       onOpenCommit: vi.fn(),
       paneRef: pane,
       repositories,
+      pullRequestBranch,
+      hasRemote,
+      canCreatePr,
+      onCreatePr,
     }),
   );
 }
@@ -168,13 +184,37 @@ it("hides and restores a section from the panel's context menu and remembers the
   expect(sections()).toEqual(["graph"]);
 });
 
-it("lets the pull request section be hidden like the others", async () => {
-  await act(async () => root.render(createElement(Panel)));
+it("lets the pull request section be hidden like the others and shows a header even without an open PR", async () => {
+  const onCreatePr = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(Panel, {
+        pullRequestBranch: "outdated-no-pr",
+        hasRemote: false,
+        canCreatePr: true,
+        onCreatePr,
+      }),
+    ),
+  );
+  // Always visible when enabled, matching Stashes and Graph.
+  expect(host.querySelector("[data-git-pull-request-empty]")).not.toBeNull();
+  const createButton = host.querySelector<HTMLButtonElement>('button[aria-label="Create PR"]')!;
+  expect(createButton).not.toBeNull();
+  await act(async () => createButton.click());
+  expect(onCreatePr).toHaveBeenCalledOnce();
+  // Expanding the collapsed header explains why no PR is shown.
+  const toggle = host.querySelector<HTMLButtonElement>(
+    "[data-git-pull-request-empty] button[aria-expanded]",
+  )!;
+  await act(async () => toggle.click());
+  expect(host.textContent).toContain("No remote");
+
   await rightClick(host.querySelector("header")!);
   await pick("Pull request");
   expect(JSON.parse(localStorage.getItem("bycoda.gitPanelSections")!)).toMatchObject({
     pullRequest: false,
   });
+  expect(host.querySelector("[data-git-pull-request]")).toBeNull();
 });
 
 it("shows the chosen overview repository's open pull request from its own branch", async () => {

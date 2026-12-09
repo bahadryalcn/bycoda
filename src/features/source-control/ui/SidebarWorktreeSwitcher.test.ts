@@ -117,7 +117,7 @@ it("requests a switch without publishing the destination and permits a newer sel
   expect(worktreeFocus("/picker")).toBeUndefined();
   await render(true);
   expect(trigger().getAttribute("aria-busy")).toBe("true");
-  expect(copyName()).toBe("All repositories");
+  expect(copyName()).toBe("main");
   await act(async () => trigger().click());
   await act(async () => option("feature-b").click());
   expect(select).toHaveBeenLastCalledWith({
@@ -134,7 +134,7 @@ it("shows a switch failure in the reopened picker", async () => {
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(
     "Couldn’t switch worktree",
   );
-  expect(copyName()).toBe("All repositories");
+  expect(copyName()).toBe("main");
 });
 
 it("names the project and the focused working copy in the trigger", async () => {
@@ -178,7 +178,6 @@ it("supports keyboard navigation and clears search after dismissal", async () =>
   await press("ArrowDown", trigger());
   await press("ArrowDown");
   await press("ArrowDown");
-  await press("ArrowDown");
   await press("Enter");
   expect(select).toHaveBeenLastCalledWith({
     path: "/picker-b",
@@ -191,7 +190,7 @@ it("supports keyboard navigation and clears search after dismissal", async () =>
   expect(trigger().getAttribute("aria-expanded")).toBe("false");
   await act(async () => trigger().click());
   expect(search().value).toBe("");
-  expect(document.querySelectorAll('[role="option"]')).toHaveLength(4);
+  expect(document.querySelectorAll('[role="option"]')).toHaveLength(3);
 });
 
 it.each(["click", "Enter"])(
@@ -355,11 +354,10 @@ it("labels detached and folder-only working copies with the shared messages", as
   ).toBe("Detached abcdef1");
   await act(async () => trigger().click());
   const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
-  expect(options).toHaveLength(3);
-  expect(options[0]!.textContent).toContain("All repositories");
+  expect(options).toHaveLength(2);
+  expect(options[0]!.textContent).toContain("Detached abcdef1");
+  expect(options[0]!.textContent).not.toContain("Project folder");
   expect(options[1]!.textContent).toContain("Detached abcdef1");
-  expect(options[1]!.textContent).not.toContain("Project folder");
-  expect(options[2]!.textContent).toContain("Detached abcdef1");
 });
 
 it("hides missing and prunable worktrees and lists dirty ones before clean ones", async () => {
@@ -379,42 +377,20 @@ it("hides missing and prunable worktrees and lists dirty ones before clean ones"
   await render();
   await act(async () => trigger().click());
   const titles = [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent);
-  expect(titles).toHaveLength(4);
-  expect(titles[0]).toContain("All repositories");
+  expect(titles).toHaveLength(3);
   // Worktrees with changes lead; the project folder follows, then the clean ones.
-  expect(titles[1]).toContain("dirty");
-  expect(titles[2]).toContain("main");
-  expect(titles[3]).toContain("clean");
+  expect(titles[0]).toContain("dirty");
+  expect(titles[1]).toContain("main");
+  expect(titles[2]).toContain("clean");
 });
 
-it("lists All repositories first, selected by default, and picks it as no focus", async () => {
-  setWorktreeFocus("/picker", { path: "/picker-a", branch: "feature-a" });
+it("defaults to the primary worktree without an All repositories row", async () => {
   await render();
+  expect(copyName()).toBe("main");
+  expect(trigger().querySelector("svg.lucide-git-branch")).not.toBeNull();
   await act(async () => trigger().click());
-  const first = document.querySelector<HTMLButtonElement>('[role="option"]')!;
-  expect(first.textContent).toContain("All repositories");
-  expect(first.getAttribute("aria-selected")).not.toBe("true");
-  await act(async () => first.click());
-  expect(select).toHaveBeenLastCalledWith(undefined);
-});
-
-it("marks All repositories selected without a focus and hides it for one worktree", async () => {
-  await render();
-  await act(async () => trigger().click());
-  const first = document.querySelector<HTMLButtonElement>('[role="option"]')!;
-  expect(first.textContent).toContain("All repositories");
-  expect(first.getAttribute("aria-selected")).toBe("true");
-  await typeQuery("feature");
   expect(option("All repositories")).toBeUndefined();
-
-  vi.mocked(useProjectWorktrees).mockReturnValue({
-    data: { worktrees: [tree("/picker", "main", true)], defaultRoot: "/w" },
-    refresh,
-  });
-  await render();
-  await typeQuery("");
-  expect(option("All repositories")).toBeUndefined();
-  expect(trigger().textContent).toBe("pickermain");
+  expect(option("main").getAttribute("aria-selected")).toBe("true");
 });
 
 it("treats the project folder as a real focus and keeps it while listed", async () => {
@@ -442,11 +418,11 @@ it("uses only the branch icon between the project and branch names", async () =>
   expect(trigger().textContent).not.toContain("/picker-a");
 });
 
-it("names the project and All repositories without a branch icon when none is selected", async () => {
+it("shows the primary branch with a branch icon when no explicit focus is set", async () => {
   await render();
-  expect(copyName()).toBe("All repositories");
-  expect(trigger().querySelector("svg.lucide-git-branch")).toBeNull();
-  expect(trigger().querySelector("svg.lucide-chevron-right")).not.toBeNull();
+  expect(copyName()).toBe("main");
+  expect(trigger().querySelector("svg.lucide-git-branch")).not.toBeNull();
+  expect(trigger().querySelector("svg.lucide-chevron-right")).toBeNull();
 });
 
 it("shows only the branch identity when the header already names the project", async () => {
@@ -457,7 +433,7 @@ it("shows only the branch identity when the header already names the project", a
   expect(trigger().querySelector("svg.lucide-chevron-right")).toBeNull();
 });
 
-it("lists the picker as the repository list: changes, project folder, other, agent worktrees", async () => {
+it("lists changes, project folder, other worktrees, and collapses clean agent worktrees by default", async () => {
   vi.mocked(useProjectWorktrees).mockReturnValue({
     data: { worktrees: mixedTrees(), defaultRoot: "/picker-worktrees" },
     refresh,
@@ -465,11 +441,13 @@ it("lists the picker as the repository list: changes, project folder, other, age
   await render();
   await act(async () => trigger().click());
   const options = [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent);
-  expect(options[0]).toContain("All repositories");
-  expect(options[1]).toContain("feat/dirty-one");
-  expect(options[2]).toContain("main");
-  expect(options[3]).toContain("feat/ahead-one");
-  expect(options[4]).toContain("by/clean-one");
+  expect(options[0]).toContain("feat/dirty-one");
+  expect(options[1]).toContain("main");
+  expect(options[2]).toContain("feat/ahead-one");
+  expect(options[3]).toContain("Agent worktrees · 1");
+  // Expanding reveals the clean agent worktree under its group heading.
+  await act(async () => option("Agent worktrees · 1").click());
+  expect(option("by/clean-one")).toBeDefined();
   const headings = [...document.querySelectorAll('[role="group"] > [role="presentation"]')].map(
     (node) => node.textContent,
   );
@@ -490,19 +468,20 @@ it("shows each picker row once with no text marker; agent worktrees get the agen
   expect(dirty.textContent).not.toContain("/picker-worktrees");
   // The change dot is named for assistive tech.
   expect(dirty.querySelector('[aria-label="Changes"]')).not.toBeNull();
-  expect(option("by/clean-one").querySelector('[aria-label="Changes"]')).toBeNull();
   expect(option("feat/ahead-one").textContent).toContain("↑2");
   // No text markers: the project folder and the session checkout carry no label.
   expect(option("main").textContent).not.toContain("Project folder");
   expect(option("main").textContent).not.toContain("This session");
-  // Agent worktrees: robot icon, no hash-like folder name.
+  // Expand collapsed agent worktrees: robot icon, no hash-like folder name.
+  await act(async () => option("Agent worktrees · 1").click());
   const agent = option("by/clean-one");
+  expect(agent.querySelector('[aria-label="Changes"]')).toBeNull();
   expect(agent.querySelector("svg.lucide-bot")).not.toBeNull();
   expect(agent.querySelector("svg.lucide-git-branch")).toBeNull();
   expect(agent.textContent).not.toContain("clean-one" + "clean-one");
 });
 
-it("collapses a long agent group to five rows and expands it from the more row", async () => {
+it("collapses clean agent worktrees behind one row and expands them on click", async () => {
   const agents = Array.from({ length: 8 }, (_, index) => ({
     ...tree("/picker-worktrees/a" + index, "by/a" + index),
     unpushed: index,
@@ -518,22 +497,19 @@ it("collapses a long agent group to five rows and expands it from the more row",
   await act(async () => trigger().click());
   const names = () =>
     [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent);
-  expect(names().filter((name) => name?.includes("by/a"))).toHaveLength(5);
-  const more = names().find((name) => name?.includes("3 more"));
-  expect(more).toBeDefined();
+  expect(names().filter((name) => name?.includes("by/a"))).toHaveLength(0);
+  const toggle = option("Agent worktrees · 8");
+  expect(toggle).toBeDefined();
+  await act(async () => toggle.click());
+  expect(select).not.toHaveBeenCalled();
+  expect(names().filter((name) => name?.includes("by/a"))).toHaveLength(8);
   const headings = [...document.querySelectorAll('[role="group"] > [role="presentation"]')].map(
     (node) => node.textContent,
   );
   expect(headings).toEqual(["Agent worktrees · 8"]);
-  const row = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((node) =>
-    node.textContent?.includes("3 more"),
-  )!;
-  await act(async () => row.click());
-  expect(select).not.toHaveBeenCalled();
-  expect(names().filter((name) => name?.includes("by/a"))).toHaveLength(8);
 });
 
-it("shows the total and per-worktree counts of uncommitted files, with no chip for an unknown state", async () => {
+it("shows per-worktree counts of uncommitted files, with no chip for an unknown state", async () => {
   vi.mocked(useProjectWorktrees).mockReturnValue({
     data: {
       worktrees: [
@@ -550,7 +526,6 @@ it("shows the total and per-worktree counts of uncommitted files, with no chip f
   try {
     await render();
     await act(async () => trigger().click());
-    expect(option("All repositories").textContent).toContain("324");
     expect(option("feat/dirty-one").textContent).toContain("321");
     expect(option("feat/unknown").querySelector('[aria-label^="Changes"]')).toBeNull();
     expect(option("feat/unknown").textContent).not.toContain("↑");

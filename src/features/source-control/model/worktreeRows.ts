@@ -128,12 +128,18 @@ export function worktreeRows(
   );
 }
 
-/** Agent rows shown before "… N more". */
-export const AGENT_ROWS_SHOWN = 5;
+/** Agent rows shown before expanding the collapsed agent-worktree disclosure. */
+export const AGENT_ROWS_SHOWN = 0;
 
-/** Long agent groups collapse after five rows; `hidden` is how many `expanded` would add. */
-export function collapseAgentRows(rows: readonly WorktreeRow[], expanded: boolean) {
-  const agents = rows.filter((row) => row.group === "agent");
+/** Clean agent worktrees stay collapsed until expanded; the selected worktree stays visible. */
+export function collapseAgentRows(
+  rows: readonly WorktreeRow[],
+  expanded: boolean,
+  keepPath?: string | null,
+) {
+  const agents = rows.filter(
+    (row) => row.group === "agent" && (!keepPath || pathKey(row.path) !== pathKey(keepPath)),
+  );
   if (expanded || agents.length <= AGENT_ROWS_SHOWN) return { rows, hidden: 0 };
   const dropped = new Set(agents.slice(AGENT_ROWS_SHOWN));
   return { rows: rows.filter((row) => !dropped.has(row)), hidden: dropped.size };

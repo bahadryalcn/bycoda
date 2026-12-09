@@ -419,14 +419,14 @@ for (const [light, width, rail] of [
     await machine.click();
     await expect(machine).toBeEnabled();
     const picker = header.getByRole("button", { name: "Switch worktree" });
-    await expect(picker).toContainText("All repositories");
+    await expect(picker).toContainText("main");
     await expect(
       machine.locator("xpath=following::button[@aria-label='Switch worktree'][1]"),
     ).toBeVisible();
     await picker.click();
     const worktrees = page.getByRole("dialog", { name: "Worktrees" });
-    await expect(worktrees.getByRole("option", { name: "All repositories" })).toBeVisible();
-    await worktrees.getByRole("option", { name: "main" }).click();
+    await expect(worktrees.getByRole("option", { name: "All repositories" })).toHaveCount(0);
+    await worktrees.getByRole("option", { name: /main/ }).click();
     await expect(picker).toContainText("main");
   });
 for (const { theme, width } of themeByWidth([1280, 800])) {

@@ -16462,5 +16462,6 @@
   "Shade every other project group and grouped project row.": "Jede zweite Projektgruppe und gruppierte Projektzeile tönen.",
   "Shade every other session row in the sidebar.": "Jede zweite Sitzungszeile in der Seitenleiste tönen.",
   "Shade every other session folder row in the sidebar.": "Jede zweite Sitzungsordner-Zeile in der Seitenleiste tönen.",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Tönungsstärke für abwechselnde Zeilen. Hover, Auswahl und eigene Farben bleiben darüber sichtbar."
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Tönungsstärke für abwechselnde Zeilen. Hover, Auswahl und eigene Farben bleiben darüber sichtbar.",
+  "No open pull request": "Kein offener Pull Request"
 }

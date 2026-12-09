@@ -2,14 +2,12 @@ import type { ReactNode, RefObject } from "react";
 import { PickerList, usePickerList } from "../../../shared/ui/picker";
 import { t } from "../../../shared/i18n/git";
 import { pathKey } from "../../../shared/lib/paths";
-import { Bot, FolderTree, GitBranch } from "../../../shared/ui/icons";
+import { Bot, ChevronRight, GitBranch } from "../../../shared/ui/icons";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { CheckoutIdentity, CheckoutStatus } from "./CheckoutIdentity";
 import { collapseAgentRows, worktreeGroupLabel, type WorktreeRow } from "../model/worktreeRows";
 
-/** Active-path marker of the leading "All repositories" row. */
-export const ALL_WORKTREES_ACTIVE = "*all-worktrees*";
-/** Active-path marker of the "… N more" row that ends a long agent group. */
+/** Active-path marker of the collapsed agent-worktree disclosure row. */
 export const MORE_AGENTS_ACTIVE = "*more-agents*";
 
 /**
@@ -25,7 +23,6 @@ export function useWorktreeList({
   inputRef,
   disabled = false,
   trailing,
-  all,
   counts,
   agentsExpanded = false,
   onExpandAgents,
@@ -41,31 +38,21 @@ export function useWorktreeList({
   /** Non-interactive end content of a row, e.g. open tabs. */
   trailing?: (row: WorktreeRow) => ReactNode;
   onPick: (row: WorktreeRow) => void;
-  /** A leading "All repositories" row; `selected` takes the place of `value`. */
-  all?: { selected: boolean; onPick: () => void; changes?: number };
   /** Uncommitted file count per worktree (by `pathKey`); a row without one shows a plain dot when dirty. */
   counts?: ReadonlyMap<string, number>;
-  /** Long agent groups show five rows until expanded; picking "… N more" calls `onExpandAgents`. */
+  /** Clean agent worktrees stay collapsed until expanded; picking the disclosure calls `onExpandAgents`. */
   agentsExpanded?: boolean;
   onExpandAgents?: () => void;
 }) {
-  const shown = onExpandAgents ? collapseAgentRows(rows, agentsExpanded) : { rows, hidden: 0 };
+  const shown = onExpandAgents
+    ? collapseAgentRows(rows, agentsExpanded, value)
+    : { rows, hidden: 0 };
   const byKey = (key: string | null | undefined) =>
     key == null ? undefined : shown.rows.find((row) => pathKey(row.path) === key);
-  const allOption = all
-    ? [
-        {
-          value: ALL_WORKTREES_ACTIVE,
-          title: t("All repositories"),
-          icon: <FolderTree className="icon-sm shrink-0" tone="secondary" />,
-          disabled,
-          trailing: all?.changes ? <CheckoutStatus changes={all.changes} /> : undefined,
-        },
-      ]
-    : [];
+  const shownAgents = shown.rows.filter((row) => row.group === "agent").length;
+  const totalAgents = rows.filter((row) => row.group === "agent").length;
   return usePickerList({
     options: [
-      ...allOption,
       ...shown.rows.map((row) => ({
         value: pathKey(row.path),
         // The one row format: bold branch, muted folder, no text marker; the full path is the hint.
@@ -102,31 +89,36 @@ export function useWorktreeList({
         ? [
             {
               value: MORE_AGENTS_ACTIVE,
-              title: t("… {p0} more", { p0: shown.hidden }),
+              title:
+                shownAgents === 0
+                  ? t("Agent worktrees · {p0}", { p0: shown.hidden })
+                  : t("… {p0} more", { p0: shown.hidden }),
               textValue: "",
-              group: worktreeGroupLabel(
-                "agent",
-                rows.filter((row) => row.group === "agent").length,
-              ),
+              group: shownAgents === 0 ? undefined : worktreeGroupLabel("agent", totalAgents),
+              icon:
+                shownAgents === 0 ? (
+                  <Bot className="icon-sm shrink-0" tone="secondary" />
+                ) : undefined,
+              trailing:
+                shownAgents === 0 ? (
+                  <ChevronRight aria-hidden className="icon-xs shrink-0" tone="secondary" />
+                ) : undefined,
               disabled,
             },
           ]
         : []),
     ],
-    value: all?.selected ? ALL_WORKTREES_ACTIVE : value == null ? null : pathKey(value),
+    value: value == null ? null : pathKey(value),
     activeValue:
       activePath == null
         ? null
-        : activePath === ALL_WORKTREES_ACTIVE || activePath === MORE_AGENTS_ACTIVE
+        : activePath === MORE_AGENTS_ACTIVE
           ? activePath
           : pathKey(activePath),
     onActiveValueChange: (key) =>
-      onActivePathChange(
-        key === ALL_WORKTREES_ACTIVE || key === MORE_AGENTS_ACTIVE ? key : byKey(key)?.path,
-      ),
+      onActivePathChange(key === MORE_AGENTS_ACTIVE ? key : byKey(key)?.path),
     inputRef,
     onChange: (key) => {
-      if (key === ALL_WORKTREES_ACTIVE) return all?.onPick();
       if (key === MORE_AGENTS_ACTIVE) return onExpandAgents?.();
       const row = byKey(key);
       if (row) onPick(row);

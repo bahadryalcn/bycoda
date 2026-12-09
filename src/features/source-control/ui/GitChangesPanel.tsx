@@ -760,7 +760,20 @@ export function GitChangesPanel({
           selectedSha={selectedSha}
           onOpenCommit={onOpenCommit}
           paneRef={paneRef}
-          pullRequestBranch={index.remote ? (index.branch ?? undefined) : undefined}
+          pullRequestBranch={index.branch ?? undefined}
+          hasRemote={Boolean(index.remote)}
+          canCreatePr={Boolean(
+            index.remote &&
+            index.branch &&
+            index.defaultBranch &&
+            index.branch !== index.defaultBranch &&
+            files.length === 0 &&
+            conflicts.length === 0 &&
+            (index.aheadOfDefault ?? 0) > 0 &&
+            (index.behind ?? 0) === 0 &&
+            !busy,
+          )}
+          onCreatePr={() => void changesRef.current?.createPr?.()}
         />
       ) : null}
     </div>
@@ -1268,6 +1281,7 @@ function ChangedFiles({
   useLayoutEffect(() => {
     actionsRef.current = {
       refreshPr: reloadPr,
+      createPr,
       commit: (options) => commit(false, false, options),
       runAll,
     };

@@ -16462,5 +16462,6 @@
   "Shade every other project group and grouped project row.": "Nuancer une ligne sur deux pour les groupes de projets et leurs projets.",
   "Shade every other session row in the sidebar.": "Nuancer une ligne sur deux pour les sessions dans la barre latérale.",
   "Shade every other session folder row in the sidebar.": "Nuancer une ligne sur deux pour les dossiers de sessions dans la barre latérale.",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensité de la teinte des lignes alternées. Le survol, la sélection et les couleurs personnalisées restent visibles au-dessus."
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensité de la teinte des lignes alternées. Le survol, la sélection et les couleurs personnalisées restent visibles au-dessus.",
+  "No open pull request": "Aucune pull request ouverte"
 }

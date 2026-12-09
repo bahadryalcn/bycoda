@@ -8,12 +8,19 @@ import {
 } from "react";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { t, useLocale, useT } from "../../../shared/i18n/git";
+import { Button } from "../../../shared/ui/Button";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
 import { Divider } from "../../../shared/ui/Divider";
+import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineMessage } from "../../../shared/ui/InlineError";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
+import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
+import { Plus } from "../../../shared/ui/icons";
 import type { GitHistoryCommit } from "../../../platform/tauri/fs";
 import { useDiffIndex } from "../hooks/useDiffIndex";
+import { GitFeedback } from "./GitFeedback";
 import {
   saveGitPanelSection,
   useGitPanelSections,
@@ -49,6 +56,9 @@ export function GitPanelSections({
   paneRef,
   repositories,
   pullRequestBranch,
+  hasRemote,
+  canCreatePr = false,
+  onCreatePr,
 }: {
   cwd: string;
   enabled: boolean;
@@ -59,10 +69,16 @@ export function GitPanelSections({
   /** Lets the user choose which repository of an overview these sections show. */
   repositories?: SectionRepositoryChoice;
   /**
-   * The checked-out branch with a remote; its open pull request shows above the graph.
+   * The checked-out branch; its open pull request (or empty PR header) shows above the graph.
    * An overview leaves it out and reads the chosen repository's branch itself.
    */
   pullRequestBranch?: string;
+  /** Whether the repository has a remote configured for pull request lookups. */
+  hasRemote?: boolean;
+  /** Whether Create PR is currently eligible on this branch. */
+  canCreatePr?: boolean;
+  /** Opens/runs the Create PR action for the focused branch. */
+  onCreatePr?: () => void;
 }) {
   useLocale();
   const shown = useGitPanelSections();
@@ -87,8 +103,9 @@ export function GitPanelSections({
   // Overview rows can include folders that only contain child repositories.
   if (repositories && (!index || index.repository === false)) return null;
   // An overview names no branch; the chosen repository's own index does.
-  const prBranch =
-    pullRequestBranch ?? (repositories && index?.remote ? (index.branch ?? undefined) : undefined);
+  const prBranch = pullRequestBranch ?? (repositories ? (index?.branch ?? undefined) : undefined);
+  const prHasRemote =
+    hasRemote ?? (repositories ? Boolean(index?.remote) : Boolean(pullRequestBranch));
 
   return (
     <>
@@ -118,8 +135,15 @@ export function GitPanelSections({
           onOpenCommit={onOpenCommit}
         />
       ) : null}
-      {shown.pullRequest && prBranch ? (
-        <BranchPullRequest cwd={cwd} branch={prBranch} enabled={enabled} />
+      {shown.pullRequest ? (
+        <BranchPullRequest
+          cwd={cwd}
+          branch={prBranch}
+          hasRemote={prHasRemote}
+          enabled={enabled}
+          canCreatePr={canCreatePr}
+          onCreatePr={onCreatePr}
+        />
       ) : null}
       {shown.graph && graphExpanded ? (
         <GraphResizeSash
@@ -170,40 +194,104 @@ export function GitPanelSections({
 }
 
 /**
- * Shows the section only while the branch has an open pull request; its expand button and title
- * row open the app's pull request panel where the shell provides one.
+ * Always renders the Pull request section when enabled in the panel menu, matching Stashes and
+ * Graph. Shows the open PR + checks when one exists, or a compact collapsed header with Create PR.
  */
 function BranchPullRequest({
   cwd,
   branch,
+  hasRemote,
   enabled,
+  canCreatePr,
+  onCreatePr,
 }: {
   cwd: string;
-  branch: string;
+  branch?: string;
+  hasRemote: boolean;
   enabled: boolean;
+  canCreatePr: boolean;
+  onCreatePr?: () => void;
 }) {
   const translate = useT();
-  const { pr, unsupported } = usePrStatus(cwd, branch, enabled);
+  const [emptyOpen, setEmptyOpen] = useState(false);
+  const { pr, loading, unsupported, error, reload } = usePrStatus(
+    cwd,
+    hasRemote ? branch : undefined,
+    enabled && hasRemote,
+  );
   const openPullRequest = useContext(PullRequestOpenContext);
-  if (unsupported)
+  if (pr?.state === "open" && pr.url) {
+    const url = pr.url;
     return (
-      <div
-        {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0")}
-        data-git-pr-unsupported
-      >
-        <InlineMessage tone="neutral" inset="row" live="off">
-          {translate("Update bycoda Host to see pull requests.")}
-        </InlineMessage>
-      </div>
+      <GitPullRequestSection
+        cwd={cwd}
+        pr={pr}
+        onFocus={openPullRequest ? () => openPullRequest(url) : undefined}
+      />
     );
-  if (pr?.state !== "open" || !pr.url) return null;
-  const url = pr.url;
+  }
   return (
-    <GitPullRequestSection
-      cwd={cwd}
-      pr={pr}
-      onFocus={openPullRequest ? () => openPullRequest(url) : undefined}
-    />
+    <div
+      {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0")}
+      data-git-pull-request=""
+      data-git-pull-request-empty=""
+    >
+      <SectionLabel
+        className="px-1"
+        collapsible
+        expanded={emptyOpen}
+        onExpandedChange={() => setEmptyOpen((open) => !open)}
+        actions={
+          loading ? (
+            <WorkingIndicator size="xs" label={t("Checking pull request…")} />
+          ) : canCreatePr && onCreatePr && !unsupported ? (
+            <Button
+              iconOnly
+              size="sm"
+              label={t("Create PR")}
+              tooltip={t("Create PR")}
+              variant="ghost"
+              motion="none"
+              type="button"
+              onClick={onCreatePr}
+            >
+              <Plus className="icon-sm" strokeWidth={1.75} />
+            </Button>
+          ) : undefined
+        }
+      >
+        {t("Pull request")}
+      </SectionLabel>
+      {unsupported ? (
+        <div data-git-pr-unsupported>
+          <InlineMessage tone="neutral" inset="row" live="off">
+            {translate("Update bycoda Host to see pull requests.")}
+          </InlineMessage>
+        </div>
+      ) : emptyOpen ? (
+        error ? (
+          <GitFeedback title={t("Couldn’t check pull request")} detail={error} onRetry={reload} />
+        ) : loading ? (
+          <LoadingText size="caption" tone="secondary" inset="row">
+            {t("Checking pull request…")}
+          </LoadingText>
+        ) : !branch ? (
+          <EmptyState size="inline" kind="empty" inset="row" description={t("Detached HEAD")} />
+        ) : !hasRemote ? (
+          <EmptyState size="inline" kind="empty" inset="row" description={t("No remote")} />
+        ) : (
+          <EmptyState
+            size="inline"
+            kind="empty"
+            inset="row"
+            description={t("No open pull request")}
+            action={
+              canCreatePr && onCreatePr ? { label: t("Create PR"), onClick: onCreatePr } : undefined
+            }
+          />
+        )
+      ) : null}
+    </div>
   );
 }
 

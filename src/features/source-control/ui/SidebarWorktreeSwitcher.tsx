@@ -1,6 +1,6 @@
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { isListedWorktree, worktreeRows, type WorktreeRow } from "../model/worktreeRows";
-import { ALL_WORKTREES_ACTIVE, WorktreeList, useWorktreeList } from "./WorktreeList";
+import { WorktreeList, useWorktreeList } from "./WorktreeList";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -19,7 +19,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { shortSha } from "../../../shared/lib/shortSha";
 import { graphemeLength } from "../../../shared/lib/text/truncate";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
-import { AppWindow, ChevronDown, ChevronRight, GitBranch, Plus } from "../../../shared/ui/icons";
+import { AppWindow, ChevronDown, GitBranch, Plus } from "../../../shared/ui/icons";
 
 /** The sidebar title. Picking a worktree narrows the Changes panel, and the
  * sessions opened from it, to that working copy and names it here. */
@@ -69,18 +69,16 @@ export function SidebarWorktreeSwitcher({
   const search = useRef<HTMLInputElement>(null);
   const focus = useWorktreeFocus(cwd);
   const { data, error, loading, refresh } = useProjectWorktrees(cwd);
-  // No focus means "All repositories"; the project folder is a worktree like the
-  // others. The shared row builder hides worktrees that cannot be opened.
   const main = data?.worktrees.find((tree) => tree.isMain);
   const createName = query.trim();
   const rows = worktreeRows(data?.worktrees, cwd, query);
-  // One worktree has nothing to be "all" of; the row appears from two on.
-  const hasAll = worktreeRows(data?.worktrees, cwd).length > 1;
-  const showAll = hasAll && !query.trim();
-  const allSelected = hasAll && !focus;
+  const focused =
+    focus && data?.worktrees.find((tree) => pathKey(tree.path) === pathKey(focus.path));
+  const activeTree =
+    focused ?? main ?? data?.worktrees.find((tree) => pathKey(tree.path) === pathKey(cwd));
+  const selectedPath = focus?.path ?? activeTree?.path ?? cwd;
 
-  // Counts of the worktrees that have uncommitted changes: the same sections the Changes panel
-  // and its tab badge add up, so the chips and "All repositories" agree with them.
+  // Counts of the worktrees that have uncommitted changes, loaded only while the picker is open.
   const totals = useChangeTotals(changeSectionRoots(data?.worktrees, cwd), open);
   const canCreate = !!data && !error && !!createName && rows.length === 0;
 
@@ -158,38 +156,23 @@ export function SidebarWorktreeSwitcher({
 
   const list = useWorktreeList({
     rows,
-    value: focus?.path ?? main?.path ?? cwd,
-    activePath:
-      activePath ?? (showAll && allSelected ? ALL_WORKTREES_ACTIVE : null) ?? rows[0]?.path ?? null,
+    value: selectedPath,
+    activePath: activePath ?? selectedPath ?? rows[0]?.path ?? null,
     counts: totals.byRoot,
     agentsExpanded: agentsExpanded || !!query.trim(),
     onExpandAgents: () => setAgentsExpanded(true),
-    all: showAll
-      ? {
-          selected: allSelected,
-          changes: totals.ready ? totals.total : undefined,
-          onPick: () => {
-            if (creating) return;
-            onSelect?.(undefined);
-            closePicker();
-          },
-        }
-      : undefined,
     onActivePathChange: (path) => setActivePath(path ?? null),
     inputRef: search,
     disabled: creating,
     trailing: (row) => <OpenTabs stats={tabStats?.get(pathKey(row.path))} />,
     onPick: pick,
   });
-  const focused =
-    focus && data?.worktrees.find((tree) => pathKey(tree.path) === pathKey(focus.path));
-  // Shown after the project name: the focused worktree's branch, "All repositories"
-  // when several exist, or the lone project folder's branch.
+  // Shown after the project name: always the active working copy's branch or detached HEAD.
   const copyName = focus
     ? (focused?.branch ?? focus.branch ?? detachedLabel(focused?.head))
-    : hasAll
-      ? t("All repositories")
-      : (main?.branch ?? undefined);
+    : activeTree
+      ? (activeTree.branch ?? detachedLabel(activeTree.head))
+      : undefined;
   const project = projectLabel ?? projectName(cwd);
   const fullTitle = copyName ? `${project} · ${copyName}` : project;
   const shortProject = graphemeLength(project) <= 6;
@@ -259,24 +242,15 @@ export function SidebarWorktreeSwitcher({
         ) : null}
         {copyName ? (
           <>
-            {focus || !hasAll ? (
-              <GitBranch
-                aria-hidden
-                data-workspace-copy-decoration
-                className="icon-xs shrink-0"
-                tone="secondary"
-              />
-            ) : showProjectIdentity ? (
-              <ChevronRight
-                aria-hidden
-                data-workspace-copy-decoration
-                className="icon-xs shrink-0"
-                tone="secondary"
-              />
-            ) : null}
+            <GitBranch
+              aria-hidden
+              data-workspace-copy-decoration
+              className="icon-xs shrink-0"
+              tone="secondary"
+            />
             <MiddleTruncate
               mode="text"
-              tail={shortCopyName || allSelected ? 0 : 3}
+              tail={shortCopyName ? 0 : 3}
               tone="muted"
               className={copyNameWidth}
               data-workspace-copy-name

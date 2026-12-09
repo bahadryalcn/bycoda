@@ -243,5 +243,6 @@
   "Shade every other project group and grouped project row.": "Sombreia alternadamente os grupos de projetos e os projetos agrupados.",
   "Shade every other session row in the sidebar.": "Sombreia alternadamente as linhas de sessões na barra lateral.",
   "Shade every other session folder row in the sidebar.": "Sombreia alternadamente as pastas de sessões na barra lateral.",
-  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensidade do tom para linhas alternadas. Hover, seleção e cores personalizadas continuam visíveis por cima."
+  "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensidade do tom para linhas alternadas. Hover, seleção e cores personalizadas continuam visíveis por cima.",
+  "No open pull request": "Nenhum pull request aberto"
 }
