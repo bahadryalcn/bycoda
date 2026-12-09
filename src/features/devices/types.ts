@@ -15,6 +15,8 @@ export type {
 export type DeviceHostStatus = HostDeviceStatus & { touchProtocol?: 1 };
 export interface DevicePanelApi {
   touchAvailable?: () => Promise<boolean>;
+  /** Whether press and swipe accept frame pixels, which lets the panel drive iOS screens. */
+  frameInputAvailable?: () => Promise<boolean>;
   /** The machine behind this API, so a failed load reruns when it answers again. */
   environmentId?: string;
   status: () => Promise<DeviceHostStatus>;

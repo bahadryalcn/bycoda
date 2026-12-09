@@ -88,6 +88,7 @@ export const CONVERSATION_READ_ACTIONS: ReadonlySet<string> = new Set<string>([
   "devices.capture",
   "devices.control.status",
   "devices.inspect",
+  "devices.recording.status",
   "terminals.list",
   "terminals.read",
   "logs.sources",

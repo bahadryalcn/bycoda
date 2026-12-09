@@ -22,6 +22,7 @@ import {
   MCP_SIGN_IN_TOOLS,
 } from "./conversation-external-mcp-tools";
 import { HEADLESS_TOOLS } from "../headless/headless-tools";
+import { DEVICE_RECORDING_TOOLS } from "../devices/device-recording-tools";
 import {
   BYCODA_HUB_SEARCH as HUB_SEARCH,
   BYCODA_HUB_DESCRIBE as HUB_DESCRIBE,
@@ -239,7 +240,7 @@ export function managedExternalTool(
 }
 
 const CONVERSATION_ACTIONS = new Set(
-  `visuals.preview visuals.render visuals.background visuals.saveBackground visuals.applyBackground images.status images.generate crews.definitions.list crews.definition.get crews.agents.list crews.agent.get crews.runs.list files.inspect files.rename files.move files.copy files.delete files.create files.write files.list files.index files.search files.searchContent files.read git.index git.fileDiff git.branches git.worktrees automations.preview stewards.list stewards.get usage.sessions.read epics.list epics.get checkpoints.status checkpoints.diff providers.list models.list terminals.interrupt terminals.create terminals.close servers.list servers.get servers.ssh.save servers.ssh.remove servers.ssh.identity.set servers.metadata.update servers.activity.bookmark devServers.logs devServers.kill devServers.openExternal tasks.artifacts.list tasks.dependencies.list epics.create epics.replan epics.cancel epics.update epics.delete tasks.queue.pause tasks.reorder browser.annotation.start browser.annotation.hover browser.annotation.select browser.annotation.read browser.annotation.clear browser.annotation.cancel stewards.delete stewards.decline stewards.create stewards.update stewards.pause stewards.resume stewards.runNow stewards.stopRun host.limits.status shell.profiles attachments.list attachments.read crews.list crews.schema crews.inspect crews.save crews.agent.save crews.start crews.member.ask crews.active.list crews.get crews.assign crews.request crews.resolve crews.respond crews.answer crews.pause crews.stop crews.resume crews.accept crews.finish sessions.list sessions.read tools.list tools.search tools.describe tools.status tools.selfCheck tasks.create skills.search skills.read ui.workspace.list ui.workspace.status ui.workspace.open ui.workspace.close ui.tools.status ui.tools.open ui.tools.place ui.tools.close notes.list notes.read notes.create notes.update notes.delete automations.list automations.get automations.create automations.update automations.pause automations.resume automations.delete automations.runs automations.runNow automations.stopRun inbox.list inbox.providers.status inbox.providers.connections inbox.providers.list inbox.details inbox.thread inbox.comment inbox.reviewContext inbox.review inbox.prAction inbox.result inbox.jira.boards inbox.jira.board inbox.jira.transitions inbox.jira.transition inbox.jira.move machines.list devices.status devices.preflight devices.preview devices.preview.status devices.list devices.start devices.boot devices.capture devices.action terminals.list terminals.read terminals.write logs.sources logs.read logs.wait logs.monitors.list logs.monitors.start logs.monitors.stop browser.status browser.claim browser.release browser.open browser.frame browser.read browser.input browser.close browser.recording.start browser.recording.stop browser.recording.status tasks.list tasks.delete tasks.transfer tasks.notes.resolve tasks.get tasks.session.read tasks.start tasks.retry tasks.stop tasks.update tasks.review.recheck tasks.notes.read devServers.list devServers.details devServers.start devServers.stop devServers.restart resources.read secrets.request secrets.materialize secrets.list secrets.revoke secrets.run`.split(
+  `visuals.preview visuals.render visuals.background visuals.saveBackground visuals.applyBackground images.status images.generate crews.definitions.list crews.definition.get crews.agents.list crews.agent.get crews.runs.list files.inspect files.rename files.move files.copy files.delete files.create files.write files.list files.index files.search files.searchContent files.read git.index git.fileDiff git.branches git.worktrees automations.preview stewards.list stewards.get usage.sessions.read epics.list epics.get checkpoints.status checkpoints.diff providers.list models.list terminals.interrupt terminals.create terminals.close servers.list servers.get servers.ssh.save servers.ssh.remove servers.ssh.identity.set servers.metadata.update servers.activity.bookmark devServers.logs devServers.kill devServers.openExternal tasks.artifacts.list tasks.dependencies.list epics.create epics.replan epics.cancel epics.update epics.delete tasks.queue.pause tasks.reorder browser.annotation.start browser.annotation.hover browser.annotation.select browser.annotation.read browser.annotation.clear browser.annotation.cancel stewards.delete stewards.decline stewards.create stewards.update stewards.pause stewards.resume stewards.runNow stewards.stopRun host.limits.status shell.profiles attachments.list attachments.read crews.list crews.schema crews.inspect crews.save crews.agent.save crews.start crews.member.ask crews.active.list crews.get crews.assign crews.request crews.resolve crews.respond crews.answer crews.pause crews.stop crews.resume crews.accept crews.finish sessions.list sessions.read tools.list tools.search tools.describe tools.status tools.selfCheck tasks.create skills.search skills.read ui.workspace.list ui.workspace.status ui.workspace.open ui.workspace.close ui.tools.status ui.tools.open ui.tools.place ui.tools.close notes.list notes.read notes.create notes.update notes.delete automations.list automations.get automations.create automations.update automations.pause automations.resume automations.delete automations.runs automations.runNow automations.stopRun inbox.list inbox.providers.status inbox.providers.connections inbox.providers.list inbox.details inbox.thread inbox.comment inbox.reviewContext inbox.review inbox.prAction inbox.result inbox.jira.boards inbox.jira.board inbox.jira.transitions inbox.jira.transition inbox.jira.move machines.list devices.status devices.preflight devices.preview devices.preview.status devices.list devices.start devices.boot devices.capture devices.action terminals.list terminals.read terminals.write logs.sources logs.read logs.wait logs.monitors.list logs.monitors.start logs.monitors.stop browser.status browser.claim browser.release browser.open browser.frame browser.read browser.input browser.dialog browser.wait browser.appearance browser.evaluate browser.close browser.recording.start browser.recording.stop browser.recording.status tasks.list tasks.delete tasks.transfer tasks.notes.resolve tasks.get tasks.session.read tasks.start tasks.retry tasks.stop tasks.update tasks.review.recheck tasks.notes.read devServers.list devServers.details devServers.start devServers.stop devServers.restart resources.read secrets.request secrets.materialize secrets.list secrets.revoke secrets.run`.split(
     " ",
   ),
 );
@@ -276,6 +277,7 @@ for (const action of [
   CONVERSATION_ACTIONS.add(action);
 CONVERSATION_ACTIONS.add("browser.resize");
 for (const action of Object.keys(HEADLESS_TOOLS)) CONVERSATION_ACTIONS.add(action);
+for (const action of Object.keys(DEVICE_RECORDING_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(AGENT_TOOL_SCHEMAS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(LIVE_STREAM_CONVERSATION_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of ["servers.ssh.execute", "servers.ssh.status", "servers.ssh.cancel"])
@@ -357,6 +359,7 @@ const CANCELLATIONS: Record<string, string[]> = {
   "agents.reply": ["agents.cancel"],
   "browser.claim": ["browser.release"],
   "browser.recording.start": ["browser.recording.stop"],
+  "devices.recording.start": ["devices.recording.stop"],
   "browser.open": ["browser.release"],
   "browser.input": ["browser.release"],
   "browser.preview": ["browser.release"],
@@ -452,7 +455,17 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
     (action.startsWith("browser.annotation.") && action !== "browser.annotation.read")
   )
     return ["presentation"];
-  if (["browser.open", "browser.input", "browser.preview", "browser.resize"].includes(action))
+  if (
+    [
+      "browser.open",
+      "browser.input",
+      "browser.preview",
+      "browser.resize",
+      "browser.dialog",
+      "browser.appearance",
+      "browser.evaluate",
+    ].includes(action)
+  )
     return ["presentation", "execution"];
   if (action === "secrets.request") return ["presentation", "local-state"];
   if (action === "secrets.materialize" || action === "secrets.revoke") return ["local-state"];
@@ -473,7 +486,7 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
   if (/^pullRequests\.(checks\.rerun|update|respond|review|merge)$/.test(action))
     return ["external-write"];
   if (
-    /^(agents\.(delegate|consult|reply|cancel)|sessions\.(start|message)|devServers\.(start|stop|restart|kill)|images\.generate|terminals\.(write|interrupt|close|create)|devices\.(start|boot|action|preview)|tasks\.(start|retry|stop|review\.recheck)|crews\.(start|assign|member\.ask|respond|answer|stop)|automations\.(runNow|stopRun)|stewards\.(runNow|stopRun)|logs\.monitors\.(start|stop)|epics\.(create|replan|cancel)|browser\.recording\.(start|stop))$/.test(
+    /^(agents\.(delegate|consult|reply|cancel)|sessions\.(start|message)|devServers\.(start|stop|restart|kill)|images\.generate|terminals\.(write|interrupt|close|create)|devices\.(start|boot|action|preview)|tasks\.(start|retry|stop|review\.recheck)|crews\.(start|assign|member\.ask|respond|answer|stop)|automations\.(runNow|stopRun)|stewards\.(runNow|stopRun)|logs\.monitors\.(start|stop)|epics\.(create|replan|cancel)|(browser|devices)\.recording\.(start|stop))$/.test(
       action,
     )
   )
@@ -558,6 +571,7 @@ function buildManagedToolCatalog(
           action.startsWith("inbox.") ||
           /^agents\.(delegate|consult|reply)$/.test(action) ||
           action === "devices.preview" ||
+          action === "devices.recording.start" ||
           action === "terminals.create" ||
           action === "servers.ssh.execute" ||
           action === "commands.run" ||
@@ -596,7 +610,11 @@ function buildManagedToolCatalog(
       if (action.startsWith("secrets.") && action !== "secrets.list") readback = ["secrets.list"];
       if (action === "browser.preview") readback = ["browser.status", "ui.tools.status"];
       if (action === "browser.resize") readback = ["browser.frame"];
+      if (action === "browser.dialog" || action === "browser.appearance")
+        readback = ["browser.status"];
+      if (action === "browser.evaluate") readback = ["browser.read"];
       if (action.startsWith("browser.recording.")) readback = ["browser.recording.status"];
+      if (action.startsWith("devices.recording.")) readback = ["devices.recording.status"];
       if (["servers.ssh.execute", "servers.ssh.status", "servers.ssh.cancel"].includes(action))
         readback = ["servers.ssh.status"];
       if (action.startsWith("commands.run")) readback = ["commands.run.status"];

@@ -14,6 +14,7 @@ export type { HostSessionBinding } from "./model/sessionExecutionBinding";
 export type * as modelBundledHostStatusApi from "./public/bundledHostStatus";
 export type * as modelConnectionsApi from "./public/connections";
 export type * as modelHostFeatureClientApi from "./public/hostFeatureClient";
+export type * as modelServerInventoryApi from "./public/serverInventory";
 export type * as modelLocalHostApi from "./public/localHost";
 export type * as modelLocalHostServiceApi from "./public/localHostService";
 export type * as modelLocalSyncApi from "./public/localSync";

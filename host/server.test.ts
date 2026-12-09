@@ -1712,7 +1712,7 @@ it("cleans partial resources when durable initialization rejects before listenin
     await desktop.closeAsync();
     await engine.close();
     await store.close();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
   }
 });
 
@@ -2948,7 +2948,7 @@ async function setup(providers: RemoteProvider[] = ["codex"], includeClaude = fa
     await server.closeResources();
     await engine.close();
     await store.close();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
     throw error;
   }
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/rpc`;
@@ -2983,7 +2983,7 @@ async function setup(providers: RemoteProvider[] = ["codex"], includeClaude = fa
     await server.closeResources();
     await engine.close();
     await store.close();
-    rmSync(directory, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
   });
   return {
     url,
@@ -5942,7 +5942,7 @@ describe("queued messages across a host restart", () => {
       await first.close();
       server.closeAllConnections();
       await store.close();
-      rmSync(directory, { recursive: true, force: true });
+      rmSync(directory, { recursive: true, force: true, maxRetries: 5 });
     });
     await new Promise<void>((resolve) => setTimeout(resolve, 50));
     expect(send).not.toHaveBeenCalled();

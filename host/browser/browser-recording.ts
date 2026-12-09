@@ -14,7 +14,7 @@ import {
 
 export const BROWSER_RECORDING_DIRECTORY = "browser-recordings";
 export const RECORDING_FPS_OPTIONS = [4, 8, 10, 15, 30, 60] as const;
-const DEFAULT_FPS = 4;
+const DEFAULT_FPS = 10;
 /** One long poll of the live screencast; short so a stop request is honoured quickly. */
 const LIVE_WAIT_MS = 250;
 /** A live poll that returns nothing this fast is paced so a stopped cast cannot spin the loop. */

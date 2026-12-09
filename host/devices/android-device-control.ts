@@ -2,6 +2,30 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { deviceCommand } from "./device-process";
 import type { DeviceAction } from "../../src/shared/model/host-contracts/native-devices";
+import { parseAndroidDisplaySize } from "./android-device-touch";
+import { deviceLongPressMs, deviceOpenUrl, deviceScrollAmount } from "./device-action-values";
+
+/** Runtime permissions behind each `permission` name. Android has no photos permission; media-library covers it. */
+const ANDROID_PERMISSIONS: Record<string, string[]> = {
+  camera: ["android.permission.CAMERA"],
+  microphone: ["android.permission.RECORD_AUDIO"],
+  contacts: ["android.permission.READ_CONTACTS", "android.permission.WRITE_CONTACTS"],
+  notifications: ["android.permission.POST_NOTIFICATIONS"],
+  calendar: ["android.permission.READ_CALENDAR", "android.permission.WRITE_CALENDAR"],
+  location: [
+    "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.ACCESS_COARSE_LOCATION",
+  ],
+  "media-library": [
+    "android.permission.READ_MEDIA_IMAGES",
+    "android.permission.READ_MEDIA_VIDEO",
+    "android.permission.READ_MEDIA_AUDIO",
+    "android.permission.READ_EXTERNAL_STORAGE",
+    "android.permission.WRITE_EXTERNAL_STORAGE",
+  ],
+};
+const EMULATOR_SERIAL = /^emulator-\d{1,6}$/;
+const PM_FAILURE = /Exception|Operation not allowed|Unknown package|Unknown permission/i;
 
 const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
 const SERIAL = /^[A-Za-z0-9_.:-]{1,200}$/;
@@ -197,6 +221,76 @@ export async function androidDeviceControl(
     case "type":
       await run(["input", "text", androidTextArgument(action.text)]);
       break;
+    case "longPress": {
+      // A swipe that stays on one point is the adb long press.
+      const x = coordinate(action.x);
+      const y = coordinate(action.y);
+      await run(["input", "swipe", x, y, x, y, String(deviceLongPressMs(action.durationMs))]);
+      break;
+    }
+    case "scroll": {
+      if (!["up", "down", "left", "right"].includes(action.direction))
+        throw new Error("Invalid scroll direction");
+      const amount = deviceScrollAmount(action.amount) ?? 0.5;
+      const display = parseAndroidDisplaySize(await run(["dumpsys", "window", "displays"], false));
+      const vertical = action.direction === "up" || action.direction === "down";
+      const span = vertical ? display.height : display.width;
+      const cross = Math.round((vertical ? display.width : display.height) / 2);
+      // The finger moves against the scroll direction: scrolling down drags upward.
+      // Stay inside 5%..95% of the display so the gesture never starts on a system edge.
+      const sign = action.direction === "down" || action.direction === "right" ? 1 : -1;
+      const from = coordinate(Math.round(span * (0.5 + sign * amount * 0.45)));
+      const to = coordinate(Math.round(span * (0.5 - sign * amount * 0.45)));
+      const middle = coordinate(cross);
+      const along = vertical ? [middle, from, middle, to] : [from, middle, to, middle];
+      await run(["input", "swipe", ...along, "300"]);
+      break;
+    }
+    case "openUrl": {
+      const url = deviceOpenUrl(action.url);
+      await run([
+        "am",
+        "start",
+        "-a",
+        "android.intent.action.VIEW",
+        "-c",
+        "android.intent.category.BROWSABLE",
+        "-d",
+        quoteAndroidShell(url),
+      ]);
+      data = { action: action.type };
+      break;
+    }
+    case "permission": {
+      if (!EMULATOR_SERIAL.test(serial))
+        throw new Error(
+          "DEVICE_ACTION_UNSUPPORTED: Permissions can be changed only on emulators, not physical devices.",
+        );
+      const target = androidPackageTarget(action.app);
+      const names = Object.hasOwn(ANDROID_PERMISSIONS, action.permission)
+        ? ANDROID_PERMISSIONS[action.permission]
+        : undefined;
+      if (!names)
+        throw new Error(
+          "DEVICE_ACTION_UNSUPPORTED: Android has no photos permission; use media-library.",
+        );
+      if (typeof action.grant !== "boolean") throw new Error("Invalid device permission change");
+      // Names the app never declared are refused by pm; the change counts when any one applies.
+      let changed = 0;
+      let failure = "";
+      for (const name of names) {
+        const output = await run(["pm", action.grant ? "grant" : "revoke", target, name], false);
+        if (PM_FAILURE.test(output)) failure = output;
+        else changed++;
+      }
+      if (!changed) throw new Error(`Android device command failed: ${failure.slice(-2000)}`);
+      data = { action: action.type, app: target, permission: action.permission, changed };
+      break;
+    }
+    case "alert":
+      throw new Error(
+        "DEVICE_ACTION_UNSUPPORTED: Alerts are answered through the agent-device CLI, which Windows Android control does not use. Inspect the dialog and press its button instead.",
+      );
     case "openApp": {
       const target = androidPackageTarget(action.app);
       const resolved = await run([

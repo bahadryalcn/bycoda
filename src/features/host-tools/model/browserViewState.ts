@@ -3,6 +3,16 @@ import type {
   BrowserElementTarget,
 } from "../../../shared/lib/browserAnnotation";
 
+/** A JavaScript dialog the page is waiting on (Host capability `browser.dialog.v1`). */
+export type BrowserPageDialog = {
+  id: string;
+  type: "alert" | "confirm" | "prompt";
+  message: string;
+  defaultValue?: string;
+};
+
+export type BrowserColorScheme = "light" | "dark" | "system";
+
 /** Browser response fields retained by the view across status, input and frame reads. */
 export type BrowserViewState = {
   open: boolean;
@@ -22,6 +32,10 @@ export type BrowserViewState = {
   height?: number;
   viewport?: { width: number; height: number };
   liveFps?: number;
+  /** Pending page dialog; null or absent when none (absent on Hosts without `browser.dialog.v1`). */
+  dialog?: BrowserPageDialog | null;
+  /** Emulated page color scheme (Hosts with `browser.appearance.v1`). */
+  colorScheme?: BrowserColorScheme;
   navigationId?: string;
   documentId?: string;
   frameSequence?: number;

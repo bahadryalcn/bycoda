@@ -6,7 +6,10 @@ import {
   validBrowserHome,
 } from "./model/browserAddress";
 import { browserDefaultViewport, toolPreferences } from "./model/toolPreferences";
-import type { BrowserViewState as BrowserState } from "./model/browserViewState";
+import type {
+  BrowserColorScheme,
+  BrowserViewState as BrowserState,
+} from "./model/browserViewState";
 import { StatusDot } from "../../shared/ui/StatusDot";
 import { surfaceAttributes } from "../../shared/ui/Surface";
 import { Text } from "../../shared/ui/Text";
@@ -26,6 +29,7 @@ import type { RoomToolsUiContext } from "./toolsUiControl";
 import {
   hostFeatureRequest,
   hostToolRequest,
+  hostToolSupports,
   openBrowserFrameStream,
 } from "../connections/model/hostFeatureClient";
 import { hostToolTargetKey, type HostToolTarget } from "../connections/model/hostToolTarget";
@@ -63,6 +67,7 @@ import {
 import { BrowserAddressInput, BrowserLiveToggle } from "./ui/BrowserControls";
 import { LocalBrowserSurface, type LocalBrowserPage } from "./ui/LocalBrowserSurface";
 import { BrowserStartPage } from "./ui/BrowserStartPage";
+import { BrowserDialogBar } from "./ui/BrowserDialogBar";
 import { BrowserViewportMenu } from "./ui/BrowserViewportMenu";
 import { rememberBrowserUrl } from "./model/browserRecents";
 import { browserInputDisabledReason, browserStatusPresentation } from "./model/browserStatus";
@@ -263,6 +268,47 @@ function ProjectBrowserPanel({
   const completedComposition = useRef("");
   const suppressClick = useRef(false);
   const scopePromise = useRef<Promise<string> | undefined>(undefined);
+  const noHostFeatures = { dialog: false, appearance: false };
+  const [hostFeatures, setHostFeatures] = useState(noHostFeatures);
+  const hostFeaturesRequest = useRef<
+    { key: string; result: Promise<typeof noHostFeatures> } | undefined
+  >(undefined);
+  /** Page dialogs and appearance exist only on Hosts that advertise them; Room panels use neither. */
+  const readHostFeatures = () => {
+    const key = `${cwd}\n${hostToolTargetKey(hostTarget)}\n${roomSubject ? "room" : ""}`;
+    if (hostFeaturesRequest.current?.key !== key) {
+      const result = roomSubject
+        ? Promise.resolve(noHostFeatures)
+        : Promise.resolve()
+            .then(() =>
+              Promise.all([
+                hostToolSupports(cwd, hostTarget, "browser.dialog.v1"),
+                hostToolSupports(cwd, hostTarget, "browser.appearance.v1"),
+              ]),
+            )
+            .catch(() => [false, false])
+            .then(([dialog, appearance]) => {
+              // An unreachable Host is asked again next time instead of being remembered as old.
+              if (!dialog && !appearance && hostFeaturesRequest.current?.key === key)
+                hostFeaturesRequest.current = undefined;
+              return { dialog, appearance };
+            });
+      hostFeaturesRequest.current = { key, result };
+    }
+    return hostFeaturesRequest.current!.result;
+  };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Shows the dialog and appearance controls once this panel's Host reports the capabilities; a closed panel ignores the late answer.
+  useEffect(() => {
+    let current = true;
+    void readHostFeatures().then((features) => {
+      if (current) setHostFeatures(features);
+    });
+    return () => {
+      current = false;
+    };
+    // The Host is identified by project folder, target and Room scope.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the Host is keyed by the project folder, target key and Room flag, not by object identity
+  }, [cwd, hostToolTargetKey(hostTarget), !!roomSubject]);
   const mode = useRef<{ id: string; navigationId: string } | undefined>(savedDraft?.annotation);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hoverReading = useRef(false);
@@ -394,6 +440,8 @@ function ProjectBrowserPanel({
           );
       }
       const ownerPresentationScope = scopePromise.current ? await scopePromise.current : undefined;
+      // Only a claim from a panel that can answer dialogs asks the Host to hold them for it.
+      const holdsDialogs = method === "browser.claim" && (await readHostFeatures()).dialog;
       const parameters = {
         ...(annotationMethod
           ? { sessionId, annotationId: annotation?.id, navigationId: annotation?.navigationId }
@@ -401,6 +449,7 @@ function ProjectBrowserPanel({
             ? { sessionId }
             : {}),
         ...params,
+        ...(holdsDialogs ? { dialogs: true } : {}),
         ...(method === "browser.annotation.select" && selection
           ? { replaceCaptureId: selection.id }
           : {}),
@@ -502,6 +551,10 @@ function ProjectBrowserPanel({
         };
       result.runtime ??= latest.current?.runtime;
       result.liveFps ??= latest.current?.liveFps;
+      result.colorScheme ??= latest.current?.colorScheme;
+      // Input results do not report the page dialog; status and frame reads do and clear it.
+      if (method === "browser.input" && result.dialog === undefined)
+        result.dialog = latest.current?.dialog;
       if (result.cursor && /^[a-z-]+$/.test(result.cursor)) setCursor(result.cursor);
       const previousUrl = latest.current?.url;
       const nextUrl = result.url;
@@ -843,6 +896,7 @@ function ProjectBrowserPanel({
   };
   const queueInput = (params: Record<string, unknown>, allowHidden = false) => {
     if (inputBlockedRef.current && !allowHidden) return;
+    if (latest.current?.dialog) return;
     const expectedDocument = latest.current?.documentId ?? latest.current?.navigationId;
     const expectedLease = latest.current?.leaseId;
     const coalescible =
@@ -940,6 +994,12 @@ function ProjectBrowserPanel({
             });
             return;
           }
+          // A page dialog opened before this input arrived; the dialog bar answers it and
+          // input stays usable, so the refusal is neither an error nor a blocked page.
+          if (message.includes("BROWSER_DIALOG_PENDING")) {
+            if (!pending.current && activeRef.current) scheduleInputFrame();
+            return;
+          }
           inputBlockedRef.current = true;
           if (alive.current) setInputBlocked(true);
           if (alive.current) setError(message);
@@ -955,8 +1015,15 @@ function ProjectBrowserPanel({
     (frame.documentId && state.documentId
       ? frame.documentId === state.documentId
       : frame.navigationId === state.navigationId);
+  // A held page dialog blocks the page; the Host refuses page input until it is answered.
   const canInput =
-    active && !!state?.open && !!state.controlling && !busy && frameCurrent && !inputBlocked;
+    active &&
+    !!state?.open &&
+    !!state.controlling &&
+    !state.dialog &&
+    !busy &&
+    frameCurrent &&
+    !inputBlocked;
   const canPageInput = canInput && !selecting;
   const canUseHistory = active && !busy && (localPage != null || canPageInput);
   const navigateHistory = (direction: "back" | "forward") => {
@@ -988,13 +1055,9 @@ function ProjectBrowserPanel({
       );
     }
   };
-  const inputDisabledReason = browserInputDisabledReason({
-    busy,
-    state,
-    frameCurrent,
-    inputBlocked,
-    selecting,
-  });
+  const inputDisabledReason = state?.dialog
+    ? undefined
+    : browserInputDisabledReason({ busy, state, frameCurrent, inputBlocked, selecting });
   wheelHandler.current = (event) => {
     if (
       !canPageInput ||
@@ -1350,6 +1413,16 @@ function ProjectBrowserPanel({
                   actualSize={actualSize}
                   canScale={!!frame}
                   onActualSizeChange={setActualSize}
+                  colorScheme={state.colorScheme}
+                  onColorSchemeChange={
+                    hostFeatures.appearance
+                      ? (colorScheme: BrowserColorScheme) =>
+                          void action(async () => {
+                            await request("browser.appearance", { colorScheme });
+                            await request("browser.frame");
+                          }).catch(() => {})
+                      : undefined
+                  }
                   action={action}
                   request={request}
                 />
@@ -1368,6 +1441,26 @@ function ProjectBrowserPanel({
       </div>
       <LiveText className="sr-only" text={`${statusLabel}${notice ? ` · ${notice}` : ""}`} />
       {error && !selectionOpen ? <InlineError details={error}>{errorSummary}</InlineError> : null}
+      {hostFeatures.dialog && state?.dialog ? (
+        <BrowserDialogBar
+          key={state.dialog.id}
+          dialog={state.dialog}
+          canAnswer={!!state.controlling && !!state.leaseId}
+          disabledReason={t(
+            "Browser control is unavailable. Try again when the other device releases it.",
+          )}
+          onAnswer={async (accept, promptText) => {
+            const dialogId = state.dialog?.id;
+            if (!dialogId) return;
+            await request("browser.dialog", {
+              dialogId,
+              accept,
+              ...(promptText === undefined ? {} : { promptText }),
+            });
+            if (latest.current?.open) await request("browser.frame");
+          }}
+        />
+      ) : null}
       {setupRequired && !localPage ? (
         <Text
           as="section"

@@ -119,6 +119,10 @@ const LONG_RPC_DEADLINE_MS: Record<string, number> = {
   "devices.action": 210_000,
   "devices.capture": 220_000,
   "devices.boot": 270_000,
+  // Connecting probes, uploads and starts the remote runner: up to about 130 s of ssh deadlines.
+  "devices.sources.connect": 200_000,
+  "devices.recording.start": 120_000,
+  "devices.recording.stop": 150_000,
   "appearance.backgroundSuggestions": 140_000,
   "decisionModels.local.start": 135_000,
   "decisionModels.sources.test": 135_000,
@@ -348,6 +352,7 @@ type Dependencies = Pick<
   | "modelsService"
   | "handoffHistory"
   | "nativeDevicesService"
+  | "deviceHost"
   | "mobilePairing"
   | "mobileLan"
   | "mobileTailnet"
@@ -624,6 +629,8 @@ const handlers: Record<
   "browser.resize": handleBrowserRpc,
   "browser.frame": handleBrowserRpc,
   "browser.input": handleBrowserRpc,
+  "browser.dialog": handleBrowserRpc,
+  "browser.appearance": handleBrowserRpc,
   "browser.close": handleBrowserRpc,
   "browser.annotation.start": handleBrowserRpc,
   "browser.annotation.hover": handleBrowserRpc,
@@ -789,6 +796,13 @@ const handlers: Record<
   "devices.list": handleDevicesRpc,
   "devices.boot": handleDevicesRpc,
   "devices.capture": handleDevicesRpc,
+  "devices.sources.list": handleDevicesRpc,
+  "devices.sources.save": handleDevicesRpc,
+  "devices.sources.remove": handleDevicesRpc,
+  "devices.sources.connect": handleDevicesRpc,
+  "devices.recording.start": handleDevicesRpc,
+  "devices.recording.stop": handleDevicesRpc,
+  "devices.recording.status": handleDevicesRpc,
   "devices.stream": handleDevicesRpc,
   "devices.touch": handleDevicesRpc,
   "devices.control.status": handleDevicesRpc,

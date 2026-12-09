@@ -12,6 +12,11 @@ file reference, never inline base64; only a definite refusal frees that file. `t
 `playwright.devices.config.ts` cover UI fixtures, separately from live Host/native
 and emulator or physical-device acceptance.
 
+SSH device sources: `host/devices/ssh/` owns the endpoint policy, remote bootstrap, session,
+runner and source router; the desktop side is `src/features/settings/model/sshDeviceSources.ts`
+and `ui/SshDeviceSources.tsx`. Device recording lives in `host/devices/device-recording.ts` and
+`device-recording-tools.ts`.
+
 Paths are repository-root relative. Load the relevant domain below instead of treating all tools as one mutable service.
 
 - Session presentation: `toolsSessionRegistry.ts`, `toolsHubTransport.ts` and
@@ -26,6 +31,7 @@ Paths are repository-root relative. Load the relevant domain below instead of tr
   `host/server.ts` own canonical session contexts, owner-presentation scopes,
   document/input receipts, exact capture references and ephemeral DOM geometry.
   `src/shared/lib/browserAnnotation.ts` is the shared annotation wire shape.
+  `browser-upload.ts` and `browser-agent-scripts.ts` own agent file uploads and page scripts.
 
 - Shell: `src/features/host-tools/SessionHostTools.tsx`, `ToolsWorkspace.tsx`, `HostToolsWindow.tsx`, `ConversationToolsButton.tsx`, `toolsUiControl.ts`, `toolPaneState.ts`, `host-tools.css`, `tools-workspace.css` (basenames share the host-tools directory).
 - Target and transport: `src/features/connections/model/hostFeatureClient.ts`, `hostToolTarget.ts` in the same directory; follow authenticated Host domain services and `src-tauri/src/remote.rs` when transport changes.

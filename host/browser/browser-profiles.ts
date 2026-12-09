@@ -76,9 +76,11 @@ const profileSchema = z.object({
 const settingsSchema = z.object({
   agentAccess: z.boolean(),
   claudeChrome: z.boolean(),
+  // Owner switch for browser.evaluate; off until the owner turns it on.
+  agentScripts: z.boolean().default(false),
   autoShow: z.boolean().default(true),
   // A stored rate outside the offered set reads as the default.
-  recordingFps: z.number().refine(isRecordingFps).default(4).catch(4),
+  recordingFps: z.number().refine(isRecordingFps).default(10).catch(10),
   liveFps: z.number().refine(isLiveFps).default(60).catch(60),
   defaultProfileId: z.string().uuid().nullable(),
   developmentProfileId: z.string().uuid().nullable().default(null),
@@ -88,8 +90,9 @@ type Settings = z.infer<typeof settingsSchema>;
 const initial: Settings = {
   agentAccess: true,
   claudeChrome: false,
+  agentScripts: false,
   autoShow: true,
-  recordingFps: 4,
+  recordingFps: 10,
   liveFps: 60,
   defaultProfileId: null,
   developmentProfileId: null,
@@ -162,6 +165,7 @@ export class BrowserProfiles {
     return {
       agentAccess: settings.agentAccess,
       claudeChrome: settings.claudeChrome,
+      agentScripts: settings.agentScripts,
       autoShow: settings.autoShow,
       recordingFps: settings.recordingFps,
       liveFps: settings.liveFps,
@@ -178,6 +182,11 @@ export class BrowserProfiles {
 
   async liveFrameRate() {
     return (await this.read()).liveFps;
+  }
+
+  /** Whether the owner allows agents to run page scripts (browser.evaluate). */
+  async agentScriptsEnabled() {
+    return (await this.read()).agentScripts;
   }
 
   /** Installed browsers whose profiles can be imported, the OS default browser first. */
@@ -381,6 +390,11 @@ export class BrowserProfiles {
       if (!isLiveFps(value)) throw new Error("Choose a live view frame rate from the list.");
       const liveFps = value;
       return this.change((settings) => ({ ...settings, liveFps }));
+    }
+    if (action === "setAgentScripts") {
+      if (typeof value !== "boolean") throw new Error("Invalid agent page scripts setting.");
+      const agentScripts = value;
+      return this.change((settings) => ({ ...settings, agentScripts }));
     }
     if (action === "agentAccess" || action === "claudeChrome" || action === "autoShow") {
       if (typeof value !== "boolean") throw new Error("Invalid browser access setting.");

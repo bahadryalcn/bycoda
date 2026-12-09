@@ -685,6 +685,9 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
         "devices.boot" => std::time::Duration::from_secs(240),
         "devices.action" => std::time::Duration::from_secs(180),
         "devices.touch" => std::time::Duration::from_secs(35),
+        // Contract deadlines 120 s (start) and 150 s (stop finalizes and pulls the video).
+        "devices.recording.start" => std::time::Duration::from_secs(130),
+        "devices.recording.stop" => std::time::Duration::from_secs(160),
         // Contract deadline 180 s for a device screenshot.
         "devices.capture" => std::time::Duration::from_secs(190),
         // Contract deadline 600 s: sync may queue, pull and push on top of the 120 s limits.

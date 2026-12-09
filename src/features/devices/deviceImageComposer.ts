@@ -93,8 +93,9 @@ function deviceContext(image: DeviceImageContext | undefined): DeviceImageContex
     typeof device.physical !== "boolean" ||
     !validText(computer?.label, 512) ||
     !target ||
-    !["project", "local", "machine"].includes(target.kind) ||
+    !["project", "local", "machine", "deviceSource"].includes(target.kind) ||
     (target.kind === "machine" && !validText(target.machineId, 512)) ||
+    (target.kind === "deviceSource" && !validText(target.sourceId, 512)) ||
     !validText(comment, MAX_DEVICE_IMAGE_COMMENT, true)
   )
     throw new Error("Invalid device screenshot context.");
@@ -121,7 +122,9 @@ function deviceContext(image: DeviceImageContext | undefined): DeviceImageContex
       target:
         target.kind === "machine"
           ? { kind: "machine", machineId: target.machineId }
-          : { kind: target.kind },
+          : target.kind === "deviceSource"
+            ? { kind: "deviceSource", sourceId: target.sourceId }
+            : { kind: target.kind },
     },
     frame: { mime: frame.mime, capturedAt: frame.capturedAt },
     comment,
@@ -235,7 +238,11 @@ function deviceImageContextLine({ device, computer, frame }: DeviceImageContext)
     [platform, inline(device.version), kind].filter(Boolean).join(" "),
     `id ${inline(device.id)}`,
     `on ${inline(computer.label)} (${
-      target.kind === "machine" ? `machine ${inline(target.machineId)}` : target.kind
+      target.kind === "machine"
+        ? `machine ${inline(target.machineId)}`
+        : target.kind === "deviceSource"
+          ? `SSH devices ${inline(target.sourceId)}`
+          : target.kind
     })`,
     `captured ${frame.capturedAt}`,
   ].join(" · ")}`;

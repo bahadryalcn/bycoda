@@ -655,6 +655,38 @@ describe("device boundaries", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+  it("reports only the adb failure, not the hub avdmanager error, when Windows discovery fails", async () => {
+    const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
+      env: { ANDROID_HOME: "C:/missing-sdk", PATH: "original" },
+      platform: "win32",
+    });
+    Object.assign(host, { origin: "http://127.0.0.1:12345" });
+    const status = vi.spyOn(host, "status").mockResolvedValue({
+      running: true,
+      installed: true,
+      agentInstalled: false,
+      platform: "win32",
+      platforms: [],
+    });
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({
+        emulators: [],
+        errors: [{ message: "[android-utils] Failed to run `avdmanager list avd`" }],
+      }),
+    );
+    const command = vi
+      .spyOn(deviceProcesses, "deviceCommand")
+      .mockRejectedValue(new Error("adb was not found"));
+    try {
+      const result = await host.list();
+      expect(result.devices).toEqual([]);
+      expect(result.errors).toEqual(["Error: adb was not found"]);
+    } finally {
+      command.mockRestore();
+      fetch.mockRestore();
+      status.mockRestore();
+    }
+  });
   it("discovers connected Windows phones despite a hub 503 and captures directly through adb", async () => {
     const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
       env: { ANDROID_HOME: "C:/existing-sdk" },

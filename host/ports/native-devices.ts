@@ -1,11 +1,20 @@
 import { createHash } from "node:crypto";
-import type { DeviceHost } from "../devices/device-host";
 import { deviceActionArgs } from "../devices/device-host";
+import { deviceRecordingsOf } from "../devices/device-recording";
+import {
+  sourceCalls,
+  type DeviceHostBinding,
+  type DeviceSourceCalls,
+} from "../devices/ssh/device-source-router";
 import type { DevicePreviews } from "../devices/device-preview";
+import { SSH_SOURCE_ID_PATTERN } from "../devices/ssh/ssh-endpoint";
 import type { HostStore } from "../store";
 import { validateConversationTool } from "../conversation/conversation-tools";
 import { HostDomainAuthorizationError } from "../domains/context";
-import { NATIVE_DEVICES_RPC_SCHEMAS } from "../../src/shared/model/host-contracts/native-devices";
+import {
+  DeviceSourceIdSchema,
+  NATIVE_DEVICES_RPC_SCHEMAS,
+} from "../../src/shared/model/host-contracts/native-devices";
 import type { NativeDeviceOwnerPorts } from "../domains/native-devices/ports";
 import type {
   DeviceAction,
@@ -13,8 +22,30 @@ import type {
   DevicePreviewImpact,
 } from "../../src/shared/model/host-contracts/native-devices";
 
+const SOURCE_METHODS = new Set([
+  "devices.status",
+  "devices.list",
+  "devices.preflight",
+  "devices.start",
+  "devices.setup",
+  "devices.stop",
+]);
+
+/** The legacy owner path skips schema parsing, so the source id is checked here. */
+async function selectSource(
+  host: DeviceHostBinding,
+  method: string,
+  sourceId: unknown,
+): Promise<DeviceSourceCalls> {
+  if (sourceId === undefined) return host;
+  if (!SOURCE_METHODS.has(method)) throw new Error("sourceId applies to whole-host device calls");
+  const id = DeviceSourceIdSchema.parse(sourceId);
+  if (!SSH_SOURCE_ID_PATTERN.test(id)) throw new Error("Invalid device source id");
+  return sourceCalls(host, id);
+}
+
 export function bindNativeDevicesOwner(
-  adapters: { store: HostStore; host: DeviceHost; previews: DevicePreviews },
+  adapters: { store: HostStore; host: DeviceHostBinding; previews: DevicePreviews },
   principal: string,
   authorized: () => Promise<boolean>,
 ): NativeDeviceOwnerPorts {
@@ -124,6 +155,18 @@ export function bindNativeDevicesOwner(
               };
           retain(resultAuthority);
           if (!(await resultAuthority())) throw new HostDomainAuthorizationError();
+        } else if (
+          method === "devices.recording.start" ||
+          method === "devices.recording.stop" ||
+          method === "devices.recording.status"
+        ) {
+          if (!(await authorized())) throw new HostDomainAuthorizationError();
+          const { projectId: _projectId, ...args } = params;
+          // Same owner scope as the HTTP owner RPC, so either transport can stop a recording.
+          const recordings = deviceRecordingsOf(store);
+          if (method === "devices.recording.start") effectAdmitted?.();
+          result = await recordings.call(method, args, { scope: "owner", agent: false });
+          if (method === "devices.recording.stop") effectAdmitted?.();
         } else if (method === "devices.preview" || method === "devices.preview.status") {
           const { previewOwner, previewExpiresAt, projectId: _projectId, ...args } = params;
           if (
@@ -168,6 +211,7 @@ export function bindNativeDevicesOwner(
           if (!(await original()) || !(await live())) throw new HostDomainAuthorizationError();
         } else {
           retain(authorized);
+          const source = await selectSource(host, method, params.sourceId);
           if (method === "devices.setup" && typeof params.agentAccess !== "boolean")
             throw new Error("Choose whether agents may control devices");
           if (
@@ -192,9 +236,9 @@ export function bindNativeDevicesOwner(
             method === "devices.capture"
           )
             effectAdmitted?.();
-          if (method === "devices.status") result = await host.status(effect);
+          if (method === "devices.status") result = await source.status(effect);
           else if (method === "devices.list") {
-            const listed = await host.list(effect);
+            const listed = await source.list(effect);
             const held = await host.control.holders();
             result = {
               ...listed,
@@ -203,16 +247,16 @@ export function bindNativeDevicesOwner(
               ),
             };
           } else if (method === "devices.preflight")
-            result = await host.preflight(params.deviceId as string | undefined, effect);
-          else if (method === "devices.start") result = await host.start(effect);
+            result = await source.preflight(params.deviceId as string | undefined, effect);
+          else if (method === "devices.start") result = await source.start(effect);
           else if (method === "devices.setup") {
             if (typeof params.agentAccess !== "boolean")
               throw new Error("Choose whether agents may control devices");
-            result = await host.setup(params.agentAccess, effect);
+            result = await source.setup(params.agentAccess, effect);
           } else if (method === "devices.stop")
             result = await previews.stopIdle(() => {
               effectAdmitted?.();
-              return host.stop(effect);
+              return source.stop(effect);
             });
           else if (method === "devices.boot")
             result = await host.boot(String(params.deviceId ?? ""), effect);

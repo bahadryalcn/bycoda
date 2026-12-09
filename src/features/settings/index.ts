@@ -10,6 +10,7 @@ export type { McpConnection } from "./model/mcp";
 export type { McpSettingsSnapshot } from "./model/mcpSettingsCache";
 export type { CrewTheme, DiffLayout, FollowUpBehavior } from "./model/settings";
 export type * as modelAppearanceApi from "./public/appearance";
+export type * as hooksSshDeviceSourcesApi from "./public/sshDeviceSources";
 export type * as uiChatBackgroundMediaApi from "./public/ChatBackgroundMedia";
 export type * as uiBackgroundHistoryApi from "./public/BackgroundHistory";
 export type * as modelBackgroundHistoryApi from "./public/backgroundHistoryModel";

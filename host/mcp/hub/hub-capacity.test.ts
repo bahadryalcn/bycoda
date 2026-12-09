@@ -15,8 +15,9 @@ const tempDir = () => {
   dirs.push(dir);
   return dir;
 };
-afterEach(() => {
-  for (const hub of hubs.splice(0)) hub.shutdown();
+afterEach(async () => {
+  // Shutdown still writes hub state; finish it before deleting the folder (Windows EPERM).
+  await Promise.allSettled(hubs.splice(0).map((hub) => hub.shutdown()));
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
@@ -129,8 +130,9 @@ describe("MCP hub capacity", () => {
     // The child logs its pid when it starts; wait for it so a loaded machine cannot read an empty log.
     await until(() => pids(dir, "fake-a")[0] > 0);
     expect(alive(pids(dir, "fake-a")[0])).toBe(true);
-    hub.shutdown();
+    const stopped = hub.shutdown();
     expect((await busy)?.error?.message).toContain("stopped");
+    await stopped;
   });
 
   it("stops waiting when the caller cancels and never spawns for it afterwards", async () => {
@@ -199,8 +201,9 @@ describe("MCP hub capacity", () => {
     const refused = await patient.serve("fake-b", "s2", tool("echo", { text: "b" }));
     expect(refused?.error?.message).toContain("at capacity");
     expect(alive(pids(dir, "fake-a")[0])).toBe(true);
-    patient.shutdown();
+    const stopped = patient.shutdown();
     await stuck;
+    await stopped;
   });
 
   it("frees a stalled starting child's slot and kills its process once the grace passes", async () => {
@@ -264,10 +267,11 @@ describe("MCP hub capacity", () => {
         (hub as unknown as { capacity: { slotQueue: unknown[] } }).capacity.slotQueue.length > 0,
     );
 
-    hub.shutdown();
+    const stopped = hub.shutdown();
 
     expect((await waiting)?.error?.message).toContain("shutting down");
     await busy;
+    await stopped;
     expect(pids(dir, "fake-b")).toHaveLength(0);
   });
 
