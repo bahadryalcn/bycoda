@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
@@ -18,6 +19,7 @@ import {
   hostRpcSupported,
 } from "../../../src/shared/model/host-contracts";
 import { EMPTY_MACHINE_PROVIDER_DEFAULTS } from "../../../src/shared/model/host-contracts/provider-defaults";
+import { PROJECTLESS_PROJECT_ID } from "../../../src/shared/model/host-contracts/projectless-sessions";
 import { machinePathKey } from "../../../src/shared/model/machineProviderDefaults";
 
 const probe = vi.hoisted(() => vi.fn());
@@ -293,6 +295,35 @@ it("preserves full owner catalog/settings over HTTP+WS and denies account invent
   expect(scoped.result.accounts).toBeUndefined();
   await f.store.revokeDevice(f.device.id);
   expect((await ws.request("models.list", {})).error.code).toBe(RPC_ERROR_CODES.unauthorized);
+});
+
+it("accepts fastVariant in models.list and falls back to homedir for stale or projectless projectIds", async () => {
+  const f = await fixture(),
+    ws = await f.connect();
+  probe.mockClear();
+  probe.mockResolvedValue([
+    {
+      id: "codex:gpt-5",
+      harness: "codex",
+      name: "GPT-5",
+      nativeId: "gpt-5",
+      fastVariant: { id: "codex:gpt-5-fast", nativeId: "gpt-5-fast" },
+    },
+  ]);
+
+  const stale = await ws.call("models.list", { projectId: "deleted-or-unregistered-project" });
+  expect(stale.models.codex[0]).toMatchObject({
+    id: "codex:gpt-5",
+    fastVariant: { id: "codex:gpt-5-fast", nativeId: "gpt-5-fast" },
+  });
+  expect(probe).toHaveBeenLastCalledWith(homedir(), "default");
+
+  const projectless = await ws.call("models.list", { projectId: PROJECTLESS_PROJECT_ID });
+  expect(projectless.models.codex[0].id).toBe("codex:gpt-5");
+
+  const registered = await ws.call("models.list", { projectId: f.project.id });
+  expect(registered.models.codex[0].id).toBe("codex:gpt-5");
+  expect(probe).toHaveBeenLastCalledWith(f.project.cwd, "default");
 });
 
 it("advertises and reads the saved project defaults and model routing on mobile WS", async () => {

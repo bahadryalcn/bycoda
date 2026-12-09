@@ -1,5 +1,12 @@
+import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { ModelsListResultSchema } from "./models";
+import { declaredTypeKeys } from "../../../../scripts/checks/host-rpc-source-fixture.mjs";
+import {
+  CatalogModelSchema,
+  CatalogModelSettingChoiceSchema,
+  CatalogModelSettingSchema,
+  ModelsListResultSchema,
+} from "./models";
 import { exportWireSchema, getHostRpcMethod, parseHostRpcParams } from "./index";
 
 it("preserves the60s catalog budget and portable closed model/settings/account shape", () => {
@@ -58,6 +65,45 @@ it("carries per-provider unavailable access modes and rejects unknown modes", ()
     ModelsListResultSchema.safeParse({
       ...catalog,
       runtimeModeLimits: { antigravity: { yolo: "x" } },
+    }).success,
+  ).toBe(false);
+});
+
+it("aligns CatalogModelSchema with AgentModel including optional fastVariant", () => {
+  const source = readFileSync("src/shared/model/agentModel.ts", "utf8");
+  for (const [name, schema] of [
+    ["AgentModel", CatalogModelSchema],
+    ["ModelSetting", CatalogModelSettingSchema],
+    ["ModelSettingChoice", CatalogModelSettingChoiceSchema],
+  ] as const) {
+    expect(Object.keys(schema.shape).sort()).toEqual(declaredTypeKeys(source, name));
+  }
+  const withFastVariant = {
+    models: {
+      grok: [
+        {
+          id: "grok:grok-4",
+          harness: "grok",
+          name: "Grok 4",
+          nativeId: "grok-4",
+          fastVariant: { id: "grok:grok-4-fast", nativeId: "grok-4-fast" },
+        },
+      ],
+    },
+    errors: {},
+  };
+  expect(ModelsListResultSchema.parse(withFastVariant)).toEqual(withFastVariant);
+  expect(
+    ModelsListResultSchema.safeParse({
+      ...withFastVariant,
+      models: {
+        grok: [
+          {
+            ...withFastVariant.models.grok[0],
+            fastVariant: { id: "grok:grok-4-fast", nativeId: "grok-4-fast", extra: true },
+          },
+        ],
+      },
     }).success,
   ).toBe(false);
 });
