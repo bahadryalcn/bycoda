@@ -524,6 +524,9 @@ struct Request {
     timeout: Duration,
     reply: mpsc::SyncSender<Result<WsReply, WsFailure>>,
     download_cancel: Option<Arc<AtomicBool>>,
+    /// The waiting caller's view of `deadline` once a download extends it; none for an
+    /// absolute deadline, which nothing may extend.
+    download_extension: Option<Arc<Mutex<Instant>>>,
     download_grant: Option<Arc<permits::Grant>>,
     subscription_epoch: Option<String>,
     resource_scope: Arc<permits::ResourceScope>,
@@ -896,6 +899,8 @@ pub struct PendingRequest {
     mutating: bool,
     wait: Duration,
     absolute_deadline: Option<Instant>,
+    /// Set by the connection when a bulk download needs longer than the request deadline.
+    extension: Option<Arc<Mutex<Instant>>>,
 }
 
 /// Allocation and disclosure accounting are complete before any retained reply
@@ -967,8 +972,26 @@ impl PendingRequest {
         })
     }
 
+    /// Waits for the reply, following a deadline the connection extends for a bulk download.
+    fn receive(&self) -> Result<Result<WsReply, WsFailure>, mpsc::RecvTimeoutError> {
+        let mut limit = Instant::now() + self.wait_budget_at(Instant::now());
+        loop {
+            if let Some(extension) = &self.extension {
+                let extended = *extension
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                limit = limit.max(extended + Duration::from_millis(100));
+            }
+            let left = limit.saturating_duration_since(Instant::now());
+            match wait_for_reply(&self.rx, left.min(Duration::from_millis(250))) {
+                Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() => continue,
+                other => return other,
+            }
+        }
+    }
+
     pub fn wait(self) -> Result<WsReply, WsFailure> {
-        match wait_for_reply(&self.rx, self.wait_budget_at(Instant::now())) {
+        match self.receive() {
             Ok(result) => result.and_then(WsReply::disclose),
             Err(_) => {
                 let ids = self
@@ -1216,7 +1239,7 @@ impl HostWsBroker {
         bulk::resolve(
             route,
             descriptor,
-            Instant::now() + timeout,
+            bulk::download_deadline(descriptor, Instant::now() + timeout),
             &AtomicBool::new(false),
             disclosure,
             None,
@@ -1462,6 +1485,10 @@ impl HostWsBroker {
         } else {
             None
         };
+        let extension = options
+            .absolute_deadline
+            .is_none()
+            .then(|| Arc::new(Mutex::new(deadline)));
         let request = Request {
             id: id.clone(),
             wire_id,
@@ -1476,6 +1503,7 @@ impl HostWsBroker {
             timeout,
             reply: tx,
             download_cancel: None,
+            download_extension: extension.clone(),
             download_grant: None,
             subscription_epoch,
             resource_scope,
@@ -1493,6 +1521,7 @@ impl HostWsBroker {
             } else {
                 admission + timeout + Duration::from_millis(100)
             },
+            extension,
         };
         Ok(PreparedRequest {
             request: Some(request),

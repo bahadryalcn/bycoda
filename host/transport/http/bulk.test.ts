@@ -195,6 +195,44 @@ it("protects real HTTP chunk reads against Origin, scope replacement, expiry and
   expect((await fetch(url, { headers })).status).toBe(404);
 });
 
+// #1843: a client may ask for a span of whole chunks per request; one without it is unchanged.
+it("serves a span of whole chunks, clamped, and one chunk without a span", async () => {
+  const { pool, retain } = fixture();
+  const descriptor = retain("owner", "session", { text: "private-data".repeat(20) });
+  const token = "A".repeat(43);
+  const handler = createHostBulkHandler({
+    transfers: pool,
+    authenticate: async () => "owner",
+  });
+  const server = createServer((request, response) => {
+    void handler(request, response).then((handled) => {
+      if (!handled) response.writeHead(404).end();
+    });
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  cleanups.push(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((done) => server.close(() => done()));
+  });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/ws-bulk/${descriptor.transferId}`;
+  const headers = { Authorization: `Bearer ${token}` };
+  const size = async (query: string) => {
+    const reply = await fetch(`${base}?${query}`, { headers });
+    return reply.status === 200 ? (await reply.arrayBuffer()).byteLength : reply.status;
+  };
+  expect(descriptor.chunkBytes).toBe(16);
+  expect(await size("offset=0")).toBe(16);
+  expect(await size("offset=0&span=64")).toBe(64);
+  // Rounded down to whole chunks, never below one, and cut at the end of the payload.
+  expect(await size("offset=16&span=40")).toBe(32);
+  expect(await size("offset=16&span=3")).toBe(16);
+  const tail = Math.floor((descriptor.totalBytes - 1) / 16) * 16;
+  expect(await size(`offset=${tail}&span=1048576`)).toBe(descriptor.totalBytes - tail);
+  expect(await size("offset=8&span=64")).toBe(409);
+  expect(await size("offset=0&span=0")).toBe(400);
+  expect(await size("offset=0&span=64&span=64")).toBe(400);
+});
+
 it("keeps guarded copies distinct across original authorities and blocks expiry during an awaited authorization", async () => {
   const { pool } = fixture();
   let live = true;

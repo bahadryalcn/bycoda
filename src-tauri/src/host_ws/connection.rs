@@ -1619,7 +1619,10 @@ async fn serve(
                                 let route = shared.route.clone();
                                 let cancel = Arc::new(AtomicBool::new(false));
                                 request.download_cancel = Some(cancel.clone());
-                                let deadline = request.deadline;
+                                let deadline = bulk::download_deadline(&descriptor, request.deadline);
+                                // The download outlives the read that produced it; the waiting caller and the expiry sweep follow.
+                                request.deadline = deadline;
+                                if let Some(extension) = &request.download_extension { *extension.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = deadline; }
                                 let sender = bulk_tx.clone();
                                 let slots = bulk_slots.clone();
                                 let id = id.to_owned();

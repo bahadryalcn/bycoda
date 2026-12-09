@@ -2138,13 +2138,46 @@ pub(crate) fn descriptor(bytes: &[u8]) -> Value {
     json!({"kind":"bulk","transferId":"transfer.fixture","environmentId":"host.1",
         "totalBytes":bytes.len(),"chunkBytes":65536,"sha256":format!("{:x}",Sha256::digest(bytes)),"expiresAt":expires})
 }
+/// Parses `GET /ws-bulk/transfer.fixture?offset=N[&span=M] HTTP/1.1` into its offset and span.
+fn bulk_request_target(headers: &str) -> (usize, Option<usize>) {
+    let line = headers.lines().next().unwrap();
+    let query = line
+        .strip_prefix("GET /ws-bulk/transfer.fixture?")
+        .and_then(|rest| rest.strip_suffix(" HTTP/1.1"))
+        .unwrap_or_else(|| panic!("unexpected bulk request: {line}"));
+    let mut offset = None;
+    let mut span = None;
+    for pair in query.split('&') {
+        match pair.split_once('=') {
+            Some(("offset", value)) => offset = Some(value.parse().unwrap()),
+            Some(("span", value)) => span = Some(value.parse().unwrap()),
+            _ => panic!("unexpected bulk query: {line}"),
+        }
+    }
+    (offset.unwrap(), span)
+}
+
+/// Serves bulk requests, like a Host that honors spans, until `data` has been delivered once.
+/// The order and size of the requests are the client's; `served` counts bytes already sent.
+pub(crate) async fn serve_bulk(listener: &TcpListener, data: &Arc<Vec<u8>>, mut served: usize) {
+    while served < data.len() {
+        let (stream, _) = listener.accept().await.unwrap();
+        let data = data.clone();
+        served += tokio::task::spawn_blocking(move || {
+            http_chunk(stream.into_std().unwrap(), &data, None, None)
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Serves one request like a Host that honors spans; returns the bytes delivered.
 pub(crate) fn http_chunk(
     mut stream: std::net::TcpStream,
     bytes: &[u8],
-    offset: usize,
     started: Option<mpsc::SyncSender<()>>,
     gate: Option<mpsc::Receiver<()>>,
-) {
+) -> usize {
     stream.set_nonblocking(false).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(3)))
@@ -2157,9 +2190,7 @@ pub(crate) fn http_chunk(
         assert!(headers.len() < 8192);
     }
     let headers = String::from_utf8(headers).unwrap();
-    assert!(headers.starts_with(&format!(
-        "GET /ws-bulk/transfer.fixture?offset={offset} HTTP/1.1"
-    )));
+    let (offset, span) = bulk_request_target(&headers);
     assert!(headers
         .to_ascii_lowercase()
         .contains("authorization: bearer secret-native-token"));
@@ -2169,9 +2200,11 @@ pub(crate) fn http_chunk(
     if let Some(gate) = gate {
         gate.recv_timeout(Duration::from_secs(2)).unwrap();
     }
-    let end = (offset + 65536).min(bytes.len());
+    let length = span.map_or(65536, |span| (span.min(1024 * 1024) / 65536).max(1) * 65536);
+    let end = (offset + length).min(bytes.len());
     write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",end-offset).unwrap();
     stream.write_all(&bytes[offset..end]).unwrap();
+    end - offset
 }
 
 /// Keeps the fixture socket open until the test has the bulk reply (or gave up and
@@ -2219,7 +2252,6 @@ fn bulk_unary_download_keeps_other_rpc_and_socket_read_loop_available() {
             http_chunk(
                 stream.into_std().unwrap(),
                 &first_bytes,
-                0,
                 Some(started_tx),
                 Some(release_rx),
             )
@@ -2228,16 +2260,8 @@ fn bulk_unary_download_keeps_other_rpc_and_socket_read_loop_available() {
         assert_eq!(other["method"], "environment.describe");
         result(&mut socket, &other, json!({"environmentId":"host.1"})).await;
         release_tx.send(()).unwrap();
-        first.await.unwrap();
-        for offset in (65536..data.len()).step_by(65536) {
-            let (stream, _) = listener.accept().await.unwrap();
-            let data = data.clone();
-            tokio::task::spawn_blocking(move || {
-                http_chunk(stream.into_std().unwrap(), &data, offset, None, None)
-            })
-            .await
-            .unwrap();
-        }
+        let served = first.await.unwrap();
+        serve_bulk(&listener, &data, served).await;
         hold_until_settled(&mut socket, settled_rx).await;
     });
     let broker = Arc::new(HostWsBroker::default());
@@ -2287,9 +2311,7 @@ fn http_drop(mut stream: std::net::TcpStream, offset: usize) {
         assert!(headers.len() < 8192);
     }
     let headers = String::from_utf8(headers).unwrap();
-    assert!(headers.starts_with(&format!(
-        "GET /ws-bulk/transfer.fixture?offset={offset} HTTP/1.1"
-    )));
+    assert_eq!(bulk_request_target(&headers).0, offset);
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 
@@ -2316,15 +2338,7 @@ fn bulk_transient_chunk_drop_retries_same_offset_and_completes() {
         tokio::task::spawn_blocking(move || http_drop(stream.into_std().unwrap(), 0))
             .await
             .unwrap();
-        for offset in (0..data.len()).step_by(65536) {
-            let (stream, _) = listener.accept().await.unwrap();
-            let data = data.clone();
-            tokio::task::spawn_blocking(move || {
-                http_chunk(stream.into_std().unwrap(), &data, offset, None, None)
-            })
-            .await
-            .unwrap();
-        }
+        serve_bulk(&listener, &data, 0).await;
         hold_until_settled(&mut socket, settled_rx).await;
     });
     let broker = HostWsBroker::default();
@@ -2339,6 +2353,113 @@ fn bulk_transient_chunk_drop_retries_same_offset_and_completes() {
     let reply = reply.unwrap();
     assert_eq!(reply.result[0]["name"].as_str().unwrap().len(), 140_000);
     broker.shutdown();
+}
+
+/// A Host from before spans: it refuses the unknown `span` key and serves one chunk otherwise.
+fn http_chunk_without_spans(mut stream: std::net::TcpStream, bytes: &[u8]) -> usize {
+    stream.set_nonblocking(false).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(3)))
+        .unwrap();
+    let mut headers = Vec::new();
+    while !headers.ends_with(b"\r\n\r\n") {
+        let mut byte = [0];
+        stream.read_exact(&mut byte).unwrap();
+        headers.push(byte[0]);
+    }
+    let (offset, span) = bulk_request_target(&String::from_utf8(headers).unwrap());
+    if span.is_some() {
+        write!(
+            stream,
+            "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        return 0;
+    }
+    let end = (offset + 65536).min(bytes.len());
+    write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",end-offset).unwrap();
+    stream.write_all(&bytes[offset..end]).unwrap();
+    end - offset
+}
+
+#[test]
+fn bulk_large_result_spans_requests_and_older_hosts_still_complete() {
+    let _serial = BULK_TEST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // Over two spans, so two workers run; an older Host refuses every span request.
+    let size = 2_500_000;
+    for older in [false, true] {
+        let bytes = Arc::new(
+            serde_json::to_vec(
+                &json!([{"id":"project.bulk","cwd":"/fixture","name":"x".repeat(size)}]),
+            )
+            .unwrap(),
+        );
+        let data = bytes.clone();
+        let requests = Arc::new(AtomicUsize::new(0));
+        let counted = requests.clone();
+        let (settled_tx, settled_rx) = tokio::sync::oneshot::channel();
+        let server = Server::spawn(move |listener| async move {
+            let mut socket = accept(&listener).await;
+            hello(&mut socket, &["projects.list"], "host.1").await;
+            let request = next(&mut socket).await;
+            result(&mut socket, &request, json!({"$bulk":descriptor(&data)})).await;
+            let mut served = 0;
+            while served < data.len() {
+                let (stream, _) = listener.accept().await.unwrap();
+                counted.fetch_add(1, Ordering::AcqRel);
+                let data = data.clone();
+                served += tokio::task::spawn_blocking(move || {
+                    if older {
+                        http_chunk_without_spans(stream.into_std().unwrap(), &data)
+                    } else {
+                        http_chunk(stream.into_std().unwrap(), &data, None, None)
+                    }
+                })
+                .await
+                .unwrap();
+            }
+            hold_until_settled(&mut socket, settled_rx).await;
+        });
+        let broker = HostWsBroker::default();
+        let reply = broker.request(
+            &server.route(),
+            "window.a",
+            "projects.list",
+            json!({}),
+            RequestOptions::default(),
+        );
+        let _ = settled_tx.send(());
+        assert_eq!(
+            reply.unwrap().result[0]["name"].as_str().unwrap().len(),
+            size
+        );
+        let made = requests.load(Ordering::Acquire);
+        if older {
+            // One 64 KiB request per chunk, plus at most one refused span per worker.
+            assert!(made >= bytes.len().div_ceil(65536), "{made}");
+        } else {
+            // 1 MiB spans: three requests instead of 39 chunks.
+            assert_eq!(made, 3);
+        }
+        broker.shutdown();
+    }
+}
+
+#[test]
+fn bulk_download_deadline_scales_with_size_and_stops_at_descriptor_expiry() {
+    let now = Instant::now();
+    let small = json!({"totalBytes":1024,"expiresAt":bulk::millis() + 600_000});
+    let large = json!({"totalBytes":32 * 1024 * 1024,"expiresAt":bulk::millis() + 600_000});
+    let capped = json!({"totalBytes":32 * 1024 * 1024,"expiresAt":bulk::millis() + 20_000});
+    let original = now + Duration::from_secs(12);
+    // A small result keeps the original deadline; a large one gets minutes, not seconds.
+    assert!(bulk::download_deadline(&small, original) < now + Duration::from_secs(20));
+    assert!(bulk::download_deadline(&large, original) > now + Duration::from_secs(100));
+    // Never past the descriptor's own expiry, and never earlier than the original deadline.
+    assert!(bulk::download_deadline(&capped, original) < now + Duration::from_secs(21));
+    assert_eq!(bulk::download_deadline(&json!({}), original), original);
 }
 
 #[test]
@@ -2403,7 +2524,7 @@ fn bulk_hash_and_environment_mismatch_are_rejected() {
             "subscriptionId":open["params"]["subscriptionId"],"streamId":"stream.bulk","cursor":{"epoch":"epoch.1","sequence":0},"kind":"snapshot","data":reference}}).to_string().into())).await.unwrap();
         let (stream, _) = listener.accept().await.unwrap();
         tokio::task::spawn_blocking(move || {
-            http_chunk(stream.into_std().unwrap(), &data, 0, None, None)
+            http_chunk(stream.into_std().unwrap(), &data, None, None)
         })
         .await
         .unwrap();
@@ -2492,7 +2613,6 @@ fn deferred_bulk_never_discloses_after_tombstone_resync_detach_or_logical_close(
                 http_chunk(
                     stream.into_std().unwrap(),
                     &data,
-                    0,
                     Some(started_tx),
                     Some(release_rx),
                 )
@@ -2688,7 +2808,6 @@ fn resource_retirement_fences_cross_window_stateful_unary_without_claiming_not_s
                     http_chunk(
                         stream.into_std().unwrap(),
                         &data,
-                        0,
                         Some(started_tx),
                         Some(release_rx),
                     )
