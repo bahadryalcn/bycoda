@@ -36,8 +36,7 @@ import { buildRuntimeInfoBlock, buildWorkspaceFoldersBlock } from "../../core/ru
 import { outsideCodexNames, withoutOutsideCodexLinks } from "../../core/ownerText";
 import { streamTextDelta } from "../../core/streamText";
 import type { HarnessEvent, HarnessFileChange } from "../../core/types";
-import { dollarTokenAt } from "../../../../features/skills/model/slashCommands";
-import { skillInvocationTokens } from "../../../../features/skills/model/skillTokens";
+import { dollarTokenAt, slashTokenAt } from "../../../../features/skills/model/slashCommands";
 import { retainToolInspection } from "../../../../features/sessions/model/toolInspection";
 import { codexStructuredResultText } from "./codexStructuredResult";
 import { t } from "../../../../shared/i18n/core";
@@ -305,18 +304,23 @@ function codexDollarSkills(text: string, names: ReadonlySet<string>): string {
   const lead = text.length - text.trimStart().length;
   let out = "";
   let cursor = 0;
-  for (const token of skillInvocationTokens(text)) {
+  for (const match of text.matchAll(SLASH_MENTION_RE)) {
+    const name = match[2]!;
+    const start = match.index! + match[1]!.length;
     if (
-      text[token.start] !== "/" ||
-      !names.has(token.name) ||
-      (token.start === lead && token.name === "goal")
+      !names.has(name) ||
+      // Same rules as the composer: never in code, quotes or after a `:`.
+      !slashTokenAt(text, start + 1 + name.length, true) ||
+      (start === lead && name === "goal")
     )
       continue;
-    out += `${text.slice(cursor, token.start)}$`;
-    cursor = token.start + 1;
+    out += `${text.slice(cursor, start)}$`;
+    cursor = start + 1;
   }
   return out + text.slice(cursor);
 }
+
+const SLASH_MENTION_RE = /(^|\s)\/([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/g;
 
 const SKILL_MENTION_RE = /(^|\s)\$([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/g;
 
