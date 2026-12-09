@@ -389,6 +389,38 @@ describe("GitHub CLI sign-in", () => {
     );
   });
 
+  it("reads the API token from the signed-in gh with the same environment", async () => {
+    const base = await tempDirectory("gh-api-token");
+    const onPath = await binaryIn(join(base, "path-bin"));
+    const exec = fakeGh({ signedIn: [onPath], tokens: { [onPath]: "gho_signed_in" } });
+    const runtime = new GhRuntime(join(base, "data"), {
+      platform: "linux",
+      arch: "x64",
+      env: { PATH: join(base, "path-bin"), HOME: base },
+      commonDirectories: [],
+      exec,
+    });
+    expect(await runtime.token()).toBe("gho_signed_in");
+    const call = exec.mock.calls.find(([, args]) => args[1] === "token");
+    expect(call?.[1]).toEqual(["auth", "token", "--hostname", "github.com"]);
+    expect(call?.[2]).toMatchObject({ cwd: base, timeout: 15_000 });
+  });
+
+  it("reports a signed-out gh instead of an empty token", async () => {
+    const base = await tempDirectory("gh-api-token-empty");
+    const onPath = await binaryIn(join(base, "path-bin"));
+    const exec = vi.fn<GhExec>(async (_file, args) => (args[0] === "auth" ? "" : "ran"));
+    const runtime = new GhRuntime(join(base, "data"), {
+      platform: "linux",
+      arch: "x64",
+      env: { PATH: join(base, "path-bin"), HOME: base },
+      commonDirectories: [],
+      exec,
+    });
+    await expect(runtime.token()).rejects.toThrow(/not signed in/);
+    expect(onPath).toBeTruthy();
+  });
+
   it("names the managed copy's own path when only the managed install exists", async () => {
     const base = await tempDirectory("gh-managed-signin");
     const data = join(base, "data");
