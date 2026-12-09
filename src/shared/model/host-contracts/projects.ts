@@ -14,9 +14,16 @@ export const ProjectMonogramSchema = z.strictObject({
 export const ProjectAppearanceSchema = z.strictObject({
   color: z.string().optional(),
   icon: ProjectIconGlyphSchema.optional(),
-  monogram: ProjectMonogramSchema.optional(),
   logo: z.string().optional(),
 });
+export const PROJECTS_ICONS_CAPABILITY = "projects.icons.v1";
+export const ProjectIconsResultSchema = z.strictObject({
+  /** Desktop-resolved solid monograms keyed by visible projectId or groupId. */
+  monograms: z.record(z.string(), ProjectMonogramSchema),
+  /** Desktop-resolved session folder icons keyed by visible projectId -> folderId. */
+  folderIcons: z.record(z.string(), z.record(z.string(), ProjectIconGlyphSchema)),
+});
+export type HostProjectIcons = z.infer<typeof ProjectIconsResultSchema>;
 export const HostProjectSchema = z.strictObject({
   id: z.string(),
   cwd: z.string(),
@@ -35,8 +42,6 @@ const layout = z.strictObject({
       pinned: z.boolean().optional(),
       /** Chosen folder color; absent for the default look. */
       color: z.string().optional(),
-      /** Chosen folder icon silhouette; absent for the default folder glyph. */
-      icon: ProjectIconGlyphSchema.optional(),
     }),
   ),
   order: z.strictObject({

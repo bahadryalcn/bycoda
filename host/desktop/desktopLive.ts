@@ -9,9 +9,14 @@ import type {
   DesktopConcealedGroups,
   DesktopProjectDirectory,
   HostProject,
+  HostProjectAppearance,
   HostProjectDirectory,
   HostProjectGroup,
+  HostProjectIconGlyph,
+  HostProjectMonogram,
+  HostSessionLayout,
 } from "../../src/features/connections/model/protocol";
+import type { HostProjectIcons } from "../../src/shared/model/host-contracts/projects";
 import { canonicalHostPath, hostProjectId } from "../../src/features/sync/model/syncProjectId";
 import { AwakeClock } from "../../src/shared/lib/time/awakeClock";
 import { selectCanonicalProject } from "../domains/projects/work-visibility";
@@ -20,6 +25,25 @@ import {
   NO_GROUP_ACCESS,
   type GroupAccess,
 } from "../group-lock/desktop-group-lock";
+
+/** Keep the released strict wire shape for `projects.directory` so installed phones stay readable. */
+function releasedAppearance(
+  appearance: HostProjectAppearance | undefined,
+): HostProjectAppearance | undefined {
+  if (!appearance) return undefined;
+  const { monogram: _monogram, ...released } = appearance;
+  return Object.keys(released).length ? released : undefined;
+}
+
+function releasedSessionLayout(
+  layout: HostSessionLayout | undefined,
+): HostSessionLayout | undefined {
+  if (!layout) return undefined;
+  return {
+    ...layout,
+    folders: layout.folders.map(({ icon: _icon, ...folder }) => folder),
+  };
+}
 
 /** Past this without a heartbeat, the desktop app is gone (closed or crashed). */
 export const DESKTOP_BEAT_STALE_MS = 20_000;
@@ -543,6 +567,70 @@ export class DesktopLive {
     registered: readonly (HostProject & { explicitlyOpened?: boolean })[],
     environmentId: string,
     /** What the calling phone earned; without it only open groups show, as for any caller. */
+    access: GroupAccess = NO_GROUP_ACCESS,
+  ): HostProjectDirectory {
+    const full = this.projectDirectoryFull(registered, environmentId, access);
+    if (!full.privacyReady) return full;
+    return {
+      ...full,
+      groups: full.groups.map(({ appearance, ...group }) => {
+        const next = releasedAppearance(appearance);
+        return { ...group, ...(next ? { appearance: next } : {}) };
+      }),
+      projects: full.projects.map(({ appearance, sessionLayout, ...project }) => {
+        const nextAppearance = releasedAppearance(appearance);
+        const nextLayout = releasedSessionLayout(sessionLayout);
+        return {
+          ...project,
+          ...(nextAppearance ? { appearance: nextAppearance } : {}),
+          ...(nextLayout ? { sessionLayout: nextLayout } : {}),
+        };
+      }),
+      ...(full.lockedGroups
+        ? {
+            lockedGroups: full.lockedGroups.map(({ appearance, ...group }) => {
+              const next = releasedAppearance(appearance);
+              return { ...group, ...(next ? { appearance: next } : {}) };
+            }),
+          }
+        : {}),
+    };
+  }
+
+  /**
+   * Capability-gated (`projects.icons.v1`) companion to `projectDirectory`: delivers
+   * desktop-resolved monograms and session-folder icons only for visible entries, without
+   * adding keys to the frozen `projects.directory` wire schema.
+   */
+  projectIcons(
+    registered: readonly (HostProject & { explicitlyOpened?: boolean })[],
+    environmentId: string,
+    access: GroupAccess = NO_GROUP_ACCESS,
+  ): HostProjectIcons {
+    const full = this.projectDirectoryFull(registered, environmentId, access);
+    const monograms: Record<string, HostProjectMonogram> = {};
+    const folderIcons: Record<string, Record<string, HostProjectIconGlyph>> = {};
+    if (!full.privacyReady) return { monograms, folderIcons };
+    for (const group of full.groups) {
+      if (group.appearance?.monogram) monograms[group.id] = group.appearance.monogram;
+    }
+    for (const group of full.lockedGroups ?? []) {
+      if (group.appearance?.monogram) monograms[group.id] = group.appearance.monogram;
+    }
+    for (const project of full.projects) {
+      if (project.appearance?.monogram) monograms[project.id] = project.appearance.monogram;
+      const icons: Record<string, HostProjectIconGlyph> = {};
+      for (const folder of project.sessionLayout?.folders ?? []) {
+        if (folder.icon) icons[folder.id] = folder.icon;
+      }
+      if (Object.keys(icons).length) folderIcons[project.id] = icons;
+    }
+    return { monograms, folderIcons };
+  }
+
+  private projectDirectoryFull(
+    registered: readonly (HostProject & { explicitlyOpened?: boolean })[],
+    environmentId: string,
     access: GroupAccess = NO_GROUP_ACCESS,
   ): HostProjectDirectory {
     const snapshots = [...this.directories.values()]

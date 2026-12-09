@@ -405,22 +405,36 @@ function cachedPeerBaseSlots(): ReadonlyMap<string, BaseAssignment> {
 
 const MONOGRAM_VARIANTS_KEY = "bycoda:project-monogram-variants";
 const variantListeners = new Set<() => void>();
+let cachedVariantsRaw: string | null | undefined = undefined;
+let cachedVariants: Readonly<Record<string, number>> = {};
 
 function notifyVariantListeners(): void {
+  cachedVariantsRaw = undefined;
   for (const listener of variantListeners) listener();
 }
 
 export function loadProjectMonogramVariants(): Record<string, number> {
   try {
     const raw = localStorage.getItem(MONOGRAM_VARIANTS_KEY);
-    if (!raw) return {};
+    if (raw === cachedVariantsRaw) return { ...cachedVariants };
+    if (!raw) {
+      cachedVariantsRaw = raw;
+      cachedVariants = {};
+      return {};
+    }
     const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      cachedVariantsRaw = raw;
+      cachedVariants = {};
+      return {};
+    }
     const out: Record<string, number> = {};
     for (const [key, value] of Object.entries(parsed)) {
       if (typeof value === "number" && Number.isInteger(value) && value > 0) out[key] = value;
     }
-    return out;
+    cachedVariantsRaw = raw;
+    cachedVariants = out;
+    return { ...out };
   } catch {
     return {};
   }
@@ -466,6 +480,9 @@ export function useProjectMonogramVariant(name: string): number {
   );
 }
 
+let cachedExplicitPeersRef: readonly string[] | undefined;
+let cachedExplicitPeersSlots: ReadonlyMap<string, BaseAssignment> = new Map();
+
 /**
  * Resolve one project or group monogram, avoiding collisions with all known projects and groups.
  * When `color` is explicitly provided, its hue anchors the solid fill while keeping white ink readable.
@@ -478,7 +495,12 @@ export function resolveProjectMonogram(
   const seed = normalizeSeed(name);
   let slot: BaseAssignment;
   if (options?.peers) {
-    slot = assignBaseSlots([...options.peers, name]).get(seed)!;
+    if (options.peers !== cachedExplicitPeersRef) {
+      cachedExplicitPeersRef = options.peers;
+      cachedExplicitPeersSlots = assignBaseSlots(options.peers);
+    }
+    slot =
+      cachedExplicitPeersSlots.get(seed) ?? assignBaseSlots([...options.peers, name]).get(seed)!;
   } else {
     const hit = cachedPeerBaseSlots().get(seed);
     slot = hit ?? assignBaseSlots([...currentPeerNames(), name]).get(seed)!;

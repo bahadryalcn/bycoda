@@ -15,6 +15,7 @@ export interface ProjectDirectoryPorts {
   directory(
     context: HostDomainContext,
   ): dto.HostProjectDirectory | Promise<dto.HostProjectDirectory>;
+  icons?(context: HostDomainContext): dto.HostProjectIcons | Promise<dto.HostProjectIcons>;
   browse(path: unknown): Promise<dto.HostDirectory>;
   createDirectory(
     path: unknown,
@@ -61,6 +62,17 @@ export function createProjectsService<Project>(dependencies: {
         : dto.ProjectsEmptyParamsSchema
       ).parse(raw);
       const result = await ports().directory(context);
+      await assertDomainAuthority(context);
+      return result;
+    },
+    async icons(raw: unknown, context: HostDomainContext, options: Options = {}) {
+      await assertDomainAuthority(context);
+      (options.legacy
+        ? dto.ProjectsEmptyParamsSchema.strip()
+        : dto.ProjectsEmptyParamsSchema
+      ).parse(raw);
+      const reader = ports().icons;
+      const result = reader ? await reader(context) : { monograms: {}, folderIcons: {} };
       await assertDomainAuthority(context);
       return result;
     },
