@@ -191,7 +191,9 @@ export function WorktreesPage({
                 disabledReason={
                   !project
                     ? t("Open a project first.")
-                    : t("Wait for the current operation to finish")
+                    : managedDisabled || (!data && !loadError) || managedStatus === "loading"
+                      ? t("Wait for the current operation to finish")
+                      : undefined
                 }
                 loading={
                   (refreshing || managedBusy) && Boolean(data) && managedStatus !== "loading"

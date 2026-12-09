@@ -41,6 +41,8 @@ export function DeviceBar({
 }) {
   useLocale();
   const device = devices.find((item) => item.id === selected);
+  const textOwnsLoading = !devices.length && loading;
+  const refreshBusyDisabled = refreshDisabled || (refreshing && textOwnsLoading);
   return (
     <PaneHeader
       className="device-panel-bar"
@@ -50,12 +52,10 @@ export function DeviceBar({
             variant="ghost"
             iconOnly
             label={t("Refresh devices")}
-            loading={refreshing && devices.length > 0}
-            disabled={refreshDisabled || (!devices.length && loading)}
+            loading={refreshing && !textOwnsLoading}
+            disabled={refreshBusyDisabled}
             disabledReason={
-              refreshDisabled || (!devices.length && loading)
-                ? t("Wait for the current device operation to finish")
-                : undefined
+              refreshBusyDisabled ? t("Wait for the current device operation to finish") : undefined
             }
             onClick={onRefresh}
           >
