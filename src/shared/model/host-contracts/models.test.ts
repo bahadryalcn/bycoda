@@ -1,6 +1,5 @@
-import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { declaredTypeKeys } from "../../../../scripts/checks/host-rpc-source-fixture.mjs";
+import type { AgentModel, ModelSetting, ModelSettingChoice } from "../agentModel";
 import {
   CatalogModelSchema,
   CatalogModelSettingChoiceSchema,
@@ -70,14 +69,37 @@ it("carries per-provider unavailable access modes and rejects unknown modes", ()
 });
 
 it("aligns CatalogModelSchema with AgentModel including optional fastVariant", () => {
-  const source = readFileSync("src/shared/model/agentModel.ts", "utf8");
-  for (const [name, schema] of [
-    ["AgentModel", CatalogModelSchema],
-    ["ModelSetting", CatalogModelSettingSchema],
-    ["ModelSettingChoice", CatalogModelSettingChoiceSchema],
-  ] as const) {
-    expect(Object.keys(schema.shape).sort()).toEqual(declaredTypeKeys(source, name));
-  }
+  const agentModelKeys: Record<keyof AgentModel, true> = {
+    id: true,
+    harness: true,
+    name: true,
+    nativeId: true,
+    aliasTarget: true,
+    provider: true,
+    settings: true,
+    fastVariant: true,
+    contextWindow: true,
+    free: true,
+  };
+  const settingKeys: Record<keyof ModelSetting, true> = {
+    id: true,
+    label: true,
+    kind: true,
+    value: true,
+    options: true,
+    description: true,
+  };
+  const choiceKeys: Record<keyof ModelSettingChoice, true> = {
+    value: true,
+    label: true,
+  };
+  expect(Object.keys(CatalogModelSchema.shape).sort()).toEqual(Object.keys(agentModelKeys).sort());
+  expect(Object.keys(CatalogModelSettingSchema.shape).sort()).toEqual(
+    Object.keys(settingKeys).sort(),
+  );
+  expect(Object.keys(CatalogModelSettingChoiceSchema.shape).sort()).toEqual(
+    Object.keys(choiceKeys).sort(),
+  );
   const withFastVariant = {
     models: {
       grok: [
