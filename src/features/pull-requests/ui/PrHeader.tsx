@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
-import { formatNumber, useT } from "../../../shared/i18n";
+import { useFormat, useT } from "../../../shared/i18n";
 import type {
   PullRequestDetail,
   PullRequestRef,
@@ -49,7 +49,8 @@ export function PrHeader({
   reserveEnd = false,
 }: Props) {
   const t = useT();
-  const state = detail ? prLiveStatus(detail, t).state : null;
+  const { formatNumber } = useFormat();
+  const state = detail ? prLiveStatus(detail, t, formatNumber).state : null;
   const updatedAt = detail ? Date.parse(detail.updatedAt) : Number.NaN;
   const checkout = `gh pr checkout ${pullRequest.number}`;
   return (

@@ -161,7 +161,7 @@ describe("changedQueries", () => {
   it("maps stream parts onto query parts", () => {
     expect(changedQueries(["checks"])).toEqual({
       perRef: ["detail", "snapshot", "checkLog"],
-      links: false,
+      links: true,
       forBranch: true,
     });
     expect(changedQueries(["activity", "links"])).toEqual({
@@ -170,6 +170,13 @@ describe("changedQueries", () => {
       forBranch: true,
     });
     expect(changedQueries(["draft"]).forBranch).toBe(false);
+  });
+
+  it("makes links old whenever the snapshot they embed changes", () => {
+    for (const part of ["snapshot", "detail", "checks", "links"] as const)
+      expect(changedQueries([part]).links, part).toBe(true);
+    for (const part of ["activity", "diff", "filesViewed", "draft", "guide"] as const)
+      expect(changedQueries([part]).links, part).toBe(false);
   });
 });
 
@@ -243,11 +250,15 @@ describe("PullRequestRefreshManager", () => {
     h.handlers().snapshot(ring("s1", 2));
     expect(h.invalidated).toEqual([]);
     expect(h.manager.isLive(CWD)).toBe(true);
+    // A live stream reports link changes itself; the tick only renews the lease.
+    await h.tick();
+    expect(h.invalidated).toEqual([]);
     h.handlers().snapshot(ring("s1", 3, [change(3, REF, ["checks"])]));
     expect(h.invalidated).toEqual([
       pullRequestKeys.part(CWD, "detail", REF),
       pullRequestKeys.part(CWD, "snapshot", REF),
       pullRequestKeys.part(CWD, "checkLog", REF),
+      pullRequestKeys.part(CWD, "links"),
       pullRequestKeys.part(CWD, "forBranch"),
     ]);
   });
@@ -304,7 +315,8 @@ describe("PullRequestRefreshManager", () => {
     await settle();
     expect(h.manager.isLive(CWD)).toBe(false);
     await h.tick();
-    expect(h.invalidated).toEqual([]);
+    // Nothing reports link changes without a stream, so each tick reads the links again.
+    expect(h.invalidated).toEqual([pullRequestKeys.part(CWD, "links")]);
     h.client.setQueryData(
       pullRequestKeys.part(CWD, "snapshot", REF),
       snapshot(REF, { headSha: "c".repeat(40) }),

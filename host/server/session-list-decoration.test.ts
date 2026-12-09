@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
 import type { HostSession } from "../../src/features/connections/model/protocol";
+import { SessionSummarySchema } from "../../src/shared/model/host-contracts/session-reads";
 import { createSessionListRuntime } from "./session-list";
 
 const branch = vi.hoisted(() => ({ name: "main" }));
@@ -229,21 +230,15 @@ it("lists a folder's legacy duplicate ids without re-normalizing every registere
   expect(pathKey.mock.calls.filter(([path]) => path === "/other")).toHaveLength(0);
 });
 
-/** Linked pull requests and holding watches come from the watch engine and key the list. */
-it("stamps linked pull requests and wake sources, and rebuilds when they change", async () => {
+/**
+ * The newest linked pull request and holding watches come from the watch engine and key the
+ * list. Rows carry only released fields, so installed clients that parse them strictly still do.
+ */
+it("stamps the linked pull request and wake sources, and rebuilds when they change", async () => {
   const store = new HostStore(":memory:");
   cleanups.push(() => store.close());
   const project = await store.addProject("/pull-requests", "Pulls");
-  const summary = {
-    linkId: "l1",
-    repo: "acme/app",
-    number: 9,
-    url: "https://github.com/acme/app/pull/9",
-    state: "open" as const,
-    source: "agent" as const,
-    watching: true,
-    holding: true,
-  };
+  const linked = { repo: "acme/app", number: 9, url: "https://github.com/acme/app/pull/9" };
   let decorations = new Map();
   const runtime = await createSessionListRuntime(
     {
@@ -256,15 +251,16 @@ it("stamps linked pull requests and wake sources, and rebuilds when they change"
   );
   await store.save(hostSession("s1", project, "Watcher", 1), {});
   const before = await runtime.projectSessionList(project.id);
-  expect(before.list[0]?.pullRequests).toBeUndefined();
+  expect(before.list[0]?.linkedWorkItem).toBeUndefined();
 
   const source = { kind: "pull-request" as const, label: "acme/app#9", since: 5 };
-  decorations = new Map([["s1", { wakeSources: [source], pullRequests: [summary] }]]);
+  decorations = new Map([["s1", { wakeSources: [source], linked }]]);
   const after = await runtime.projectSessionList(project.id);
   expect(after.etag).not.toBe(before.etag);
   expect(after.list[0]).toMatchObject({
     wakeSources: [source],
-    pullRequests: [summary],
-    linkedWorkItem: { kind: "pr", repo: "acme/app", number: 9, url: summary.url },
+    linkedWorkItem: { kind: "pr", ...linked },
   });
+  expect(after.list[0]).not.toHaveProperty("pullRequests");
+  expect(SessionSummarySchema.safeParse(after.list[0]).success).toBe(true);
 });

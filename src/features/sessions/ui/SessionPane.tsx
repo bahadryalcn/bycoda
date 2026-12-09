@@ -216,7 +216,6 @@ import { useHasSessionTerminal } from "../../terminal/public/useHasSessionTermin
 import { remoteSessionActions } from "../../connections/public/remoteSessionActions";
 import { RemoteSession } from "../../connections/public/RemoteSession";
 import { isLocalProjectCwd } from "../../connections/public/localHost";
-import { remoteSessionFor } from "../../connections/public/connections";
 import { PrWatchingNotice } from "../../pull-requests/public/transcript";
 import { PullRequestPanelContext, usePullRequestOpener } from "./PrWatchMessageRow";
 import {
@@ -1828,7 +1827,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           key={session.id}
           // A chat without a project has no repository to watch.
           cwd={session.cwd === "~" ? undefined : session.cwd}
-          sessionId={remoteSessionFor(session.id) ?? session.id}
+          sessionId={session.id}
           onOpen={openPullRequest}
         />
       )}

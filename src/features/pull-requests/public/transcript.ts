@@ -8,9 +8,10 @@ export { noticesToNotify, wakeNoticeText } from "../model/wakeNotice";
 export { watchSummaryText } from "../model/watchSummary";
 export { PrWatchEventRow } from "../ui/PrWatchEventRow";
 export { PrWatchingNotice } from "../ui/PrWatchingNotice";
+export type { SessionPullRequestSummary } from "../model/sessionBadge";
+export { readPrWatchWake } from "../../../shared/model/host-contracts/pull-requests";
 export type {
   PullRequestWakeNotification,
   SessionPullRequestLink,
-  SessionPullRequestSummary,
   WatchEvent,
 } from "../../../shared/model/host-contracts/pull-requests";

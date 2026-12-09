@@ -8,7 +8,7 @@ const FINAL_EVENTS = new Set(["merged", "closed", "unreadable"]);
  * Whether a link's watch keeps its session waiting (the composer's "Watching" line). The same
  * rule as the Host's `watchHolds`: a watch whose held wake ends it no longer holds; otherwise
  * `until: "merged"` holds until the end, `until: "checks"` while the first read or checks are
- * pending. The session row's `holding` flag carries the Host's own answer where a row is at hand.
+ * pending. Session badges and the composer line both read it from the links.
  */
 export function linkHolds(link: Pick<SessionPullRequestLink, "watch">): boolean {
   const watch = link.watch;

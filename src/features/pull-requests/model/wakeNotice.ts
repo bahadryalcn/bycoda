@@ -1,4 +1,4 @@
-import { t } from "../../../shared/i18n";
+import { formatNumber, t } from "../../../shared/i18n";
 import {
   REVIEW_GUIDE_NOTICE_PREFIX,
   type PullRequestRefreshSnapshot,
@@ -39,5 +39,5 @@ export function wakeNoticeText(notice: Notice): { title: string; body: string } 
       title,
       body: outcome === "failed" ? t("Could not write the review guide") : t("Review guide ready"),
     };
-  return { title, body: watchSummaryText(notice.notification) };
+  return { title, body: watchSummaryText(notice.notification, t, formatNumber) };
 }

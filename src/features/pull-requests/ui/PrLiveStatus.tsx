@@ -1,12 +1,13 @@
 import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, type ReactNode } from "react";
-import { formatNumber, useT, type t as appT } from "../../../shared/i18n";
+import { useFormat, useT, type t as appT } from "../../../shared/i18n";
 import type {
   PullRequestRef,
   PullRequestSnapshot,
 } from "../../../shared/model/host-contracts/pull-requests";
 import { Badge, StatusBadge, type BadgeStatus, type BadgeTone } from "../../../shared/ui/Badge";
 import { usePullRequestSnapshot } from "../hooks/usePullRequestSnapshot";
+import type { FormatNumber } from "../model/watchSummary";
 
 type Translate = typeof appT;
 type LiveStatus = {
@@ -18,6 +19,7 @@ type LiveStatus = {
 export function prLiveStatus(
   snapshot: Pick<PullRequestSnapshot, "state" | "isDraft" | "checks">,
   t: Translate,
+  formatNumber: FormatNumber,
 ): LiveStatus {
   const state =
     snapshot.state === "merged"
@@ -61,9 +63,10 @@ type Props = {
 
 function LiveStatusRead({ cwd, pullRequest, fallback = null }: Props) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const snapshot = usePullRequestSnapshot(cwd, pullRequest).data;
   if (!snapshot) return fallback;
-  const status = prLiveStatus(snapshot, t);
+  const status = prLiveStatus(snapshot, t, formatNumber);
   return (
     <span className="inline-flex shrink-0 items-center gap-1" data-pr-live-status>
       <Badge size="xs" tone={status.state.tone}>

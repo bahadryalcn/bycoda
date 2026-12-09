@@ -561,3 +561,17 @@ Polling with the same fake clock can time out before real checkpoint I/O finishe
 - **Rule:** Exercise session child grants on their MCP routes. Test bundled CLI
   actions with `call` and a Hub action ID, including forged identity inputs, so
   the test reaches the intended authority check.
+
+### A new optional field on session rows broke installed phones
+
+- **What happened:** Linked pull request summaries were added as an optional key
+  of the `sessions.list` row. Installed mobile builds parse every typed result
+  with the strict schema of the desktop revision they are pinned to, so one
+  linked pull request made the whole project list unreadable (`unrecognized_keys`).
+- **Rule:** A schema a released client parses strictly (a method result, a
+  subscription payload, a queue row) never gains a key or an enum value. Put new
+  data in a new capability-gated method, or in the open JSON of a session or
+  block, and let the client derive what it shows. `released-wire.test.ts`
+  compares every result with `generated/released-results.json`; refresh that
+  file with `check-host-contracts.mjs --freeze-released <revision>` only when a
+  mobile build with a new parent revision ships.

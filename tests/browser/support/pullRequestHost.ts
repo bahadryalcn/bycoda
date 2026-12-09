@@ -45,6 +45,9 @@ export function answerPullRequestHost(
   if (method.startsWith("pullRequests.")) {
     const result = answer(method, params);
     if (result !== undefined) return result;
+    // Session badges read state and checks from links, never from session rows; a fixture
+    // without links of its own has none.
+    if (method === "pullRequests.links") return { links: [] };
     // Review guides are off by default, as on a fresh Host.
     if (method === "pullRequests.guide.settings.get")
       return { global: { enabled: false }, project: null };

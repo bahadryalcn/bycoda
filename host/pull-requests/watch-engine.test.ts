@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SessionMessageAuthorSchema } from "../../src/shared/model/host-contracts/message-author";
-import type {
-  PullRequestActivity,
-  PullRequestCheck,
-  PullRequestDetail,
-  PullRequestRef,
+import {
+  PrWatchMessageAuthorSchema,
+  type PullRequestActivity,
+  type PullRequestCheck,
+  type PullRequestDetail,
+  type PullRequestRef,
 } from "../../src/shared/model/host-contracts/pull-requests";
 import { HostStore } from "../store";
 import { GITHUB_CAPABILITIES } from "./github/github-provider";
@@ -175,7 +176,13 @@ describe("watch engine", () => {
     expect(command.commandId).toMatch(/^pr-watch:s1:[0-9a-f]{32}$/);
     expect(command.text).toContain("which Bycoda is watching for you");
     expect(command.text).toContain("pullRequests.unwatch");
-    expect(SessionMessageAuthorSchema.safeParse(author).success).toBe(true);
+    // The structured author rides only on the transcript block (open JSON); without its wake
+    // part it is still the released author that strict clients parse.
+    expect(PrWatchMessageAuthorSchema.safeParse(author).success).toBe(true);
+    const released = { ...(author as Record<string, unknown>) };
+    delete released.pullRequests;
+    expect(SessionMessageAuthorSchema.safeParse(released).success).toBe(true);
+    expect(SessionMessageAuthorSchema.safeParse(author).success).toBe(false);
     expect(author).toMatchObject({
       kind: "automation",
       id: link.id,
@@ -317,7 +324,7 @@ describe("watch engine", () => {
     expect(s.sent).toHaveLength(2);
   });
 
-  it("keeps the session list's links, summaries and holding wake sources", async () => {
+  it("keeps the session list's newest link and holding wake sources", async () => {
     const s = setup();
     const onChange = vi.fn();
     s.engine.onChange = onChange;
@@ -330,22 +337,13 @@ describe("watch engine", () => {
     expect(decoration?.wakeSources).toEqual([
       { kind: "pull-request", label: "acme/app#1", since: NOW },
     ]);
-    expect(decoration?.pullRequests).toEqual([
-      expect.objectContaining({
-        linkId: link.id,
-        repo: "acme/app",
-        number: 1,
-        source: "agent",
-        state: "open",
-        watching: true,
-        holding: true,
-      }),
-    ]);
+    expect(decoration?.linked).toEqual({ repo: "acme/app", number: 1, url: link.url });
+    expect(decoration).not.toHaveProperty("pullRequests");
     await s.service.watchSet("p1", { linkId: link.id, watching: false });
     await s.engine.indexed();
     const after = s.engine.sessionPullRequests("p1").get("s1");
     expect(after?.wakeSources).toEqual([]);
-    expect(after?.pullRequests[0]).toMatchObject({ watching: false, holding: false });
+    expect(after?.linked).toEqual({ repo: "acme/app", number: 1, url: link.url });
   });
 
   it("refuses delegated and foreign sessions", async () => {

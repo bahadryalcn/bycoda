@@ -1,8 +1,14 @@
-/** Public pull-requests contract for session list badges; the badge reads the session row. */
+/** Public pull-requests contract for session list badges; summaries come from the project's links. */
+export {
+  cachedPullRequestLinks,
+  useProjectPullRequestSummaries,
+} from "../hooks/useSessionPullRequests";
+export { pullRequestLinksQuery } from "../model/pullRequestQueries";
 export { isSamePullRequest, sessionBadgeItem } from "../model/sessionBadge";
-export type { SessionBadgeItem, SessionBadgeSource } from "../model/sessionBadge";
-export { PrSessionBadge, prSessionBadgeLabel } from "../ui/PrSessionBadge";
 export type {
-  ChecksSummary,
+  SessionBadgeItem,
+  SessionBadgeSource,
   SessionPullRequestSummary,
-} from "../../../shared/model/host-contracts/pull-requests";
+} from "../model/sessionBadge";
+export { PrSessionBadge, prSessionBadgeLabel } from "../ui/PrSessionBadge";
+export type { ChecksSummary } from "../../../shared/model/host-contracts/pull-requests";

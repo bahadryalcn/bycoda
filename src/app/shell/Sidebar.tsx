@@ -1,3 +1,4 @@
+import { QueryClientContext } from "@tanstack/react-query";
 import { globalSessionKey } from "../../features/sessions/model/globalRecentSessions";
 import { isProjectlessCwd } from "../../features/sessions/model/recentSessions";
 import { errorText } from "../../shared/lib/errors";
@@ -92,8 +93,10 @@ import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { prefetchGithubWorkItem } from "../../features/inbox/model/githubTasks";
 import {
   PrSessionBadge,
+  cachedPullRequestLinks,
   prSessionBadgeLabel,
   sessionBadgeItem,
+  useProjectPullRequestSummaries,
 } from "../../features/pull-requests/public/sessionBadge";
 import { PullRequestOpenContext } from "../../features/source-control/ui/PullRequestOpenContext";
 import { sessionForPullRequest } from "../workspace/bridges/useLinkedWorkItemPanels";
@@ -1076,13 +1079,16 @@ function SidebarComponent({
   const repositoryPaths = sameProjectPath(gitRoot, cwd) ? workspacePaths : undefined;
   // Source Control's pull request opens in the same panel as the session badge, beside the
   // active session (or one that links it); a remote project's panel is not available here.
+  const queryClient = useContext(QueryClientContext);
   const openSourceControlPullRequest =
     onOpenInboxItem && !remoteProject
       ? (url: string) => {
           const item = parseGithubWorkItemUrl(url);
+          // The links the session badges already read; no request just to pick a session.
+          const links = queryClient ? cachedPullRequestLinks(queryClient, cwd) : [];
           const sessionId =
             item?.kind === "pr"
-              ? sessionForPullRequest(sessions, item, activeSessionId)
+              ? sessionForPullRequest(sessions, item, activeSessionId, links)
               : undefined;
           if (item && sessionId) onOpenInboxItem(item, sessionId);
           else void openExternal(url).catch(() => undefined);
@@ -5966,6 +5972,12 @@ const SessionCard = memo(function SessionCard({
   // row, on that machine) and left unsent. The session being typed in already shows its
   // composer, so only other rows are marked.
   const unsentComposerDraft = useUnsentComposerDraft(session.id, !isActive);
+  // The Host stamps a pull request `linkedWorkItem` on every session with links, so only projects
+  // with links read them; all rows of a project share one project-wide read.
+  const projectPullRequests = useProjectPullRequestSummaries(
+    session.cwd,
+    session.linkedWorkItem?.kind === "pr",
+  );
   const remoteUnsentDraft = isRemoteProjectPath(session.cwd) && !!session.unsentDraft;
   const draft = !!session.draft || unsentComposerDraft || (!isActive && remoteUnsentDraft);
   const orchestrationExpanded = !!orchestration && (isActive || isSelected || busy);
@@ -6032,8 +6044,12 @@ const SessionCard = memo(function SessionCard({
   );
 
   const linkedWorkItem = session.linkedWorkItem;
-  // The user's link, or the newest pull request the Host links to this session (an agent's too).
-  const badge = sessionBadgeItem(session);
+  // The user's link, or the newest pull request the Host links to this session (an agent's too),
+  // with its state and checks from the project's links.
+  const badge = sessionBadgeItem({
+    linkedWorkItem,
+    pullRequests: projectPullRequests.get(session.id),
+  });
   const linkedUpdateDot = linkedUpdate ? (
     <Tooltip
       label={
@@ -6046,7 +6062,7 @@ const SessionCard = memo(function SessionCard({
     </Tooltip>
   ) : null;
   const badgeItem = badge?.item;
-  const badgeStatus = badge ? prSessionBadgeLabel(badge.pullRequest, t) : "";
+  const badgeStatus = badge ? prSessionBadgeLabel(badge.pullRequest, t, format.formatNumber) : "";
   const workItemBadge = badgeItem ? (
     <Button
       variant="ghost"

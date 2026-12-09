@@ -7,7 +7,12 @@ const openExternal = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("../../../platform/tauri/openExternal", () => ({ openExternal }));
 
 import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
-import { PullRequestPanelContext, usePullRequestOpener } from "./PrWatchMessageRow";
+import {
+  PullRequestPanelContext,
+  isPrWatchAuthor,
+  usePullRequestOpener,
+} from "./PrWatchMessageRow";
+import { SessionMessageAuthor } from "./SessionMessageAuthor";
 
 const PR_URL = "https://github.com/acme/app/pull/7";
 
@@ -64,5 +69,43 @@ describe("usePullRequestOpener", () => {
     expect(beside).toHaveBeenCalledOnce();
     openWith(PR_URL, {});
     expect(openExternal).toHaveBeenCalledExactlyOnceWith(PR_URL);
+  });
+});
+
+describe("pull request wake authors", () => {
+  const author = {
+    kind: "automation" as const,
+    id: "link-1",
+    name: "PR watch",
+    reason: "pr-watch",
+  };
+  const wake = {
+    version: 1,
+    linkId: "link-1",
+    ref: { host: "github.com", repo: "acme/app", number: 7 },
+    url: PR_URL,
+    outcome: "completed",
+    summary: "#7: required checks passed",
+    events: [{ kind: "checks-passed", count: 1, required: true }],
+  };
+
+  function label(value: Record<string, unknown>) {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    act(() => root.render(createElement(SessionMessageAuthor, { author: value as never })));
+    const text = host.textContent;
+    act(() => root.unmount());
+    return text;
+  }
+
+  it("renders a wake as event rows only when an entry parses", () => {
+    expect(isPrWatchAuthor({ ...author, pullRequests: [wake] })).toBe(true);
+    expect(isPrWatchAuthor({ ...author, pullRequests: [{ ...wake, version: 2 }] })).toBe(false);
+    expect(isPrWatchAuthor(author)).toBe(false);
+  });
+
+  it("labels a malformed wake as an automation message instead of throwing", () => {
+    expect(label({ ...author, pullRequests: [{ version: 2 }] })).toBe("Automation wrote");
+    expect(label(author)).toBe("Automation wrote");
   });
 });

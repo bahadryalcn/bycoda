@@ -308,8 +308,6 @@ export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions">
   waiting?: import("../../sessions").SessionWait;
   /** Pending Host wake sources (pull request watches); each leaves when its watch ends. */
   wakeSources?: import("../../sessions").SessionWakeSource[];
-  /** Linked pull requests, newest first (at most 10); absent on older Hosts. */
-  pullRequests?: import("../../../shared/model/host-contracts/pull-requests").SessionPullRequestSummary[];
   branch?: string;
   /** Authoritative workspace identity; older snapshots retain their recorded checkout fields. */
   workspaceId?: string;

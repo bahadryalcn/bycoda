@@ -148,16 +148,21 @@ export interface OpenLinkedWorkItemDeps {
  * linked one, so no second panel path is needed.
  */
 export function sessionForPullRequest(
-  sessions: readonly Pick<SessionSummary, "id" | "linkedWorkItem" | "pullRequests">[],
+  sessions: readonly Pick<SessionSummary, "id" | "linkedWorkItem">[],
   pullRequest: { repo: string; number: number },
   activeSessionId: string | undefined,
+  /** The project's cached `pullRequests.links`, when a list badge has read them. */
+  links: readonly { sessionId: string; ref: { repo: string; number: number } }[] = [],
 ): string | undefined {
   if (activeSessionId) return activeSessionId;
+  const linking = new Set(
+    links.filter((link) => isSamePullRequest(link.ref, pullRequest)).map((link) => link.sessionId),
+  );
   return sessions.find(
     (session) =>
       (session.linkedWorkItem?.kind === "pr" &&
         isSamePullRequest(session.linkedWorkItem, pullRequest)) ||
-      session.pullRequests?.some((summary) => isSamePullRequest(summary, pullRequest)),
+      linking.has(session.id),
   )?.id;
 }
 

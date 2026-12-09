@@ -1,8 +1,7 @@
-import { useT, type t as appT } from "../../../shared/i18n";
-import type {
-  ChecksSummary,
-  SessionPullRequestSummary,
-} from "../../../shared/model/host-contracts/pull-requests";
+import { useFormat, useT, type t as appT } from "../../../shared/i18n";
+import type { ChecksSummary } from "../../../shared/model/host-contracts/pull-requests";
+import type { SessionPullRequestSummary } from "../model/sessionBadge";
+import type { FormatNumber } from "../model/watchSummary";
 import { Text } from "../../../shared/ui/Text";
 import {
   Check,
@@ -28,7 +27,11 @@ const NO_CHECKS: ChecksSummary = {
   failing: [],
 };
 
-function badgeStatus(pullRequest: SessionPullRequestSummary | undefined, t: Translate) {
+function badgeStatus(
+  pullRequest: SessionPullRequestSummary | undefined,
+  t: Translate,
+  formatNumber: FormatNumber,
+) {
   if (!pullRequest?.state) return null;
   return prLiveStatus(
     {
@@ -37,6 +40,7 @@ function badgeStatus(pullRequest: SessionPullRequestSummary | undefined, t: Tran
       checks: pullRequest.checks ?? NO_CHECKS,
     },
     t,
+    formatNumber,
   );
 }
 
@@ -47,8 +51,9 @@ function badgeStatus(pullRequest: SessionPullRequestSummary | undefined, t: Tran
 export function prSessionBadgeLabel(
   pullRequest: SessionPullRequestSummary | undefined,
   t: Translate,
+  formatNumber: FormatNumber,
 ): string {
-  const status = badgeStatus(pullRequest, t);
+  const status = badgeStatus(pullRequest, t, formatNumber);
   if (!status) return "";
   return status.checks ? `${status.state.label}, ${status.checks.label}` : status.state.label;
 }
@@ -74,7 +79,8 @@ export function PrSessionBadge({
   pullRequest?: SessionPullRequestSummary;
 }) {
   const t = useT();
-  const status = badgeStatus(pullRequest, t);
+  const { formatNumber } = useFormat();
+  const status = badgeStatus(pullRequest, t, formatNumber);
   const mark = !pullRequest?.state
     ? null
     : STATE_MARK[pullRequest.state === "open" && pullRequest.isDraft ? "draft" : pullRequest.state];

@@ -2,16 +2,15 @@ import { rm } from "node:fs/promises";
 import type { Block } from "../../src/features/sessions/model/session";
 import type { SessionWakeSource } from "../../src/features/sessions/model/sessionWaitRules";
 import { truncateCodeUnits } from "../../src/shared/lib/text/truncate";
-import { SessionMessageAuthorSchema } from "../../src/shared/model/host-contracts/message-author";
 import {
   PULL_REQUEST_LIMITS,
+  PrWatchMessageAuthorSchema,
   type PullRequestActivity,
   type PullRequestDetail,
   type PullRequestRef,
   type PullRequestWakeNotification,
   type PullRequestWatch,
   type SessionPullRequestLink,
-  type SessionPullRequestSummary,
 } from "../../src/shared/model/host-contracts/pull-requests";
 import { failureFields } from "../diagnostics/failure-fields";
 import { createLogger } from "../diagnostics/logger";
@@ -88,23 +87,10 @@ export function ranOwnEndIn(
   return false;
 }
 
-function summaryOf(link: SessionPullRequestLink): SessionPullRequestSummary {
-  const snapshot = link.snapshot;
-  return {
-    linkId: link.id,
-    repo: link.ref.repo,
-    number: link.ref.number,
-    url: link.url,
-    ...(snapshot
-      ? { state: snapshot.state, isDraft: snapshot.isDraft, checks: snapshot.checks }
-      : {}),
-    source: link.source,
-    watching: !!link.watch,
-    holding: !!link.watch && watchHolds(link.watch),
-  };
-}
-
-/** Row decorations per session of one project's links, newest link first. */
+/**
+ * Row decorations per session of one project's links, newest link first. Only released row
+ * fields; clients read the summaries from `pullRequests.links`.
+ */
 export function sessionDecorations(
   links: readonly SessionPullRequestLink[],
 ): Map<string, SessionPullRequestDecoration> {
@@ -127,9 +113,10 @@ export function sessionDecorations(
           label: `${link.ref.repo}#${link.ref.number}`,
           since: link.watch.startedAt,
         });
+    const newest = list[0]!;
     result.set(sessionId, {
       wakeSources: wakeSources.slice(0, 10),
-      pullRequests: list.slice(0, PULL_REQUEST_LIMITS.perMessage).map(summaryOf),
+      linked: { repo: newest.ref.repo, number: newest.ref.number, url: newest.url },
     });
   }
   return result;
@@ -459,7 +446,10 @@ export class PullRequestWatchEngine {
     }
   }
 
-  /** The wake's author; one the desktop would refuse is sent without its structured part. */
+  /**
+   * The wake's author. Its `pullRequests` part lives only on the transcript block (open JSON);
+   * one that fails its schema is sent without the structured part.
+   */
   private author(linkId: string, pullRequests: PullRequestWakeNotification[]) {
     const author = {
       kind: "automation" as const,
@@ -468,7 +458,7 @@ export class PullRequestWatchEngine {
       reason: "pr-watch",
       pullRequests,
     };
-    if (SessionMessageAuthorSchema.safeParse(author).success) return author;
+    if (PrWatchMessageAuthorSchema.safeParse(author).success) return author;
     log.warn("Pull request wake author is invalid; sending it without pull request details");
     return { kind: "automation" as const, id: linkId, name: "PR watch", reason: "pr-watch" };
   }

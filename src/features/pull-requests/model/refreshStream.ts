@@ -72,7 +72,10 @@ const PART_QUERIES: Record<RefreshPart, readonly PullRequestQueryPart[]> = {
   guide: ["guide"],
   links: [],
 };
-/** Parts that can change what a branch's pull request looks like. */
+/**
+ * Parts that can change what a branch's pull request looks like. Links embed the snapshot (the
+ * session badges read state and checks from them), so the same parts make links old.
+ */
 const BRANCH_PARTS: ReadonlySet<RefreshPart> = new Set(["snapshot", "detail", "checks", "links"]);
 
 /** The query parts of one pull request a change makes old, and whether links and branches are. */
@@ -81,10 +84,11 @@ export function changedQueries(parts: readonly RefreshPart[]): {
   links: boolean;
   forBranch: boolean;
 } {
+  const branch = parts.some((part) => BRANCH_PARTS.has(part));
   return {
     perRef: [...new Set(parts.flatMap((part) => PART_QUERIES[part]))],
-    links: parts.includes("links"),
-    forBranch: parts.some((part) => BRANCH_PARTS.has(part)),
+    links: branch,
+    forBranch: branch,
   };
 }
 
@@ -215,6 +219,14 @@ export class PullRequestRefreshManager {
     for (const [cwd, state] of this.routes) if (state.status === "failed") this.routes.delete(cwd);
     this.sync();
     for (const stream of this.streams.values()) if (!stream.close) this.open(stream);
+    // Without a live stream nothing reports new links, watch changes or the snapshots links
+    // embed, so every retained checkout reads its links again (only mounted queries refetch).
+    const client = this.client;
+    for (const cwd of this.interests.keys())
+      if (this.routes.get(cwd)?.status === "ready" && !this.isLive(cwd))
+        void client
+          .invalidateQueries({ queryKey: pullRequestKeys.part(cwd, "links") })
+          .catch(() => {});
     await Promise.all(
       [...this.interests].map(([cwd, interest]) =>
         this.pollCwd(

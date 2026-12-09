@@ -27,7 +27,7 @@ export const PULL_REQUEST_LIMITS = {
   refreshChanges: 64,
   /** Wake notices the stream keeps. */
   refreshNotices: 20,
-  /** Pull requests named by one wake message author and one session row. */
+  /** Pull requests named by one wake message author, and summaries one session badge keeps. */
   perMessage: 10,
   /** Characters of a diff patch. The Host cuts longer ones and sets `truncated`, so a result
    * stays below the 1 MiB WebSocket message limit. */
@@ -492,7 +492,7 @@ export const SessionPullRequestLinkSchema = z.strictObject({
  */
 export const REVIEW_GUIDE_NOTICE_PREFIX = "review-guide:";
 
-/** Carried by the author of a wake message (`reason: "pr-watch"`). */
+/** What one watched pull request did, as one entry of a wake message author. */
 export const PullRequestWakeNotificationSchema = z.strictObject({
   version: z.literal(1),
   linkId: IdentifierSchema,
@@ -506,21 +506,39 @@ export const PullRequestWakeNotificationSchema = z.strictObject({
   stopped: EndReason.optional(),
 });
 
-/** A session row's compact view of its linked pull requests (`sessions.list`). */
-export const SessionPullRequestSummarySchema = z.strictObject({
-  linkId: IdentifierSchema,
-  repo: required(200),
-  number: PullRequestRefSchema.shape.number,
-  url: Url,
-  /** Absent until the Host has read the pull request once. */
-  state: z.enum(["open", "closed", "merged"]).optional(),
-  isDraft: z.boolean().optional(),
-  checks: ChecksSummarySchema.optional(),
-  source: z.enum(["user", "agent", "created"]),
-  watching: z.boolean(),
-  /** The watch keeps the session waiting (composer line and wake source). */
-  holding: z.boolean(),
+/**
+ * Carried by the author of a wake message (`reason: "pr-watch"`). It lives only on the transcript
+ * block's author, which is open JSON on every wire: the strict `SessionMessageAuthorSchema` that
+ * installed clients parse for queue rows never gains `pullRequests`, and a wake is a `send`, so it
+ * never becomes a queue row.
+ */
+export const PrWatchMessageAuthorSchema = z.strictObject({
+  kind: z.literal("automation"),
+  id: z.string().min(1),
+  name: z.string(),
+  reason: z.literal("pr-watch"),
+  operationId: z.string().min(1).optional(),
+  pullRequests: z
+    .array(PullRequestWakeNotificationSchema)
+    .min(1)
+    .max(PULL_REQUEST_LIMITS.perMessage),
 });
+
+/**
+ * The wake entries of a message author, or undefined for any other author. Malformed entries are
+ * dropped, so a wake from a newer or older Host degrades to a plain automation message.
+ */
+export function readPrWatchWake(author: unknown): PullRequestWakeNotification[] | undefined {
+  if (!author || typeof author !== "object") return undefined;
+  const { kind, reason, pullRequests } = author as Record<string, unknown>;
+  if (kind !== "automation" || reason !== "pr-watch" || !Array.isArray(pullRequests))
+    return undefined;
+  const entries = pullRequests.slice(0, PULL_REQUEST_LIMITS.perMessage).flatMap((entry) => {
+    const parsed = PullRequestWakeNotificationSchema.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  });
+  return entries.length ? entries : undefined;
+}
 
 /** Payload of the `{kind: "pullRequests", projectId}` subscription. */
 export const PullRequestRefreshSnapshotSchema = z.strictObject({
@@ -1015,6 +1033,6 @@ export type PullRequestWatch = z.output<typeof PullRequestWatchSchema>;
 export type SessionPullRequestLink = z.output<typeof SessionPullRequestLinkSchema>;
 export type PullRequestWatchEndReason = z.output<typeof EndReason>;
 export type PullRequestWakeNotification = z.output<typeof PullRequestWakeNotificationSchema>;
-export type SessionPullRequestSummary = z.output<typeof SessionPullRequestSummarySchema>;
+export type PrWatchMessageAuthor = z.output<typeof PrWatchMessageAuthorSchema>;
 export type PullRequestRefreshSnapshot = z.output<typeof PullRequestRefreshSnapshotSchema>;
 export type PullRequestAction = z.output<typeof PullRequestActionSchema>;

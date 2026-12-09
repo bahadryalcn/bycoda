@@ -8,9 +8,11 @@ import {
   PULL_REQUESTS_GUIDE_CAPABILITY,
   PULL_REQUESTS_SERVICE_CAPABILITY,
   PULL_REQUESTS_WRITE_CAPABILITY,
+  PrWatchMessageAuthorSchema,
   PullRequestRefreshSnapshotSchema,
   pullRequestError,
   pullRequestErrorReason,
+  readPrWatchWake,
   type PullRequestSnapshot,
   type PullRequestWakeNotification,
 } from "./pull-requests";
@@ -138,21 +140,45 @@ describe("pull request contracts", () => {
     expect(result.safeParse({ snapshots: [{ ...snapshot, error: "x" }] }).success).toBe(false);
   });
 
-  it("keeps the automation author readable with and without wake notifications", () => {
+  it("keeps wake details off the released author schema and on the wake author schema", () => {
     const author = { kind: "automation", id: "link-1", name: "PR watch", reason: "pr-watch" };
+    const withWake = { ...author, pullRequests: [wake] };
     expect(SessionMessageAuthorSchema.safeParse(author).success).toBe(true);
-    expect(SessionMessageAuthorSchema.safeParse({ ...author, pullRequests: [wake] }).success).toBe(
-      true,
+    expect(SessionMessageAuthorSchema.safeParse(withWake).success).toBe(false);
+    expect(PrWatchMessageAuthorSchema.safeParse(withWake).success).toBe(true);
+    expect(PrWatchMessageAuthorSchema.safeParse(author).success).toBe(false);
+    expect(PrWatchMessageAuthorSchema.safeParse({ ...author, pullRequests: [] }).success).toBe(
+      false,
     );
     expect(
-      SessionMessageAuthorSchema.safeParse({
+      PrWatchMessageAuthorSchema.safeParse({
         ...author,
         pullRequests: Array.from({ length: 11 }, () => wake),
       }).success,
     ).toBe(false);
   });
 
-  it("adds the optional pull request summary to session rows", () => {
+  it("reads the wake entries that parse and nothing from other authors", () => {
+    const author = { kind: "automation", id: "link-1", name: "PR watch", reason: "pr-watch" };
+    expect(readPrWatchWake({ ...author, pullRequests: [wake] })).toEqual([wake]);
+    expect(readPrWatchWake({ ...author, pullRequests: [{ version: 2 }, wake, "x"] })).toEqual([
+      wake,
+    ]);
+    expect(readPrWatchWake({ ...author, pullRequests: [{ version: 2 }] })).toBeUndefined();
+    expect(readPrWatchWake({ ...author, pullRequests: "x" })).toBeUndefined();
+    expect(readPrWatchWake(author)).toBeUndefined();
+    expect(
+      readPrWatchWake({ ...author, reason: "schedule", pullRequests: [wake] }),
+    ).toBeUndefined();
+    expect(readPrWatchWake({ ...author, kind: "task", pullRequests: [wake] })).toBeUndefined();
+    expect(readPrWatchWake(undefined)).toBeUndefined();
+    expect(readPrWatchWake("pr-watch")).toBeUndefined();
+    expect(
+      readPrWatchWake({ ...author, pullRequests: Array.from({ length: 12 }, () => wake) }),
+    ).toHaveLength(10);
+  });
+
+  it("keeps pull request summaries off session rows", () => {
     const row = {
       id: "s1",
       projectId: "p1",
@@ -163,6 +189,12 @@ describe("pull request contracts", () => {
       harness: "claude",
     };
     expect(SessionSummarySchema.safeParse(row).success).toBe(true);
+    expect(
+      SessionSummarySchema.safeParse({
+        ...row,
+        linkedWorkItem: { kind: "pr", repo: "acme/app", number: 1937, url: snapshot.url },
+      }).success,
+    ).toBe(true);
     const pullRequests = [
       {
         linkId: "link-1",
@@ -174,13 +206,7 @@ describe("pull request contracts", () => {
         holding: true,
       },
     ];
-    expect(SessionSummarySchema.safeParse({ ...row, pullRequests }).success).toBe(true);
-    expect(
-      SessionSummarySchema.safeParse({
-        ...row,
-        pullRequests: [{ ...pullRequests[0], state: "open", checks: snapshot.checks }],
-      }).success,
-    ).toBe(true);
+    expect(SessionSummarySchema.safeParse({ ...row, pullRequests }).success).toBe(false);
   });
 
   it("accepts the project pull request subscription target only with a project", () => {

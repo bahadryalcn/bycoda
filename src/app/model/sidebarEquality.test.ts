@@ -59,7 +59,6 @@ describe("sessionSummariesEqual", () => {
     ["automationId", { automationId: "au" }],
     ["updatedAt", { updatedAt: 99 }],
     ["linkedWorkItem", { linkedWorkItem: { kind: "issue" } as never }],
-    ["pullRequests", { pullRequests: [{ number: 7, state: "merged" }] as never }],
     ["orchestration", { orchestration: { status: "running", live: true, tasks: [] } as never }],
   ])("is false when %s differs", (_name, over) => {
     expect(sessionSummariesEqual([summary()], [summary(over)])).toBe(false);

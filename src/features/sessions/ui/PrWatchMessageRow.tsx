@@ -2,21 +2,16 @@ import { createContext, useContext } from "react";
 import { parseGithubWorkItemUrl } from "../../../shared/lib/githubWorkItem";
 import { parseWorkItemLink } from "../../../shared/model/workItemLinks";
 import { openExternal } from "../../../platform/tauri/openExternal";
-import { PrWatchEventRow } from "../../pull-requests/public/transcript";
-import type { Block, LinkedWorkItem, SessionMessageAuthor } from "../model/session";
+import { PrWatchEventRow, readPrWatchWake } from "../../pull-requests/public/transcript";
+import type { Block, LinkedWorkItem } from "../model/session";
 import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
 
-type HostAuthor = Extract<SessionMessageAuthor, { pullRequests?: unknown }>;
-type PrWatchAuthor = HostAuthor & {
-  kind: "automation";
-  pullRequests: NonNullable<HostAuthor["pullRequests"]>;
-};
-
-/** A pull request watch wake that carries its structured events, so it renders as event rows. */
-export function isPrWatchAuthor(author: SessionMessageAuthor | undefined): author is PrWatchAuthor {
-  return (
-    author?.kind === "automation" && author.reason === "pr-watch" && !!author.pullRequests?.length
-  );
+/**
+ * A pull request watch wake with at least one readable structured entry, so it renders as event
+ * rows. A wake whose entries all fail to parse stays a plain automation message.
+ */
+export function isPrWatchAuthor(author: unknown): boolean {
+  return !!readPrWatchWake(author);
 }
 
 /**
@@ -57,14 +52,15 @@ export function PrWatchMessageRow({
   embedded?: boolean;
 }) {
   const open = usePullRequestOpener(cwd);
-  if (!isPrWatchAuthor(block.author)) return null;
+  const notifications = readPrWatchWake(block.author);
+  if (!notifications) return null;
   return (
     <div
       data-outline-anchor={block.id}
       className={`min-w-0 pbs-1 pbe-2 ${embedded ? "-mx-(--ui-space-2)" : "px-4"}`}
     >
       <PrWatchEventRow
-        notifications={block.author.pullRequests}
+        notifications={notifications}
         text={block.text}
         at={block.startedAt ?? undefined}
         onOpen={(notification) => open(notification.url)}

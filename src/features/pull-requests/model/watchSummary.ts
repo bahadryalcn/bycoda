@@ -1,10 +1,12 @@
-import { formatNumber, t as appT } from "../../../shared/i18n";
+import type { formatNumber as appFormatNumber, t as appT } from "../../../shared/i18n";
 import type {
   PullRequestWakeNotification,
   WatchEvent,
 } from "../../../shared/model/host-contracts/pull-requests";
 
 type Translate = typeof appT;
+/** Number formatting in the app language: `useFormat().formatNumber` in render, the module one elsewhere. */
+export type FormatNumber = typeof appFormatNumber;
 type RemarkItem = Extract<WatchEvent, { kind: "remarks" }>["items"][number];
 
 function names(checks: readonly { name: string }[]): string {
@@ -21,7 +23,7 @@ function remark(item: RemarkItem, t: Translate): string {
   return t("@{p0} commented", { p0: item.author });
 }
 
-function eventText(event: WatchEvent, t: Translate): string {
+function eventText(event: WatchEvent, t: Translate, formatNumber: FormatNumber): string {
   switch (event.kind) {
     case "checks-failed":
       return t("failed · {p0}", { p0: names(event.failed) });
@@ -65,9 +67,10 @@ export function watchWakeFailed(notification: Pick<PullRequestWakeNotification, 
  */
 export function watchSummaryText(
   notification: Pick<PullRequestWakeNotification, "ref" | "events" | "stopped">,
-  t: Translate = appT,
+  t: Translate,
+  formatNumber: FormatNumber,
 ): string {
-  const parts = notification.events.map((event) => eventText(event, t));
+  const parts = notification.events.map((event) => eventText(event, t, formatNumber));
   const line = t("#{p0}: {p1}", {
     p0: notification.ref.number,
     p1: parts.length ? parts.join("; ") : t("updated"),

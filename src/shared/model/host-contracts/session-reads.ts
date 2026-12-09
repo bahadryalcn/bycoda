@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { HostRpcMethodDefinition } from "./methods";
 import { BackgroundOwnerSchema, DelegationParentSchema } from "./delegation";
 import { LinkedWorkItemSchema } from "./inbox-cards";
-import { SessionPullRequestSummarySchema } from "./pull-requests";
 import { IdentifierSchema, JsonObjectSchema, SafeCounterSchema } from "./schemas";
 import { SessionProviderSchema, SessionRuntimeModeSchema } from "./session-commands";
 
@@ -182,8 +181,6 @@ export const SessionSummarySchema = z.strictObject({
   /** Host-run turn held open by background work, or delegated children still running. */
   waiting: SessionWaitSchema.optional(),
   wakeSources: z.array(SessionWakeSourceSchema).max(10).optional(),
-  /** Linked pull requests, newest first, for the row badge and the composer's watch line. */
-  pullRequests: z.array(SessionPullRequestSummarySchema).max(10).optional(),
   branch: z.string().optional(),
   workspaceId: IdentifierSchema.optional(),
   workspaceRevision: SafeCounterSchema.optional(),

@@ -53,7 +53,7 @@ describe("withSessionWaits", () => {
         child("c4", "busy", 1, true),
         plain,
       ],
-      new Map([["watched", { wakeSources: [watch], pullRequests: [] }]]),
+      new Map([["watched", { wakeSources: [watch] }]]),
     );
     const byId = new Map(rows.map((entry) => [entry.id, entry]));
     expect(byId.get("parent")?.waiting).toEqual({ kind: "delegated", count: 2, since: 10 });
@@ -68,34 +68,26 @@ describe("withSessionWaits", () => {
     expect(listed.wakeSources).toBeUndefined();
   });
 
-  it("stamps linked pull requests and the newest one as the work item when none is set", () => {
-    const summary = {
-      linkId: "l1",
-      repo: "acme/app",
-      number: 4,
-      url: "https://github.com/acme/app/pull/4",
-      source: "agent" as const,
-      watching: false,
-      holding: false,
-    };
+  it("stamps the newest linked pull request as the work item when none is set", () => {
+    const newest = { repo: "acme/app", number: 4, url: "https://github.com/acme/app/pull/4" };
     const own = {
       kind: "issue" as const,
       repo: "acme/app",
       number: 1,
       url: "https://github.com/acme/app/issues/1",
     };
+    const ownRow = row({ id: "b", linkedWorkItem: own });
     const [linked, kept] = withSessionWaits(
-      [row({ id: "a" }), row({ id: "b", linkedWorkItem: own })],
+      [row({ id: "a" }), ownRow],
       new Map([
-        ["a", { wakeSources: [], pullRequests: [summary] }],
-        ["b", { wakeSources: [], pullRequests: [summary] }],
+        ["a", { wakeSources: [], linked: newest }],
+        ["b", { wakeSources: [], linked: newest }],
       ]),
     );
-    expect(linked).toMatchObject({
-      pullRequests: [summary],
-      linkedWorkItem: { kind: "pr", repo: "acme/app", number: 4, url: summary.url },
-    });
+    expect(linked.linkedWorkItem).toEqual({ kind: "pr", ...newest });
     expect(linked.wakeSources).toBeUndefined();
-    expect(kept.linkedWorkItem).toBe(own);
+    // Installed clients parse rows strictly: no summary list travels on the row.
+    expect("pullRequests" in linked).toBe(false);
+    expect(kept).toBe(ownRow);
   });
 });

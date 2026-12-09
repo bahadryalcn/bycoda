@@ -2,11 +2,9 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
-import { t } from "../../../shared/i18n";
-import type {
-  ChecksSummary,
-  SessionPullRequestSummary,
-} from "../../../shared/model/host-contracts/pull-requests";
+import { formatNumber, t } from "../../../shared/i18n";
+import type { ChecksSummary } from "../../../shared/model/host-contracts/pull-requests";
+import type { SessionPullRequestSummary } from "../model/sessionBadge";
 import { PrSessionBadge, prSessionBadgeLabel } from "./PrSessionBadge";
 
 function checks(overrides: Partial<ChecksSummary>): ChecksSummary {
@@ -56,17 +54,25 @@ function render(pullRequest?: SessionPullRequestSummary) {
 
 describe("prSessionBadgeLabel", () => {
   it("says the state and the checks outcome", () => {
-    expect(prSessionBadgeLabel(summary(), t)).toBe("Open, 22 of 22 checks passed");
+    expect(prSessionBadgeLabel(summary(), t, formatNumber)).toBe("Open, 22 of 22 checks passed");
     expect(
-      prSessionBadgeLabel(summary({ checks: checks({ state: "failing", failed: 2 }) }), t),
+      prSessionBadgeLabel(
+        summary({ checks: checks({ state: "failing", failed: 2 }) }),
+        t,
+        formatNumber,
+      ),
     ).toBe("Open, 2 checks failed");
-    expect(prSessionBadgeLabel(summary({ state: "merged", checks: undefined }), t)).toBe("Merged");
-    expect(prSessionBadgeLabel(summary({ isDraft: true, checks: undefined }), t)).toBe("Draft");
+    expect(
+      prSessionBadgeLabel(summary({ state: "merged", checks: undefined }), t, formatNumber),
+    ).toBe("Merged");
+    expect(
+      prSessionBadgeLabel(summary({ isDraft: true, checks: undefined }), t, formatNumber),
+    ).toBe("Draft");
   });
 
   it("says nothing before the Host has read the pull request", () => {
-    expect(prSessionBadgeLabel(summary({ state: undefined }), t)).toBe("");
-    expect(prSessionBadgeLabel(undefined, t)).toBe("");
+    expect(prSessionBadgeLabel(summary({ state: undefined }), t, formatNumber)).toBe("");
+    expect(prSessionBadgeLabel(undefined, t, formatNumber)).toBe("");
   });
 });
 

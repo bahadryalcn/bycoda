@@ -4,20 +4,7 @@ import { sessionForPullRequest } from "./useLinkedWorkItemPanels";
 const pullRequest = { repo: "acme/app", number: 7 };
 const sessions = [
   { id: "plain" },
-  {
-    id: "agent-linked",
-    pullRequests: [
-      {
-        linkId: "link-1",
-        repo: "Acme/App",
-        number: 7,
-        url: "https://github.com/acme/app/pull/7",
-        source: "agent" as const,
-        watching: true,
-        holding: false,
-      },
-    ],
-  },
+  { id: "agent-linked" },
   {
     id: "user-linked",
     linkedWorkItem: {
@@ -28,19 +15,28 @@ const sessions = [
     },
   },
 ];
+/** The project's cached links: the agent linked the pull request to its own session. */
+const links = [
+  { sessionId: "agent-linked", ref: { repo: "Acme/App", number: 7 } },
+  { sessionId: "plain", ref: { repo: "acme/app", number: 8 } },
+];
 
 describe("sessionForPullRequest", () => {
   it("opens beside the active session, whatever it links", () => {
-    expect(sessionForPullRequest(sessions, pullRequest, "plain")).toBe("plain");
+    expect(sessionForPullRequest(sessions, pullRequest, "plain", links)).toBe("plain");
   });
 
   it("without an active session, picks the first listed session that links it", () => {
-    expect(sessionForPullRequest(sessions, pullRequest, undefined)).toBe("agent-linked");
-    expect(sessionForPullRequest(sessions.slice(2), pullRequest, undefined)).toBe("user-linked");
+    expect(sessionForPullRequest(sessions, pullRequest, undefined, links)).toBe("agent-linked");
+    expect(sessionForPullRequest(sessions.slice(2), pullRequest, undefined, links)).toBe(
+      "user-linked",
+    );
+    // Without cached links only the row's own work item counts.
+    expect(sessionForPullRequest(sessions, pullRequest, undefined)).toBe("user-linked");
   });
 
   it("finds none when no session links it", () => {
-    expect(sessionForPullRequest(sessions, { repo: "acme/app", number: 8 }, undefined)).toBe(
+    expect(sessionForPullRequest(sessions, { repo: "acme/app", number: 9 }, undefined, links)).toBe(
       undefined,
     );
     expect(

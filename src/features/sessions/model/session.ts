@@ -448,7 +448,10 @@ export type SessionMessageAuthor =
       name: string;
       reason: string;
       operationId?: string;
-      /** A pull request watch wake (`reason: "pr-watch"`): what each watched pull request did. */
+      /**
+       * A pull request watch wake (`reason: "pr-watch"`): what each watched pull request did.
+       * Transcript blocks only; a queue row never carries it. Read it with `readPrWatchWake`.
+       */
       pullRequests?: PullRequestWakeNotification[];
     };
 export type AssistantSessionManagement = {

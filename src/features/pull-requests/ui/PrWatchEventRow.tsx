@@ -1,4 +1,4 @@
-import { useT } from "../../../shared/i18n";
+import { useFormat, useT } from "../../../shared/i18n";
 import type { PullRequestWakeNotification } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
@@ -28,11 +28,12 @@ export function PrWatchEventRow({
   onOpen: (notification: PullRequestWakeNotification) => void;
 }) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const body = text.trim();
   return (
     <div data-pr-watch-event className="flex min-w-0 flex-col font-sans">
       {notifications.map((notification, index) => {
-        const summary = watchSummaryText(notification, t);
+        const summary = watchSummaryText(notification, t, formatNumber);
         const collapsible = index === 0 && !!body;
         return (
           <Disclosure
