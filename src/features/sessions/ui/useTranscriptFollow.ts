@@ -244,6 +244,9 @@ export function useTranscriptFollow({
   );
 
   const jumpToBottom = useCallback(() => {
+    wheelHold.current = 0;
+    readerInput.current.until = 0;
+    readerInput.current.upTop = -Infinity;
     stickToBottom.current = true;
     distanceFromBottom.current = 0;
     setShowJump(false);
@@ -551,10 +554,13 @@ export function useTranscriptFollow({
       // Anchor bookkeeping walks every turn; the reader is not moving mid-drag.
       if (live) return;
       rememberScroll(el);
-      setShowJump(!isNearBottom(el));
+      // While paused, removing the jump pill on resize drops its 4rem bottom padding and
+      // clamps scrollTop backward whenever the reader sits inside that clearance.
+      if (!isNearBottom(el)) setShowJump(true);
+      else if (el.scrollTop === 0) setShowJump(false);
     };
     const observer = new ResizeObserver(onResize);
-    observer.observe(inner);
+    observer.observe(inner, { box: "border-box" });
     observer.observe(el);
     onResize();
     return () => {

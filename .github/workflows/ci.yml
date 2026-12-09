@@ -326,7 +326,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [macos-15, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os == 'windows-latest' && fromJSON(needs.changes.outputs.windows_runs_on) || (matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os) }}
     concurrency:
       group: ${{ matrix.os == 'windows-latest' && needs.changes.outputs.windows_self_hosted == 'true' && 'bycoda-windows-heavy' || format('ci-native-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.os) }}

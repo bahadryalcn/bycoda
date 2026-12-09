@@ -169,6 +169,7 @@ async function toggleServers(page: import("@playwright/test").Page) {
 test("narrow workspace tools keep labels and keyboard focus across retained panels", async ({
   page,
 }) => {
+  await page.addInitScript(() => localStorage.setItem("bycoda.experimental.social.v1", "true"));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   for (const theme of ["light", "dark"]) {
@@ -570,6 +571,7 @@ for (const theme of ["light"]) {
 
 for (const { theme, width } of themeByWidth([320, 390, 1024])) {
   test(`Servers ${theme} ${width}px retained state and keyboard`, async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("bycoda.experimental.social.v1", "true"));
     await page.setViewportSize({ width, height: 780 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/tests/browser/terminal/servers.html?theme=${theme}`);

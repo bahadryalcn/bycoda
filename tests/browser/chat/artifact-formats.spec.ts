@@ -301,6 +301,7 @@ test("a local image named in a list uses the reply's folder for its preview and 
   page,
 }) => {
   const directory = "temp/verification/chat-contextual-media";
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", { value: "Win32" }));
   await mkdir(directory, { recursive: true });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/chat/artifact-formats.html?local-image&contextual-path");

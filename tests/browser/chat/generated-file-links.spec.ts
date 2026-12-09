@@ -42,6 +42,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`generated HTML, PDF and Word links retain message folder at ${width}px in ${theme}`, async ({
     page,
   }) => {
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, "platform", { value: "Win32" }),
+    );
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme as "light" | "dark" });
     const errors: string[] = [];

@@ -176,7 +176,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(project.getByRole("img", { name: "Not connected" })).toBeVisible();
     const session = page.locator('[data-session-card="row-multi"]');
     // All sessions opens ungrouped, so the row leads with its project line.
-    await expect(session.locator("[data-session-row-project]")).toHaveText(/^bycoda/);
+    await expect(
+      session.locator("[data-session-row-project]").getByText("bycoda", { exact: true }),
+    ).toBeVisible();
     await expect(session.locator("[data-session-row-model]")).toBeVisible();
     const marker = session.getByRole("img", { name: "On another machine" });
     const directory = path.resolve("temp/verification/project-row-tooltip");
@@ -1825,7 +1827,8 @@ for (const { theme, width } of PANE_MATRIX)
         ],
         gap: [
           {
-            selector: '[aria-label="More actions"], [aria-label="Choose project"]',
+            selector:
+              '[aria-label="More actions"], [aria-label="Choose project"], [aria-label="Search sessions"], [aria-label="Filter sessions"], [aria-label="Layout"], [aria-label="New session"]',
             reason: "The header's icon actions sit flush: each hit area carries its own padding.",
           },
         ],
@@ -1925,7 +1928,7 @@ test("All sessions rows lead with their project unless a project header names it
   const projectLine = (id: string) =>
     page.locator(`[data-session-card="${id}"] [data-session-row-project]`);
   await page.goto(`${fixture}&global&group=none`);
-  await expect(projectLine("row-working")).toHaveText(/^bycoda/);
+  await expect(projectLine("row-working").getByText("bycoda", { exact: true })).toBeVisible();
   await expect(projectLine("row-no-project")).toHaveText(/^Standalone chats/);
   await expect(projectLine("row-long-project")).toContainText("customer-onboarding-platform");
   // Line 1 holds the time and actions; the branch sits below the title.

@@ -182,9 +182,9 @@
   inline-size: var(--ui-control-height-xs);
   margin-inline-end: -2px;
 }
-/* The icon-only rail centers every icon instead. */
 @container rail (width < 140px) {
-  [data-project-group-items] [data-remote-project-id] {
+  [data-project-group-items] [data-remote-project-id],
+  [data-project-primary] {
     --control-padding-start: 0px;
   }
   [data-project-group-items] .project-rail-leading {
