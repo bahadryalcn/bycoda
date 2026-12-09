@@ -20,8 +20,9 @@ export function hubIndexesConnection(value: unknown): boolean {
 }
 
 const DISCOVER = `Find bycoda tools with ${BYCODA_HUB_SEARCH}.`;
-// A model searches only for what it knows may exist, so the owner text names the domains once.
-const OWNER = `Ordinary coding needs no bycoda tools. For app work (sessions, folders, projects, tasks, notes, inbox, web, devices, dev servers, logs, images, visuals, MCP), search with ${BYCODA_HUB_SEARCH}, then run with ${BYCODA_HUB_CALL}.`;
+// A model searches only for what it knows may exist, so the owner text names the domains once and
+// carves out managed dev servers against the native background-shell reflex.
+const OWNER = `Ordinary coding (edits, git, tests/builds) needs no bycoda tools. Start dev servers/watchers (Metro, Vite, Next) via conversation:devServers.start, not background shell (killed on timeout). For web, devices, logs, sessions, folders, projects, tasks, notes, inbox, images, visuals, MCP: ${BYCODA_HUB_SEARCH}, then ${BYCODA_HUB_CALL}.`;
 
 /** Used by session hints and MCP initialization, including external clients. */
 export function bycodaToolGuidance(
@@ -33,7 +34,7 @@ export function bycodaToolGuidance(
   if (role === "advisor")
     return `Use ${BYCODA_HUB_SEARCH}. Read-only. Ask via conversation:agents.send (runId parent).`;
   if (role === "child")
-    return `${DISCOVER}\nUse conversation:agents.list and conversation:agents.send to reach parent or siblings when needed.`;
+    return `Use ${BYCODA_HUB_SEARCH}. Start dev servers/watchers via conversation:devServers.start, not background shell (timed out).\nUse conversation:agents.list and conversation:agents.send for parent or siblings.`;
   return groups.conversation ? OWNER : DISCOVER;
 }
 

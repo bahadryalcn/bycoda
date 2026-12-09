@@ -1,6 +1,6 @@
 ---
 name: bycoda
-description: Use for bycoda work structure and owner controls.
+description: Use for bycoda work, dev servers, browser, devices.
 ---
 
 # bycoda
