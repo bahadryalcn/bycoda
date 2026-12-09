@@ -59,17 +59,18 @@ describe("formatBykitHint", () => {
 
     for (const hint of [win, macWithRg, macNoRg, linuxWithRg, linuxNoRg]) {
       expect(hint.length).toBeLessThanOrEqual(220);
+      expect(hint).toContain("bykit_batch MCP");
       expect(hint).toContain("bykit run -- <test/build>");
       expect(hint).toContain("map");
       expect(hint).toContain("symbol, refs");
       expect(hint).toContain("json, sql");
+      expect(hint).toContain("page/shot");
       expect(hint).toContain("bykit <cmd> --help");
       expect(hint).not.toContain("Never write files");
       expect(hint).not.toContain("3+ files");
       expect(hint).not.toContain("heredocs");
       expect(hint).not.toContain("bykit page");
       expect(hint).not.toContain("bykit shot");
-      expect(hint).not.toMatch(/\b(page|shot)\b/);
     }
   });
 
@@ -91,10 +92,14 @@ describe("formatBykitHint", () => {
       });
 
       expect(winOwner).toContain("CRLF/LF & UTF-8");
+      expect(winOwner).toContain("bykit_batch MCP");
+      expect(winOwner).toContain("page/shot");
+      expect(unixOwner).toContain("bykit_batch MCP");
+      expect(unixOwner).toContain("page/shot");
       expect(winChild).toContain("CRLF/LF & UTF-8");
       expect(unixOwner).not.toContain("CRLF/LF");
       expect(unixChild).not.toContain("CRLF/LF");
-      expect(unixOwner.length).toBeLessThanOrEqual(140);
+      expect(unixOwner.length).toBeLessThanOrEqual(195);
       expect(unixChild.length).toBeLessThanOrEqual(115);
 
       for (const hint of [winOwner, unixOwner, winChild, unixChild]) {

@@ -74,4 +74,16 @@ describe("opencode launch env", () => {
     expect(opencodeLaunchEnv(undefined, 2)).toEqual({});
     expect(opencodeLaunchEnv({ externalMcp: { servers: "x" } }, 2)).toEqual({});
   });
+
+  it("wires default bykit MCP when provided, even without externalMcp", () => {
+    const bykitMcp = { command: "/opt/bycoda/bin/bykit", args: ["mcp"] };
+    const env = opencodeLaunchEnv(undefined, 2, bykitMcp);
+    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT)).toEqual({
+      mcp: {
+        servers: {
+          bykit: { type: "local", command: ["/opt/bycoda/bin/bykit", "mcp"] },
+        },
+      },
+    });
+  });
 });

@@ -108,6 +108,7 @@ it("installs the bundled bykit skill so providers can discover, read, and not de
   );
   expect(read.text).toBe(APP_SKILLS.bykit["SKILL.md"]);
   expect(read.nextOffset).toBeNull();
+  expect(read.text).toContain("bykit_batch");
   expect(read.text).toContain("bykit run -- <cmd>");
   expect(read.text).toContain("native file tools");
   expect(read.text).not.toContain("Never write files via python");

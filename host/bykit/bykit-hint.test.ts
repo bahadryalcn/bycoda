@@ -42,6 +42,7 @@ it("adds the instruction block only when bykit resolves", async () => {
   const host = store();
   const hint = await bykitHint(host, async () => "/usr/bin/bykit");
   expect(hint).toBe(BYKIT_HINT);
+  expect(hint).toContain("bykit_batch MCP");
   expect(hint).toContain("bykit run -- <test/build>");
   expect(hint).toContain("bykit <cmd> --help");
   expect(hint).not.toContain("Never write files");

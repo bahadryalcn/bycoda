@@ -341,6 +341,41 @@ describe("opencodeLaunchEnv", () => {
     expect(opencodeLaunchEnv(undefined)).toBeUndefined();
     expect(opencodeLaunchEnv({ servers: [], disable: { claude: [], codex: [] } })).toBeUndefined();
   });
+  it("adds default bykit MCP for OpenCode v1 and v2 without overwriting a user bykit server", () => {
+    const bykitMcp = { command: "/opt/bycoda/bin/bykit", args: ["mcp"] };
+    const v1 = JSON.parse(
+      opencodeLaunchEnv(undefined, undefined, 1, bykitMcp)!.OPENCODE_CONFIG_CONTENT,
+    );
+    expect(v1).toEqual({
+      mcp: {
+        bykit: { type: "local", command: ["/opt/bycoda/bin/bykit", "mcp"], enabled: true },
+      },
+    });
+    const v2 = JSON.parse(
+      opencodeLaunchEnv(external, undefined, 2, bykitMcp)!.OPENCODE_CONFIG_CONTENT,
+    );
+    expect(v2.mcp.servers.bykit).toEqual({
+      type: "local",
+      command: ["/opt/bycoda/bin/bykit", "mcp"],
+    });
+    // Conflict protection: if user already has a bykit server in externalMcp, do not overwrite it.
+    const conflict = {
+      ...external,
+      servers: [
+        {
+          name: "bykit",
+          codexName: "bykit",
+          url: "http://127.0.0.1:4555/mcp/ext/bykit",
+          kind: "stdio" as const,
+          sources: ["opencode"],
+        },
+      ],
+    };
+    const merged = JSON.parse(
+      opencodeLaunchEnv(conflict, undefined, 2, bykitMcp)!.OPENCODE_CONFIG_CONTENT,
+    );
+    expect(merged.mcp.servers.bykit.type).toBe("remote");
+  });
 });
 
 describe("narrowing to a member's MCP allowlist", () => {

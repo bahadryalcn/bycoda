@@ -1,7 +1,15 @@
 import { socialBridge, socialSpawnArgs } from "./socialBridge";
 import { runtimeLogsBridge, runtimeLogsSpawnArgs } from "./runtimeLogsBridge";
-import { conversationToolsBridge, conversationToolsSpawnArgs } from "./conversationToolsBridge";
-import { opencodeLaunchEnv } from "./externalMcpLaunch";
+import {
+  conversationToolsBridge,
+  conversationToolsSpawnArgs,
+  hasClaudeMcpServer,
+} from "./conversationToolsBridge";
+import {
+  BYKIT_MCP_ALLOWED_TOOLS,
+  BYKIT_MCP_SERVER_NAME,
+  opencodeLaunchEnv,
+} from "./externalMcpLaunch";
 import { BYCODA_HUB_SEARCH } from "../../../shared/model/bycoda-tool-guidance";
 
 export type BridgedLaunch = { launchArgs: string[]; launchEnv?: Record<string, string> };
@@ -49,22 +57,35 @@ export async function bridgedLaunch(
       socialSpawnArgs(binaryProvider, args, social),
       logs,
     );
-    // A child's Hub servers arrive already narrowed to its parent's wired ones by the Host.
-    const launchArgs = conversationToolsSpawnArgs(binaryProvider, withLogs, conversation);
+    // A child's Hub servers arrive already narrowed to its parent's wired ones by the Host;
+    // default bykit MCP stays off for bycodaMcpOnly children.
+    const scoped =
+      bycodaMcpOnly && conversation ? { ...conversation, bykitMcp: undefined } : conversation;
+    const launchArgs = conversationToolsSpawnArgs(binaryProvider, withLogs, scoped);
     const bycodaServers = [
       conversation && "bycoda-conversation",
       social && "bycoda-social",
       logs && "bycoda-runtime-logs",
     ].filter(Boolean);
+    const bykitWired =
+      binaryProvider === "claude" &&
+      !bycodaMcpOnly &&
+      Boolean(scoped?.bykitMcp) &&
+      !hasClaudeMcpServer(withLogs, BYKIT_MCP_SERVER_NAME) &&
+      !scoped?.externalMcp?.disable.claude.includes(BYKIT_MCP_SERVER_NAME) &&
+      !(scoped?.externalMcp?.servers ?? []).some((server) => server.name === BYKIT_MCP_SERVER_NAME);
     let allowed = launchArgs;
     if (
       binaryProvider === "claude" &&
       args[0]?.startsWith("-") &&
       !args.includes("--max-turns") &&
       !args.includes("--strict-mcp-config") &&
-      bycodaServers.length
+      (bycodaServers.length || bykitWired)
     ) {
-      const names = bycodaServers.map((server) => `mcp__${server}__${BYCODA_HUB_SEARCH}`);
+      const names = [
+        ...bycodaServers.map((server) => `mcp__${server}__${BYCODA_HUB_SEARCH}`),
+        ...(bykitWired ? BYKIT_MCP_ALLOWED_TOOLS : []),
+      ];
       const index = launchArgs.lastIndexOf("--allowedTools");
       allowed =
         index < 0
@@ -79,7 +100,12 @@ export async function bridgedLaunch(
     const bridge = await conversationToolsBridge(sessionId);
     return {
       launchArgs: args,
-      launchEnv: opencodeLaunchEnv(bridge?.externalMcp, autoCompact, args[0] === "acp" ? 2 : 1),
+      launchEnv: opencodeLaunchEnv(
+        bridge?.externalMcp,
+        autoCompact,
+        args[0] === "acp" ? 2 : 1,
+        bycodaMcpOnly ? undefined : bridge?.bykitMcp,
+      ),
     };
   }
   return { launchArgs: args };

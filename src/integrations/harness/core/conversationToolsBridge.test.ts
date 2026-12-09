@@ -447,4 +447,106 @@ describe("Provider conversation tool bridge", () => {
     expect(config.mcpServers.arc.url).toBe("http://127.0.0.1:4555/mcp/ext/arc");
     expect(config.mcpServers["bycoda-conversation"].url).toBe(mcpUrl);
   });
+
+  it("wires default bykit MCP into Claude (including under --strict-mcp-config), Codex, and ACP without overwriting conflicts", async () => {
+    const bykitMcp = { command: "/opt/bycoda/bin/bykit", args: ["mcp"] };
+    const externalMcp = {
+      servers: [
+        {
+          name: "arc",
+          codexName: "arc",
+          url: "http://127.0.0.1:4555/mcp/ext/arc",
+          kind: "stdio" as const,
+          sources: ["user"],
+        },
+      ],
+      disable: { claude: [], codex: [] },
+    };
+    const withBykit = { ...bridge, externalMcp, bykitMcp };
+
+    // Claude with externalMcp adds --strict-mcp-config AND keeps bykit in --mcp-config.
+    const claudeLaunch = conversationToolsSpawnArgs("claude", ["--print"], withBykit);
+    expect(claudeLaunch).toContain("--strict-mcp-config");
+    const claudeConfig = JSON.parse(claudeLaunch[claudeLaunch.lastIndexOf("--mcp-config") + 1]);
+    expect(claudeConfig.mcpServers.bykit).toEqual(bykitMcp);
+    expect(claudeConfig.mcpServers.arc.url).toBe("http://127.0.0.1:4555/mcp/ext/arc");
+
+    // Claude conflict protection: never overwrite a user-provided bykit MCP server.
+    const userBykit = { command: "/custom/bykit", args: ["mcp", "--custom"] };
+    const claudeConflict = conversationToolsSpawnArgs(
+      "claude",
+      ["--print", "--mcp-config", JSON.stringify({ mcpServers: { bykit: userBykit } })],
+      { ...bridge, bykitMcp },
+    );
+    const conflictConfig = JSON.parse(
+      claudeConflict[claudeConflict.lastIndexOf("--mcp-config") + 1],
+    );
+    expect(conflictConfig.mcpServers.bykit).toEqual(userBykit);
+
+    // Claude isolated (--strict-mcp-config / --max-turns) never gets bykit.
+    const isolated = ["--print", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'];
+    expect(conversationToolsSpawnArgs("claude", isolated, withBykit)).toEqual(isolated);
+    const maxTurns = ["--print", "--max-turns", "1"];
+    expect(conversationToolsSpawnArgs("claude", maxTurns, withBykit)).toEqual(maxTurns);
+
+    // Codex app-server gets mcp_servers.bykit.* and skips when a conflict exists.
+    const codexLaunch = conversationToolsSpawnArgs("codex", ["app-server"], withBykit);
+    expect(codexLaunch).toEqual(
+      expect.arrayContaining([
+        "-c",
+        `mcp_servers.bykit.command=${JSON.stringify(bykitMcp.command)}`,
+        "-c",
+        'mcp_servers.bykit.args=["mcp"]',
+      ]),
+    );
+    expect(codexLaunch.at(-1)).toBe("app-server");
+    const codexConflict = conversationToolsSpawnArgs(
+      "codex",
+      ["-c", 'mcp_servers.bykit.command="/custom/bykit"', "app-server"],
+      { ...bridge, bykitMcp },
+    );
+    expect(codexConflict.filter((arg) => arg.startsWith("mcp_servers.bykit.command="))).toEqual([
+      'mcp_servers.bykit.command="/custom/bykit"',
+    ]);
+
+    // ACP appends bykit unless externalMcp already defines a bykit server.
+    expect(conversationToolsAcpServers({ ...bridge, bykitMcp })).toEqual([
+      {
+        name: "bycoda-conversation",
+        command: bridge.command,
+        args: [...bridge.args, "conversation-mcp"],
+        env: [],
+      },
+      {
+        name: "bykit",
+        command: bykitMcp.command,
+        args: ["mcp"],
+        env: [],
+      },
+    ]);
+    const acpConflict = conversationToolsAcpServers({
+      ...bridge,
+      externalMcp: {
+        servers: [
+          {
+            name: "bykit",
+            codexName: "bykit",
+            url: "http://127.0.0.1:4555/mcp/ext/bykit",
+            kind: "stdio",
+            sources: ["bycoda"],
+          },
+        ],
+        disable: { claude: [], codex: [] },
+      },
+      bykitMcp,
+    });
+    expect(acpConflict.filter((server) => server.name === "bykit")).toHaveLength(1);
+    expect(acpConflict.find((server) => server.name === "bykit")?.args).toContain("ext-mcp");
+
+    // Bridge lookup validates and preserves bykitMcp metadata.
+    invoke.mockResolvedValueOnce({ ...bridge, bykitMcp });
+    expect(await conversationToolsBridge("bykit-valid")).toMatchObject({ bykitMcp });
+    invoke.mockResolvedValueOnce({ ...bridge, bykitMcp: { command: "bad\npath", args: ["mcp"] } });
+    expect((await conversationToolsBridge("bykit-invalid"))?.bykitMcp).toBeUndefined();
+  });
 });

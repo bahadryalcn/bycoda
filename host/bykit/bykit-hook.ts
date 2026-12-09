@@ -110,25 +110,28 @@ async function probeVersionCached(
   return version;
 }
 
-export interface ResolveBykitHookOptions {
+export interface ResolveBykitBinaryOptions {
   lookup?: Lookup;
   probeVersion?: VersionProbe;
   now?: () => number;
-  platform?: NodeJS.Platform;
   bundledPath?: () => string | undefined;
   bundledVersion?: () => string | undefined;
 }
 
+export interface ResolveBykitHookOptions extends ResolveBykitBinaryOptions {
+  platform?: NodeJS.Platform;
+}
+
 /**
- * Resolves the launch-time `bykit hook <agent>` command when `bykitInstructions` is enabled and
- * a verified `bykit >= 0.4.8` binary is available on the Host. Returns `undefined` otherwise so
- * missing or older binaries never break agent tool execution.
+ * Resolves the active `bykit` binary when `bykitInstructions` is enabled and its verified
+ * version is at least `minimumVersion`. Shares the `bykitCacheEpoch()`-keyed path and version
+ * caches so `resetBykitCache()` invalidates hook and MCP resolvers together.
  */
-export async function resolveBykitHookCommand(
+export async function resolveVerifiedBykitBinary(
   store: SettingsStore,
-  agent: BykitHookAgent,
-  options?: ResolveBykitHookOptions,
-): Promise<string | undefined> {
+  minimumVersion: string,
+  options?: ResolveBykitBinaryOptions,
+): Promise<{ path: string; version: string } | undefined> {
   const enabled = await readBykitEnabled(store).catch(() => true);
   if (!enabled) return undefined;
 
@@ -148,12 +151,28 @@ export async function resolveBykitHookCommand(
       now,
     );
   }
-  if (!binaryPath) return undefined;
+  const trimmed = binaryPath?.trim();
+  if (!trimmed || /[\0\r\n]/.test(trimmed)) return undefined;
 
   if (!version) {
-    version = await probeVersionCached(binaryPath, probe, now);
+    version = await probeVersionCached(trimmed, probe, now);
   }
-  if (!version || compareBykitVersions(version, MINIMUM_BYKIT_HOOK_VERSION) < 0) return undefined;
+  if (!version || compareBykitVersions(version, minimumVersion) < 0) return undefined;
 
-  return formatBykitHookCommand(binaryPath, agent, options?.platform);
+  return { path: trimmed, version };
+}
+
+/**
+ * Resolves the launch-time `bykit hook <agent>` command when `bykitInstructions` is enabled and
+ * a verified `bykit >= 0.4.8` binary is available on the Host. Returns `undefined` otherwise so
+ * missing or older binaries never break agent tool execution.
+ */
+export async function resolveBykitHookCommand(
+  store: SettingsStore,
+  agent: BykitHookAgent,
+  options?: ResolveBykitHookOptions,
+): Promise<string | undefined> {
+  const verified = await resolveVerifiedBykitBinary(store, MINIMUM_BYKIT_HOOK_VERSION, options);
+  if (!verified) return undefined;
+  return formatBykitHookCommand(verified.path, agent, options?.platform);
 }
