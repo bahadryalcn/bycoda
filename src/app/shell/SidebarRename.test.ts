@@ -692,6 +692,125 @@ describe("sidebar session bulk actions", () => {
     expect(selectedIds()).toEqual(["session-1", "session-2", "session-3"]);
   });
 
+  it("settles, un-settles, and handles mixed selections from the bulk bar and context menu", async () => {
+    vi.mocked(useLocalLifecycleMachine).mockReturnValue("local");
+    const settledAt = Date.now();
+    setSessionLifecycleList({
+      records: [{ sessionId: "session-3", state: "settled", participants: [], settledAt }],
+      autoSettle: { afterDays: 3 },
+    });
+    const client = lifecycleClient.sessionLifecycleClient("local");
+    const settle = vi.spyOn(client, "settle").mockImplementation(async (sessionId) => ({
+      sessionId,
+      state: "settled",
+      participants: [],
+      settledAt,
+    }));
+    const unsettle = vi.spyOn(client, "unsettle").mockImplementation(async (sessionId) => ({
+      sessionId,
+      state: "active",
+      participants: [],
+    }));
+    vi.spyOn(lifecycleClient, "sessionLifecycleClient").mockReturnValue(client);
+    props.busySessionIds = new Set();
+    try {
+      await act(async () => render());
+      // Select two active sessions -> bulk bar offers Settle only.
+      clickCard("session-1", { ctrlKey: true });
+      clickCard("session-2", { ctrlKey: true });
+      expect(barButton("Settle selected")).toBeDefined();
+      expect(barButton("Un-settle selected")).toBeUndefined();
+      await act(async () => barButton("Settle selected").click());
+      expect(settle).toHaveBeenCalledWith("session-1", false);
+      expect(settle).toHaveBeenCalledWith("session-2", false);
+      expect(settle).toHaveBeenCalledTimes(2);
+
+      // Expand the Settled shelf and select two settled sessions -> bulk bar & menu offer Un-settle.
+      const shelf = container.querySelector<HTMLElement>("[data-settled-sessions]")!;
+      await act(async () => shelf.querySelector<HTMLButtonElement>("button")!.click());
+      clickCard("session-1", { ctrlKey: true });
+      clickCard("session-2", { ctrlKey: true });
+      expect(barButton("Un-settle selected")).toBeDefined();
+      expect(barButton("Settle selected")).toBeUndefined();
+      act(() =>
+        container
+          .querySelector('[data-session-card="session-1"]')!
+          .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+      );
+      const menuLabels = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(
+        (item) => item.textContent,
+      );
+      expect(menuLabels).toContain("Un-settle");
+      expect(menuLabels).not.toContain("Settle");
+      // Escape closes the menu while keeping the selection active; now un-settle via the bulk bar.
+      pressKey(document.body, "Escape");
+      await act(async () => barButton("Un-settle selected").click());
+      expect(unsettle).toHaveBeenCalledWith("session-1");
+      expect(unsettle).toHaveBeenCalledWith("session-2");
+      expect(unsettle).toHaveBeenCalledTimes(2);
+
+      // Mixed selection (active session-1 + settled session-3) offers both Settle and Un-settle.
+      clickCard("session-3", { ctrlKey: true });
+      expect(barButton("Settle selected")).toBeDefined();
+      expect(barButton("Un-settle selected")).toBeDefined();
+      unsettle.mockClear();
+      await act(async () => barButton("Un-settle selected").click());
+      expect(unsettle).toHaveBeenCalledExactlyOnceWith("session-3");
+    } finally {
+      vi.mocked(useLocalLifecycleMachine).mockReturnValue(undefined);
+    }
+  });
+
+  it("bulk settles and un-settles selected rows in All sessions view", async () => {
+    vi.mocked(useLocalLifecycleMachine).mockReturnValue("local");
+    const settledAt = Date.now();
+    setSessionLifecycleList({ records: [], autoSettle: { afterDays: 3 } });
+    const client = lifecycleClient.sessionLifecycleClient("local");
+    const settle = vi.spyOn(client, "settle").mockImplementation(async (sessionId) => ({
+      sessionId,
+      state: "settled",
+      participants: [],
+      settledAt,
+    }));
+    const unsettle = vi.spyOn(client, "unsettle").mockImplementation(async (sessionId) => ({
+      sessionId,
+      state: "active",
+      participants: [],
+    }));
+    vi.spyOn(lifecycleClient, "sessionLifecycleClient").mockReturnValue(client);
+    props.busySessionIds = new Set();
+    props.lastSessionsOpen = true;
+    props.lastSessionsData = {
+      rows: [
+        { ...props.sessions[0], id: "g-1", cwd: "/workspace/a", title: "Alpha" },
+        { ...props.sessions[0], id: "g-2", cwd: "/workspace/b", title: "Beta" },
+      ],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    };
+    try {
+      await act(async () => render());
+      clickCard("g-1", { ctrlKey: true });
+      clickCard("g-2", { ctrlKey: true });
+      expect(barButton("Settle selected")).toBeDefined();
+      await act(async () => barButton("Settle selected").click());
+      expect(settle).toHaveBeenCalledWith("g-1", false);
+      expect(settle).toHaveBeenCalledWith("g-2", false);
+
+      const shelf = container.querySelector<HTMLElement>("[data-settled-sessions]")!;
+      await act(async () => shelf.querySelector<HTMLButtonElement>("button")!.click());
+      clickCard("g-1", { ctrlKey: true });
+      clickCard("g-2", { ctrlKey: true });
+      expect(barButton("Un-settle selected")).toBeDefined();
+      await act(async () => barButton("Un-settle selected").click());
+      expect(unsettle).toHaveBeenCalledWith("g-1");
+      expect(unsettle).toHaveBeenCalledWith("g-2");
+    } finally {
+      vi.mocked(useLocalLifecycleMachine).mockReturnValue(undefined);
+    }
+  });
+
   it("deletes the selection after one confirmation, skipping running sessions and reporting failures", async () => {
     const confirm = vi.fn(() => true);
     vi.stubGlobal("confirm", confirm);

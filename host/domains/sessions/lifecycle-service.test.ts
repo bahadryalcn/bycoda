@@ -18,12 +18,19 @@ const context: HostDomainContext = { authorized: async () => true };
 async function fixture() {
   const dir = await mkdtemp(join(tmpdir(), "lifecycle-"));
   dirs.push(dir);
-  const state = { exists: true, running: false, queued: 0, rows: [] as SessionActivity[] };
+  const state = {
+    exists: true,
+    running: false,
+    queued: 0,
+    lastActivityAt: undefined as number | undefined,
+    rows: [] as SessionActivity[],
+  };
   const ports = {
     runState: vi.fn(async () => ({
       exists: state.exists,
       running: state.running,
       queued: state.queued,
+      ...(state.lastActivityAt !== undefined ? { lastActivityAt: state.lastActivityAt } : {}),
     })),
     activity: vi.fn(async () => state.rows),
     archive: vi.fn(async (_sessionId: string) => undefined),
@@ -262,4 +269,49 @@ it("migrates rows from the close model and defaults participants", () => {
   expect(normalizeLifecycleRecord("s", {}, "user_1").participants).toEqual([
     { userId: "user_1", role: "owner" },
   ]);
+});
+
+it("re-settles a stale settled record when activity landed after its previous settle", async () => {
+  const { service, state, at } = await fixture();
+  at(NOW - 10 * DAY);
+  await service.settle("s", context);
+  const previous = await service.get("s");
+  expect(previous.settledAt).toBe(NOW - 10 * DAY);
+
+  // Newer activity landed after the old settle (without a wake).
+  at(NOW);
+  (state as { lastActivityAt?: number }).lastActivityAt = NOW - 5 * DAY;
+  const refreshed = await service.settle("s", context);
+  expect(refreshed).toMatchObject({
+    state: "settled",
+    settledAt: NOW,
+    settledBy: "owner",
+  });
+});
+
+it("auto-settle re-settles idle sessions whose activity superseded an older settle", async () => {
+  const { service, state, at } = await fixture();
+  at(NOW - 20 * DAY);
+  await service.settle("stale", context);
+  at(NOW);
+  state.rows = [idle("stale", 10)];
+  expect(await service.autoSettle()).toBe(1);
+  expect(await service.get("stale")).toMatchObject({
+    state: "settled",
+    settledAt: NOW,
+    settledBy: "auto",
+  });
+});
+
+it("recover wakes stale settled records superseded by newer activity", async () => {
+  const { service, state, make, at } = await fixture();
+  at(NOW - 10 * DAY);
+  await service.settle("stale", context);
+  await service.settle("quiet", context);
+  at(NOW);
+  state.rows = [idle("stale", 1), idle("quiet", 15)];
+  const restarted = make();
+  await restarted.recover();
+  expect((await restarted.get("stale")).state).toBe("active");
+  expect((await restarted.get("quiet")).state).toBe("settled");
 });
