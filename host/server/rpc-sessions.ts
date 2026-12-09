@@ -381,15 +381,11 @@ export async function handleSessionsRpc(
           sessionId,
           patch.linkedWorkItem,
         );
-      if (patch.archived === true) {
-        // An archived session is not woken: its pull request watches end quietly.
-        await dependencies.pullRequests
-          .sessionArchived(sessionId)
-          .catch((error) => console.warn("Archived session pull request watches kept:", error));
+      // The engine's archive hook already ended the archived session's pull request watches.
+      if (patch.archived === true)
         await recordRemoteActivity(dependencies, request, "archived", {
           projectId: current.projectId,
         });
-      }
       break;
     }
     case "sessions.delete": {

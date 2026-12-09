@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { InboxDetail as RawInboxDetail } from "./InboxDetail";
+import { InboxDetail as RawInboxDetail, type InboxDetailOpenTab } from "./InboxDetail";
 import type { InboxItem } from "../model/githubTasks";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 
@@ -52,16 +52,19 @@ let root: Root | undefined;
 let container: HTMLDivElement | undefined;
 afterEach(async () => {
   if (root) await act(async () => root!.unmount());
+  root = undefined;
   container?.remove();
   mocks.pullRequest = null;
   vi.unstubAllGlobals();
 });
 
-async function renderTabs() {
+async function renderTabs(openTab?: InboxDetailOpenTab) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
+  if (!root) {
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  }
   await act(async () =>
     root!.render(
       createElement(InboxDetail, {
@@ -83,10 +86,11 @@ async function renderTabs() {
         projects: [],
         revision: 0,
         relatedSessions: [],
+        openTab,
       }),
     ),
   );
-  return [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+  return [...container!.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
 }
 
 async function expectRovingFocus(tabs: HTMLButtonElement[]) {
@@ -125,4 +129,22 @@ it("navigates a Host pull request's Summary, Guide, Timeline and Code with rovin
   const tabs = await renderTabs();
   expect(tabs.map((tab) => tab.textContent)).toEqual(["Summary", "Guide", "Timeline", "Code"]);
   await expectRovingFocus(tabs);
+});
+
+it("opens on the tab an opener asks for, again on each new request", async () => {
+  mocks.pullRequest = { cwd: "/repo", ref: { host: "github.com", repo: "org/repo", number: 1 } };
+  const selected = (tabs: HTMLButtonElement[]) =>
+    tabs.find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent;
+  let tabs = await renderTabs({ name: "guide", request: 1 });
+  expect(selected(tabs)).toBe("Guide");
+  await act(async () => tabs[0].click());
+  tabs = await renderTabs({ name: "guide", request: 1 });
+  expect(selected(tabs)).toBe("Summary");
+  tabs = await renderTabs({ name: "guide", request: 2 });
+  expect(selected(tabs)).toBe("Guide");
+});
+
+it("falls back to Summary when a read-only pull request has no Guide tab", async () => {
+  const tabs = await renderTabs({ name: "guide", request: 1 });
+  expect(tabs[0].getAttribute("aria-selected")).toBe("true");
 });

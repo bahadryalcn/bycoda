@@ -279,7 +279,7 @@ it("records an owner-linked pull request as a user link of the pull request serv
   expect(updateSession).toHaveBeenCalledTimes(4);
 });
 
-it("ends an archived session's pull request watches", async () => {
+it("leaves an archive's pull request watches to the engine's one archive hook", async () => {
   const sessionArchived = vi.fn(async () => {});
   const updateSession = vi.fn(async () => ({ ok: true }));
   const dependencies = {
@@ -304,8 +304,9 @@ it("ends an archived session's pull request watches", async () => {
       } as never,
     );
   await update(false);
-  expect(sessionArchived).not.toHaveBeenCalled();
   await update(true);
-  expect(updateSession).toHaveBeenCalledTimes(2);
-  expect(sessionArchived).toHaveBeenCalledWith("s1");
+  expect(updateSession).toHaveBeenLastCalledWith("s1", { archived: true }, undefined);
+  // `engine.updateSession` runs `engine.sessionArchived`, shared by every archive path; the RPC
+  // does not end the watches a second time.
+  expect(sessionArchived).not.toHaveBeenCalled();
 });

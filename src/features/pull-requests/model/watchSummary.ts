@@ -26,7 +26,7 @@ function remark(item: RemarkItem, t: Translate): string {
 function eventText(event: WatchEvent, t: Translate, formatNumber: FormatNumber): string {
   switch (event.kind) {
     case "checks-failed":
-      return t("failed · {p0}", { p0: names(event.failed) });
+      return t("checks failed · {p0}", { p0: names(event.failed) });
     case "checks-finished":
       return t("checks finished · failing {p0}", { p0: names(event.failing) });
     case "checks-passed":
@@ -62,7 +62,7 @@ export function watchWakeFailed(notification: Pick<PullRequestWakeNotification, 
 }
 
 /**
- * The one-line summary of a wake in the app language, e.g. `#1938: failed · web-tests, lint` or
+ * The one-line summary of a wake in the app language, e.g. `#1938: checks failed · web-tests, lint` or
  * `#1937: merged, stopped watching`. Built from the structured events, not the Host's English line.
  */
 export function watchSummaryText(

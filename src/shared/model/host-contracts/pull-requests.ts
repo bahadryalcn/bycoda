@@ -274,7 +274,10 @@ export const PullRequestReviewThreadSchema = z.strictObject({
   isResolved: z.boolean(),
   isOutdated: z.boolean(),
   comments: z.array(PullRequestCommentSchema).max(100),
-  /** More comments of this thread, read with `pullRequests.threadComments`. */
+  /**
+   * `comments` are the thread's newest, oldest first; this names the earlier ones, read with
+   * `pullRequests.threadComments` (which pages further back the same way).
+   */
   nextCursor: Cursor.optional(),
   canResolve: z.boolean(),
 });

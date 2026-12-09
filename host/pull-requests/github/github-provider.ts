@@ -342,8 +342,11 @@ export class GithubProvider implements PullRequestProvider {
       withReviews: true,
       reviewsBefore: null,
       withThreads: true,
-      threadsAfter: null,
+      threadsBefore: null,
     };
+    // shortcut: the newest ACTIVITY_PAGES × 50 threads are read, and a reply in an older thread
+    // past that cap never reaches a watch; upgrade with a per-thread fingerprint read when
+    // pull requests with more threads need watching.
     for (let read = 0; read < ACTIVITY_PAGES; read += 1) {
       const data = await this.http.graphql<unknown>(PULL_REQUEST_ACTIVITY, vars, options);
       const node = record(record(record(data).repository).pullRequest);
@@ -367,10 +370,10 @@ export class GithubProvider implements PullRequestProvider {
       }
       const threads = record(node.reviewThreads);
       if (vars.withThreads) {
-        pages.threads.push(...((threads.nodes as unknown[] | undefined) ?? []));
+        pages.threads.unshift(...((threads.nodes as unknown[] | undefined) ?? []));
         const info = record(threads.pageInfo);
-        vars.withThreads = info.hasNextPage === true && typeof info.endCursor === "string";
-        vars.threadsAfter = info.endCursor ?? null;
+        vars.withThreads = info.hasPreviousPage === true && typeof info.startCursor === "string";
+        vars.threadsBefore = info.startCursor ?? null;
       }
       vars.head = false;
       if (!vars.withComments && !vars.withReviews && !vars.withThreads) break;
@@ -389,7 +392,7 @@ export class GithubProvider implements PullRequestProvider {
     this.pr(ref);
     const data = await this.http.graphql<unknown>(
       THREAD_COMMENTS,
-      { threadId, after: cursor },
+      { threadId, before: cursor },
       options,
     );
     const thread = record(record(data).node);
@@ -404,9 +407,12 @@ export class GithubProvider implements PullRequestProvider {
     const comments = ((connection.nodes as unknown[] | undefined) ?? [])
       .map((node) => parseComment(node, "review-comment"))
       .filter((comment): comment is PrComment => comment !== null)
-      .slice(0, 100);
+      .slice(-100);
+    // The cursor pages backwards: it names comments still earlier than these.
     const next =
-      info.hasNextPage === true && typeof info.endCursor === "string" ? info.endCursor : undefined;
+      info.hasPreviousPage === true && typeof info.startCursor === "string"
+        ? info.startCursor
+        : undefined;
     return next && next.length <= 500 ? { comments, nextCursor: next } : { comments };
   }
 

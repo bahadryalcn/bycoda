@@ -35,6 +35,8 @@ export type WatchEvaluation = {
   events: WatchEvent[];
   /** The watch ends; with events, after the final wake is delivered. */
   end?: PullRequestWatchEndReason;
+  /** What to show in the session without waking it, for a watch that ends quietly. */
+  notice?: WatchEvent[];
 };
 
 type FailedCheck = Extract<WatchEvent, { kind: "checks-failed" }>["failed"][number];
@@ -298,8 +300,10 @@ export function evaluateWatch(input: {
   activity: PullRequestActivity;
   /** Epoch milliseconds, the clock of `startedAt` and `checksAwaitedSince`. */
   now: number;
-  /** Bycoda itself merged or closed it (a tool call, an owner action or the session's shell). */
+  /** This session merged or closed it itself (its tool call or its shell). */
   ownEnd?: boolean;
+  /** The owner merged or closed it from the app: no session's own end. */
+  ownerEnd?: boolean;
 }): WatchEvaluation {
   const { detail, activity, now } = input;
   const firstRead = input.watch.baseline !== "done";
@@ -311,10 +315,14 @@ export function evaluateWatch(input: {
     const endedAt = Date.parse(detail.mergedAt ?? detail.closedAt ?? "");
     // The first read of a watch may find an end that predates the watch: nothing to tell.
     const before = firstRead && Number.isFinite(endedAt) && endedAt < watch.startedAt;
+    const told = !input.ownEnd && !before;
+    // The owner's end wakes a session waiting for it; a checks watch just shows it and ends.
+    const quiet = told && input.ownerEnd === true && watch.until === "checks";
     return {
       watch: { ...watch, baseline: "done", checksPending: false },
-      events: input.ownEnd || before ? [] : [{ kind: end }],
+      events: told && !quiet ? [{ kind: end }] : [],
       end,
+      ...(quiet ? { notice: [{ kind: end }] } : {}),
     };
   }
 

@@ -527,7 +527,7 @@ describe("activity", () => {
         viewerCanUnresolve: false,
         comments: {
           totalCount: 2,
-          pageInfo: { hasNextPage: true, endCursor: "Y3Vyc29yOnYy" },
+          pageInfo: { hasPreviousPage: true, startCursor: "Y3Vyc29yOnYy" },
           nodes: [
             {
               id: "PRRC_1",
@@ -553,7 +553,11 @@ describe("activity", () => {
         isOutdated: true,
         viewerCanResolve: false,
         viewerCanUnresolve: true,
-        comments: { totalCount: 0, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+        comments: {
+          totalCount: 0,
+          pageInfo: { hasPreviousPage: false, startCursor: null },
+          nodes: [],
+        },
       },
     ],
     commentTotal: 1,

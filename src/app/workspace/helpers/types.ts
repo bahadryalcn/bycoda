@@ -15,6 +15,9 @@ export type LinkedWorkItemPanelState = {
   item: LinkedWorkItem;
   sessionId: string;
   cwd: string;
+  /** A tab the open request asked for (a finished review guide opens Guide); `request` tells
+   * a repeated ask for the same tab apart. */
+  tab?: { name: "guide"; request: number };
 };
 
 export type SubmitOptions = ComposerTurnOptions & {

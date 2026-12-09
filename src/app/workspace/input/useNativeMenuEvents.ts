@@ -17,6 +17,7 @@ import { openUsageGuide } from "../../../features/onboarding/model/usageGuide";
 import { NOTIFICATION_CLICK_EVENT } from "../../../features/notifications/model/notifications";
 import { isLeadWindow } from "../../../features/notifications/hooks/useBackgroundNotifications";
 import { reminderFromClick } from "../../../features/notifications/model/reminderNotification";
+import { pullRequestFromClick } from "../../../features/notifications/model/pullRequestNotification";
 import { clearReminders } from "../../../features/sessions/model/sessionReminders";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
 import { restoreWindowFocus } from "../../model/windowFocus";
@@ -109,8 +110,12 @@ export function useNativeMenuEvents({ actions, run }: NativeMenuEventDeps): void
       // lead window also acts so a session no window holds is still opened.
       listenWindow<string>(NOTIFICATION_CLICK_EVENT, ({ payload: target }) => {
         const reminder = reminderFromClick(target);
-        const sessionId = reminder?.sessionId ?? target;
-        const background = reminder ? null : backgroundTargetAction(target, actions.current);
+        const pullRequest = pullRequestFromClick(target);
+        // A wake opens its conversation with the pull request beside it.
+        const wake = pullRequest?.kind === "wake" ? pullRequest : null;
+        const sessionId = reminder?.sessionId ?? wake?.sessionId ?? target;
+        const background =
+          reminder || wake ? null : backgroundTargetAction(target, actions.current);
         if (background) {
           // Background work is not held by a window: the one that announced
           // it answers the click.
@@ -131,6 +136,7 @@ export function useNativeMenuEvents({ actions, run }: NativeMenuEventDeps): void
             console.warn("App operation failed", error);
           });
           void (async () => {
+            if (wake) return actions.current.onOpenPullRequest(wake);
             const opened = await actions.current.onOpenApprovalSession(sessionId);
             // Only this reminder: an old banner must never clear a newer one.
             if (opened && reminder) await clearReminders([sessionId], reminder.dueAt);

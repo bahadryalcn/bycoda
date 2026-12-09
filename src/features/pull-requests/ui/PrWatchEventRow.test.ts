@@ -54,7 +54,7 @@ describe("PrWatchEventRow", () => {
     const summaries = container.querySelectorAll("[data-pr-watch-summary]");
     expect([...summaries].map((node) => node.textContent)).toEqual([
       "#1937: checks passed",
-      "#1938: failed · web-tests, lint",
+      "#1938: checks failed · web-tests, lint",
     ]);
     expect(container.querySelector("time")).not.toBeNull();
 

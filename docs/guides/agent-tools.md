@@ -899,14 +899,15 @@ session's branch. See [Pull request tracking](pull-requests.md) for the owner's 
 | `pullRequests.unwatch`                        | `watchId` or target                                                                                                          | write                           |
 | `pullRequests.checks.rerun`                   | target, `check` (default every failed check)                                                                                 | write                           |
 | `pullRequests.create`                         | `title`, `body`, `base`, `head`, `draft`, `labels`                                                                           | write                           |
-| `pullRequests.update`                         | target, `title`, `body`, `ready`, `state` (open, closed), `addLabels`, `removeLabels`, `requestReviewers`, `removeReviewers` | write                           |
+| `pullRequests.update`                         | target, `title`, `body`, `ready`, `state` (open, closed), `addLabels`, `removeLabels`, `requestReviewers`, `removeReviewers` | write; closing asks the owner   |
 | `pullRequests.respond`                        | target, `body`, `reviewThreadId`, `resolved`                                                                                 | write                           |
 | `pullRequests.review`                         | target, `verdict` (comment, approve, request-changes), `expectedHeadSha`, `body`, `comments` (≤ 50 line comments)            | write; approving asks the owner |
 | `pullRequests.merge`                          | target, `expectedHeadSha`, `method` (merge, squash, rebase), `auto`                                                          | write; asks the owner           |
 | `pullRequests.guide.write`                    | target, `expectedHeadSha`                                                                                                    | write                           |
 
-Write tools re-check the session's authority before they act. `pullRequests.merge` and
-`pullRequests.review` use the same native owner approval as Inbox pull request actions;
+Write tools re-check the session's authority before they act. `pullRequests.merge`,
+approving `pullRequests.review` and closing with `pullRequests.update` use the same native
+owner approval as Inbox pull request actions, asked before any change of the call applies;
 a Full access session skips the prompt unless the matching exception is ticked. Merge
 and review need the `headSha` from `pullRequests.read` as `expectedHeadSha` and fail
 with `PULL_REQUEST_HEAD_MOVED` after a new push. `pullRequests.create` pushes the branch
@@ -928,7 +929,10 @@ message into the same session when:
 - the pull request is merged or closed. The watch then ends.
 
 A new watch first records the current state without sending anything. The session's own
-merge or close sends nothing. Ten comment-only messages in a row, eight failed reads in a
+merge or close sends nothing to that session; other sessions watching the pull request
+still hear of it. When you merge or close it yourself from the app, sessions watching
+`until: "merged"` get the message, and `until: "checks"` watches end quietly with a notice
+in their session instead of a new turn. Ten comment-only messages in a row, eight failed reads in a
 row or archiving the session also end the watch. A message waits while the session is
 running; all pending updates of one session arrive as one message once it is idle, shown
 in the transcript as a pull request event row.

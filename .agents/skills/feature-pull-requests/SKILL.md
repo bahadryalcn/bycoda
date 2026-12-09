@@ -61,7 +61,7 @@ Azure DevOps keep their native Inbox reads.
   `PULL_REQUEST_HEAD_MOVED`; owner writes keep their confirm strings, agent merge and approving
   review keep native owner approval.
 - Watches cannot start from delegated sessions or sessions the Host does not run; the session's
-  own merge or close never wakes it.
+  own end never wakes it, the owner's only `merged` watches.
 - The GitHub token comes from `gh` on demand, lives in memory and is never logged or persisted.
 - Background reads respect the quota reserve and rate-limit pauses; interactive reads may use the
   remainder.

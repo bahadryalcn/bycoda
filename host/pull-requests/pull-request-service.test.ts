@@ -274,10 +274,10 @@ describe("pull request service writes", () => {
       s.service.action("p1", ref(1), "ready", { expectedHeadSha: "abc" }),
     ).rejects.toThrow(/40-character/);
     expect(s.provider.action).not.toHaveBeenCalled();
-    expect(s.service.ownEnd(ref(1))).toBe(false);
+    expect(s.service.endedBy(ref(1), "s1")).toBeUndefined();
   });
 
-  it("merges on the current head, marks it self-caused and announces the change", async () => {
+  it("merges on the current head, marks it the owner's and announces the change", async () => {
     const s = setup();
     s.details.set(1, detail(1));
     const result = await s.service.action("p1", ref(1), "merge", {
@@ -291,7 +291,9 @@ describe("pull request service writes", () => {
       { expectedHeadSha: HEAD, method: "squash" },
       { mode: "interactive" },
     );
-    expect(s.service.ownEnd(ref(1))).toBe(true);
+    // The owner's end is no session's own: every watch learns it was the owner.
+    expect(s.service.endedBy(ref(1), "s1")).toBe("owner");
+    expect(s.service.endedBy(ref(1), "s2")).toBe("owner");
     const stream = s.service.refreshSnapshot("p1");
     expect(stream.streamId).toBe("stream-1");
     expect(stream.changes.at(-1)).toMatchObject({
@@ -322,9 +324,8 @@ describe("pull request service writes", () => {
     const s = setup();
     s.details.set(1, detail(1));
     await s.service.action("p1", ref(1), "merge", { expectedHeadSha: HEAD, sessionId: "s1" });
-    expect(s.service.ownEnd(ref(1), "s1")).toBe(true);
-    expect(s.service.ownEnd(ref(1), "s2")).toBe(false);
-    expect(s.service.ownEnd(ref(1))).toBe(false);
+    expect(s.service.endedBy(ref(1), "s1")).toBe("session");
+    expect(s.service.endedBy(ref(1), "s2")).toBeUndefined();
     s.details.set(2, detail(2));
     s.provider.action.mockRejectedValueOnce(new Error("auto-merge is off"));
     await expect(
@@ -333,12 +334,12 @@ describe("pull request service writes", () => {
         sessionId: "s1",
       }),
     ).rejects.toThrow("auto-merge is off");
-    expect(s.service.ownEnd(ref(2), "s1")).toBe(false);
+    expect(s.service.endedBy(ref(2), "s1")).toBeUndefined();
     await s.service.action("p1", ref(2), "enable-auto-merge", {
       expectedHeadSha: HEAD,
       sessionId: "s1",
     });
-    expect(s.service.ownEnd(ref(2), "s1")).toBe(true);
+    expect(s.service.endedBy(ref(2), "s1")).toBe("session");
   });
 
   it("keeps a detail read across a write from storing the old snapshot again", async () => {

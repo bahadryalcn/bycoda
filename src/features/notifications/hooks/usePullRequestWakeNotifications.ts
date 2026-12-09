@@ -29,7 +29,8 @@ function wokenSession(
  * Announces new pull request watch wakes from the refresh stream: a banner and a cue per woken
  * conversation, none for the one the owner has open. A finished review guide belongs to no
  * conversation and is announced for its project (the stream's first checkout, `cwds`). Only the
- * lead window announces, since every window reads the same stream.
+ * lead window announces, since every window reads the same stream. Each carries its pull
+ * request's URL, so a click opens that pull request's panel.
  */
 export async function announcePullRequestWakes(
   notices: readonly RefreshNotice[],
@@ -44,6 +45,7 @@ export async function announcePullRequestWakes(
   for (const notice of noticesToNotify(notices, focused)) {
     const text = {
       ...wakeNoticeText(notice),
+      url: notice.notification.url,
       failed: notice.notification.outcome === "failed",
       occurredAt: notice.at,
     };

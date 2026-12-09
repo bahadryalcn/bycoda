@@ -242,6 +242,12 @@ export function createProjectsRuntime(
   });
   // Session lists carry links and holding watches; a change re-reads them.
   pullRequestWatches.onChange = () => signal.notify();
+  // Every archive path (owner, settle archive, automatic archive) ends the session's watches.
+  const archived = dependencies.engine.onArchived;
+  dependencies.engine.onArchived = async (sessionId) => {
+    await archived?.(sessionId);
+    await pullRequests.sessionArchived(sessionId);
+  };
   const pullRequestTools = new PullRequestTools(pullRequests, pullRequestWatches);
   // Pull request and issue automations read through the same gh, never writing.
   dependencies.automations.bindGithub((cwd, args) => workspace.ghCommand(cwd, args));

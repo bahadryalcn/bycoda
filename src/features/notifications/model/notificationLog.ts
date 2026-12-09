@@ -101,7 +101,7 @@ export function logNotification(entry: {
   key: string;
   title: string;
   label: string;
-  /** `background:*` target; reminders carry a conversation instead. */
+  /** What a click opens: a `background:*` view, or a pull request beside `session`. */
   target?: string;
   session?: { id: string; cwd: string; harness?: NotificationHistoryEntry["harness"] };
   /** When the event happened (a turn end). */

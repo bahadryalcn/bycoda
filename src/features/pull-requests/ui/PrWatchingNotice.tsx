@@ -84,6 +84,20 @@ function WatchingNotice({ cwd, sessionId: shellId, onOpen }: Props) {
   const stop = (links: readonly SessionPullRequestLink[]) => {
     for (const link of links) pullRequests.setWatching(link.id, false);
   };
+  // What the wait ends on: checks finishing, or the merge (updates wake the agent sooner).
+  const untilMerged = holding.filter((link) => link.watch?.until === "merged").length;
+  const detail =
+    untilMerged === 0
+      ? holding.length === 1
+        ? t("Waits for the checks to finish, then the agent continues.")
+        : t("Waits for their checks to finish, then the agent continues.")
+      : untilMerged === holding.length
+        ? holding.length === 1
+          ? t("Waits for the merge. Check results, reviews and comments wake the agent sooner.")
+          : t("Waits for the merges. Check results, reviews and comments wake the agent sooner.")
+        : t(
+            "Waits for checks and merges. Check results, reviews and comments wake the agent sooner.",
+          );
   return (
     <NoticeCard
       kind="neutral"
@@ -97,6 +111,7 @@ function WatchingNotice({ cwd, sessionId: shellId, onOpen }: Props) {
           ? t("Waiting · Watching pull request #{p0}", { p0: first.ref.number })
           : t("Waiting · Watching {p0} pull requests", { p0: holding.length })
       }
+      detail={detail}
       actions={
         holding.length === 1 ? (
           <>
@@ -135,7 +150,8 @@ function WatchingNotice({ cwd, sessionId: shellId, onOpen }: Props) {
 /**
  * The composer line while the agent waits on watched pull requests:
  * `Waiting · Watching pull request #N` with Details (opens it) and Stop (ends the watch, no
- * confirmation). Several watches name their count; Details and Stop then pick from a menu.
+ * confirmation), and a line saying what the wait ends on (checks or the merge) and what wakes the
+ * agent. Several watches name their count; Details and Stop then pick from a menu.
  * Renders nothing when no watch holds the session or no query client is mounted.
  */
 export function PrWatchingNotice(props: Props) {

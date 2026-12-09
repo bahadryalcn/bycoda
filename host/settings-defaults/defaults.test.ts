@@ -157,6 +157,7 @@ describe("automatic archive pass budget", () => {
     } = {},
   ) {
     const archived = new Set<string>();
+    const ended: string[] = [];
     const loaded: string[] = [];
     const deviceReads: string[] = [];
     const draftDevices: (string[] | undefined)[] = [];
@@ -188,6 +189,7 @@ describe("automatic archive pass budget", () => {
         updateSession: async (id: string) => void archived.add(id),
       },
       sessionStoreWrite: (_id: string, work: () => Promise<void>) => work(),
+      sessionArchived: async (id: string) => void ended.push(id),
     };
     const archive = createDefaultsAutoArchive({
       engine: engine as never,
@@ -205,7 +207,7 @@ describe("automatic archive pass budget", () => {
       now: () => now,
       ...options.budget,
     });
-    return { archive, archived, loaded, deviceReads, draftDevices };
+    return { archive, archived, ended, loaded, deviceReads, draftDevices };
   }
   const old = now - 30 * day;
 
@@ -220,6 +222,8 @@ describe("automatic archive pass budget", () => {
     expect(await run.archive.tick()).toBe(1);
     expect(run.loaded).toEqual(["stale"]);
     expect([...run.archived]).toEqual(["stale"]);
+    // The automatic archive ends what an archive ends (pull request watches) like any other.
+    expect(run.ended).toEqual(["stale"]);
   });
 
   it("shares the pass's device list and refreshes it only before archiving", async () => {

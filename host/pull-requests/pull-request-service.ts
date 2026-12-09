@@ -183,7 +183,7 @@ function checkedRef(ref: PullRequestRef): PullRequestRef {
   return ref;
 }
 
-/** An own end per pull request: the owner's (no session) or one session's. */
+/** A Bycoda-made end per pull request: the owner's (no session) or one session's. */
 const ownEndKey = (ref: PullRequestRef, sessionId?: string) =>
   `${pullRequestKey(ref)} ${sessionId ?? "*"}`;
 
@@ -334,8 +334,8 @@ export class PullRequestService {
   }
 
   /**
-   * Marks a merge or close made through Bycoda, so its watch end wakes no one: only the acting
-   * session's watch with `sessionId` (an agent's tool call), every watch without (the owner).
+   * Marks a merge or close made through Bycoda: with `sessionId` an agent's tool call, whose
+   * own watch then wakes no one; without it the owner's, which is no session's own (`endedBy`).
    * Returns the clear function for a write that failed.
    */
   markOwnEnd(ref: PullRequestRef, sessionId?: string): () => void {
@@ -347,12 +347,14 @@ export class PullRequestService {
     };
   }
 
-  /** Whether the end of `ref` was the owner's own, or `sessionId`'s own. */
-  ownEnd(ref: PullRequestRef, sessionId?: string): boolean {
-    return (
-      this.ownEndActive(ownEndKey(ref)) ||
-      (sessionId !== undefined && this.ownEndActive(ownEndKey(ref, sessionId)))
-    );
+  /**
+   * Who ended `ref` through Bycoda, seen from `sessionId`'s watch: the session itself (its
+   * tool call), the owner (an owner RPC with no acting session), or neither.
+   */
+  endedBy(ref: PullRequestRef, sessionId: string): "session" | "owner" | undefined {
+    if (this.ownEndActive(ownEndKey(ref, sessionId))) return "session";
+    if (this.ownEndActive(ownEndKey(ref))) return "owner";
+    return undefined;
   }
 
   private ownEndActive(key: string): boolean {
@@ -598,7 +600,7 @@ export class PullRequestService {
     checkedRef(ref);
     const expected = expectedSha(input.expectedHeadSha);
     if (HEAD_BOUND_ACTIONS.has(action)) await this.assertHead(ref, expected);
-    // An auto-merge ends the pull request later; its watch stays quiet if that is soon.
+    // An auto-merge ends the pull request later; that end counts as this write's if it is soon.
     const ends = action === "merge" || action === "close" || action === "enable-auto-merge";
     const clearOwnEnd = ends ? this.markOwnEnd(ref, input.sessionId) : undefined;
     try {
