@@ -105,7 +105,7 @@ describe("AgentTranscript collapsed work", () => {
     );
 
     expect(markup.match(/aria-label="Edit from here"/g)).toHaveLength(2);
-    expect(markup).not.toContain('aria-label="Message actions"');
+    expect(markup).not.toContain('aria-haspopup="menu"');
     expect(markup).not.toContain("Return before this message");
   });
 
