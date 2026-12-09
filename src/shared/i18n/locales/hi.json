@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "पहले निर्देश बदलें।",
   "Watch pull request #{p0}": "पुल रिक्वेस्ट #{p0} पर नज़र रखें",
   "Wake this chat when the checks finish": "जाँच पूरी होने पर इस चैट को जगाएँ",
-  "Could not watch this pull request.": "इस पुल रिक्वेस्ट पर नज़र नहीं रखी जा सकी।"
+  "Could not watch this pull request.": "इस पुल रिक्वेस्ट पर नज़र नहीं रखी जा सकी।",
+  "Update bycoda Host to see pull requests.": "पुल रिक्वेस्ट देखने के लिए bycoda Host अपडेट करें।",
+  "Open the project to see checks.": "जाँच देखने के लिए प्रोजेक्ट खोलें।",
+  "Loading the review draft…": "समीक्षा ड्राफ़्ट लोड हो रहा है…",
+  "Could not load the review draft.": "समीक्षा ड्राफ़्ट लोड नहीं हो सका।",
+  "Approve this pull request?": "यह पुल रिक्वेस्ट स्वीकृत करें?",
+  "Request changes?": "बदलाव का अनुरोध करें?",
+  "Your approval is published on GitHub for the reviewed head.": "आपकी स्वीकृति समीक्षित हेड के लिए GitHub पर प्रकाशित होती है।",
+  "Your review is published on GitHub and asks for changes before merging.": "आपकी समीक्षा GitHub पर प्रकाशित होती है और मर्ज से पहले बदलाव माँगती है।",
+  "Rerun failed": "विफल फिर से चलाएँ",
+  "Approve workflows": "वर्कफ़्लो स्वीकृत करें",
+  "Approve workflows?": "वर्कफ़्लो स्वीकृत करें?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "रोके गए वर्कफ़्लो रन योगदानकर्ता के कोड के साथ इस रिपॉज़िटरी के रनर पर शुरू होते हैं।",
+  "No failed checks to rerun.": "फिर से चलाने के लिए कोई विफल जाँच नहीं।",
+  "Rerunning checks: {p0}": "जाँच फिर से चल रही हैं: {p0}",
+  "Could not update the checks.": "जाँच अपडेट नहीं हो सकीं।"
 }

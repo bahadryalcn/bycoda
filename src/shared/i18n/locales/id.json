@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Ubah instruksi terlebih dahulu.",
   "Watch pull request #{p0}": "Pantau pull request #{p0}",
   "Wake this chat when the checks finish": "Bangunkan chat ini saat pemeriksaan selesai",
-  "Could not watch this pull request.": "Tidak dapat memantau pull request ini."
+  "Could not watch this pull request.": "Tidak dapat memantau pull request ini.",
+  "Update bycoda Host to see pull requests.": "Perbarui bycoda Host untuk melihat pull request.",
+  "Open the project to see checks.": "Buka proyek untuk melihat pemeriksaan.",
+  "Loading the review draft…": "Memuat draf tinjauan…",
+  "Could not load the review draft.": "Tidak dapat memuat draf tinjauan.",
+  "Approve this pull request?": "Setujui pull request ini?",
+  "Request changes?": "Minta perubahan?",
+  "Your approval is published on GitHub for the reviewed head.": "Persetujuan Anda diterbitkan di GitHub untuk head yang ditinjau.",
+  "Your review is published on GitHub and asks for changes before merging.": "Tinjauan Anda diterbitkan di GitHub dan meminta perubahan sebelum penggabungan.",
+  "Rerun failed": "Jalankan ulang yang gagal",
+  "Approve workflows": "Setujui workflow",
+  "Approve workflows?": "Setujui workflow?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "Jalankan workflow yang ditahan dimulai di runner repositori ini dengan kode kontributor.",
+  "No failed checks to rerun.": "Tidak ada pemeriksaan gagal untuk dijalankan ulang.",
+  "Rerunning checks: {p0}": "Menjalankan ulang pemeriksaan: {p0}",
+  "Could not update the checks.": "Tidak dapat memperbarui pemeriksaan."
 }

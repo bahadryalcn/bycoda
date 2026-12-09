@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Cambia primero las instrucciones.",
   "Watch pull request #{p0}": "Vigilar la solicitud de extracción #{p0}",
   "Wake this chat when the checks finish": "Reactivar este chat cuando terminen las comprobaciones",
-  "Could not watch this pull request.": "No se pudo vigilar esta solicitud de extracción."
+  "Could not watch this pull request.": "No se pudo vigilar esta solicitud de extracción.",
+  "Update bycoda Host to see pull requests.": "Actualiza bycoda Host para ver las solicitudes de extracción.",
+  "Open the project to see checks.": "Abre el proyecto para ver las comprobaciones.",
+  "Loading the review draft…": "Cargando el borrador de la revisión…",
+  "Could not load the review draft.": "No se pudo cargar el borrador de la revisión.",
+  "Approve this pull request?": "¿Aprobar esta solicitud de extracción?",
+  "Request changes?": "¿Solicitar cambios?",
+  "Your approval is published on GitHub for the reviewed head.": "Tu aprobación se publica en GitHub para el head revisado.",
+  "Your review is published on GitHub and asks for changes before merging.": "Tu revisión se publica en GitHub y pide cambios antes de fusionar.",
+  "Rerun failed": "Reejecutar fallidas",
+  "Approve workflows": "Aprobar flujos de trabajo",
+  "Approve workflows?": "¿Aprobar los flujos de trabajo?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "Las ejecuciones retenidas se inician en los runners de este repositorio con el código del colaborador.",
+  "No failed checks to rerun.": "No hay comprobaciones fallidas para reejecutar.",
+  "Rerunning checks: {p0}": "Reejecutando comprobaciones: {p0}",
+  "Could not update the checks.": "No se pudieron actualizar las comprobaciones."
 }

@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Altere as instruções primeiro.",
   "Watch pull request #{p0}": "Vigiar a solicitação pull #{p0}",
   "Wake this chat when the checks finish": "Retomar este chat quando as verificações terminarem",
-  "Could not watch this pull request.": "Não foi possível vigiar esta solicitação pull."
+  "Could not watch this pull request.": "Não foi possível vigiar esta solicitação pull.",
+  "Update bycoda Host to see pull requests.": "Atualize o bycoda Host para ver as solicitações pull.",
+  "Open the project to see checks.": "Abra o projeto para ver as verificações.",
+  "Loading the review draft…": "A carregar o rascunho da revisão…",
+  "Could not load the review draft.": "Não foi possível carregar o rascunho da revisão.",
+  "Approve this pull request?": "Aprovar esta solicitação pull?",
+  "Request changes?": "Solicitar alterações?",
+  "Your approval is published on GitHub for the reviewed head.": "A sua aprovação é publicada no GitHub para o head revisado.",
+  "Your review is published on GitHub and asks for changes before merging.": "A sua revisão é publicada no GitHub e pede alterações antes da fusão.",
+  "Rerun failed": "Executar novamente as falhadas",
+  "Approve workflows": "Aprovar workflows",
+  "Approve workflows?": "Aprovar os workflows?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "As execuções retidas começam nos runners deste repositório com o código do colaborador.",
+  "No failed checks to rerun.": "Não há verificações falhadas para executar novamente.",
+  "Rerunning checks: {p0}": "A executar novamente as verificações: {p0}",
+  "Could not update the checks.": "Não foi possível atualizar as verificações."
 }

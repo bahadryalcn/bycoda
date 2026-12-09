@@ -7,7 +7,7 @@ import type {
   PullRequestWakeNotification,
 } from "../../../shared/model/host-contracts/pull-requests";
 import type { PullRequestHostRoute } from "./pullRequestClient";
-import { pullRequestKeys } from "./pullRequestQueries";
+import { pullRequestKeys, REVIEW_DRAFT_SAVE_KEY } from "./pullRequestQueries";
 import {
   PullRequestRefreshManager,
   changedQueries,
@@ -273,7 +273,7 @@ describe("PullRequestRefreshManager", () => {
     h.handlers().snapshot(ring("s1", 5));
     h.handlers().snapshot(ring("s2", 1, [], [notice(1)]));
     expect(h.invalidated).toEqual([pullRequestKeys.checkout(CWD)]);
-    expect(heard).toHaveBeenCalledWith([notice(1)], "project-1");
+    expect(heard).toHaveBeenCalledWith([notice(1)], "project-1", [CWD]);
   });
 
   it("shares one stream per Host project and closes it when the last reader leaves", async () => {
@@ -315,8 +315,14 @@ describe("PullRequestRefreshManager", () => {
     await settle();
     expect(h.manager.isLive(CWD)).toBe(false);
     await h.tick();
-    // Nothing reports link changes without a stream, so each tick reads the links again.
-    expect(h.invalidated).toEqual([pullRequestKeys.part(CWD, "links")]);
+    // Nothing reports link, guide, draft or branch changes without a stream, so each tick reads
+    // them again.
+    expect(h.invalidated).toEqual([
+      pullRequestKeys.part(CWD, "links"),
+      pullRequestKeys.part(CWD, "guide"),
+      pullRequestKeys.part(CWD, "draft"),
+      pullRequestKeys.part(CWD, "forBranch"),
+    ]);
     h.client.setQueryData(
       pullRequestKeys.part(CWD, "snapshot", REF),
       snapshot(REF, { headSha: "c".repeat(40) }),
@@ -328,6 +334,28 @@ describe("PullRequestRefreshManager", () => {
     expect(h.invalidated).toContainEqual(pullRequestKeys.part(CWD, "filesViewed", REF));
     // Each tick tries the route again.
     expect(h.ports.open).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves a draft being saved alone while polling", async () => {
+    const h = harness({ wsRoute: false });
+    h.manager.retain(CWD, REF);
+    h.manager.start(h.client);
+    await settle();
+    let finish!: () => void;
+    void h.client
+      .getMutationCache()
+      .build(h.client, {
+        mutationKey: REVIEW_DRAFT_SAVE_KEY,
+        mutationFn: () =>
+          new Promise<void>((resolve) => {
+            finish = resolve;
+          }),
+      })
+      .execute(undefined);
+    await h.tick();
+    expect(h.invalidated).not.toContainEqual(pullRequestKeys.part(CWD, "draft"));
+    expect(h.invalidated).toContainEqual(pullRequestKeys.part(CWD, "guide"));
+    finish();
   });
 
   it("polls when the stream drops and reopens it on the next tick", async () => {

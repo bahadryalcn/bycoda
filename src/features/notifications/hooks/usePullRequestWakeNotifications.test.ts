@@ -98,6 +98,28 @@ describe("announcePullRequestWakes", () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  it("announces a finished review guide for its project, with no conversation", async () => {
+    const guide = (seq: number): Notice => {
+      const { sessionId: _none, ...rest } = notice(seq, "");
+      return {
+        ...rest,
+        notification: { ...rest.notification, linkId: `review-guide:${seq}`, outcome: "completed" },
+      };
+    };
+    await announcePullRequestWakes([guide(6)], sessions, "focused", ["/repo/open"]);
+    expect(notify).toHaveBeenCalledExactlyOnceWith({
+      cwd: "/repo/open",
+      title: "acme/app #6",
+      body: "Review guide ready",
+      failed: false,
+      occurredAt: 1_006,
+    });
+    notify.mockClear();
+    // Without a checkout of the project there is nothing to name it by.
+    await announcePullRequestWakes([guide(7)], sessions, undefined, []);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it("leaves announcing to the lead window", async () => {
     lead.mockResolvedValue(false);
     await announcePullRequestWakes([notice(1, "open")], sessions, undefined);

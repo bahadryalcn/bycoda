@@ -381,10 +381,15 @@ export async function handleSessionsRpc(
           sessionId,
           patch.linkedWorkItem,
         );
-      if (patch.archived === true)
+      if (patch.archived === true) {
+        // An archived session is not woken: its pull request watches end quietly.
+        await dependencies.pullRequests
+          .sessionArchived(sessionId)
+          .catch((error) => console.warn("Archived session pull request watches kept:", error));
         await recordRemoteActivity(dependencies, request, "archived", {
           projectId: current.projectId,
         });
+      }
       break;
     }
     case "sessions.delete": {
@@ -478,6 +483,12 @@ export async function handleSessionsRpc(
             ).catch((error) => console.warn("Deleted session visual files retained:", error));
             dependencies.invalidateSessionCopies(sessionId, current.projectId);
             await dependencies.sessionQueues.delete(sessionId);
+            // Its pull request links leave the poll and no watch tries to wake it.
+            await dependencies.pullRequests
+              .sessionDeleted(sessionId)
+              .catch((error) =>
+                console.warn("Deleted session pull request links retained:", error),
+              );
             await dependencies.handoffHistory
               .retireSession(sessionId)
               .catch((error) => console.warn("Deleted session handoff history retained:", error));

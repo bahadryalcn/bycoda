@@ -53,7 +53,6 @@ function setup(options: { headSha?: string; state?: string } = {}) {
     comment: vi.fn(async () => ({ comment: { id: "c1", url: `${url}#c1` } })),
     resolveThread: vi.fn(async () => ({ threadId: "T1", isResolved: true })),
     submitReview: vi.fn(async () => ({ reviewId: "r1" })),
-    markOwnEnd: vi.fn(),
   };
   const ports: PullRequestWritePorts & {
     push: ReturnType<typeof vi.fn>;
@@ -156,6 +155,7 @@ describe("pull request write tools", () => {
     expect(service.edit).toHaveBeenCalledWith("project", ref, { title: "New" });
     expect(service.action).toHaveBeenCalledWith("project", ref, "draft", {
       expectedHeadSha: HEAD,
+      sessionId: "caller",
     });
     await expect(call("pullRequests.update", {})).rejects.toThrow("at least one change");
   });
@@ -238,15 +238,17 @@ describe("pull request write tools", () => {
       expectedHeadOid: HEAD,
       cwd: "/repo",
     });
+    // The acting session goes along, so only its own watch stays quiet on the end.
     expect(service.action).toHaveBeenCalledWith("project", ref, "merge", {
       expectedHeadSha: HEAD,
       method: "squash",
+      sessionId: "caller",
     });
     await call("pullRequests.merge", { expectedHeadSha: HEAD, method: "merge", auto: true });
-    expect(service.markOwnEnd).toHaveBeenCalledWith(ref);
     expect(service.action).toHaveBeenLastCalledWith("project", ref, "enable-auto-merge", {
       expectedHeadSha: HEAD,
       method: "merge",
+      sessionId: "caller",
     });
   });
 

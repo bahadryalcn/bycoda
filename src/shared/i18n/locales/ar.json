@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "غيّر التعليمات أولًا.",
   "Watch pull request #{p0}": "مراقبة طلب السحب #{p0}",
   "Wake this chat when the checks finish": "تنبيه هذه المحادثة عند انتهاء الفحوصات",
-  "Could not watch this pull request.": "تعذّرت مراقبة طلب السحب هذا."
+  "Could not watch this pull request.": "تعذّرت مراقبة طلب السحب هذا.",
+  "Update bycoda Host to see pull requests.": "حدّث bycoda Host لرؤية طلبات السحب.",
+  "Open the project to see checks.": "افتح المشروع لرؤية الفحوصات.",
+  "Loading the review draft…": "جارٍ تحميل مسودة المراجعة…",
+  "Could not load the review draft.": "تعذّر تحميل مسودة المراجعة.",
+  "Approve this pull request?": "الموافقة على طلب السحب هذا؟",
+  "Request changes?": "طلب تعديلات؟",
+  "Your approval is published on GitHub for the reviewed head.": "تُنشر موافقتك على GitHub للرأس الذي راجعته.",
+  "Your review is published on GitHub and asks for changes before merging.": "تُنشر مراجعتك على GitHub وتطلب تعديلات قبل الدمج.",
+  "Rerun failed": "إعادة تشغيل الفاشلة",
+  "Approve workflows": "الموافقة على سير العمل",
+  "Approve workflows?": "الموافقة على سير العمل؟",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "تبدأ عمليات سير العمل المعلّقة على مشغّلات هذا المستودع بشيفرة المساهم.",
+  "No failed checks to rerun.": "لا توجد فحوصات فاشلة لإعادة تشغيلها.",
+  "Rerunning checks: {p0}": "إعادة تشغيل الفحوصات: {p0}",
+  "Could not update the checks.": "تعذّر تحديث الفحوصات."
 }

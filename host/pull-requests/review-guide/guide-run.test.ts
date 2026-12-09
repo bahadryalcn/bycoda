@@ -59,7 +59,7 @@ describe("pickGuideModel", () => {
 });
 
 describe("runGuide", () => {
-  it("runs read-only in the checkout with the 15 minute deadline", async () => {
+  it("runs in its own read-only process in the checkout with the 15 minute deadline", async () => {
     const run = vi.fn(async () => '{"stops":[]}');
     const signal = new AbortController().signal;
     const result = await runGuide(
@@ -83,6 +83,8 @@ describe("runGuide", () => {
         model: "haiku",
         intent: "plan",
         ephemeral: true,
+        untrustedCwd: true,
+        modelSettings: expect.objectContaining({ nativeTools: "read-only" }),
         prompt: "Tour",
         timeoutMs: 15 * 60_000,
         signal,

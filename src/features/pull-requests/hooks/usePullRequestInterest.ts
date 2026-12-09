@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { PullRequestRef } from "../../../shared/model/host-contracts/pull-requests";
-import { pullRequestRefKey } from "../model/pullRequestClient";
+import { projectCheckout, pullRequestRefKey } from "../model/pullRequestClient";
 import { pullRequestRefresh } from "../model/refreshStream";
 
 /**
@@ -18,7 +18,8 @@ export function usePullRequestInterest(
   const number = ref?.number;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Holds this read's interest in the refresh manager's Host stream and snapshot lease while mounted.
   useEffect(() => {
-    if (!enabled || !cwd || !key) return;
+    // A projectless chat (`~`) has no Host project; asking would only be refused every tick.
+    if (!enabled || !cwd || !projectCheckout(cwd) || !key) return;
     if (repo === undefined || number === undefined) return pullRequestRefresh().retain(cwd);
     return pullRequestRefresh().retain(cwd, { host: "github.com", repo, number });
   }, [enabled, cwd, key, repo, number]);

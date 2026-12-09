@@ -251,17 +251,20 @@ export function InboxDetail({
     poll: visible,
     revision,
   });
-  const prChecksOverall = prChecksEnabled
-    ? summarizePrChecks(
-        {
-          loading: prChecksView.loading,
-          error: prChecksView.error,
-          checks: prChecksView.checks?.checks ?? null,
-        },
-        t,
-        formatNumber,
-      )
-    : null;
+  // Checks that cannot be read here (no checkout, outdated Host) get no tab, never "No checks".
+  const prChecksOverall =
+    prChecksEnabled && !prChecksView.unavailable
+      ? summarizePrChecks(
+          {
+            loading: prChecksView.loading,
+            error: prChecksView.error,
+            checks: prChecksView.checks?.checks ?? null,
+          },
+          t,
+          formatNumber,
+        )
+      : null;
+  if (tab === "checks" && prChecksView.unavailable) setTab("summary");
 
   const refreshPostedThread = async () => {
     setThreadRefreshing(true);

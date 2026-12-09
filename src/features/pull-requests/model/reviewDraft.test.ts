@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ReviewDraft } from "../../../shared/model/host-contracts/pull-requests";
-import { draftIsOutdated, reapplyDraft, type DraftDiffFile } from "./reviewDraft";
+import { commentableLines, draftIsOutdated, reapplyDraft, type DraftDiffFile } from "./reviewDraft";
 
 const OLD = "a".repeat(40);
 const NEW = "b".repeat(40);
@@ -40,6 +40,18 @@ describe("reapplyDraft", () => {
       { id: "3", path: "a.ts", side: "old", line: 2, body: "old side kept" },
       { id: "5", path: "a.ts", side: "new", line: 4, body: "range start left" },
     ]);
+  });
+});
+
+describe("commentableLines", () => {
+  it("takes only lines of the regular diff, on their own side", () => {
+    const lines = commentableLines(files);
+    expect(lines.has({ path: "a.ts", side: "new", line: 4 })).toBe(true);
+    expect(lines.has({ path: "a.ts", side: "old", line: 2 })).toBe(true);
+    // A whole-file view shows line 40, but GitHub would refuse a comment there.
+    expect(lines.has({ path: "a.ts", side: "new", line: 40 })).toBe(false);
+    expect(lines.has({ path: "a.ts", side: "new", line: 2 })).toBe(false);
+    expect(lines.has({ path: "gone.ts", side: "new", line: 1 })).toBe(false);
   });
 });
 

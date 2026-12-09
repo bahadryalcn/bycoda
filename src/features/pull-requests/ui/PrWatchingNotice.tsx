@@ -123,7 +123,7 @@ function WatchingNotice({ cwd, sessionId: shellId, onOpen }: Props) {
     >
       {pullRequests.watchError ? (
         <InlineError className="mt-1">
-          {pullRequestErrorMessage(pullRequests.watchError)}
+          {pullRequestErrorMessage(pullRequests.watchError, t)}
         </InlineError>
       ) : null}
     </NoticeCard>

@@ -627,6 +627,19 @@ export function InboxPrChecks({
     selectedChecksStillFailed(selection.checks, checks.checks),
   );
   if (selection && !selectionValid) setSelection(null);
+  if (view.unavailable)
+    return (
+      <EmptyState
+        size="inline"
+        kind="empty"
+        description={
+          view.unavailable === "host"
+            ? t("Update bycoda Host to see pull requests.")
+            : t("Open the project to see checks.")
+        }
+        data-inbox-pr-checks-unavailable={view.unavailable}
+      />
+    );
   if (loading && !checks && !error) {
     return (
       <SurfaceLoading title={t("Loading checks…")}>

@@ -7,9 +7,10 @@ import {
   type RefObject,
 } from "react";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { t, useLocale } from "../../../shared/i18n/git";
+import { t, useLocale, useT } from "../../../shared/i18n/git";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
 import { Divider } from "../../../shared/ui/Divider";
+import { InlineMessage } from "../../../shared/ui/InlineError";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import type { GitHistoryCommit } from "../../../platform/tauri/fs";
 import { useDiffIndex } from "../hooks/useDiffIndex";
@@ -181,8 +182,20 @@ function BranchPullRequest({
   branch: string;
   enabled: boolean;
 }) {
-  const { pr } = usePrStatus(cwd, branch, enabled);
+  const translate = useT();
+  const { pr, unsupported } = usePrStatus(cwd, branch, enabled);
   const openPullRequest = useContext(PullRequestOpenContext);
+  if (unsupported)
+    return (
+      <div
+        {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0")}
+        data-git-pr-unsupported
+      >
+        <InlineMessage tone="neutral" inset="row" live="off">
+          {translate("Update bycoda Host to see pull requests.")}
+        </InlineMessage>
+      </div>
+    );
   if (pr?.state !== "open" || !pr.url) return null;
   const url = pr.url;
   return (

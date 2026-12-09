@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Önce talimatları değiştirin.",
   "Watch pull request #{p0}": "#{p0} numaralı pull request'i izle",
   "Wake this chat when the checks finish": "Denetimler bitince bu sohbeti uyandır",
-  "Could not watch this pull request.": "Bu pull request izlenemedi."
+  "Could not watch this pull request.": "Bu pull request izlenemedi.",
+  "Update bycoda Host to see pull requests.": "Pull request'leri görmek için bycoda Host'u güncelleyin.",
+  "Open the project to see checks.": "Kontrolleri görmek için projeyi açın.",
+  "Loading the review draft…": "İnceleme taslağı yükleniyor…",
+  "Could not load the review draft.": "İnceleme taslağı yüklenemedi.",
+  "Approve this pull request?": "Bu pull request onaylansın mı?",
+  "Request changes?": "Değişiklik istensin mi?",
+  "Your approval is published on GitHub for the reviewed head.": "Onayınız incelenen head için GitHub'da yayımlanır.",
+  "Your review is published on GitHub and asks for changes before merging.": "İncelemeniz GitHub'da yayımlanır ve birleştirmeden önce değişiklik ister.",
+  "Rerun failed": "Başarısızları yeniden çalıştır",
+  "Approve workflows": "İş akışlarını onayla",
+  "Approve workflows?": "İş akışları onaylansın mı?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "Bekletilen iş akışı çalıştırmaları, katkıda bulunanın koduyla bu deponun runner'larında başlar.",
+  "No failed checks to rerun.": "Yeniden çalıştırılacak başarısız kontrol yok.",
+  "Rerunning checks: {p0}": "Kontroller yeniden çalıştırılıyor: {p0}",
+  "Could not update the checks.": "Kontroller güncellenemedi."
 }

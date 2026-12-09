@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { formatNumber, useT } from "../../../shared/i18n";
+import { useFormat, useT } from "../../../shared/i18n";
 import {
   PULL_REQUEST_LIMITS,
   type PullRequestDetail,
@@ -21,7 +21,7 @@ import { usePullRequestDiff } from "../hooks/usePullRequestDiff";
 import { usePullRequestFilesViewed } from "../hooks/usePullRequestFilesViewed";
 import { useReviewDraft } from "../hooks/useReviewDraft";
 import { pullRequestErrorMessage } from "../model/prErrors";
-import { reapplyDraft } from "../model/reviewDraft";
+import { commentableLines, reapplyDraft } from "../model/reviewDraft";
 import { viewedRange, type ViewedState } from "../model/viewedFiles";
 import { PrCommitSelect } from "./PrCommitSelect";
 import { PrLineCommentDrafts, type PrLineComments } from "./PrLineCommentDrafts";
@@ -52,6 +52,7 @@ type Props = {
  */
 export function PrCodeTab({ cwd, pullRequest, detail, fullContext, renderDiff }: Props) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const [picked, setPicked] = useState<string | null>(null);
   const activity = usePullRequestActivity(cwd, pullRequest);
   const commits = activity.data?.commits ?? [];
@@ -66,7 +67,12 @@ export function PrCodeTab({ cwd, pullRequest, detail, fullContext, renderDiff }:
     enabled: !!commit,
   });
   const shown = commit ? one : all;
-  const head = all.data?.headSha;
+  // GitHub takes review comments only on lines of the regular diff; whole files show more.
+  const hunkDiff = usePullRequestDiff(cwd, pullRequest, { enabled: fullContext });
+  const hunks = fullContext ? hunkDiff : all;
+  const hunkFiles = hunks.data ? parsePrPatch(hunks.data.patch) : null;
+  // The head the review is sent for, so drafts bind to the same commit as the submit.
+  const head = detail?.headSha;
 
   const viewedEnabled = !!detail?.capabilities.filesViewed;
   const viewed = usePullRequestFilesViewed(cwd, pullRequest, viewedEnabled);
@@ -96,11 +102,13 @@ export function PrCodeTab({ cwd, pullRequest, detail, fullContext, renderDiff }:
       ...(draft?.verdict ? { verdict: draft.verdict } : {}),
     });
   };
+  const commentable = hunkFiles ? commentableLines(hunkFiles) : null;
   const lineComments: PrLineComments | undefined =
-    canReview && head && !commit && !stale && review.query.isSuccess
+    canReview && head && !commit && !stale && review.query.isSuccess && commentable
       ? {
           drafts: comments,
           label: t("Add review comment"),
+          canComment: (target) => commentable.has(target),
           onAdd: (target, body) => {
             if (comments.length >= PULL_REQUEST_LIMITS.reviewComments) {
               toast.show({
@@ -123,9 +131,7 @@ export function PrCodeTab({ cwd, pullRequest, detail, fullContext, renderDiff }:
       : undefined;
 
   const dropped =
-    stale && draft && head && all.data
-      ? reapplyDraft(draft, head, parsePrPatch(all.data.patch)).dropped
-      : 0;
+    stale && draft && head && hunkFiles ? reapplyDraft(draft, head, hunkFiles).dropped : 0;
 
   return (
     <div className="flex min-w-0 flex-col gap-3" data-pr-code>
@@ -136,9 +142,9 @@ export function PrCodeTab({ cwd, pullRequest, detail, fullContext, renderDiff }:
           action={{
             label: t("Re-apply"),
             pending: review.saving,
-            disabled: !all.data,
+            disabled: !hunkFiles,
             onClick: () => {
-              if (all.data) review.reapply(parsePrPatch(all.data.patch));
+              if (hunkFiles) review.reapply(hunkFiles);
             },
           }}
           secondaryAction={{ label: t("Discard"), onClick: review.discard }}

@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "請先變更說明。",
   "Watch pull request #{p0}": "關注拉取請求 #{p0}",
   "Wake this chat when the checks finish": "檢查完成時喚醒此聊天",
-  "Could not watch this pull request.": "無法關注此拉取請求。"
+  "Could not watch this pull request.": "無法關注此拉取請求。",
+  "Update bycoda Host to see pull requests.": "請更新 bycoda Host 以查看拉取請求。",
+  "Open the project to see checks.": "請開啟專案以查看檢查。",
+  "Loading the review draft…": "正在載入評審草稿…",
+  "Could not load the review draft.": "無法載入評審草稿。",
+  "Approve this pull request?": "核准此拉取請求？",
+  "Request changes?": "請求更改？",
+  "Your approval is published on GitHub for the reviewed head.": "你的核准會針對已評審的 head 發布到 GitHub。",
+  "Your review is published on GitHub and asks for changes before merging.": "你的評審會發布到 GitHub，並要求在合併前進行更改。",
+  "Rerun failed": "重新執行失敗項",
+  "Approve workflows": "核准工作流程",
+  "Approve workflows?": "核准工作流程？",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "被暫停的工作流程執行將使用貢獻者的程式碼在此存放庫的執行器上啟動。",
+  "No failed checks to rerun.": "沒有可重新執行的失敗檢查。",
+  "Rerunning checks: {p0}": "正在重新執行檢查：{p0}",
+  "Could not update the checks.": "無法更新檢查。"
 }

@@ -17,7 +17,10 @@ import {
 export const NO_CHECKS_MINUTES = 15;
 /** Consecutive wakes that carry only comments before the watch stops itself. */
 export const COMMENT_WAKE_CAP = 10;
-/** Consecutive failed reads (rate limits excluded) before the watch ends as unreadable. */
+/**
+ * Consecutive failed reads before the watch ends as unreadable; rate limits, network and
+ * sign-in failures excluded (`PASSING_FAILURES`).
+ */
 export const UNREADABLE_FAILURES = 8;
 /** Checks and comments one event names. */
 const EVENT_ITEMS = 10;
@@ -67,14 +70,35 @@ export function watchHolds(watch: PullRequestWatch): boolean {
   return watch.until === "merged" || watch.baseline !== "done" || watch.checksPending;
 }
 
-/** How a watch whose final wake still waits will end, read from that wake. */
+/** Whether a wake carries only comments and reviews. */
+export function onlyRemarks(events: readonly WatchEvent[]): boolean {
+  return events.length > 0 && events.every((event) => event.kind === "remarks");
+}
+
+/**
+ * How a watch whose final wake still waits will end, read from that wake. A comment-only wake
+ * that would be the tenth delivered in a row is final too.
+ */
 export function pendingEnd(watch: PullRequestWatch): PullRequestWatchEndReason | undefined {
   const events = watch.pending?.events ?? [];
   if (events.some((event) => event.kind === "merged")) return "merged";
   if (events.some((event) => event.kind === "closed")) return "closed";
   if (events.some((event) => event.kind === "unreadable")) return "unreadable";
-  if (watch.pending && watch.commentWakes >= COMMENT_WAKE_CAP) return "comment-cap";
+  if (onlyRemarks(events) && watch.commentWakes + 1 >= COMMENT_WAKE_CAP) return "comment-cap";
   return undefined;
+}
+
+/** A delivered wake: counts it, and counts consecutive comment-only wakes toward the cap. */
+export function deliveredWake(watch: PullRequestWatch): PullRequestWatch {
+  const events = watch.pending?.events ?? [];
+  const next: PullRequestWatch = {
+    ...watch,
+    commentWakes: onlyRemarks(events) ? watch.commentWakes + 1 : 0,
+    wakesDelivered: (watch.wakesDelivered ?? 0) + 1,
+  };
+  delete next.pending;
+  delete next.lastError;
+  return next;
 }
 
 /** A new head forgets what was told about the old one and waits for its checks. */
@@ -329,20 +353,27 @@ export function evaluateWatch(input: {
   watch = { ...watch, remarksThrough: remarks.remarksThrough, remarkIds: remarks.remarkIds };
   if (remarks.items.length) events.push({ kind: "remarks", items: remarks.items });
 
-  let end: PullRequestWatchEndReason | undefined;
-  if (events.length && events.every((event) => event.kind === "remarks")) {
-    watch = { ...watch, commentWakes: watch.commentWakes + 1 };
-    if (watch.commentWakes >= COMMENT_WAKE_CAP) end = "comment-cap";
-  } else if (events.length) watch = { ...watch, commentWakes: 0 };
-
-  watch = { ...watch, baseline: "done" };
-  return end ? { watch, events, end } : { watch, events };
+  // Consecutive comment-only wakes are counted when delivered (`deliveredWake`), not here:
+  // several reads folded into one wake are one wake.
+  return { watch: { ...watch, baseline: "done" }, events };
 }
 
-/** A failed read of a watched pull request. Rate limits never count toward `unreadable`. */
+/**
+ * Failures that say nothing about the pull request itself: rate limits, an offline machine or
+ * a slow network, and a signed-out or missing `gh`. They never end a watch as unreadable.
+ */
+const PASSING_FAILURES: ReadonlySet<string> = new Set([
+  "RATE_LIMITED",
+  "NETWORK",
+  "TIMEOUT",
+  "UNAUTHENTICATED",
+  "MISSING_CLI",
+]);
+
+/** A failed read of a watched pull request. Only failures about the pull request count. */
 export function evaluateReadFailure(watch: PullRequestWatch, error: string): WatchEvaluation {
   const lastError = truncateCodeUnits(error, 2_000);
-  if (pullRequestErrorReason(error) === "RATE_LIMITED")
+  if (PASSING_FAILURES.has(pullRequestErrorReason(error) ?? ""))
     return { watch: { ...watch, lastError }, events: [] };
   const readFailures = watch.readFailures + 1;
   const next = { ...watch, readFailures, lastError };
@@ -394,8 +425,8 @@ export function wakeDigest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 32);
 }
 
-/** Adds events to the watch's waiting wake. The digest covers the told state, so a later wake
- * with the same events still gets its own command id. */
+/** Adds events to the watch's waiting wake. The digest covers the told state and the count of
+ * delivered wakes, so a later wake with the same events still gets its own command id. */
 export function withPending(watch: PullRequestWatch, events: readonly WatchEvent[]) {
   if (!events.length) return watch;
   const merged = mergeEvents(watch.pending?.events ?? [], events);
@@ -411,6 +442,7 @@ export function withPending(watch: PullRequestWatch, events: readonly WatchEvent
     flags: [watch.conflictTold, watch.behindTold, watch.approvalAnnounced],
     mergeQueueRemovalId: watch.mergeQueueRemovalId,
     readFailures: watch.readFailures,
+    delivered: watch.wakesDelivered ?? 0,
   });
   return { ...watch, pending: { events: merged, digest } };
 }

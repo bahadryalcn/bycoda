@@ -2,6 +2,7 @@ import {
   pullRequestError,
   type PullRequestRef,
   type ReviewDraft,
+  type ReviewDraftComment,
 } from "../../src/shared/model/host-contracts/pull-requests";
 import { isPullRequestRef } from "./pull-request-ref";
 import type { PullRequestStorage } from "./pull-request-storage";
@@ -54,10 +55,42 @@ export class ReviewDrafts {
    * review written for one head never drops a draft already re-applied to a newer one.
    */
   async discard(ref: PullRequestRef, headSha?: string): Promise<boolean> {
+    return this.discardIf(ref, headSha, () => true);
+  }
+
+  /**
+   * Deletes the draft for `headSha` once a review submitted on that head carried every one of
+   * its line comments. A review sent without them (a verdict from the phone) keeps the
+   * unsent comments.
+   */
+  async discardSubmitted(
+    ref: PullRequestRef,
+    headSha: string,
+    sent: readonly ReviewDraftComment[],
+  ): Promise<boolean> {
+    const key = (comment: ReviewDraftComment) =>
+      JSON.stringify([
+        comment.path,
+        comment.side,
+        comment.line,
+        comment.startLine ?? null,
+        comment.body,
+      ]);
+    const carried = new Set(sent.map(key));
+    return this.discardIf(ref, headSha, (draft) =>
+      draft.comments.every((comment) => carried.has(key(comment))),
+    );
+  }
+
+  private async discardIf(
+    ref: PullRequestRef,
+    headSha: string | undefined,
+    when: (draft: ReviewDraft) => boolean,
+  ): Promise<boolean> {
     if (headSha === undefined) return this.storage.deleteDraft(ref);
     return this.storage.writeScope(async () => {
       const draft = await this.storage.draft(ref);
-      if (draft?.headSha !== headSha.toLowerCase()) return false;
+      if (draft?.headSha !== headSha.toLowerCase() || !when(draft)) return false;
       return this.storage.deleteDraft(ref);
     });
   }

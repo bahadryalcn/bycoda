@@ -18,7 +18,11 @@ import {
   pullRequestRequest,
   type PullRequestHostRoute,
 } from "./pullRequestClient";
-import { pullRequestKeys, type PullRequestQueryPart } from "./pullRequestQueries";
+import {
+  pullRequestKeys,
+  REVIEW_DRAFT_SAVE_KEY,
+  type PullRequestQueryPart,
+} from "./pullRequestQueries";
 
 export type RefreshChange = PullRequestRefreshSnapshot["changes"][number];
 export type RefreshNotice = PullRequestRefreshSnapshot["notices"][number];
@@ -111,6 +115,15 @@ const POLLED_PARTS = changedQueries([
 
 export const REFRESH_POLL_MS = 60_000;
 
+/**
+ * Project-wide parts a poll reads again when no stream reports their changes. A draft being
+ * saved stays as typed: an older stored copy must not replace it before the save lands.
+ */
+export function pollFallbackParts(client: QueryClient): PullRequestQueryPart[] {
+  const saving = client.isMutating({ mutationKey: REVIEW_DRAFT_SAVE_KEY }) > 0;
+  return saving ? ["links", "guide", "forBranch"] : ["links", "guide", "draft", "forBranch"];
+}
+
 export type RefreshStreamHandlers = {
   snapshot(value: PullRequestRefreshSnapshot): void;
   /** The subscription closed or failed; the next poll tick opens it again. */
@@ -126,7 +139,12 @@ export type RefreshPorts = {
   ): Promise<PullRequestsResult<"pullRequests.snapshot">>;
   startPolling(tick: () => Promise<void>, periodMs: number): () => void;
 };
-export type NoticeListener = (notices: RefreshNotice[], projectId: string) => void;
+/** Wake notices of one Host project, with the retained checkouts that belong to it. */
+export type NoticeListener = (
+  notices: RefreshNotice[],
+  projectId: string,
+  cwds: readonly string[],
+) => void;
 
 type Interest = { refs: Map<string, { ref: PullRequestRef; count: number }>; count: number };
 type RouteState =
@@ -219,14 +237,16 @@ export class PullRequestRefreshManager {
     for (const [cwd, state] of this.routes) if (state.status === "failed") this.routes.delete(cwd);
     this.sync();
     for (const stream of this.streams.values()) if (!stream.close) this.open(stream);
-    // Without a live stream nothing reports new links, watch changes or the snapshots links
-    // embed, so every retained checkout reads its links again (only mounted queries refetch).
+    // Without a live stream nothing reports new links, watch changes, the snapshots links embed,
+    // finished guide runs, drafts changed elsewhere or a branch's new pull request, so every
+    // retained checkout reads them again (only mounted queries refetch).
     const client = this.client;
     for (const cwd of this.interests.keys())
       if (this.routes.get(cwd)?.status === "ready" && !this.isLive(cwd))
-        void client
-          .invalidateQueries({ queryKey: pullRequestKeys.part(cwd, "links") })
-          .catch(() => {});
+        for (const part of pollFallbackParts(client))
+          void client
+            .invalidateQueries({ queryKey: pullRequestKeys.part(cwd, part) })
+            .catch(() => {});
     await Promise.all(
       [...this.interests].map(([cwd, interest]) =>
         this.pollCwd(
@@ -327,7 +347,8 @@ export class PullRequestRefreshManager {
         this.invalidateRef(client, cwd, change.ref, changedQueries(change.parts));
     }
     if (plan.notices.length)
-      for (const listener of this.listeners) listener(plan.notices, stream.route.projectId);
+      for (const listener of this.listeners)
+        listener(plan.notices, stream.route.projectId, [...stream.cwds]);
   }
 
   private invalidateRef(

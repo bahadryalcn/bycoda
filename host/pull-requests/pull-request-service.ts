@@ -55,7 +55,12 @@ import {
   samePullRequest,
 } from "./pull-request-ref";
 import type { PullRequestStorage, StoredPullRequestLink } from "./pull-request-storage";
-import { PullRequestSweep, SWEEP_TICK_MS } from "./pull-request-sweep";
+import {
+  PullRequestSweep,
+  SWEEP_TICK_MS,
+  type SweepRead,
+  type SweepReadMode,
+} from "./pull-request-sweep";
 import {
   FINISHED_LOG_TTL_MS,
   PullRequestReadCache,
@@ -66,6 +71,7 @@ import {
 import { PullRequestRefreshRings, type RefreshPart, type RefreshReason } from "./refresh-ring";
 import { ReviewDrafts } from "./review-drafts";
 import type { ReviewGuideJobs } from "./review-guide/guide-job";
+import { NO_CHECKS_MINUTES } from "./watch-evaluate";
 
 const log = createLogger("host.pull-requests");
 
@@ -116,6 +122,26 @@ export function snapshotOf(detail: PullRequestDetail): PullRequestSnapshot {
   return snapshot as PullRequestSnapshot;
 }
 
+/**
+ * Whether a new watch waits for checks. A head with no checks yet that an agent just pushed
+ * (or that changed within the no-checks window) waits too: its checks may start and even
+ * finish before the watch's first read, which must then report them.
+ */
+function awaitsChecks(input: {
+  startedAt: number;
+  startedBy: PullRequestWatch["startedBy"];
+  snapshot?: PullRequestSnapshot;
+}): boolean {
+  const checks = input.snapshot?.checks.state;
+  if (checks === "pending") return true;
+  if (checks !== "none") return false;
+  const updated = Date.parse(input.snapshot!.updatedAt);
+  return (
+    input.startedBy === "agent" ||
+    (Number.isFinite(updated) && input.startedAt - updated < NO_CHECKS_MINUTES * 60_000)
+  );
+}
+
 /** A new watch. The watch engine records its baseline on the first read. */
 export function createWatch(input: {
   startedAt: number;
@@ -123,13 +149,19 @@ export function createWatch(input: {
   until: PullRequestWatch["until"];
   snapshot?: PullRequestSnapshot;
 }): PullRequestWatch {
+  const pending = awaitsChecks(input);
   return {
     startedAt: input.startedAt,
     startedBy: input.startedBy,
     until: input.until,
     baseline: "all",
     headSha: null,
-    checksPending: input.snapshot?.checks.state === "pending",
+    checksPending: pending,
+    // Waiting on a head without checks starts the no-checks clock, so a repository without
+    // CI stops holding the session after `NO_CHECKS_MINUTES`.
+    ...(pending && input.snapshot?.checks.state === "none"
+      ? { checksAwaitedSince: input.startedAt }
+      : {}),
     toldFailed: [],
     toldPassed: [],
     owedChecks: [],
@@ -150,6 +182,10 @@ function checkedRef(ref: PullRequestRef): PullRequestRef {
     throw pullRequestError("UNSUPPORTED", "Only github.com pull requests are supported.");
   return ref;
 }
+
+/** An own end per pull request: the owner's (no session) or one session's. */
+const ownEndKey = (ref: PullRequestRef, sessionId?: string) =>
+  `${pullRequestKey(ref)} ${sessionId ?? "*"}`;
 
 function errorText(error: unknown): string {
   return truncateGraphemes(error instanceof Error ? error.message : String(error), ERROR_CHARS);
@@ -187,6 +223,11 @@ export class PullRequestService {
   onSweepFailed?: (ref: PullRequestRef, error: string) => void | Promise<void>;
   /** Checks run again (rerun or approved workflows): watches wait for them anew. */
   onReopen?: (ref: PullRequestRef, reason: "rerun" | "approve") => void | Promise<void>;
+  /**
+   * Refuses sessions a watch could not wake (not hosted here, delegated children); set by the
+   * watch engine. Every watch start goes through it, whichever client or tool asks.
+   */
+  canWatch?: (sessionId: string) => Promise<void>;
   private readonly provider: PullRequestProvider;
   private readonly projects: PullRequestServiceOptions["projects"];
   private readonly sessions: PullRequestServiceOptions["sessions"];
@@ -227,8 +268,8 @@ export class PullRequestService {
     this.sweep = new PullRequestSweep({
       fingerprints: (refs, callOptions) => this.provider.fingerprints(refs, callOptions),
       links: () => this.links.list(),
-      detail: (ref, fresh) => this.sweepRead(ref, "detail", fresh),
-      activity: (ref, fresh) => this.sweepRead(ref, "activity", fresh),
+      detail: (ref, mode) => this.sweepRead(ref, "detail", mode),
+      activity: (ref, mode) => this.sweepRead(ref, "activity", mode),
       changed: (ref, projects, parts) => this.changed(ref, projects, "poll", parts),
       state: (ref, state) => this.recordState(ref, state),
       swept: async (ref, detail, activity) => await this.onSwept?.(ref, detail, activity),
@@ -292,13 +333,29 @@ export class PullRequestService {
     this.rings.notice(projectId, notification, sessionId);
   }
 
-  /** Marks a merge or close made through Bycoda, so its watch end wakes no one. */
-  markOwnEnd(ref: PullRequestRef): void {
-    this.ownEnds.set(pullRequestKey(ref), this.clock() + OWN_END_MS);
+  /**
+   * Marks a merge or close made through Bycoda, so its watch end wakes no one: only the acting
+   * session's watch with `sessionId` (an agent's tool call), every watch without (the owner).
+   * Returns the clear function for a write that failed.
+   */
+  markOwnEnd(ref: PullRequestRef, sessionId?: string): () => void {
+    const key = ownEndKey(ref, sessionId);
+    const until = this.clock() + OWN_END_MS;
+    this.ownEnds.set(key, until);
+    return () => {
+      if (this.ownEnds.get(key) === until) this.ownEnds.delete(key);
+    };
   }
 
-  ownEnd(ref: PullRequestRef): boolean {
-    const key = pullRequestKey(ref);
+  /** Whether the end of `ref` was the owner's own, or `sessionId`'s own. */
+  ownEnd(ref: PullRequestRef, sessionId?: string): boolean {
+    return (
+      this.ownEndActive(ownEndKey(ref)) ||
+      (sessionId !== undefined && this.ownEndActive(ownEndKey(ref, sessionId)))
+    );
+  }
+
+  private ownEndActive(key: string): boolean {
     const until = this.ownEnds.get(key);
     if (until === undefined) return false;
     if (until > this.clock()) return true;
@@ -410,8 +467,10 @@ export class PullRequestService {
     if (input.commit !== undefined && !HEAD_SHA.test(input.commit))
       throw pullRequestError("FAILED", "commit must be a 40-character commit SHA.");
     const commit = input.commit?.toLowerCase();
-    // A whole-PR diff is keyed by its head, so a push reads a new one.
-    const variant = commit ? `commit:${commit}` : `pr:${await this.headOf(ref)}`;
+    // A whole-PR diff is keyed by its base and head, so a push or a retarget reads a new one.
+    // shortcut: snapshots carry the base branch, not its commit; key by `baseRefOid` once
+    // snapshots read it, should a rewritten base branch ever serve an outdated diff.
+    const variant = commit ? `commit:${commit}` : `pr:${await this.baseAndHead(ref)}`;
     const read = await this.cache.read<PullRequestDiff>({
       ref,
       part: "diff",
@@ -529,13 +588,19 @@ export class PullRequestService {
     projectId: string,
     ref: PullRequestRef,
     action: PullRequestAction,
-    input: { expectedHeadSha: string; method?: MergeMethod },
+    input: {
+      expectedHeadSha: string;
+      method?: MergeMethod;
+      /** The agent session acting through a tool; without it the owner acts. */
+      sessionId?: string;
+    },
   ): Promise<PullRequestDetail> {
     checkedRef(ref);
     const expected = expectedSha(input.expectedHeadSha);
     if (HEAD_BOUND_ACTIONS.has(action)) await this.assertHead(ref, expected);
-    const ends = action === "merge" || action === "close";
-    if (ends) this.markOwnEnd(ref);
+    // An auto-merge ends the pull request later; its watch stays quiet if that is soon.
+    const ends = action === "merge" || action === "close" || action === "enable-auto-merge";
+    const clearOwnEnd = ends ? this.markOwnEnd(ref, input.sessionId) : undefined;
     try {
       await this.provider.action(
         ref,
@@ -544,14 +609,14 @@ export class PullRequestService {
         INTERACTIVE,
       );
     } catch (error) {
-      if (ends) this.ownEnds.delete(pullRequestKey(ref));
+      clearOwnEnd?.();
       throw error;
     }
     const pushed = action === "update-branch";
     const parts: RefreshPart[] = pushed
       ? ["snapshot", "detail", "checks", "diff", "filesViewed", "activity"]
       : ["snapshot", "detail", "checks"];
-    await this.cache.invalidate(ref, pushed ? undefined : ["snapshot", "detail", "checks"]);
+    await this.invalidate(ref, pushed ? undefined : ["snapshot", "detail", "checks"]);
     const detail = await this.readDetail(ref, true, "interactive");
     this.seen(projectId, ref, detail.value.state);
     this.changed(ref, [projectId], pushed ? "push" : "mutation", parts);
@@ -620,7 +685,7 @@ export class PullRequestService {
       return { reviewers: detail.value.reviewers, candidates: candidates.value.slice(0, 500) };
     }
     await this.provider.setReviewers(ref, params.op, params.values, INTERACTIVE);
-    await this.cache.invalidate(ref, ["snapshot", "detail"]);
+    await this.invalidate(ref, ["snapshot", "detail"]);
     const detail = await this.readDetail(ref, true, "interactive");
     this.changed(ref, [projectId], "mutation", ["snapshot", "detail"]);
     return { reviewers: detail.value.reviewers };
@@ -670,7 +735,10 @@ export class PullRequestService {
     return { discarded };
   }
 
-  /** Posts a review on `expectedHeadSha` after a fresh head read, then drops its draft. */
+  /**
+   * Posts a review on `expectedHeadSha` after a fresh head read, then drops its draft when the
+   * review carried the draft's line comments.
+   */
   async submitReview(
     projectId: string,
     ref: PullRequestRef,
@@ -684,20 +752,20 @@ export class PullRequestService {
     checkedRef(ref);
     const expected = expectedSha(review.expectedHeadSha);
     await this.assertHead(ref, expected);
+    const comments = (review.comments ?? []).slice(0, PULL_REQUEST_LIMITS.reviewComments);
     const result = await this.provider.submitReview(
       ref,
       {
         expectedHeadSha: expected,
         verdict: review.verdict,
         body: review.body,
-        ...(review.comments?.length
-          ? { comments: review.comments.slice(0, PULL_REQUEST_LIMITS.reviewComments) }
-          : {}),
+        ...(comments.length ? { comments } : {}),
       },
       INTERACTIVE,
     );
+    // Only a review that carried the draft's line comments uses the draft up.
     await this.drafts
-      .discard(ref, expected)
+      .discardSubmitted(ref, expected, comments)
       .catch((error: unknown) => log.warn("Review draft discard failed", failureFields(error)));
     await this.mutated(
       projectId,
@@ -755,7 +823,7 @@ export class PullRequestService {
       project.cwd,
       sessionWorkCwd(session.session),
     );
-    const [branch, { origin, upstream }] = await Promise.all([
+    const [branch, { origin, upstream, originRemote, upstreamRemote }] = await Promise.all([
       git.branch(checkout),
       git.githubRemotes(checkout),
     ]);
@@ -768,8 +836,8 @@ export class PullRequestService {
       fork && origin && !headBranch.includes(":")
         ? `${origin.split("/")[0]}:${headBranch}`
         : headBranch;
-    const base =
-      input.base ?? (await git.defaultBranch?.(checkout, fork ? "upstream" : "origin")) ?? null;
+    const baseRemote = fork ? (upstreamRemote ?? "upstream") : (originRemote ?? "origin");
+    const base = input.base ?? (await git.defaultBranch?.(checkout, baseRemote)) ?? null;
     if (!base) throw new Error(`The default branch of ${repo} is unknown here; pass base.`);
     return { checkout, branch, repo, head, base };
   }
@@ -839,7 +907,8 @@ export class PullRequestService {
       const until = input.until;
       if (until && until !== link.watch.until)
         next = (await this.links.updateWatch(link.id, (watch) => ({ ...watch, until }))) ?? link;
-    } else
+    } else {
+      await this.canWatch?.(link.sessionId);
       next = await this.links.startWatch(
         link.id,
         createWatch({
@@ -849,8 +918,24 @@ export class PullRequestService {
           snapshot: await this.cachedSnapshot(link.ref),
         }),
       );
+    }
     this.changed(link.ref, [projectId], "watch", ["links"]);
     return { link: await this.decorate(next) };
+  }
+
+  /** A deleted session: its links (and their place in the poll) go. */
+  async sessionDeleted(sessionId: string): Promise<void> {
+    for (const link of await this.links.removeSession(sessionId))
+      this.changed(link.ref, [link.projectId], "watch", ["links"]);
+  }
+
+  /** An archived session: its watches end quietly, its links stay. */
+  async sessionArchived(sessionId: string): Promise<void> {
+    for (const link of await this.links.list({ sessionId })) {
+      if (!link.watch) continue;
+      await this.links.endWatch(link.id, "archived");
+      this.changed(link.ref, [link.projectId], "watch", ["links"]);
+    }
   }
 
   // --- Mobile's original trio -------------------------------------------------------------
@@ -862,6 +947,7 @@ export class PullRequestService {
     input: { number?: number; url?: string },
   ): Promise<z.output<typeof PullRequestsLinkResultSchema>> {
     const session = await this.assertSession(projectId, sessionId);
+    await this.canWatch?.(sessionId);
     const ref = await this.legacyTarget(projectId, session, input);
     const [read] = (await this.snapshots(projectId, [ref])).snapshots;
     if (!read || "error" in read)
@@ -1000,8 +1086,15 @@ export class PullRequestService {
       part: "detail",
       fresh,
       load: async () => {
+        // A write during this read expires the pull request; its snapshot must not come back.
+        const since = this.cache.generationOf(ref);
         const value = await this.provider.detail(ref, { mode });
-        this.cache.write(ref, "snapshot", { value: snapshotOf(value), headSha: value.headSha });
+        this.cache.write(
+          ref,
+          "snapshot",
+          { value: snapshotOf(value), headSha: value.headSha },
+          { since },
+        );
         return { value, headSha: value.headSha };
       },
     });
@@ -1020,35 +1113,44 @@ export class PullRequestService {
     });
   }
 
-  /** The poll's reads: fresh from GitHub, or whatever the cache holds. */
+  /** The poll's reads (`SweepReadMode`); a failure answers with its error text. */
   private async sweepRead<P extends "detail" | "activity">(
     ref: PullRequestRef,
     part: P,
-    fresh: boolean,
-  ): Promise<(P extends "detail" ? PullRequestDetail : PullRequestActivity) | undefined> {
+    mode: SweepReadMode,
+  ): Promise<SweepRead<P extends "detail" ? PullRequestDetail : PullRequestActivity>> {
     type Value = P extends "detail" ? PullRequestDetail : PullRequestActivity;
     try {
-      if (!fresh) {
+      if (mode === "cached") {
         const cached = await this.cache.cached<Value>(ref, part);
-        if (cached) return cached.value;
+        if (cached) return { value: cached.value, stale: false };
       }
+      const fresh = mode === "fresh";
       const read =
         part === "detail"
           ? await this.readDetail(ref, fresh, "background")
           : await this.readActivity(ref, fresh, "background");
-      if (part === "detail") this.noteState(ref, (read.value as PullRequestDetail).state);
-      return read.value as Value;
+      if (part === "detail" && !read.stale)
+        this.noteState(ref, (read.value as PullRequestDetail).state);
+      return { value: read.value as Value, stale: read.stale };
     } catch (error) {
       log.warn(`Pull request ${part} read failed`, failureFields(error));
-      return undefined;
+      return { error: errorText(error) };
     }
   }
 
   /** A fresh detail straight from GitHub, never the stale fallback. */
   private async freshDetail(ref: PullRequestRef): Promise<PullRequestDetail> {
+    // A write during this read expires the pull request; this value must not come back.
+    const since = this.cache.generationOf(ref);
     const detail = await this.provider.detail(ref, INTERACTIVE);
-    this.cache.write(ref, "detail", { value: detail, headSha: detail.headSha });
-    this.cache.write(ref, "snapshot", { value: snapshotOf(detail), headSha: detail.headSha });
+    this.cache.write(ref, "detail", { value: detail, headSha: detail.headSha }, { since });
+    this.cache.write(
+      ref,
+      "snapshot",
+      { value: snapshotOf(detail), headSha: detail.headSha },
+      { since },
+    );
     this.noteState(ref, detail.state);
     return detail;
   }
@@ -1062,9 +1164,15 @@ export class PullRequestService {
       );
   }
 
-  private async headOf(ref: PullRequestRef): Promise<string> {
+  /** `base..head` of the pull request's current snapshot, the whole-PR diff's cache variant. */
+  private async baseAndHead(ref: PullRequestRef): Promise<string> {
+    const { baseBranch, headSha } = await this.currentSnapshot(ref);
+    return `${baseBranch}..${headSha}`;
+  }
+
+  private async currentSnapshot(ref: PullRequestRef): Promise<PullRequestSnapshot> {
     const cached = await this.cache.cached<PullRequestSnapshot>(ref, "snapshot");
-    if (cached && !cached.expired) return cached.value.headSha;
+    if (cached && !cached.expired) return cached.value;
     const read = await this.cache.read<PullRequestSnapshot>({
       ref,
       part: "snapshot",
@@ -1075,7 +1183,7 @@ export class PullRequestService {
         return { value: result, headSha: result.headSha };
       },
     });
-    return read.value.headSha;
+    return read.value;
   }
 
   /** The cached snapshot, or the snapshot part of a cached detail; never reads GitHub. */
@@ -1201,8 +1309,18 @@ export class PullRequestService {
     parts: RefreshPart[],
     cacheParts: CachePart[],
   ): Promise<void> {
-    await this.cache.invalidate(ref, cacheParts);
+    await this.invalidate(ref, cacheParts);
     this.changed(ref, [projectId], reason, parts);
+  }
+
+  /** Expires cached parts after a write, and tells the poll its cached reads are outdated. */
+  private async invalidate(ref: PullRequestRef, parts?: CachePart[]): Promise<void> {
+    const has = (...wanted: CachePart[]) => !parts || wanted.some((part) => parts.includes(part));
+    this.sweep.expire(ref, {
+      detail: has("snapshot", "detail", "checks"),
+      activity: has("activity"),
+    });
+    await this.cache.invalidate(ref, parts);
   }
 
   private async hook(work: () => unknown): Promise<void> {

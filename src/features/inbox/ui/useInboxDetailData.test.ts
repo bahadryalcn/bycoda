@@ -16,9 +16,13 @@ vi.mock("../model/githubTasks", () => ({
   peekGithubWorkItemThread: () => null,
   peekGithubPrDiff: () => null,
 }));
-const { hostFeatureRequest } = vi.hoisted(() => ({ hostFeatureRequest: vi.fn() }));
+const { hostFeatureRequest, hostSupports } = vi.hoisted(() => ({
+  hostFeatureRequest: vi.fn(),
+  hostSupports: vi.fn(),
+}));
 vi.mock("../../connections/public/hostFeatureClient", () => ({
   hostFeatureRequest,
+  hostSupports,
   featureHost: vi.fn(),
 }));
 let root: Root;
@@ -33,14 +37,15 @@ const base = {
   title: "Issue",
   updatedAt: "v1",
 } as InboxItem;
-function Harness({ item, panel = false }: { item: InboxItem; panel?: boolean }) {
-  data = useInboxDetailData(item, 0, "summary", false, panel);
+type Tab = Parameters<typeof useInboxDetailData>[2];
+function Harness({ item, panel = false, tab }: { item: InboxItem; panel?: boolean; tab: Tab }) {
+  data = useInboxDetailData(item, 0, tab, false, panel);
   return null;
 }
-const render = async (item: InboxItem, panel = false) =>
+const render = async (item: InboxItem, panel = false, tab: Tab = "summary") =>
   act(async () =>
     root.render(
-      createElement(QueryClientProvider, { client }, createElement(Harness, { item, panel })),
+      createElement(QueryClientProvider, { client }, createElement(Harness, { item, panel, tab })),
     ),
   );
 beforeEach(() => {
@@ -52,6 +57,7 @@ beforeEach(() => {
     comments: [{ body: `thread-${api.thread.mock.calls.length}` }],
   }));
   api.diff.mockReset().mockResolvedValue({ files: [] });
+  hostSupports.mockReset().mockResolvedValue(true);
   // Complete observer notifications inside async act.
   notifyManager.setScheduler(queueMicrotask);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -144,7 +150,8 @@ it("reads a GitHub pull request through the Host and keeps the panel's shapes", 
       };
     throw new Error(`unexpected ${method}`);
   });
-  await render({ ...base, kind: "pr", number: 5 }, true);
+  // The Code tab reads the diff; a Host pull request's Summary takes its size from the header.
+  await render({ ...base, kind: "pr", number: 5 }, true, "code");
   expect(api.details).not.toHaveBeenCalled();
   expect(api.thread).not.toHaveBeenCalled();
   expect(api.diff).not.toHaveBeenCalled();
@@ -174,4 +181,15 @@ it("reads a GitHub pull request through the Host and keeps the panel's shapes", 
     { ref, fresh: true },
   );
   expect(data.thread?.comments[0]?.body).toBe("fresh");
+});
+
+it("leaves a pull request to the reads without a checkout when the Host lacks the service", async () => {
+  hostFeatureRequest.mockReset();
+  hostSupports.mockResolvedValue(false);
+  await render({ ...base, kind: "pr", number: 5 });
+  expect(hostSupports).toHaveBeenCalledWith("/repo", "pullRequests.service.v1");
+  expect(hostFeatureRequest).not.toHaveBeenCalled();
+  expect(data.pullRequest).toBeNull();
+  expect(data.error).toBeNull();
+  expect(data.details?.body).toBe("details-1");
 });

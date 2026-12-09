@@ -353,6 +353,115 @@ describe("watch engine", () => {
     await expect(s.engine.assertCanWatch("nowhere")).rejects.toThrow("not hosted by this Host");
     await expect(s.engine.assertCanWatch("s1")).resolves.toBeUndefined();
   });
+
+  it("refuses a delegated session's watch in the service, whichever client asks", async () => {
+    const s = setup();
+    s.states.set("child", { status: "idle", archived: false, delegated: true });
+    const { link } = await s.service.linkSet("p1", "child", ref(1), "agent");
+    await expect(s.service.watchSet("p1", { linkId: link.id, watching: true })).rejects.toThrow(
+      "Report the pull request URL",
+    );
+    await expect(s.service.legacyLink("p1", "child", { url: link.url })).rejects.toThrow(
+      "Report the pull request URL",
+    );
+    expect((await s.service.links.get(link.id))?.watch).toBeUndefined();
+  });
+
+  it("stops a watch whose session became delegated instead of waking it", async () => {
+    const s = setup();
+    const link = await s.watch("s1", 1);
+    await s.sweep(1);
+    s.states.set("s1", { status: "running", archived: false, delegated: false });
+    await s.sweep(1, { checkRuns: [check("test", "failure")] });
+    s.states.set("s1", { status: "idle", archived: false, delegated: true });
+    await s.engine.deliverAll();
+    expect(s.sent).toEqual([]);
+    expect((await s.service.links.get(link.id))?.endedWatch?.reason).toBe("stopped");
+  });
+
+  it("ends a waiting wake quietly once its session is archived or deleted", async () => {
+    const s = setup();
+    const archived = await s.watch("s1", 1);
+    const deleted = await s.watch("s2", 1);
+    await s.sweep(1);
+    s.states.set("s1", { status: "running", archived: false, delegated: false });
+    s.states.set("s2", { status: "running", archived: false, delegated: false });
+    await s.sweep(1, { checkRuns: [check("test", "failure")] });
+    s.states.set("s1", { status: "idle", archived: true, delegated: false });
+    s.states.set("s2", undefined);
+    await s.engine.deliverAll();
+    expect(s.sent).toEqual([]);
+    expect((await s.service.links.get(archived.id))?.endedWatch?.reason).toBe("archived");
+    expect(await s.service.links.get(deleted.id)).toBeUndefined();
+    // Nothing waits any more, so the next delivery round finds nothing to retry.
+    expect((await s.service.links.list()).some((link) => link.watch?.pending)).toBe(false);
+  });
+
+  it("forgets a deleted session's links and ends an archived session's watches", async () => {
+    const s = setup();
+    const kept = await s.watch("s1", 1);
+    await s.service.linkSet("p1", "s2", ref(2), "agent");
+    await s.service.sessionArchived("s1");
+    expect(await s.service.links.get(kept.id)).toMatchObject({
+      endedWatch: { reason: "archived" },
+    });
+    await s.service.sessionDeleted("s2");
+    expect(await s.service.links.list({ sessionId: "s2" })).toEqual([]);
+  });
+
+  it("counts a wake folded from several comment reads as one comment-only wake", async () => {
+    const s = setup();
+    const link = await s.watch("s1", 1);
+    await s.sweep(1, { checkRuns: [check("test", "success")] });
+    await s.engine.deliverAll();
+    const sentBefore = s.sent.length;
+    s.states.set("s1", { status: "running", archived: false, delegated: false });
+    const remark = (id: string, at: string) => ({
+      ...activity,
+      comments: [
+        {
+          id,
+          kind: "issue-comment" as const,
+          author: { login: "alice" },
+          body: "Please rename this.",
+          createdAt: at,
+          url: `https://github.com/acme/app/pull/1#${id}`,
+          canEdit: false,
+        },
+      ],
+    });
+    const passed = detail(1, { checkRuns: [check("test", "success")] });
+    await s.service.onSwept!(ref(1), passed, remark("c1", "2026-12-09T10:05:00Z"));
+    await s.service.onSwept!(ref(1), passed, remark("c2", "2026-12-09T10:06:00Z"));
+    s.states.set("s1", { status: "idle", archived: false, delegated: false });
+    await s.engine.deliverAll();
+    expect(s.sent).toHaveLength(sentBefore + 1);
+    expect((await s.service.links.get(link.id))?.watch?.commentWakes).toBe(1);
+  });
+
+  it("gives a repeated wake (fail, rerun, the same fail) a new command id", async () => {
+    const s = setup();
+    await s.watch("s1", 1);
+    await s.sweep(1);
+    await s.sweep(1, { checkRuns: [check("test", "failure")] });
+    await s.sweep(1, { checkRuns: [check("test", "running")] });
+    await s.sweep(1, { checkRuns: [check("test", "failure")] });
+    const ids = s.sent.map(({ command }) => command.commandId);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).not.toBe(ids[1]);
+  });
+
+  it("keeps one session's own merge from silencing another session's watch", async () => {
+    const s = setup();
+    const own = await s.watch("s1", 1, "merged");
+    const other = await s.watch("s2", 1, "merged");
+    await s.sweep(1);
+    s.service.markOwnEnd(ref(1), "s1");
+    await s.sweep(1, { state: "merged" });
+    expect(s.sent.map(({ command }) => command.sessionId)).toEqual(["s2"]);
+    expect((await s.service.links.get(own.id))?.endedWatch?.reason).toBe("merged");
+    expect((await s.service.links.get(other.id))?.endedWatch?.reason).toBe("merged");
+  });
 });
 
 describe("own end in the session's shell", () => {

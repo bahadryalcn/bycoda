@@ -1,11 +1,48 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PullRequestRef } from "../../../shared/model/host-contracts/pull-requests";
-import { createSnapshotBatcher, pullRequestRefKey } from "./pullRequestClient";
+import {
+  createSnapshotBatcher,
+  hostSupport,
+  projectCheckout,
+  pullRequestRefKey,
+  pullRequestsServed,
+} from "./pullRequestClient";
 
+const { hostSupports } = vi.hoisted(() => ({ hostSupports: vi.fn() }));
 vi.mock("../../connections/public/hostFeatureClient", () => ({
   featureHost: vi.fn(),
   hostFeatureRequest: vi.fn(),
+  hostSupports,
 }));
+
+describe("hostSupport", () => {
+  it("waits for the probe, steps aside for an outdated Host and lets reads report failures", () => {
+    expect(hostSupport({ isError: false })).toBe("pending");
+    expect(hostSupport({ data: true, isError: false })).toBe("supported");
+    expect(hostSupport({ data: false, isError: false })).toBe("unsupported");
+    // No Host reachable: the reads run and say why they failed.
+    expect(hostSupport({ isError: true })).toBe("supported");
+  });
+});
+
+describe("pullRequestsServed", () => {
+  it("is false only for a Host without the service", async () => {
+    hostSupports.mockResolvedValueOnce(false);
+    expect(await pullRequestsServed("/w")).toBe(false);
+    expect(hostSupports).toHaveBeenLastCalledWith("/w", "pullRequests.service.v1");
+    hostSupports.mockRejectedValueOnce(new Error("This project's machine is not connected."));
+    expect(await pullRequestsServed("/w")).toBe(true);
+  });
+});
+
+describe("projectCheckout", () => {
+  it("names no checkout for a projectless chat", () => {
+    expect(projectCheckout("~")).toBeUndefined();
+    expect(projectCheckout("")).toBeUndefined();
+    expect(projectCheckout(undefined)).toBeUndefined();
+    expect(projectCheckout("/w")).toBe("/w");
+  });
+});
 
 const ref = (number: number, repo = "acme/app"): PullRequestRef => ({
   host: "github.com",

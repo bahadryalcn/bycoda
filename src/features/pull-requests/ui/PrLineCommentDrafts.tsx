@@ -1,5 +1,5 @@
 import { useState, type ComponentType } from "react";
-import { formatNumber, useT } from "../../../shared/i18n";
+import { useFormat, useT } from "../../../shared/i18n";
 import type { ReviewDraftComment } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
 import { Pencil, Trash2 } from "../../../shared/ui/icons";
@@ -20,6 +20,8 @@ export type PrLineComments = PrLineCommentDraftsProps & {
   /** The line composer's review action. */
   label: string;
   onAdd: (target: LineTarget, body: string) => void;
+  /** Lines GitHub accepts a review comment on; the composer offers no review action elsewhere. */
+  canComment: (target: LineTarget) => boolean;
   Drafts: ComponentType<PrLineCommentDraftsProps>;
 };
 
@@ -53,6 +55,7 @@ function DraftRow({
   onRemove: (id: string) => void;
 }) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const [editing, setEditing] = useState<string | null>(null);
   const line = formatNumber(draft.line);
   const where =

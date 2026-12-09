@@ -9,6 +9,8 @@ import {
   usePullRequestDetail,
   usePullRequestDiff,
 } from "../../pull-requests/public/panel";
+import { usePullRequestSupport } from "../../pull-requests/public/snapshot";
+import { useT } from "../../../shared/i18n";
 import {
   detailsFromPullRequest,
   diffFromPullRequest,
@@ -186,19 +188,24 @@ export function useInboxDetailData(
   const gitlabKind = gitlab && (item.kind === "issue" || item.kind === "pr") ? item.kind : null;
   const azureDevOpsKind =
     azuredevops && (item.kind === "issue" || item.kind === "pr") ? item.kind : null;
+  const t = useT();
   // Without a checkout the Host cannot tell which project asks, so the native read stays.
-  const hostRef =
+  const checkoutRef =
     item.provider === "github" && item.kind === "pr" && item.projectPath
       ? githubPullRequestRef(item.repo, item.number)
       : undefined;
+  const hostSupport = usePullRequestSupport(item.projectPath, !!checkoutRef);
+  // A Host without the pull request service leaves the item to the reads without a checkout.
+  const hostRef = hostSupport === "unsupported" ? undefined : checkoutRef;
+  const hostReady = !!hostRef && hostSupport === "supported";
   const hostCwd = hostRef ? item.projectPath : undefined;
   // The panel's Summary glances at the changed files; a Host pull request's header has its size.
   const diffWanted = tab === "code" || (panel && tab === "summary" && !hostRef);
-  const hostDetail = usePullRequestDetail(hostCwd, hostRef, !!hostRef);
-  const hostActivity = usePullRequestActivity(hostCwd, hostRef, !!hostRef);
+  const hostDetail = usePullRequestDetail(hostCwd, hostRef, hostReady);
+  const hostActivity = usePullRequestActivity(hostCwd, hostRef, hostReady);
   const hostDiff = usePullRequestDiff(hostCwd, hostRef, {
     fullContext: fullFile,
-    enabled: !!hostRef && diffWanted,
+    enabled: hostReady && diffWanted,
   });
   const readers = detailReaders(item);
   const identity = [
@@ -324,16 +331,16 @@ export function useInboxDetailData(
       azureDevOpsKind,
       details: hostDetails,
       loading: hostDetail.isPending,
-      error: hostDetail.error ? pullRequestErrorMessage(hostDetail.error) : null,
+      error: hostDetail.error ? pullRequestErrorMessage(hostDetail.error, t) : null,
       retrying: hostDetail.isFetching,
       retry: () => hostDetail.refetch(),
       prDiff: hostPrDiff,
       diffLoading: hostDiff.isPending,
-      diffError: hostDiff.error ? pullRequestErrorMessage(hostDiff.error) : null,
+      diffError: hostDiff.error ? pullRequestErrorMessage(hostDiff.error, t) : null,
       thread: hostThread,
       setThread,
       threadLoading: hostActivity.isPending,
-      threadError: hostActivity.error ? pullRequestErrorMessage(hostActivity.error) : null,
+      threadError: hostActivity.error ? pullRequestErrorMessage(hostActivity.error, t) : null,
       /** The Host's pull request behind this item; the panel then offers its full controls. */
       pullRequest: hostRef && hostCwd ? { cwd: hostCwd, ref: hostRef } : null,
     };

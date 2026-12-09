@@ -1,4 +1,8 @@
-import { featureHost, hostFeatureRequest } from "../../connections/public/hostFeatureClient";
+import {
+  featureHost,
+  hostFeatureRequest,
+  hostSupports,
+} from "../../connections/public/hostFeatureClient";
 import {
   PULL_REQUEST_LIMITS,
   PULL_REQUESTS_METHOD_POLICY,
@@ -35,6 +39,34 @@ export function pullRequestRequest<M extends PullRequestsMethod>(
     method,
     params as Record<string, unknown>,
   );
+}
+
+/**
+ * A checkout a Host project can answer for, or undefined: none, or a projectless chat (`~`),
+ * which no Host project owns.
+ */
+export function projectCheckout(cwd: string | undefined): string | undefined {
+  return cwd && cwd !== "~" ? cwd : undefined;
+}
+
+/** What a capability probe says: still asking, served, or an outdated Host without it. */
+export type HostSupport = "pending" | "supported" | "unsupported";
+
+/**
+ * A capability probe's answer as a support state. A probe that failed (no Host reachable now)
+ * counts as supported, so the reads behind it run and report their own failure.
+ */
+export function hostSupport(probe: { data?: boolean; isError: boolean }): HostSupport {
+  if (probe.data === false) return "unsupported";
+  return probe.data === true || probe.isError ? "supported" : "pending";
+}
+
+/**
+ * Whether the checkout's Host serves pull requests at all; an unreachable Host counts as
+ * serving them, so the read that follows reports why it failed.
+ */
+export function pullRequestsServed(cwd: string): Promise<boolean> {
+  return hostSupports(cwd, PULL_REQUESTS_SERVICE_CAPABILITY).catch(() => true);
 }
 
 /** The open or latest pull request of the checkout's branch (fork upstream first), or null. */

@@ -28,6 +28,7 @@ vi.mock("./useInboxDetailData", () => ({
 // The Host's pull request detail never answers here; the tabs do not wait for it.
 vi.mock("../../connections/public/hostFeatureClient", () => ({
   hostFeatureRequest: () => new Promise(() => {}),
+  hostSupports: () => new Promise(() => {}),
   featureHost: () => new Promise(() => {}),
 }));
 vi.mock("../hooks/useGithubPrChecks", () => ({

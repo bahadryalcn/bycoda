@@ -31,9 +31,12 @@ vi.mock("../hooks/useDiffIndex", () => ({
 }));
 vi.mock("../hooks/usePrStatus", () => ({
   usePrStatus: (_cwd: string, branch: string | undefined) => ({
-    pr: branch
-      ? { state: "open", url: "https://github.com/o/r/pull/7", number: 7, title: "PR" }
-      : null,
+    pr:
+      branch && branch !== "outdated-host"
+        ? { state: "open", url: "https://github.com/o/r/pull/7", number: 7, title: "PR" }
+        : null,
+    // A branch on a Host without the pull request service.
+    unsupported: branch === "outdated-host",
   }),
 }));
 vi.mock("./GitPullRequestSection", () => ({
@@ -202,6 +205,15 @@ it("opens the pull request in the app's panel where the shell provides one", asy
   );
   await act(async () => section().click());
   expect(open).toHaveBeenCalledExactlyOnceWith("https://github.com/o/r/pull/7");
+});
+
+it("puts one update hint where the pull request was when the Host lacks the service", async () => {
+  const repositories = { value: "", onChange: vi.fn(), options: [{ value: "", label: "Auto" }] };
+  diffIndex.current = { repository: true, files: [], branch: "outdated-host", remote: "origin" };
+  await act(async () => root.render(createElement(Panel, { repositories })));
+  expect(sections()).toEqual(["stashes", "graph"]);
+  expect(host.querySelectorAll("[data-git-pr-unsupported]")).toHaveLength(1);
+  expect(host.textContent).toContain("Update bycoda Host to see pull requests.");
 });
 
 it("offers Auto Fetch beside the section choices", async () => {

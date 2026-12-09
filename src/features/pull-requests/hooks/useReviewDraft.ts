@@ -5,7 +5,11 @@ import type {
   ReviewDraft,
 } from "../../../shared/model/host-contracts/pull-requests";
 import { pullRequestRequest } from "../model/pullRequestClient";
-import { pullRequestKeys, pullRequestReviewDraftQuery } from "../model/pullRequestQueries";
+import {
+  pullRequestKeys,
+  pullRequestReviewDraftQuery,
+  REVIEW_DRAFT_SAVE_KEY,
+} from "../model/pullRequestQueries";
 import { draftIsOutdated, reapplyDraft, type DraftDiffFile } from "../model/reviewDraft";
 import { usePullRequestInterest } from "./usePullRequestInterest";
 
@@ -31,6 +35,7 @@ export function useReviewDraft(
 
   const latestSave = useRef(0);
   const save = useMutation({
+    mutationKey: REVIEW_DRAFT_SAVE_KEY,
     mutationFn: (input: SaveInput) =>
       pullRequestRequest(input.cwd, "pullRequests.review.draft.set", {
         ref: input.ref,

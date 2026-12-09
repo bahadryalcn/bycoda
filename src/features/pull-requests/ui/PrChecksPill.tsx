@@ -1,4 +1,9 @@
-import { formatNumber, useT, type t as appT } from "../../../shared/i18n";
+import {
+  formatNumber as appFormatNumber,
+  useFormat,
+  useT,
+  type t as appT,
+} from "../../../shared/i18n";
 import type { ChecksSummary } from "../../../shared/model/host-contracts/pull-requests";
 import { Badge, StatusGlyph, statusBadgeTone, type BadgeStatus } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
@@ -18,7 +23,11 @@ export type ChecksPillText = {
  * then checks waiting for a workflow approval, then failures; a settled run reads passed/total.
  * Null when the pull request has no checks.
  */
-export function prChecksPillText(checks: ChecksSummary, t: Translate): ChecksPillText | null {
+export function prChecksPillText(
+  checks: ChecksSummary,
+  t: Translate,
+  formatNumber: (value: number) => string = appFormatNumber,
+): ChecksPillText | null {
   if (checks.total === 0) return null;
   const total = formatNumber(checks.total);
   if (checks.running > 0) {
@@ -65,7 +74,8 @@ export function PrChecksPill({
   onSelect: () => void;
 }) {
   const t = useT();
-  const pill = prChecksPillText(checks, t);
+  const { formatNumber } = useFormat();
+  const pill = prChecksPillText(checks, t, formatNumber);
   if (!pill) return null;
   return (
     <Button

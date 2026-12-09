@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Change the instructions first.",
   "Watch pull request #{p0}": "Watch pull request #{p0}",
   "Wake this chat when the checks finish": "Wake this chat when the checks finish",
-  "Could not watch this pull request.": "Could not watch this pull request."
+  "Could not watch this pull request.": "Could not watch this pull request.",
+  "Update bycoda Host to see pull requests.": "Update bycoda Host to see pull requests.",
+  "Open the project to see checks.": "Open the project to see checks.",
+  "Loading the review draft…": "Loading the review draft…",
+  "Could not load the review draft.": "Could not load the review draft.",
+  "Approve this pull request?": "Approve this pull request?",
+  "Request changes?": "Request changes?",
+  "Your approval is published on GitHub for the reviewed head.": "Your approval is published on GitHub for the reviewed head.",
+  "Your review is published on GitHub and asks for changes before merging.": "Your review is published on GitHub and asks for changes before merging.",
+  "Rerun failed": "Rerun failed",
+  "Approve workflows": "Approve workflows",
+  "Approve workflows?": "Approve workflows?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "The held workflow runs start on this repository's runners with the contributor's code.",
+  "No failed checks to rerun.": "No failed checks to rerun.",
+  "Rerunning checks: {p0}": "Rerunning checks: {p0}",
+  "Could not update the checks.": "Could not update the checks."
 }

@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Najpierw zmień instrukcje.",
   "Watch pull request #{p0}": "Obserwuj pull request #{p0}",
   "Wake this chat when the checks finish": "Wybudź ten czat po zakończeniu kontroli",
-  "Could not watch this pull request.": "Nie udało się obserwować tego pull requesta."
+  "Could not watch this pull request.": "Nie udało się obserwować tego pull requesta.",
+  "Update bycoda Host to see pull requests.": "Zaktualizuj bycoda Host, aby zobaczyć pull requesty.",
+  "Open the project to see checks.": "Otwórz projekt, aby zobaczyć testy.",
+  "Loading the review draft…": "Wczytywanie szkicu recenzji…",
+  "Could not load the review draft.": "Nie udało się wczytać szkicu recenzji.",
+  "Approve this pull request?": "Zatwierdzić ten pull request?",
+  "Request changes?": "Poprosić o zmiany?",
+  "Your approval is published on GitHub for the reviewed head.": "Twoje zatwierdzenie zostanie opublikowane w GitHub dla sprawdzonego heada.",
+  "Your review is published on GitHub and asks for changes before merging.": "Twoja recenzja zostanie opublikowana w GitHub i poprosi o zmiany przed scaleniem.",
+  "Rerun failed": "Uruchom ponownie nieudane",
+  "Approve workflows": "Zatwierdź workflowy",
+  "Approve workflows?": "Zatwierdzić workflowy?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "Wstrzymane uruchomienia workflowów wystartują na runnerach tego repozytorium z kodem współtwórcy.",
+  "No failed checks to rerun.": "Brak nieudanych testów do ponownego uruchomienia.",
+  "Rerunning checks: {p0}": "Ponowne uruchamianie testów: {p0}",
+  "Could not update the checks.": "Nie udało się zaktualizować testów."
 }

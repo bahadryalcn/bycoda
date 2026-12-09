@@ -1,7 +1,9 @@
 import { queryOptions, skipToken } from "@tanstack/react-query";
+import { hostSupports } from "../../connections/public/hostFeatureClient";
 import type { PullRequestRef } from "../../../shared/model/host-contracts/pull-requests";
 import {
   loadPullRequestSnapshot,
+  projectCheckout,
   pullRequestRefKey,
   pullRequestRequest,
   readPullRequestForBranch,
@@ -35,13 +37,33 @@ export const pullRequestKeys = {
       : ([PULL_REQUEST_QUERY_ROOT, cwd, part] as const),
 };
 
+/** Review draft saves; a poll leaves the draft alone while one runs. */
+export const REVIEW_DRAFT_SAVE_KEY = [PULL_REQUEST_QUERY_ROOT, "draftSave"] as const;
+
 /** The Host caches GitHub and the stream says when a part changed, so reads stay fresh longer. */
 const HOST_CACHED_MS = 30_000;
 
 type Target = { cwd: string | undefined; ref: PullRequestRef | undefined; enabled?: boolean };
 
+/**
+ * Whether the checkout's Host advertises `capability` (the pull request service, its writes);
+ * an outdated Host answers false. One probe per checkout and capability, kept for a minute.
+ */
+export function pullRequestCapabilityQuery(
+  cwd: string | undefined,
+  capability: string,
+  enabled = true,
+) {
+  const checkout = enabled ? projectCheckout(cwd) : undefined;
+  return queryOptions({
+    queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "capability", capability] as const,
+    queryFn: checkout ? () => hostSupports(checkout, capability) : skipToken,
+    staleTime: 60_000,
+  });
+}
+
 function ready(target: Target): target is { cwd: string; ref: PullRequestRef } {
-  return target.enabled !== false && !!target.cwd && !!target.ref;
+  return target.enabled !== false && !!projectCheckout(target.cwd) && !!target.ref;
 }
 
 function refKey(ref: PullRequestRef | undefined) {
@@ -61,9 +83,10 @@ export function pullRequestSnapshotQuery(target: Target) {
  * shows) keys the answer, so a late read started before a switch never answers the new branch.
  */
 export function pullRequestForBranchQuery(cwd: string | undefined, enabled = true, branch = "") {
+  const checkout = enabled ? projectCheckout(cwd) : undefined;
   return queryOptions({
     queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "forBranch", branch] as const,
-    queryFn: enabled && cwd ? () => readPullRequestForBranch(cwd) : skipToken,
+    queryFn: checkout ? () => readPullRequestForBranch(checkout) : skipToken,
     staleTime: HOST_CACHED_MS,
   });
 }
@@ -203,14 +226,14 @@ export function pullRequestReviewDraftQuery(target: Target) {
 
 /** One session's links, or every link of the project without `sessionId`. */
 export function pullRequestLinksQuery(cwd: string | undefined, sessionId?: string, enabled = true) {
+  const checkout = enabled ? projectCheckout(cwd) : undefined;
   return queryOptions({
     queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "links", sessionId ?? "*"] as const,
-    queryFn:
-      enabled && cwd
-        ? async () =>
-            (await pullRequestRequest(cwd, "pullRequests.links", sessionId ? { sessionId } : {}))
-              .links
-        : skipToken,
+    queryFn: checkout
+      ? async () =>
+          (await pullRequestRequest(checkout, "pullRequests.links", sessionId ? { sessionId } : {}))
+            .links
+      : skipToken,
     staleTime: HOST_CACHED_MS,
   });
 }

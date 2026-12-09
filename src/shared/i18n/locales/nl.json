@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Wijzig eerst de instructies.",
   "Watch pull request #{p0}": "Pull request #{p0} volgen",
   "Wake this chat when the checks finish": "Deze chat wekken als de controles klaar zijn",
-  "Could not watch this pull request.": "Kan deze pull request niet volgen."
+  "Could not watch this pull request.": "Kan deze pull request niet volgen.",
+  "Update bycoda Host to see pull requests.": "Werk bycoda Host bij om pull requests te zien.",
+  "Open the project to see checks.": "Open het project om de controles te zien.",
+  "Loading the review draft…": "Reviewconcept laden…",
+  "Could not load the review draft.": "Het reviewconcept kon niet worden geladen.",
+  "Approve this pull request?": "Deze pull request goedkeuren?",
+  "Request changes?": "Wijzigingen aanvragen?",
+  "Your approval is published on GitHub for the reviewed head.": "Je goedkeuring wordt op GitHub gepubliceerd voor de beoordeelde head.",
+  "Your review is published on GitHub and asks for changes before merging.": "Je review wordt op GitHub gepubliceerd en vraagt om wijzigingen vóór het samenvoegen.",
+  "Rerun failed": "Mislukte opnieuw uitvoeren",
+  "Approve workflows": "Workflows goedkeuren",
+  "Approve workflows?": "Workflows goedkeuren?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "De vastgehouden workflowruns starten op de runners van deze repository met de code van de bijdrager.",
+  "No failed checks to rerun.": "Geen mislukte controles om opnieuw uit te voeren.",
+  "Rerunning checks: {p0}": "Controles opnieuw uitvoeren: {p0}",
+  "Could not update the checks.": "De controles konden niet worden bijgewerkt."
 }

@@ -9,11 +9,18 @@ import {
 import { type GithubPrChecks } from "../model/githubPrChecks";
 import { githubPullRequestRef } from "../model/pullRequestReads";
 import { pullRequestChecksView, usePullRequestDetail } from "../../pull-requests/public/panel";
+import { usePullRequestSupport, type HostSupport } from "../../pull-requests/public/snapshot";
+import { useT } from "../../../shared/i18n";
 
 const POLL_MS = 30_000;
 
+/** `project`: no checkout to read GitHub checks through; `host`: its Host is outdated. */
+export type ChecksUnavailable = "project" | "host";
+
 export type GithubPrChecksView = {
   provider?: CodeHostProvider;
+  /** GitHub checks cannot be read here at all; the view says why instead of "no checks". */
+  unavailable?: ChecksUnavailable | null;
   checks: GithubPrChecks | null;
   /** Initial load: no results yet, so the view must not read as "no checks". */
   loading: boolean;
@@ -98,23 +105,46 @@ export function useGithubPrChecks(params: PrChecksParams): GithubPrChecksView {
     provider: nativeProvider,
     enabled: params.enabled && !github,
   });
+  const t = useT();
   const ref = github ? githubPullRequestRef(params.repo, params.number) : undefined;
-  const enabled = params.enabled && !!ref;
+  const wanted = params.enabled && !!ref;
+  const support = usePullRequestSupport(params.cwd, wanted);
+  const enabled = wanted && support === "supported";
   const detail = usePullRequestDetail(params.cwd, ref, enabled);
   if (!github) return native;
   const { refetch } = detail;
+  const view = pullRequestChecksView({
+    // A disabled read reports nothing, even when the cache still holds this pull request.
+    detail: enabled ? detail.data : undefined,
+    isFetching: enabled && detail.isFetching,
+    error: enabled ? detail.error : null,
+    refresh: () => {
+      if (enabled) void refetch({ cancelRefetch: false });
+    },
+    translate: t,
+  });
+  const unavailable = githubChecksUnavailable(wanted, params.cwd, support);
   return {
-    ...pullRequestChecksView({
-      // A disabled read reports nothing, even when the cache still holds this pull request.
-      detail: enabled ? detail.data : undefined,
-      isFetching: enabled && detail.isFetching,
-      error: enabled ? detail.error : null,
-      refresh: () => {
-        if (enabled) void refetch({ cancelRefetch: false });
-      },
-    }),
+    ...view,
+    // The probe runs first; until it answers the list is loading, not empty.
+    loading: view.loading || (wanted && !unavailable && support === "pending"),
     provider: "github",
+    unavailable,
   };
+}
+
+/**
+ * Why GitHub checks cannot be read at all: no project checkout asks for them, or its Host has
+ * no pull request service. Null while they can be (or are not wanted).
+ */
+export function githubChecksUnavailable(
+  enabled: boolean,
+  cwd: string,
+  support: HostSupport,
+): ChecksUnavailable | null {
+  if (!enabled) return null;
+  if (!cwd || cwd === "~") return "project";
+  return support === "unsupported" ? "host" : null;
 }
 
 /**

@@ -278,3 +278,34 @@ it("records an owner-linked pull request as a user link of the pull request serv
   warn.mockRestore();
   expect(updateSession).toHaveBeenCalledTimes(4);
 });
+
+it("ends an archived session's pull request watches", async () => {
+  const sessionArchived = vi.fn(async () => {});
+  const updateSession = vi.fn(async () => ({ ok: true }));
+  const dependencies = {
+    engine: {
+      store: {
+        db: { prepare: () => ({ get: async () => undefined }) },
+        assertAuthority: async () => true,
+        session: async () => ({ projectId: "p1" }),
+        pairedDevices: async () => ({ devices: [] }),
+      },
+      updateSession,
+    },
+    remoteActivity: { record: vi.fn() },
+    pullRequests: { sessionArchived },
+  };
+  const update = (archived: boolean) =>
+    handleSessionsRpc(
+      dependencies as never,
+      {
+        input: { method: "sessions.update" },
+        params: { sessionId: "s1", projectId: "p1", archived },
+      } as never,
+    );
+  await update(false);
+  expect(sessionArchived).not.toHaveBeenCalled();
+  await update(true);
+  expect(updateSession).toHaveBeenCalledTimes(2);
+  expect(sessionArchived).toHaveBeenCalledWith("s1");
+});

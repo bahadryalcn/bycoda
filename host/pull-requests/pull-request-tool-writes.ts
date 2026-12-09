@@ -168,7 +168,6 @@ type Service = Pick<
   | "comment"
   | "resolveThread"
   | "submitReview"
-  | "markOwnEnd"
   | "reviewGuides"
 >;
 
@@ -273,7 +272,8 @@ export class PullRequestToolWrites {
         checkIds ? { checkIds } : { failed: true },
       );
     }
-    if (action === "pullRequests.update") return await this.update(projectId, ref, input, check);
+    if (action === "pullRequests.update")
+      return await this.update(projectId, sessionId, ref, input, check);
     if (action === "pullRequests.respond") {
       const body = textField(input, "body", COMMENT_BODY);
       const threadId = textField(input, "reviewThreadId", 200);
@@ -360,6 +360,7 @@ export class PullRequestToolWrites {
 
   private async update(
     projectId: string,
+    sessionId: string,
     ref: PullRequestRef,
     input: Record<string, unknown>,
     check: () => Promise<void>,
@@ -388,7 +389,10 @@ export class PullRequestToolWrites {
     let head: string | undefined;
     const stateAction = async (action: "ready" | "draft" | "close" | "reopen") => {
       head ??= (await this.service.detail(projectId, ref, true)).headSha;
-      return await this.service.action(projectId, ref, action, { expectedHeadSha: head });
+      return await this.service.action(projectId, ref, action, {
+        expectedHeadSha: head,
+        sessionId,
+      });
     };
     if (ready !== undefined)
       steps.push([ready ? "ready" : "draft", () => stateAction(ready ? "ready" : "draft")]);
@@ -538,11 +542,12 @@ export class PullRequestToolWrites {
       expectedHeadOid: expectedHeadSha,
     });
     await check();
-    // An auto-merge ends the pull request later; the watch stays quiet if that is soon.
-    if (auto) this.service.markOwnEnd(ref);
+    // The service marks the end as this session's own, so only this session's watch stays
+    // quiet; a refused write clears the mark.
     const after = await this.service.action(projectId, ref, auto ? "enable-auto-merge" : "merge", {
       expectedHeadSha,
       method,
+      sessionId: principal.sessionId,
     });
     return {
       number: after.ref.number,

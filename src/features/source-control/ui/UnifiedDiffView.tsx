@@ -102,6 +102,8 @@ export type DiffLineComments = {
   /** The composer's review action, offered next to "Add to chat". */
   label: string;
   onAdd: (target: DiffLineTarget, body: string) => void;
+  /** Whether a line takes a review comment (a whole-file view shows lines outside the diff). */
+  canComment?: (target: DiffLineTarget) => boolean;
   onEdit: (id: string, body: string) => void;
   onRemove: (id: string) => void;
   /** Renders one file's drafts under its patch; the drafts' owner supplies it. */
@@ -1239,14 +1241,19 @@ function VirtualRows({
   );
 }
 
-/** The composer's review action for one line; a line without a number on its side has none. */
+/**
+ * The composer's review action for one line; a line without a number on its side, or one the
+ * owner says takes no review comment, has none.
+ */
 function lineReview(comments: DiffLineComments, path: string, line: UnifiedLine) {
   const side = line.kind === "del" ? "old" : "new";
   const number = side === "old" ? line.oldNumber : line.newNumber;
   if (number == null) return undefined;
+  const target = { path, side, line: number } as const;
+  if (comments.canComment && !comments.canComment(target)) return undefined;
   return {
     label: comments.label,
-    onAdd: (body: string) => comments.onAdd({ path, side, line: number }, body),
+    onAdd: (body: string) => comments.onAdd(target, body),
   };
 }
 

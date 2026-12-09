@@ -1,11 +1,12 @@
 import { mkdir, readdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pullRequestError } from "../../../src/shared/model/host-contracts/pull-requests";
 import { failureFields } from "../../diagnostics/failure-fields";
 import { createLogger } from "../../diagnostics/logger";
 import { hostGitExec } from "../../git/git-exec-pool";
 import { readStateFile, writeFileAtomic } from "../../storage/atomic-write";
 import { parseNameOnly, parseZeroContextHunks, type GuideDiff } from "./guide-normalize";
+import { GUIDE_DIFF_FILE } from "./guide-prompt";
 
 const log = createLogger("host.pull-requests.guide");
 
@@ -22,6 +23,13 @@ const RUN_ID = /^[a-z0-9]{8,32}$/;
 const REMOTE = /^(?!-)[A-Za-z0-9._-]{1,100}$/;
 /** A branch name git accepts that can never be read as an option or a range. */
 const BRANCH = /^(?!-)(?!.*\.\.)(?!.*\/\/)(?!.*[/.]$)(?!.*\.lock$)[A-Za-z0-9._/+-]{1,255}$/;
+/**
+ * Agent instructions and settings a pull request may carry. The guide's model must never take
+ * them as its own, so they leave the checkout before it starts.
+ */
+const AGENT_FILES = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "AGENTS.override.md"];
+const AGENT_DIRS = [".claude", ".codex"];
+const AGENT_ROOT_FILES = [".mcp.json"];
 
 export type GuideCheckoutInput = {
   /** The project checkout whose `remote` names the pull request's repository. */
@@ -41,6 +49,8 @@ export type GuideCheckout = {
   baseSha: string;
   headSha: string;
   diff(): Promise<GuideDiff>;
+  /** The unified diff of `base...head`, also written to `GUIDE_DIFF_FILE` in the checkout. */
+  patch(): Promise<string>;
   /** Removes the worktree, the fetched refs and the run folder. Never throws. */
   dispose(): Promise<void>;
 };
@@ -144,6 +154,65 @@ export async function readGuideDiff(
   return { files: parseNameOnly(names), hunks: parseZeroContextHunks(patch) };
 }
 
+/** Writes the unified diff of `base...head` to `GUIDE_DIFF_FILE` in the checkout and returns it. */
+export async function writeGuidePatch(
+  dir: string,
+  baseSha: string,
+  headSha: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  if (!SHA.test(baseSha) || !SHA.test(headSha)) throw new Error("Not a commit SHA");
+  const patch = await git(
+    dir,
+    [
+      "diff",
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      "--no-ext-diff",
+      "--no-textconv",
+      "--find-renames",
+      "--no-color",
+      `${baseSha}...${headSha}`,
+    ],
+    { timeout: DIFF_MS, maxBuffer: PATCH_BUFFER_BYTES, signal },
+  );
+  await writeFileAtomic(join(dir, GUIDE_DIFF_FILE), patch);
+  return patch;
+}
+
+/**
+ * Removes the agent instruction and settings files the checkout holds (`CLAUDE.md`, `AGENTS.md`,
+ * `.claude/`, `.codex/`, `.mcp.json`), only ever inside `dir`. Returns how many tracked files went.
+ */
+export async function stripAgentConfig(dir: string, signal?: AbortSignal): Promise<number> {
+  const root = resolve(dir);
+  const listed = await git(
+    root,
+    [
+      "ls-files",
+      "-z",
+      "--",
+      ...AGENT_FILES.map((name) => `:(glob,icase)**/${name}`),
+      ...AGENT_DIRS.map((name) => `:(glob,icase)**/${name}/**`),
+      ...AGENT_ROOT_FILES.map((name) => `:(glob,icase)${name}`),
+    ],
+    { timeout: READ_MS, maxBuffer: NAMES_BUFFER_BYTES, signal },
+  );
+  let removed = 0;
+  for (const path of listed.split("\0")) {
+    if (!path) continue;
+    const target = resolve(root, path);
+    const inside = relative(root, target);
+    if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) continue;
+    await rm(target, { force: true });
+    removed++;
+  }
+  // A fresh worktree holds no untracked files, but the root folders go whole all the same.
+  for (const name of [...AGENT_DIRS, ...AGENT_ROOT_FILES])
+    await rm(join(root, name), { recursive: true, force: true });
+  return removed;
+}
+
 /**
  * Fetches the pull request head and its base branch into run-owned refs, then adds a detached
  * worktree of the head under `root` with no hooks and no LFS downloads. Any failure removes
@@ -201,11 +270,13 @@ export async function createGuideCheckout(
       ["-c", "core.longpaths=true", "worktree", "add", "--detach", paths.checkout, headSha],
       { timeout: WORKTREE_MS, hooks: paths.hooks, signal: input.signal },
     );
+    await stripAgentConfig(paths.checkout, input.signal);
     return {
       dir: paths.checkout,
       baseSha,
       headSha,
       diff: () => readGuideDiff(paths.checkout, baseSha, headSha, input.signal),
+      patch: () => writeGuidePatch(paths.checkout, baseSha, headSha, input.signal),
       dispose,
     };
   } catch (error) {

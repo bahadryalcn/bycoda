@@ -84,6 +84,7 @@ function setup(options: { remotes?: Record<string, string> } = {}) {
       baseSha: BASE,
       headSha: input.headSha,
       diff: async () => ({ files: ["src/app.ts"], hunks: parseZeroContextHunks(PATCH) }),
+      patch: async () => PATCH,
       dispose: async () => {
         disposed.push(input.runId);
       },
@@ -162,6 +163,23 @@ describe("ReviewGuideJobs", () => {
       /^PULL_REQUEST_UNSUPPORTED: This project is not a checkout of acme\/app/,
     );
     expect(s.checkout).not.toHaveBeenCalled();
+  });
+
+  it("fetches through the remote that names the repository, whatever it is called", async () => {
+    const s = setup({
+      remotes: {
+        origin: "me/app",
+        originRemote: "mine",
+        upstream: "acme/app",
+        upstreamRemote: "hub",
+      },
+    });
+    await s.enable();
+    await s.jobs.write("p1", ref);
+    await vi.waitFor(() => expect(s.generate).toHaveBeenCalledTimes(1));
+    expect(s.checkouts).toEqual([expect.objectContaining({ remote: "hub" })]);
+    s.answers[0]!.resolve(ANSWER);
+    await vi.waitFor(() => expect(s.disposed).toEqual(["run1xxxxx"]));
   });
 
   it("refuses a head other than the expected one", async () => {

@@ -23,17 +23,22 @@ const CADENCE_SLACK_MS = 5_000;
 
 type State = PullRequestSnapshot["state"];
 
+/**
+ * How the poll reads a part: `fresh` reads GitHub; `ttl` answers from a cached value still
+ * within its time to live, else reads GitHub; `cached` answers with the cached value, expired
+ * or not, and reads GitHub only when nothing is cached.
+ */
+export type SweepReadMode = "fresh" | "ttl" | "cached";
+/** `stale`: the GitHub read failed and the cache answered. `error`: nothing could answer. */
+export type SweepRead<T> = { value: T; stale: boolean } | { error: string };
+
 /** How the sweep reads, reports and evaluates; the service supplies them. */
 export type SweepPorts = {
   fingerprints: PullRequestProvider["fingerprints"];
   /** Every stored link; watched and linked pull requests come from here. */
   links(): Promise<StoredPullRequestLink[]>;
-  /**
-   * `fresh` reads GitHub; otherwise the cached value answers, expired or not, and GitHub only
-   * when nothing is cached. Undefined when the read failed.
-   */
-  detail(ref: PullRequestRef, fresh: boolean): Promise<PullRequestDetail | undefined>;
-  activity(ref: PullRequestRef, fresh: boolean): Promise<PullRequestActivity | undefined>;
+  detail(ref: PullRequestRef, mode: SweepReadMode): Promise<SweepRead<PullRequestDetail>>;
+  activity(ref: PullRequestRef, mode: SweepReadMode): Promise<SweepRead<PullRequestActivity>>;
   changed(ref: PullRequestRef, projects: ReadonlySet<string>, parts: RefreshPart[]): void;
   state(ref: PullRequestRef, state: State): Promise<void>;
   /** A watched pull request was read; the watch engine evaluates it. */
@@ -57,19 +62,30 @@ type Entry = {
   projects: Set<string>;
   sweptAt: number;
   activityAt: number;
+  /** The fingerprint status the cached detail is known to show; set only by a current read. */
   status?: string;
+  /** False after a write expired the detail, or before the first current read. */
+  detailCurrent: boolean;
+  /** The fingerprint remarks the cached activity is known to show (watched pull requests). */
   remarks?: string;
+  activityCurrent: boolean;
+  /** Bumped by `expire`; a read that started before it proves nothing. */
+  epoch: number;
   headSha?: string;
   state?: State;
 };
 
 type Role = { ref: PullRequestRef; projects: Set<string>; watched: boolean; pending: boolean };
 
+const ended = (state: State | undefined) => state === "merged" || state === "closed";
+
 /**
  * One poll for every pull request someone cares about: watched, linked to a session, or shown
  * by a client in the last two minutes. Each tick fingerprints the due ones in one batch and
  * rereads only what changed: detail and checks for a new `status`, activity for new
- * `remarks`. Merged and closed pull requests leave the poll.
+ * `remarks`. A fingerprint counts as seen only once a current read (never the stale fallback)
+ * shows it, so a failed read is retried on the next tick. Merged and closed pull requests
+ * leave the poll once no watch waits on them.
  */
 export class PullRequestSweep {
   private readonly entries = new Map<string, Entry>();
@@ -89,10 +105,25 @@ export class PullRequestSweep {
     return this.entries.get(pullRequestKey(ref))?.projects ?? new Set();
   }
 
-  /** A state learned outside the poll, so a merged pull request stops being polled. */
+  /**
+   * A state learned outside the poll, so a merged pull request stops being polled. A watched
+   * one stays in the poll until its watch has read the end.
+   */
   noteState(ref: PullRequestRef, state: State): void {
     const entry = this.entries.get(pullRequestKey(ref));
     if (entry) entry.state = state;
+  }
+
+  /**
+   * A write changed the pull request (rerun, merge, comment): the cached parts no longer show
+   * the last fingerprint, so the next tick reads them from GitHub before any watch evaluates.
+   */
+  expire(ref: PullRequestRef, parts: { detail: boolean; activity: boolean }): void {
+    const entry = this.entries.get(pullRequestKey(ref));
+    if (!entry) return;
+    entry.epoch += 1;
+    if (parts.detail) entry.detailCurrent = false;
+    if (parts.activity) entry.activityCurrent = false;
   }
 
   /** Runs one tick; a tick already running is joined instead of overlapped. */
@@ -118,6 +149,9 @@ export class PullRequestSweep {
         projects: new Set(),
         sweptAt: -Infinity,
         activityAt: -Infinity,
+        detailCurrent: false,
+        activityCurrent: false,
+        epoch: 0,
       };
       this.entries.set(key, entry);
     }
@@ -154,7 +188,9 @@ export class PullRequestSweep {
         this.entries.delete(key);
         continue;
       }
-      if (entry.state === "merged" || entry.state === "closed") continue;
+      // A watch still running on an ended pull request needs one more read to end (and to wake
+      // its session); without the watch the pull request leaves the poll.
+      if (ended(entry.state) && !role?.watched) continue;
       const cadence =
         role?.pending || observed
           ? ACTIVE_CADENCE_MS
@@ -196,35 +232,93 @@ export class PullRequestSweep {
       if (role?.watched) await this.ports.failed(entry.ref, print.error);
       return;
     }
+    const watched = role?.watched === true;
+    const epoch = entry.epoch;
     const first = entry.status === undefined;
-    const statusChanged = !first && print.status !== entry.status;
-    const remarksChanged = !first && print.remarks !== entry.remarks;
-    const headMoved = !first && print.headSha !== entry.headSha;
-    entry.status = print.status;
-    entry.remarks = print.remarks;
+    const headMoved = entry.headSha !== undefined && print.headSha !== entry.headSha;
     entry.headSha = print.headSha;
     const stateChanged = entry.state !== print.state;
     entry.state = print.state;
     if (stateChanged) await this.ports.state(entry.ref, print.state);
-    const watched = role?.watched === true;
-    let detail: PullRequestDetail | undefined;
-    let activity: PullRequestActivity | undefined;
-    if (statusChanged || (first && watched))
-      detail = await this.ports.detail(entry.ref, statusChanged);
-    const activityDue = watched && now - entry.activityAt >= WATCHED_ACTIVITY_MS;
-    if (remarksChanged || activityDue) {
-      activity = await this.ports.activity(entry.ref, true);
-      if (activity) entry.activityAt = now;
-    }
     const parts: RefreshPart[] = [];
-    if (statusChanged) parts.push("snapshot", "detail", "checks");
+    let detail: PullRequestDetail | undefined;
+    let failure: string | undefined;
+
+    // The status counts as seen only once a current detail shows it. The first sight (a Host
+    // restart answers from day-old SQLite rows) reads unless the cache is within its time to
+    // live; an ended pull request nobody watches only checks that its cached state matches.
+    if (first || print.status !== entry.status || !entry.detailCurrent) {
+      let read: SweepRead<PullRequestDetail> | undefined;
+      let known = false;
+      if (first && !watched && print.state !== "open") {
+        const cached = await this.ports.detail(entry.ref, "cached");
+        known =
+          "value" in cached &&
+          !cached.stale &&
+          cached.value.state === print.state &&
+          cached.value.headSha === print.headSha;
+        if (known) read = cached;
+      }
+      read ??= await this.ports.detail(entry.ref, first ? "ttl" : "fresh");
+      if ("error" in read) failure = read.error;
+      else if (!read.stale && entry.epoch === epoch) {
+        detail = read.value;
+        entry.status = print.status;
+        entry.detailCurrent = true;
+        if (!known) parts.push("snapshot", "detail", "checks");
+      }
+    }
     if (headMoved) parts.push("diff", "filesViewed");
-    if (remarksChanged) parts.push("activity");
+
+    let activity: PullRequestActivity | undefined;
+    if (watched) {
+      const remarksDue = print.remarks !== entry.remarks || !entry.activityCurrent;
+      if (remarksDue || now - entry.activityAt >= WATCHED_ACTIVITY_MS) {
+        const read = await this.ports.activity(entry.ref, first ? "ttl" : "fresh");
+        if ("value" in read) activity = read.value;
+        if ("value" in read && !read.stale && entry.epoch === epoch) {
+          if (entry.remarks !== undefined && print.remarks !== entry.remarks)
+            parts.push("activity");
+          entry.remarks = print.remarks;
+          entry.activityCurrent = true;
+          entry.activityAt = now;
+        }
+      }
+    } else {
+      // Nobody evaluates an unwatched pull request's activity; clients reread on the notice.
+      if (entry.remarks !== undefined && print.remarks !== entry.remarks) {
+        await this.ports.activity(entry.ref, "fresh");
+        parts.push("activity");
+      }
+      entry.remarks = print.remarks;
+      entry.activityCurrent = false;
+    }
     if (parts.length) this.ports.changed(entry.ref, entry.projects, parts);
     if (!watched) return;
-    detail ??= await this.ports.detail(entry.ref, false);
-    activity ??= await this.ports.activity(entry.ref, false);
-    if (detail && activity) await this.ports.swept(entry.ref, detail, activity);
+    if (failure !== undefined) {
+      await this.ports.failed(entry.ref, failure);
+      return;
+    }
+    // A detail that is not proven current (stale fallback, a write since) is never evaluated:
+    // it could report checks that already ran again. The next tick reads again.
+    if (!entry.detailCurrent || entry.status !== print.status || entry.epoch !== epoch) return;
+    if (!detail) {
+      const cached = await this.ports.detail(entry.ref, "cached");
+      if ("error" in cached) {
+        await this.ports.failed(entry.ref, cached.error);
+        return;
+      }
+      detail = cached.value;
+    }
+    if (!activity) {
+      const cached = await this.ports.activity(entry.ref, "cached");
+      if ("error" in cached) {
+        await this.ports.failed(entry.ref, cached.error);
+        return;
+      }
+      activity = cached.value;
+    }
+    await this.ports.swept(entry.ref, detail, activity);
   }
 
   private async report(work: () => Promise<void>): Promise<void> {

@@ -2363,7 +2363,10 @@ function SidebarComponent({
   const menuPullRequest = menuLinkSession
     ? sessionBadgeItem({
         linkedWorkItem: menuLinkSession.linkedWorkItem,
-        pullRequests: menuPullRequests.get(menuLinkSession.id),
+        // Links name Host sessions; a remote tab reads the session it is bound to.
+        pullRequests: menuPullRequests.get(
+          remoteBindings.sessionFor(menuLinkSession.id) ?? menuLinkSession.id,
+        ),
       })?.pullRequest
     : undefined;
   const watchablePullRequest =
@@ -6018,6 +6021,8 @@ const SessionCard = memo(function SessionCard({
     session.cwd,
     session.linkedWorkItem?.kind === "pr",
   );
+  // Links name Host sessions; a remote tab's row reads the session it is bound to.
+  const linkSessionId = useRemoteSessionBindings().sessionFor(session.id) ?? session.id;
   const remoteUnsentDraft = isRemoteProjectPath(session.cwd) && !!session.unsentDraft;
   const draft = !!session.draft || unsentComposerDraft || (!isActive && remoteUnsentDraft);
   const orchestrationExpanded = !!orchestration && (isActive || isSelected || busy);
@@ -6088,7 +6093,7 @@ const SessionCard = memo(function SessionCard({
   // with its state and checks from the project's links.
   const badge = sessionBadgeItem({
     linkedWorkItem,
-    pullRequests: projectPullRequests.get(session.id),
+    pullRequests: projectPullRequests.get(linkSessionId),
   });
   const linkedUpdateDot = linkedUpdate ? (
     <Tooltip

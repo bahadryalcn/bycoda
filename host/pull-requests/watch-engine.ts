@@ -19,6 +19,7 @@ import type { SessionPullRequestDecoration } from "../sessions/session-waits";
 import type { StoredPullRequestLink } from "./pull-request-storage";
 import type { PullRequestService } from "./pull-request-service";
 import {
+  deliveredWake,
   evaluateReadFailure,
   evaluateWatch,
   pendingEnd,
@@ -150,6 +151,7 @@ export class PullRequestWatchEngine {
     this.service.onSwept = (ref, detail, activity) => this.swept(ref, detail, activity);
     this.service.onSweepFailed = (ref, error) => this.failed(ref, error);
     this.service.onReopen = (ref) => this.reopen(ref);
+    this.service.canWatch = (sessionId) => this.assertCanWatch(sessionId);
     const previous = this.service.onRefresh;
     this.service.onRefresh = (projectId) => {
       previous?.(projectId);
@@ -262,9 +264,10 @@ export class PullRequestWatchEngine {
     return this.serial(async () => {
       const sessions = new Set<string>();
       for (const link of await this.watching(ref)) {
+        // Own means this session's own end (or the owner's); another session's merge wakes.
         const ownEnd =
           detail.state !== "open" &&
-          (this.service.ownEnd(ref) ||
+          (this.service.ownEnd(ref, link.sessionId) ||
             (await this.ownEndInSession(link.sessionId, ref).catch(() => false)));
         const now = this.now();
         if (
@@ -302,24 +305,37 @@ export class PullRequestWatchEngine {
   }
 
   /**
-   * Stores one evaluation of a link's watch. Returns whether a wake now waits. A deleted
-   * session drops its links; an archived one ends the watch silently.
+   * Ends what a session can no longer receive: a deleted session drops its links, an archived
+   * one ends its watches silently, and a delegated child (which reports to its parent) has its
+   * watches stopped. Returns whether the session can be woken.
    */
+  private async wakeable(sessionId: string): Promise<WatchSessionState | undefined> {
+    const state = await this.options.sessions.state(sessionId);
+    if (!state) {
+      await this.service.sessionDeleted(sessionId);
+      return undefined;
+    }
+    if (state.archived) {
+      await this.service.sessionArchived(sessionId);
+      return undefined;
+    }
+    if (state.delegated) {
+      for (const link of await this.service.links.list({ sessionId })) {
+        if (!link.watch) continue;
+        await this.service.links.endWatch(link.id, "stopped");
+        this.service.changed(link.ref, [link.projectId], "watch", ["links"]);
+      }
+      return undefined;
+    }
+    return state;
+  }
+
+  /** Stores one evaluation of a link's watch. Returns whether a wake now waits. */
   private async apply(
     link: StoredPullRequestLink,
     evaluate: (watch: PullRequestWatch) => WatchEvaluation,
   ): Promise<boolean> {
-    const state = await this.options.sessions.state(link.sessionId);
-    if (!state) {
-      await this.service.links.removeSession(link.sessionId);
-      this.service.changed(link.ref, [link.projectId], "watch", ["links"]);
-      return false;
-    }
-    if (state.archived) {
-      await this.service.links.endWatch(link.id, "archived");
-      this.service.changed(link.ref, [link.projectId], "watch", ["links"]);
-      return false;
-    }
+    if (!(await this.wakeable(link.sessionId))) return false;
     let result: WatchEvaluation | undefined;
     let before: PullRequestWatch | undefined;
     const next = await this.service.links.updateWatch(link.id, (watch) => {
@@ -364,8 +380,10 @@ export class PullRequestWatchEngine {
   }
 
   private async deliverNow(sessionId: string): Promise<void> {
-    const state = await this.options.sessions.state(sessionId);
-    if (!state || state.archived || state.status === "running") return;
+    // A wake for a session that is gone, archived or delegated ends quietly instead of
+    // retrying every 30 s forever.
+    const state = await this.wakeable(sessionId);
+    if (!state || state.status === "running") return;
     const links = (await this.service.links.list({ sessionId }))
       .filter((link) => link.watch?.pending)
       // A total order: a retried wake must repeat its digest and command id.
@@ -433,13 +451,9 @@ export class PullRequestWatchEngine {
       return;
     }
     for (const { link, digest: sentDigest, stopped, notification } of sent) {
-      await this.service.links.updateWatch(link.id, (watch) => {
-        if (watch.pending?.digest !== sentDigest) return watch;
-        const next = { ...watch };
-        delete next.pending;
-        delete next.lastError;
-        return next;
-      });
+      await this.service.links.updateWatch(link.id, (watch) =>
+        watch.pending?.digest === sentDigest ? deliveredWake(watch) : watch,
+      );
       if (stopped) await this.service.links.endWatch(link.id, stopped);
       this.service.notice(link.projectId, notification, sessionId);
       this.service.changed(link.ref, [link.projectId], "watch", ["links"]);

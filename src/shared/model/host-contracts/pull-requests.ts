@@ -467,6 +467,8 @@ export const PullRequestWatchSchema = z.strictObject({
   mergeQueueRemovalId: required(200).nullable(),
   commentWakes: Count,
   readFailures: Count,
+  /** Wakes delivered so far; part of each wake's digest, so a repeated wake gets a new id. */
+  wakesDelivered: Count.optional(),
   pending: z
     .strictObject({ events: z.array(PullRequestWatchEventSchema).max(100), digest: required(200) })
     .optional(),

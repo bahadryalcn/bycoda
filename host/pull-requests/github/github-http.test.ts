@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { GithubHttp } from "./github-http";
+import { DIFF_MEDIA, ETAG_BODY_BYTES, ETAG_TOTAL_BYTES, GithubHttp } from "./github-http";
 import { GithubQuota } from "./github-quota";
 import { GithubToken, type TokenSource } from "./github-token";
 
@@ -79,6 +79,56 @@ describe("GithubHttp requests", () => {
     expect(second).toEqual(first);
     expect(header(calls[0]!, "if-none-match")).toBeUndefined();
     expect(header(calls[1]!, "if-none-match")).toBe('W/"abc"');
+  });
+
+  it("keeps no ETag for diffs or bodies over the size cap", async () => {
+    const big = "x".repeat(ETAG_BODY_BYTES + 1);
+    const { http, calls } = client((call) =>
+      call.url.endsWith("/files")
+        ? json([big], { headers: { etag: '"big"' } })
+        : new Response("diff --git a/x b/x\n", { status: 200, headers: { etag: '"diff"' } }),
+    );
+    for (let round = 0; round < 2; round++) {
+      await http.restText("/repos/acme/widgets/pulls/42", { accept: DIFF_MEDIA });
+      await http.rest("/repos/acme/widgets/pulls/42/files");
+    }
+    expect(calls.map((call) => header(call, "if-none-match"))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("drops a stored body once the same URL answers with one over the cap", async () => {
+    const { http, calls } = client((_call, index) =>
+      index === 0
+        ? json({ small: true }, { headers: { etag: '"a"' } })
+        : json(["x".repeat(ETAG_BODY_BYTES)], { headers: { etag: '"b"' } }),
+    );
+    for (let round = 0; round < 3; round++) await http.rest("/repos/acme/widgets/pulls/42/files");
+    expect(calls.map((call) => header(call, "if-none-match"))).toEqual([
+      undefined,
+      '"a"',
+      undefined,
+    ]);
+  });
+
+  it("evicts the oldest bodies once the store passes its byte total", async () => {
+    const body = "x".repeat(ETAG_BODY_BYTES - 16);
+    const { http, calls } = client((call) =>
+      header(call, "if-none-match")
+        ? new Response(null, { status: 304 })
+        : json([body], { headers: { etag: `"${call.url}"` } }),
+    );
+    const pages = Math.ceil(ETAG_TOTAL_BYTES / ETAG_BODY_BYTES) + 1;
+    for (let page = 0; page < pages; page++)
+      await http.rest("/repos/acme/widgets/pulls/42/files", { query: { page } });
+    await http.rest("/repos/acme/widgets/pulls/42/files", { query: { page: pages - 1 } });
+    await http.rest("/repos/acme/widgets/pulls/42/files", { query: { page: 0 } });
+    const [newest, oldest] = calls.slice(-2);
+    expect(header(newest!, "if-none-match")).toBeDefined();
+    expect(header(oldest!, "if-none-match")).toBeUndefined();
   });
 
   it("does not send ETags for writes", async () => {

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { formatNumber, useT, type t as appT } from "../../../shared/i18n";
+import { useFormat, useT, type t as appT } from "../../../shared/i18n";
 import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
 import {
   PULL_REQUEST_CONFIRM,
@@ -8,6 +8,7 @@ import {
   type ReviewVerdict,
 } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
+import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Text } from "../../../shared/ui/Text";
@@ -42,6 +43,8 @@ export function reviewBlocker(
  */
 export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullRequestDetail }) {
   const t = useT();
+  const { formatNumber } = useFormat();
+  const { confirm, dialog } = useConfirm();
   const queryClient = useQueryClient();
   const canReview = detail.capabilities.review && detail.state === "open";
   const review = useReviewDraft(cwd, detail.ref, detail.headSha, canReview);
@@ -54,14 +57,21 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
   const body = typed ?? draft?.body ?? "";
   const lineComments = draft && !review.outdated ? draft.comments : [];
   const staleComments = review.outdated && draft ? draft.comments.length : 0;
+  // Until the stored draft is read, a review would leave its comments on lines behind.
+  const draftRead = review.query.isSuccess;
   const blocked = !HEAD_SHA.test(detail.headSha)
     ? t("Refresh the pull request, then try again.")
-    : staleComments > 0
-      ? t("Re-apply or discard the review comments from before the last push on the Code tab.")
-      : null;
+    : !draftRead
+      ? review.query.isError
+        ? t("Could not load the review draft.")
+        : t("Loading the review draft…")
+      : staleComments > 0
+        ? t("Re-apply or discard the review comments from before the last push on the Code tab.")
+        : null;
 
   const keepBody = () => {
-    if (typed === null || typed === (draft?.body ?? "")) return;
+    // Saving before the stored draft is read would replace its comments on lines.
+    if (!draftRead || typed === null || typed === (draft?.body ?? "")) return;
     review.save({
       headSha: draft?.headSha ?? detail.headSha,
       body: typed,
@@ -105,6 +115,25 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
     }
   };
 
+  // A verdict is public and settles the review state; a plain comment is sent at once.
+  const start = (verdict: ReviewVerdict) => {
+    if (verdict === "comment") return void submit(verdict);
+    const approve = verdict === "approve";
+    void confirm({
+      title: approve ? t("Approve this pull request?") : t("Request changes?"),
+      message: approve
+        ? t("Your approval is published on GitHub for the reviewed head.")
+        : t("Your review is published on GitHub and asks for changes before merging."),
+      confirmLabel: approve ? t("Approve") : t("Request changes"),
+      tone: "neutral",
+      details: t("Reviewed head: {p0}", { p0: detail.headSha.slice(0, 7) }),
+    })
+      .then((confirmed) => {
+        if (confirmed) void submit(verdict);
+      })
+      .catch(() => {});
+  };
+
   const action = (verdict: ReviewVerdict) => {
     const reason =
       blocked ??
@@ -116,10 +145,12 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
     return {
       type: "button",
       disabled: !!reason || (!!sending && sending !== verdict),
-      disabledReason: reason ?? undefined,
+      // The failed draft read has its own line below; the button does not say it twice.
+      disabledReason: reason && !review.query.isError ? reason : undefined,
       loading: sending === verdict,
+      "aria-haspopup": verdict === "comment" ? undefined : "dialog",
       "data-pr-review-verdict": verdict,
-      onClick: () => void submit(verdict),
+      onClick: () => start(verdict),
     } as const;
   };
 
@@ -143,6 +174,14 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
           {t("Comments on lines: {p0}", { p0: formatNumber(lineComments.length) })}
         </Text>
       ) : null}
+      {review.query.isError ? (
+        <InlineError
+          details={pullRequestErrorMessage(review.query.error, t)}
+          retry={{ onRetry: () => void review.query.refetch() }}
+        >
+          {t("Could not load the review draft.")}
+        </InlineError>
+      ) : null}
       {blocked && staleComments > 0 ? (
         <InlineMessage tone="warning">{blocked}</InlineMessage>
       ) : null}
@@ -160,6 +199,7 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
           {t("Approve")}
         </Button>
       </div>
+      {dialog}
     </section>
   );
 }

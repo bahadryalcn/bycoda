@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "请先更改说明。",
   "Watch pull request #{p0}": "关注拉取请求 #{p0}",
   "Wake this chat when the checks finish": "检查完成时唤醒此聊天",
-  "Could not watch this pull request.": "无法关注此拉取请求。"
+  "Could not watch this pull request.": "无法关注此拉取请求。",
+  "Update bycoda Host to see pull requests.": "请更新 bycoda Host 以查看拉取请求。",
+  "Open the project to see checks.": "请打开项目以查看检查。",
+  "Loading the review draft…": "正在加载评审草稿…",
+  "Could not load the review draft.": "无法加载评审草稿。",
+  "Approve this pull request?": "批准此拉取请求？",
+  "Request changes?": "请求更改？",
+  "Your approval is published on GitHub for the reviewed head.": "你的批准会针对已评审的 head 发布到 GitHub。",
+  "Your review is published on GitHub and asks for changes before merging.": "你的评审会发布到 GitHub，并要求在合并前进行更改。",
+  "Rerun failed": "重新运行失败项",
+  "Approve workflows": "批准工作流",
+  "Approve workflows?": "批准工作流？",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "被暂停的工作流运行将使用贡献者的代码在此仓库的运行器上启动。",
+  "No failed checks to rerun.": "没有可重新运行的失败检查。",
+  "Rerunning checks: {p0}": "正在重新运行检查：{p0}",
+  "Could not update the checks.": "无法更新检查。"
 }

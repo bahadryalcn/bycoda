@@ -31,6 +31,18 @@ function lineSets(files: readonly DraftDiffFile[]) {
 }
 
 /**
+ * The lines a review comment may sit on: every line of the regular diff on its side. GitHub
+ * refuses a review whose comment points elsewhere, such as a line only a whole-file view shows.
+ */
+export function commentableLines(files: readonly DraftDiffFile[]) {
+  const lines = lineSets(files);
+  return {
+    has: (target: { path: string; side: "old" | "new"; line: number }) =>
+      lines.get(target.path)?.[target.side].has(target.line) === true,
+  };
+}
+
+/**
  * Moves a draft onto the current head. A comment whose line is no longer in the diff (on its
  * side) is dropped and counted; a range whose first line left keeps its comment on the last
  * line alone, so the owner's text survives where it still has a place.

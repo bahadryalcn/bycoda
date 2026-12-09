@@ -9,9 +9,10 @@ import {
   type WatchEvent,
 } from "../../src/shared/model/host-contracts/pull-requests";
 import { GITHUB_CAPABILITIES } from "./github/github-provider";
-import { createWatch } from "./pull-request-service";
+import { createWatch, snapshotOf } from "./pull-request-service";
 import {
   COMMENT_WAKE_CAP,
+  deliveredWake,
   evaluateReadFailure,
   evaluateWatch,
   mergeEvents,
@@ -550,50 +551,59 @@ describe("watch evaluation: remarks", () => {
     expect(event?.kind === "remarks" && event.items[0]?.snippet).toHaveLength(200);
   });
 
-  it("ends the watch after ten comment-only wakes; any other event resets the count", () => {
-    let watch = settled({ checksPending: false, commentWakes: COMMENT_WAKE_CAP - 2 });
+  it("ends the watch after ten delivered comment-only wakes; any other wake resets the count", () => {
     const at = (minute: number) => `2026-12-09T10:${String(minute).padStart(2, "0")}:00Z`;
-    const ninth = run(watch, {}, { comments: [comment("c9", at(10), "alice")] });
-    expect(ninth.end).toBeUndefined();
-    expect(ninth.watch.commentWakes).toBe(COMMENT_WAKE_CAP - 1);
-    const reset = run(
-      ninth.watch,
-      { mergeability: "conflicting" },
-      { comments: [comment("c10", at(11), "alice")] },
+    const watch = settled({ checksPending: false, commentWakes: COMMENT_WAKE_CAP - 2 });
+    // Reads fold into one waiting wake; evaluations do not count toward the cap.
+    const first = run(watch, {}, { comments: [comment("c9", at(10), "alice")] });
+    const second = run(
+      withPending(first.watch, first.events),
+      {},
+      {
+        comments: [comment("c10", at(11), "alice")],
+      },
     );
-    expect(reset.watch.commentWakes).toBe(0);
-    watch = ninth.watch;
-    const tenth = run(watch, {}, { comments: [comment("c11", at(12), "alice")] });
-    expect(tenth.end).toBe("comment-cap");
+    expect(second.end).toBeUndefined();
+    const ninth = withPending(second.watch, second.events);
+    expect(ninth.commentWakes).toBe(COMMENT_WAKE_CAP - 2);
+    expect(pendingEnd(ninth)).toBeUndefined();
+    const delivered = deliveredWake(ninth);
+    expect(delivered).toMatchObject({ commentWakes: COMMENT_WAKE_CAP - 1, wakesDelivered: 1 });
+    expect(delivered.pending).toBeUndefined();
+    // A wake with any other event resets the count.
+    expect(deliveredWake(withPending(delivered, [{ kind: "conflicting" }])).commentWakes).toBe(0);
+    // The tenth comment-only wake is the final one.
+    const tenth = run(delivered, {}, { comments: [comment("c11", at(12), "alice")] });
     expect(pendingEnd(withPending(tenth.watch, tenth.events))).toBe("comment-cap");
   });
 });
 
 describe("read failures", () => {
-  it("ends as unreadable after eight non-rate-limit failures, with one final event", () => {
+  it("ends as unreadable after eight failures about the pull request, with one final event", () => {
     let watch = settled();
     for (let index = 1; index < UNREADABLE_FAILURES; index += 1) {
-      const result = evaluateReadFailure(watch, "PULL_REQUEST_NETWORK: offline");
+      const result = evaluateReadFailure(watch, "PULL_REQUEST_NOT_FOUND: gone");
       expect(result.events).toEqual([]);
       watch = result.watch;
     }
-    const last = evaluateReadFailure(watch, "PULL_REQUEST_NETWORK: offline");
+    const last = evaluateReadFailure(watch, "PULL_REQUEST_NOT_FOUND: gone");
     expect(last).toMatchObject({
-      events: [{ kind: "unreadable", detail: "PULL_REQUEST_NETWORK: offline" }],
+      events: [{ kind: "unreadable", detail: "PULL_REQUEST_NOT_FOUND: gone" }],
       end: "unreadable",
     });
   });
 
-  it("never counts rate limits and resets on a good read", () => {
+  it("never counts rate limits, offline, timeouts or sign-in failures; resets on a good read", () => {
+    for (const reason of ["RATE_LIMITED", "NETWORK", "TIMEOUT", "UNAUTHENTICATED", "MISSING_CLI"]) {
+      const error = `PULL_REQUEST_${reason}: later`;
+      const passing = evaluateReadFailure(settled({ readFailures: 7 }), error);
+      expect(passing.watch).toMatchObject({ readFailures: 7, lastError: error });
+      expect(passing.end).toBeUndefined();
+    }
     const limited = evaluateReadFailure(
       settled({ readFailures: 7 }),
       "PULL_REQUEST_RATE_LIMITED: later",
     );
-    expect(limited.watch).toMatchObject({
-      readFailures: 7,
-      lastError: "PULL_REQUEST_RATE_LIMITED: later",
-    });
-    expect(limited.end).toBeUndefined();
     const good = run(limited.watch);
     expect(good.watch.readFailures).toBe(0);
     expect(good.watch.lastError).toBeUndefined();
@@ -642,6 +652,43 @@ describe("holding, reopen and pending wakes", () => {
     );
     expect(withPending(one, [])).toBe(one);
     expect(PullRequestWatchSchema.safeParse(one).success).toBe(true);
+    // The same wake after a delivered one (fail, rerun, the same fail) gets its own digest.
+    const again = withPending(deliveredWake(one), [failedA]);
+    expect(again.pending?.digest).not.toBe(one.pending?.digest);
+    expect(PullRequestWatchSchema.safeParse(again).success).toBe(true);
+  });
+
+  it("waits for checks on a fresh head without any, so checks done before the first read wake", () => {
+    const none = snapshotOf(detail());
+    const agent = createWatch({
+      startedAt: START,
+      startedBy: "agent",
+      until: "checks",
+      snapshot: none,
+    });
+    expect(agent).toMatchObject({ checksPending: true, checksAwaitedSince: START });
+    const recent = createWatch({
+      startedAt: START,
+      startedBy: "user",
+      until: "checks",
+      snapshot: none,
+    });
+    expect(recent.checksPending).toBe(true);
+    const old = createWatch({
+      startedAt: START + 60 * MIN,
+      startedBy: "user",
+      until: "checks",
+      snapshot: none,
+    });
+    expect(old.checksPending).toBe(false);
+    // Checks that started and failed before the first read are told.
+    expect(kinds(run(agent, { checkRuns: [req("test", "failure")] }).events)).toEqual([
+      "checks-failed",
+    ]);
+    // A repository without CI stops holding the session after the no-checks window.
+    const quiet = run(agent, {}, { now: START + 16 * MIN });
+    expect(quiet.events).toEqual([{ kind: "no-checks", minutes: 15 }]);
+    expect(quiet.watch.checksPending).toBe(false);
   });
 
   it("names the outcome of a wake", () => {

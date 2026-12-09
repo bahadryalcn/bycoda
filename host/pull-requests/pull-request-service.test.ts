@@ -139,6 +139,8 @@ function setup(options: { git?: PullRequestGit } = {}) {
       truncated: false,
     })),
     action: vi.fn(async () => undefined),
+    editPullRequest: vi.fn(async () => undefined),
+    submitReview: vi.fn(async () => ({ reviewId: "r1" })),
     rerunChecks: vi.fn(async (_ref: PullRequestRef, checks: readonly { id: string }[]) => ({
       rerun: checks.map((check) => check.id),
       notes: [],
@@ -146,6 +148,7 @@ function setup(options: { git?: PullRequestGit } = {}) {
     quota: () => ({ resources: [{ resource: "graphql", remaining: 4, limit: 5, resetAt: 9 }] }),
   };
   const clock = { now: 1_000_000 };
+  const wall = { now: 1_700_000_000_000 };
   const service = new PullRequestService({
     provider: provider as unknown as PullRequestProvider,
     storage: new PullRequestStorage(store),
@@ -168,11 +171,16 @@ function setup(options: { git?: PullRequestGit } = {}) {
     },
     git: options.git,
     clock: () => clock.now,
-    now: () => 1_700_000_000_000,
+    now: () => wall.now,
     streamId: "stream-1",
   });
   services.push(service);
-  return { service, provider, details, prints, clock, store };
+  /** Advances both clocks, as a real minute would. */
+  const advance = (ms: number) => {
+    clock.now += ms;
+    wall.now += ms;
+  };
+  return { service, provider, details, prints, clock, wall, advance, store };
 }
 
 describe("pull request service reads", () => {
@@ -309,6 +317,88 @@ describe("pull request service writes", () => {
     expect(reopened).toHaveBeenCalledTimes(1);
     expect(s.service.refreshSnapshot("p1").changes.at(-1)?.reason).toBe("rerun");
   });
+
+  it("marks an agent's end as that session's own, and clears a mark whose write failed", async () => {
+    const s = setup();
+    s.details.set(1, detail(1));
+    await s.service.action("p1", ref(1), "merge", { expectedHeadSha: HEAD, sessionId: "s1" });
+    expect(s.service.ownEnd(ref(1), "s1")).toBe(true);
+    expect(s.service.ownEnd(ref(1), "s2")).toBe(false);
+    expect(s.service.ownEnd(ref(1))).toBe(false);
+    s.details.set(2, detail(2));
+    s.provider.action.mockRejectedValueOnce(new Error("auto-merge is off"));
+    await expect(
+      s.service.action("p1", ref(2), "enable-auto-merge", {
+        expectedHeadSha: HEAD,
+        sessionId: "s1",
+      }),
+    ).rejects.toThrow("auto-merge is off");
+    expect(s.service.ownEnd(ref(2), "s1")).toBe(false);
+    await s.service.action("p1", ref(2), "enable-auto-merge", {
+      expectedHeadSha: HEAD,
+      sessionId: "s1",
+    });
+    expect(s.service.ownEnd(ref(2), "s1")).toBe(true);
+  });
+
+  it("keeps a detail read across a write from storing the old snapshot again", async () => {
+    const s = setup();
+    s.details.set(1, detail(1, { title: "old" }));
+    let release: (() => void) | undefined;
+    s.provider.detail.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return detail(1, { title: "old" });
+    });
+    const reading = s.service.detail("p1", ref(1), true);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    s.details.set(1, detail(1, { title: "new" }));
+    await s.service.edit("p1", ref(1), { title: "new" });
+    release!();
+    await reading;
+    const [snapshot] = (await s.service.snapshots("p1", [ref(1)])).snapshots;
+    expect(snapshot).toMatchObject({ title: "new" });
+  });
+
+  it("keys the whole pull request diff by its base and head", async () => {
+    const s = setup();
+    s.details.set(1, detail(1));
+    await s.service.diff("p1", ref(1));
+    await s.service.diff("p1", ref(1));
+    expect(s.provider.diff).toHaveBeenCalledTimes(1);
+    // Retargeted to another base on the same head: a new diff.
+    s.details.set(1, detail(1, { baseBranch: "release" }));
+    await s.service.snapshots("p1", [ref(1)], true);
+    await s.service.diff("p1", ref(1));
+    expect(s.provider.diff).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the draft's unsent line comments when a review is sent without them", async () => {
+    const s = setup();
+    s.details.set(1, detail(1));
+    const comment = { id: "d1", path: "x", side: "new" as const, line: 3, body: "Rename" };
+    await s.service.setDraft("p1", {
+      ref: ref(1),
+      headSha: HEAD,
+      body: "",
+      comments: [comment],
+    });
+    // An approval from the phone carries a verdict only.
+    await s.service.submitReview("p1", ref(1), {
+      expectedHeadSha: HEAD,
+      verdict: "approve",
+      body: "",
+    });
+    expect((await s.service.draft(ref(1))).draft?.comments).toEqual([comment]);
+    await s.service.submitReview("p1", ref(1), {
+      expectedHeadSha: HEAD,
+      verdict: "comment",
+      body: "",
+      comments: [{ ...comment, id: "c1" }],
+    });
+    expect((await s.service.draft(ref(1))).draft).toBeNull();
+  });
 });
 
 describe("links, watches and the legacy trio", () => {
@@ -423,7 +513,7 @@ describe("the one poll", () => {
     expect(s.provider.fingerprints).not.toHaveBeenCalled();
   });
 
-  it("hands watched pull requests to the watch engine and drops merged ones", async () => {
+  it("hands watched pull requests to the watch engine and drops merged ones once unwatched", async () => {
     const s = setup();
     s.details.set(2, detail(2));
     s.prints.set(2, print(2));
@@ -451,10 +541,116 @@ describe("the one poll", () => {
       expect.objectContaining({ state: "merged" }),
       activity,
     );
+    // The watch engine ends the watch on that read; then the pull request leaves the poll.
+    await s.service.watchSet("p1", { linkId: link.id, watching: false });
     s.provider.fingerprints.mockClear();
     s.clock.now += WATCHED_QUIET_CADENCE_MS;
     await s.service.sweep.tick();
     expect(s.provider.fingerprints).not.toHaveBeenCalled();
+  });
+
+  it("keeps a watched pull request merged outside the poll until its watch reads the end", async () => {
+    const s = setup();
+    s.details.set(2, detail(2));
+    s.prints.set(2, print(2));
+    const { link } = await s.service.linkSet("p1", "s1", ref(2));
+    await s.service.watchSet("p1", { linkId: link.id, watching: true, until: "merged" });
+    const swept = vi.fn();
+    s.service.onSwept = swept;
+    s.advance(OBSERVED_LEASE_MS + 1);
+    await s.service.sweep.tick();
+    expect(swept).toHaveBeenCalledTimes(1);
+    // A client (or a merge through Bycoda) sees the merge before the poll does.
+    s.details.set(2, detail(2, { state: "merged" }));
+    s.prints.set(2, print(2, "merged", "r1", "merged"));
+    await s.service.detail("p1", ref(2), true);
+    s.advance(ACTIVE_CADENCE_MS);
+    await s.service.sweep.tick();
+    expect(swept).toHaveBeenLastCalledWith(
+      ref(2),
+      expect.objectContaining({ state: "merged" }),
+      activity,
+    );
+  });
+
+  it("reads a watched pull request from GitHub after a restart instead of day-old cache", async () => {
+    const s = setup();
+    s.details.set(3, detail(3, { title: "old" }));
+    s.prints.set(3, print(3));
+    await s.service.detail("p1", ref(3));
+    const { link } = await s.service.linkSet("p1", "s1", ref(3));
+    await s.service.watchSet("p1", { linkId: link.id, watching: true });
+    s.details.set(3, detail(3, { title: "new" }));
+    s.advance(2 * 60 * 60_000);
+    const swept = vi.fn();
+    s.service.onSwept = swept;
+    await s.service.sweep.tick();
+    expect(swept).toHaveBeenCalledWith(ref(3), expect.objectContaining({ title: "new" }), activity);
+  });
+
+  it("does not take a status change as seen until a current read shows it", async () => {
+    const s = setup();
+    s.details.set(4, detail(4, { title: "before" }));
+    s.prints.set(4, print(4));
+    const { link } = await s.service.linkSet("p1", "s1", ref(4));
+    await s.service.watchSet("p1", { linkId: link.id, watching: true });
+    const swept = vi.fn();
+    s.service.onSwept = swept;
+    s.advance(OBSERVED_LEASE_MS + 1);
+    await s.service.sweep.tick();
+    expect(swept).toHaveBeenCalledTimes(1);
+    // The status changes, but the reread fails and only the stale cache answers.
+    s.details.set(4, detail(4, { title: "after" }));
+    s.prints.set(4, print(4, "s2"));
+    s.provider.detail.mockRejectedValueOnce(pullRequestError("NETWORK", "offline"));
+    s.advance(ACTIVE_CADENCE_MS);
+    await s.service.sweep.tick();
+    expect(swept).toHaveBeenCalledTimes(1);
+    // The next tick reads again and evaluates the new detail.
+    s.advance(ACTIVE_CADENCE_MS);
+    await s.service.sweep.tick();
+    expect(swept).toHaveBeenLastCalledWith(
+      ref(4),
+      expect.objectContaining({ title: "after" }),
+      activity,
+    );
+  });
+
+  it("rereads after a rerun before a watch evaluates, even when the fingerprint is unchanged", async () => {
+    const s = setup();
+    s.details.set(5, detail(5));
+    s.prints.set(5, print(5));
+    const { link } = await s.service.linkSet("p1", "s1", ref(5));
+    await s.service.watchSet("p1", { linkId: link.id, watching: true });
+    const swept = vi.fn();
+    s.service.onSwept = swept;
+    s.advance(OBSERVED_LEASE_MS + 1);
+    await s.service.sweep.tick();
+    await s.service.checksRerun("p1", ref(5), { failed: true });
+    const rerun = detail(5, {
+      checkRuns: [{ id: "c1", name: "lint", required: false, status: "running" }],
+    });
+    s.details.set(5, rerun);
+    s.advance(ACTIVE_CADENCE_MS);
+    await s.service.sweep.tick();
+    expect(swept).toHaveBeenLastCalledWith(
+      ref(5),
+      expect.objectContaining({ checkRuns: rerun.checkRuns }),
+      activity,
+    );
+  });
+
+  it("announces a linked pull request's current state on the first tick", async () => {
+    const s = setup();
+    s.details.set(6, detail(6));
+    s.prints.set(6, print(6));
+    await s.service.linkSet("p1", "s1", ref(6));
+    s.advance(OBSERVED_LEASE_MS + 1);
+    await s.service.sweep.tick();
+    expect(s.service.refreshSnapshot("p1").changes.at(-1)).toMatchObject({
+      reason: "poll",
+      parts: ["snapshot", "detail", "checks"],
+    });
   });
 
   it("polls a pull request that is only linked every five minutes", async () => {

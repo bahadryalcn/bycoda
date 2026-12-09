@@ -14,6 +14,10 @@ export const SLOW_DEADLINE_MS = 60_000;
 const CONCURRENCY = 6;
 const ETAG_ENTRIES = 512;
 const ETAG_TTL_MS = 60 * 60_000;
+/** Larger bodies (big file lists, long comment pages) are not kept for revalidation. */
+export const ETAG_BODY_BYTES = 256 * 1024;
+/** What the ETag store holds at most, counted in response bytes. */
+export const ETAG_TOTAL_BYTES = 16 * 1024 * 1024;
 /** Error bodies are read only this far; they are short JSON documents. */
 const ERROR_BODY_BYTES = 64 * 1024;
 
@@ -77,7 +81,7 @@ class Gate {
   }
 }
 
-type EtagEntry = { etag: string; body: unknown; at: number };
+type EtagEntry = { etag: string; body: unknown; at: number; bytes: number };
 
 const isAbort = (error: unknown) =>
   error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError");
@@ -174,6 +178,7 @@ export class GithubHttp {
   private readonly now: () => number;
   private readonly gate: Gate;
   private readonly etags = new Map<string, EtagEntry>();
+  private etagBytes = 0;
 
   constructor(private readonly deps: GithubHttpDeps) {
     this.now = deps.now ?? (() => Date.now());
@@ -256,7 +261,8 @@ export class GithubHttp {
     const method = options.method ?? "GET";
     const accept = options.accept ?? JSON_MEDIA;
     const url = this.url(path, options.query);
-    const key = method === "GET" ? `${accept} ${url}` : undefined;
+    // A diff is read once per head and can be megabytes; it is never kept for revalidation.
+    const key = method === "GET" && accept !== DIFF_MEDIA ? `${accept} ${url}` : undefined;
     const cached = key ? this.etagEntry(key) : undefined;
     const headers: Record<string, string> = { accept };
     if (cached) headers["if-none-match"] = cached.etag;
@@ -275,7 +281,12 @@ export class GithubHttp {
       // Some writes (reruns, approvals) answer 201/202 with an empty body.
       const body: unknown = as === "text" ? text : text.trim() ? JSON.parse(text) : undefined;
       const etag = response.headers.get("etag");
-      if (key && etag) this.remember(key, { etag, body, at: this.now() });
+      if (key) {
+        const bytes = Buffer.byteLength(text);
+        if (etag && bytes <= ETAG_BODY_BYTES)
+          this.remember(key, { etag, body, at: this.now(), bytes });
+        else this.forget(key);
+      }
       return body;
     });
   }
@@ -283,16 +294,25 @@ export class GithubHttp {
   private etagEntry(key: string): EtagEntry | undefined {
     const entry = this.etags.get(key);
     if (!entry) return undefined;
-    this.etags.delete(key);
+    this.forget(key);
     if (this.now() - entry.at > ETAG_TTL_MS) return undefined;
-    this.etags.set(key, entry);
+    this.remember(key, entry);
     return entry;
   }
 
-  private remember(key: string, entry: EtagEntry) {
+  private forget(key: string) {
+    const entry = this.etags.get(key);
+    if (!entry) return;
     this.etags.delete(key);
+    this.etagBytes -= entry.bytes;
+  }
+
+  private remember(key: string, entry: EtagEntry) {
+    this.forget(key);
     this.etags.set(key, entry);
-    while (this.etags.size > ETAG_ENTRIES) this.etags.delete(this.etags.keys().next().value!);
+    this.etagBytes += entry.bytes;
+    while (this.etags.size > ETAG_ENTRIES || this.etagBytes > ETAG_TOTAL_BYTES)
+      this.forget(this.etags.keys().next().value!);
   }
 
   private async send<R>(

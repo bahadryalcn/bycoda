@@ -29,6 +29,7 @@ function fixture(deviceName: string) {
     workspacePolicy: { update: vi.fn(async () => ({})) },
     scopedDesktopCall: vi.fn(async () => ({})),
     nativeWorkspacesService: { call: vi.fn(async () => ({})) },
+    pullRequests: { sessionArchived: vi.fn(async () => {}) },
   };
   const request = (method: string, params: Record<string, unknown>) => ({
     input: { method },

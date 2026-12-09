@@ -66,7 +66,10 @@ Azure DevOps keep their native Inbox reads.
 - Background reads respect the quota reserve and rate-limit pauses; interactive reads may use the
   remainder.
 - Review guide checkouts run with hooks disabled, outside managed workspaces, and are removed
-  in a finally block and swept at Host start.
+  in a finally block and swept at Host start. Checkouts are untrusted: agent config is
+  stripped; the model runs read-only, user settings only, outside the shared prompt queue.
+- An outdated Host (no `pullRequests.service.v1`) hides PR data and never blocks Create PR.
+- Watches evaluate only fresh GitHub detail; transport or sign-in failures never end them.
 
 ## Focused checks
 

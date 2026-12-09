@@ -179,9 +179,23 @@ export class PullRequestReadCache {
     };
   }
 
-  /** Stores a value read elsewhere (the poll's batch read). */
-  write<T>(ref: PullRequestRef, part: CachePart, loaded: CacheLoadResult<T>, variant?: string) {
-    this.store(cacheKey(ref, part, variant), part, loaded, this.now());
+  /**
+   * Stores a value read elsewhere. With `since` (a `generationOf` taken before that read
+   * started), a value read across an `invalidate` is dropped like an in-flight read's.
+   */
+  write<T>(
+    ref: PullRequestRef,
+    part: CachePart,
+    loaded: CacheLoadResult<T>,
+    options: { variant?: string; since?: number } = {},
+  ) {
+    if (options.since !== undefined && this.generationOf(ref) !== options.since) return;
+    this.store(cacheKey(ref, part, options.variant), part, loaded, this.now());
+  }
+
+  /** The invalidation generation of one pull request, for `write`'s `since`. */
+  generationOf(ref: PullRequestRef): number {
+    return this.generation(pullRequestKey(ref));
   }
 
   /**

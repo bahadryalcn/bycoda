@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { formatNumber, useT } from "../../../shared/i18n";
+import { useFormat, useT } from "../../../shared/i18n";
 import type { PullRequestDetail } from "../../../shared/model/host-contracts/pull-requests";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { PrChecksActions } from "./PrChecksActions";
 import { PrPeopleSection } from "./PrPeopleSection";
 
 type Props = {
@@ -41,6 +42,7 @@ export function PrSummaryTab({
   revealChecks = 0,
 }: Props) {
   const t = useT();
+  const { formatNumber } = useFormat();
   const checksSection = useRef<HTMLElement>(null);
   const [checksOpen, setChecksOpen] = useState(true);
   const [revealed, setRevealed] = useState(revealChecks);
@@ -73,7 +75,10 @@ export function PrSummaryTab({
           variant="plain"
           weight="medium"
         >
-          <div className="pt-1">{checks}</div>
+          <div className="pt-1">
+            {detail ? <PrChecksActions cwd={cwd} detail={detail} /> : null}
+            {checks}
+          </div>
         </Disclosure>
       </section>
       <section aria-label={t("Comments")} className="flex min-w-0 flex-col gap-2" data-pr-comments>

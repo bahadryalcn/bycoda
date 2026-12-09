@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "先に指示を変更してください。",
   "Watch pull request #{p0}": "プルリクエスト #{p0} を監視",
   "Wake this chat when the checks finish": "チェックが終わったらこのチャットを再開",
-  "Could not watch this pull request.": "このプルリクエストを監視できませんでした。"
+  "Could not watch this pull request.": "このプルリクエストを監視できませんでした。",
+  "Update bycoda Host to see pull requests.": "プルリクエストを表示するには bycoda Host を更新してください。",
+  "Open the project to see checks.": "チェックを表示するにはプロジェクトを開いてください。",
+  "Loading the review draft…": "レビューの下書きを読み込んでいます…",
+  "Could not load the review draft.": "レビューの下書きを読み込めませんでした。",
+  "Approve this pull request?": "このプルリクエストを承認しますか？",
+  "Request changes?": "変更を依頼しますか？",
+  "Your approval is published on GitHub for the reviewed head.": "承認はレビュー済みの head に対して GitHub に公開されます。",
+  "Your review is published on GitHub and asks for changes before merging.": "レビューは GitHub に公開され、マージ前に変更を依頼します。",
+  "Rerun failed": "失敗を再実行",
+  "Approve workflows": "ワークフローを承認",
+  "Approve workflows?": "ワークフローを承認しますか？",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "保留中のワークフロー実行が、コントリビューターのコードでこのリポジトリのランナー上で開始されます。",
+  "No failed checks to rerun.": "再実行する失敗したチェックはありません。",
+  "Rerunning checks: {p0}": "チェックを再実行中: {p0}",
+  "Could not update the checks.": "チェックを更新できませんでした。"
 }

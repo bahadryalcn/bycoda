@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Сначала измените инструкции.",
   "Watch pull request #{p0}": "Наблюдать за pull request #{p0}",
   "Wake this chat when the checks finish": "Разбудить этот чат, когда проверки завершатся",
-  "Could not watch this pull request.": "Не удалось начать наблюдение за этим pull request."
+  "Could not watch this pull request.": "Не удалось начать наблюдение за этим pull request.",
+  "Update bycoda Host to see pull requests.": "Обновите bycoda Host, чтобы видеть pull request.",
+  "Open the project to see checks.": "Откройте проект, чтобы увидеть проверки.",
+  "Loading the review draft…": "Загрузка черновика ревью…",
+  "Could not load the review draft.": "Не удалось загрузить черновик ревью.",
+  "Approve this pull request?": "Одобрить этот pull request?",
+  "Request changes?": "Запросить правки?",
+  "Your approval is published on GitHub for the reviewed head.": "Ваше одобрение публикуется в GitHub для проверенной вершины.",
+  "Your review is published on GitHub and asks for changes before merging.": "Ваше ревью публикуется в GitHub и запрашивает правки до слияния.",
+  "Rerun failed": "Перезапустить упавшие",
+  "Approve workflows": "Одобрить workflow",
+  "Approve workflows?": "Одобрить workflow?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "Задержанные запуски workflow стартуют на раннерах этого репозитория с кодом участника.",
+  "No failed checks to rerun.": "Нет упавших проверок для перезапуска.",
+  "Rerunning checks: {p0}": "Перезапуск проверок: {p0}",
+  "Could not update the checks.": "Не удалось обновить проверки."
 }

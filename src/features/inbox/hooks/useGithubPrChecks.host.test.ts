@@ -5,12 +5,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useGithubPrChecks, type GithubPrChecksView } from "./useGithubPrChecks";
 import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 
-const { hostFeatureRequest, fetchPrChecks } = vi.hoisted(() => ({
+const { hostFeatureRequest, hostSupports, fetchPrChecks } = vi.hoisted(() => ({
   hostFeatureRequest: vi.fn(),
+  hostSupports: vi.fn(),
   fetchPrChecks: vi.fn(),
 }));
 vi.mock("../../connections/public/hostFeatureClient", () => ({
   hostFeatureRequest,
+  hostSupports,
   featureHost: vi.fn(),
 }));
 vi.mock("../model/prChecks", () => ({ fetchPrChecks }));
@@ -47,6 +49,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers();
   hostFeatureRequest.mockReset().mockResolvedValue(detail);
+  hostSupports.mockReset().mockResolvedValue(true);
   fetchPrChecks.mockReset();
   root = createRoot(document.createElement("div"));
 });
@@ -97,6 +100,15 @@ it("reports nothing while disabled, even with the pull request cached", async ()
   await render({ ...base, repo: "not-a-repository" });
   expect(view.checks).toBeNull();
   expect(hostFeatureRequest).toHaveBeenCalledTimes(1);
+});
+
+it("says why GitHub checks cannot be read instead of reporting no checks", async () => {
+  await render({ ...base, cwd: "" });
+  expect(view).toMatchObject({ checks: null, loading: false, unavailable: "project" });
+  hostSupports.mockResolvedValue(false);
+  await render(base);
+  expect(view).toMatchObject({ checks: null, loading: false, unavailable: "host" });
+  expect(hostFeatureRequest).not.toHaveBeenCalled();
 });
 
 it("keeps GitLab and Azure DevOps on their native reads", async () => {

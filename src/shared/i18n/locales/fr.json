@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Modifiez d'abord les instructions.",
   "Watch pull request #{p0}": "Suivre la demande de tirage #{p0}",
   "Wake this chat when the checks finish": "Réveiller cette discussion à la fin des vérifications",
-  "Could not watch this pull request.": "Impossible de suivre cette demande de tirage."
+  "Could not watch this pull request.": "Impossible de suivre cette demande de tirage.",
+  "Update bycoda Host to see pull requests.": "Mettez à jour bycoda Host pour voir les demandes de tirage.",
+  "Open the project to see checks.": "Ouvrez le projet pour voir les vérifications.",
+  "Loading the review draft…": "Chargement du brouillon de relecture…",
+  "Could not load the review draft.": "Impossible de charger le brouillon de relecture.",
+  "Approve this pull request?": "Approuver cette demande de tirage ?",
+  "Request changes?": "Demander des modifications ?",
+  "Your approval is published on GitHub for the reviewed head.": "Votre approbation est publiée sur GitHub pour le head relu.",
+  "Your review is published on GitHub and asks for changes before merging.": "Votre relecture est publiée sur GitHub et demande des modifications avant la fusion.",
+  "Rerun failed": "Relancer les échecs",
+  "Approve workflows": "Approuver les workflows",
+  "Approve workflows?": "Approuver les workflows ?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "Les exécutions retenues démarrent sur les runners de ce dépôt avec le code du contributeur.",
+  "No failed checks to rerun.": "Aucune vérification en échec à relancer.",
+  "Rerunning checks: {p0}": "Relance des vérifications : {p0}",
+  "Could not update the checks.": "Impossible de mettre à jour les vérifications."
 }

@@ -16374,5 +16374,20 @@
   "Change the instructions first.": "Hãy thay đổi chỉ dẫn trước.",
   "Watch pull request #{p0}": "Theo dõi pull request #{p0}",
   "Wake this chat when the checks finish": "Đánh thức cuộc trò chuyện này khi kiểm tra xong",
-  "Could not watch this pull request.": "Không thể theo dõi pull request này."
+  "Could not watch this pull request.": "Không thể theo dõi pull request này.",
+  "Update bycoda Host to see pull requests.": "Cập nhật bycoda Host để xem pull request.",
+  "Open the project to see checks.": "Mở dự án để xem các kiểm tra.",
+  "Loading the review draft…": "Đang tải bản nháp review…",
+  "Could not load the review draft.": "Không thể tải bản nháp review.",
+  "Approve this pull request?": "Phê duyệt pull request này?",
+  "Request changes?": "Yêu cầu chỉnh sửa?",
+  "Your approval is published on GitHub for the reviewed head.": "Phê duyệt của bạn được đăng lên GitHub cho head đã review.",
+  "Your review is published on GitHub and asks for changes before merging.": "Review của bạn được đăng lên GitHub và yêu cầu chỉnh sửa trước khi hợp nhất.",
+  "Rerun failed": "Chạy lại mục lỗi",
+  "Approve workflows": "Phê duyệt workflow",
+  "Approve workflows?": "Phê duyệt workflow?",
+  "The held workflow runs start on this repository's runners with the contributor's code.": "Các lượt chạy workflow đang chờ sẽ bắt đầu trên runner của kho này với mã của người đóng góp.",
+  "No failed checks to rerun.": "Không có kiểm tra lỗi nào để chạy lại.",
+  "Rerunning checks: {p0}": "Đang chạy lại kiểm tra: {p0}",
+  "Could not update the checks.": "Không thể cập nhật các kiểm tra."
 }

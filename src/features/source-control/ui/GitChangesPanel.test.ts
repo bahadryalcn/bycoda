@@ -23,7 +23,9 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
   openUrl: vi.fn(async () => {}),
 }));
 
-const { invalidateWatchedFiles, branchPr } = vi.hoisted(() => ({
+const { invalidateWatchedFiles, branchPr, prService } = vi.hoisted(() => ({
+  /** Whether the Host serves pull requests; an outdated one answers false. */
+  prService: { supported: true },
   invalidateWatchedFiles: vi.fn(),
   /** The branch's pull request as tests steer it; the Host mock below answers with it. */
   branchPr: vi.fn(async (_cwd: string): Promise<GitPr | null> => null),
@@ -102,6 +104,7 @@ vi.mock("../../inbox/model/inboxSelfActivity", () => ({
 vi.mock("../../connections/public/hostFeatureClient", async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import("../../connections/public/hostFeatureClient")>()),
+    hostSupports: vi.fn(async () => prService.supported),
     hostFeatureRequest: vi.fn(async (cwd: string, _capability: string, method: string) => {
       if (method !== "pullRequests.forBranch") throw new Error(`Unexpected ${method}`);
       const pr = await branchPr(cwd);
@@ -311,6 +314,7 @@ beforeEach(() => {
   resetGitPanelState();
   resetGitResourceCache();
   vi.mocked(branchPr).mockReset().mockResolvedValue(null);
+  prService.supported = true;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
@@ -1911,6 +1915,24 @@ describe("GitChangesPanel loading and publication recovery", () => {
     );
     expect(container.textContent).not.toContain("Couldn’t check pull request");
     expect(create().disabled).toBe(false);
+  });
+
+  it("allows creation without asking an outdated Host for the branch's pull request", async () => {
+    prService.supported = false;
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        remote: "origin",
+        upstream: "origin/feature/pull",
+        aheadOfDefault: 1,
+      }),
+    );
+    await renderPanel("/repo-pr-outdated-host");
+    expect(branchPr).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Couldn’t check pull request");
+    const create = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Create PR",
+    );
+    expect(create?.disabled).toBe(false);
   });
 
   it("drops the pushed count when Push finishes, before the reload answers", async () => {

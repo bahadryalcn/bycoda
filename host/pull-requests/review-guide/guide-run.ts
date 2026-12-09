@@ -7,6 +7,10 @@ import {
 import { economicalGitChoice } from "../../../src/features/source-control/model/gitGenerationChoice";
 import { registerBuiltinHarnesses } from "../../../src/integrations/harness/core/register";
 import { runHarnessTextPrompt } from "../../../src/integrations/harness/core/registry";
+import {
+  NATIVE_TOOLS_KEY,
+  NATIVE_TOOLS_READ_ONLY,
+} from "../../../src/integrations/harness/core/nativeToolLimits";
 import type { AgentModel } from "../../../src/shared/model/agentModel";
 import type { ReviewGuideSettings } from "../../../src/shared/model/host-contracts/pull-requests";
 import { firstProviderOn } from "../../providers/disabled-providers";
@@ -73,7 +77,11 @@ export async function pickGuideModel(
   };
 }
 
-/** Runs the guide prompt read-only in the checkout and returns the answer and the model used. */
+/**
+ * Runs the guide prompt in the pull request's checkout and returns the answer and the model used.
+ * The checkout is someone else's files: the run gets its own process, loads no project settings
+ * from it, works in plan mode and keeps only the tools that read.
+ */
 export async function runGuide(
   input: {
     checkout: string;
@@ -90,11 +98,14 @@ export async function runGuide(
     cwd: input.checkout,
     harness: choice.harness,
     model: nativeModelId(choice.model),
-    modelSettings: mergeModelSettings(choice.model, choice.modelSettings),
+    modelSettings: {
+      ...mergeModelSettings(choice.model, choice.modelSettings),
+      [NATIVE_TOOLS_KEY]: NATIVE_TOOLS_READ_ONLY,
+    },
     ...(choice.providerAccountId ? { providerAccountId: choice.providerAccountId } : {}),
-    // Read-only tools: the model reads the checkout and never changes it.
     intent: "plan",
     ephemeral: true,
+    untrustedCwd: true,
     prompt: input.prompt,
     timeoutMs: RUN_MS,
     ...(input.signal ? { signal: input.signal } : {}),

@@ -11,6 +11,7 @@ import {
 import { failureFields } from "../../diagnostics/failure-fields";
 import { createLogger } from "../../diagnostics/logger";
 import type { PullRequestService } from "../pull-request-service";
+import type { GithubRemotes } from "../pull-request-git";
 import { pullRequestKey, pullRequestUrl } from "../pull-request-ref";
 import type { GuideCheckout, GuideCheckoutInput } from "./guide-checkout";
 import { normalizeGuideStops, parseGuideJson } from "./guide-normalize";
@@ -28,8 +29,8 @@ export type ReviewGuideJobPorts = {
   store: ReviewGuideStore;
   pullRequests: Pick<PullRequestService, "detail" | "activity" | "changed" | "notice">;
   projectCwd(projectId: string): Promise<string>;
-  /** `owner/name` of the checkout's github.com `origin` and `upstream` remotes. */
-  remotes(cwd: string): Promise<{ origin?: string; upstream?: string }>;
+  /** The checkout's github.com repositories and the remote names behind them. */
+  remotes(cwd: string): Promise<GithubRemotes>;
   checkout(input: GuideCheckoutInput): Promise<GuideCheckout>;
   /** Removes what runs of a stopped Host left behind; done once before the first checkout. */
   sweep?(): Promise<unknown>;
@@ -186,9 +187,9 @@ export class ReviewGuideJobs {
     const repo = ref.repo.toLowerCase();
     const remote =
       remotes.upstream?.toLowerCase() === repo
-        ? "upstream"
+        ? (remotes.upstreamRemote ?? "upstream")
         : remotes.origin?.toLowerCase() === repo
-          ? "origin"
+          ? (remotes.originRemote ?? "origin")
           : undefined;
     if (!remote)
       throw pullRequestError(
@@ -255,6 +256,7 @@ export class ReviewGuideJobs {
       const diff = await checkout.diff();
       if (!diff.files.length)
         throw pullRequestError("FAILED", "The pull request changes no files.");
+      const patch = await checkout.patch();
       // Settled threads only add context; the guide is written without them when unreadable.
       const threads = await this.ports.pullRequests
         .activity(context.projectId, run.ref)
@@ -269,6 +271,7 @@ export class ReviewGuideJobs {
         baseSha: checkout.baseSha,
         headSha: run.headSha,
         files: diff.files,
+        patch,
         threads,
         ...(context.settings.instructions ? { instructions: context.settings.instructions } : {}),
       });

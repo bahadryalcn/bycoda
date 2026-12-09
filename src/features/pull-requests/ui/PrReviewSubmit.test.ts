@@ -12,10 +12,13 @@ import type {
 import { fixturePullRequestDetail } from "../../../../tests/browser/support/pullRequestHost";
 import { pullRequestKeys } from "../model/pullRequestQueries";
 
-const mocks = vi.hoisted(() => ({ request: vi.fn() }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), confirm: vi.fn() }));
 vi.mock("../model/pullRequestClient", async (original) => ({
   ...(await original<object>()),
   pullRequestRequest: mocks.request,
+}));
+vi.mock("../../../shared/ui/ConfirmDialog", () => ({
+  useConfirm: () => ({ confirm: mocks.confirm, dialog: null }),
 }));
 vi.mock("../hooks/usePullRequestInterest", () => ({ usePullRequestInterest: () => {} }));
 
@@ -91,6 +94,7 @@ describe("PrReviewSubmit", () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     client.clear();
     mocks.request.mockReset();
+    mocks.confirm.mockReset().mockResolvedValue(true);
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -118,6 +122,9 @@ describe("PrReviewSubmit", () => {
     await type("Please rename");
     expect(unavailable("request-changes")).toBe(false);
     await act(async () => button("request-changes").click());
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Request changes?", details: "Reviewed head: aaaaaaa" }),
+    );
 
     await vi.waitFor(() =>
       expect(mocks.request).toHaveBeenCalledWith("/repo", "pullRequests.review.submit", {
@@ -156,6 +163,42 @@ describe("PrReviewSubmit", () => {
     expect(
       client.getQueryData<ReviewDraft>(pullRequestKeys.part("/repo", "draft", REF))?.comments,
     ).toEqual([COMMENT]);
+  });
+
+  it("sends nothing until the stored draft is read", async () => {
+    let answerDraft!: (value: { draft: ReviewDraft }) => void;
+    mocks.request.mockImplementation((_cwd: string, method: string) => {
+      if (method === "pullRequests.review.draft.get")
+        return new Promise((resolve) => {
+          answerDraft = resolve;
+        });
+      return Promise.resolve({ reviewId: "r1" });
+    });
+    await render();
+    expect(unavailable("approve")).toBe(true);
+    expect(unavailable("comment")).toBe(true);
+    await act(async () =>
+      answerDraft({
+        draft: { ref: REF, headSha: HEAD, body: "", updatedAt: 1, comments: [COMMENT] },
+      }),
+    );
+    await vi.waitFor(() => expect(unavailable("approve")).toBe(false));
+  });
+
+  it("asks before an approval and sends nothing when the owner cancels", async () => {
+    answer(null, () => ({ reviewId: "r1" }));
+    mocks.confirm.mockResolvedValue(false);
+    await render();
+    await vi.waitFor(() => expect(unavailable("approve")).toBe(false));
+    await act(async () => button("approve").click());
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Approve this pull request?" }),
+    );
+    expect(mocks.request).not.toHaveBeenCalledWith(
+      "/repo",
+      "pullRequests.review.submit",
+      expect.anything(),
+    );
   });
 
   it("holds the review while line comments belong to an older head", async () => {
