@@ -1144,9 +1144,9 @@ test("main and worktrees remain separate and usable in narrow and wide Changes p
   const panel = page.locator('[data-workspace-source-control="G:/wallet/api"]');
   await expect(panel).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch worktree", exact: true })).toContainText(
-    "main",
+    "2 wt",
   );
-  await expect(panel.locator('[role="tab"]')).toHaveCount(0);
+  await expect(panel.locator("[data-repository-switch]")).toHaveCount(0);
   for (const width of [390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await expect
@@ -1169,19 +1169,18 @@ test("main and worktrees remain separate and usable in narrow and wide Changes p
   });
 });
 
-test("workspace Git stays in the main panel with 1-line repository tabs and focused rebase", async ({
+test("workspace Git stays in the main panel with inline repository pills and focused rebase", async ({
   page,
 }, testInfo) => {
   await page.getByRole("button", { name: "Open wallet", exact: true }).click();
   const panel = page.locator('[data-workspace-source-control="G:/wallet"]');
   await expect(panel).toBeVisible();
-  const apiTab = panel.locator('[role="tab"][data-tab-value="G:/wallet/api"]');
-  const mobileTab = panel.locator('[role="tab"][data-tab-value="G:/wallet/mobile"]');
-  await expect(panel.locator('[role="tab"]')).toHaveCount(2);
-  await expect(apiTab).toHaveAttribute("aria-selected", "true");
+  const mobileSwitch = panel.locator('[data-repository-switch="G:/wallet/mobile"]');
+  await expect(panel).toHaveAttribute("data-active-repository", "G:/wallet/api");
+  await expect(mobileSwitch).toBeVisible();
   await expect(panel.getByRole("textbox", { name: "Commit message", exact: true })).toBeVisible();
-  await mobileTab.click();
-  await expect(mobileTab).toHaveAttribute("aria-selected", "true");
+  await mobileSwitch.click();
+  await expect(panel).toHaveAttribute("data-active-repository", "G:/wallet/mobile");
   await expect(panel.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({
@@ -1194,7 +1193,7 @@ test("workspace Git stays in the main panel with 1-line repository tabs and focu
   await panel.evaluate((element) => {
     element.parentElement!.style.width = "520px";
   });
-  await apiTab.click();
+  await panel.locator('[data-repository-switch="G:/wallet/api"]').click();
   await panel.getByRole("button", { name: "same.ts", exact: true }).first().click();
   await expect(page.getByRole("status", { name: "Selected review" })).toHaveText(
     "diff:G:/wallet/api:G:/wallet/api/same.ts",

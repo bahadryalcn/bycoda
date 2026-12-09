@@ -16463,5 +16463,9 @@
   "Shade every other session row in the sidebar.": "Kenar çubuğundaki oturum satırlarını sırasıyla tonlar.",
   "Shade every other session folder row in the sidebar.": "Kenar çubuğundaki oturum klasörü satırlarını sırasıyla tonlar.",
   "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Alternatif satırlar için ton gücü. Üzerine gelme, seçili satır ve özel renkler üstte görünür kalır.",
-  "No open pull request": "Açık pull request yok"
+  "No open pull request": "Açık pull request yok",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "Repo ara…",
+  "No matching repositories": "Eşleşen repo yok",
+  "PR": "PR"
 }

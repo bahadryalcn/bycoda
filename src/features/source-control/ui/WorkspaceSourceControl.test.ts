@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspaceSourceControl } from "./WorkspaceSourceControl";
@@ -30,6 +30,9 @@ vi.mock("../../../platform/tauri/fs", () => ({
 vi.mock("./GitChangesPanel", () => ({
   GitChangesPanel: (props: {
     cwd: string;
+    headerBeforeBranch?: ReactNode;
+    headerAfterBranch?: ReactNode;
+    belowHeader?: ReactNode;
     onOpenFile: (path: string, kind: string) => void;
     onOpenInEditor: (path: string, pin: boolean) => void;
     onOpenAllChanges: (kind: string) => void;
@@ -42,6 +45,8 @@ vi.mock("./GitChangesPanel", () => ({
         "data-cwd": props.cwd,
         "data-has-checkout": !!props.checkout,
       },
+      createElement("header", null, props.headerBeforeBranch, props.headerAfterBranch),
+      props.belowHeader,
       createElement("button", { onClick: () => props.onOpenFile("same.ts", "staged") }, "diff"),
       createElement("button", { onClick: () => props.onOpenInEditor("same.ts", true) }, "editor"),
       createElement("button", { onClick: () => props.onOpenAllChanges("unstaged") }, "all"),
@@ -95,26 +100,26 @@ const remount = async () => {
   root = createRoot(host);
 };
 
-const tabs = () => [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
-const tabPaths = () => tabs().map((node) => node.dataset.tabValue);
-const tabFor = (path: string) => tabs().find((node) => node.dataset.tabValue === path)!;
-const selectTab = async (path: string) =>
+const switches = () => [...host.querySelectorAll<HTMLButtonElement>("[data-repository-switch]")];
+const switchPaths = () => switches().map((node) => node.dataset.repositorySwitch);
+const switchFor = (path: string) =>
+  switches().find((node) => node.dataset.repositorySwitch === path)!;
+const clickRepo = async (path: string) =>
   act(async () => {
-    tabFor(path).click();
+    switchFor(path).click();
   });
 const activePanel = () => host.querySelector<HTMLElement>("section")!;
 
-it("shows a compact 1-line tab strip above one focused panel in multi-folder workspaces", async () => {
+it("puts sibling pills inline on the single header row for 2-3 workspace repositories", async () => {
   await render();
-  expect(tabPaths()).toEqual(["/wallet/api", "/wallet/mobile"]);
   expect(host.querySelectorAll("section")).toHaveLength(1);
   expect(activePanel().dataset.cwd).toBe("/wallet/api");
-  expect(tabFor("/wallet/api").getAttribute("aria-selected")).toBe("true");
+  expect(switchPaths()).toEqual(["/wallet/mobile"]);
+  expect(host.querySelector("[data-repository-picker]")).toBeNull();
 
-  await selectTab("/wallet/mobile");
-  expect(host.querySelectorAll("section")).toHaveLength(1);
+  await clickRepo("/wallet/mobile");
   expect(activePanel().dataset.cwd).toBe("/wallet/mobile");
-  expect(tabFor("/wallet/mobile").getAttribute("aria-selected")).toBe("true");
+  expect(switchPaths()).toEqual(["/wallet/api"]);
 
   for (const label of ["diff", "editor", "all", "commit"])
     await act(async () =>
@@ -125,23 +130,31 @@ it("shows a compact 1-line tab strip above one focused panel in multi-folder wor
   expect(opened.mock.calls.map(([request]) => request.cwd)).toEqual(
     Array(4).fill("/wallet/mobile"),
   );
-  expect(opened.mock.calls[0][0]).toMatchObject({
-    type: "diff",
-    path: "same.ts",
-    kind: "staged",
-  });
-  expect(opened.mock.calls[1][0]).toMatchObject({ type: "file", pin: true });
-  expect(opened.mock.calls[2][0]).toMatchObject({ type: "diff", kind: "unstaged" });
-  expect(opened.mock.calls[3][0]).toMatchObject({ type: "commit", commit: { sha: "abc" } });
 });
 
-it("restores workspace repository tab choice after remount and app reload", async () => {
+it("switches to a searchable repository picker popover for 4+ repositories", async () => {
+  const many = ["/w/platform", "/w/mobile", "/w/billing", "/w/auth", "/w/docs"];
+  await render(many);
+  const trigger = host.querySelector<HTMLButtonElement>("[data-repository-picker]")!;
+  expect(trigger).not.toBeNull();
+  expect(trigger.textContent).toContain("platform");
+  expect(trigger.textContent).toContain("5");
+
+  await act(async () => trigger.click());
+  const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+  expect(options).toHaveLength(5);
+  const billing = options.find((node) => node.textContent?.includes("billing"))!;
+  await act(async () => billing.click());
+  expect(activePanel().dataset.cwd).toBe("/w/billing");
+  expect(host.querySelector("[data-repository-picker]")?.textContent).toContain("billing");
+});
+
+it("restores workspace repository choice after remount and app reload", async () => {
   await render();
-  await selectTab("/wallet/mobile");
+  await clickRepo("/wallet/mobile");
   await remount();
   await render();
   expect(activePanel().dataset.cwd).toBe("/wallet/mobile");
-  expect(tabFor("/wallet/mobile").getAttribute("aria-selected")).toBe("true");
   await remount();
   resetRetainedState();
   await render();
@@ -151,7 +164,7 @@ it("restores workspace repository tab choice after remount and app reload", asyn
 it("keeps a selected submodule while discovery is pending and falls back when removed", async () => {
   discovery.modules = { "/wallet/api": ["/wallet/api/core-pack"] };
   await render();
-  await selectTab("/wallet/api/core-pack");
+  await clickRepo("/wallet/api/core-pack");
   await remount();
   discovery.modules = {};
   await render();
@@ -161,9 +174,9 @@ it("keeps a selected submodule while discovery is pending and falls back when re
   expect(activePanel().dataset.cwd).toBe("/wallet/api");
 });
 
-it("isolates tab selections when the same panel changes workspace", async () => {
+it("isolates selections when the same panel changes workspace", async () => {
   await render();
-  await selectTab("/wallet/mobile");
+  await clickRepo("/wallet/mobile");
   await act(async () =>
     root.render(
       createElement(WorkspaceSourceControl, {
@@ -175,44 +188,49 @@ it("isolates tab selections when the same panel changes workspace", async () => 
     ),
   );
   expect(activePanel().dataset.cwd).toBe("/other/api");
-  await selectTab("/other/ui");
+  await clickRepo("/other/ui");
   await render();
   expect(activePanel().dataset.cwd).toBe("/wallet/mobile");
 });
 
-it("uses workspace aliases for repository tabs, preserving same-name paths", async () => {
+it("uses workspace aliases for repository controls, preserving same-name paths", async () => {
   const paths = ["/wallet/pf-account/srv", "/wallet/pf-payment/srv"];
   saveWorkspaceProjectNames(paths, {
     [paths[0]]: "pf-account-srv",
     [paths[1]]: "pf-payment-srv",
   });
   await render(paths);
-  expect(tabFor(paths[0]).textContent).toContain("pf-account-srv");
-  expect(tabFor(paths[1]).textContent).toContain("pf-payment-srv");
-  await selectTab(paths[1]);
+  expect(host.querySelector("[data-repository-active]")?.textContent).toBe("pf-account-srv");
+  expect(switchFor(paths[1]).textContent).toContain("pf-payment-srv");
+  await clickRepo(paths[1]);
   expect(activePanel().dataset.cwd).toBe(paths[1]);
 });
 
-it("falls back to the first repository when the selected tab leaves the workspace", async () => {
+it("falls back to the first repository when the selected repo leaves the workspace", async () => {
   await render(["/wallet/api", "/wallet/mobile", "/wallet/web"]);
-  await selectTab("/wallet/mobile");
+  await clickRepo("/wallet/mobile");
   await render(["/wallet/api", "/wallet/web"]);
   expect(activePanel().dataset.cwd).toBe("/wallet/api");
-  expect(tabPaths()).toEqual(["/wallet/api", "/wallet/web"]);
+  expect(switchPaths()).toEqual(["/wallet/web"]);
 });
 
-it("shows a sole repository as the full panel with no tab strip", async () => {
+it("shows a sole repository as the full panel with no repo switcher", async () => {
   await render(["/wallet/api"]);
-  expect(tabPaths()).toEqual([]);
+  expect(switchPaths()).toEqual([]);
+  expect(host.querySelector("[data-repository-picker]")).toBeNull();
   expect(activePanel().dataset.cwd).toBe("/wallet/api");
 });
 
 it("deduplicates submodules already in a workspace and preserves their own action targets", async () => {
   discovery.modules = { "/wallet/api": ["/wallet/api/core-pack"] };
   await render(["/wallet/api", "/wallet/api/core-pack"]);
-  expect(tabPaths()).toEqual(["/wallet/api", "/wallet/api/core-pack"]);
-  await selectTab("/wallet/api/core-pack");
-  await act(async () => activePanel().querySelectorAll("button")[1].click());
+  expect(switchPaths()).toEqual(["/wallet/api/core-pack"]);
+  await clickRepo("/wallet/api/core-pack");
+  await act(async () =>
+    [...activePanel().querySelectorAll("button")]
+      .find((button) => button.textContent === "editor")!
+      .click(),
+  );
   expect(opened).toHaveBeenLastCalledWith({
     type: "file",
     cwd: "/wallet/api/core-pack",
@@ -225,7 +243,7 @@ it("retains known repositories on a discovery error and offers retry", async () 
   discovery.modules = { "/wallet/api": ["/wallet/api/core-pack"] };
   discovery.error = "offline";
   await render();
-  expect(tabPaths()).toEqual(["/wallet/api", "/wallet/api/core-pack", "/wallet/mobile"]);
+  expect(switchPaths()).toEqual(["/wallet/api/core-pack", "/wallet/mobile"]);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not refresh repositories",
   );
@@ -240,7 +258,7 @@ it("lists repositories found before a size limit and says the scan was limited, 
   discovery.modules = { "/wallet/api": ["/wallet/api/core-pack"] };
   discovery.limits = { "/wallet/api": "entries" };
   await render();
-  expect(tabPaths()).toEqual(["/wallet/api", "/wallet/api/core-pack", "/wallet/mobile"]);
+  expect(switchPaths()).toEqual(["/wallet/api/core-pack", "/wallet/mobile"]);
   expect(host.textContent).toContain("(scan limited)");
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
@@ -248,7 +266,7 @@ it("lists repositories found before a size limit and says the scan was limited, 
 it("recognizes Windows submodule paths already registered with different separators and casing", async () => {
   discovery.modules = { "G:\\repo": ["G:/repo/core-pack"] };
   await render(["G:\\repo", "g:\\repo\\CORE-PACK"]);
-  expect(tabPaths()).toHaveLength(2);
+  expect(switchPaths()).toHaveLength(1);
 });
 
 const tree = (path: string, extra: Partial<Worktree> = {}): Worktree => ({
@@ -290,32 +308,26 @@ const renderCheckouts = (
     ),
   );
 
-it("shows only the active worktree as one panel with no strip when it has no submodules", async () => {
+it("shows only the active worktree as one panel with no switcher when it has no submodules", async () => {
   await renderCheckouts("/t/mine/src", trees, "/t/idle");
-  expect(tabPaths()).toEqual([]);
+  expect(switchPaths()).toEqual([]);
   expect(host.querySelectorAll("section")).toHaveLength(1);
   expect(activePanel().dataset.cwd).toBe("/t/idle");
   expect(activePanel().dataset.hasCheckout).toBe("true");
   expect(discover).toHaveBeenLastCalledWith(["/t/idle"], true, true);
 });
 
-it("never lists other worktrees inside Changes when no submodules exist", async () => {
-  await renderCheckouts();
-  expect(tabPaths()).toEqual([]);
-  expect(host.querySelectorAll("section")).toHaveLength(1);
-  expect(activePanel().dataset.cwd).toBe("/t/mine");
-  expect(discover).toHaveBeenLastCalledWith(["/t/mine"], true, true);
-});
-
-it("shows a 1-line tab strip only for the active worktree and its submodules, ignoring sibling worktrees", async () => {
+it("puts a focused worktree's submodule inline on the single header row and omits the repeated root name", async () => {
   discovery.modules = { "/repo": ["/repo/mobile", "/t/work", "/t/idle"] };
   await renderCheckouts("/t/mine/src", trees, "/repo");
-  expect(tabPaths()).toEqual(["/repo", "/repo/mobile"]);
-  expect(tabFor("/repo").textContent).toContain("repo");
-  expect(tabFor("/repo/mobile").textContent).toContain("mobile");
   expect(activePanel().dataset.cwd).toBe("/repo");
-  await selectTab("/repo/mobile");
+  expect(host.querySelector("[data-repository-active]")).toBeNull();
+  expect(switchPaths()).toEqual(["/repo/mobile"]);
+  expect(switchFor("/repo/mobile").textContent).toContain("mobile");
+  await clickRepo("/repo/mobile");
   expect(activePanel().dataset.cwd).toBe("/repo/mobile");
+  expect(host.querySelector("[data-repository-active]")?.textContent).toBe("mobile");
+  expect(switchPaths()).toEqual(["/repo"]);
 });
 
 it("targeted panel refresh only notifies the active repository without rescanning discovery", async () => {

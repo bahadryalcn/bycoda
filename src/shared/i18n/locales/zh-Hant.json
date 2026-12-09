@@ -16463,5 +16463,9 @@
   "Shade every other session row in the sidebar.": "為側邊欄中的工作階段列交替著色。",
   "Shade every other session folder row in the sidebar.": "為側邊欄中的工作階段資料夾列交替著色。",
   "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "交替列的著色強度。滑鼠懸停、選取狀態與自訂顏色仍會顯示在其上方。",
-  "No open pull request": "沒有開啟的 Pull Request"
+  "No open pull request": "沒有開啟的 Pull Request",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "搜尋倉庫…",
+  "No matching repositories": "沒有符合的倉庫",
+  "PR": "PR"
 }

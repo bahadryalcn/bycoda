@@ -16463,5 +16463,9 @@
   "Shade every other session row in the sidebar.": "Чергувати відтінок рядків сесій на бічній панелі.",
   "Shade every other session folder row in the sidebar.": "Чергувати відтінок папок сесій на бічній панелі.",
   "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Інтенсивність відтінку для рядків, що чергуються. Наведення, вибір і власні кольори залишаються помітними поверх.",
-  "No open pull request": "Немає відкритого pull request"
+  "No open pull request": "Немає відкритого pull request",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "Пошук репозиторіїв…",
+  "No matching repositories": "Відповідних репозиторіїв немає",
+  "PR": "PR"
 }

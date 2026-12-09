@@ -117,7 +117,7 @@ it("requests a switch without publishing the destination and permits a newer sel
   expect(worktreeFocus("/picker")).toBeUndefined();
   await render(true);
   expect(trigger().getAttribute("aria-busy")).toBe("true");
-  expect(copyName()).toBe("main");
+  expect(copyName()).toBe("3 wt");
   await act(async () => trigger().click());
   await act(async () => option("feature-b").click());
   expect(select).toHaveBeenLastCalledWith({
@@ -134,7 +134,7 @@ it("shows a switch failure in the reopened picker", async () => {
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(
     "Couldn’t switch worktree",
   );
-  expect(copyName()).toBe("main");
+  expect(copyName()).toBe("3 wt");
 });
 
 it("names the project and the focused working copy in the trigger", async () => {
@@ -384,19 +384,19 @@ it("hides missing and prunable worktrees and lists dirty ones before clean ones"
   expect(titles[2]).toContain("clean");
 });
 
-it("defaults to the primary worktree without an All repositories row", async () => {
+it("defaults to the primary worktree showing a compact count without repeating the branch", async () => {
   await render();
-  expect(copyName()).toBe("main");
-  expect(trigger().querySelector("svg.lucide-git-branch")).not.toBeNull();
+  expect(copyName()).toBe("3 wt");
+  expect(trigger().querySelector("svg.lucide-git-branch")).toBeNull();
   await act(async () => trigger().click());
   expect(option("All repositories")).toBeUndefined();
   expect(option("main").getAttribute("aria-selected")).toBe("true");
 });
 
-it("treats the project folder as a real focus and keeps it while listed", async () => {
+it("treats the project folder as a real focus and keeps the compact worktree count", async () => {
   setWorktreeFocus("/picker", { path: "/picker", branch: "main" });
   await render();
-  expect(trigger().textContent).toBe("pickermain");
+  expect(trigger().textContent).toBe("picker3 wt");
   expect(select).not.toHaveBeenCalled();
 });
 
@@ -418,11 +418,19 @@ it("uses only the branch icon between the project and branch names", async () =>
   expect(trigger().textContent).not.toContain("/picker-a");
 });
 
-it("shows the primary branch with a branch icon when no explicit focus is set", async () => {
+it("omits the repeated primary branch when on main and shows a count for multiple worktrees", async () => {
   await render();
-  expect(copyName()).toBe("main");
-  expect(trigger().querySelector("svg.lucide-git-branch")).not.toBeNull();
+  expect(copyName()).toBe("3 wt");
+  expect(trigger().querySelector("svg.lucide-git-branch")).toBeNull();
   expect(trigger().querySelector("svg.lucide-chevron-right")).toBeNull();
+
+  vi.mocked(useProjectWorktrees).mockReturnValue({
+    data: { worktrees: [tree("/picker", "main", true)], defaultRoot: "/w" },
+    refresh,
+  });
+  await render();
+  expect(copyName()).toBeUndefined();
+  expect(trigger().textContent).toBe("picker");
 });
 
 it("shows only the branch identity when the header already names the project", async () => {

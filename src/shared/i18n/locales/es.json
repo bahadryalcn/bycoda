@@ -16463,5 +16463,9 @@
   "Shade every other session row in the sidebar.": "Sombrea de forma alterna las filas de sesiones en la barra lateral.",
   "Shade every other session folder row in the sidebar.": "Sombrea de forma alterna las carpetas de sesiones en la barra lateral.",
   "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Intensidad del tono para filas alternas. El resaltado al pasar, la selección y los colores personalizados se mantienen visibles encima.",
-  "No open pull request": "No hay pull request abierto"
+  "No open pull request": "No hay pull request abierto",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "Buscar repositorios…",
+  "No matching repositories": "No hay repositorios coincidentes",
+  "PR": "PR"
 }

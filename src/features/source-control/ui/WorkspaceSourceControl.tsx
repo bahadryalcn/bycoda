@@ -1,7 +1,6 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
+import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { TabStrip, type TabItem } from "../../../shared/ui/Tabs";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { Text } from "../../../shared/ui/Text";
@@ -24,6 +23,13 @@ import {
 } from "../../../platform/tauri/fs";
 import { notifyGitChangedWith } from "../model/gitIndexStore";
 import { GitChangesPanel } from "./GitChangesPanel";
+import { CheckoutStatus } from "./CheckoutIdentity";
+import {
+  DirtyRepositoryRail,
+  INLINE_REPOSITORY_LIMIT,
+  RepositoryPickerTrigger,
+  type RepositorySwitchItem,
+} from "./RepositoryHeaderControl";
 import type { HarnessId } from "../../sessions";
 import type { RepositoryReviewRequest } from "../model/workspaceRepositories";
 import { loadTabGroupLabels, resolveTabGroupLabel } from "../../workspace/model/tabGroups";
@@ -61,7 +67,7 @@ export function WorkspaceSourceControl({
   enabled: boolean;
   textHarness?: HarnessId;
   worktrees?: Readonly<Record<string, Worktree>>;
-  /** Scopes Source Control to one active worktree; its submodules appear as a 1-line tab bar. */
+  /** Scopes Source Control to one active worktree; submodules sit inline in its header bar. */
   checkouts?: boolean;
   /** The active worktree selected in the sidebar header. */
   focusPath?: string;
@@ -172,8 +178,7 @@ export function WorkspaceSourceControl({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- confirmGone only closes over the latest list size and refresh callback.
   }, [checkedWorktree]);
 
-  // Each parent's gitlink rows, shown on the submodule header when that submodule tab is selected.
-  // Retained across tab switches so viewing a submodule keeps its parent pointer badge and action.
+  // Each parent's gitlink rows, shown on the submodule header when that submodule is selected.
   const [pointers, setPointers] = useState<Record<string, SubmodulePointers>>({});
   const submodulesOf = (parent: string) => {
     const children = allSections.filter((path) => path !== parent && isEqualOrInside(path, parent));
@@ -226,6 +231,11 @@ export function WorkspaceSourceControl({
     });
     notifyGitChangedWith(parent, "index", { refresh: true });
   };
+
+  const hasPointerFor = (path: string) =>
+    Object.values(pointers).some((entry) =>
+      entry.files.some((item) => projectKey(item.path) === projectKey(path)),
+    );
 
   const pointerOf = (path: string) => {
     for (const [parent, entry] of Object.entries(pointers)) {
@@ -282,9 +292,9 @@ export function WorkspaceSourceControl({
     notifyGitChangedWith(activeRepo, "checkout", { refresh: true });
   };
 
-  const showTabs = allSections.length > 1;
-  const observedStats = useObservedDiffStats(showTabs ? allSections : []);
-  const tabItems: TabItem[] = showTabs
+  const multiRepo = allSections.length > 1;
+  const observedStats = useObservedDiffStats(multiRepo ? allSections : []);
+  const repoItems: RepositorySwitchItem[] = multiRepo
     ? allSections.map((path, index) => {
         const cachedIndex = peekDiffIndex(path);
         const stats = observedStats[index];
@@ -293,20 +303,88 @@ export function WorkspaceSourceControl({
           : stats
             ? stats.files
             : 0;
+        const ahead = cachedIndex?.upstream ? cachedIndex.ahead : 0;
+        const behind = cachedIndex?.upstream ? cachedIndex.behind : 0;
+        const isPrimaryRoot =
+          (checkouts && same(path, activeCheckout)) || (singleRepository && same(path, cwd));
         return {
-          value: path,
+          path,
           label: name(path),
-          count: changes > 0 ? changes : undefined,
-          tooltip: path,
+          branch: cachedIndex?.branch ?? undefined,
+          changes,
+          ahead,
+          behind,
+          hasPointer: hasPointerFor(path),
+          omitActiveName: isPrimaryRoot,
         };
       })
     : [];
+
+  const usePopoverPicker = repoItems.length > INLINE_REPOSITORY_LIMIT;
+  const activeIndex = repoItems.findIndex((item) => same(item.path, activeRepo));
+  const activeItem = activeIndex >= 0 ? repoItems[activeIndex] : undefined;
+
+  const renderSiblingPill = (item: RepositorySwitchItem) => (
+    <Button
+      key={item.path}
+      variant="ghost"
+      size="sm"
+      motion="none"
+      type="button"
+      tooltip={item.path}
+      data-repository-switch={item.path}
+      className="shrink-0 gap-1"
+      onClick={() => chooseRepo(item.path)}
+    >
+      <Text size="caption" tone="secondary" truncate className="max-w-24">
+        {item.label}
+      </Text>
+      {item.changes > 0 ? <CheckoutStatus changes={item.changes} /> : null}
+    </Button>
+  );
+
+  // Unified single-row header:
+  // - 1 repo: no extra switcher (just BranchPicker + sync + actions).
+  // - 2-3 repos: sibling pills inline beside the active repo's BranchPicker on one row.
+  // - 4+ repos: compact searchable RepositoryPickerTrigger beside BranchPicker + dirty-repo rail.
+  const headerBeforeBranch = !multiRepo ? undefined : usePopoverPicker ? (
+    <RepositoryPickerTrigger items={repoItems} selectedPath={activeRepo} onSelect={chooseRepo} />
+  ) : (
+    <>
+      {repoItems.slice(0, Math.max(0, activeIndex)).map(renderSiblingPill)}
+      {activeItem && !activeItem.omitActiveName ? (
+        <Tooltip label={activeItem.path} asChild>
+          <Text
+            as="span"
+            size="caption"
+            weight="medium"
+            tone="primary"
+            truncate
+            className="max-w-24 shrink-0"
+            data-repository-active={activeItem.path}
+          >
+            {activeItem.label}
+          </Text>
+        </Tooltip>
+      ) : null}
+    </>
+  );
+
+  const headerAfterBranch =
+    !multiRepo || usePopoverPicker
+      ? undefined
+      : repoItems.slice(activeIndex + 1).map(renderSiblingPill);
+
+  const belowHeader = usePopoverPicker ? (
+    <DirtyRepositoryRail items={repoItems} selectedPath={activeRepo} onSelect={chooseRepo} />
+  ) : undefined;
 
   return (
     <div
       className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
       data-workspace-source-control={cwd}
-      data-single-repository={singleRepository && !showTabs ? "true" : undefined}
+      data-active-repository={activeRepo}
+      data-single-repository={singleRepository && !multiRepo ? "true" : undefined}
     >
       {error && !connectionShownCentrally ? (
         <InlineError
@@ -328,29 +406,15 @@ export function WorkspaceSourceControl({
           </Tooltip>
         </Text>
       ) : null}
-      {showTabs ? (
-        <div
-          {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "shrink-0")}
-          data-repository-tabs=""
-        >
-          <TabStrip
-            size="sm"
-            scroll="auto"
-            scrollbar="hidden"
-            inset="sm"
-            label={t("Repositories")}
-            value={activeRepo}
-            onValueChange={chooseRepo}
-            items={tabItems}
-          />
-        </div>
-      ) : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <GitChangesPanel
           key={activeRepo}
           cwd={activeRepo}
           submodules={submodulesOf(activeRepo)}
           pointer={pointerOf(activeRepo)}
+          headerBeforeBranch={headerBeforeBranch}
+          headerAfterBranch={headerAfterBranch}
+          belowHeader={belowHeader}
           enabled={enabled}
           textHarness={textHarness}
           selectedPath={selects(activeRepo) ? selectedPath : undefined}

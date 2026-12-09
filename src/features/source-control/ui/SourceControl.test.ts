@@ -48,6 +48,9 @@ vi.mock("./GitChangesPanel", () => ({
   GitChangesPanel: (props: {
     cwd: string;
     selectedPath?: string;
+    headerBeforeBranch?: unknown;
+    headerAfterBranch?: unknown;
+    belowHeader?: unknown;
     onOpenFile: (file: string, kind: string) => void;
     onOpenCommit: (commit: { sha: string }) => void;
     checkout?: { onRefresh: () => void };
@@ -55,6 +58,9 @@ vi.mock("./GitChangesPanel", () => ({
     createElement(
       "section",
       { "data-cwd": props.cwd, "data-selected": props.selectedPath },
+      props.headerBeforeBranch as never,
+      props.headerAfterBranch as never,
+      props.belowHeader as never,
       createElement("button", { onClick: () => props.onOpenFile("same.ts", "unstaged") }, "diff"),
       createElement("button", { onClick: () => props.onOpenCommit({ sha: "abc" }) }, "commit"),
       props.checkout
@@ -125,8 +131,10 @@ const render = (
     ),
   );
 
-const tabValues = () =>
-  [...container.querySelectorAll<HTMLElement>('[role="tab"]')].map((node) => node.dataset.tabValue);
+const switchValues = () =>
+  [...container.querySelectorAll<HTMLElement>("[data-repository-switch]")].map(
+    (node) => node.dataset.repositorySwitch,
+  );
 
 it("shows the single active worktree without listing other worktrees and follows header focus", async () => {
   state.snapshot = {
@@ -140,7 +148,7 @@ it("shows the single active worktree without listing other worktrees and follows
     },
   };
   await render("/trees/task/src");
-  expect(tabValues()).toEqual([]);
+  expect(switchValues()).toEqual([]);
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe("/trees/task");
   expect(container.querySelector('select[aria-label="Worktree"]')).toBeNull();
@@ -148,7 +156,7 @@ it("shows the single active worktree without listing other worktrees and follows
 
   // Header focus switches the active checkout and scopes diffs and commits to it.
   await act(async () => setWorktreeFocus("/repo", { path: "/trees/task", branch: "mc/task" }));
-  expect(tabValues()).toEqual([]);
+  expect(switchValues()).toEqual([]);
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe("/trees/task");
   const buttons = container.querySelector("section")!.querySelectorAll("button");
@@ -258,16 +266,19 @@ it("preserves the ordinary panel when discovery fails and keeps a usable list on
   );
 });
 
-it("shows the parent and nested submodules in the tab strip and opens each diff in its own repository", async () => {
+it("shows nested submodules inline in the header bar and opens each diff in its own repository", async () => {
   state.modules = { "/repo": ["/repo/core-pack", "/repo/core-pack/nested"] };
   await render();
-  expect(tabValues()).toEqual(["/repo", "/repo/core-pack", "/repo/core-pack/nested"]);
-  const moduleTab = container.querySelector<HTMLButtonElement>(
-    '[role="tab"][data-tab-value="/repo/core-pack"]',
+  expect(switchValues()).toEqual(["/repo/core-pack", "/repo/core-pack/nested"]);
+  const moduleButton = container.querySelector<HTMLButtonElement>(
+    '[data-repository-switch="/repo/core-pack"]',
   )!;
-  expect(moduleTab.textContent).toContain("core-pack");
-  await act(async () => moduleTab.click());
-  await act(async () => container.querySelector("section")!.querySelectorAll("button")[0].click());
+  expect(moduleButton.textContent).toContain("core-pack");
+  await act(async () => moduleButton.click());
+  const diffButton = [...container.querySelector("section")!.querySelectorAll("button")].find(
+    (button) => button.textContent === "diff",
+  )!;
+  await act(async () => diffButton.click());
   expect(opened).toHaveBeenLastCalledWith({
     type: "diff",
     cwd: "/repo/core-pack",
@@ -275,10 +286,10 @@ it("shows the parent and nested submodules in the tab strip and opens each diff 
     kind: "unstaged",
     pin: undefined,
   });
-  const nestedTab = container.querySelector<HTMLButtonElement>(
-    '[role="tab"][data-tab-value="/repo/core-pack/nested"]',
+  const nestedButton = container.querySelector<HTMLButtonElement>(
+    '[data-repository-switch="/repo/core-pack/nested"]',
   )!;
-  await act(async () => nestedTab.click());
+  await act(async () => nestedButton.click());
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe("/repo/core-pack/nested");
 });

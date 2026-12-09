@@ -16463,5 +16463,9 @@
   "Shade every other session row in the sidebar.": "Tint elke tweede sessierij in de zijbalk.",
   "Shade every other session folder row in the sidebar.": "Tint elke tweede sessiemaprij in de zijbalk.",
   "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "Tintsterkte voor afwisselende rijen. Hover, selectie en aangepaste kleuren blijven erboven zichtbaar.",
-  "No open pull request": "Geen open pull request"
+  "No open pull request": "Geen open pull request",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "Repositories zoeken…",
+  "No matching repositories": "Geen overeenkomende repositories",
+  "PR": "PR"
 }

@@ -43,16 +43,19 @@ including one created by the assistant, a crew or a remote machine, is
 initialized automatically.
 
 The sidebar header selects the single active worktree (defaulting to the project's primary
-checkout); worktrees are never duplicated inside the Changes panel. When the active worktree
-has initialized submodules or nested repositories (such as `mobile`), a compact single-line
-tab strip appears above the Changes panel so you can switch between the parent repository and
-its submodules in one click while keeping every repository's commit draft, Stashes, Pull
-request and Graph scoped to the selected tab. When no submodules are present, Changes renders
-only the active repository's panel directly. Clean branches awaiting Publish, Push or Create PR
-show their primary action directly with a single-line clean status and **Amend** trigger,
-without an unused commit text box. Targeted refresh rereads only the active repository, and
-live diff and stat observations sync back into the header worktree list immediately so badges
-stay aligned.
+checkout); worktrees are never duplicated inside the Changes panel. On the primary checkout,
+the header shows the project name with a compact `{p0} wt` count when additional worktrees exist
+(avoiding repeating the default branch name above the Changes header); secondary worktrees show
+their branch name. When the active worktree has initialized submodules or nested repositories
+(such as `mobile`), the Changes header adapts automatically: 2–3 repositories show inline
+sibling switcher pills beside the active branch picker on one row, and 4 or more repositories
+switch to a compact searchable repository picker beside the branch picker plus a one-line rail
+for repositories with uncommitted changes (when two or more are dirty). Every repository keeps
+its own commit draft, Stashes, Pull request and Graph scoped to the selected repository. Clean
+branches awaiting Publish, Push or Create PR show their primary action directly with a
+single-line clean status and **Amend** trigger, without an unused commit text box. Targeted
+refresh rereads only the active repository, and live diff and stat observations sync back into
+the header worktree list immediately so badges stay aligned.
 
 The header picker scopes only the Changes panel and where new sessions start; the
 Sessions list always shows every session of the project.
@@ -71,12 +74,13 @@ Change totals update when the changed-file, added-line or deleted-line count cha
 Each machine loads a few summaries at a time, giving the selected checkout priority
 over background summaries.
 
-With one worktree selected, the Changes header is a single row: a `folder · branch`
-picker leads, with refresh, worktree management and the Git menu at the end. The panel
-has no Worktrees or Branches tabs. A branch checked out in another worktree appears under
-**In a worktree** with a worktree badge; selecting it opens that worktree.
-When the branch list scrolls, **New branch** and **New branch from…** stay
-visible below the list.
+With one worktree selected, the Changes header is a single row: the branch picker (and inline
+sibling pills or searchable repository picker when nested repositories are present) leads, with
+refresh, worktree management and the Git menu at the end. Upstream sync counts stay on the
+Sync/Push action instead of repeating in the header. The panel has no Worktrees or Branches
+tabs. A branch checked out in another worktree appears under **In a worktree** with a worktree
+badge; selecting it opens that worktree. When the branch list scrolls, **New branch** and
+**New branch from…** stay visible below the list.
 
 When a conversation's worktree folder is gone, the composer offers to continue in the
 project folder's current branch or choose another worktree. The conversation and draft
@@ -88,10 +92,12 @@ default branch.
 
 Each panel's staging, unstaging, commit and sync actions apply only to that exact
 repository. A file with the same relative name in another checkout is a separate
-target. The focused repository shows its **Stashes**, **Pull request** and **Graph** sections
-below its changes. When **Pull request** is enabled in the panel's context menu, its header
-always stays visible alongside Stashes and Graph—showing the branch's open PR and checks when
-one exists, or a compact collapsed header with a quick **Create PR** action when eligible.
+target. Below the changed-files list sits a single compact utility dock for **Stashes**,
+**Pull request** and **Graph** scoped to the active repository. Clicking a dock item opens an
+upward popover above the dock without shrinking or shifting the changed-files list; **Graph**
+and **Pull request** keep their full-window views reachable in one click. When **Pull request**
+is enabled in the panel's context menu, its dock button always stays visible—showing `#N` when
+an open PR exists, or a quick **Create PR** action inside the popover when eligible.
 Right-click an empty part of the Git panel to show or hide Stashes, Pull request and Graph in
 every panel, or to switch Auto Fetch. The Changes tab totals reflect the active worktree (and
 its gitlinks) without scanning other worktrees.

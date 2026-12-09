@@ -143,7 +143,6 @@ import type { Worktree } from "../model/worktrees";
 import { requestWorktreeManagement } from "../model/worktreeManagement";
 import styles from "./CheckoutHeader.module.css";
 import { CheckoutIdentity, CheckoutStatus, checkoutBranch } from "./CheckoutIdentity";
-import { UpstreamLabel } from "./UpstreamLabel";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { GitCommitGenerationActions } from "./GitGenerationSettings";
 import { ChangeList } from "./GitChangesList";
@@ -198,6 +197,12 @@ type Props = {
   checkout?: { onRefresh: () => void; onMissing?: () => Promise<boolean> };
   /** Submodule pointer action in the parent repository when reviewing a nested submodule. */
   pointer?: ReactNode;
+  /** Compact repository control rendered before the branch picker on the single header row. */
+  headerBeforeBranch?: ReactNode;
+  /** Compact sibling repository pills rendered after the branch picker on the single header row. */
+  headerAfterBranch?: ReactNode;
+  /** Optional compact strip rendered directly below the single header row (e.g. dirty-repo jump bar). */
+  belowHeader?: ReactNode;
   /** Hides Stashes and Graph when the parent Master-Detail view renders them once below. */
   hideSections?: boolean;
 };
@@ -220,6 +225,9 @@ export function GitChangesPanel({
   worktreesInTarget = false,
   checkout,
   pointer,
+  headerBeforeBranch,
+  headerAfterBranch,
+  belowHeader,
   hideSections = false,
 }: Props) {
   "use memo";
@@ -540,6 +548,7 @@ export function GitChangesPanel({
             </Button>
           ) : (
             <>
+              {headerBeforeBranch}
               {branchControl ?? (
                 <Text
                   as="span"
@@ -553,7 +562,7 @@ export function GitChangesPanel({
                     : `${t("Detached HEAD")} · ${shortSha(index.head ?? "")}`}
                 </Text>
               )}
-              {index?.upstream && detailsOpen ? <UpstreamLabel upstream={index.upstream} /> : null}
+              {headerAfterBranch}
             </>
           )}
           {repository?.pointer ?? pointer}
@@ -642,6 +651,7 @@ export function GitChangesPanel({
           </div>
         </Text>
       </header>
+      {belowHeader}
       {repository && operation && !detailsOpen ? (
         <InlineMessage tone="warning" live="off" inset="row">
           {operation}

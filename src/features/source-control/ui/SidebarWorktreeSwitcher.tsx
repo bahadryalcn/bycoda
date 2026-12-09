@@ -71,12 +71,15 @@ export function SidebarWorktreeSwitcher({
   const { data, error, loading, refresh } = useProjectWorktrees(cwd);
   const main = data?.worktrees.find((tree) => tree.isMain);
   const createName = query.trim();
-  const rows = worktreeRows(data?.worktrees, cwd, query);
+  const allRows = worktreeRows(data?.worktrees, cwd);
+  const rows = query.trim() ? worktreeRows(data?.worktrees, cwd, query) : allRows;
   const focused =
     focus && data?.worktrees.find((tree) => pathKey(tree.path) === pathKey(focus.path));
   const activeTree =
     focused ?? main ?? data?.worktrees.find((tree) => pathKey(tree.path) === pathKey(cwd));
   const selectedPath = focus?.path ?? activeTree?.path ?? cwd;
+  const onPrimary = !focus || (!!main && pathKey(focus.path) === pathKey(main.path));
+  const listedCount = allRows.length;
 
   // Counts of the worktrees that have uncommitted changes, loaded only while the picker is open.
   const totals = useChangeTotals(changeSectionRoots(data?.worktrees, cwd), open);
@@ -167,14 +170,24 @@ export function SidebarWorktreeSwitcher({
     trailing: (row) => <OpenTabs stats={tabStats?.get(pathKey(row.path))} />,
     onPick: pick,
   });
-  // Shown after the project name: always the active working copy's branch or detached HEAD.
-  const copyName = focus
+  const activeBranch = focus
     ? (focused?.branch ?? focus.branch ?? detachedLabel(focused?.head))
     : activeTree
       ? (activeTree.branch ?? detachedLabel(activeTree.head))
       : undefined;
+  // On the primary checkout, omit the repeated branch name (Changes owns the branch picker);
+  // show only a subtle worktree count when extra worktrees exist. Secondary worktrees keep their
+  // branch name so you always know you are outside the primary checkout.
+  const copyName = !onPrimary
+    ? activeBranch
+    : listedCount > 1
+      ? t("{p0} wt", { p0: listedCount })
+      : showProjectIdentity
+        ? undefined
+        : activeBranch;
+  const showBranchIcon = !onPrimary || (!showProjectIdentity && listedCount <= 1);
   const project = projectLabel ?? projectName(cwd);
-  const fullTitle = copyName ? `${project} · ${copyName}` : project;
+  const fullTitle = activeBranch ? `${project} · ${activeBranch}` : project;
   const shortProject = graphemeLength(project) <= 6;
   const shortCopyName = copyName !== undefined && graphemeLength(copyName) <= 6;
   // Grow from the branch floor so it uses spare width after the project is laid out.
@@ -242,12 +255,14 @@ export function SidebarWorktreeSwitcher({
         ) : null}
         {copyName ? (
           <>
-            <GitBranch
-              aria-hidden
-              data-workspace-copy-decoration
-              className="icon-xs shrink-0"
-              tone="secondary"
-            />
+            {showBranchIcon ? (
+              <GitBranch
+                aria-hidden
+                data-workspace-copy-decoration
+                className="icon-xs shrink-0"
+                tone="secondary"
+              />
+            ) : null}
             <MiddleTruncate
               mode="text"
               tail={shortCopyName ? 0 : 3}

@@ -16463,5 +16463,9 @@
   "Shade every other session row in the sidebar.": "为侧边栏中的会话行交替着色。",
   "Shade every other session folder row in the sidebar.": "为侧边栏中的会话文件夹行交替着色。",
   "Tint strength for alternating rows. Hover, selection and custom colors stay visible above it.": "交替行的着色强度。悬停、选中状态和自定义颜色仍会显示在其上方。",
-  "No open pull request": "没有打开的 Pull Request"
+  "No open pull request": "没有打开的 Pull Request",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "搜索仓库…",
+  "No matching repositories": "没有匹配的仓库",
+  "PR": "PR"
 }
