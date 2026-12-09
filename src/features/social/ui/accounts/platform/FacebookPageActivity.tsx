@@ -40,7 +40,7 @@ export function FacebookPageActivity({
   >({});
 
   const load = async (cursor?: string) => {
-    const result = await work.write("list", () =>
+    const result = await work.write(cursor ? "list:more" : "list", () =>
       client.request<PostPage>(mentions ? "facebook.mentions.list" : "facebook.posts.list", {
         accountId,
         ...(cursor ? { cursor } : {}),
@@ -117,7 +117,9 @@ export function FacebookPageActivity({
         <Button
           size="sm"
           variant={page ? "secondary" : "primary"}
-          loading={work.is("list")}
+          disabled={work.is("list") || work.is("list:more")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={work.is("list") && Boolean(page)}
           onClick={() => void load().catch(() => undefined)}
         >
           {page ? t("Refresh") : mentions ? t("Load mentions") : t("Load posts")}
@@ -248,7 +250,9 @@ export function FacebookPageActivity({
           size="sm"
           variant="secondary"
           className="self-start"
-          loading={work.is("list")}
+          disabled={work.is("list")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={work.is("list:more")}
           onClick={() => void load(page.next).catch(() => undefined)}
         >
           {t("Load more")}

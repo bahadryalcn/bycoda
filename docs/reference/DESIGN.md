@@ -227,7 +227,10 @@ Provenance: owner decision 2026-11-23 (`feature-shared-ui/references/decisions.m
 
 - **One fact, one owner.** A message has one owner: the field, the row, the form
   footer, a pane banner or one toast. Never repeat it in another channel or in a
-  tooltip, and an operation's retry updates its own card.
+  tooltip, and an operation's retry updates its own card. In-flight action progress
+  belongs on the initiating `Button` (`loading` with `loadingLabel`), never repeated
+  in a sibling running `StatusBadge`, `StatusText` or `LoadingText` (enforced by
+  UI drift `duplicate-feedback-channel` and browser contract `expectSingleBusyOwner`).
 - **Name versus hint.** An icon-only action needs an accessible name (`label`); that
   name is not a tooltip. A tooltip appears only when it adds a shortcut, a reason or
   detail. Familiar icons (close, add, search, settings) get no tooltip.

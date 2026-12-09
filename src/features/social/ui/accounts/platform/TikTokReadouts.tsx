@@ -199,7 +199,7 @@ export function TikTokReadouts({
           <Button
             size="sm"
             variant="secondary"
-            loading={is("read")}
+            loading={is("read") && Boolean(result)}
             disabled={disabled || busy || (businessComments && !/^\d{1,30}$/.test(postId))}
             disabledReason={
               disabled || busy

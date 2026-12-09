@@ -186,7 +186,9 @@ export function PermissionSetupDialog({
     >
       <div className="flex flex-col gap-3">
         {entry.state === "unknown" && loading && !failed ? (
-          <LoadingText delay={false}>{status}</LoadingText>
+          showCheck && busy === "check" ? null : (
+            <LoadingText delay={false}>{status}</LoadingText>
+          )
         ) : (
           <InlineMessage tone={tone}>{status}</InlineMessage>
         )}

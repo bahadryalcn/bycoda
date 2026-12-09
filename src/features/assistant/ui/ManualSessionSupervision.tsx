@@ -244,7 +244,7 @@ export function ManualSessionSupervision({
   const refresh = settings ? (
     <Button
       startIcon={<RefreshCw className="icon-sm" />}
-      loading={pending === "list"}
+      loading={pending === "list" && Boolean(data)}
       disabled={!!pending || stopping}
       disabledReason={pending !== "list" ? t("Wait for the current action to finish.") : undefined}
       onClick={reload}
@@ -252,7 +252,11 @@ export function ManualSessionSupervision({
       {t("Refresh")}
     </Button>
   ) : (
-    <RefreshIcon loading={pending === "list"} disabled={!!pending || stopping} onClick={reload} />
+    <RefreshIcon
+      loading={pending === "list" && Boolean(data)}
+      disabled={!!pending || stopping}
+      onClick={reload}
+    />
   );
   const blockedReason =
     pending || stopping
@@ -421,9 +425,11 @@ export function ManualSessionSupervision({
             <Heading size="item" level={2}>
               {t("Manual session supervision")}
             </Heading>
-            <Badge size="sm" tone={supervising ? "success" : "neutral"}>
-              {status}
-            </Badge>
+            {!data && pending ? null : (
+              <Badge size="sm" tone={supervising ? "success" : "neutral"}>
+                {status}
+              </Badge>
+            )}
           </div>
           <Text as="p" leading="normal" className={sessionStyles.description}>
             {t("Only enrolled conversations in selected projects are supervised.")}

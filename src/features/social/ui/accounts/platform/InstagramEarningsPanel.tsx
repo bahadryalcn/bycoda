@@ -52,7 +52,14 @@ export function InstagramEarningsPanel({
         <Text size="caption" tone="secondary">
           {t("Read from the Instagram monetization page in your browser.")}
         </Text>
-        <Button size="sm" variant="secondary" loading={is("earnings")} onClick={read}>
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={is("earnings")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={is("earnings") && Boolean(snapshot)}
+          onClick={read}
+        >
           {snapshot ? t("Refresh") : t("Read Instagram earnings")}
         </Button>
       </div>

@@ -231,9 +231,9 @@ export function DeviceWaitingState({
   onSelect: (id: string, booted: boolean) => void;
 }) {
   useLocale();
-  // With no observed devices, the header already shows the discovery progress.
+  // With no observed devices, or while the header Refresh action owns the spinner, avoid a second loader.
   if (loadingDevices)
-    return devices.length ? (
+    return devices.length && !refreshing ? (
       <Text
         as="div"
         size="caption"

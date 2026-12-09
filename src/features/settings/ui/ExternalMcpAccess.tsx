@@ -435,8 +435,8 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
             variant="ghost"
             iconOnly
             label={t("Refresh tokens")}
-            loading={loading}
-            disabled={revoking !== null}
+            loading={loading && Boolean(data) && !errorTitle}
+            disabled={revoking !== null || loading}
             disabledReason={t("Wait for the current operation to finish")}
             onClick={() => void refresh()}
           >

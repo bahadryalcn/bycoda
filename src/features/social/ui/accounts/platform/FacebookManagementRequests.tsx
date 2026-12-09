@@ -131,7 +131,7 @@ export function FacebookManagementRequests({
       }))
     )
       return;
-    const result = await work.write(item.id, () =>
+    const result = await work.write(`${item.id}:${forChat ? "chat" : "approve"}`, () =>
       client.request<FacebookManagementRequest>("facebook.management.approve", {
         accountId,
         reviewed: item,
@@ -145,7 +145,7 @@ export function FacebookManagementRequests({
     return item.status === "pending" && action && levels[action] === "approve";
   };
   const dismiss = async (item: FacebookManagementRequest) => {
-    const result = await work.write(item.id, () =>
+    const result = await work.write(`${item.id}:dismiss`, () =>
       client.request("facebook.management.dismiss", { accountId, id: item.id }),
     );
     if (result) setItems((current) => current?.filter((row) => row.id !== item.id));
@@ -157,7 +157,9 @@ export function FacebookManagementRequests({
         <Button
           variant={items ? "secondary" : "primary"}
           size="sm"
-          loading={work.is("list")}
+          disabled={work.is("list")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={work.is("list") && items !== undefined}
           onClick={() => void load().catch(() => undefined)}
         >
           {t("Refresh")}
@@ -172,59 +174,70 @@ export function FacebookManagementRequests({
       ) : null}
       {items?.length ? (
         <ul className="social-fb-list">
-          {items.map((item) => (
-            <Surface key={item.id} as="li" variant="card" padding="sm" className="social-fb-item">
-              <div className="social-fb-item-head">
-                <Text as="span" weight="medium">
-                  {titles[item.operation]}
-                </Text>
-                <Badge tone={item.status === "review" ? "warning" : "neutral"}>
-                  {labels[item.status]}
-                </Badge>
-              </div>
-              {detailList(item)}
-              {item.status === "approved" ? (
-                <Text as="p" size="secondary" tone="muted">
-                  {t("Return to chat to apply this Facebook change.")}
-                </Text>
-              ) : null}
-              <div className="social-fb-actions">
-                {item.status === "pending" ? (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    loading={work.is(item.id)}
-                    onClick={() => void approve(item).catch(() => undefined)}
-                  >
-                    {t("Approve")}
-                  </Button>
+          {items.map((item) => {
+            const approving = work.is(`${item.id}:approve`);
+            const approvingChat = work.is(`${item.id}:chat`);
+            const dismissing = work.is(`${item.id}:dismiss`);
+            const itemBusy = approving || approvingChat || dismissing;
+            return (
+              <Surface key={item.id} as="li" variant="card" padding="sm" className="social-fb-item">
+                <div className="social-fb-item-head">
+                  <Text as="span" weight="medium">
+                    {titles[item.operation]}
+                  </Text>
+                  <Badge tone={item.status === "review" ? "warning" : "neutral"}>
+                    {labels[item.status]}
+                  </Badge>
+                </div>
+                {detailList(item)}
+                {item.status === "approved" ? (
+                  <Text as="p" size="secondary" tone="muted">
+                    {t("Return to chat to apply this Facebook change.")}
+                  </Text>
                 ) : null}
-                {canApproveForChat(item) ? (
+                <div className="social-fb-actions">
+                  {item.status === "pending" ? (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      loading={approving}
+                      disabled={itemBusy}
+                      disabledReason={t("Wait for the current change to finish.")}
+                      onClick={() => void approve(item).catch(() => undefined)}
+                    >
+                      {t("Approve")}
+                    </Button>
+                  ) : null}
+                  {canApproveForChat(item) ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      loading={approvingChat}
+                      disabled={itemBusy}
+                      disabledReason={t("Wait for the current change to finish.")}
+                      onClick={() => void approve(item, true).catch(() => undefined)}
+                    >
+                      {t("Approve for chat")}
+                    </Button>
+                  ) : null}
                   <Button
-                    variant="secondary"
+                    variant="ghost"
                     size="sm"
-                    loading={work.is(item.id)}
-                    onClick={() => void approve(item, true).catch(() => undefined)}
+                    loading={dismissing}
+                    disabled={item.status === "submitted" || itemBusy}
+                    disabledReason={
+                      item.status === "submitted"
+                        ? t("This request was already submitted.")
+                        : t("Wait for the current change to finish.")
+                    }
+                    onClick={() => void dismiss(item).catch(() => undefined)}
                   >
-                    {t("Approve for chat")}
+                    {t("Dismiss")}
                   </Button>
-                ) : null}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={item.status === "submitted" || work.is(item.id)}
-                  disabledReason={
-                    item.status === "submitted"
-                      ? t("This request was already submitted.")
-                      : t("Wait for the current change to finish.")
-                  }
-                  onClick={() => void dismiss(item).catch(() => undefined)}
-                >
-                  {t("Dismiss")}
-                </Button>
-              </div>
-            </Surface>
-          ))}
+                </div>
+              </Surface>
+            );
+          })}
         </ul>
       ) : null}
       {work.failureTitle ? (

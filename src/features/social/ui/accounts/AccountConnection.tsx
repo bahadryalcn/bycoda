@@ -255,8 +255,14 @@ export function AccountConnection({
           <Button
             variant="secondary"
             size="sm"
-            loading={is("check:browser")}
-            disabled={locked || is("check:browser") || is("cancel:browser")}
+            loading={is("check:browser") || browser?.status === "checking"}
+            loadingLabel={t("Checking…")}
+            disabled={
+              locked ||
+              is("check:browser") ||
+              is("cancel:browser") ||
+              browser?.status === "checking"
+            }
             disabledReason={blocked}
             onClick={() => void checkBrowser().catch(() => undefined)}
           >
@@ -281,7 +287,9 @@ export function AccountConnection({
               {t("Stop")}
             </Button>
           ) : null}
-          {browser && (browser.status !== "failed" || !browser.error) ? (
+          {browser &&
+          browser.status !== "checking" &&
+          (browser.status !== "failed" || !browser.error) ? (
             <LiveText
               text={browserStatusText(browser.status)}
               tone="muted"

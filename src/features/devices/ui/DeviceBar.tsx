@@ -50,10 +50,12 @@ export function DeviceBar({
             variant="ghost"
             iconOnly
             label={t("Refresh devices")}
-            loading={refreshing}
-            disabled={refreshDisabled}
+            loading={refreshing && devices.length > 0}
+            disabled={refreshDisabled || (!devices.length && loading)}
             disabledReason={
-              refreshDisabled ? t("Wait for the current device operation to finish") : undefined
+              refreshDisabled || (!devices.length && loading)
+                ? t("Wait for the current device operation to finish")
+                : undefined
             }
             onClick={onRefresh}
           >

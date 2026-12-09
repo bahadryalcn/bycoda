@@ -158,7 +158,14 @@ export function WorkspaceDirectoryRemoval({
             {t("Cancel")}
           </Button>
           {!closeFirst && (
-            <Button variant="secondary" loading={pending === "plan"} onClick={() => void preview()}>
+            <Button
+              variant="secondary"
+              disabled={pending === "plan"}
+              disabledReason={t("Wait for the current operation to finish")}
+              loading={pending === "plan" && Boolean(plan)}
+              loadingLabel={t("Checking…")}
+              onClick={() => void preview()}
+            >
               {t("Refresh preview")}
             </Button>
           )}
@@ -187,7 +194,7 @@ export function WorkspaceDirectoryRemoval({
         <Text as="p" size="inherit" tone="secondary" className="break-all font-mono">
           {plan?.path ?? workspace.path}
         </Text>
-        {pending === "plan" && <LoadingText>{t("Checking directory…")}</LoadingText>}
+        {pending === "plan" && !plan && <LoadingText>{t("Checking directory…")}</LoadingText>}
         {error && (
           <InlineError className="break-words" details={error}>
             {t("Could not check the directory.")}

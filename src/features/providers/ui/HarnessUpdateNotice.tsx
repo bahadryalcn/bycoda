@@ -181,7 +181,7 @@ function HarnessUpdateRow({
               size="sm"
               type="button"
               loading={state.status === "updating"}
-              loadingLabel={t("Updating")}
+              loadingLabel={t("Updating…")}
               onClick={onUpdate}
             >
               {state.status === "failed" ? t("Retry") : t("Update")}

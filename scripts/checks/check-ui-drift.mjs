@@ -91,7 +91,7 @@ export const rules = {
   "aria-label-without-role":
     "aria-label on a div without a semantic role (use a named semantic element or associate the label with its intended control)",
   "duplicate-feedback-channel":
-    "one operation or disabled action repeats the same message across feedback channels (keep one visible owner and associate its message with the control when needed)",
+    "one operation, pending action, or disabled control repeats the same status across feedback channels (keep one visible owner: never spin two buttons for the same loading flag, nest a Spinner inside a loading Button/InlineAction, or pair a loading Button with a sibling running StatusBadge/StatusText/Badge/LiveText/LoadingText)",
   "button-manual-pending":
     "Button shows its pending state by hand (use loading with loadingLabel instead of a label swap, and startIcon instead of an icon child)",
   "nested-card":

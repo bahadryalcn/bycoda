@@ -15,6 +15,8 @@ import { expect, type Page } from "@playwright/test";
  * - gap: independent adjacent controls keep 8 px, a glyph keeps 4 px from its label, members of a
  *   declared joined group touch (0 px). Tolerance is 1 px.
  * - message: one failed operation shows one visible message and is announced once.
+ * - busy: a loading button owns its in-flight progress with no sibling running badge or label
+ *   duplicating the same pending state (`expectSingleBusyOwner`).
  * - motion: every running endless animation animates only transform and opacity, never the
  *   transform of an SVG element (`expectCompositorMotion`).
  */
@@ -537,4 +539,68 @@ export async function expectAnnouncedOnce(page: Page, surface: string, expected 
   expect(announced.length, `${surface} announces ${expected}x: ${JSON.stringify(announced)}`).toBe(
     expected,
   );
+}
+
+/**
+ * Asserts that no visible busy button (`button[aria-busy="true"]`) under `root` sits beside a
+ * visible passive running indicator (`[data-status="running"]`, `[data-state="loading"]`, or a
+ * non-button `[aria-busy="true"]`) inside the same row or action container. When an action owns
+ * `loading` + `loadingLabel`, progress lives on that control alone.
+ */
+export async function expectSingleBusyOwner(page: Page, surface: string, root = "body") {
+  await settleLayout(page);
+  const violations = await page.evaluate((selector) => {
+    const scope = document.querySelector(selector);
+    if (!scope) return [];
+    const normalize = (value: string | null) =>
+      (value ?? "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .replace(/[\s.\u2026:]+$/u, "")
+        .trim();
+    const visible = (el: Element) => {
+      const style = getComputedStyle(el);
+      const rect = el.getBoundingClientRect();
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        Number(style.opacity) > 0 &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        !el.closest('[aria-hidden="true"], [inert]')
+      );
+    };
+    const ROW = '[data-settings-part="row"], [role="listitem"], tr, li, article, form';
+    const INDICATOR = '[data-status="running"], [data-state="loading"], [aria-busy="true"]';
+    const out: string[] = [];
+    for (const button of scope.querySelectorAll('button[aria-busy="true"]')) {
+      if (!visible(button)) continue;
+      const container = button.closest(ROW) ?? button.parentElement;
+      if (!container) continue;
+      const buttonLabel = normalize(button.textContent);
+      for (const indicator of container.querySelectorAll(INDICATOR)) {
+        if (
+          indicator === button ||
+          button.contains(indicator) ||
+          indicator.contains(button) ||
+          indicator.tagName === "BUTTON" ||
+          !visible(indicator)
+        )
+          continue;
+        const indicatorLabel = normalize(indicator.textContent);
+        const sameText = Boolean(buttonLabel && indicatorLabel && buttonLabel === indicatorLabel);
+        const sameControlStrip = indicator.parentElement === button.parentElement;
+        if (sameText || sameControlStrip) {
+          out.push(
+            `busy button "${button.textContent?.trim() ?? ""}" duplicates sibling status "${indicator.textContent?.trim() ?? ""}"`,
+          );
+        }
+      }
+    }
+    return out;
+  }, root);
+  expect(
+    violations.map((detail) => `${surface} [busy] ${detail}`),
+    `${surface} keeps in-flight progress on a single owner`,
+  ).toEqual([]);
 }

@@ -74,7 +74,7 @@ export function InstagramManagementRequests({
       current?.filter((row) => row.id !== item.id),
     );
   const dismiss = async (item: InstagramManagementRequest) => {
-    const done = await write(item.id, () =>
+    const done = await write(`${item.id}:dismiss`, () =>
       client.request("instagram.management.dismiss", {
         accountId,
         id: item.id,
@@ -109,7 +109,7 @@ export function InstagramManagementRequests({
       danger: item.kind === "post.delete" || item.kind === "highlight.delete",
     });
     if (!ok) return;
-    const applied = await write(item.id, async () => {
+    const applied = await write(`${item.id}:apply`, async () => {
       try {
         if (action.type === "post") {
           const result = await client.browserInstagramPost(accountId, action.change);
@@ -141,9 +141,13 @@ export function InstagramManagementRequests({
         <Button
           size="sm"
           variant="ghost"
-          disabled={disabled}
-          disabledReason={accountBlockedReason(disabled)}
-          loading={query.isFetching}
+          disabled={disabled || query.isFetching}
+          disabledReason={
+            disabled
+              ? accountBlockedReason(disabled)
+              : t("Wait for the current operation to finish")
+          }
+          loading={query.isFetching && Boolean(requests)}
           onClick={() => {
             query.refetch().catch(() => undefined);
           }}
@@ -158,76 +162,87 @@ export function InstagramManagementRequests({
       {requests?.length === 0 ? (
         <EmptyState size="inline" description={t("No requests waiting.")} />
       ) : null}
-      {requests?.map((item) => (
-        <Surface key={item.id} variant="card" padding="sm" className="instagram-request">
-          <Text as="p" weight="medium">
-            {titles[item.kind]}
-          </Text>
-          <DescriptionList size="sm">
-            {Object.entries(item.details).map(([field, value]) => (
-              <DescriptionItem
-                key={field}
-                term={field === "postUrl" ? t("Instagram post URL") : field}
-                monospace
-              >
-                {typeof value === "string" ? value : JSON.stringify(value)}
-              </DescriptionItem>
-            ))}
-          </DescriptionList>
-          {item.deletion === "deleted" ? (
-            <InlineMessage tone="success">{t("Deleted")}</InlineMessage>
-          ) : item.deletion === "review" || uncertain.has(item.id) ? (
-            <InlineMessage tone="warning">
-              {t("This change may already be on Instagram. Check Instagram, then dismiss it.")}
-            </InlineMessage>
-          ) : null}
-          <div className="instagram-actions">
-            {item.deletion === "review" && typeof item.details.postUrl === "string" ? (
+      {requests?.map((item) => {
+        const applying = is(`${item.id}:apply`);
+        const dismissing = is(`${item.id}:dismiss`);
+        const itemBusy = applying || dismissing;
+        return (
+          <Surface key={item.id} variant="card" padding="sm" className="instagram-request">
+            <Text as="p" weight="medium">
+              {titles[item.kind]}
+            </Text>
+            <DescriptionList size="sm">
+              {Object.entries(item.details).map(([field, value]) => (
+                <DescriptionItem
+                  key={field}
+                  term={field === "postUrl" ? t("Instagram post URL") : field}
+                  monospace
+                >
+                  {typeof value === "string" ? value : JSON.stringify(value)}
+                </DescriptionItem>
+              ))}
+            </DescriptionList>
+            {item.deletion === "deleted" ? (
+              <InlineMessage tone="success">{t("Deleted")}</InlineMessage>
+            ) : item.deletion === "review" || uncertain.has(item.id) ? (
+              <InlineMessage tone="warning">
+                {t("This change may already be on Instagram. Check Instagram, then dismiss it.")}
+              </InlineMessage>
+            ) : null}
+            <div className="instagram-actions">
+              {item.deletion === "review" && typeof item.details.postUrl === "string" ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    const url = item.details.postUrl;
+                    if (typeof url === "string")
+                      void write(`open:${item.id}`, () => openExternal(url)).catch(() => undefined);
+                  }}
+                >
+                  {t("Open post")}
+                </Button>
+              ) : null}
+              {item.deletion || uncertain.has(item.id) ? null : (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  disabled={disabled || itemBusy || !instagramManagementApply(item)}
+                  disabledReason={
+                    disabled
+                      ? accountBlockedReason(true)
+                      : itemBusy
+                        ? t("Wait for the current operation to finish")
+                        : t("This request cannot be applied from here.")
+                  }
+                  loading={applying}
+                  onClick={() => {
+                    apply(item).catch(() => undefined);
+                  }}
+                >
+                  {item.kind === "dm.draft" ? t("Review in Messages") : t("Review and apply")}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => {
-                  const url = item.details.postUrl;
-                  if (typeof url === "string")
-                    void write(`open:${item.id}`, () => openExternal(url)).catch(() => undefined);
-                }}
-              >
-                {t("Open post")}
-              </Button>
-            ) : null}
-            {item.deletion || uncertain.has(item.id) ? null : (
-              <Button
-                size="sm"
-                variant="primary"
-                disabled={disabled || !instagramManagementApply(item)}
+                disabled={disabled || itemBusy}
                 disabledReason={
                   disabled
-                    ? accountBlockedReason(true)
-                    : t("This request cannot be applied from here.")
+                    ? accountBlockedReason(disabled)
+                    : t("Wait for the current operation to finish")
                 }
-                loading={is(item.id)}
+                loading={dismissing}
                 onClick={() => {
-                  apply(item).catch(() => undefined);
+                  dismiss(item).catch(() => undefined);
                 }}
               >
-                {item.kind === "dm.draft" ? t("Review in Messages") : t("Review and apply")}
+                {t("Dismiss")}
               </Button>
-            )}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={disabled}
-              disabledReason={accountBlockedReason(disabled)}
-              loading={is(item.id)}
-              onClick={() => {
-                dismiss(item).catch(() => undefined);
-              }}
-            >
-              {t("Dismiss")}
-            </Button>
-          </div>
-        </Surface>
-      ))}
+            </div>
+          </Surface>
+        );
+      })}
       {failureTitle || query.error ? (
         <InlineError
           details={failureTitle ? details : presentRemoteError(query.error, { explicit: true })}

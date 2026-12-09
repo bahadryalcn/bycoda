@@ -130,7 +130,6 @@ export function HostShellRow({
             hideLabel
             label={selectLabel}
             disabled={disabled || loading || !listed}
-            loading={loading}
             value={chosen && !missing ? chosen : ""}
             options={[
               {

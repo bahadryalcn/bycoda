@@ -154,11 +154,15 @@ export function YouTubeBrowse({
         <Button
           size="sm"
           variant="ghost"
-          disabled={blocked || !ready}
+          disabled={blocked || !ready || (query.isPending && query.fetchStatus !== "idle")}
           disabledReason={
-            blocked ? t("Connect and resume this account first.") : t("Fill in the fields above.")
+            blocked
+              ? t("Connect and resume this account first.")
+              : !ready
+                ? t("Fill in the fields above.")
+                : t("Wait for the current operation to finish")
           }
-          loading={query.isFetching && !query.isFetchingNextPage}
+          loading={query.isFetching && !query.isFetchingNextPage && !query.isPending}
           onClick={refresh}
         >
           {loadLabel}

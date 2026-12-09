@@ -146,9 +146,11 @@ export function DesktopControlStripView({
           {name ? `${name} · ` : ""}
           {t("Computer use")}
         </Text>
-        <Badge variant="dot" size="xs" tone={STATE_TONE[state]}>
-          {stateLabel}
-        </Badge>
+        {stopping ? null : (
+          <Badge variant="dot" size="xs" tone={STATE_TONE[state]}>
+            {stateLabel}
+          </Badge>
+        )}
         {action ? (
           <Text as="span" size="inherit" tone="muted" truncate>
             {app} · {operation}

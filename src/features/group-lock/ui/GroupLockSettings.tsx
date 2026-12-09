@@ -295,9 +295,13 @@ export function GroupLockSettings({
           lock.groups.length === 0 ? undefined : (
             <Button
               className="shrink-0"
-              disabled={!hasLockable}
-              disabledReason={t("Protect or hide a group first to use Lock all groups.")}
-              loading={Boolean(pendingWrites["lock-all"])}
+              disabled={!hasLockable || Boolean(pendingWrites["lock-all"])}
+              disabledReason={
+                !hasLockable
+                  ? t("Protect or hide a group first to use Lock all groups.")
+                  : t("Wait for the current operation to finish")
+              }
+              loading={!unsaved["lock-all"] && Boolean(pendingWrites["lock-all"])}
               loadingLabel={t("Updating…")}
               startIcon={<Lock className="icon-sm" />}
               tooltip={

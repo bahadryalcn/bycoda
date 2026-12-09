@@ -50,7 +50,7 @@ export function InstagramModerationReviews({
     );
   };
   const read = (before?: string) => {
-    void write("read", () => load(before)).catch(() => undefined);
+    void write(before ? "read:more" : "read", () => load(before)).catch(() => undefined);
   };
   const decide = (review: InstagramModerationReview, decision: "approve" | "dismiss") => {
     const { commentText, ...request } = review;
@@ -94,7 +94,14 @@ export function InstagramModerationReviews({
   };
   return (
     <FieldGroup legend={t("Instagram moderation requests")}>
-      <Button variant="secondary" size="sm" loading={is("read")} onClick={() => read()}>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={is("read:more")}
+        disabledReason={t("Wait for the current operation to finish")}
+        loading={is("read")}
+        onClick={() => read()}
+      >
         {t("Review Instagram moderation requests")}
       </Button>
       {page?.requests.length === 0 ? (
@@ -148,7 +155,14 @@ export function InstagramModerationReviews({
         </ul>
       ) : null}
       {page?.next ? (
-        <Button variant="ghost" size="sm" loading={is("read")} onClick={() => read(page.next)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={is("read")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={is("read:more")}
+          onClick={() => read(page.next)}
+        >
           {t("Load more")}
         </Button>
       ) : null}

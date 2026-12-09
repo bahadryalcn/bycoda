@@ -592,7 +592,7 @@ function McpConnections({
             variant="ghost"
             iconOnly
             label={t("Refresh")}
-            loading={loading}
+            loading={loading && !error && !(checkingServers && catalog.length === 0)}
             disabled={loading || busy !== "" || importingName !== ""}
             disabledReason={t("Wait for the current operation to finish")}
             onClick={() => void refresh()}

@@ -394,7 +394,9 @@ export function SnapchatInsights({
           {t("Could not read the accounts. Try again.")}
         </InlineError>
       ) : null}
-      {!snapshot && readPending ? <LoadingText>{t("Loading accounts…")}</LoadingText> : null}
+      {!snapshot && readPending && failure === undefined ? (
+        <LoadingText>{t("Loading accounts…")}</LoadingText>
+      ) : null}
       {account && snapshot ? (
         <Disclosure summary={t("Snapchat insights")} variant="row">
           <div className="social-card">

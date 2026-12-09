@@ -296,7 +296,6 @@ function JobDetailBody({ job, notes }: { job: AssistantJob; notes: readonly Assi
                     ? t("Open this job on its own computer")
                     : t("Wait for the current action to finish.")
                 }
-                loading={pending?.key === `tasks:${job.id}`}
                 onClick={() => reviewJobTasks(job)}
               >
                 {t("Epic: {p0}", { p0: job.title })}

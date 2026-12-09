@@ -198,7 +198,8 @@ export function MessageThreadView({
           iconOnly
           variant="ghost"
           label={t("Reload conversation")}
-          loading={loading}
+          disabled={loading}
+          loading={loading && messages != null && !error}
           onClick={reload}
           className="shrink-0"
         >

@@ -328,7 +328,11 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
         }
       >
         <div data-acp-status className="flex min-h-8 min-w-0 items-center px-3 py-1">
-          {loading || busy ? (
+          {loading ||
+          (busy &&
+            busy !== "saving" &&
+            !(busy === "registry" && registryOpen) &&
+            !(busy === "installing" && Boolean(cancelingInstallId))) ? (
             <LoadingText delay={false} className="min-w-0">
               {loading ? t("Loading ACP agents…") : busyLabel()}
             </LoadingText>

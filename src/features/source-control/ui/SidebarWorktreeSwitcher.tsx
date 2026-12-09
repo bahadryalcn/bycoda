@@ -216,7 +216,7 @@ export function SidebarWorktreeSwitcher({
         disabled={creating}
         disabledReason={creating ? t("Creating worktree") : undefined}
         endIcon={
-          pending || creating ? (
+          pending || (creating && !open) ? (
             <Spinner
               label={creating ? t("Creating worktree") : t("Switching worktree")}
               className="shrink-0"

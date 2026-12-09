@@ -445,8 +445,8 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                       stableWidth
                       className="shrink-0"
                       size="sm"
-                      loading={projectsLoading}
-                      loadingLabel={t("Loading…")}
+                      loading={projectsLoading && projects.length > 0}
+                      loadingLabel={t("Refreshing…")}
                       disabled={busy || checking || projectsLoading}
                       disabledReason={t("Wait for the current operation to finish")}
                       onClick={() => void loadProjects()}
@@ -499,8 +499,8 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                       stableWidth
                       className="shrink-0"
                       size="sm"
-                      loading={boardsLoading}
-                      loadingLabel={t("Loading…")}
+                      loading={boardsLoading && boards.length > 0}
+                      loadingLabel={t("Refreshing…")}
                       disabled={busy || checking || boardsLoading}
                       disabledReason={t("Wait for the current operation to finish")}
                       onClick={() => setBoardsRevision((value) => value + 1)}

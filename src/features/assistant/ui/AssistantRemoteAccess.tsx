@@ -70,7 +70,10 @@ export function AssistantRemoteAccess({
     drafts.set(draftKey, { machineId, projectId, scope, duration });
   }, [draftKey, machineId, projectId, scope, duration]);
   const [identity, setIdentity] = useState<NativeIdentity>();
-  const [pending, setPending] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    "identity" | "connect" | "inspect" | "revoke" | null
+  >(null);
+  const pending = pendingAction !== null;
   const [problem, setProblem] = useState<Problem | null>(null);
   const [request, setRequest] = useState(() => readRequest(draftKey));
   const [result, setResult] = useState("");
@@ -80,14 +83,14 @@ export function AssistantRemoteAccess({
     (machine) => machine.environmentId && machine.environmentId !== environmentId,
   );
   async function showIdentity() {
-    setPending(true);
+    setPendingAction("identity");
     setProblem(null);
     try {
       setIdentity(await invoke<NativeIdentity>("room_delegation_native_identity"));
     } catch (cause) {
       setProblem(actionError(cause));
     } finally {
-      setPending(false);
+      setPendingAction(null);
     }
   }
   async function connect() {
@@ -100,7 +103,7 @@ export function AssistantRemoteAccess({
       return;
     }
     setRequest(original);
-    setPending(true);
+    setPendingAction("connect");
     setProblem(null);
     setResult("");
     const actions = [
@@ -130,12 +133,12 @@ export function AssistantRemoteAccess({
       }
       setProblem(failure);
     } finally {
-      setPending(false);
+      setPendingAction(null);
     }
   }
   async function inspect() {
     if (!request) return;
-    setPending(true);
+    setPendingAction("inspect");
     setProblem(null);
     try {
       const status = await invoke<{
@@ -159,12 +162,12 @@ export function AssistantRemoteAccess({
     } catch (cause) {
       setProblem(actionError(cause));
     } finally {
-      setPending(false);
+      setPendingAction(null);
     }
   }
   async function revokeRetained() {
     if (!request || !retainedGrant) return;
-    setPending(true);
+    setPendingAction("revoke");
     setProblem(null);
     try {
       await invoke("room_delegation_revoke_retained", {
@@ -179,7 +182,7 @@ export function AssistantRemoteAccess({
     } catch (cause) {
       setProblem(actionError(cause));
     } finally {
-      setPending(false);
+      setPendingAction(null);
     }
   }
   const connectReason = request
@@ -203,7 +206,7 @@ export function AssistantRemoteAccess({
               <Button onClick={onClose}>{t("Close")}</Button>
               <Button
                 variant="primary"
-                loading={pending}
+                loading={pendingAction === "connect"}
                 disabled={
                   pending ||
                   !!request ||
@@ -338,7 +341,7 @@ export function AssistantRemoteAccess({
             <div className={styles.actions}>
               <Button
                 variant="ghost"
-                loading={pending}
+                loading={pendingAction === "identity"}
                 disabled={pending}
                 onClick={() => {
                   void showIdentity().catch((cause) => setProblem(actionError(cause)));

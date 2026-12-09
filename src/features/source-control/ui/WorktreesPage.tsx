@@ -182,15 +182,20 @@ export function WorktreesPage({
                       })
                     : undefined
                 }
-                disabled={!project || managedDisabled}
+                disabled={
+                  !project ||
+                  managedDisabled ||
+                  (!data && !loadError) ||
+                  managedStatus === "loading"
+                }
                 disabledReason={
                   !project
                     ? t("Open a project first.")
-                    : managedDisabled
-                      ? t("Wait for the current operation to finish")
-                      : undefined
+                    : t("Wait for the current operation to finish")
                 }
-                loading={refreshing || managedBusy || (!!project && !data && !loadError)}
+                loading={
+                  (refreshing || managedBusy) && Boolean(data) && managedStatus !== "loading"
+                }
                 loadingLabel={t("Refreshing…")}
                 onClick={async () => {
                   setRefreshing(true);
@@ -275,16 +280,11 @@ export function WorktreesPage({
                   {t("Couldn’t load worktrees")}
                 </SettingsFeedback>
               )}
-              {!data && !loadError && (
+              {(!data && !loadError) || managedStatus === "loading" ? (
                 <LoadingText delay={false} inset="row">
-                  {t("Loading worktrees…")}
+                  {!data && !loadError ? t("Loading worktrees…") : t("Loading managed workspaces…")}
                 </LoadingText>
-              )}
-              {managedStatus === "loading" && (
-                <LoadingText delay={false} inset="row">
-                  {t("Loading managed workspaces…")}
-                </LoadingText>
-              )}
+              ) : null}
               {data &&
                 managedStatus === "ready" &&
                 !worktrees.length &&

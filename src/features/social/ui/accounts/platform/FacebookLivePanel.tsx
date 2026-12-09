@@ -60,7 +60,7 @@ export function FacebookLivePanel({
   const comments = async (cursor?: string) => {
     const liveId = broadcast?.id;
     if (!liveId) return;
-    const result = await work.write("comments", () =>
+    const result = await work.write(cursor ? "comments:more" : "comments", () =>
       client.request<CommentPage>("facebook.live.comments", {
         accountId,
         liveId,
@@ -122,7 +122,9 @@ export function FacebookLivePanel({
         <Button
           size="sm"
           variant="secondary"
-          loading={work.is("list")}
+          disabled={work.is("list")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={work.is("list") && broadcast !== undefined}
           onClick={() => void load().catch(() => undefined)}
         >
           {broadcast === undefined ? t("Load live video") : t("Refresh")}
@@ -145,9 +147,11 @@ export function FacebookLivePanel({
             <Text as="span" weight="medium" className="social-fb-item-title">
               {broadcast.title}
             </Text>
-            <Badge tone={broadcast.phase === "live" ? "success" : "neutral"}>
-              {phases[broadcast.phase]}
-            </Badge>
+            {broadcast.phase === "starting" && canStream && broadcast.encoderReady ? null : (
+              <Badge tone={broadcast.phase === "live" ? "success" : "neutral"}>
+                {phases[broadcast.phase]}
+              </Badge>
+            )}
           </div>
           {broadcast.id ? (
             <>
@@ -181,7 +185,8 @@ export function FacebookLivePanel({
                   <Button
                     size="sm"
                     variant="secondary"
-                    loading={work.is("start")}
+                    loading={work.is("start") || broadcast.phase === "starting"}
+                    loadingLabel={t("Starting…")}
                     onClick={() => void mutate("start").catch(() => undefined)}
                   >
                     {labels.start}
@@ -242,6 +247,8 @@ export function FacebookLivePanel({
           <Button
             size="sm"
             variant="secondary"
+            disabled={work.is("comments:more")}
+            disabledReason={t("Wait for the current operation to finish")}
             loading={work.is("comments")}
             onClick={() => void comments().catch(() => undefined)}
           >
@@ -288,7 +295,9 @@ export function FacebookLivePanel({
           size="sm"
           variant="secondary"
           className="self-start"
-          loading={work.is("comments")}
+          disabled={work.is("comments")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={work.is("comments:more")}
           onClick={() => void comments(page.next).catch(() => undefined)}
         >
           {t("Next page")}

@@ -93,7 +93,9 @@ export function InstagramHighlightsPanel({
         <Button
           size="sm"
           variant="secondary"
-          loading={is("highlights")}
+          disabled={is("highlights")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={is("highlights") && Boolean(snapshot)}
           onClick={() => {
             void write("highlights", refresh).catch(() => undefined);
           }}

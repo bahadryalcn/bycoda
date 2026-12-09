@@ -929,7 +929,442 @@ function objectValue(node, name) {
   return prop && (ts.isShorthandPropertyAssignment(prop) ? prop.name : prop.initializer);
 }
 
+function conditionAtom(node, resolve) {
+  node = expressionOf(node);
+  if (!node) return null;
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    const inner = conditionAtom(node.operand, resolve);
+    return inner ? { key: inner.key, positive: !inner.positive } : null;
+  }
+  if (
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    node.expression.text === "Boolean" &&
+    node.arguments.length === 1
+  )
+    return conditionAtom(node.arguments[0], resolve);
+  if (ts.isBinaryExpression(node)) {
+    const op = node.operatorToken.kind;
+    const eq =
+      op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.EqualsEqualsToken;
+    const neq =
+      op === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+      op === ts.SyntaxKind.ExclamationEqualsToken;
+    if (eq || neq) {
+      const left = expressionOf(node.left);
+      const right = expressionOf(node.right);
+      const checkBool = (expr, boolNode) => {
+        if (boolNode?.kind === ts.SyntaxKind.TrueKeyword) {
+          const inner = conditionAtom(expr, resolve);
+          return inner ? { key: inner.key, positive: eq ? inner.positive : !inner.positive } : null;
+        }
+        if (boolNode?.kind === ts.SyntaxKind.FalseKeyword) {
+          const inner = conditionAtom(expr, resolve);
+          return inner ? { key: inner.key, positive: eq ? !inner.positive : inner.positive } : null;
+        }
+        return null;
+      };
+      const boolMatch = checkBool(left, right) ?? checkBool(right, left);
+      if (boolMatch) return boolMatch;
+      const checkLiteral = (expr, valueNode) => {
+        const key = boundValue(expr, resolve);
+        if (key === null) return null;
+        const id = typeof key === "string" ? key : `decl:${key.pos}`;
+        const text = valueNode && literal(valueNode);
+        if (text !== null) return { key: `${id}===${text}`, positive: eq };
+        if (valueNode && ts.isNumericLiteral(valueNode) && valueNode.text === "0")
+          return { key: id, positive: !eq };
+        const other = valueNode && boundValue(valueNode, resolve);
+        if (other !== null) {
+          const otherId = typeof other === "string" ? other : `decl:${other.pos}`;
+          return { key: `${id}===${otherId}`, positive: eq };
+        }
+        return null;
+      };
+      return checkLiteral(left, right) ?? checkLiteral(right, left);
+    }
+    if (
+      op === ts.SyntaxKind.GreaterThanToken &&
+      ts.isNumericLiteral(expressionOf(node.right)) &&
+      expressionOf(node.right).text === "0"
+    ) {
+      const key = boundValue(node.left, resolve);
+      if (key !== null) {
+        const id = typeof key === "string" ? key : `decl:${key.pos}`;
+        return { key: id, positive: true };
+      }
+    }
+  }
+  const value = boundValue(node, resolve);
+  if (value === null) return null;
+  return { key: typeof value === "string" ? value : `decl:${value.pos}`, positive: true };
+}
+
+function collectGuardTerms(node, positive, resolve, out) {
+  node = expressionOf(node);
+  if (!node) return;
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    collectGuardTerms(node.operand, !positive, resolve, out);
+    return;
+  }
+  if (ts.isBinaryExpression(node)) {
+    if (positive && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      collectGuardTerms(node.left, true, resolve, out);
+      collectGuardTerms(node.right, true, resolve, out);
+      return;
+    }
+    if (!positive && node.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+      collectGuardTerms(node.left, false, resolve, out);
+      collectGuardTerms(node.right, false, resolve, out);
+      return;
+    }
+  }
+  const atom = conditionAtom(node, resolve);
+  if (atom) out.set(atom.key, positive ? atom.positive : !atom.positive);
+}
+
+function guardConditions(node, stopAt, resolve) {
+  const out = new Map();
+  for (let child = node, parent = node.parent; parent && parent !== stopAt;) {
+    if (ts.isConditionalExpression(parent)) {
+      if (parent.whenTrue === child) collectGuardTerms(parent.condition, true, resolve, out);
+      else if (parent.whenFalse === child) collectGuardTerms(parent.condition, false, resolve, out);
+    } else if (ts.isBinaryExpression(parent) && parent.right === child) {
+      if (parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
+        collectGuardTerms(parent.left, true, resolve, out);
+      else if (parent.operatorToken.kind === ts.SyntaxKind.BarBarToken)
+        collectGuardTerms(parent.left, false, resolve, out);
+    }
+    child = parent;
+    parent = parent.parent;
+  }
+  return out;
+}
+
+function mutuallyExclusive(left, right) {
+  for (const [key, value] of left) {
+    if (right.has(key) && right.get(key) !== value) return true;
+    if (value === true) {
+      const split = key.indexOf("===");
+      if (split !== -1) {
+        const prefix = key.slice(0, split + 3);
+        for (const [otherKey, otherValue] of right) {
+          if (otherValue === true && otherKey !== key && otherKey.startsWith(prefix)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function collectBusyKeys(node, resolve, out = new Set()) {
+  node = expressionOf(node);
+  if (!node) return out;
+  if (
+    ts.isBinaryExpression(node) &&
+    (node.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
+      node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken)
+  ) {
+    collectBusyKeys(node.left, resolve, out);
+    collectBusyKeys(node.right, resolve, out);
+    return out;
+  }
+  const atom = conditionAtom(node, resolve);
+  if (atom?.positive) out.add(atom.key);
+  return out;
+}
+
+function hasSpinnerJsx(node, imports, resolve) {
+  let found = false;
+  const walk = (item) => {
+    if (found || !item) return;
+    const opening = openingOf(item);
+    if (
+      opening &&
+      ts.isIdentifier(opening.tagName) &&
+      !resolve(opening.tagName) &&
+      sharedName(imports, opening.tagName.text) === "Spinner"
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(item, walk);
+  };
+  walk(node);
+  return found;
+}
+
+function passiveBusyIndicator(node, opening, name, imports, resolve) {
+  if (hasSpread(opening) || attribute(opening, "hidden")) return null;
+  let busyAttr = null;
+  let matchByTextOnly = false;
+  if (name === "StatusBadge") {
+    if (literal(attribute(opening, "status")?.initializer) !== "running") return null;
+  } else if (name === "StatusText") {
+    if (literal(attribute(opening, "tone")?.initializer) !== "running") return null;
+  } else if (name === "LoadingText") {
+    // Always a running/pending indicator.
+  } else if (name === "SettingsFeedback") {
+    if (literal(attribute(opening, "state")?.initializer) !== "loading") return null;
+  } else if (name === "LiveText") {
+    if (uncertainVisibility(opening, resolve)) return null;
+    const textProp = attribute(opening, "text")?.initializer;
+    const label = textIdentity(textProp, resolve);
+    if (!label) return null;
+    return { node, diagnostic: opening, label, busyKeys: new Set(), matchByTextOnly: true };
+  } else if (name === "Badge") {
+    const ariaBusy = attribute(opening, "aria-busy")?.initializer;
+    const icon = attribute(opening, "icon")?.initializer;
+    const hasBusyAttr =
+      ariaBusy &&
+      expressionOf(ariaBusy)?.kind !== ts.SyntaxKind.FalseKeyword &&
+      expressionOf(ariaBusy)?.getText() !== "undefined";
+    const hasSpinner = Boolean(icon && hasSpinnerJsx(icon, imports, resolve));
+    if (!hasBusyAttr && !hasSpinner) matchByTextOnly = true;
+    busyAttr = ariaBusy ?? null;
+  } else {
+    return null;
+  }
+  const label = visibleLabel(node, imports, resolve) ?? textIdentity(onlyTextChild(node), resolve);
+  if (matchByTextOnly && !label) return null;
+  return {
+    node,
+    diagnostic: opening,
+    label,
+    busyKeys: busyAttr ? collectBusyKeys(busyAttr, resolve) : new Set(),
+    matchByTextOnly,
+  };
+}
+
+const overlaySurfaces = new Set(["Modal", "Sheet", "Popover", "Tooltip", "TabPanel"]);
+
+function pendingSurfaceOf(node, imports, resolve) {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    const opening = openingOf(parent);
+    if (
+      opening &&
+      ts.isIdentifier(opening.tagName) &&
+      !resolve(opening.tagName) &&
+      overlaySurfaces.has(sharedName(imports, opening.tagName.text))
+    )
+      return parent;
+    if (ts.isReturnStatement(parent) || ts.isFunctionLike(parent)) return parent;
+  }
+  return node.getSourceFile();
+}
+
+function loadingExpressionKey(node) {
+  node = expressionOf(node);
+  if (!node || node.kind === ts.SyntaxKind.TrueKeyword || node.kind === ts.SyntaxKind.FalseKeyword)
+    return null;
+  return node.getText().replace(/\s+/g, "");
+}
+
+function buttonHasSpinnerChild(node, imports, resolve) {
+  if (!ts.isJsxElement(node)) return false;
+  return node.children.some((child) => hasSpinnerJsx(child, imports, resolve));
+}
+
+/**
+ * Unconditional passive running badges returned by a local helper function (for example
+ * `const { badge } = bykitReadinessView(...)`). Branches that only handle initial-load states
+ * (such as `state === "loading"`) or already gate the badge with a nullable ternary
+ * (`hasButton ? null : <StatusBadge status="running">`) are skipped.
+ */
+function helperRunningIndicators(helperDecl, propertyName, imports, resolve) {
+  const results = [];
+  if (!helperDecl || !ts.isFunctionLike(helperDecl) || !helperDecl.body) return results;
+  const extract = (expr, ifCondText) => {
+    expr = expressionOf(expr);
+    if (!expr) return;
+    const opening = openingOf(expr);
+    if (!opening || !ts.isIdentifier(opening.tagName) || resolve(opening.tagName)) return;
+    const name = sharedName(imports, opening.tagName.text);
+    const hit = passiveBusyIndicator(expr, opening, name, imports, resolve);
+    if (hit && !hit.matchByTextOnly) results.push({ ...hit, ifCondText });
+  };
+  const visit = (node, ifCondText = "") => {
+    if (node !== helperDecl && ts.isFunctionLike(node)) return;
+    if (ts.isIfStatement(node)) {
+      const cond = node.expression.getText();
+      const next = ifCondText ? `${ifCondText} && ${cond}` : cond;
+      visit(node.thenStatement, next);
+      if (node.elseStatement) visit(node.elseStatement, ifCondText);
+      return;
+    }
+    if (ts.isReturnStatement(node) && node.expression) {
+      // Skip initial-load state checks (`readiness.state === "loading"`) that run before action buttons exist.
+      if (/\bstate\s*===\s*["']loading["']/.test(ifCondText)) return;
+      const value = expressionOf(node.expression);
+      if (propertyName) {
+        const prop = objectValue(value, propertyName);
+        if (prop) extract(prop, ifCondText);
+      } else {
+        extract(value, ifCondText);
+      }
+    }
+    ts.forEachChild(node, (child) => visit(child, ifCondText));
+  };
+  visit(helperDecl.body);
+  return results;
+}
+
+function resolveExpressionIndicators(expr, imports, resolve) {
+  expr = expressionOf(expr);
+  if (!expr || !ts.isIdentifier(expr)) return [];
+  const decl = resolve(expr);
+  if (!decl) return [];
+  if (ts.isBindingElement(decl) && ts.isObjectBindingPattern(decl.parent)) {
+    const varDecl = decl.parent.parent;
+    if (!ts.isVariableDeclaration(varDecl)) return [];
+    const call = expressionOf(varDecl.initializer);
+    if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression)) return [];
+    const helper = resolve(call.expression);
+    const propName = (decl.propertyName ?? decl.name).getText();
+    return helperRunningIndicators(helper, propName, imports, resolve);
+  }
+  if (ts.isVariableDeclaration(decl) && decl.initializer) {
+    const init = expressionOf(decl.initializer);
+    if (init && ts.isCallExpression(init) && ts.isIdentifier(init.expression)) {
+      return helperRunningIndicators(resolve(init.expression), null, imports, resolve);
+    }
+  }
+  return [];
+}
+
+function duplicatePendingGuard(tree, imports, resolve, add) {
+  const surfaces = new Map();
+  const bucket = (surface) => {
+    if (!surfaces.has(surface)) surfaces.set(surface, { buttons: [], indicators: [] });
+    return surfaces.get(surface);
+  };
+  const reported = new Set();
+
+  const visit = (node) => {
+    const opening = openingOf(node);
+    if (
+      opening &&
+      !hasSpread(opening) &&
+      ts.isIdentifier(opening.tagName) &&
+      !resolve(opening.tagName)
+    ) {
+      const name = sharedName(imports, opening.tagName.text);
+      const surface = pendingSurfaceOf(node, imports, resolve);
+      if (name === "Button" || name === "InlineAction") {
+        const loadingAttr = attribute(opening, "loading");
+        const loadingExpr = expressionOf(loadingAttr?.initializer);
+        if (loadingAttr && loadingExpr?.kind !== ts.SyntaxKind.FalseKeyword) {
+          // A loading Button/InlineAction already renders its own spinner; never nest a Spinner child.
+          if (buttonHasSpinnerChild(node, imports, resolve)) {
+            const pos = opening.getStart(tree);
+            if (!reported.has(pos)) {
+              reported.add(pos);
+              add("duplicate-feedback-channel", pos);
+            }
+          }
+          const loadingLabel = textIdentity(
+            attribute(opening, "loadingLabel")?.initializer,
+            resolve,
+          );
+          const loadingConds = new Map();
+          if (loadingExpr) collectGuardTerms(loadingExpr, true, resolve, loadingConds);
+          bucket(surface).buttons.push({
+            node,
+            opening,
+            loadingLabel,
+            loadingExprKey: loadingExpressionKey(loadingExpr),
+            loadingKeys: loadingExpr ? collectBusyKeys(loadingExpr, resolve) : new Set(),
+            loadingConds,
+            conds: guardConditions(node, surface, resolve),
+          });
+        }
+      } else {
+        const hit = passiveBusyIndicator(node, opening, name, imports, resolve);
+        if (hit) {
+          const conds = guardConditions(node, surface, resolve);
+          bucket(surface).indicators.push({
+            ...hit,
+            name,
+            conds,
+            fromHelper: false,
+          });
+        }
+      }
+    } else if (ts.isJsxExpression(node) && node.expression && ts.isIdentifier(node.expression)) {
+      const helperHits = resolveExpressionIndicators(node.expression, imports, resolve);
+      if (helperHits.length) {
+        const surface = pendingSurfaceOf(node, imports, resolve);
+        const conds = guardConditions(node, surface, resolve);
+        for (const hit of helperHits) {
+          bucket(surface).indicators.push({
+            ...hit,
+            name: "StatusBadge",
+            diagnostic: node,
+            conds,
+            fromHelper: true,
+          });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+
+  for (const { buttons, indicators } of surfaces.values()) {
+    // 1. Two non-exclusive buttons in the same surface spinning on the exact same loading expression.
+    for (let i = 0; i < buttons.length; i++) {
+      const first = buttons[i];
+      if (!first.loadingExprKey) continue;
+      for (let j = i + 1; j < buttons.length; j++) {
+        const second = buttons[j];
+        if (first.loadingExprKey !== second.loadingExprKey) continue;
+        if (
+          mutuallyExclusive(first.conds, second.conds) ||
+          mutuallyExclusive(first.loadingConds, second.loadingConds)
+        )
+          continue;
+        const pos = second.opening.getStart(tree);
+        if (!reported.has(pos)) {
+          reported.add(pos);
+          add("duplicate-feedback-channel", pos);
+        }
+      }
+    }
+    if (!buttons.length || !indicators.length) continue;
+    // 2. Passive running indicator duplicating an active loading Button in the same surface.
+    for (const indicator of indicators) {
+      const pos = indicator.diagnostic.getStart(tree);
+      if (reported.has(pos)) continue;
+      for (const button of buttons) {
+        if (
+          mutuallyExclusive(indicator.conds, button.conds) ||
+          mutuallyExclusive(indicator.conds, button.loadingConds)
+        )
+          continue;
+        const sharedBusy =
+          !indicator.fromHelper &&
+          !indicator.matchByTextOnly &&
+          [...button.loadingKeys].some(
+            (key) => indicator.conds.get(key) === true || indicator.busyKeys.has(key),
+          );
+        const sameText =
+          indicator.label !== null &&
+          button.loadingLabel !== null &&
+          indicator.label === button.loadingLabel &&
+          // Generic "Loading…" only collides when both share the same busy flag or live in a helper badge.
+          (indicator.label !== "text:loading" || sharedBusy || indicator.fromHelper);
+        if (sameText || sharedBusy) {
+          reported.add(pos);
+          add("duplicate-feedback-channel", pos);
+          break;
+        }
+      }
+    }
+  }
+}
+
 function duplicateFeedbackGuard(tree, imports, resolve, add) {
+  duplicatePendingGuard(tree, imports, resolve, add);
   const rendered = new Map();
   const stateSinks = new Map();
   const calls = [];

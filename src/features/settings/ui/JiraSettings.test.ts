@@ -132,11 +132,8 @@ it("shows progress on the active Jira operation without labelling a successful c
   expect(disconnect).toBeDefined();
   expect(disconnect.getAttribute("aria-busy")).not.toBe("true");
   expect(container.textContent).not.toContain("Disconnecting");
-  expect(
-    Array.from(container.querySelectorAll<HTMLButtonElement>('button[aria-busy="true"]')).some(
-      (button) => button.textContent?.includes("Loading"),
-    ),
-  ).toBe(true);
+  expect(container.querySelector('[role="group"][aria-busy="true"]')).not.toBeNull();
+  expect(container.querySelectorAll('button[aria-busy="true"]')).toHaveLength(0);
   await act(async () => finishProjects());
   expect(disconnect.disabled).toBe(false);
 });

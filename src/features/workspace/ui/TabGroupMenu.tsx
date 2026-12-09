@@ -195,7 +195,7 @@ export function TabGroupMenu({
   const [name, setName] = useState(label);
   const [customPickerOpen, setCustomPickerOpen] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
-  const [logoBusy, setLogoBusy] = useState(false);
+  const [logoBusy, setLogoBusy] = useState<false | "pick" | "remove">(false);
   const logoOperation = useRef(false);
 
   const trimmedName = name.trim();
@@ -218,12 +218,14 @@ export function TabGroupMenu({
             variant="ghost"
             motion="none"
             type="button"
-            loading={logoBusy}
+            loading={logoBusy === "pick"}
+            disabled={Boolean(logoBusy)}
+            disabledReason={t("Wait for the current operation to finish")}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => {
               if (logoOperation.current) return;
               logoOperation.current = true;
-              setLogoBusy(true);
+              setLogoBusy("pick");
               setLogoError(null);
               void (async () => {
                 try {
@@ -267,12 +269,14 @@ export function TabGroupMenu({
               variant="ghost"
               motion="none"
               type="button"
-              loading={logoBusy}
+              loading={logoBusy === "remove"}
+              disabled={Boolean(logoBusy)}
+              disabledReason={t("Wait for the current operation to finish")}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 if (logoOperation.current) return;
                 logoOperation.current = true;
-                setLogoBusy(true);
+                setLogoBusy("remove");
                 setLogoError(null);
                 void clearProjectLogo(projectKey(logoProject))
                   .then(onLogoChange, (error) => {
@@ -378,7 +382,7 @@ export function TabGroupMenu({
       label: item.label,
       description: item.description,
       danger: item.danger,
-      disabled: item.disabled || logoBusy,
+      disabled: item.disabled || Boolean(logoBusy),
       icon: item.badge ? (
         <span className="relative grid shrink-0 place-items-center">
           <Icon className="icon-sm" strokeWidth={1.75} />
@@ -415,7 +419,7 @@ export function TabGroupMenu({
             label={nameCaption}
             startAdornment={<Pencil className="icon-sm" strokeWidth={1.75} />}
             value={name}
-            disabled={logoBusy}
+            disabled={Boolean(logoBusy)}
             onChange={(e) => setName(e.target.value)}
             // A typed name is saved when the field loses focus, so clicking away never loses it.
             onBlur={() => void commitName()}

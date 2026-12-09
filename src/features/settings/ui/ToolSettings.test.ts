@@ -696,3 +696,132 @@ it("supports checking for updates, installing an update, and toggling auto-updat
     container.remove();
   }
 });
+
+it("keeps updating and checking progress inside the active button instead of duplicating a running badge", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  mockBykit.loadHostBykitStatus.mockResolvedValueOnce({
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.4.6",
+    platform: "windows",
+    missingTools: ["rg", "jq"],
+    latestVersion: "0.4.9",
+    updateAvailable: true,
+    autoUpdate: false,
+    checking: false,
+    updating: false,
+    updateError: null,
+    checkedAt: 1_700_000_000_000,
+  });
+
+  let resolveInstall!: (value: HostBykitStatus | null) => void;
+  mockBykit.installHostBykitUpdate.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveInstall = resolve;
+    }),
+  );
+  let resolveCheck!: (value: HostBykitStatus | null) => void;
+  mockBykit.checkHostBykitUpdate.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveCheck = resolve;
+    }),
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    const statusRow = () => container.querySelector('[data-setting-id="bykit-status"]')!;
+    const buttonByText = (label: string) =>
+      [...statusRow().querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        button.textContent?.includes(label),
+      );
+
+    // Clicking Update shows progress on the Update button only, with no sibling Updating… badge.
+    await act(async () => buttonByText("Update to v0.4.9")!.click());
+    expect(statusRow().querySelector('[data-status="running"]')).toBeNull();
+    expect(statusRow().querySelector('button[aria-busy="true"]')?.textContent).toContain(
+      "Updating…",
+    );
+
+    await act(async () => {
+      resolveInstall({
+        available: true,
+        enabled: true,
+        source: "managed",
+        version: "0.4.9",
+        platform: "windows",
+        missingTools: ["rg", "jq"],
+        latestVersion: "0.4.9",
+        updateAvailable: false,
+        autoUpdate: false,
+        checking: false,
+        updating: false,
+        updateError: null,
+        checkedAt: 1_700_000_005_000,
+      });
+    });
+
+    // Clicking Check for updates shows progress on the Check button only, with no sibling Checking badge.
+    await act(async () => buttonByText("Check for updates")!.click());
+    expect(statusRow().querySelector('[data-status="running"]')).toBeNull();
+    expect(statusRow().querySelector('button[aria-busy="true"]')?.textContent).toContain(
+      "Checking…",
+    );
+
+    await act(async () => {
+      resolveCheck({
+        available: true,
+        enabled: true,
+        source: "managed",
+        version: "0.4.9",
+        platform: "windows",
+        missingTools: ["rg", "jq"],
+        latestVersion: "0.4.9",
+        updateAvailable: false,
+        autoUpdate: false,
+        checking: false,
+        updating: false,
+        updateError: null,
+        checkedAt: 1_700_000_010_000,
+      });
+    });
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("retains the Updating… badge when the Host updates in the background without an Update button", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  mockBykit.loadHostBykitStatus.mockResolvedValueOnce({
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.4.6",
+    platform: "windows",
+    missingTools: ["rg", "jq"],
+    latestVersion: null,
+    updateAvailable: false,
+    autoUpdate: true,
+    checking: false,
+    updating: true,
+    updateError: null,
+    checkedAt: 1_700_000_000_000,
+  });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    const statusRow = container.querySelector('[data-setting-id="bykit-status"]')!;
+    expect(statusRow.querySelector('[data-status="running"]')?.textContent).toContain("Updating…");
+    expect(statusRow.querySelector('button[aria-busy="true"]')).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

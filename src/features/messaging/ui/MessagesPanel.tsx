@@ -282,7 +282,10 @@ export function MessagesPanel({
             label={t("Refresh messages")}
             variant="ghost"
             type="button"
-            loading={loading}
+            disabled={loading}
+            loading={
+              loading && !(threads.length === 0 && (allFailed || !loaded)) && failures.length === 0
+            }
             onClick={refresh}
             className="shrink-0"
           >
