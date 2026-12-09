@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { VisualCaller } from "./visual-callers";
 import { ToastRegion } from "../../../src/shared/ui/ToastRegion";
 import { invoke } from "@tauri-apps/api/core";
@@ -446,8 +447,9 @@ void Promise.all([
   setLanguagePreference(query.get("lang") === "tr" ? "tr" : "en"),
   setDomainLanguagePreference("git", "app"),
 ]).then(() => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   createRoot(document.getElementById("root")!).render(
-    <>
+    <QueryClientProvider client={queryClient}>
       {/* The app mounts one toast region per window; background removals report through it. */}
       <ToastRegion />
       {query.has("visualCaller") ? (
@@ -498,6 +500,6 @@ void Promise.all([
           </Modal>
         </main>
       )}
-    </>,
+    </QueryClientProvider>,
   );
 });

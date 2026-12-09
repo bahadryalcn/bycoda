@@ -305,6 +305,15 @@ fn discover_repositories(
     seen: &mut HashSet<PathBuf>,
     paths: &mut Vec<String>,
 ) -> Result<Option<&'static str>, String> {
+    #[cfg(windows)]
+    for ancestor in root.ancestors() {
+        let Some(metadata) = present(std::fs::symlink_metadata(ancestor))? else {
+            return Ok(None);
+        };
+        if !metadata.is_dir() || linked(&metadata) {
+            return Err("Repository discovery directory changed".into());
+        }
+    }
     let mut queue = vec![(root.to_path_buf(), 0usize)];
     let mut index = 0usize;
     let mut entries = 0usize;
@@ -338,6 +347,9 @@ fn discover_repositories(
                 std::fs::symlink_metadata(ancestor).map_err(|error| error.to_string())?;
             if !metadata.is_dir() || linked(&metadata) {
                 return Err("Repository discovery directory changed".into());
+            }
+            if ancestor == root {
+                break;
             }
         }
         let Some(listing) = present(std::fs::read_dir(&directory))? else {

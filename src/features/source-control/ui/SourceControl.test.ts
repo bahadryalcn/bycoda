@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SourceControl } from "./SourceControl";
 import type { Worktrees, Worktree } from "../model/worktrees";
 import { setWorktreeFocus } from "../model/worktreeFocus";
+import { resetRetainedState } from "../../../shared/hooks/useRetainedState";
 
 const state = vi.hoisted(() => ({
   snapshot: {} as { data?: Worktrees; error?: string; loading?: boolean },
@@ -47,11 +48,6 @@ vi.mock("./GitChangesPanel", () => ({
   GitChangesPanel: (props: {
     cwd: string;
     selectedPath?: string;
-    repository?: {
-      name: string;
-      expanded?: boolean;
-      onToggle: (expanded: boolean) => void;
-    };
     onOpenFile: (file: string, kind: string) => void;
     onOpenCommit: (commit: { sha: string }) => void;
     checkout?: { onRefresh: () => void };
@@ -59,24 +55,17 @@ vi.mock("./GitChangesPanel", () => ({
     createElement(
       "section",
       { "data-cwd": props.cwd, "data-selected": props.selectedPath },
-      createElement(
-        "button",
-        {
-          "aria-expanded": props.repository?.expanded,
-          onClick: () => props.repository?.onToggle(!props.repository.expanded),
-        },
-        props.repository?.name ?? "Changes",
-      ),
       createElement("button", { onClick: () => props.onOpenFile("same.ts", "unstaged") }, "diff"),
       createElement("button", { onClick: () => props.onOpenCommit({ sha: "abc" }) }, "commit"),
       props.checkout
         ? createElement("button", {
-            "aria-label": "Refresh source control",
+            "aria-label": "Refresh active checkout",
             onClick: props.checkout.onRefresh,
           })
         : null,
     ),
 }));
+
 let container: HTMLDivElement;
 let root: Root;
 const opened = vi.fn();
@@ -93,7 +82,9 @@ const tree = (path: string, branch: string, isMain = false): Worktree => ({
   unpushed: 0,
   sessionIds: [],
 });
+
 beforeEach(() => {
+  resetRetainedState();
   localStorage.clear();
   setWorktreeFocus("/repo", undefined);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -107,11 +98,13 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
 });
+
 afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
 });
+
 const render = (
   cwd = "/repo",
   repositoryPaths?: string[],
@@ -131,7 +124,13 @@ const render = (
       }),
     ),
   );
-it("opens the session checkout, lists others in the overview, and scopes diffs and commits", async () => {
+
+const stripPaths = () =>
+  [...container.querySelectorAll<HTMLElement>("[data-git-repository]")].map(
+    (node) => node.dataset.gitRepository,
+  );
+
+it("opens the session checkout, lists others in the strip, and scopes diffs and commits", async () => {
   state.snapshot = {
     data: {
       defaultRoot: "/trees",
@@ -143,20 +142,20 @@ it("opens the session checkout, lists others in the overview, and scopes diffs a
     },
   };
   await render("/trees/task/src");
-  // All worktrees: the session worktree and the project folder open, no selector or tabs.
-  expect([...container.querySelectorAll("section")].map((row) => row.dataset.cwd)).toEqual([
-    "/trees/task",
-    "/repo",
-  ]);
+  expect(stripPaths()).toEqual(["/trees/task", "/repo"]);
+  expect(container.querySelectorAll("section")).toHaveLength(1);
+  expect(container.querySelector("section")?.dataset.cwd).toBe("/trees/task");
   expect(container.querySelector('select[aria-label="Worktree"]')).toBeNull();
   expect(container.querySelector('[role="tab"]')).toBeNull();
   expect(container.textContent).not.toContain("mc/deleted");
-  // The header focus shows one worktree and scopes diffs and commits to it.
+
+  // The header focus shows one worktree without the overview strip and scopes diffs and commits to it.
   await act(async () => setWorktreeFocus("/repo", { path: "/trees/task", branch: "mc/task" }));
+  expect(stripPaths()).toEqual([]);
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe("/trees/task");
   const buttons = container.querySelector("section")!.querySelectorAll("button");
-  await act(async () => buttons[1].click());
+  await act(async () => buttons[0].click());
   expect(opened).toHaveBeenLastCalledWith({
     type: "diff",
     cwd: "/trees/task",
@@ -164,7 +163,7 @@ it("opens the session checkout, lists others in the overview, and scopes diffs a
     kind: "unstaged",
     pin: undefined,
   });
-  await act(async () => buttons[2].click());
+  await act(async () => buttons[1].click());
   expect(opened).toHaveBeenLastCalledWith({
     type: "commit",
     cwd: "/trees/task",
@@ -172,11 +171,12 @@ it("opens the session checkout, lists others in the overview, and scopes diffs a
     pin: undefined,
   });
   expect(directOpen).not.toHaveBeenCalled();
-  // The project folder is a focus too, not the overview.
+
   await act(async () => setWorktreeFocus("/repo", { path: "/repo", branch: "main" }));
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe("/repo");
 });
+
 it("keeps the overview anchored to the session while a file from another worktree is open", async () => {
   state.snapshot = {
     data: {
@@ -185,25 +185,22 @@ it("keeps the overview anchored to the session while a file from another worktre
     },
   };
   await render("/repo", undefined, { sessionCwd: "/repo" });
-  const rows = () =>
-    [...container.querySelectorAll("section")].map((row) => [
-      row.dataset.cwd,
-      row.dataset.selected,
-    ]);
-  expect(rows()).toEqual([
-    ["/repo", undefined],
-    ["/trees/task", undefined],
-  ]);
+  expect(stripPaths()).toEqual(["/repo", "/trees/task"]);
   const first = container.querySelector("section");
-  // Opening a file from the task worktree retargets the Changes cwd to it.
+  // Opening a file from the task worktree keeps the strip order and does not remount the active panel.
   await render("/trees/task", undefined, { sessionCwd: "/repo", selectedPath: "a.ts" });
-  // The order stays, the panel is not remounted, and the selection marks the file's worktree.
-  expect(rows()).toEqual([
-    ["/repo", undefined],
-    ["/trees/task", "a.ts"],
-  ]);
+  expect(stripPaths()).toEqual(["/repo", "/trees/task"]);
   expect(container.querySelector("section")).toBe(first);
+  // Switching to the task row passes the selected file path to it.
+  await act(async () =>
+    container
+      .querySelector<HTMLButtonElement>('[data-git-repository="/trees/task"] button')!
+      .click(),
+  );
+  expect(container.querySelector("section")?.dataset.cwd).toBe("/trees/task");
+  expect(container.querySelector("section")?.dataset.selected).toBe("a.ts");
 });
+
 it("focuses a remote worktree without changing machine identity and returns to all worktrees", async () => {
   const main = "remote://mac/Users/me/repo";
   const task = "remote://mac/Users/me/trees/task";
@@ -214,19 +211,21 @@ it("focuses a remote worktree without changing machine identity and returns to a
     },
   };
   await render(main);
-  // Both worktrees have uncommitted changes, so both are same-level sections.
-  expect(container.querySelectorAll("[data-checkout-overview] section")).toHaveLength(2);
+  expect(container.querySelectorAll("[data-checkout-overview] [data-git-repository]")).toHaveLength(
+    2,
+  );
   await act(async () => setWorktreeFocus(main, { path: task, branch: "mc/task" }));
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe(task);
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('[aria-label="Refresh source control"]')!.click(),
+    container.querySelector<HTMLButtonElement>('[aria-label="Refresh active checkout"]')!.click(),
   );
   expect(state.refresh).toHaveBeenCalledOnce();
   expect(state.notify).toHaveBeenCalledWith(task, "checkout");
   await act(async () => setWorktreeFocus(main, undefined));
   expect(container.querySelector("[data-checkout-overview]")).not.toBeNull();
 });
+
 it("shows no worktree discovery failure for a folder that is not a repository", async () => {
   state.snapshot = {
     error: "fatal: not a git repository (or any of the parent directories): .git",
@@ -236,6 +235,7 @@ it("shows no worktree discovery failure for a folder that is not a repository", 
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(container.textContent).not.toContain("Retry");
 });
+
 it("preserves the ordinary panel when discovery fails and keeps a usable list on refresh failure", async () => {
   state.snapshot = { error: "Unavailable" };
   await render();
@@ -262,23 +262,20 @@ it("preserves the ordinary panel when discovery fails and keeps a usable list on
     },
   };
   await render();
-  expect(container.querySelectorAll("section")).toHaveLength(2);
+  expect(stripPaths()).toEqual(["/repo", "/trees/task"]);
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not refresh worktrees",
   );
 });
 
-it("shows the parent and nested submodules separately and opens each diff in its own repository", async () => {
+it("shows the parent and nested submodules in the strip and opens each diff in its own repository", async () => {
   state.modules = { "/repo": ["/repo/core-pack", "/repo/core-pack/nested"] };
   await render();
-  expect([...container.querySelectorAll("section")].map((row) => row.dataset.cwd)).toEqual([
-    "/repo",
-    "/repo/core-pack",
-    "/repo/core-pack/nested",
-  ]);
-  const module = container.querySelector('[data-cwd="/repo/core-pack"]')!;
-  expect(module.textContent).toContain("core-pack");
-  await act(async () => module.querySelectorAll("button")[1].click());
+  expect(stripPaths()).toEqual(["/repo", "/repo/core-pack", "/repo/core-pack/nested"]);
+  const moduleRow = container.querySelector('[data-git-repository="/repo/core-pack"]')!;
+  expect(moduleRow.textContent).toContain("core-pack");
+  await act(async () => moduleRow.querySelector<HTMLButtonElement>("button")!.click());
+  await act(async () => container.querySelector("section")!.querySelectorAll("button")[0].click());
   expect(opened).toHaveBeenLastCalledWith({
     type: "diff",
     cwd: "/repo/core-pack",

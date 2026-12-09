@@ -1,17 +1,33 @@
 import { pathKey } from "../../../shared/lib/paths";
 import { checkoutRepositoryPaths, sessionCheckout } from "../model/checkoutSelection";
 import { totalChangedFiles } from "../model/worktreeScope";
-import { useGitSubmodules } from "./useGitSubmodules";
+import { peekDiscoveredRepositories, useGitSubmodules } from "./useGitSubmodules";
 import { useProjectsDiffStats } from "./useProjectDiffStats";
 
 /**
  * Uncommitted files of the given worktree roots and the separate repositories inside them:
  * the same sections the Changes panel lists, so the tab badge, the picker's "All repositories"
  * chip and the section chips agree. `byRoot` sums each root with its nested repositories.
- * Discovery runs only for the roots passed (dirty worktrees), never for every worktree.
+ *
+ * Uses fast gitlink discovery plus any already-cached nested-repository inventory so opening
+ * the sidebar or worktree picker never launches deep directory walks across worktrees.
  */
-export function useChangeTotals(roots: readonly string[], enabled: boolean) {
-  const { modules } = useGitSubmodules(roots, enabled && roots.length > 0, true);
+export function useChangeTotals(
+  roots: readonly string[],
+  enabled: boolean,
+  includeRepositories = false,
+) {
+  const { modules: discovered } = useGitSubmodules(
+    roots,
+    enabled && roots.length > 0,
+    includeRepositories,
+  );
+  const modules: Record<string, readonly string[]> = {};
+  for (const root of roots) {
+    const cached = includeRepositories ? undefined : peekDiscoveredRepositories(root);
+    const links = discovered[root] ?? [];
+    modules[root] = cached ? [...new Set([...cached, ...links])] : links;
+  }
   const repositories = checkoutRepositoryPaths(roots, modules);
   const stats = useProjectsDiffStats(repositories, enabled && repositories.length > 0);
   const ready = stats.length === repositories.length && stats.every(Boolean);

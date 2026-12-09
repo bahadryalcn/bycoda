@@ -19,7 +19,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { shortSha } from "../../../shared/lib/shortSha";
 import { graphemeLength } from "../../../shared/lib/text/truncate";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
-import { ChevronDown, ChevronRight, GitBranch, Plus } from "../../../shared/ui/icons";
+import { AppWindow, ChevronDown, ChevronRight, GitBranch, Plus } from "../../../shared/ui/icons";
 
 /** The sidebar title. Picking a worktree narrows the Changes panel, and the
  * sessions opened from it, to that working copy and names it here. */
@@ -390,7 +390,11 @@ function OpenTabs({ stats }: { stats?: { tabs: number; busy: boolean } }) {
         className="flex shrink-0 items-center gap-1 tabular-nums"
       >
         <span className="sr-only">{label}</span>
-        {stats.busy ? <Spinner size="xs" /> : null}
+        {stats.busy ? (
+          <Spinner size="xs" />
+        ) : (
+          <AppWindow aria-hidden className="icon-xs shrink-0" tone="secondary" />
+        )}
         <span aria-hidden>{stats.tabs}</span>
       </Text>
     </Tooltip>
