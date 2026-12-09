@@ -50594,7 +50594,8 @@
                     "maxItems": 1000,
                     "type": "array"
                   },
-                  "until": { "enum": ["checks", "merged"], "type": "string" }
+                  "until": { "enum": ["checks", "merged"], "type": "string" },
+                  "wakesDelivered": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
                 },
                 "required": [
                   "startedAt",
@@ -51121,7 +51122,12 @@
                       "maxItems": 1000,
                       "type": "array"
                     },
-                    "until": { "enum": ["checks", "merged"], "type": "string" }
+                    "until": { "enum": ["checks", "merged"], "type": "string" },
+                    "wakesDelivered": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
                   },
                   "required": [
                     "startedAt",
@@ -52568,7 +52574,8 @@
                     "maxItems": 1000,
                     "type": "array"
                   },
-                  "until": { "enum": ["checks", "merged"], "type": "string" }
+                  "until": { "enum": ["checks", "merged"], "type": "string" },
+                  "wakesDelivered": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
                 },
                 "required": [
                   "startedAt",
@@ -113479,5 +113486,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "133b1b3c8d7ccd9d683ccb7dc24a7d0d38450e4be2abd564f70c6dd1aa23c7ac"
+  "schemaHash": "2bca6b3df87b37f0f5ee8b2bd09cada1e1874176567c0f018ba598af3f546413"
 }
