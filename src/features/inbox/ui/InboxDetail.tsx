@@ -75,6 +75,7 @@ import {
   pullRequestKeys,
   pullRequestRequest,
   usePullRequestDetail,
+  useReviewGuideSettings,
   type TimelineOrder,
 } from "../../pull-requests/public/panel";
 import {
@@ -171,6 +172,10 @@ export function InboxDetail({
   // Summary · Guide · Timeline · Code. GitLab, Azure DevOps and checkout-less GitHub pull
   // requests keep the read-only Summary · Code · Checks layout below.
   const hostDetail = usePullRequestDetail(pullRequest?.cwd, pullRequest?.ref, !!pullRequest).data;
+  // A Host without review guides hides the Guide tab; it shows while that is still unknown.
+  const guideTab =
+    useReviewGuideSettings(pullRequest?.cwd, !!pullRequest).data?.supported !== false;
+  if (tab === "guide" && !guideTab) setTab("summary");
   const externalActionLabel =
     item.kind === "pr"
       ? gitlab
@@ -595,7 +600,7 @@ export function InboxDetail({
               <div className="flex h-9 min-w-0 items-center gap-2">
                 <TabList label={t("Pull request sections")} className="min-w-0">
                   <Tab value="summary">{t("Summary")}</Tab>
-                  <Tab value="guide">{t("Guide")}</Tab>
+                  {guideTab ? <Tab value="guide">{t("Guide")}</Tab> : null}
                   <Tab value="timeline">{t("Timeline")}</Tab>
                   <Tab value="code">{t("Code")}</Tab>
                 </TabList>
@@ -638,7 +643,11 @@ export function InboxDetail({
                   )}
                 />
               ) : tab === "guide" ? (
-                <PrGuideTab />
+                <PrGuideTab
+                  cwd={pullRequest.cwd}
+                  pullRequest={pullRequest.ref}
+                  headSha={hostDetail?.headSha}
+                />
               ) : tab === "timeline" ? (
                 <PrTimelineTab
                   counts={counts}

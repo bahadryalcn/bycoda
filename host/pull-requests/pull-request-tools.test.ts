@@ -74,7 +74,7 @@ describe("pull request tool input", () => {
 });
 
 describe("pull request tools", () => {
-  it("registers every pull request tool, five of them reads, each described", () => {
+  it("registers every pull request tool, six of them reads, each described", () => {
     expect(Object.keys(PULL_REQUEST_TOOLS)).toEqual([
       "pullRequests.watch",
       "pullRequests.unwatch",
@@ -83,6 +83,7 @@ describe("pull request tools", () => {
       "pullRequests.list",
       "pullRequests.read",
       "pullRequests.checks.logs",
+      "pullRequests.guide.read",
       "pullRequests.link",
       "pullRequests.unlink",
       "pullRequests.checks.rerun",
@@ -91,6 +92,7 @@ describe("pull request tools", () => {
       "pullRequests.respond",
       "pullRequests.review",
       "pullRequests.merge",
+      "pullRequests.guide.write",
     ]);
     expect(PULL_REQUEST_READ_TOOLS).toEqual([
       "pullRequests.watches",
@@ -98,6 +100,7 @@ describe("pull request tools", () => {
       "pullRequests.list",
       "pullRequests.read",
       "pullRequests.checks.logs",
+      "pullRequests.guide.read",
     ]);
     for (const action of Object.keys(PULL_REQUEST_TOOLS))
       expect(describePullRequestTool(action), action).toBeTruthy();

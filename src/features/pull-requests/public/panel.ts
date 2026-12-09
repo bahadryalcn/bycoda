@@ -8,7 +8,7 @@ export { usePullRequestCheckLog, usePullRequestDiff } from "../hooks/usePullRequ
 export { usePullRequestFilesViewed } from "../hooks/usePullRequestFilesViewed";
 export { usePullRequestForBranch } from "../hooks/usePullRequestForBranch";
 export { useReviewDraft } from "../hooks/useReviewDraft";
-export { useReviewGuide } from "../hooks/useReviewGuide";
+export { useReviewGuide, useReviewGuideSettings } from "../hooks/useReviewGuide";
 export {
   checkDetailsFromLog,
   checksFromDetail,

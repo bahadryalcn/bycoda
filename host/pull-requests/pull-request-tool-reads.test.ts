@@ -241,3 +241,16 @@ describe("pull request read tools", () => {
     await expect(call("pullRequests.checks.logs", { tailLines: 0 })).rejects.toThrow("tailLines");
   });
 });
+
+describe("pullRequests.guide.read", () => {
+  it("reads the guide of the session's pull request, or refuses without guide runs", async () => {
+    const { service, call } = setup();
+    await expect(call("pullRequests.guide.read")).rejects.toThrow(/^PULL_REQUEST_UNSUPPORTED:/);
+    const result = { guide: null, currentHeadSha: HEAD, stale: false, run: null };
+    const get = vi.fn(async () => result);
+    Object.assign(service, { reviewGuides: { get } });
+    expect(await call("pullRequests.guide.read", { number: 12 })).toBe(result);
+    expect(service.sessionTarget).toHaveBeenLastCalledWith("project", "caller", { number: 12 });
+    expect(get).toHaveBeenCalledWith("project", ref);
+  });
+});

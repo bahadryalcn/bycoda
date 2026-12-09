@@ -35,6 +35,8 @@ export const BYCODA_ACTION_LABELS: Record<string, string> = {
   "pullRequests.respond": "Reply on a pull request",
   "pullRequests.review": "Review a pull request",
   "pullRequests.merge": "Merge a pull request",
+  "pullRequests.guide.read": "Read a review guide",
+  "pullRequests.guide.write": "Write a review guide",
 };
 
 /** Known MCP titles from the Bycoda conversation server. Keep other tool names intact. */

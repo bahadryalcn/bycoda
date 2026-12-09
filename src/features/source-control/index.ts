@@ -30,6 +30,7 @@ export type * as uiBranchPickerApi from "./public/BranchPicker";
 export type * as uiConflictLayoutApi from "./public/ConflictLayout";
 export type * as uiDiffCommentComposerApi from "./public/DiffCommentComposer";
 export type * as uiDiffLayoutToggleApi from "./public/DiffLayoutToggle";
+export type * as uiUnifiedDiffViewApi from "./public/UnifiedDiffView";
 export type * as uiGitFileInspectorApi from "./public/GitFileInspector";
 export type * as uiGitGenerationSettingsApi from "./public/GitGenerationSettings";
 export type * as uiMergeConflictEditorApi from "./public/MergeConflictEditor";

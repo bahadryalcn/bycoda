@@ -625,6 +625,7 @@ function buildManagedToolCatalog(
         readback = ["pullRequests.linked"];
       else if (/^pullRequests\.(create|update|respond|review|merge|checks\.rerun)$/.test(action))
         readback = ["pullRequests.read"];
+      else if (action === "pullRequests.guide.write") readback = ["pullRequests.guide.read"];
       const effects = supported ? effectFor(group, action, read) : [];
       const requirement: ManagedTool["authorization"]["requirement"] =
         group === "social" &&

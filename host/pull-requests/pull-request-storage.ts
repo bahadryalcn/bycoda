@@ -399,4 +399,11 @@ export class PullRequestStorage {
         .run(scope, JSON.stringify(settings)),
     );
   }
+
+  async deleteSettings(scope: PullRequestSettingsScope): Promise<boolean> {
+    const result = await this.writeScope(() =>
+      this.store.db.prepare("DELETE FROM pull_request_settings WHERE scope=?").run(scope),
+    );
+    return Number(result.changes) > 0;
+  }
 }

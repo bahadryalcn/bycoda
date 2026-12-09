@@ -118,11 +118,12 @@ describe("pullRequests owner RPC: mobile's original trio", () => {
 });
 
 describe("pullRequests service methods", () => {
-  it("routes every service method over owner HTTP, but not the review guide yet", () => {
+  it("routes every service method over owner HTTP, the review guide included", () => {
     expect(PULL_REQUESTS_OWNER_METHODS).toContain("pullRequests.detail");
     expect(PULL_REQUESTS_OWNER_METHODS).toContain("pullRequests.review.submit");
     expect(PULL_REQUESTS_OWNER_METHODS).toContain("pullRequests.link");
-    expect(PULL_REQUESTS_OWNER_METHODS.some((method) => method.includes(".guide."))).toBe(false);
+    expect(PULL_REQUESTS_OWNER_METHODS).toContain("pullRequests.guide.write");
+    expect(PULL_REQUESTS_OWNER_METHODS).toContain("pullRequests.guide.settings.set");
   });
 
   it("checks params against the contract before the service runs", async () => {
@@ -143,7 +144,7 @@ describe("pullRequests service methods", () => {
 
   it("keeps pull request error text on the socket and says whether anything changed", async () => {
     const s = setup();
-    expect(Object.keys(s.operations)).not.toContain("pullRequests.guide.get");
+    expect(Object.keys(s.operations)).toContain("pullRequests.guide.get");
     const moved = await s.operations["pullRequests.action"]!(
       {
         projectId: "p1",
@@ -162,5 +163,46 @@ describe("pullRequests service methods", () => {
       s.context,
     ).catch((error: unknown) => error);
     expect((unknown as HostDomainOutcomeError).delivery).toBe("unknown");
+  });
+});
+
+describe("pullRequests review guide methods", () => {
+  it("route to the guide runs and refuse, not-sent, on a Host without them", async () => {
+    const s = setup();
+    const missing = await s.operations["pullRequests.guide.write"]!(
+      { projectId: "p1", ref },
+      s.context,
+    ).catch((error: unknown) => error);
+    expect((missing as HostDomainOutcomeError).message).toMatch(/^PULL_REQUEST_UNSUPPORTED:/);
+    expect((missing as HostDomainOutcomeError).delivery).toBe("not-sent");
+
+    const guides = {
+      get: vi.fn(async () => ({ guide: null })),
+      write: vi.fn(async () => ({ guide: null })),
+      settings: vi.fn(async () => ({ global: { enabled: false }, project: null })),
+      setSettings: vi.fn(async () => ({ global: { enabled: true }, project: null })),
+    };
+    Object.assign(s.service, { reviewGuides: guides });
+    await s.run("pullRequests.guide.get", { projectId: "p1", ref });
+    expect(guides.get).toHaveBeenCalledWith("p1", ref);
+    await s.run("pullRequests.guide.write", { projectId: "p1", ref, expectedHeadSha: SHA });
+    expect(guides.write).toHaveBeenCalledWith("p1", ref, SHA);
+    await s.run("pullRequests.guide.settings.get", { projectId: "p1" });
+    expect(guides.settings).toHaveBeenCalledWith("p1");
+    await s.run("pullRequests.guide.settings.set", {
+      projectId: "p1",
+      scope: "global",
+      settings: { enabled: true },
+    });
+    expect(guides.setSettings).toHaveBeenCalledWith("p1", "global", { enabled: true });
+    // The contract refuses unknown settings fields before the guide runs see them.
+    await expect(
+      s.run("pullRequests.guide.settings.set", {
+        projectId: "p1",
+        scope: "global",
+        settings: { enabled: true, extra: 1 },
+      }),
+    ).rejects.toThrow();
+    expect(guides.setSettings).toHaveBeenCalledTimes(1);
   });
 });

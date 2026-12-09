@@ -45,4 +45,13 @@ describe("wakeNoticeText", () => {
       body: "#7: failed · lint",
     });
   });
+
+  it("names a finished review guide run instead of an empty update", () => {
+    const ready = notice(8, "review-guide:run-1");
+    ready.notification = { ...ready.notification, outcome: "completed", events: [] };
+    expect(wakeNoticeText(ready).body).toBe("Review guide ready");
+    const failed = notice(9, "review-guide:run-2");
+    failed.notification = { ...failed.notification, events: [] };
+    expect(wakeNoticeText(failed).body).toBe("Could not write the review guide");
+  });
 });

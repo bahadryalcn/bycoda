@@ -7,6 +7,7 @@ import { SIDE_THREADS_CAPABILITY } from "../../src/shared/model/host-contracts/s
 import { SUBAGENT_MESSAGE_CAPABILITY } from "../../src/shared/model/host-contracts/subagent-message";
 import { WORK_COMPOSE_CAPABILITY } from "../../src/shared/model/host-contracts/work-draft";
 import {
+  PULL_REQUESTS_GUIDE_CAPABILITY,
   PULL_REQUESTS_SERVICE_CAPABILITY,
   PULL_REQUESTS_STREAM_CAPABILITY,
   PULL_REQUESTS_WRITE_CAPABILITY,
@@ -86,6 +87,7 @@ export function createWebsocketRuntime(
       PULL_REQUESTS_SERVICE_CAPABILITY,
       PULL_REQUESTS_STREAM_CAPABILITY,
       PULL_REQUESTS_WRITE_CAPABILITY,
+      PULL_REQUESTS_GUIDE_CAPABILITY,
       "transport.ws.files.v2",
       "transport.ws.terminals.v2",
       "transport.ws.terminals.command.v1",

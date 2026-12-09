@@ -49,6 +49,9 @@
     `pullRequests.link` / `unlink`. Approving and merging ask the owner unless Full
     access covers them; after a new push they fail with `PULL_REQUEST_HEAD_MOVED`, so
     read again.
+  - Review guide: `pullRequests.guide.write` starts a read-only reading tour of the PR
+    head (when guides are on in Settings) and returns at once;
+    `pullRequests.guide.read` returns it, `stale` after a new push.
   - `pullRequests.watch` wakes this session with one message when checks fail, pass or
     finish, a review or comment arrives, the branch conflicts or falls behind, or the PR
     is merged or closed (your own merge sends nothing). End your turn after watching

@@ -486,6 +486,12 @@ export const SessionPullRequestLinkSchema = z.strictObject({
   endedWatch: z.strictObject({ reason: EndReason, endedAt: Count }).optional(),
 });
 
+/**
+ * A refresh notice whose `linkId` starts with this reports a finished review guide run (outcome
+ * `completed` or `failed`, no events), not a watch wake.
+ */
+export const REVIEW_GUIDE_NOTICE_PREFIX = "review-guide:";
+
 /** Carried by the author of a wake message (`reason: "pr-watch"`). */
 export const PullRequestWakeNotificationSchema = z.strictObject({
   version: z.literal(1),

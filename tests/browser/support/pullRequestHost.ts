@@ -1,5 +1,6 @@
 import { fixtureLocalHost } from "./localHost";
 import {
+  PULL_REQUESTS_GUIDE_CAPABILITY,
   PULL_REQUESTS_SERVICE_CAPABILITY,
   type PrComment,
   type PullRequestActivity,
@@ -32,7 +33,7 @@ export function answerPullRequestHost(
   if (method === "environment.describe")
     return {
       environmentId: fixtureLocalHost.environmentId,
-      capabilities: [PULL_REQUESTS_SERVICE_CAPABILITY],
+      capabilities: [PULL_REQUESTS_SERVICE_CAPABILITY, PULL_REQUESTS_GUIDE_CAPABILITY],
     };
   if (method === "projects.list") return [...projects.values()];
   if (method === "projects.open") {
@@ -44,6 +45,11 @@ export function answerPullRequestHost(
   if (method.startsWith("pullRequests.")) {
     const result = answer(method, params);
     if (result !== undefined) return result;
+    // Review guides are off by default, as on a fresh Host.
+    if (method === "pullRequests.guide.settings.get")
+      return { global: { enabled: false }, project: null };
+    if (method === "pullRequests.guide.get")
+      return { guide: null, currentHeadSha: "0".repeat(40), stale: false, run: null };
     throw new Error(`PULL_REQUEST_NOT_FOUND: The fixture has no answer for ${method}.`);
   }
   // Other Host features are not part of these fixtures.

@@ -32,6 +32,13 @@ import { hostPullRequestGit } from "../pull-requests/pull-request-git";
 import { hostArchiveLinks } from "../pull-requests/pull-request-links";
 import { PullRequestService } from "../pull-requests/pull-request-service";
 import { PullRequestStorage } from "../pull-requests/pull-request-storage";
+import {
+  createGuideCheckout,
+  sweepGuideCheckouts,
+} from "../pull-requests/review-guide/guide-checkout";
+import { ReviewGuideJobs } from "../pull-requests/review-guide/guide-job";
+import { runGuide } from "../pull-requests/review-guide/guide-run";
+import { ReviewGuideStore } from "../pull-requests/review-guide/guide-store";
 import { resolveHostWorktreeAsync } from "../git/git-worktrees";
 import { ConversationProjectTools } from "../conversation/conversation-project-tools";
 import { ConversationRuntimeReadTools } from "../conversation/conversation-runtime-read-tools";
@@ -185,9 +192,10 @@ export function createProjectsRuntime(
     dependencies.featureSession,
   );
   // One GitHub client, cache and poll for every client and agent read of a pull request.
+  const pullRequestStorage = new PullRequestStorage(dependencies.engine.store);
   const pullRequests = new PullRequestService({
     provider: new GithubProvider({ gh: workspace.gh }),
-    storage: new PullRequestStorage(dependencies.engine.store),
+    storage: pullRequestStorage,
     archive: hostArchiveLinks(dependencies.engine.store),
     projects: {
       project: (id) => dependencies.engine.store.project(id),
@@ -197,6 +205,22 @@ export function createProjectsRuntime(
     git: hostPullRequestGit,
   });
   const { store } = dependencies.engine;
+  // Review guides: one read-only model run per pull request in a throwaway checkout.
+  const reviewGuideRoot = join(dirname(store.attachmentDir), "review-guides");
+  pullRequests.reviewGuides = new ReviewGuideJobs({
+    store: new ReviewGuideStore(pullRequestStorage),
+    pullRequests,
+    projectCwd: async (id) => (await store.project(id)).cwd,
+    remotes: (cwd) => hostPullRequestGit.githubRemotes(cwd),
+    checkout: (input) => createGuideCheckout(reviewGuideRoot, input),
+    sweep: () => sweepGuideCheckouts(reviewGuideRoot),
+    generate: (input) =>
+      runGuide(input, {
+        providers: dependencies.providers,
+        disabledProviders: () => readDisabledProviders(store),
+        catalog: async (harness, cwd) => (await catalogs.read(cwd)).models[harness] ?? [],
+      }),
+  });
   const pullRequestWatches = new PullRequestWatchEngine({
     service: pullRequests,
     engine: dependencies.engine,

@@ -24,6 +24,7 @@ import { DEVICE_VIEWER_CAPABILITY } from "../../src/shared/model/host-contracts/
 import { DELEGATION_MESSAGES_STREAM } from "../../src/shared/model/host-contracts/delegation";
 import { HOST_USAGE_ROWS } from "../../src/shared/model/host-contracts/usage-rows";
 import {
+  PULL_REQUESTS_GUIDE_CAPABILITY,
   PULL_REQUESTS_SERVICE_CAPABILITY,
   PULL_REQUESTS_STREAM_CAPABILITY,
   PULL_REQUESTS_WRITE_CAPABILITY,
@@ -392,10 +393,10 @@ export function createEnvironmentRuntime(
         WORKTREE_REATTACH_CAPABILITY,
         SESSIONS_IMPORT_CAPABILITY,
         "pullRequests.link.v1",
-        // pullRequests.guide.v1 joins this list with the review guide job.
         PULL_REQUESTS_SERVICE_CAPABILITY,
         PULL_REQUESTS_STREAM_CAPABILITY,
         PULL_REQUESTS_WRITE_CAPABILITY,
+        PULL_REQUESTS_GUIDE_CAPABILITY,
         "providers.center.read",
         "providers.desktop.v1",
         "providers.desktop.metadata.v1",

@@ -65,6 +65,7 @@ import {
 } from "./read-cache";
 import { PullRequestRefreshRings, type RefreshPart, type RefreshReason } from "./refresh-ring";
 import { ReviewDrafts } from "./review-drafts";
+import type { ReviewGuideJobs } from "./review-guide/guide-job";
 
 const log = createLogger("host.pull-requests");
 
@@ -174,6 +175,8 @@ export class PullRequestService {
   readonly drafts: ReviewDrafts;
   readonly rings: PullRequestRefreshRings;
   readonly sweep: PullRequestSweep;
+  /** Review guide runs; set by the Host wiring, absent where guides cannot run. */
+  reviewGuides?: ReviewGuideJobs;
   /** A watched pull request was read by the poll. */
   onSwept?: (
     ref: PullRequestRef,
@@ -246,6 +249,8 @@ export class PullRequestService {
   start(): void {
     if (this.timer) return;
     this.stopPruning = this.cache.startPruning();
+    // Leftover guide checkouts of a stopped Host go before any new run starts.
+    this.reviewGuides?.start();
     this.timer = setInterval(() => {
       void measure("pullRequests.sweep", () => this.sweep.tick()).catch((error: unknown) =>
         log.warn("Pull request sweep failed", failureFields(error)),
@@ -259,6 +264,7 @@ export class PullRequestService {
     this.timer = undefined;
     this.stopPruning?.();
     this.stopPruning = undefined;
+    await this.reviewGuides?.close();
     await this.sweep.idle();
     await this.cache.flush();
   }

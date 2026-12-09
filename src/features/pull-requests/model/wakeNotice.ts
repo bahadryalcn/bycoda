@@ -1,4 +1,8 @@
-import type { PullRequestRefreshSnapshot } from "../../../shared/model/host-contracts/pull-requests";
+import { t } from "../../../shared/i18n";
+import {
+  REVIEW_GUIDE_NOTICE_PREFIX,
+  type PullRequestRefreshSnapshot,
+} from "../../../shared/model/host-contracts/pull-requests";
 import { watchSummaryText } from "./watchSummary";
 
 type Notice = PullRequestRefreshSnapshot["notices"][number];
@@ -27,6 +31,13 @@ export function noticesToNotify(
 
 /** Title and body of a notification: `owner/repo #N` and the wake's summary in the app language. */
 export function wakeNoticeText(notice: Notice): { title: string; body: string } {
-  const { ref } = notice.notification;
-  return { title: `${ref.repo} #${ref.number}`, body: watchSummaryText(notice.notification) };
+  const { ref, linkId, outcome } = notice.notification;
+  const title = `${ref.repo} #${ref.number}`;
+  // A finished review guide run carries no watch events; name what happened instead.
+  if (linkId.startsWith(REVIEW_GUIDE_NOTICE_PREFIX))
+    return {
+      title,
+      body: outcome === "failed" ? t("Could not write the review guide") : t("Review guide ready"),
+    };
+  return { title, body: watchSummaryText(notice.notification) };
 }

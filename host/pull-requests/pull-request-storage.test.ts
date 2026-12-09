@@ -60,6 +60,10 @@ describe("pull request storage", () => {
     expect(await storage.settings("global")).toEqual({ enabled: true });
     expect(await storage.settings("p1")).toEqual({ enabled: false, instructions: "Be brief." });
     expect(await storage.settings("p2")).toBeUndefined();
+    expect(await storage.deleteSettings("p1")).toBe(true);
+    expect(await storage.deleteSettings("p1")).toBe(false);
+    expect(await storage.settings("p1")).toBeUndefined();
+    expect(await storage.settings("global")).toEqual({ enabled: true });
   });
 
   it("creates its tables once for concurrent first calls", async () => {

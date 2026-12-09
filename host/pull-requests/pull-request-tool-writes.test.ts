@@ -282,3 +282,21 @@ describe("pull request write tools", () => {
     expect(service.action).not.toHaveBeenCalled();
   });
 });
+
+describe("pullRequests.guide.write", () => {
+  it("starts or joins the guide run after the authority check", async () => {
+    const { service, call, revoke } = setup();
+    const write = vi.fn(async () => ({ run: { state: "running" } }));
+    Object.assign(service, { reviewGuides: { write } });
+    expect(await call("pullRequests.guide.write", {})).toEqual({ run: { state: "running" } });
+    expect(write).toHaveBeenLastCalledWith("project", ref, undefined);
+    await call("pullRequests.guide.write", { expectedHeadSha: HEAD.toUpperCase() });
+    expect(write).toHaveBeenLastCalledWith("project", ref, HEAD);
+    await expect(call("pullRequests.guide.write", { expectedHeadSha: "abc" })).rejects.toThrow(
+      "expectedHeadSha",
+    );
+    revoke();
+    await expect(call("pullRequests.guide.write", {})).rejects.toThrow("authority revoked");
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+});

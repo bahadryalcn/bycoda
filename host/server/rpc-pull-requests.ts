@@ -14,6 +14,7 @@ import {
 } from "../domains/context";
 import { parsePullRequestUrl } from "../pull-requests/pull-request-ref";
 import type { PullRequestService } from "../pull-requests/pull-request-service";
+import { requireReviewGuides } from "../pull-requests/review-guide/guide-job";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 
@@ -22,10 +23,8 @@ const ID = /^[A-Za-z0-9._:-]{1,200}$/;
 /** Mobile's original trio: owner HTTP only, unchanged on the wire. */
 const LEGACY_METHODS = ["pullRequests.link", "pullRequests.unlink", "pullRequests.linked"];
 
-/** Every service method the Host serves now; the review guide methods come with their job. */
-export const PULL_REQUESTS_SERVICE_METHODS = (
-  Object.keys(PULL_REQUESTS_RPC) as PullRequestsMethod[]
-).filter((method) => !method.startsWith("pullRequests.guide."));
+/** Every service method, the review guide ones included. */
+export const PULL_REQUESTS_SERVICE_METHODS = Object.keys(PULL_REQUESTS_RPC) as PullRequestsMethod[];
 
 /** Owner HTTP routes of this file: the trio plus every service method. */
 export const PULL_REQUESTS_OWNER_METHODS = [...LEGACY_METHODS, ...PULL_REQUESTS_SERVICE_METHODS];
@@ -192,6 +191,21 @@ async function call(
     }
     case "pullRequests.quota":
       return service.quota();
+    case "pullRequests.guide.get":
+      return await requireReviewGuides(service).get(
+        projectId,
+        (params as Params<typeof method>).ref,
+      );
+    case "pullRequests.guide.write": {
+      const p = params as Params<typeof method>;
+      return await requireReviewGuides(service).write(projectId, p.ref, p.expectedHeadSha);
+    }
+    case "pullRequests.guide.settings.get":
+      return await requireReviewGuides(service).settings(projectId);
+    case "pullRequests.guide.settings.set": {
+      const p = params as Params<typeof method>;
+      return await requireReviewGuides(service).setSettings(projectId, p.scope, p.settings);
+    }
     default:
       throw new Error("Unsupported host method");
   }

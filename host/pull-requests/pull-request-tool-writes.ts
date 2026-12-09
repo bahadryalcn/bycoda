@@ -23,6 +23,7 @@ import {
   toolObject,
 } from "./pull-request-tool-input";
 import type { PullRequestService } from "./pull-request-service";
+import { requireReviewGuides } from "./review-guide/guide-job";
 
 /** The same bounds the desktop's native review approval accepts. */
 const REVIEW_BODY = 30_000;
@@ -109,6 +110,7 @@ export const PULL_REQUEST_WRITE_TOOL_SCHEMAS = {
     },
     ["expectedHeadSha"],
   ),
+  "pullRequests.guide.write": toolObject({ ...TARGET_SCHEMA, expectedHeadSha: HEAD_SHA_SCHEMA }),
 };
 export type PullRequestWriteTool = keyof typeof PULL_REQUEST_WRITE_TOOL_SCHEMAS;
 export const isPullRequestWriteTool = (action: string): action is PullRequestWriteTool =>
@@ -133,6 +135,8 @@ export const describePullRequestWriteTool = (action: string): string | undefined
     return "Submit a review on the head you read: verdict comment, approve or request-changes, expectedHeadSha from pullRequests.read, body (required for request-changes) and up to 50 line comments (path, line, optional startLine and side new|old). Fails with PULL_REQUEST_HEAD_MOVED after a new push: read again first. Approving asks the owner natively unless this Full access session may approve.";
   if (action === "pullRequests.merge")
     return "Merge a pull request at the head you read (expectedHeadSha from pullRequests.read), with method merge, squash or rebase (default: the repository's first allowed). auto enables auto-merge instead, which merges once requirements pass. Asks the owner natively unless this Full access session may merge; a watch of it sends nothing for your own merge. Fails with PULL_REQUEST_HEAD_MOVED after a new push. Not for delegated sessions: report the URL to your parent.";
+  if (action === "pullRequests.guide.write")
+    return "Write the review guide of a pull request: a model reads a throwaway checkout of its head and writes a reading tour. Returns at once with the running run (a run already writing the current head is joined); read the result later with pullRequests.guide.read. Optional expectedHeadSha fails with PULL_REQUEST_HEAD_MOVED after a new push. Refused when review guides are off in Settings or this project is not a checkout of the pull request's repository.";
   return undefined;
 };
 
@@ -165,6 +169,7 @@ type Service = Pick<
   | "resolveThread"
   | "submitReview"
   | "markOwnEnd"
+  | "reviewGuides"
 >;
 
 function reviewComments(value: unknown): ReviewDraftComment[] {
@@ -297,6 +302,12 @@ export class PullRequestToolWrites {
       return await this.review(ref, input, principal, check, ports);
     if (action === "pullRequests.merge")
       return await this.merge(ref, input, principal, check, ports);
+    if (action === "pullRequests.guide.write") {
+      const expected =
+        input.expectedHeadSha === undefined ? undefined : headShaField(input, "expectedHeadSha");
+      await check();
+      return await requireReviewGuides(this.service).write(projectId, ref, expected);
+    }
     throw new Error("Unknown pull request action");
   }
 
