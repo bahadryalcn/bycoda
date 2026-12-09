@@ -37,6 +37,7 @@ import { outsideCodexNames, withoutOutsideCodexLinks } from "../../core/ownerTex
 import { streamTextDelta } from "../../core/streamText";
 import type { HarnessEvent, HarnessFileChange } from "../../core/types";
 import { dollarTokenAt } from "../../../../features/skills/model/slashCommands";
+import { skillInvocationTokens } from "../../../../features/skills/model/skillTokens";
 import { retainToolInspection } from "../../../../features/sessions/model/toolInspection";
 import { codexStructuredResultText } from "./codexStructuredResult";
 import { t } from "../../../../shared/i18n/core";
@@ -257,12 +258,17 @@ export function codexInput(
   skillText?: string,
 ): Array<Record<string, unknown>> {
   const input: Array<Record<string, unknown>> = [];
-  const body = promptText(prompt ?? "", attachments);
+  const text = promptText(prompt ?? "", attachments);
+  // Composers type every skill as `/name`; Codex reads only `$name`.
+  const ownerText = codexDollarSkills(skillText ?? text, new Set(skills?.keys()));
+  const owned = new Set(codexSkillMentions(ownerText, skills));
+  const body = codexDollarSkills(text, owned);
   if (body) input.push({ type: "text", text: body });
-  // The text keeps its `$name`; the structured item tells Codex which file.
-  const ownerText = skillText ?? body;
-  for (const name of codexSkillMentions(ownerText, skills)) {
-    input.push({ type: "skill", name, path: skills!.get(name) });
+  // The text keeps its `$name`; the structured item tells Codex which file. A name the owner
+  // typed but the prompt no longer has (a skill group the Host listed instead) loads nothing.
+  const sent = new Set(codexSkillMentions(body, skills));
+  for (const name of owned) {
+    if (sent.has(name)) input.push({ type: "skill", name, path: skills!.get(name) });
   }
   for (const file of attachments) {
     if (isVisionImage(file.mimeType)) {
@@ -288,6 +294,28 @@ export function codexInput(
   for (const name of outsideCodexNames(texts, ownerText))
     input.push({ type: "skill", name, path: NO_SKILL_PATH });
   return input;
+}
+
+/**
+ * `/name` to `$name` for the given skill names. Codex runs only a leading `/goal` as a command
+ * (`providerCommand`), so every other `/name`, also at the start, can be a skill.
+ */
+function codexDollarSkills(text: string, names: ReadonlySet<string>): string {
+  if (!names.size) return text;
+  const lead = text.length - text.trimStart().length;
+  let out = "";
+  let cursor = 0;
+  for (const token of skillInvocationTokens(text)) {
+    if (
+      text[token.start] !== "/" ||
+      !names.has(token.name) ||
+      (token.start === lead && token.name === "goal")
+    )
+      continue;
+    out += `${text.slice(cursor, token.start)}$`;
+    cursor = token.start + 1;
+  }
+  return out + text.slice(cursor);
 }
 
 const SKILL_MENTION_RE = /(^|\s)\$([A-Za-z0-9][A-Za-z0-9_.:-]*)(?=\s|$)/g;
