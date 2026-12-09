@@ -83,7 +83,16 @@ export async function regenerateSessionTitle(
     const knownReceipt = await access.status(options.commandId);
     if (!knownReceipt && original.session.title !== expectedTitle)
       throw new TitleRegenerationConflictError();
-    const receipt = knownReceipt ?? (await access.dispatch(command));
+    let receipt = knownReceipt;
+    if (!receipt) {
+      try {
+        receipt = await access.dispatch(command);
+      } catch (error) {
+        // Reconcile the command receipt once before reporting an uncertain transport failure.
+        receipt = await access.status(options.commandId).catch(() => null);
+        if (!receipt) throw error;
+      }
+    }
     if (receipt.commandId !== options.commandId || receipt.sessionId !== sessionId)
       throw new Error("The conversation owner changed.");
     const result = await loadRemoteSession(machineId, sessionId, undefined, { executionClient });
