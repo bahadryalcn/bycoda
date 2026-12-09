@@ -11,6 +11,11 @@ const MAX_LIFETIME_MS = 4 * 60 * 60_000;
 /** A large upload gets the time it needs at this floor rate (1 MiB/s) instead, so the
  * bound never contradicts the size `begin` accepted. */
 const MIN_UPLOAD_BYTES_PER_MS = (1024 * 1024) / 1000;
+const MAX_CHUNK_BYTES = 1024 * 1024;
+/** Chunks a client may keep in flight, reported by `begin`; an older Host omits it, meaning one. */
+const PIPELINE_WINDOW = 4;
+/** A pipelined chunk waits this long for its predecessors before it fails. */
+const CHUNK_WAIT_MS = 2 * 60_000;
 type Upload = {
   actor: string;
   size: number;
@@ -19,6 +24,14 @@ type Upload = {
   /** Absolute bound: refreshing `expires` can never outlive it. */
   deadline: number;
   busy: boolean;
+  /** Chunk calls currently waiting for their turn or writing; they hold off cancel, finish and expiry. */
+  inflight: number;
+  /** A chunk is being written; the next offset waits until it commits. */
+  writing: boolean;
+  /** Counts failed chunk writes so waiting chunks stop instead of idling to the wait limit. */
+  failures: number;
+  /** Chunks that arrived ahead of the committed offset park here until their turn. */
+  wake: Set<() => void>;
   /** SHA-256 of the committed chunks; chunks are sequential, so this is the file digest. */
   digest: Hash;
 };
@@ -47,11 +60,11 @@ export class SocialVideoUploads {
     input: Record<string, unknown>,
     youtubeApi = false,
     { registerAttachment, registerVideo }: VideoFinish = {},
-  ): Promise<{ uploadId: string; offset?: number; managed?: ManagedVideo }> {
+  ): Promise<{ uploadId: string; offset?: number; window?: number; managed?: ManagedVideo }> {
     await this.authorize();
     const staging = join(this.directory, "media", "incoming");
     for (const [id, state] of this.pending)
-      if (state.expires <= this.now() && !state.busy) {
+      if (state.expires <= this.now() && !state.busy && !state.inflight) {
         await this.authorize();
         this.pending.delete(id);
         await unlink(join(staging, id)).catch(() => {});
@@ -79,6 +92,10 @@ export class SocialVideoUploads {
         expires: started + IDLE_EXPIRY_MS,
         deadline: started + Math.max(MAX_LIFETIME_MS, Math.ceil(size / MIN_UPLOAD_BYTES_PER_MS)),
         busy: true,
+        inflight: 0,
+        writing: false,
+        failures: 0,
+        wake: new Set(),
         digest: createHash("sha256"),
       });
       try {
@@ -101,7 +118,7 @@ export class SocialVideoUploads {
         const handle = await open(join(staging, uploadId), "wx", 0o600);
         await handle.close();
         this.pending.get(uploadId)!.busy = false;
-        return { uploadId, offset: 0 };
+        return { uploadId, offset: 0, window: PIPELINE_WINDOW };
       } catch (error) {
         this.pending.delete(uploadId);
         throw error;
@@ -109,48 +126,28 @@ export class SocialVideoUploads {
     }
     const uploadId = String(input.uploadId ?? "");
     const state = this.pending.get(uploadId);
-    if (!state || state.actor !== actor || state.busy)
+    if (!state || state.actor !== actor)
       throw new Error("Video upload is invalid, expired or busy.");
+    // Read-only resume point: the offset the Host committed, which a lost reply may not have reached the client.
+    if (input.mode === "status") return { uploadId, offset: state.offset };
+    if (input.mode === "chunk") {
+      // Chunks pipeline: several calls may be in flight, each committing in offset order.
+      if (state.busy) throw new Error("Video upload is invalid, expired or busy.");
+      state.inflight++;
+      try {
+        await this.chunk(state, join(staging, uploadId), input);
+      } finally {
+        state.inflight--;
+      }
+      return { uploadId, offset: state.offset };
+    }
+    if (state.busy || state.inflight) throw new Error("Video upload is invalid, expired or busy.");
     state.busy = true;
     try {
-      // Read-only resume point: the offset the Host committed, which a lost reply may not have reached the client.
-      if (input.mode === "status") return { uploadId, offset: state.offset };
       if (input.mode === "cancel") {
         await this.authorize();
         await unlink(join(staging, uploadId));
         this.pending.delete(uploadId);
-      } else if (input.mode === "chunk") {
-        const base64 = typeof input.base64 === "string" ? input.base64 : "";
-        if (base64.length > 1_400_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64))
-          throw new Error("Invalid video chunk.");
-        const bytes = Buffer.from(base64, "base64");
-        if (
-          !bytes.length ||
-          bytes.length > 1024 * 1024 ||
-          input.offset !== state.offset ||
-          state.offset + bytes.length > state.size
-        )
-          throw new Error("Video chunks must be bounded and sequential.");
-        const handle = await open(join(staging, uploadId), "r+");
-        try {
-          let written = 0;
-          while (written < bytes.length) {
-            await this.authorize();
-            const result = await handle.write(
-              bytes,
-              written,
-              bytes.length - written,
-              state.offset + written,
-            );
-            if (!result.bytesWritten) throw new Error("Video chunk could not be written.");
-            written += result.bytesWritten;
-          }
-        } finally {
-          await handle.close();
-        }
-        state.digest.update(bytes);
-        state.offset += bytes.length;
-        state.expires = Math.min(this.now() + IDLE_EXPIRY_MS, state.deadline);
       } else if (input.mode === "finish") {
         if (state.offset !== state.size) throw new Error("Video upload is incomplete.");
         if (registerAttachment) {
@@ -191,5 +188,73 @@ export class SocialVideoUploads {
     } finally {
       state.busy = false;
     }
+  }
+  private async chunk(state: Upload, path: string, input: Record<string, unknown>): Promise<void> {
+    const base64 = typeof input.base64 === "string" ? input.base64 : "";
+    if (base64.length > 1_400_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64))
+      throw new Error("Invalid video chunk.");
+    const bytes = Buffer.from(base64, "base64");
+    const offset = input.offset;
+    if (
+      !bytes.length ||
+      bytes.length > MAX_CHUNK_BYTES ||
+      typeof offset !== "number" ||
+      !Number.isSafeInteger(offset) ||
+      offset < state.offset ||
+      offset - state.offset >= PIPELINE_WINDOW * MAX_CHUNK_BYTES ||
+      offset + bytes.length > state.size
+    )
+      throw new Error("Video chunks must be bounded and sequential.");
+    // Park until every earlier byte is committed, so the file digest stays sequential.
+    const failures = state.failures;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      this.wake(state);
+    }, CHUNK_WAIT_MS);
+    try {
+      while (state.writing || state.offset !== offset) {
+        if (state.offset > offset) throw new Error("Video chunks must be bounded and sequential.");
+        if (timedOut || state.failures !== failures)
+          throw new Error("Video chunk arrived without its predecessors.");
+        await new Promise<void>((resolve) => state.wake.add(resolve));
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+    state.writing = true;
+    try {
+      const handle = await open(path, "r+");
+      try {
+        let written = 0;
+        while (written < bytes.length) {
+          await this.authorize();
+          const result = await handle.write(
+            bytes,
+            written,
+            bytes.length - written,
+            offset + written,
+          );
+          if (!result.bytesWritten) throw new Error("Video chunk could not be written.");
+          written += result.bytesWritten;
+        }
+      } finally {
+        await handle.close();
+      }
+      state.digest.update(bytes);
+      state.offset += bytes.length;
+      state.expires = Math.min(this.now() + IDLE_EXPIRY_MS, state.deadline);
+    } catch (error) {
+      state.failures++;
+      throw error;
+    } finally {
+      state.writing = false;
+      this.wake(state);
+    }
+  }
+  private wake(state: Upload): void {
+    const waiting = [...state.wake];
+    state.wake.clear();
+    for (const resolve of waiting) resolve();
   }
 }
