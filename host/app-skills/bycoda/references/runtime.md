@@ -9,7 +9,7 @@
   project folder. Use `stop` and `restart` to manage it.
 - `devServers.logs` reads managed server output. `openExternal` opens an exact port
   from details.
-- Prefer these to a hidden background shell so the owner sees and controls the process.
+- Always use `devServers.start` (never a provider background shell) for long-running dev servers and watchers such as `npx expo start`, `npm run dev`, Metro, Vite, Next.js, or continuous watchers: provider background shells are killed on timeouts and turn/session stop, whereas `devServers.start` has no timeout, survives idle or closed sessions, and surfaces logs and controls in Servers. Use a Bycoda terminal only when the process needs interactive TTY input.
 - For unmanaged processes, pass the `identity` from details. Never guess a PID.
 
 ## Servers and machines

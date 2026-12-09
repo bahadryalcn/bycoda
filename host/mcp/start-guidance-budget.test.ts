@@ -26,8 +26,8 @@ vi.mock("../../src/integrations/harness/core/runtimeLogsBridge", () => ({
 
 const bridge = { command: "node", args: ["bycoda-host.mjs"] };
 const cases = ["minimal", "full", "child", "advisor"] as const;
-// The owner text names bycoda's domains once: a model searches only for what it knows may exist.
-const hintCeilings = { minimal: 322, full: 700, child: 338, advisor: 188 };
+// The owner text names bycoda's domains once and carves out managed dev servers against background shells.
+const hintCeilings = { minimal: 428, full: 806, child: 390, advisor: 188 };
 const coreCeiling = 1_850;
 const capabilities = async () => ({
   desktop: true,

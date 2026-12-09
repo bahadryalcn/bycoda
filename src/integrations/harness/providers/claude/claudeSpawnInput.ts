@@ -28,6 +28,8 @@ export type ClaudeSpawnInput = {
   allowedTools?: readonly string[];
   /** Verified `bykit hook claude` command to merge into `--settings` `hooks.PreToolUse`. */
   bykitHookCommand?: string;
+  /** Built-in Bycoda `pre-tool-hook claude` command to merge into `--settings` `hooks.PreToolUse`. */
+  bycodaPreToolHookCommand?: string;
   /**
    * Isolated runs only: the settings files Claude reads (`--setting-sources`). `user` keeps a
    * checkout's own `.claude/settings*.json` and `CLAUDE.md` out of a run in someone else's files.

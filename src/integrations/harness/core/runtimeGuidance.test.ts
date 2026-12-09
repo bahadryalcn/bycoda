@@ -36,10 +36,10 @@ it("advertises only available bridges and states the CLI fallback once", async (
   expect(logsOnly).not.toContain("bycoda-skill-router");
   bridges.conversation.mockResolvedValue(host);
   const hint = await harnessRuntimeHints("session");
-  expect(hint).toMatch(/^Ordinary coding needs no bycoda tools\. For app work \(/);
-  expect(hint).toContain(
-    "search with conversation_tools_search, then run with conversation_tools_call.",
+  expect(hint).toMatch(
+    /^Ordinary coding \(edits, git, tests\/builds\) needs no bycoda tools\. Start dev servers\/watchers \(Metro, Vite, Next\) via conversation:devServers\.start, not background shell \(killed on timeout\)\./,
   );
+  expect(hint).toContain("conversation_tools_search, then conversation_tools_call.");
   expect(hint).not.toContain("bycoda-skill-router");
   expect(hint).not.toContain("ask whether the owner wants");
   expect(hint).toContain("Groups: conversation, runtime-logs.");
