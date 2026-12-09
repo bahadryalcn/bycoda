@@ -305,7 +305,6 @@
     "src/features/social/ui/content/ContentScreen.tsx|react-hooks(exhaustive-deps)": 1,
     "src/features/source-control/hooks/useCommitDraft.ts|react-hooks(exhaustive-deps)": 1,
     "src/features/source-control/hooks/useCommitDraft.ts|react-hooks-js(immutability)": 1,
-    "src/features/source-control/hooks/usePrStatus.ts|react-hooks(exhaustive-deps)": 1,
     "src/features/source-control/model/blameMapping.ts|unicorn(no-new-array)": 1,
     "src/features/source-control/model/gitIndexStore.test.ts|unicorn(no-useless-spread)": 1,
     "src/features/source-control/model/lineDiff.ts|unicorn(no-new-array)": 2,

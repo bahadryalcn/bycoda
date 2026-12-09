@@ -41,4 +41,5 @@ Code-review changes need `UnifiedDiffViewSplit.test.ts`/markers tests and a real
 ## References
 
 - [Inbox connection settings](../feature-inbox-settings/SKILL.md) for authentication/configured-versus-verified state.
+- [Pull request tracking](../feature-pull-requests/SKILL.md) for the Host pull request service, watches, guides and the panel parts.
 - [Source control](../feature-source-control/SKILL.md) when shared diff controls change; [Jira](../feature-inbox-jira/SKILL.md) when shared Inbox shell changes.
