@@ -5,11 +5,34 @@ import {
   OPEN_BACKGROUND_TARGET_EVENT,
   requestBackgroundTarget,
 } from "./backgroundTargets";
+import {
+  pullRequestGuideTarget,
+  pullRequestWakeTarget,
+} from "../../../features/notifications/model/pullRequestNotification";
 
 const requestSummaryPanel = vi.hoisted(() => vi.fn());
 vi.mock("../../../features/tasks/model/dailySummaryClient", () => ({ requestSummaryPanel }));
 
-const actions = () => ({ onOpenTasks: vi.fn(), onOpenAutomations: vi.fn(), openSettings: vi.fn() });
+const actions = () => ({
+  onOpenTasks: vi.fn(),
+  onOpenAutomations: vi.fn(),
+  openSettings: vi.fn(),
+  onOpenPullRequest: vi.fn(async () => {}),
+});
+
+it("opens the pull request a guide or a wake history row names", () => {
+  const a = actions();
+  const url = "https://github.com/acme/app/pull/7";
+  backgroundTargetAction(pullRequestGuideTarget("/repo", url), a)?.();
+  backgroundTargetAction(pullRequestWakeTarget("session-1", url), a)?.();
+  expect(a.onOpenPullRequest.mock.calls).toEqual([
+    [{ kind: "guide", cwd: "/repo", url }],
+    [{ kind: "wake", sessionId: "session-1", url }],
+  ]);
+  // A row stored before guides named their pull request only brings the app forward.
+  backgroundTargetAction("background:pull-requests", a)?.();
+  expect(a.onOpenPullRequest).toHaveBeenCalledTimes(2);
+});
 
 it("maps every background target to the view it opens and leaves conversations alone", () => {
   const a = actions();

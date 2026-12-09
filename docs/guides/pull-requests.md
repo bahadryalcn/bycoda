@@ -27,17 +27,22 @@ session; a watch also wakes the session when something happens.
 - **An agent watches** one with `pullRequests.watch`. The Host then sends the session one
   message when checks fail, pass or finish, checks wait for approval or never start, the
   branch conflicts or falls behind, the pull request leaves the merge queue, someone
-  comments or reviews, or the pull request is merged or closed. Your own and the agent's
-  merge or close send nothing. See [Pull request tools](agent-tools.md#pull-request-tools).
+  comments or reviews, or the pull request is merged or closed. The agent's own merge or
+  close sends nothing to its session. When you merge or close it here, a session watching
+  until it merges gets the message; a session watching only its checks stops watching and
+  shows a notice instead of starting a turn. An agent that merges, approves or closes a
+  pull request asks for your approval first, unless its Full access settings allow it. See
+  [Pull request tools](agent-tools.md#pull-request-tools).
 - **You watch** a linked, open pull request with **Watch** in the header of the pull
   request panel beside the session, or with **Watch pull request #N** in the session's
   menu. Your watch wakes the session the same way and holds it until the checks finish.
 
 While a watch holds the session, the composer shows **Waiting · Watching pull request
 #N** with **Details** (opens the panel) and **Stop** (ends the watch at once, without a
-confirmation; the link stays). With several watches, **Details** opens a list and the
-menu offers **Stop all**. The session list and live agents rail show the session as
-**Waiting** instead of Done.
+confirmation; the link stays). A second line says what the session waits for: the checks
+to finish, or the merge, with check results, reviews and comments waking the agent
+sooner. With several watches, **Details** opens a list and the menu offers **Stop all**.
+The session list and live agents rail show the session as **Waiting** instead of Done.
 
 Each update arrives in the transcript as one compact row with an eye icon and a summary
 such as `#1937: checks passed` or `#1938: failed · web-tests, lint`. Select it to open the
@@ -48,12 +53,16 @@ panel. The message the agent received stays collapsed behind the row.
 - **Session list:** a session with a linked pull request shows a badge with its state
   and a checks glyph.
 - **Transcript:** a pull request link shows a live chip with its state and checks
-  summary (`22/22`, `2 failed`, or how many are running).
+  summary (`22/22`, `2 failed`, or how many are running). In a project chat, a click on
+  a link to one of the project's pull requests opens the panel beside the session;
+  Ctrl-click (Cmd-click on macOS) or a middle click opens it on GitHub, as does **Open on
+  GitHub** in the link's hover card.
 - **Source Control:** the pull request section of the current branch shows its checks;
   the expand button opens the panel instead of the browser.
 - **Notifications:** watch updates and finished review guides use the **Pull requests /
   Merge requests** notification category and its sound. The focused session gets no
-  notification.
+  notification. Clicking a watch update opens its session with the pull request panel
+  beside it; clicking a finished guide opens the panel on the Guide tab.
 
 ## The pull request panel
 

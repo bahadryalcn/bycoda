@@ -257,12 +257,10 @@ describe("watch engine", () => {
     expect(s.sent[0]!.command.text).toMatch(/#1 [\s\S]*#2 /);
   });
 
-  it("ends with a final wake on merge, and silently on Bycoda's own merge", async () => {
+  it("ends with a final wake on merge", async () => {
     const s = setup();
     const first = await s.watch("s1", 1);
-    const second = await s.watch("s2", 2);
     await s.sweep(1);
-    await s.sweep(2);
     await s.sweep(1, { state: "merged" });
     expect(s.sent).toHaveLength(1);
     expect(s.sent[0]!.author).toMatchObject({
@@ -271,12 +269,33 @@ describe("watch engine", () => {
     expect(await s.service.links.get(first.id)).toMatchObject({
       endedWatch: { reason: "merged" },
     });
+  });
+
+  it("on the owner's merge wakes merged watches and ends checks watches with a notice", async () => {
+    const s = setup();
+    const waiting = await s.watch("s1", 2, "merged");
+    const checks = await s.watch("s2", 2);
+    await s.sweep(2);
+    const noticesBefore = s.service.refreshSnapshot("p1").notices.length;
     s.service.markOwnEnd(ref(2));
-    await s.sweep(2, { state: "merged" });
-    expect(s.sent).toHaveLength(1);
-    const ended = await s.service.links.get(second.id);
+    await s.sweep(2, { state: "closed" });
+    // Only the session waiting for the end gets a turn.
+    expect(s.sent.map(({ command }) => command.sessionId)).toEqual(["s1"]);
+    expect(s.sent[0]!.author).toMatchObject({ pullRequests: [{ stopped: "closed" }] });
+    expect((await s.service.links.get(waiting.id))?.endedWatch?.reason).toBe("closed");
+    const ended = await s.service.links.get(checks.id);
     expect(ended?.watch).toBeUndefined();
-    expect(ended?.endedWatch?.reason).toBe("merged");
+    expect(ended?.endedWatch?.reason).toBe("closed");
+    // The checks watch's session still sees it, as a notice without a wake.
+    const notices = s.service.refreshSnapshot("p1").notices.slice(noticesBefore);
+    expect(notices.find((notice) => notice.sessionId === "s2")).toMatchObject({
+      notification: {
+        linkId: checks.id,
+        summary: "#2: closed, stopped watching",
+        events: [{ kind: "closed" }],
+        stopped: "closed",
+      },
+    });
   });
 
   it("asks the session's own shell run before waking on a merge", async () => {
@@ -461,6 +480,10 @@ describe("watch engine", () => {
     expect(s.sent.map(({ command }) => command.sessionId)).toEqual(["s2"]);
     expect((await s.service.links.get(own.id))?.endedWatch?.reason).toBe("merged");
     expect((await s.service.links.get(other.id))?.endedWatch?.reason).toBe("merged");
+    // The acting session's own end shows no notice either.
+    expect(
+      s.service.refreshSnapshot("p1").notices.some((notice) => notice.sessionId === "s1"),
+    ).toBe(false);
   });
 });
 

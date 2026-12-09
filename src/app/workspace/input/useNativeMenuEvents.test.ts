@@ -50,15 +50,21 @@ vi.mock("../../../features/sessions/model/sessionReminders", async (original) =>
   clearReminders: api.clearReminders,
 }));
 import { useNativeMenuEvents } from "./useNativeMenuEvents";
+import {
+  pullRequestGuideTarget,
+  pullRequestWakeTarget,
+} from "../../../features/notifications/model/pullRequestNotification";
 
 let roots: Root[];
 const calls = { first: vi.fn(), second: vi.fn() };
 const openSession = vi.fn(async (_sessionId: string) => true);
+const openPullRequest = vi.fn(async (_click: unknown) => {});
 function Probe({ name }: { name: "first" | "second" }) {
   const actions = {
     current: {
       onNew: calls[name],
       onOpenApprovalSession: openSession,
+      onOpenPullRequest: openPullRequest,
     } as unknown as WorkspaceActions,
   };
   useNativeMenuEvents({ actions, run: (_action, callback) => callback() });
@@ -75,6 +81,7 @@ beforeEach(() => {
   api.gate = null;
   api.lead = false;
   openSession.mockClear();
+  openPullRequest.mockClear();
   api.saveAutosave.mockClear();
   calls.first.mockClear();
   calls.second.mockClear();
@@ -178,4 +185,23 @@ it("opens the conversation of a clicked reminder and clears only that reminder",
   await flush();
   await flush();
   expect(api.clearReminders).not.toHaveBeenCalled();
+});
+
+it("opens a pull request wake's conversation with its panel, and a guide's panel", async () => {
+  const url = "https://github.com/acme/app/pull/7";
+  await mountClickWindow();
+  // A wake names a conversation: only the lead window acts for one no window holds.
+  emit("bycoda:notification-click", "first", pullRequestWakeTarget("closed-session", url));
+  await flush();
+  expect(openPullRequest).not.toHaveBeenCalled();
+  api.lead = true;
+  emit("bycoda:notification-click", "first", pullRequestWakeTarget("closed-session", url));
+  await flush();
+  emit("bycoda:notification-click", "first", pullRequestGuideTarget("/repo", url));
+  await flush();
+  expect(openSession).not.toHaveBeenCalled();
+  expect(openPullRequest.mock.calls).toEqual([
+    [{ kind: "wake", sessionId: "closed-session", url }],
+    [{ kind: "guide", cwd: "/repo", url }],
+  ]);
 });

@@ -6,6 +6,7 @@ import { startDesktopTalkShortcut } from "../../../features/settings/model/deskt
 import type { FocusDir, SplitDir } from "../../../features/workspace/model/layout";
 import type { LayoutPreset } from "../../../features/workspace/model/layoutPresets";
 import type { SettingsAnchor } from "../../../features/settings/ui/SettingsView";
+import type { PullRequestClick } from "../../../features/notifications/model/pullRequestNotification";
 import {
   loadAutosave,
   subscribeAutosave,
@@ -47,6 +48,8 @@ export interface WorkspaceActions {
   onNavigateProjectList: (delta: number) => void;
   openSettings: (section?: SettingsSectionId, anchor?: SettingsAnchor) => void;
   onOpenApprovalSession: (sessionId: string) => Promise<boolean>;
+  /** Opens the pull request a notification names, beside its conversation or project. */
+  onOpenPullRequest: (click: PullRequestClick) => Promise<void>;
   onOpenTasks: (routed?: boolean) => void;
   onOpenAutomations: (routed?: boolean) => void;
 }

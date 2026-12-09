@@ -10,7 +10,9 @@ import {
   type PullRequestRef,
   type PullRequestWakeNotification,
   type PullRequestWatch,
+  type PullRequestWatchEndReason,
   type SessionPullRequestLink,
+  type WatchEvent,
 } from "../../src/shared/model/host-contracts/pull-requests";
 import { failureFields } from "../diagnostics/failure-fields";
 import { createLogger } from "../diagnostics/logger";
@@ -86,6 +88,26 @@ export function ranOwnEndIn(
     }
   }
   return false;
+}
+
+/** One pull request's entry of a wake author, or of a notice without a wake. */
+function notificationOf(
+  link: StoredPullRequestLink,
+  watch: PullRequestWatch,
+  events: readonly WatchEvent[],
+  stopped: PullRequestWatchEndReason | undefined,
+): PullRequestWakeNotification {
+  return {
+    version: 1,
+    linkId: link.id,
+    ref: link.ref,
+    url: link.url,
+    outcome: wakeOutcome(events),
+    summary: wakeSummary(link.ref.number, events, stopped),
+    ...(watch.headSha ? { headSha: watch.headSha } : {}),
+    events: events.slice(-20),
+    ...(stopped ? { stopped } : {}),
+  };
 }
 
 /**
@@ -264,14 +286,20 @@ export class PullRequestWatchEngine {
     return this.serial(async () => {
       const sessions = new Set<string>();
       for (const link of await this.watching(ref)) {
-        // Own means this session's own end (or the owner's); another session's merge wakes.
+        // Own means this session's own end; another session's merge wakes, and the owner's
+        // wakes `until: "merged"` watches while `checks` ones end with a notice.
+        const endedBy =
+          detail.state === "open" ? undefined : this.service.endedBy(ref, link.sessionId);
         const ownEnd =
-          detail.state !== "open" &&
-          (this.service.ownEnd(ref, link.sessionId) ||
+          endedBy === "session" ||
+          (detail.state !== "open" &&
             (await this.ownEndInSession(link.sessionId, ref).catch(() => false)));
+        const ownerEnd = !ownEnd && endedBy === "owner";
         const now = this.now();
         if (
-          await this.apply(link, (watch) => evaluateWatch({ watch, detail, activity, now, ownEnd }))
+          await this.apply(link, (watch) =>
+            evaluateWatch({ watch, detail, activity, now, ownEnd, ownerEnd }),
+          )
         )
           sessions.add(link.sessionId);
       }
@@ -346,6 +374,13 @@ export class PullRequestWatchEngine {
     if (!next?.watch || !result || !before) return false;
     if (result.end && !result.events.length) {
       await this.service.links.endWatch(link.id, result.end);
+      // A quiet end the session should still see: a notice on the stream, no agent turn.
+      if (result.notice?.length)
+        this.service.notice(
+          link.projectId,
+          notificationOf(link, next.watch, result.notice, result.end),
+          link.sessionId,
+        );
       this.service.changed(link.ref, [link.projectId], "watch", ["links"]);
       return false;
     }
@@ -400,17 +435,7 @@ export class PullRequestWatchEngine {
       const watch = link.watch!;
       const pending = watch.pending!;
       const stopped = pendingEnd(watch);
-      const notification: PullRequestWakeNotification = {
-        version: 1,
-        linkId: link.id,
-        ref: link.ref,
-        url: link.url,
-        outcome: wakeOutcome(pending.events),
-        summary: wakeSummary(link.ref.number, pending.events, stopped),
-        ...(watch.headSha ? { headSha: watch.headSha } : {}),
-        events: pending.events.slice(-20),
-        ...(stopped ? { stopped } : {}),
-      };
+      const notification = notificationOf(link, watch, pending.events, stopped);
       return { link, digest: pending.digest, stopped, notification };
     });
     const text = watchAgentText(

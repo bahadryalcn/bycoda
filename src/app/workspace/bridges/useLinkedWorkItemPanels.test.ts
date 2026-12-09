@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { sessionForPullRequest } from "./useLinkedWorkItemPanels";
+import { sessionForPullRequest, sessionForPullRequestGuide } from "./useLinkedWorkItemPanels";
 
 const pullRequest = { repo: "acme/app", number: 7 };
 const sessions = [
-  { id: "plain" },
-  { id: "agent-linked" },
+  { id: "plain", cwd: "/repo" },
+  { id: "agent-linked", cwd: "/repo" },
   {
     id: "user-linked",
+    cwd: "/repo",
     linkedWorkItem: {
       kind: "pr" as const,
       repo: "acme/app",
@@ -41,10 +42,42 @@ describe("sessionForPullRequest", () => {
     );
     expect(
       sessionForPullRequest(
-        [{ id: "issue", linkedWorkItem: { kind: "issue", repo: "acme/app", number: 7, url: "u" } }],
+        [
+          {
+            id: "issue",
+            linkedWorkItem: { kind: "issue", repo: "acme/app", number: 7, url: "u" },
+          },
+        ],
         pullRequest,
         undefined,
       ),
     ).toBe(undefined);
+  });
+});
+
+describe("sessionForPullRequestGuide", () => {
+  const project = [
+    { id: "old", cwd: "/repo", lastActivityAt: 10 },
+    { id: "new", cwd: "/repo", createdAt: 30 },
+    { id: "other", cwd: "/elsewhere", lastActivityAt: 99 },
+  ];
+
+  it("opens beside a session that links the pull request first", () => {
+    expect(
+      sessionForPullRequestGuide(
+        [...project, { id: "agent-linked", cwd: "/repo" }],
+        pullRequest,
+        "/repo",
+        "old",
+        links,
+      ),
+    ).toBe("agent-linked");
+  });
+
+  it("then the active session of the project, then the project's newest session", () => {
+    expect(sessionForPullRequestGuide(project, pullRequest, "/repo", "old")).toBe("old");
+    // The active session belongs to another project: a guide does not open there.
+    expect(sessionForPullRequestGuide(project, pullRequest, "/repo", "other")).toBe("new");
+    expect(sessionForPullRequestGuide(project, pullRequest, "/none", undefined)).toBe(undefined);
   });
 });

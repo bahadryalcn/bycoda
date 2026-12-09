@@ -556,7 +556,7 @@ export function parseThread(node: unknown): PrReviewThread | null {
   const comments = list(connection.nodes)
     .map((comment) => parseComment(comment, "review-comment"))
     .filter((comment): comment is PrComment => comment !== null)
-    .slice(0, 100);
+    .slice(-100);
   return withOptional<PrReviewThread>(
     {
       id,
@@ -568,7 +568,8 @@ export function parseThread(node: unknown): PrReviewThread | null {
       comments,
       canResolve: item.viewerCanResolve === true || item.viewerCanUnresolve === true,
     },
-    { nextCursor: page.hasNextPage === true ? opt(page.endCursor, 500) : undefined },
+    // The thread holds its newest comments; the cursor names the earlier ones.
+    { nextCursor: page.hasPreviousPage === true ? opt(page.startCursor, 500) : undefined },
   );
 }
 

@@ -260,6 +260,7 @@ import type { Submit } from "./workspace/helpers/types";
 import {
   useLinkedWorkItemPanelState,
   useOpenLinkedWorkItem,
+  useOpenPullRequestNotification,
   useRevealLinkedSessionUpdate,
 } from "./workspace/bridges/useLinkedWorkItemPanels";
 import { useAppWindowEvents } from "./workspace/lifecycle/useAppWindowEvents";
@@ -2464,6 +2465,14 @@ function Workspace({
     onSelectHistorySession,
   });
 
+  const onOpenPullRequest = useOpenPullRequestNotification({
+    onOpenApprovalSession,
+    onOpenLinkedWorkItem,
+    sessionsRef,
+    history,
+    activeSessionId,
+  });
+
   const onOpenInboxSession = useOpenInboxSession({
     sessionsRef,
     history,
@@ -2774,6 +2783,7 @@ function Workspace({
     onNavigateProjectList,
     openSettings,
     onOpenApprovalSession,
+    onOpenPullRequest,
     onOpenTasks,
     onOpenAutomations,
   };

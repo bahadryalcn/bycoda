@@ -99,6 +99,9 @@ export function inboxShowsFullFileDiff(item: InboxItem): boolean {
   return item.provider === "github" && item.kind === "pr";
 }
 
+/** A tab an opener asks the detail to show; a new `request` shows it again. */
+export type InboxDetailOpenTab = { name: "guide"; request: number };
+
 export function InboxDetail({
   item,
   cwd,
@@ -116,6 +119,7 @@ export function InboxDetail({
   onJiraStatusChange,
   externalUrl,
   sessionId,
+  openTab,
 }: {
   item: InboxItem;
   cwd: string;
@@ -134,6 +138,8 @@ export function InboxDetail({
   externalUrl?: string;
   /** The session this panel is open beside; its linked pull request can be watched from here. */
   sessionId?: string;
+  /** A tab the opener asked for (a review guide notification opens Guide). */
+  openTab?: InboxDetailOpenTab;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
@@ -141,7 +147,15 @@ export function InboxDetail({
   const panel = mode !== "inbox";
   const tabsId = useId();
   const [diffFocusPath, setDiffFocusPath] = useState<string | undefined>();
-  const [tab, setTab] = useState<"summary" | "code" | "checks" | "guide" | "timeline">("summary");
+  const [tab, setTab] = useState<"summary" | "code" | "checks" | "guide" | "timeline">(
+    openTab?.name ?? "summary",
+  );
+  // A new open request shows its tab again, also when the panel already shows this pull request.
+  const [openRequest, setOpenRequest] = useState(openTab?.request);
+  if (openTab && openTab.request !== openRequest) {
+    setOpenRequest(openTab.request);
+    setTab(openTab.name);
+  }
   const [revealChecks, setRevealChecks] = useState(0);
   const [timelineOrder, setTimelineOrder] = useState<TimelineOrder>("newest");
   const queryClient = useQueryClient();
@@ -179,7 +193,8 @@ export function InboxDetail({
   // A Host without review guides hides the Guide tab; it shows while that is still unknown.
   const guideTab =
     useReviewGuideSettings(pullRequest?.cwd, !!pullRequest).data?.supported !== false;
-  if (tab === "guide" && !guideTab) setTab("summary");
+  // Only the Host's pull request layout has a Guide tab.
+  if (tab === "guide" && (!guideTab || !pullRequest)) setTab("summary");
   const externalActionLabel =
     item.kind === "pr"
       ? gitlab

@@ -128,7 +128,7 @@ export const describePullRequestWriteTool = (action: string): string | undefined
   if (action === "pullRequests.create")
     return "Open a GitHub pull request from this session's branch: pushes the branch first (setting its upstream when it has none), then creates the pull request and links it to this session. base defaults to the repository's default branch; head defaults to the current branch (a named other head is not pushed). A fork's pull request goes to its upstream repository. Commit before creating.";
   if (action === "pullRequests.update")
-    return "Change a pull request: title, body, ready (true marks ready for review, false converts to draft), state (closed or open), labels and reviewers (logins, or org/team for teams). Changes apply in that order; an error says which already applied.";
+    return "Change a pull request: title, body, ready (true marks ready for review, false converts to draft), state (closed or open; closing asks the owner natively unless this Full access session may close), labels and reviewers (logins, or org/team for teams). Changes apply in that order; an error says which already applied.";
   if (action === "pullRequests.respond")
     return "Comment on a pull request, or reply in a review thread with reviewThreadId (from pullRequests.read include threads). resolved with reviewThreadId resolves or reopens that thread; body and resolved may be combined.";
   if (action === "pullRequests.review")
@@ -273,7 +273,7 @@ export class PullRequestToolWrites {
       );
     }
     if (action === "pullRequests.update")
-      return await this.update(projectId, sessionId, ref, input, check);
+      return await this.update(projectId, sessionId, ref, input, check, ports);
     if (action === "pullRequests.respond") {
       const body = textField(input, "body", COMMENT_BODY);
       const threadId = textField(input, "reviewThreadId", 200);
@@ -364,6 +364,7 @@ export class PullRequestToolWrites {
     ref: PullRequestRef,
     input: Record<string, unknown>,
     check: () => Promise<void>,
+    ports: PullRequestWritePorts | undefined,
   ) {
     const title = textField(input, "title", TITLE);
     if (title !== undefined && !title.trim()) throw new Error("title must not be empty.");
@@ -433,6 +434,9 @@ export class PullRequestToolWrites {
     meta("reviewers", "add", lists.requestReviewers, "reviewers requested");
     meta("reviewers", "remove", lists.removeReviewers, "reviewers removed");
     if (!steps.length) throw new Error("Pass at least one change.");
+    // Closing ends the pull request like a merge: the owner allows it before any change applies.
+    if (state === "closed")
+      await this.ownerApproves(ports, { action: "pr-action", item: item(ref), prAction: "close" });
     const changed: string[] = [];
     for (const [label, run] of steps) {
       try {

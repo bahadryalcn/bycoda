@@ -124,5 +124,26 @@ describe("PrWatchingNotice", () => {
     expect(container.querySelector("[data-pr-watching]")?.getAttribute("data-pr-watching")).toBe(
       "2",
     );
+    expect(container.textContent).toContain(
+      "Waits for checks and merges. Check results, reviews and comments wake the agent sooner.",
+    );
+  });
+
+  it("says what the wait ends on: the checks or the merge", () => {
+    links = [link("a", 1, {})];
+    render();
+    expect(container.textContent).toContain(
+      "Waits for the checks to finish, then the agent continues.",
+    );
+    links = [link("a", 1, { until: "merged", checksPending: false })];
+    render();
+    expect(container.textContent).toContain(
+      "Waits for the merge. Check results, reviews and comments wake the agent sooner.",
+    );
+    links = [link("a", 1, {}), link("b", 2, {})];
+    render();
+    expect(container.textContent).toContain(
+      "Waits for their checks to finish, then the agent continues.",
+    );
   });
 });

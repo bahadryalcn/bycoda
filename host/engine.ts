@@ -1266,6 +1266,8 @@ export class HostEngine {
     sessionId: string,
     outcome: { cancelled?: boolean; error?: string; interrupted?: boolean; reason?: string },
   ) => void | Promise<void>;
+  /** A session was archived, by any path (`sessionArchived`); the Host ends its PR watches. */
+  onArchived?: (sessionId: string) => void | Promise<void>;
   /** Conversations whose turn was found running at startup and settled as interrupted. */
   readonly recoveredInterrupted: string[] = [];
   /** A rewind, clear or branch switch ended: conversations waiting on it may go on. */
@@ -2423,17 +2425,32 @@ export class HostEngine {
     authorityGeneration?: number,
   ) {
     await this.ready;
-    return this.sessionScope(id, async () => {
+    const summary = await this.sessionScope(id, async () => {
       await this.store.assertAuthority(id, authorityGeneration);
       if (this.rewinding.has(id)) throw new Error("A conversation change is in progress");
       await this.managedWorkspace(await this.store.session(id));
       await this.flush(id);
       const summary = await this.store.updateSession(id, patch, authorityGeneration);
-      if (patch.archived === true) this.sessionApprovalGrants.end(id);
       const live = this.live.get(id);
       if (live) live.value = await this.store.session(id);
       return summary;
     });
+    if (patch.archived === true) await this.sessionArchived(id);
+    return summary;
+  }
+
+  /**
+   * The one place every archive path ends what an archived session holds, whoever archived it
+   * (owner update, account-platform settle archive, automatic archive): its approval grants
+   * and, through `onArchived`, its pull request watches. A failing hook keeps the archive.
+   */
+  async sessionArchived(id: string): Promise<void> {
+    this.sessionApprovalGrants.end(id);
+    try {
+      await this.onArchived?.(id);
+    } catch (error) {
+      console.warn("Archived session cleanup failed:", error);
+    }
   }
 
   async sessionApprovalGrantList(

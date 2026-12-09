@@ -26,6 +26,7 @@ import { logNotification } from "./notificationLog";
 import { allowsProjectNotification, type NotificationSubject } from "./notificationPreferences";
 import { knownNotificationProject, sessionNotificationProject } from "./notificationProjects";
 import { reminderKey, type DueReminder } from "./reminderNotification";
+import { pullRequestGuideTarget, pullRequestWakeTarget } from "./pullRequestNotification";
 import { socialWaitingVisibility, type SocialWaitingItem } from "./socialWaiting";
 import { SOCIAL_PLATFORM_NAMES } from "../../social/public/waiting";
 import { reportAgentEvent } from "./serverRuntime";
@@ -357,8 +358,9 @@ export async function notifyAssistant(input: {
  * "Pull requests" category gates the history row, the banner and the cue alike; a locked project
  * is masked. The banner needs the global switch and an unfocused window; when none leaves, the
  * linked-activity cue plays instead. Resolves true once the OS accepted the banner. A review
- * guide run belongs to no conversation: it names its project (`cwd`) alone, and a click only
- * brings the app forward.
+ * guide run belongs to no conversation: it names its project (`cwd`) alone. A click on the
+ * banner or the history row opens the pull request panel: beside the woken conversation, or on
+ * the Guide tab for a guide.
  */
 export async function notifyPullRequestWake(
   input: (
@@ -367,6 +369,8 @@ export async function notifyPullRequestWake(
   ) & {
     title: string;
     body: string;
+    /** The pull request's GitHub URL. */
+    url: string;
     failed: boolean;
     occurredAt: number;
   },
@@ -381,14 +385,18 @@ export async function notifyPullRequestWake(
   };
   if (!allowsProjectNotification(subject)) return false;
   const locked = isProjectLocked(cwd);
-  const target = input.session?.id ?? BACKGROUND_NOTIFICATION_TARGETS.pullRequests;
+  const target = input.session
+    ? pullRequestWakeTarget(input.session.id, input.url)
+    : pullRequestGuideTarget(cwd, input.url);
   logNotification({
     kind: "notice",
     ...(input.failed ? { tone: "danger" as const } : {}),
     key: `pull-request:${input.session?.id ?? project.id}:${input.title}:${input.body}`,
     title: input.title,
     label: input.body,
-    ...(input.session ? { session: input.session } : { target }),
+    // A wake's row reads as its conversation; both rows open through the target.
+    ...(input.session ? { session: input.session } : {}),
+    target,
     occurredAt: input.occurredAt,
     locked,
   });

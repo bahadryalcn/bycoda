@@ -221,8 +221,10 @@ const reviewCommentFields = `
   ${reactionGroups}`;
 
 /**
- * The conversation: newest issue comments and reviews (paged backwards), newest commits and
- * review threads. Each connection is switched on only while it has more to give.
+ * The conversation: newest issue comments, reviews and review threads (paged backwards), newest
+ * commits, and each thread's newest comments, so a new reply in a long thread is always read.
+ * `reviewThreads` takes no `orderBy`; paging backwards keeps the newest threads when the page
+ * budget runs out. Each connection is switched on only while it has more to give.
  */
 export const PULL_REQUEST_ACTIVITY = `
 query PullRequestActivity(
@@ -235,7 +237,7 @@ query PullRequestActivity(
   $withReviews: Boolean!
   $reviewsBefore: String
   $withThreads: Boolean!
-  $threadsAfter: String
+  $threadsBefore: String
 ) {
   viewer @include(if: $head) { login }
   repository(owner: $owner, name: $name) {
@@ -254,9 +256,9 @@ query PullRequestActivity(
         pageInfo { hasPreviousPage startCursor }
         nodes { id body state submittedAt createdAt lastEditedAt url viewerCanUpdate author ${actor} ${reactionGroups} }
       }
-      reviewThreads(first: 50, after: $threadsAfter) @include(if: $withThreads) {
+      reviewThreads(last: 50, before: $threadsBefore) @include(if: $withThreads) {
         totalCount
-        pageInfo { hasNextPage endCursor }
+        pageInfo { hasPreviousPage startCursor }
         nodes {
           id
           path
@@ -266,9 +268,9 @@ query PullRequestActivity(
           isOutdated
           viewerCanResolve
           viewerCanUnresolve
-          comments(first: ${THREAD_COMMENTS_PAGE}) {
+          comments(last: ${THREAD_COMMENTS_PAGE}) {
             totalCount
-            pageInfo { hasNextPage endCursor }
+            pageInfo { hasPreviousPage startCursor }
             nodes { ${reviewCommentFields} }
           }
         }
@@ -277,14 +279,17 @@ query PullRequestActivity(
   }
 }`;
 
-/** More comments of one review thread, with the pull request it belongs to. */
+/**
+ * Earlier comments of one review thread (the activity read holds its newest), oldest first,
+ * with the pull request it belongs to.
+ */
 export const THREAD_COMMENTS = `
-query PullRequestThreadComments($threadId: ID!, $after: String!) {
+query PullRequestThreadComments($threadId: ID!, $before: String!) {
   node(id: $threadId) {
     ... on PullRequestReviewThread {
       pullRequest { number repository { nameWithOwner } }
-      comments(first: 100, after: $after) {
-        pageInfo { hasNextPage endCursor }
+      comments(last: 100, before: $before) {
+        pageInfo { hasPreviousPage startCursor }
         nodes { ${reviewCommentFields} }
       }
     }

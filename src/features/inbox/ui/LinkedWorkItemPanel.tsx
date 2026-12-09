@@ -22,7 +22,7 @@ import { inboxItemKey, inboxProjectsForRail, type InboxItem } from "../model/git
 import { workItemLabel, type ChatWorkItemTarget } from "../../../shared/model/workItemLinks";
 import { resolveChatWorkItem } from "../model/workItemMentionLookup";
 import { InboxProviderMark } from "./InboxProviderMark";
-import { InboxDetail } from "./InboxDetail";
+import { InboxDetail, type InboxDetailOpenTab } from "./InboxDetail";
 import { inboxProjectOptions, type CiRepairProps } from "./InboxPresentation";
 
 const LINKED_PANEL_MIN_WIDTH = 360;
@@ -39,6 +39,8 @@ type WorkItemDocumentProps = {
   visible?: boolean;
   /** The session the panel belongs to; its linked pull request gets a Watch action. */
   sessionId?: string;
+  /** A tab to show; a new `request` shows it again after the owner moved on. */
+  openTab?: InboxDetailOpenTab;
 };
 
 const NO_PROJECTS: RecentProject[] = [];
@@ -52,6 +54,7 @@ export function WorkItemDocument({
   recents = NO_PROJECTS,
   visible = true,
   sessionId,
+  openTab,
 }: WorkItemDocumentProps) {
   useLocale();
   const logos = useTabGroupLogos();
@@ -110,6 +113,7 @@ export function WorkItemDocument({
           onItemChange={setItem}
           externalUrl={chatTarget ? externalUrl : undefined}
           sessionId={sessionId}
+          openTab={openTab}
         />
       ) : chatTarget && loading ? (
         <Text

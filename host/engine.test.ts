@@ -7040,3 +7040,25 @@ it("routes first-turn title generation through text.title and strips attachment 
     ),
   );
 });
+
+it("runs the archive hook once per archive, and a failing hook keeps the archive", async () => {
+  const { engine, store, id } = await setup();
+  const onArchived = vi.fn(async () => undefined);
+  engine.onArchived = onArchived;
+  await engine.updateSession(id, { title: "Renamed" });
+  await engine.updateSession(id, { archived: false });
+  expect(onArchived).not.toHaveBeenCalled();
+  await engine.updateSession(id, { archived: true });
+  expect(onArchived).toHaveBeenCalledWith(id);
+  await engine.updateSession(id, { archived: false });
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  onArchived.mockRejectedValueOnce(new Error("store busy"));
+  try {
+    await expect(engine.updateSession(id, { archived: true })).resolves.toBeDefined();
+    expect(warn).toHaveBeenCalledWith("Archived session cleanup failed:", expect.any(Error));
+  } finally {
+    warn.mockRestore();
+  }
+  expect((await store.session(id)).archived).toBe(true);
+  expect(onArchived).toHaveBeenCalledTimes(2);
+});

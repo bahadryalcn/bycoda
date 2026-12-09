@@ -29,7 +29,7 @@ describe("watchSummaryText", () => {
       summaryText(
         wake([{ kind: "checks-failed", failed: [{ name: "web-tests" }, { name: "lint" }] }]),
       ),
-    ).toBe("#1937: failed · web-tests, lint");
+    ).toBe("#1937: checks failed · web-tests, lint");
   });
 
   it("says when the wake ended the watch", () => {

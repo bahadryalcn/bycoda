@@ -160,6 +160,34 @@ describe("pull request write tools", () => {
     await expect(call("pullRequests.update", {})).rejects.toThrow("at least one change");
   });
 
+  it("closes only after the owner allows it, before any change applies", async () => {
+    const { service, ports, call } = setup();
+    ports.approve.mockResolvedValueOnce({ approved: false });
+    await expect(call("pullRequests.update", { title: "New", state: "closed" })).rejects.toThrow(
+      "Owner declined",
+    );
+    expect(service.edit).not.toHaveBeenCalled();
+    expect(service.action).not.toHaveBeenCalled();
+    await expect(call("pullRequests.update", { state: "closed" }, null)).rejects.toThrow(
+      "owner's approval",
+    );
+    await call("pullRequests.update", { title: "New", state: "closed" });
+    expect(ports.approve).toHaveBeenLastCalledWith({
+      action: "pr-action",
+      item: { provider: "github", kind: "pr", number: 12, repo: "acme/app" },
+      prAction: "close",
+      cwd: "/repo",
+    });
+    expect(service.action).toHaveBeenCalledWith("project", ref, "close", {
+      expectedHeadSha: HEAD,
+      sessionId: "caller",
+    });
+    // Reopening and other edits need no approval.
+    ports.approve.mockClear();
+    await call("pullRequests.update", { state: "open", ready: true });
+    expect(ports.approve).not.toHaveBeenCalled();
+  });
+
   it("comments, replies and resolves threads", async () => {
     const { service, call } = setup();
     expect(

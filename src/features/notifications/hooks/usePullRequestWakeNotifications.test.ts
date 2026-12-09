@@ -72,7 +72,8 @@ describe("announcePullRequestWakes", () => {
       {
         session: { id: "open", cwd: "/repo/open" },
         title: "acme/app #1",
-        body: "#1: failed · lint",
+        body: "#1: checks failed · lint",
+        url: "https://github.com/acme/app/pull/1",
         failed: true,
         occurredAt: 1_001,
       },
@@ -80,6 +81,7 @@ describe("announcePullRequestWakes", () => {
         session: { id: "shell-remote", cwd: "remote://host/repo" },
         title: "acme/app #2",
         body: "#2: merged, stopped watching",
+        url: "https://github.com/acme/app/pull/2",
         failed: false,
         occurredAt: 1_002,
       },
@@ -111,6 +113,7 @@ describe("announcePullRequestWakes", () => {
       cwd: "/repo/open",
       title: "acme/app #6",
       body: "Review guide ready",
+      url: "https://github.com/acme/app/pull/6",
       failed: false,
       occurredAt: 1_006,
     });

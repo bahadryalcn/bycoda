@@ -1,11 +1,17 @@
 import {
   useCallback,
+  useContext,
   useRef,
   useState,
   type Dispatch,
   type MutableRefObject,
   type SetStateAction,
 } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { openExternal } from "../../../platform/tauri/openExternal";
+import { parseGithubWorkItemUrl } from "../../../shared/lib/githubWorkItem";
+import { pathKey } from "../../../shared/lib/paths";
+import type { PullRequestClick } from "../../../features/notifications/model/pullRequestNotification";
 import type { LinkedWorkItem, Session } from "../../../features/sessions/model/session";
 import type { SessionSummary } from "../../../features/sessions/data/sessionStore";
 import {
@@ -16,7 +22,10 @@ import {
 } from "../../../features/inbox/model/linkedWorkItemActivity";
 import { githubWorkItemThread } from "../../../features/inbox/model/githubTasks";
 import type { LinkedSessionUpdate } from "../../../features/inbox/model/linkedSessionUpdates";
-import { isSamePullRequest } from "../../../features/pull-requests/public/sessionBadge";
+import {
+  cachedPullRequestLinks,
+  isSamePullRequest,
+} from "../../../features/pull-requests/public/sessionBadge";
 import type { LinkedWorkItemPanelState } from "../helpers/types";
 
 export interface LinkedWorkItemPanelStateResult {
@@ -166,6 +175,85 @@ export function sessionForPullRequest(
   )?.id;
 }
 
+/**
+ * The session a finished review guide opens beside. A guide belongs to its project, not to a
+ * conversation: a session that links the pull request first, then the active session when it is
+ * in that project, then the project's most recently active session. Undefined when the project
+ * has none, and the caller opens the pull request in the browser.
+ */
+export function sessionForPullRequestGuide(
+  sessions: readonly (Pick<SessionSummary, "id" | "cwd" | "linkedWorkItem"> &
+    Partial<Pick<SessionSummary, "lastActivityAt" | "createdAt">>)[],
+  pullRequest: { repo: string; number: number },
+  cwd: string,
+  activeSessionId: string | undefined,
+  links: readonly { sessionId: string; ref: { repo: string; number: number } }[] = [],
+): string | undefined {
+  const linking = sessionForPullRequest(sessions, pullRequest, undefined, links);
+  if (linking) return linking;
+  const project = pathKey(cwd);
+  const inProject = sessions.filter((session) => pathKey(session.cwd) === project);
+  if (activeSessionId && inProject.some((session) => session.id === activeSessionId))
+    return activeSessionId;
+  const recency = (session: (typeof inProject)[number]) =>
+    session.lastActivityAt ?? session.createdAt ?? 0;
+  return inProject.reduce<(typeof inProject)[number] | undefined>(
+    (newest, session) => (!newest || recency(session) > recency(newest) ? session : newest),
+    undefined,
+  )?.id;
+}
+
+export interface OpenPullRequestNotificationDeps {
+  /** Opens the conversation; false when it is gone or in a locked group. */
+  onOpenApprovalSession: (sessionId: string) => Promise<boolean>;
+  onOpenLinkedWorkItem: (
+    item: LinkedWorkItem,
+    sessionId: string,
+    options?: { tab?: "guide" },
+  ) => void;
+  sessionsRef: MutableRefObject<Session[]>;
+  history: SessionSummary[];
+  activeSessionId: string | undefined;
+}
+
+/**
+ * Opens what a pull request notification names: a watch wake opens its conversation with the
+ * pull request panel beside it (as the composer's Details does); a finished review guide opens
+ * the panel on the Guide tab beside a session of its project. Without such a session the pull
+ * request opens in the browser.
+ */
+export function useOpenPullRequestNotification(deps: OpenPullRequestNotificationDeps) {
+  const { onOpenApprovalSession, onOpenLinkedWorkItem, sessionsRef, history, activeSessionId } =
+    deps;
+  const queryClient = useContext(QueryClientContext);
+  return async (click: PullRequestClick): Promise<void> => {
+    const item = parseGithubWorkItemUrl(click.url);
+    // The listed sessions carry their last activity; open ones the list does not know yet follow.
+    const sessions = [
+      ...history,
+      ...sessionsRef.current.filter((open) => !history.some((entry) => entry.id === open.id)),
+    ];
+    const sessionId =
+      item?.kind !== "pr"
+        ? undefined
+        : click.kind === "wake"
+          ? click.sessionId
+          : sessionForPullRequestGuide(
+              sessions,
+              item,
+              click.cwd,
+              activeSessionId,
+              queryClient ? cachedPullRequestLinks(queryClient, click.cwd) : [],
+            );
+    if (!item || !sessionId) {
+      await openExternal(click.url);
+      return;
+    }
+    if (!(await onOpenApprovalSession(sessionId))) return;
+    onOpenLinkedWorkItem(item, sessionId, click.kind === "guide" ? { tab: "guide" } : undefined);
+  };
+}
+
 /** Opens a session from an inbox work item and pins its linked work-item panel. */
 export function useOpenLinkedWorkItem(deps: OpenLinkedWorkItemDeps) {
   const {
@@ -184,7 +272,7 @@ export function useOpenLinkedWorkItem(deps: OpenLinkedWorkItemDeps) {
     onSelectHistorySession,
   } = deps;
   return useCallback(
-    (item: LinkedWorkItem, sessionId: string) => {
+    (item: LinkedWorkItem, sessionId: string, options?: { tab?: "guide" }) => {
       const request = linkedWorkItemPanelRequest.current + 1;
       linkedWorkItemPanelRequest.current = request;
       setFilePickerOpen(false);
@@ -208,7 +296,12 @@ export function useOpenLinkedWorkItem(deps: OpenLinkedWorkItemDeps) {
           // Reinsert the panel so it wins if this workspace tab contains
           // multiple sessions with remembered panels.
           next.delete(sessionId);
-          next.set(sessionId, { item, sessionId, cwd });
+          next.set(sessionId, {
+            item,
+            sessionId,
+            cwd,
+            ...(options?.tab ? { tab: { name: options.tab, request } } : {}),
+          });
           return next;
         });
       });

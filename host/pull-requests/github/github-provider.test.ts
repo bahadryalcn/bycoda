@@ -255,6 +255,91 @@ describe("GithubProvider reads", () => {
       "/repos/acme/widgets/pulls/42/files?per_page=100&page=1",
     );
   });
+
+  it("reads the newest threads and each thread's newest comments, oldest first", async () => {
+    const reply = (id: string, minute: number) => ({
+      id,
+      body: id,
+      createdAt: `2026-12-09T10:${String(minute).padStart(2, "0")}:00Z`,
+      url: `https://github.com/acme/widgets/pull/42#${id}`,
+      path: "a.ts",
+      line: 1,
+      viewerCanUpdate: false,
+      author: { login: "alice" },
+      reactionGroups: [],
+    });
+    const thread = (id: string, replies: string[], earlier: boolean) => ({
+      id,
+      path: "a.ts",
+      line: 1,
+      diffSide: "RIGHT",
+      isResolved: false,
+      isOutdated: false,
+      viewerCanResolve: true,
+      viewerCanUnresolve: false,
+      comments: {
+        totalCount: replies.length + (earlier ? 60 : 0),
+        pageInfo: { hasPreviousPage: earlier, startCursor: earlier ? `${id}-start` : null },
+        nodes: replies.map((name, index) => reply(name, index)),
+      },
+    });
+    const empty = { totalCount: 0, pageInfo: { hasPreviousPage: false }, nodes: [] };
+    const { provider, requests } = github({
+      PullRequestActivity: (request) => {
+        const first = request.variables?.threadsBefore === null;
+        return {
+          data: {
+            viewer: { login: "me" },
+            repository: {
+              pullRequest: {
+                commits: { totalCount: 0, nodes: [] },
+                comments: empty,
+                reviews: empty,
+                reviewThreads: first
+                  ? {
+                      totalCount: 2,
+                      pageInfo: { hasPreviousPage: true, startCursor: "older" },
+                      nodes: [thread("T2", ["c61", "c62"], true)],
+                    }
+                  : {
+                      totalCount: 2,
+                      pageInfo: { hasPreviousPage: false, startCursor: "oldest" },
+                      nodes: [thread("T1", ["c1"], false)],
+                    },
+              },
+            },
+          },
+        };
+      },
+      PullRequestThreadComments: () => ({
+        data: {
+          node: {
+            pullRequest: { number: 42, repository: { nameWithOwner: "acme/widgets" } },
+            comments: {
+              pageInfo: { hasPreviousPage: true, startCursor: "even-older" },
+              nodes: [reply("c11", 11), reply("c12", 12)],
+            },
+          },
+        },
+      }),
+    });
+    const activity = await provider.activity(ref);
+    // Threads are paged backwards, so a capped read keeps the newest; order stays oldest first.
+    expect(requests.map((request) => request.variables?.threadsBefore)).toEqual([null, "older"]);
+    expect(activity.reviewThreads.map((entry) => entry.id)).toEqual(["T1", "T2"]);
+    // A long thread holds its newest replies, and its cursor names the earlier ones.
+    expect(activity.reviewThreads[1]).toMatchObject({
+      comments: [{ id: "c61" }, { id: "c62" }],
+      nextCursor: "T2-start",
+    });
+    expect(activity.reviewThreads[0]!.nextCursor).toBeUndefined();
+    const earlier = await provider.threadComments(ref, "T2", "T2-start");
+    expect(requests.at(-1)?.variables).toEqual({ threadId: "T2", before: "T2-start" });
+    expect(earlier).toEqual({
+      comments: [expect.objectContaining({ id: "c11" }), expect.objectContaining({ id: "c12" })],
+      nextCursor: "even-older",
+    });
+  });
 });
 
 describe("GithubProvider writes", () => {

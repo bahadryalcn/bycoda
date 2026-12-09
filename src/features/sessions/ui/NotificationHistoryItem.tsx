@@ -27,6 +27,8 @@ function historyTitle(entry: NotificationHistoryEntry): string {
 
 /** The feature a `background:*` entry points at, or nothing when the row names no feature. */
 function featureLabel(target: string | undefined, t: (text: string) => string): string {
+  // A finished review guide names its project and pull request after the prefix.
+  if (target?.startsWith("background:pull-requests")) return t("Pull requests");
   switch (target) {
     case "background:tasks":
       return t("Tasks");

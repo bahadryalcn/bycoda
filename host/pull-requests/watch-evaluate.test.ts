@@ -137,7 +137,13 @@ function settled(patch: Partial<PullRequestWatch> = {}): PullRequestWatch {
 const run = (
   watch: PullRequestWatch,
   overrides: Partial<PullRequestDetail> = {},
-  options: { comments?: PrComment[]; threads?: PrComment[]; now?: number; ownEnd?: boolean } = {},
+  options: {
+    comments?: PrComment[];
+    threads?: PrComment[];
+    now?: number;
+    ownEnd?: boolean;
+    ownerEnd?: boolean;
+  } = {},
 ) =>
   evaluateWatch({
     watch,
@@ -145,6 +151,7 @@ const run = (
     activity: activity(options.comments, options.threads),
     now: options.now ?? START + MIN,
     ownEnd: options.ownEnd,
+    ownerEnd: options.ownerEnd,
   });
 
 const kinds = (events: WatchEvent[]) => events.map((event) => event.kind);
@@ -474,6 +481,25 @@ describe("watch evaluation: state events", () => {
       events: [{ kind: "merged" }],
       end: "merged",
     });
+  });
+
+  it("wakes a merged watch on the owner's end, and ends a checks watch with a notice", () => {
+    const merged = run(settled({ until: "merged" }), { state: "merged" }, { ownerEnd: true });
+    expect(merged).toMatchObject({ events: [{ kind: "merged" }], end: "merged" });
+    expect(merged.notice).toBeUndefined();
+    expect(run(settled(), { state: "closed" }, { ownerEnd: true })).toMatchObject({
+      events: [],
+      end: "closed",
+      notice: [{ kind: "closed" }],
+    });
+    // The session's own end stays silent, and an end older than the watch tells nothing.
+    const own = run(settled(), { state: "merged" }, { ownEnd: true, ownerEnd: true });
+    expect(own).toMatchObject({ events: [], end: "merged" });
+    expect(own.notice).toBeUndefined();
+    const fresh = createWatch({ startedAt: START, startedBy: "agent", until: "checks" });
+    expect(
+      run(fresh, { state: "closed", closedAt: "2026-12-09T09:00:00Z" }, { ownerEnd: true }).notice,
+    ).toBeUndefined();
   });
 });
 

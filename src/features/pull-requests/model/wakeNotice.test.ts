@@ -42,7 +42,7 @@ describe("wakeNoticeText", () => {
   it("names the pull request and summarizes its events", () => {
     expect(wakeNoticeText(notice(7, "a"))).toEqual({
       title: "acme/app #7",
-      body: "#7: failed · lint",
+      body: "#7: checks failed · lint",
     });
   });
 
