@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+import {
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from "react";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
@@ -22,6 +29,7 @@ import {
 } from "./GitHistoryGraph";
 import { GitStashSection } from "./GitStashSection";
 import { GitPullRequestSection } from "./GitPullRequestSection";
+import { PullRequestOpenContext } from "./PullRequestOpenContext";
 import { usePrStatus } from "../hooks/usePrStatus";
 
 // Session-wide disclosure memory.
@@ -160,7 +168,10 @@ export function GitPanelSections({
   );
 }
 
-/** Shows the section only while the branch has an open pull request. */
+/**
+ * Shows the section only while the branch has an open pull request; its expand button and title
+ * row open the app's pull request panel where the shell provides one.
+ */
 function BranchPullRequest({
   cwd,
   branch,
@@ -171,7 +182,16 @@ function BranchPullRequest({
   enabled: boolean;
 }) {
   const { pr } = usePrStatus(cwd, branch, enabled);
-  return pr?.state === "open" && pr.url ? <GitPullRequestSection cwd={cwd} pr={pr} /> : null;
+  const openPullRequest = useContext(PullRequestOpenContext);
+  if (pr?.state !== "open" || !pr.url) return null;
+  const url = pr.url;
+  return (
+    <GitPullRequestSection
+      cwd={cwd}
+      pr={pr}
+      onFocus={openPullRequest ? () => openPullRequest(url) : undefined}
+    />
+  );
 }
 
 const SECTIONS: GitPanelSection[] = ["stashes", "pullRequest", "graph"];

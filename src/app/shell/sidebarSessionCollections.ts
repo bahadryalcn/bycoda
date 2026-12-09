@@ -48,6 +48,7 @@ export function remoteSessionSummary(session: HostSessionSummary, cwd: string): 
     issue: listedSessionTurnStatus(session),
     pinned: session.pinned,
     linkedWorkItem: session.linkedWorkItem,
+    ...(session.pullRequests ? { pullRequests: session.pullRequests } : {}),
     draft: session.draft,
     ...(session.unsentDraft ? { unsentDraft: true } : {}),
     repo: session.repo,

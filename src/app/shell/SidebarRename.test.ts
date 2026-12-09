@@ -1728,6 +1728,49 @@ describe("sidebar linked work item updates", () => {
     expect(props.onSelectSession).not.toHaveBeenCalled();
   });
 
+  it("shows a pull request the agent linked, with its state and checks", () => {
+    props.busySessionIds = new Set();
+    props.onOpenInboxItem = vi.fn();
+    props.sessions = [
+      {
+        ...props.sessions[0],
+        pullRequests: [
+          {
+            linkId: "link-1",
+            repo: "acme/app",
+            number: 7,
+            url: "https://github.com/acme/app/pull/7",
+            state: "open",
+            checks: {
+              state: "failing",
+              total: 3,
+              running: 0,
+              passed: 1,
+              failed: 2,
+              awaitingApproval: 0,
+              requiredTotal: 0,
+              failing: ["web", "host"],
+            },
+            source: "agent",
+            watching: true,
+            holding: false,
+          },
+        ],
+      },
+    ];
+    act(() => render());
+
+    const pullRequest = card().querySelector<HTMLButtonElement>(
+      '[aria-label="Open PR #7, Open, 2 checks failed"]',
+    )!;
+    expect(pullRequest.querySelector('[data-pr-checks="failed"]')).not.toBeNull();
+    act(() => pullRequest.click());
+    expect(props.onOpenInboxItem).toHaveBeenCalledExactlyOnceWith(
+      { kind: "pr", repo: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7" },
+      "session-1",
+    );
+  });
+
   it("renders an unread dot without changing session order", () => {
     props.busySessionIds = new Set();
     props.activeSessionId = undefined;

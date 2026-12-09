@@ -37,7 +37,12 @@ vi.mock("../hooks/usePrStatus", () => ({
   }),
 }));
 vi.mock("./GitPullRequestSection", () => ({
-  GitPullRequestSection: () => createElement("section", { "data-section": "pullRequest" }),
+  GitPullRequestSection: (props: { onFocus?: () => void }) =>
+    createElement("section", {
+      "data-section": "pullRequest",
+      "data-opens-panel": props.onFocus ? "" : undefined,
+      onClick: props.onFocus,
+    }),
 }));
 
 vi.mock("./GitStashSection", () => ({
@@ -58,6 +63,7 @@ vi.mock("./GitHistoryGraph", () => ({
 }));
 
 import { GitPanelSections, usePanelPreferencesMenu } from "./GitPanelSections";
+import { PullRequestOpenContext } from "./PullRequestOpenContext";
 
 let host: HTMLDivElement;
 let root: Root;
@@ -176,6 +182,26 @@ it("shows the chosen overview repository's open pull request from its own branch
   diffIndex.current = { repository: true, files: [], branch: "feat/x", remote: null };
   await act(async () => root.render(createElement(Panel, { repositories: { ...repositories } })));
   expect(sections()).toEqual(["stashes", "graph"]);
+});
+
+it("opens the pull request in the app's panel where the shell provides one", async () => {
+  const repositories = { value: "", onChange: vi.fn(), options: [{ value: "", label: "Auto" }] };
+  diffIndex.current = { repository: true, files: [], branch: "feat/x", remote: "origin/feat/x" };
+  await act(async () => root.render(createElement(Panel, { repositories })));
+  const section = () => host.querySelector<HTMLElement>('[data-section="pullRequest"]')!;
+  expect(section().hasAttribute("data-opens-panel")).toBe(false);
+  const open = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(
+        PullRequestOpenContext.Provider,
+        { value: open },
+        createElement(Panel, { repositories }),
+      ),
+    ),
+  );
+  await act(async () => section().click());
+  expect(open).toHaveBeenCalledExactlyOnceWith("https://github.com/o/r/pull/7");
 });
 
 it("offers Auto Fetch beside the section choices", async () => {

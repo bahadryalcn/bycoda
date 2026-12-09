@@ -21,6 +21,7 @@ export type * as modelDiffWorkerApi from "./public/diffWorker";
 export type * as modelGitGenerationPreferencesApi from "./public/gitGenerationPreferences";
 export type * as modelGitGraphDisplayApi from "./public/gitGraphDisplay";
 export type * as modelMergeResolutionApi from "./public/mergeResolution";
+export type * as modelPrDiffApi from "./public/prDiff";
 export type * as modelSelectiveStageApi from "./public/selectiveStage";
 export type * as modelTrustRepositoryApi from "./public/trustRepository";
 export type * as modelWorktreeFocusApi from "./public/worktreeFocus";

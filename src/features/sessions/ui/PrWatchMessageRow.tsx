@@ -1,8 +1,9 @@
-import { useContext } from "react";
+import { createContext, useContext } from "react";
+import { parseGithubWorkItemUrl } from "../../../shared/lib/githubWorkItem";
 import { parseWorkItemLink } from "../../../shared/model/workItemLinks";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { PrWatchEventRow } from "../../pull-requests/public/transcript";
-import type { Block, SessionMessageAuthor } from "../model/session";
+import type { Block, LinkedWorkItem, SessionMessageAuthor } from "../model/session";
 import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
 
 type HostAuthor = Extract<SessionMessageAuthor, { pullRequests?: unknown }>;
@@ -19,12 +20,26 @@ export function isPrWatchAuthor(author: SessionMessageAuthor | undefined): autho
 }
 
 /**
- * Opens a pull request beside the conversation, like a linked work item; without a panel host
- * (a detached view) it opens on GitHub.
+ * Opens a GitHub pull request in the session's pull request panel, the one the sidebar badge and
+ * Source Control open. The session pane provides it; `openPanel` passes it where the hook runs in
+ * the pane itself.
  */
-export function usePullRequestOpener(cwd: string | undefined): (url: string) => void {
+export const PullRequestPanelContext = createContext<((item: LinkedWorkItem) => void) | null>(null);
+
+/**
+ * Opens a pull request in the session's panel; without one (a view outside a session pane) it
+ * opens as a document beside the conversation, and without that on GitHub.
+ */
+export function usePullRequestOpener(
+  cwd: string | undefined,
+  openPanel?: ((item: LinkedWorkItem) => void) | null,
+): (url: string) => void {
+  const panelFromPane = useContext(PullRequestPanelContext);
+  const panel = openPanel ?? panelFromPane;
   const openItem = useContext(ChatIntegrationOpenContext);
   return (url) => {
+    const pullRequest = parseGithubWorkItemUrl(url);
+    if (panel && pullRequest?.kind === "pr") return panel(pullRequest);
     const link = parseWorkItemLink(url);
     if (openItem && link) openItem(link, cwd);
     else void openExternal(url).catch(() => {});

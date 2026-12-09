@@ -171,5 +171,6 @@
   "No reviewers to add": "No hay revisores para agregar",
   "No labels": "Sin etiquetas",
   "Could not update the pull request.": "No se pudo actualizar el pull request.",
+  "You cannot approve or request changes on your own pull request.": "No puedes aprobar ni solicitar cambios en tu propio pull request.",
   "Timeline order": "Orden de la cronología"
 }

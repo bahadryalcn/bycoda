@@ -1,0 +1,165 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { formatNumber, useT, type t as appT } from "../../../shared/i18n";
+import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
+import {
+  PULL_REQUEST_CONFIRM,
+  type PullRequestDetail,
+  type ReviewVerdict,
+} from "../../../shared/model/host-contracts/pull-requests";
+import { Button } from "../../../shared/ui/Button";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
+import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { Text } from "../../../shared/ui/Text";
+import { TextareaField } from "../../../shared/ui/TextareaField";
+import { toast } from "../../../shared/ui/ToastRegion";
+import { useReviewDraft } from "../hooks/useReviewDraft";
+import { pullRequestErrorMessage } from "../model/prErrors";
+import { pullRequestRequest } from "../model/pullRequestClient";
+import { pullRequestKeys } from "../model/pullRequestQueries";
+
+const HEAD_SHA = /^[0-9a-f]{40}$/i;
+
+/** Why `verdict` cannot be sent yet, or null when it can. */
+export function reviewBlocker(
+  verdict: ReviewVerdict,
+  input: { body: string; lineComments: number; didAuthor: boolean },
+  t: typeof appT,
+): string | null {
+  if (verdict !== "comment" && input.didAuthor)
+    return t("You cannot approve or request changes on your own pull request.");
+  if (verdict === "request-changes" && !input.body.trim())
+    return t("Describe the changes you are requesting.");
+  if (verdict === "comment" && !input.body.trim() && input.lineComments === 0)
+    return t("Write a comment or add comments on lines.");
+  return null;
+}
+
+/**
+ * Comment, Approve or Request changes on the head the panel shows, with the review comments
+ * written on lines in the Code tab. The Host refuses the review when new commits arrived; a
+ * failed review keeps the text and the draft.
+ */
+export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullRequestDetail }) {
+  const t = useT();
+  const queryClient = useQueryClient();
+  const canReview = detail.capabilities.review && detail.state === "open";
+  const review = useReviewDraft(cwd, detail.ref, detail.headSha, canReview);
+  const [typed, setTyped] = useState<string | null>(null);
+  const [sending, setSending] = useState<ReviewVerdict | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (!canReview) return null;
+
+  const draft = review.draft;
+  const body = typed ?? draft?.body ?? "";
+  const lineComments = draft && !review.outdated ? draft.comments : [];
+  const staleComments = review.outdated && draft ? draft.comments.length : 0;
+  const blocked = !HEAD_SHA.test(detail.headSha)
+    ? t("Refresh the pull request, then try again.")
+    : staleComments > 0
+      ? t("Re-apply or discard the review comments from before the last push on the Code tab.")
+      : null;
+
+  const keepBody = () => {
+    if (typed === null || typed === (draft?.body ?? "")) return;
+    review.save({
+      headSha: draft?.headSha ?? detail.headSha,
+      body: typed,
+      comments: draft?.comments ?? [],
+      ...(draft?.verdict ? { verdict: draft.verdict } : {}),
+    });
+  };
+
+  const submit = async (verdict: ReviewVerdict) => {
+    if (sending) return;
+    setSending(verdict);
+    setError(null);
+    try {
+      const result = await pullRequestRequest(cwd, "pullRequests.review.submit", {
+        ref: detail.ref,
+        expectedHeadSha: detail.headSha,
+        verdict,
+        body: body.trim(),
+        ...(lineComments.length > 0 ? { comments: [...lineComments] } : {}),
+        confirm: PULL_REQUEST_CONFIRM.review,
+      });
+      // The Host discards the stored draft with a sent review.
+      queryClient.setQueryData(pullRequestKeys.part(cwd, "draft", detail.ref), null);
+      setTyped(null);
+      toast.show({
+        tone: "success",
+        message: t("Review submitted"),
+        ...(result.url
+          ? { action: { label: t("Open on GitHub"), onClick: () => openUrlSafely(result.url!) } }
+          : {}),
+      });
+    } catch (cause) {
+      setError(pullRequestErrorMessage(cause, t));
+    } finally {
+      setSending(null);
+      // Reviewers, the review decision and the conversation changed, or the head moved.
+      for (const part of ["detail", "activity"] as const)
+        void queryClient
+          .invalidateQueries({ queryKey: pullRequestKeys.part(cwd, part, detail.ref) })
+          .catch(() => {});
+    }
+  };
+
+  const action = (verdict: ReviewVerdict) => {
+    const reason =
+      blocked ??
+      reviewBlocker(
+        verdict,
+        { body, lineComments: lineComments.length, didAuthor: detail.viewer.didAuthor },
+        t,
+      );
+    return {
+      type: "button",
+      disabled: !!reason || (!!sending && sending !== verdict),
+      disabledReason: reason ?? undefined,
+      loading: sending === verdict,
+      "data-pr-review-verdict": verdict,
+      onClick: () => void submit(verdict),
+    } as const;
+  };
+
+  return (
+    <section aria-label={t("Review")} className="flex min-w-0 flex-col gap-2" data-pr-review>
+      <SectionLabel as="h2">{t("Review")}</SectionLabel>
+      <TextareaField
+        hideLabel
+        label={t("Review comment")}
+        placeholder={t("Leave a comment…")}
+        autosize
+        minRows={3}
+        maxRows={12}
+        value={body}
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={keepBody}
+        className="w-full"
+      />
+      {lineComments.length > 0 ? (
+        <Text size="caption" tone="secondary" className="tabular-nums">
+          {t("Comments on lines: {p0}", { p0: formatNumber(lineComments.length) })}
+        </Text>
+      ) : null}
+      {blocked && staleComments > 0 ? (
+        <InlineMessage tone="warning">{blocked}</InlineMessage>
+      ) : null}
+      {error ? (
+        <InlineError details={error}>{t("Could not submit the review.")}</InlineError>
+      ) : null}
+      <div className="flex flex-wrap justify-end gap-1.5">
+        <Button variant="secondary" {...action("comment")}>
+          {t("Comment")}
+        </Button>
+        <Button variant="secondary" {...action("request-changes")}>
+          {t("Request changes")}
+        </Button>
+        <Button variant="primary" {...action("approve")}>
+          {t("Approve")}
+        </Button>
+      </div>
+    </section>
+  );
+}

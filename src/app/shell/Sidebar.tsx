@@ -90,6 +90,14 @@ import { t, useFormat, useLocale, useT } from "../../shared/i18n";
 import { formatGitLabel } from "./sessionGitLabel";
 import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { prefetchGithubWorkItem } from "../../features/inbox/model/githubTasks";
+import {
+  PrSessionBadge,
+  prSessionBadgeLabel,
+  sessionBadgeItem,
+} from "../../features/pull-requests/public/sessionBadge";
+import { PullRequestOpenContext } from "../../features/source-control/ui/PullRequestOpenContext";
+import { sessionForPullRequest } from "../workspace/bridges/useLinkedWorkItemPanels";
+import { parseGithubWorkItemUrl } from "../../shared/lib/githubWorkItem";
 import { confirmSessionDelete } from "../../features/sessions/model/confirmSessionDelete";
 import { SessionDeletionNotice } from "../../features/sessions/ui/SessionDeletionNotice";
 import { SessionShortActivityDate } from "../../features/sessions/ui/SessionShortActivityDate";
@@ -122,7 +130,6 @@ import {
   FolderPlus,
   FolderTree,
   GitBranch,
-  GitPullRequest,
   ListFilter,
   MessageMultiple,
   NewSession,
@@ -1067,6 +1074,20 @@ function SidebarComponent({
   );
   const gitRoot = workspaceSourceControlRoot(cwd, executionGitRoot, workspacePaths);
   const repositoryPaths = sameProjectPath(gitRoot, cwd) ? workspacePaths : undefined;
+  // Source Control's pull request opens in the same panel as the session badge, beside the
+  // active session (or one that links it); a remote project's panel is not available here.
+  const openSourceControlPullRequest =
+    onOpenInboxItem && !remoteProject
+      ? (url: string) => {
+          const item = parseGithubWorkItemUrl(url);
+          const sessionId =
+            item?.kind === "pr"
+              ? sessionForPullRequest(sessions, item, activeSessionId)
+              : undefined;
+          if (item && sessionId) onOpenInboxItem(item, sessionId);
+          else void openExternal(url).catch(() => undefined);
+        }
+      : null;
   const [initialWidth] = useState(loadSessionSidebarWidth);
   const { setPaneRef: attachSidebarPane, sashProps } = useDragResize({
     min: MIN_WIDTH,
@@ -4517,21 +4538,23 @@ function SidebarComponent({
         </layoutMotion.div>
         {tab === "changes" ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <SourceControl
-              cwd={gitRoot}
-              sessionCwd={remoteProject ? undefined : sessionGitCwd}
-              repositoryPaths={repositoryPaths}
-              onOpenRepository={onOpenRepository}
-              enabled={panelOpen}
-              textHarness={textHarness}
-              selectedPath={selectedDiffPath}
-              selectedKind={selectedDiffKind}
-              selectedSha={selectedCommitSha}
-              onOpenFile={onOpenDiff ?? ((path) => onOpenFile(path, undefined, { exact: true }))}
-              onOpenInEditor={(path, pin) => onOpenFile(path, undefined, { exact: true, pin })}
-              onOpenAllChanges={onOpenAllChanges ?? (() => {})}
-              onOpenCommit={onOpenCommit ?? (() => {})}
-            />
+            <PullRequestOpenContext.Provider value={openSourceControlPullRequest}>
+              <SourceControl
+                cwd={gitRoot}
+                sessionCwd={remoteProject ? undefined : sessionGitCwd}
+                repositoryPaths={repositoryPaths}
+                onOpenRepository={onOpenRepository}
+                enabled={panelOpen}
+                textHarness={textHarness}
+                selectedPath={selectedDiffPath}
+                selectedKind={selectedDiffKind}
+                selectedSha={selectedCommitSha}
+                onOpenFile={onOpenDiff ?? ((path) => onOpenFile(path, undefined, { exact: true }))}
+                onOpenInEditor={(path, pin) => onOpenFile(path, undefined, { exact: true, pin })}
+                onOpenAllChanges={onOpenAllChanges ?? (() => {})}
+                onOpenCommit={onOpenCommit ?? (() => {})}
+              />
+            </PullRequestOpenContext.Provider>
           </div>
         ) : null}
         {showSidebarFooter ? (
@@ -6009,6 +6032,8 @@ const SessionCard = memo(function SessionCard({
   );
 
   const linkedWorkItem = session.linkedWorkItem;
+  // The user's link, or the newest pull request the Host links to this session (an agent's too).
+  const badge = sessionBadgeItem(session);
   const linkedUpdateDot = linkedUpdate ? (
     <Tooltip
       label={
@@ -6020,7 +6045,9 @@ const SessionCard = memo(function SessionCard({
       <StatusDot label={t("Linked work item updated")} />
     </Tooltip>
   ) : null;
-  const workItemBadge = linkedWorkItem ? (
+  const badgeItem = badge?.item;
+  const badgeStatus = badge ? prSessionBadgeLabel(badge.pullRequest, t) : "";
+  const workItemBadge = badgeItem ? (
     <Button
       variant="ghost"
       motion="none"
@@ -6028,56 +6055,56 @@ const SessionCard = memo(function SessionCard({
       data-no-drag
       data-tauri-drag-region="false"
       tooltip={
-        linkedWorkItem.kind === "pr"
+        badgeItem.kind === "pr"
           ? t("Open PR #{p1} beside this session ({p2}-click for GitHub)", {
-              p1: linkedWorkItem.number,
+              p1: badgeItem.number,
               p2: MOD,
             })
           : t("Open issue #{p1} beside this session ({p2}-click for GitHub)", {
-              p1: linkedWorkItem.number,
+              p1: badgeItem.number,
               p2: MOD,
             })
       }
       aria-label={
-        linkedWorkItem.kind === "pr"
-          ? t("Open PR #{p1}", {
-              p1: linkedWorkItem.number,
-            })
+        badgeItem.kind === "pr"
+          ? `${t("Open PR #{p1}", { p1: badgeItem.number })}${badgeStatus ? `, ${badgeStatus}` : ""}`
           : t("Open issue #{p1}", {
-              p1: linkedWorkItem.number,
+              p1: badgeItem.number,
             })
       }
       onMouseEnter={() => {
-        if (onOpenWorkItem) prefetchGithubWorkItem(session.cwd, linkedWorkItem);
+        if (onOpenWorkItem) prefetchGithubWorkItem(session.cwd, badgeItem);
       }}
       onFocus={() => {
-        if (onOpenWorkItem) prefetchGithubWorkItem(session.cwd, linkedWorkItem);
+        if (onOpenWorkItem) prefetchGithubWorkItem(session.cwd, badgeItem);
       }}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
         if (event.metaKey || event.ctrlKey) {
-          void openExternal(linkedWorkItem.url).catch(() => undefined);
+          void openExternal(badgeItem.url).catch(() => undefined);
           return;
         }
-        if (onOpenWorkItem) onOpenWorkItem(linkedWorkItem, session.id);
-        else void openExternal(linkedWorkItem.url).catch(() => undefined);
+        if (onOpenWorkItem) onOpenWorkItem(badgeItem, session.id);
+        else void openExternal(badgeItem.url).catch(() => undefined);
       }}
       onAuxClick={(event) => {
         if (event.button !== 1) return;
         event.preventDefault();
         event.stopPropagation();
-        void openExternal(linkedWorkItem.url).catch(() => undefined);
+        void openExternal(badgeItem.url).catch(() => undefined);
       }}
       className="flex shrink-0 items-center gap-0.5 tabular-nums"
     >
-      {linkedWorkItem.kind === "pr" ? (
-        <GitPullRequest className="icon-xs" strokeWidth={1.75} />
+      {badgeItem.kind === "pr" ? (
+        <PrSessionBadge number={badgeItem.number} pullRequest={badge?.pullRequest} />
       ) : (
-        <CircleDot className="icon-xs" strokeWidth={1.75} />
+        <>
+          <CircleDot className="icon-xs" strokeWidth={1.75} />
+          <span>#{badgeItem.number}</span>
+        </>
       )}
-      <span>#{linkedWorkItem.number}</span>
     </Button>
   ) : null;
 
@@ -6587,7 +6614,7 @@ const SessionCard = memo(function SessionCard({
   const timeYields =
     trailingActionCount > 0 &&
     idle &&
-    (!compact || (!linkedWorkItem && !session.automationId && !orchestration));
+    (!compact || (!badgeItem && !session.automationId && !orchestration));
   const statusSlot = (
     <span className="flex shrink-0 items-center gap-1.5">
       {linkedUpdateDot}

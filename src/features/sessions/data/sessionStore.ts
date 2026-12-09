@@ -36,6 +36,7 @@ import { isHiddenDiscussionRow } from "../model/discussionVisibility";
 import { asRuntimeMode } from "./storedSessionFields";
 import { assistantSessionManagement } from "../model/sessionProvenance";
 import type { DelegationCollectionMetadata } from "../../../shared/model/host-contracts/delegation";
+import type { SessionPullRequestSummary } from "../../../shared/model/host-contracts/pull-requests";
 import { hasImportableMessages } from "../../../shared/model/host-contracts/session-import";
 import type { OrchestrationSummary } from "../../orchestration/model/orchestrationSummary";
 
@@ -77,6 +78,8 @@ export type SessionSummary = DelegationCollectionMetadata & {
   /** Another machine's composer holds unsent text for this session (remote rows only). */
   unsentDraft?: boolean;
   linkedWorkItem?: LinkedWorkItem;
+  /** The Host row's linked pull requests, newest first, for the row badge (Host rows only). */
+  pullRequests?: SessionPullRequestSummary[];
   automationId?: string;
 };
 

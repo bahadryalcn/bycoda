@@ -36,6 +36,7 @@ export { PrCodeTab } from "../ui/PrCodeTab";
 export { PrGuideTab } from "../ui/PrGuideTab";
 export { PrHeader } from "../ui/PrHeader";
 export { PrMergeControl } from "../ui/PrMergeControl";
+export { PrReviewSubmit } from "../ui/PrReviewSubmit";
 export { PrSummaryTab } from "../ui/PrSummaryTab";
 export { PrTimelineTab } from "../ui/PrTimelineTab";
 export type { TimelineOrder } from "../ui/PrTimelineTab";

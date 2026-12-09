@@ -15,7 +15,10 @@ type LiveStatus = {
 };
 
 /** What a chip says about a pull request: its state and, when it has checks, their outcome. */
-export function prLiveStatus(snapshot: PullRequestSnapshot, t: Translate): LiveStatus {
+export function prLiveStatus(
+  snapshot: Pick<PullRequestSnapshot, "state" | "isDraft" | "checks">,
+  t: Translate,
+): LiveStatus {
   const state =
     snapshot.state === "merged"
       ? { label: t("Merged"), tone: "accent" as const }

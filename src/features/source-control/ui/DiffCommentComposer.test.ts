@@ -80,3 +80,34 @@ it("adds a file comment as one inline reference in a new chat", async () => {
   });
   expect(projectChatCitationsForProvider(draft)).toContain('"kind": "del"');
 });
+
+it("sends the comment to a review when one takes it and keeps Add to chat beside it", async () => {
+  const path = "src/review.ts";
+  const line = { kind: "add" as const, text: "const b = 2;", oldNumber: null, newNumber: 4 };
+  writeDiffCommentDraft({ path, line }, "  Rename this.  ");
+  const onAdd = vi.fn();
+  const onDismiss = vi.fn();
+  const chat = vi.fn();
+  window.addEventListener(ADD_TO_CHAT_EVENT, chat, { once: true });
+  await act(async () =>
+    root.render(
+      createElement(DiffCommentComposer, {
+        path,
+        target: { line, anchor: { x: 0, y: 0 } },
+        onDismiss,
+        review: { label: "Add review comment", onAdd },
+      }),
+    ),
+  );
+  const buttons = [...document.querySelectorAll<HTMLButtonElement>("form button")];
+  expect(buttons.map((button) => button.textContent)).toEqual(
+    expect.arrayContaining(["Add to chat", "Add review comment"]),
+  );
+  await act(async () =>
+    document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click(),
+  );
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith("Rename this.");
+  expect(onDismiss).toHaveBeenCalledOnce();
+  expect(chat).not.toHaveBeenCalled();
+  window.removeEventListener(ADD_TO_CHAT_EVENT, chat);
+});

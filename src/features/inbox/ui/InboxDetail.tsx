@@ -57,7 +57,7 @@ import {
   inboxThreadCounts,
   type InboxReplyTarget,
 } from "./InboxComments";
-import { InboxPrDiff } from "./InboxPrDiff";
+import { InboxHostPrDiff, InboxPrDiff } from "./InboxPrDiff";
 import { InboxRelativeTime, hasInboxRelativeTime } from "./InboxRelativeTime";
 import { InboxPrChecks, PrChecksTab } from "./InboxPrChecks";
 import { useQueryClient } from "@tanstack/react-query";
@@ -68,6 +68,7 @@ import {
   PrGuideTab,
   PrHeader,
   PrMergeControl,
+  PrReviewSubmit,
   PrSummaryTab,
   PrTimelineTab,
   pullRequestErrorMessage,
@@ -425,6 +426,29 @@ export function InboxDetail({
     <InlineError details={startError}>{t("Could not start the session.")}</InlineError>
   ) : null;
 
+  const codeContextControl = inboxShowsFullFileDiff(item) ? (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <SegmentedControl
+        label={t("Diff context")}
+        selectionRole="pressed"
+        value={diffMode}
+        onValueChange={(next) => setDiffMode(next === "full" ? "full" : "hunks")}
+        options={[
+          { value: "hunks", label: t("Hunks") },
+          { value: "full", label: t("Full file") },
+        ]}
+      />
+      {baseRef && headRef ? (
+        <Text size="caption" tone="secondary" className="inline-flex min-w-0 items-center gap-1">
+          <GitCompare className="icon-xs shrink-0" aria-hidden="true" />
+          <span className="wrap-anywhere">
+            {baseRef} ← {headRef}
+          </span>
+          <CopyBranchNameButton branch={headRef} />
+        </Text>
+      ) : null}
+    </div>
+  ) : undefined;
   const codeBody =
     diffLoading && !prDiff ? (
       <LoadingText inset="panel" className="justify-center" />
@@ -441,35 +465,7 @@ export function InboxDetail({
           diff={prDiff}
           fullFile={fullFile}
           focusPath={diffFocusPath}
-          contextControl={
-            inboxShowsFullFileDiff(item) ? (
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <SegmentedControl
-                  label={t("Diff context")}
-                  selectionRole="pressed"
-                  value={diffMode}
-                  onValueChange={(next) => setDiffMode(next === "full" ? "full" : "hunks")}
-                  options={[
-                    { value: "hunks", label: t("Hunks") },
-                    { value: "full", label: t("Full file") },
-                  ]}
-                />
-                {baseRef && headRef ? (
-                  <Text
-                    size="caption"
-                    tone="secondary"
-                    className="inline-flex min-w-0 items-center gap-1"
-                  >
-                    <GitCompare className="icon-xs shrink-0" aria-hidden="true" />
-                    <span className="wrap-anywhere">
-                      {baseRef} ← {headRef}
-                    </span>
-                    <CopyBranchNameButton branch={headRef} />
-                  </Text>
-                ) : null}
-              </div>
-            ) : undefined
-          }
+          contextControl={codeContextControl}
         />
       </>
     ) : (
@@ -624,7 +620,23 @@ export function InboxDetail({
               className={`flex w-full min-w-0 flex-col gap-4 px-4 py-4 ${tab === "code" ? "" : "mx-auto max-w-3xl"}`}
             >
               {tab === "code" ? (
-                <PrCodeTab>{codeBody}</PrCodeTab>
+                <PrCodeTab
+                  cwd={pullRequest.cwd}
+                  pullRequest={pullRequest.ref}
+                  detail={hostDetail}
+                  fullContext={fullFile}
+                  renderDiff={(code) => (
+                    <InboxHostPrDiff
+                      key={inboxItemKey(item)}
+                      diff={code.diff}
+                      fullFile={fullFile}
+                      focusPath={diffFocusPath}
+                      contextControl={codeContextControl}
+                      fileAccessory={code.fileAccessory}
+                      lineComments={code.lineComments}
+                    />
+                  )}
+                />
               ) : tab === "guide" ? (
                 <PrGuideTab />
               ) : tab === "timeline" ? (
@@ -671,6 +683,11 @@ export function InboxDetail({
                     />
                   }
                   checks={checksBody}
+                  review={
+                    hostDetail ? (
+                      <PrReviewSubmit cwd={pullRequest.cwd} detail={hostDetail} />
+                    ) : undefined
+                  }
                   commentCount={
                     thread ? inboxThreadCounts(conversationOnly(thread)).comments : null
                   }
