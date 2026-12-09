@@ -16238,5 +16238,16 @@
   "Features": "Tính năng",
   "Inbox connections": "Kết nối Hộp thư đến",
   "Workflows": "Workflow",
-  "Workflows sections": "Các mục Workflow"
+  "Workflows sections": "Các mục Workflow",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "Đăng nhập GitHub bằng gh auth login trên máy tính của dự án, rồi thử lại.",
+  "Install GitHub CLI on the project's computer to read pull requests.": "Cài GitHub CLI trên máy tính của dự án để đọc pull request.",
+  "GitHub refused this request. Check your access to the repository.": "GitHub đã từ chối yêu cầu này. Hãy kiểm tra quyền truy cập kho mã của bạn.",
+  "GitHub could not find this pull request.": "GitHub không tìm thấy pull request này.",
+  "GitHub did not answer in time. Try again.": "GitHub không phản hồi kịp. Hãy thử lại.",
+  "Could not reach GitHub. Check the connection, then try again.": "Không kết nối được với GitHub. Hãy kiểm tra kết nối, rồi thử lại.",
+  "New commits arrived. Review the latest changes, then try again.": "Có commit mới. Hãy xem các thay đổi mới nhất, rồi thử lại.",
+  "This pull request does not support that action.": "Pull request này không hỗ trợ thao tác đó.",
+  "GitHub is limiting requests. Try again later.": "GitHub đang giới hạn yêu cầu. Hãy thử lại sau.",
+  "GitHub is limiting requests. Try again at {p0}.": "GitHub đang giới hạn yêu cầu. Hãy thử lại lúc {p0}.",
+  "GitHub could not complete the request: {p0}": "GitHub không thể hoàn tất yêu cầu: {p0}"
 }

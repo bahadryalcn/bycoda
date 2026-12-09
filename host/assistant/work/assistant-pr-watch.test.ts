@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../../store";
 import { AssistantRepository } from "../repository";
 import { callRoomPrWatch } from "../room/assistant-room-pr-watch";
-import { ghPrReader } from "../../pull-request-watch/assistant-pr-reader";
+import { servicePrReader } from "../../pull-requests/assistant-pr-reader";
 import {
   AssistantPrWatch,
   MAX_PR_WATCHES,
@@ -294,20 +294,19 @@ describe("room PR watch tools", () => {
 });
 
 describe("GitHub PR reader", () => {
-  it("issues only read commands and maps the PR state", async () => {
-    const seen: string[][] = [];
-    const reader = ghPrReader(
-      async (_cwd, args) => {
-        seen.push(args);
-        return args[0] === "repo"
-          ? JSON.stringify({ nameWithOwner: "acme/app" })
-          : JSON.stringify({
-              state: "OPEN",
-              title: "T",
-              reviewDecision: "APPROVED",
-              statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS", name: "ci" }],
-            });
-      },
+  const snapshot = {
+    ref: { host: "github.com" as const, repo: "acme/app", number: 3 },
+    title: "T",
+    state: "open" as const,
+    reviewDecision: "approved" as const,
+    checks: { state: "passing" as const },
+  };
+
+  it("reads the service's snapshot and maps it to the Room's observation", async () => {
+    const snapshots = vi.fn(async () => ({ snapshots: [snapshot] }));
+    const reader = servicePrReader(
+      { snapshots } as never,
+      { githubRemotes: async () => ({ origin: "fork/app", upstream: "acme/app" }) },
       async () => "/repo",
     );
     expect(Object.keys(reader).sort()).toEqual(["repoOf", "view"]);
@@ -319,15 +318,21 @@ describe("GitHub PR reader", () => {
       reviewDecision: "APPROVED",
       title: "T",
     });
-    expect(seen.map((args) => args.slice(0, 2).join(" "))).toEqual(["repo view", "pr view"]);
+    expect(snapshots).toHaveBeenCalledWith("p", [snapshot.ref]);
   });
 
-  it("fails a call that outlives its deadline", async () => {
-    const reader = ghPrReader(
-      () => new Promise<string>(() => undefined),
+  it("fails on a read error, a foreign repository name and a project without a remote", async () => {
+    const reader = servicePrReader(
+      {
+        snapshots: async () => ({
+          snapshots: [{ ref: snapshot.ref, error: "PULL_REQUEST_NOT_FOUND: x" }],
+        }),
+      } as never,
+      { githubRemotes: async () => ({}) },
       async () => "/repo",
-      10,
     );
-    await expect(reader.view("p", "acme/app", 1)).rejects.toThrow("in time");
+    await expect(reader.view("p", "acme/app", 3)).rejects.toThrow("PULL_REQUEST_NOT_FOUND");
+    await expect(reader.view("p", "../x", 3)).rejects.toThrow("owner/name");
+    await expect(reader.repoOf("p")).rejects.toThrow("no GitHub remote");
   });
 });

@@ -16238,5 +16238,16 @@
   "Features": "Функции",
   "Inbox connections": "Подключения «Входящих»",
   "Workflows": "Рабочие процессы",
-  "Workflows sections": "Разделы рабочих процессов"
+  "Workflows sections": "Разделы рабочих процессов",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "Войдите в GitHub командой gh auth login на компьютере проекта и повторите попытку.",
+  "Install GitHub CLI on the project's computer to read pull requests.": "Установите GitHub CLI на компьютер проекта, чтобы читать pull request.",
+  "GitHub refused this request. Check your access to the repository.": "GitHub отклонил запрос. Проверьте доступ к репозиторию.",
+  "GitHub could not find this pull request.": "GitHub не нашёл этот pull request.",
+  "GitHub did not answer in time. Try again.": "GitHub не ответил вовремя. Повторите попытку.",
+  "Could not reach GitHub. Check the connection, then try again.": "Не удалось связаться с GitHub. Проверьте подключение и повторите попытку.",
+  "New commits arrived. Review the latest changes, then try again.": "Появились новые коммиты. Просмотрите последние изменения и повторите попытку.",
+  "This pull request does not support that action.": "Этот pull request не поддерживает это действие.",
+  "GitHub is limiting requests. Try again later.": "GitHub ограничивает запросы. Повторите попытку позже.",
+  "GitHub is limiting requests. Try again at {p0}.": "GitHub ограничивает запросы. Повторите попытку в {p0}.",
+  "GitHub could not complete the request: {p0}": "GitHub не смог выполнить запрос: {p0}"
 }

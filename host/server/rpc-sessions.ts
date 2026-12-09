@@ -38,6 +38,29 @@ import {
 import { askPhoneSideQuestion, changeSideThreads, readSideThreads } from "../side-chat/rpc";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
 import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
+import { parsePullRequestUrl } from "../pull-requests/pull-request-ref";
+
+/** Records an owner-linked pull request as a `user` link; the session update already stands. */
+async function linkOwnerPullRequest(
+  dependencies: Pick<ServerBindings, "pullRequests">,
+  projectId: string,
+  sessionId: string,
+  item: LinkedWorkItem,
+): Promise<void> {
+  const parsed = parsePullRequestUrl(item.url);
+  if (!parsed) return;
+  try {
+    await dependencies.pullRequests.links.add({
+      sessionId,
+      projectId,
+      ref: parsed.ref,
+      source: "user",
+    });
+    dependencies.pullRequests.changed(parsed.ref, [projectId], "mutation", ["links"]);
+  } catch (error) {
+    console.warn("The linked pull request could not be recorded as a session link:", error);
+  }
+}
 export async function handleSessionsRpc(
   dependencies: Pick<
     ServerBindings,
@@ -69,6 +92,7 @@ export async function handleSessionsRpc(
     | "bindQuestionUpload"
     | "scopedDesktopCall"
     | "sideThreads"
+    | "pullRequests"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
@@ -349,6 +373,14 @@ export async function handleSessionsRpc(
         patch,
         authorityGeneration,
       );
+      // The owner linked a pull request: it is a `user` link of the pull request service too.
+      if (patch.linkedWorkItem?.kind === "pr")
+        await linkOwnerPullRequest(
+          dependencies,
+          current.projectId,
+          sessionId,
+          patch.linkedWorkItem,
+        );
       if (patch.archived === true)
         await recordRemoteActivity(dependencies, request, "archived", {
           projectId: current.projectId,

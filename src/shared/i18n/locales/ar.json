@@ -16238,5 +16238,16 @@
   "Show all connections": "عرض كل الاتصالات",
   "Start a Remote access share to create a connect link, or connect over SSH on your local network.": "ابدأ مشاركة «الوصول عن بُعد» لإنشاء رابط اتصال، أو اتصل عبر SSH على شبكتك المحلية.",
   "Tailscale only": "Tailscale فقط",
-  "Create a one-time link using this computer's active Remote access shares.": "أنشئ رابطًا لمرة واحدة باستخدام مشاركات «الوصول عن بُعد» النشطة على هذا الحاسوب."
+  "Create a one-time link using this computer's active Remote access shares.": "أنشئ رابطًا لمرة واحدة باستخدام مشاركات «الوصول عن بُعد» النشطة على هذا الحاسوب.",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "سجّل الدخول إلى GitHub باستخدام gh auth login على حاسوب المشروع، ثم أعد المحاولة.",
+  "Install GitHub CLI on the project's computer to read pull requests.": "ثبّت GitHub CLI على حاسوب المشروع لقراءة طلبات السحب.",
+  "GitHub refused this request. Check your access to the repository.": "رفض GitHub هذا الطلب. تحقّق من صلاحية وصولك إلى المستودع.",
+  "GitHub could not find this pull request.": "تعذّر على GitHub العثور على طلب السحب هذا.",
+  "GitHub did not answer in time. Try again.": "لم يستجب GitHub في الوقت المحدد. أعد المحاولة.",
+  "Could not reach GitHub. Check the connection, then try again.": "تعذّر الوصول إلى GitHub. تحقّق من الاتصال، ثم أعد المحاولة.",
+  "New commits arrived. Review the latest changes, then try again.": "وصلت إيداعات جديدة. راجع أحدث التغييرات، ثم أعد المحاولة.",
+  "This pull request does not support that action.": "لا يدعم طلب السحب هذا ذلك الإجراء.",
+  "GitHub is limiting requests. Try again later.": "يحدّ GitHub من الطلبات. أعد المحاولة لاحقًا.",
+  "GitHub is limiting requests. Try again at {p0}.": "يحدّ GitHub من الطلبات. أعد المحاولة في {p0}.",
+  "GitHub could not complete the request: {p0}": "تعذّر على GitHub إكمال الطلب: {p0}"
 }

@@ -16238,5 +16238,16 @@
   "Opt-in features and connections under active development. Turning one off hides it from the interface without deleting saved accounts or data.": "Fitur dan koneksi opsional yang sedang dalam pengembangan aktif. Mematikannya akan menyembunyikannya dari antarmuka tanpa menghapus akun atau data tersimpan.",
   "Features": "Fitur",
   "Inbox connections": "Koneksi kotak masuk",
-  "Workflows sections": "Bagian alur kerja"
+  "Workflows sections": "Bagian alur kerja",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "Masuk ke GitHub dengan gh auth login di komputer proyek, lalu coba lagi.",
+  "Install GitHub CLI on the project's computer to read pull requests.": "Pasang GitHub CLI di komputer proyek untuk membaca pull request.",
+  "GitHub refused this request. Check your access to the repository.": "GitHub menolak permintaan ini. Periksa akses Anda ke repositori.",
+  "GitHub could not find this pull request.": "GitHub tidak dapat menemukan pull request ini.",
+  "GitHub did not answer in time. Try again.": "GitHub tidak menjawab tepat waktu. Coba lagi.",
+  "Could not reach GitHub. Check the connection, then try again.": "Tidak dapat menghubungi GitHub. Periksa koneksi, lalu coba lagi.",
+  "New commits arrived. Review the latest changes, then try again.": "Ada commit baru. Tinjau perubahan terbaru, lalu coba lagi.",
+  "This pull request does not support that action.": "Pull request ini tidak mendukung tindakan tersebut.",
+  "GitHub is limiting requests. Try again later.": "GitHub membatasi permintaan. Coba lagi nanti.",
+  "GitHub is limiting requests. Try again at {p0}.": "GitHub membatasi permintaan. Coba lagi pada {p0}.",
+  "GitHub could not complete the request: {p0}": "GitHub tidak dapat menyelesaikan permintaan: {p0}"
 }

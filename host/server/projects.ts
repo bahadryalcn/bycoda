@@ -24,9 +24,9 @@ import {
 import { ConversationEpicTools } from "../conversation/conversation-epic-tools";
 import { ConversationSecretTools } from "../secrets/conversation-secret-tools";
 import { SecretStore, osSecretValues } from "../secrets/secret-store";
-import { PullRequestWatches } from "../pull-request-watch/pull-request-watch";
-import { ghPrReader } from "../pull-request-watch/assistant-pr-reader";
-import { PullRequestWatchTools } from "../pull-request-watch/pull-request-watch-tools";
+import { servicePrReader } from "../pull-requests/assistant-pr-reader";
+import { PullRequestTools } from "../pull-requests/pull-request-tools";
+import { PullRequestWatchEngine, ranOwnEndIn } from "../pull-requests/watch-engine";
 import { GithubProvider } from "../pull-requests/github/github-provider";
 import { hostPullRequestGit } from "../pull-requests/pull-request-git";
 import { hostArchiveLinks } from "../pull-requests/pull-request-links";
@@ -184,22 +184,6 @@ export function createProjectsRuntime(
     }),
     dependencies.featureSession,
   );
-  const pullRequestWatch = new PullRequestWatches({
-    archiveLink: {
-      record: (id, url, state) =>
-        recordArchivePullRequest(dependencies.engine.store, id, url, state),
-      forget: (id, url) => forgetArchivePullRequest(dependencies.engine.store, id, url),
-    },
-    file: join(dirname(dependencies.engine.store.attachmentDir), "pull-request-watches.json"),
-    store: dependencies.engine.store,
-    engine: dependencies.engine,
-    gh: async (cwd, args) => await workspace.ghCommand(cwd, args),
-    branchPullRequest: async (cwd) =>
-      (await workspace.run("git_pr_status", { cwd })) as { url: string } | null,
-  });
-  // Session lists carry each watch as a wake source; a started or ended watch re-reads them.
-  pullRequestWatch.onChange = () => signal.notify();
-  const pullRequestWatchTools = new PullRequestWatchTools(pullRequestWatch);
   // One GitHub client, cache and poll for every client and agent read of a pull request.
   const pullRequests = new PullRequestService({
     provider: new GithubProvider({ gh: workspace.gh }),
@@ -212,12 +196,36 @@ export function createProjectsRuntime(
     sessions: { session: (id) => dependencies.engine.store.session(id) },
     git: hostPullRequestGit,
   });
+  const { store } = dependencies.engine;
+  const pullRequestWatches = new PullRequestWatchEngine({
+    service: pullRequests,
+    engine: dependencies.engine,
+    sessions: {
+      state: async (sessionId) => {
+        const meta = await store.sessionStateMetadata(sessionId);
+        if (!meta) return undefined;
+        const row = (await store.summaries(meta.projectId)).find((s) => s.id === sessionId);
+        return {
+          status: meta.status,
+          archived: row?.archived === true,
+          delegated: !!row?.delegationParent,
+        };
+      },
+      ranOwnEnd: async (sessionId, ref) =>
+        ranOwnEndIn((await store.session(sessionId)).session.blocks, ref.number),
+    },
+    legacyFile: join(dirname(store.attachmentDir), "pull-request-watches.json"),
+  });
+  // Session lists carry links and holding watches; a change re-reads them.
+  pullRequestWatches.onChange = () => signal.notify();
+  const pullRequestTools = new PullRequestTools(pullRequests, pullRequestWatches);
   // Pull request and issue automations read through the same gh, never writing.
   dependencies.automations.bindGithub((cwd, args) => workspace.ghCommand(cwd, args));
-  // The Room's Host-level watches read through the same gh, never writing.
-  dependencies.assistant.tracked.prWatch.reader = ghPrReader(
-    (cwd, args) => workspace.ghCommand(cwd, args),
-    async (projectId) => (await dependencies.engine.store.project(projectId)).cwd,
+  // The Room's Host-level watches read through the pull request service, never writing.
+  dependencies.assistant.tracked.prWatch.reader = servicePrReader(
+    pullRequests,
+    hostPullRequestGit,
+    async (projectId) => (await store.project(projectId)).cwd,
   );
   const conversationTaskQueue = new ConversationTaskQueueTools(dependencies.tasks);
   const conversationDelegation = new ConversationDelegation({
@@ -288,8 +296,8 @@ export function createProjectsRuntime(
     conversationProject,
     conversationEpics,
     conversationSecrets,
-    pullRequestWatch,
-    pullRequestWatchTools,
+    pullRequestWatches,
+    pullRequestTools,
     pullRequests,
     conversationTaskQueue,
     conversationDelegation,
@@ -297,7 +305,3 @@ export function createProjectsRuntime(
     conversationRuntimeReads,
   };
 }
-import {
-  recordArchivePullRequest,
-  forgetArchivePullRequest,
-} from "../settings-defaults/pull-request-links";

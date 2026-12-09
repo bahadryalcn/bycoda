@@ -16238,5 +16238,16 @@
   "Show all connections": "모든 연결 표시",
   "Start a Remote access share to create a connect link, or connect over SSH on your local network.": "연결 링크를 만들려면 원격 접근 공유를 시작하거나 로컬 네트워크에서 SSH로 연결하세요.",
   "Tailscale only": "Tailscale 전용",
-  "Create a one-time link using this computer's active Remote access shares.": "이 컴퓨터의 활성 원격 접근 공유를 사용해 일회용 링크를 만드세요."
+  "Create a one-time link using this computer's active Remote access shares.": "이 컴퓨터의 활성 원격 접근 공유를 사용해 일회용 링크를 만드세요.",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "프로젝트 컴퓨터에서 gh auth login으로 GitHub에 로그인한 뒤 다시 시도하세요.",
+  "Install GitHub CLI on the project's computer to read pull requests.": "풀 리퀘스트를 읽으려면 프로젝트 컴퓨터에 GitHub CLI를 설치하세요.",
+  "GitHub refused this request. Check your access to the repository.": "GitHub가 이 요청을 거부했습니다. 저장소 접근 권한을 확인하세요.",
+  "GitHub could not find this pull request.": "GitHub에서 이 풀 리퀘스트를 찾을 수 없습니다.",
+  "GitHub did not answer in time. Try again.": "GitHub가 제시간에 응답하지 않았습니다. 다시 시도하세요.",
+  "Could not reach GitHub. Check the connection, then try again.": "GitHub에 연결할 수 없습니다. 연결을 확인한 뒤 다시 시도하세요.",
+  "New commits arrived. Review the latest changes, then try again.": "새 커밋이 도착했습니다. 최신 변경 사항을 확인한 뒤 다시 시도하세요.",
+  "This pull request does not support that action.": "이 풀 리퀘스트는 해당 작업을 지원하지 않습니다.",
+  "GitHub is limiting requests. Try again later.": "GitHub가 요청을 제한하고 있습니다. 나중에 다시 시도하세요.",
+  "GitHub is limiting requests. Try again at {p0}.": "GitHub가 요청을 제한하고 있습니다. {p0}에 다시 시도하세요.",
+  "GitHub could not complete the request: {p0}": "GitHub가 요청을 완료하지 못했습니다: {p0}"
 }

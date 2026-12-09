@@ -13,7 +13,7 @@ import { SOCIAL_TOOLS } from "../../src/features/social/model/social";
 import { socialAuthorizationScope } from "../social/social-tools";
 import { AGENT_TOOL_SCHEMAS } from "../delegation/tools";
 import { LIVE_STREAM_CONVERSATION_TOOLS } from "../live-stream/tools";
-import { PULL_REQUEST_WATCH_TOOLS } from "../pull-request-watch/pull-request-watch-tools";
+import { PULL_REQUEST_TOOLS } from "../pull-requests/pull-request-tools";
 import { SESSION_START_TOOLS } from "./conversation-session-start";
 import {
   EXTERNAL_MCP_TOOLS,
@@ -254,7 +254,7 @@ for (const action of [
 ])
   CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(MANAGEMENT_CONVERSATION_TOOLS)) CONVERSATION_ACTIONS.add(action);
-for (const action of Object.keys(PULL_REQUEST_WATCH_TOOLS)) CONVERSATION_ACTIONS.add(action);
+for (const action of Object.keys(PULL_REQUEST_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(EXTERNAL_MCP_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(MCP_SIGN_IN_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(MCP_CONNECTION_TOOLS)) CONVERSATION_ACTIONS.add(action);

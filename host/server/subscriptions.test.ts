@@ -30,7 +30,7 @@ it("does not refresh sibling session streams when another session of the project
   const noop = { onDelete: undefined, onChange: undefined };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
-    pullRequestWatch: {},
+    pullRequestWatches: {},
     pullRequests: {},
     engine: { store },
     tasks: noop,
@@ -87,7 +87,7 @@ it("prunes stream version entries of retired targets on the aging timer, not onl
     const noop = { onDelete: undefined, onChange: undefined };
     const runtime = createSubscriptionsRuntime({
       conversationDelegation,
-      pullRequestWatch: {},
+      pullRequestWatches: {},
       pullRequests: {},
       engine: { store },
       tasks: noop,
@@ -184,7 +184,7 @@ function environmentRuntime() {
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
     engine: { store },
-    pullRequestWatch: {},
+    pullRequestWatches: {},
     pullRequests,
     tasks: noop,
     epics: noop,
@@ -354,7 +354,7 @@ it("routes registry, crew, watch and session storage changes", async ({ onTestFi
   };
   const noop = { onDelete: undefined, onChange: undefined };
   const notifyWatch = vi.fn();
-  const pullRequestWatch = { onChange: notifyWatch };
+  const pullRequestWatches = { onChange: notifyWatch };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
     engine: { store },
@@ -367,7 +367,7 @@ it("routes registry, crew, watch and session storage changes", async ({ onTestFi
     desktop: { live: noop },
     signal: { notify: () => undefined },
     catalogs: noop,
-    pullRequestWatch,
+    pullRequestWatches,
     pullRequests: {},
   } as never);
   onTestFinished(() => runtime.unsubscribeChanges());
@@ -407,7 +407,7 @@ it("routes registry, crew, watch and session storage changes", async ({ onTestFi
   expect(invalidate.mock.calls).toEqual([[project]]);
   invalidate.mockClear();
 
-  pullRequestWatch.onChange();
+  pullRequestWatches.onChange();
   expect(notifyWatch).toHaveBeenCalledOnce();
   expect(invalidate.mock.calls).toEqual([[project]]);
   invalidate.mockClear();
@@ -507,7 +507,7 @@ it("wakes only session streams for a live save, without the environment or globa
   const noop = { onDelete: undefined, onChange: undefined };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
-    pullRequestWatch: {},
+    pullRequestWatches: {},
     pullRequests: {},
     engine: { store },
     tasks: noop,

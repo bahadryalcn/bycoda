@@ -1,0 +1,11 @@
+/** Public pull-requests contract for compact readers (chips, branch status); exports stay explicit. */
+export { usePullRequestForBranch } from "../hooks/usePullRequestForBranch";
+export { usePullRequestSnapshot } from "../hooks/usePullRequestSnapshot";
+export { pullRequestRefKey } from "../model/pullRequestClient";
+export { parsePullRequestFailure, pullRequestErrorMessage } from "../model/prErrors";
+export type { PullRequestFailure } from "../model/prErrors";
+export type {
+  ChecksSummary,
+  PullRequestRef,
+  PullRequestSnapshot,
+} from "../../../shared/model/host-contracts/pull-requests";

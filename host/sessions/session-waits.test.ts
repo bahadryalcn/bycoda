@@ -53,7 +53,7 @@ describe("withSessionWaits", () => {
         child("c4", "busy", 1, true),
         plain,
       ],
-      new Map([["watched", [watch]]]),
+      new Map([["watched", { wakeSources: [watch], pullRequests: [] }]]),
     );
     const byId = new Map(rows.map((entry) => [entry.id, entry]));
     expect(byId.get("parent")?.waiting).toEqual({ kind: "delegated", count: 2, since: 10 });
@@ -66,5 +66,36 @@ describe("withSessionWaits", () => {
   it("carries no wake source once the watch is gone", () => {
     const [listed] = withSessionWaits([row({ id: "watched" })], new Map());
     expect(listed.wakeSources).toBeUndefined();
+  });
+
+  it("stamps linked pull requests and the newest one as the work item when none is set", () => {
+    const summary = {
+      linkId: "l1",
+      repo: "acme/app",
+      number: 4,
+      url: "https://github.com/acme/app/pull/4",
+      source: "agent" as const,
+      watching: false,
+      holding: false,
+    };
+    const own = {
+      kind: "issue" as const,
+      repo: "acme/app",
+      number: 1,
+      url: "https://github.com/acme/app/issues/1",
+    };
+    const [linked, kept] = withSessionWaits(
+      [row({ id: "a" }), row({ id: "b", linkedWorkItem: own })],
+      new Map([
+        ["a", { wakeSources: [], pullRequests: [summary] }],
+        ["b", { wakeSources: [], pullRequests: [summary] }],
+      ]),
+    );
+    expect(linked).toMatchObject({
+      pullRequests: [summary],
+      linkedWorkItem: { kind: "pr", repo: "acme/app", number: 4, url: summary.url },
+    });
+    expect(linked.wakeSources).toBeUndefined();
+    expect(kept.linkedWorkItem).toBe(own);
   });
 });

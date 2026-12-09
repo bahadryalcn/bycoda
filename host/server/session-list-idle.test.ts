@@ -60,7 +60,7 @@ it("hashes a source key and an unchanged project list once, and again after a ch
       desktop: { samePath: (a: string, b: string) => a === b, pathKey: (path: string) => path },
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     (value) => {
       runtime = value;

@@ -58,7 +58,7 @@ it("rebuilds a decorated session row when its branch or project name changes, an
       },
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     (value) => {
       runtime = value;
@@ -91,7 +91,7 @@ it("rebuilds a cached project list when a crew run gains a coordinator session",
     {
       engine: { store },
       desktop: { samePath: (a: string, b: string) => a === b, pathKey: (path: string) => path },
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     () => undefined,
   );
@@ -130,7 +130,7 @@ it("marks rows whose unsent draft another device reported", async () => {
       },
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
       accountPlatform: { drafts: { draftSessionIds: async () => reported, version: () => 1 } },
     } as never,
     (value) => {
@@ -168,7 +168,7 @@ it("re-reads the registered folders only after a project is added", async () => 
       },
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     (value) => {
       runtime = value;
@@ -213,7 +213,7 @@ it("lists a folder's legacy duplicate ids without re-normalizing every registere
       },
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
-      pullRequestWatch: { wakeSources: () => new Map() },
+      pullRequestWatches: { sessionPullRequests: () => new Map() },
     } as never,
     (value) => {
       runtime = value;
@@ -227,4 +227,44 @@ it("lists a folder's legacy duplicate ids without re-normalizing every registere
     await runtime.buildProjectSessionList(project, "t", new Map());
   // One key per build for the asking project; the registered rows stay keyed.
   expect(pathKey.mock.calls.filter(([path]) => path === "/other")).toHaveLength(0);
+});
+
+/** Linked pull requests and holding watches come from the watch engine and key the list. */
+it("stamps linked pull requests and wake sources, and rebuilds when they change", async () => {
+  const store = new HostStore(":memory:");
+  cleanups.push(() => store.close());
+  const project = await store.addProject("/pull-requests", "Pulls");
+  const summary = {
+    linkId: "l1",
+    repo: "acme/app",
+    number: 9,
+    url: "https://github.com/acme/app/pull/9",
+    state: "open" as const,
+    source: "agent" as const,
+    watching: true,
+    holding: true,
+  };
+  let decorations = new Map();
+  const runtime = await createSessionListRuntime(
+    {
+      engine: { store },
+      desktop: { samePath: (a: string, b: string) => a === b, pathKey: (path: string) => path },
+      tasks: { changeEtag: async () => "tasks" },
+      pullRequestWatches: { sessionPullRequests: () => decorations },
+    } as never,
+    () => undefined,
+  );
+  await store.save(hostSession("s1", project, "Watcher", 1), {});
+  const before = await runtime.projectSessionList(project.id);
+  expect(before.list[0]?.pullRequests).toBeUndefined();
+
+  const source = { kind: "pull-request" as const, label: "acme/app#9", since: 5 };
+  decorations = new Map([["s1", { wakeSources: [source], pullRequests: [summary] }]]);
+  const after = await runtime.projectSessionList(project.id);
+  expect(after.etag).not.toBe(before.etag);
+  expect(after.list[0]).toMatchObject({
+    wakeSources: [source],
+    pullRequests: [summary],
+    linkedWorkItem: { kind: "pr", repo: "acme/app", number: 9, url: summary.url },
+  });
 });

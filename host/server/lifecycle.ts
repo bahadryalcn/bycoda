@@ -118,7 +118,7 @@ export async function createLifecycleRuntime(
     | "managed"
     | "queueDrainer"
     | "crews"
-    | "pullRequestWatch"
+    | "pullRequestWatches"
     | "pullRequests"
     | "conversationDelegation"
     | "conversationSecrets"
@@ -260,7 +260,7 @@ export async function createLifecycleRuntime(
         step("retention", () => dependencies.managed.retention.start()),
         step("queue-drainer", () => dependencies.queueDrainer.start()),
         step("crews", () => dependencies.crews.start()),
-        step("pull-request-watch", () => dependencies.pullRequestWatch.start()),
+        step("pull-request-watches", () => dependencies.pullRequestWatches.start()),
         step("pull-requests", () => dependencies.pullRequests.start()),
         step("agent-communication", async () =>
           dependencies.conversationDelegation.communication.start(
@@ -358,7 +358,7 @@ export async function createLifecycleRuntime(
       drain("voiceSetup", () => dependencies.voiceSetup.close());
       drain("pushNotifications", () => dependencies.pushNotifications.stop());
       drain("crews", () => dependencies.crews.close());
-      drain("pullRequestWatch", () => dependencies.pullRequestWatch.close());
+      drain("pullRequestWatches", () => dependencies.pullRequestWatches.close());
       drain("pullRequests", () => dependencies.pullRequests.close());
       drain("agentCommunication", () => dependencies.conversationDelegation.communication.close());
       drain("conversationSecrets", () => dependencies.conversationSecrets.close());

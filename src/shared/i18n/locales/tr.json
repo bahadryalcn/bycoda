@@ -16238,5 +16238,16 @@
   "Features": "Özellikler",
   "Inbox connections": "Gelen Kutusu bağlantıları",
   "Workflows": "İş Akışları",
-  "Workflows sections": "İş akışı bölümleri"
+  "Workflows sections": "İş akışı bölümleri",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "Projenin bilgisayarında gh auth login ile GitHub'da oturum açın, ardından yeniden deneyin.",
+  "Install GitHub CLI on the project's computer to read pull requests.": "Pull request'leri okumak için projenin bilgisayarına GitHub CLI kurun.",
+  "GitHub refused this request. Check your access to the repository.": "GitHub bu isteği reddetti. Depoya erişiminizi kontrol edin.",
+  "GitHub could not find this pull request.": "GitHub bu pull request'i bulamadı.",
+  "GitHub did not answer in time. Try again.": "GitHub zamanında yanıt vermedi. Yeniden deneyin.",
+  "Could not reach GitHub. Check the connection, then try again.": "GitHub'a ulaşılamadı. Bağlantıyı kontrol edip yeniden deneyin.",
+  "New commits arrived. Review the latest changes, then try again.": "Yeni commit'ler geldi. Son değişiklikleri inceleyip yeniden deneyin.",
+  "This pull request does not support that action.": "Bu pull request bu işlemi desteklemiyor.",
+  "GitHub is limiting requests. Try again later.": "GitHub istekleri sınırlıyor. Daha sonra yeniden deneyin.",
+  "GitHub is limiting requests. Try again at {p0}.": "GitHub istekleri sınırlıyor. {p0} itibarıyla yeniden deneyin.",
+  "GitHub could not complete the request: {p0}": "GitHub isteği tamamlayamadı: {p0}"
 }

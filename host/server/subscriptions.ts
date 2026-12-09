@@ -50,7 +50,7 @@ export function createSubscriptionsRuntime(
     | "hostNotes"
     | "projectsService"
     | "projectSessionList"
-    | "pullRequestWatch"
+    | "pullRequestWatches"
     | "pullRequests"
     | "desktop"
     | "sessionRead"
@@ -462,8 +462,8 @@ export function createSubscriptionsRuntime(
     for (const target of subscriptionHub.targets())
       if (target.kind === "project") subscriptionHub.invalidate(target);
   };
-  const previousWatchChange = dependencies.pullRequestWatch.onChange;
-  dependencies.pullRequestWatch.onChange = () => {
+  const previousWatchChange = dependencies.pullRequestWatches.onChange;
+  dependencies.pullRequestWatches.onChange = () => {
     previousWatchChange?.();
     refreshProjectStreams();
   };
@@ -479,7 +479,7 @@ export function createSubscriptionsRuntime(
     unsubscribeLiveChanges();
     unsubscribeDelegationMessages();
     unsubscribeBranchChanges();
-    dependencies.pullRequestWatch.onChange = previousWatchChange;
+    dependencies.pullRequestWatches.onChange = previousWatchChange;
     dependencies.pullRequests.onRefresh = previousPullRequestRefresh;
     clearInterval(agingTimer);
     clearTimeout(modelsTimer);

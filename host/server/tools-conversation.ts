@@ -24,7 +24,7 @@ import {
   isMcpSignInTool,
 } from "../conversation/conversation-external-mcp-tools";
 import { isSecretTool } from "../secrets/secret-schemas";
-import { isPullRequestWatchTool } from "../pull-request-watch/pull-request-watch-tools";
+import { isPullRequestTool } from "../pull-requests/pull-request-tools";
 import { isSessionStartTool, startSession } from "../conversation/conversation-session-start";
 import { conversationVisibleProjects } from "../conversation/conversation-visible-projects";
 import { ownedByOtherWork } from "../sessions/session-owner";
@@ -118,7 +118,7 @@ export async function dispatchConversationTools(
     | "conversationEpics"
     | "conversationSecrets"
     | "mcpHub"
-    | "pullRequestWatchTools"
+    | "pullRequestTools"
     | "conversationProject"
     | "browserRuntime"
     | "workspace"
@@ -343,8 +343,8 @@ export async function dispatchConversationTools(
           boundPrincipal,
           async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
         );
-      else if (isPullRequestWatchTool(action))
-        request.result = await dependencies.pullRequestWatchTools.call(
+      else if (isPullRequestTool(action))
+        request.result = await dependencies.pullRequestTools.call(
           action,
           args,
           boundPrincipal,

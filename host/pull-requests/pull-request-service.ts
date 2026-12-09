@@ -831,6 +831,17 @@ export class PullRequestService {
     return { watches };
   }
 
+  /** The pull request a session names: `url`, `number` in the project's repository, or the
+   * pull request of the session's branch. */
+  async sessionTarget(
+    projectId: string,
+    sessionId: string,
+    input: { number?: number; url?: string },
+  ): Promise<PullRequestRef> {
+    const session = await this.assertSession(projectId, sessionId);
+    return await this.legacyTarget(projectId, session, input);
+  }
+
   // --- Internals --------------------------------------------------------------------------
 
   private async legacyTarget(

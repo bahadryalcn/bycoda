@@ -16238,5 +16238,16 @@
   "Features": "Funzionalità",
   "Inbox connections": "Connessioni della posta in arrivo",
   "Workflows": "Workflow",
-  "Workflows sections": "Sezioni dei workflow"
+  "Workflows sections": "Sezioni dei workflow",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "Accedi a GitHub con gh auth login sul computer del progetto, poi riprova.",
+  "Install GitHub CLI on the project's computer to read pull requests.": "Installa GitHub CLI sul computer del progetto per leggere le pull request.",
+  "GitHub refused this request. Check your access to the repository.": "GitHub ha rifiutato questa richiesta. Controlla il tuo accesso al repository.",
+  "GitHub could not find this pull request.": "GitHub non ha trovato questa pull request.",
+  "GitHub did not answer in time. Try again.": "GitHub non ha risposto in tempo. Riprova.",
+  "Could not reach GitHub. Check the connection, then try again.": "Impossibile raggiungere GitHub. Controlla la connessione, poi riprova.",
+  "New commits arrived. Review the latest changes, then try again.": "Sono arrivati nuovi commit. Esamina le ultime modifiche, poi riprova.",
+  "This pull request does not support that action.": "Questa pull request non supporta questa azione.",
+  "GitHub is limiting requests. Try again later.": "GitHub sta limitando le richieste. Riprova più tardi.",
+  "GitHub is limiting requests. Try again at {p0}.": "GitHub sta limitando le richieste. Riprova alle {p0}.",
+  "GitHub could not complete the request: {p0}": "GitHub non ha potuto completare la richiesta: {p0}"
 }

@@ -16238,5 +16238,16 @@
   "Features": "功能",
   "Inbox connections": "收件箱连接",
   "Workflows": "工作流",
-  "Workflows sections": "工作流分区"
+  "Workflows sections": "工作流分区",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "请在项目所在的计算机上运行 gh auth login 登录 GitHub，然后重试。",
+  "Install GitHub CLI on the project's computer to read pull requests.": "请在项目所在的计算机上安装 GitHub CLI 以读取拉取请求。",
+  "GitHub refused this request. Check your access to the repository.": "GitHub 拒绝了此请求。请检查你对该仓库的访问权限。",
+  "GitHub could not find this pull request.": "GitHub 找不到此拉取请求。",
+  "GitHub did not answer in time. Try again.": "GitHub 未及时响应。请重试。",
+  "Could not reach GitHub. Check the connection, then try again.": "无法连接 GitHub。请检查网络连接，然后重试。",
+  "New commits arrived. Review the latest changes, then try again.": "有新的提交。请查看最新更改，然后重试。",
+  "This pull request does not support that action.": "此拉取请求不支持该操作。",
+  "GitHub is limiting requests. Try again later.": "GitHub 正在限制请求。请稍后重试。",
+  "GitHub is limiting requests. Try again at {p0}.": "GitHub 正在限制请求。请于 {p0} 重试。",
+  "GitHub could not complete the request: {p0}": "GitHub 无法完成该请求：{p0}"
 }

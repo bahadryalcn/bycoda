@@ -26,8 +26,8 @@ import type { AccountPlatformRuntime } from "./account-platform";
 import type { DecisionModelsService } from "../decision-models/decision-service";
 import { ConversationEpicTools } from "../conversation/conversation-epic-tools";
 import { ConversationSecretTools } from "../secrets/conversation-secret-tools";
-import type { PullRequestWatches } from "../pull-request-watch/pull-request-watch";
-import type { PullRequestWatchTools } from "../pull-request-watch/pull-request-watch-tools";
+import type { PullRequestWatchEngine } from "../pull-requests/watch-engine";
+import type { PullRequestTools } from "../pull-requests/pull-request-tools";
 import type { PullRequestService } from "../pull-requests/pull-request-service";
 import { ConversationManagementRuntime } from "../conversation/conversation-management-runtime";
 import {
@@ -343,8 +343,8 @@ export interface ServerBindings {
   conversationDelegation: ConversationDelegation;
   conversationEpics: ConversationEpicTools;
   conversationSecrets: ConversationSecretTools;
-  pullRequestWatch: PullRequestWatches;
-  pullRequestWatchTools: PullRequestWatchTools;
+  pullRequestWatches: PullRequestWatchEngine;
+  pullRequestTools: PullRequestTools;
   pullRequests: PullRequestService;
   conversationProject: ConversationProjectTools;
   logMonitors: RuntimeLogMonitors;

@@ -1,0 +1,221 @@
+import { queryOptions, skipToken } from "@tanstack/react-query";
+import type { PullRequestRef } from "../../../shared/model/host-contracts/pull-requests";
+import {
+  loadPullRequestSnapshot,
+  pullRequestRefKey,
+  pullRequestRequest,
+} from "./pullRequestClient";
+
+/**
+ * Query keys: `["pullRequests", cwd, part, refKey, ...variant]`. The refresh stream invalidates
+ * one part of one pull request with the first four entries, or everything of a checkout with
+ * the first two.
+ */
+export const PULL_REQUEST_QUERY_ROOT = "pullRequests";
+
+export type PullRequestQueryPart =
+  | "snapshot"
+  | "forBranch"
+  | "detail"
+  | "activity"
+  | "threadComments"
+  | "diff"
+  | "checkLog"
+  | "filesViewed"
+  | "draft"
+  | "links"
+  | "guide";
+
+export const pullRequestKeys = {
+  checkout: (cwd: string) => [PULL_REQUEST_QUERY_ROOT, cwd] as const,
+  part: (cwd: string, part: PullRequestQueryPart, ref?: PullRequestRef) =>
+    ref
+      ? ([PULL_REQUEST_QUERY_ROOT, cwd, part, pullRequestRefKey(ref)] as const)
+      : ([PULL_REQUEST_QUERY_ROOT, cwd, part] as const),
+};
+
+/** The Host caches GitHub and the stream says when a part changed, so reads stay fresh longer. */
+const HOST_CACHED_MS = 30_000;
+
+type Target = { cwd: string | undefined; ref: PullRequestRef | undefined; enabled?: boolean };
+
+function ready(target: Target): target is { cwd: string; ref: PullRequestRef } {
+  return target.enabled !== false && !!target.cwd && !!target.ref;
+}
+
+function refKey(ref: PullRequestRef | undefined) {
+  return ref ? pullRequestRefKey(ref) : "";
+}
+
+export function pullRequestSnapshotQuery(target: Target) {
+  return queryOptions({
+    queryKey: [PULL_REQUEST_QUERY_ROOT, target.cwd ?? "", "snapshot", refKey(target.ref)] as const,
+    queryFn: ready(target) ? () => loadPullRequestSnapshot(target.cwd, target.ref) : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+/** The open or latest pull request of the checkout's branch. */
+export function pullRequestForBranchQuery(cwd: string | undefined, enabled = true) {
+  return queryOptions({
+    queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "forBranch"] as const,
+    queryFn:
+      enabled && cwd
+        ? async () => (await pullRequestRequest(cwd, "pullRequests.forBranch", { cwd })).snapshot
+        : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+export function pullRequestDetailQuery(target: Target) {
+  return queryOptions({
+    queryKey: [PULL_REQUEST_QUERY_ROOT, target.cwd ?? "", "detail", refKey(target.ref)] as const,
+    queryFn: ready(target)
+      ? () => pullRequestRequest(target.cwd, "pullRequests.detail", { ref: target.ref })
+      : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+export function pullRequestActivityQuery(target: Target) {
+  return queryOptions({
+    queryKey: [PULL_REQUEST_QUERY_ROOT, target.cwd ?? "", "activity", refKey(target.ref)] as const,
+    queryFn: ready(target)
+      ? () => pullRequestRequest(target.cwd, "pullRequests.activity", { ref: target.ref })
+      : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+/** Further comments of one review thread, page by page. */
+export function pullRequestThreadCommentsQuery(
+  target: Target & { threadId: string | undefined; cursor: string | undefined },
+) {
+  const { threadId, cursor } = target;
+  return queryOptions({
+    queryKey: [
+      PULL_REQUEST_QUERY_ROOT,
+      target.cwd ?? "",
+      "threadComments",
+      refKey(target.ref),
+      threadId ?? "",
+      cursor ?? "",
+    ] as const,
+    queryFn:
+      ready(target) && threadId && cursor
+        ? () =>
+            pullRequestRequest(target.cwd, "pullRequests.threadComments", {
+              ref: target.ref,
+              threadId,
+              cursor,
+            })
+        : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+/** The whole pull request, or one of its commits when `commit` is set. */
+export function pullRequestDiffQuery(target: Target & { commit?: string; fullContext?: boolean }) {
+  const { commit, fullContext } = target;
+  return queryOptions({
+    queryKey: [
+      PULL_REQUEST_QUERY_ROOT,
+      target.cwd ?? "",
+      "diff",
+      refKey(target.ref),
+      commit ?? "all",
+      fullContext === true,
+    ] as const,
+    queryFn: ready(target)
+      ? () =>
+          pullRequestRequest(target.cwd, "pullRequests.diff", {
+            ref: target.ref,
+            ...(commit ? { commit } : {}),
+            ...(fullContext ? { fullContext: true } : {}),
+          })
+      : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+export function pullRequestCheckLogQuery(
+  target: Target & { checkId: string | undefined; tailLines?: number },
+) {
+  const { checkId, tailLines } = target;
+  return queryOptions({
+    queryKey: [
+      PULL_REQUEST_QUERY_ROOT,
+      target.cwd ?? "",
+      "checkLog",
+      refKey(target.ref),
+      checkId ?? "",
+      tailLines ?? 0,
+    ] as const,
+    queryFn:
+      ready(target) && checkId
+        ? () =>
+            pullRequestRequest(target.cwd, "pullRequests.checkLog", {
+              ref: target.ref,
+              checkId,
+              ...(tailLines ? { tailLines } : {}),
+            })
+        : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+export function pullRequestFilesViewedQuery(target: Target) {
+  return queryOptions({
+    queryKey: [
+      PULL_REQUEST_QUERY_ROOT,
+      target.cwd ?? "",
+      "filesViewed",
+      refKey(target.ref),
+    ] as const,
+    queryFn: ready(target)
+      ? () => pullRequestRequest(target.cwd, "pullRequests.filesViewed", { ref: target.ref })
+      : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+/** The stored review draft; another client (mobile) may change it, so it ages like reads. */
+export function pullRequestReviewDraftQuery(target: Target) {
+  return queryOptions({
+    queryKey: [PULL_REQUEST_QUERY_ROOT, target.cwd ?? "", "draft", refKey(target.ref)] as const,
+    queryFn: ready(target)
+      ? async () =>
+          (
+            await pullRequestRequest(target.cwd, "pullRequests.review.draft.get", {
+              ref: target.ref,
+            })
+          ).draft
+      : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+/** One session's links, or every link of the project without `sessionId`. */
+export function pullRequestLinksQuery(cwd: string | undefined, sessionId?: string, enabled = true) {
+  return queryOptions({
+    queryKey: [PULL_REQUEST_QUERY_ROOT, cwd ?? "", "links", sessionId ?? "*"] as const,
+    queryFn:
+      enabled && cwd
+        ? async () =>
+            (await pullRequestRequest(cwd, "pullRequests.links", sessionId ? { sessionId } : {}))
+              .links
+        : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}
+
+/** The review guide; the stream's `guide` part says when a run finished. */
+export function pullRequestGuideQuery(target: Target) {
+  return queryOptions({
+    queryKey: [PULL_REQUEST_QUERY_ROOT, target.cwd ?? "", "guide", refKey(target.ref)] as const,
+    queryFn: ready(target)
+      ? () => pullRequestRequest(target.cwd, "pullRequests.guide.get", { ref: target.ref })
+      : skipToken,
+    staleTime: HOST_CACHED_MS,
+  });
+}

@@ -16238,5 +16238,16 @@
   "Features": "Fonctionnalités",
   "Inbox connections": "Connexions de boîte de réception",
   "Workflows": "Workflows",
-  "Workflows sections": "Sections de workflows"
+  "Workflows sections": "Sections de workflows",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "Connectez-vous à GitHub avec gh auth login sur l'ordinateur du projet, puis réessayez.",
+  "Install GitHub CLI on the project's computer to read pull requests.": "Installez GitHub CLI sur l'ordinateur du projet pour lire les demandes de tirage.",
+  "GitHub refused this request. Check your access to the repository.": "GitHub a refusé cette demande. Vérifiez votre accès au dépôt.",
+  "GitHub could not find this pull request.": "GitHub n'a pas trouvé cette demande de tirage.",
+  "GitHub did not answer in time. Try again.": "GitHub n'a pas répondu à temps. Réessayez.",
+  "Could not reach GitHub. Check the connection, then try again.": "Impossible de joindre GitHub. Vérifiez la connexion, puis réessayez.",
+  "New commits arrived. Review the latest changes, then try again.": "De nouveaux commits sont arrivés. Examinez les dernières modifications, puis réessayez.",
+  "This pull request does not support that action.": "Cette demande de tirage ne prend pas en charge cette action.",
+  "GitHub is limiting requests. Try again later.": "GitHub limite les requêtes. Réessayez plus tard.",
+  "GitHub is limiting requests. Try again at {p0}.": "GitHub limite les requêtes. Réessayez à {p0}.",
+  "GitHub could not complete the request: {p0}": "GitHub n'a pas pu terminer la requête : {p0}"
 }

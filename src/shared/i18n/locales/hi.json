@@ -16238,5 +16238,16 @@
   "Show all connections": "सभी कनेक्शन दिखाएँ",
   "Start a Remote access share to create a connect link, or connect over SSH on your local network.": "कनेक्ट लिंक बनाने के लिए रिमोट एक्सेस शेयर शुरू करें, या अपने स्थानीय नेटवर्क पर SSH के माध्यम से कनेक्ट करें।",
   "Tailscale only": "केवल Tailscale",
-  "Create a one-time link using this computer's active Remote access shares.": "इस कंप्यूटर के सक्रिय रिमोट एक्सेस शेयर का उपयोग करके एक बार का लिंक बनाएँ।"
+  "Create a one-time link using this computer's active Remote access shares.": "इस कंप्यूटर के सक्रिय रिमोट एक्सेस शेयर का उपयोग करके एक बार का लिंक बनाएँ।",
+  "Sign in to GitHub with gh auth login on the project's computer, then try again.": "प्रोजेक्ट के कंप्यूटर पर gh auth login से GitHub में साइन इन करें, फिर दोबारा कोशिश करें।",
+  "Install GitHub CLI on the project's computer to read pull requests.": "पुल रिक्वेस्ट पढ़ने के लिए प्रोजेक्ट के कंप्यूटर पर GitHub CLI इंस्टॉल करें।",
+  "GitHub refused this request. Check your access to the repository.": "GitHub ने यह अनुरोध अस्वीकार कर दिया। रिपॉज़िटरी तक अपनी पहुँच जाँचें।",
+  "GitHub could not find this pull request.": "GitHub को यह पुल रिक्वेस्ट नहीं मिला।",
+  "GitHub did not answer in time. Try again.": "GitHub ने समय पर जवाब नहीं दिया। दोबारा कोशिश करें।",
+  "Could not reach GitHub. Check the connection, then try again.": "GitHub से कनेक्ट नहीं हो सका। कनेक्शन जाँचें, फिर दोबारा कोशिश करें।",
+  "New commits arrived. Review the latest changes, then try again.": "नए कमिट आए हैं। नवीनतम बदलाव देखें, फिर दोबारा कोशिश करें।",
+  "This pull request does not support that action.": "यह पुल रिक्वेस्ट उस कार्रवाई का समर्थन नहीं करता।",
+  "GitHub is limiting requests. Try again later.": "GitHub अनुरोधों को सीमित कर रहा है। बाद में दोबारा कोशिश करें।",
+  "GitHub is limiting requests. Try again at {p0}.": "GitHub अनुरोधों को सीमित कर रहा है। {p0} पर दोबारा कोशिश करें।",
+  "GitHub could not complete the request: {p0}": "GitHub अनुरोध पूरा नहीं कर सका: {p0}"
 }
