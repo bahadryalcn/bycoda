@@ -16238,5 +16238,8 @@
   "Features": "機能",
   "Inbox connections": "受信トレイ接続",
   "Workflows": "ワークフロー",
-  "Workflows sections": "ワークフローセクション"
+  "Workflows sections": "ワークフローセクション",
+  "Show screenshot": "スクリーンショットを表示",
+  "Hide screenshot": "スクリーンショットを非表示",
+  "The screenshot could not be loaded.": "スクリーンショットを読み込めませんでした。"
 }

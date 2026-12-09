@@ -16238,5 +16238,8 @@
   "Features": "Funktionen",
   "Inbox connections": "Posteingang-Verbindungen",
   "Workflows": "Workflows",
-  "Workflows sections": "Workflow-Bereiche"
+  "Workflows sections": "Workflow-Bereiche",
+  "Show screenshot": "Screenshot anzeigen",
+  "Hide screenshot": "Screenshot ausblenden",
+  "The screenshot could not be loaded.": "Der Screenshot konnte nicht geladen werden."
 }

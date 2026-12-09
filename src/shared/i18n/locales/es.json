@@ -16238,5 +16238,8 @@
   "Features": "Funciones",
   "Inbox connections": "Conexiones de Bandeja de entrada",
   "Workflows": "Flujos de trabajo",
-  "Workflows sections": "Secciones de flujos de trabajo"
+  "Workflows sections": "Secciones de flujos de trabajo",
+  "Show screenshot": "Mostrar captura de pantalla",
+  "Hide screenshot": "Ocultar captura de pantalla",
+  "The screenshot could not be loaded.": "No se pudo cargar la captura de pantalla."
 }

@@ -596,6 +596,9 @@ export function socialClient(machineId: string) {
         list: () => request<{ items: NeedsHumanItem[] }>("browser.needsHuman.list"),
         resolve: (id: string, requestId?: string) =>
           request<void>("browser.needsHuman.resolve", { id }, requestId),
+        /** Base64 JPEG of the page that stopped the account; absent when none is available. */
+        screenshot: (id: string) =>
+          request<{ image?: string }>("browser.needsHuman.screenshot", { id }),
       },
       settings: {
         get: (accountId: string) => request<BrowserSettings>("browser.settings.get", { accountId }),

@@ -16238,5 +16238,8 @@
   "Features": "功能",
   "Inbox connections": "收件箱連線",
   "Workflows": "工作流",
-  "Workflows sections": "工作流分割槽"
+  "Workflows sections": "工作流分割槽",
+  "Show screenshot": "顯示截圖",
+  "Hide screenshot": "隱藏截圖",
+  "The screenshot could not be loaded.": "無法載入截圖。"
 }

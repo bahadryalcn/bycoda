@@ -43,6 +43,7 @@ export const SOCIAL_READ_ACTIONS = [
   "ai.summary",
   "ai.report",
   "browser.needsHuman.list",
+  "browser.needsHuman.screenshot",
   "browser.settings.get",
   "browser.recipeSuggestions.list",
   "accounts.requests.list",

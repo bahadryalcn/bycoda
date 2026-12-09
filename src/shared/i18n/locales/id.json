@@ -16238,5 +16238,8 @@
   "Opt-in features and connections under active development. Turning one off hides it from the interface without deleting saved accounts or data.": "Fitur dan koneksi opsional yang sedang dalam pengembangan aktif. Mematikannya akan menyembunyikannya dari antarmuka tanpa menghapus akun atau data tersimpan.",
   "Features": "Fitur",
   "Inbox connections": "Koneksi kotak masuk",
-  "Workflows sections": "Bagian alur kerja"
+  "Workflows sections": "Bagian alur kerja",
+  "Show screenshot": "Tampilkan tangkapan layar",
+  "Hide screenshot": "Sembunyikan tangkapan layar",
+  "The screenshot could not be loaded.": "Tangkapan layar tidak dapat dimuat."
 }

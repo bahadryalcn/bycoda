@@ -16238,5 +16238,8 @@
   "Show all connections": "عرض كل الاتصالات",
   "Start a Remote access share to create a connect link, or connect over SSH on your local network.": "ابدأ مشاركة «الوصول عن بُعد» لإنشاء رابط اتصال، أو اتصل عبر SSH على شبكتك المحلية.",
   "Tailscale only": "Tailscale فقط",
-  "Create a one-time link using this computer's active Remote access shares.": "أنشئ رابطًا لمرة واحدة باستخدام مشاركات «الوصول عن بُعد» النشطة على هذا الحاسوب."
+  "Create a one-time link using this computer's active Remote access shares.": "أنشئ رابطًا لمرة واحدة باستخدام مشاركات «الوصول عن بُعد» النشطة على هذا الحاسوب.",
+  "Show screenshot": "عرض لقطة الشاشة",
+  "Hide screenshot": "إخفاء لقطة الشاشة",
+  "The screenshot could not be loaded.": "تعذر تحميل لقطة الشاشة."
 }

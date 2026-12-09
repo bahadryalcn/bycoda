@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { SocialPlatformError } from "../../../src/integrations/social/adapter";
 import { writeFileAtomic } from "../../storage/atomic-write";
+import { sweepConfiguredNeedsHumanScreenshots } from "../browser-layers/needs-human-screenshots";
 import type { BrowserPage } from "../social-browser";
 
 export type ChallengeKind = "captcha" | "verification" | "suspicious_login" | "login";
@@ -107,6 +108,9 @@ export async function captureNeedsHumanScreenshot(
   if (!bytes?.length) return undefined;
   const id = randomUUID();
   await writeFileAtomic(join(directory, "needs-human", `${id}.jpg`), bytes, { mode: 0o600 });
+  // A repeated detection of an already-open challenge leaves this file unreferenced; the sweep
+  // removes older unreferenced captures so a stuck account does not accumulate pictures.
+  sweepConfiguredNeedsHumanScreenshots().catch(() => undefined);
   return id;
 }
 

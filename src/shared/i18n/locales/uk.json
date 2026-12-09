@@ -16238,5 +16238,8 @@
   "Features": "Функції",
   "Inbox connections": "Підключення скриньки",
   "Workflows": "Робочі процеси",
-  "Workflows sections": "Розділи робочих процесів"
+  "Workflows sections": "Розділи робочих процесів",
+  "Show screenshot": "Показати знімок екрана",
+  "Hide screenshot": "Приховати знімок екрана",
+  "The screenshot could not be loaded.": "Не вдалося завантажити знімок екрана."
 }

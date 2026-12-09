@@ -16238,5 +16238,8 @@
   "Features": "Funkcje",
   "Inbox connections": "Połączenia skrzynki",
   "Workflows": "Przepływy pracy",
-  "Workflows sections": "Sekcje przepływów pracy"
+  "Workflows sections": "Sekcje przepływów pracy",
+  "Show screenshot": "Pokaż zrzut ekranu",
+  "Hide screenshot": "Ukryj zrzut ekranu",
+  "The screenshot could not be loaded.": "Nie udało się wczytać zrzutu ekranu."
 }

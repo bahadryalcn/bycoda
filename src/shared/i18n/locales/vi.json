@@ -16238,5 +16238,8 @@
   "Features": "Tính năng",
   "Inbox connections": "Kết nối Hộp thư đến",
   "Workflows": "Workflow",
-  "Workflows sections": "Các mục Workflow"
+  "Workflows sections": "Các mục Workflow",
+  "Show screenshot": "Hiện ảnh chụp màn hình",
+  "Hide screenshot": "Ẩn ảnh chụp màn hình",
+  "The screenshot could not be loaded.": "Không thể tải ảnh chụp màn hình."
 }

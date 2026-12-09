@@ -136,5 +136,8 @@
   "Create a one-time link using this computer's LAN, Tailscale, or Remote access shares.": "Crea un enlace de un solo uso con LAN, Tailscale o las comparticiones de acceso remoto de este equipo.",
   "Direct computer access (LAN & Tailscale)": "Acceso directo al equipo (LAN y Tailscale)",
   "Enable Direct computer access (LAN & Tailscale) or start a Remote access share to create a connect link.": "Activa Acceso directo al equipo (LAN y Tailscale) o inicia una compartición de acceso remoto para crear un enlace de conexión.",
-  "Other computers on your local network or Tailscale network can find and connect directly over encrypted TLS without SSH or the public internet.": "Otros equipos de tu red local o red Tailscale pueden encontrar este equipo y conectarse directamente mediante TLS cifrado sin SSH ni Internet público."
+  "Other computers on your local network or Tailscale network can find and connect directly over encrypted TLS without SSH or the public internet.": "Otros equipos de tu red local o red Tailscale pueden encontrar este equipo y conectarse directamente mediante TLS cifrado sin SSH ni Internet público.",
+  "Show screenshot": "Mostrar captura de pantalla",
+  "Hide screenshot": "Ocultar captura de pantalla",
+  "The screenshot could not be loaded.": "No se pudo cargar la captura de pantalla."
 }

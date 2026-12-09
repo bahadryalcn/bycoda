@@ -16238,5 +16238,8 @@
   "Features": "Functies",
   "Inbox connections": "Inbox-verbindingen",
   "Workflows": "Workflows",
-  "Workflows sections": "Secties voor Workflows"
+  "Workflows sections": "Secties voor Workflows",
+  "Show screenshot": "Screenshot tonen",
+  "Hide screenshot": "Screenshot verbergen",
+  "The screenshot could not be loaded.": "De screenshot kon niet worden geladen."
 }

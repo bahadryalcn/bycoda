@@ -16238,5 +16238,8 @@
   "Features": "Функции",
   "Inbox connections": "Подключения «Входящих»",
   "Workflows": "Рабочие процессы",
-  "Workflows sections": "Разделы рабочих процессов"
+  "Workflows sections": "Разделы рабочих процессов",
+  "Show screenshot": "Показать скриншот",
+  "Hide screenshot": "Скрыть скриншот",
+  "The screenshot could not be loaded.": "Не удалось загрузить скриншот."
 }

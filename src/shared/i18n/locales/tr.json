@@ -16238,5 +16238,8 @@
   "Features": "Özellikler",
   "Inbox connections": "Gelen Kutusu bağlantıları",
   "Workflows": "İş Akışları",
-  "Workflows sections": "İş akışı bölümleri"
+  "Workflows sections": "İş akışı bölümleri",
+  "Show screenshot": "Ekran görüntüsünü göster",
+  "Hide screenshot": "Ekran görüntüsünü gizle",
+  "The screenshot could not be loaded.": "Ekran görüntüsü yüklenemedi."
 }

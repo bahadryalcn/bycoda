@@ -16238,5 +16238,8 @@
   "Features": "Features",
   "Inbox connections": "Inbox connections",
   "Workflows": "Workflows",
-  "Workflows sections": "Workflows sections"
+  "Workflows sections": "Workflows sections",
+  "Show screenshot": "Show screenshot",
+  "Hide screenshot": "Hide screenshot",
+  "The screenshot could not be loaded.": "The screenshot could not be loaded."
 }

@@ -155,5 +155,8 @@
   "Inbox connections": "Conexões da Caixa de entrada",
   "Devices & sharing": "Dispositivos e compartilhamento",
   "Workflows": "Fluxos de trabalho",
-  "Workflows sections": "Seções de fluxos de trabalho"
+  "Workflows sections": "Seções de fluxos de trabalho",
+  "Show screenshot": "Mostrar captura de tela",
+  "Hide screenshot": "Ocultar captura de tela",
+  "The screenshot could not be loaded.": "Não foi possível carregar a captura de tela."
 }
