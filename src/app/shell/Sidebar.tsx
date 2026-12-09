@@ -146,7 +146,6 @@ import {
   Share,
   SlidersHorizontal,
   Sparkles,
-  SplitSquare,
   Laptop,
   Server,
   StandaloneChat,
@@ -271,7 +270,11 @@ import {
   type SessionListDropTarget,
   type SessionListEntry,
 } from "../../features/sessions/model/sessionFolders";
-import { SessionFolderPicker } from "../../features/sessions/ui/SessionFolderPicker";
+import {
+  buildBatchSettleCommands,
+  SessionBulkBar,
+  type SessionLifecycleState,
+} from "./SessionBulkBar";
 import { canOrganizeSessions } from "../../features/sessions/model/sessionOrganizationOperations";
 import { isProjectPasswordLocked } from "../../features/group-lock/model/groupLock";
 import { isProjectLocked } from "../../features/group-lock/public/projectLock";
@@ -382,7 +385,6 @@ import { SidebarAccountFooter } from "./SidebarAccountFooter";
 import { SidebarUsageSlot } from "./SidebarUsageSlot";
 import { ActionHost, InlineAction } from "../../shared/ui/ActionHost";
 import { detailTooltipFrame, Tooltip, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
-import { Spinner } from "../../shared/ui/Spinner";
 import { LoadingText } from "../../shared/ui/LoadingText";
 import { PaneHeader } from "../../shared/ui/PaneHeader";
 import { Sash } from "../../shared/ui/Sash";
@@ -1280,11 +1282,19 @@ function SidebarComponent({
     if (firstError != null) await reportFailure(firstError, { toast }).catch(() => {});
   };
   const canSettleProjectSession = (session: SessionSummary) =>
-    lifecycleMachine &&
-    lifecycleViews &&
-    !session.draft &&
-    !session.archived &&
-    !crewManagedIndex.has(session.id);
+    Boolean(
+      lifecycleMachine &&
+      lifecycleViews &&
+      !session.draft &&
+      !session.archived &&
+      !crewManagedIndex.has(session.id),
+    );
+  const projectSessionLifecycleState = (session: SessionSummary): SessionLifecycleState => {
+    const view = lifecycleViews?.get(session.id);
+    if (view?.state === "settling") return "settling";
+    if (isSettledSession(view, session.lastActivityAt)) return "settled";
+    return "active";
+  };
   // A remote row keeps one command object while its state and label hold, so the memoized card
   // does not re-render on every sidebar render; `run` reaches the latest settle runner.
   const latestProjectSettle = useStableCallback(runProjectSettle);
@@ -1293,10 +1303,10 @@ function SidebarComponent({
   );
   const projectSettleCommand = (session: SessionSummary): SessionSettleCommand | undefined => {
     if (!canSettleProjectSession(session)) return undefined;
-    const view = lifecycleViews?.get(session.id);
-    const settled = view?.state === "settling" || isSettledSession(view, session.lastActivityAt);
+    const state = projectSessionLifecycleState(session);
+    const settled = state !== "active";
     const label =
-      view?.state === "settling" ? t("Cancel settle") : settled ? t("Un-settle") : t("Settle");
+      state === "settling" ? t("Cancel settle") : settled ? t("Un-settle") : t("Settle");
     const known = projectSettleCommands.get(session);
     if (known?.settled === settled && known.label === label) return known;
     const command = {
@@ -1312,6 +1322,19 @@ function SidebarComponent({
     const machineId = environmentId && machineIdOfEnvironment(environmentId);
     const views = machineId ? remoteLifecycle.lists.get(machineId) : undefined;
     return views?.get(session.id) ?? views?.get(remoteBindings.sessionFor(session.id) ?? "");
+  };
+  const globalSessionLifecycleState = (session: SessionSummary): SessionLifecycleState => {
+    const view = isRemoteProjectPath(session.cwd)
+      ? globalRemoteView(session)
+      : localLifecycle.views.get(session.id);
+    if (view?.state === "settling") return "settling";
+    if (isSettledSession(view, session.lastActivityAt)) return "settled";
+    return "active";
+  };
+  const canSettleGlobalSession = (session: SessionSummary) => {
+    if (session.draft || session.archived || crewManagedIndex.has(session.id)) return false;
+    if (isRemoteProjectPath(session.cwd)) return true;
+    return Boolean(localLifecycle.machineId && localLifecycle.autoSettle);
   };
   const isGlobalSessionSettled = (session: SessionSummary) =>
     isRemoteProjectPath(session.cwd)
@@ -1547,8 +1570,6 @@ function SidebarComponent({
   const draggingFromFolder =
     draggingSessionIds.size > 0 &&
     [...draggingSessionIds].some((id) => Boolean(folderContaining(sessionFolders, id)));
-  const [bulkFolderPickerOpen, setBulkFolderPickerOpen] = useState(false);
-  const bulkFolderTriggerRef = useRef<HTMLButtonElement>(null);
   const [globalListPrefs, setGlobalListPrefs] = useState(globalSessionListPrefs.load);
   const globalListView = globalListPrefs.view;
   const updateGlobalListPrefs = (next: GlobalSessionListPrefs) => {
@@ -2013,6 +2034,44 @@ function SidebarComponent({
       t,
     }).catch(() => {});
   };
+  const runGlobalSettle = async (sessions: readonly SessionSummary[], undo = false) => {
+    let firstError: unknown;
+    const recordError = (cause: unknown) => {
+      if (firstError == null) firstError = cause;
+    };
+    await Promise.all(
+      sessions.map(async (session) => {
+        if (isProjectPasswordLocked(session.cwd) || crewManagedIndex.has(session.id)) return;
+        if (isRemoteProjectPath(session.cwd)) {
+          let remoteTarget: ReturnType<typeof onResolveGlobalRemoteTarget>;
+          try {
+            remoteTarget = onResolveGlobalRemoteTarget(session);
+          } catch (error) {
+            recordError(error);
+            return;
+          }
+          const { target, listed, available } = remoteTarget;
+          const running = listed.status === "running" || Boolean(listed.needsInput);
+          await remoteLifecycle
+            .change(target.machineId, listed.id, undo, running, () => {
+              if (!available())
+                throw new Error(t("Connect this project’s machine to load its sessions."));
+            })
+            .catch(recordError);
+          return;
+        }
+        const running = busySessionIds.has(session.id) || approvalSessionIds.has(session.id);
+        await toggleLocalSessionSettle({
+          session,
+          running,
+          settled: undo,
+          machineId: localLifecycleMachine,
+          t,
+        });
+      }),
+    );
+    if (firstError != null) await reportFailure(firstError, { toast }).catch(() => {});
+  };
   const selectionNavigationIds = lastSessionsOpen ? globalNavigationIds : sessionNavigationIds;
   const runGlobalDelete = useSingleFlight(onGlobalActionFailure);
   function deleteGlobalSelection(keys: readonly string[]) {
@@ -2376,33 +2435,45 @@ function SidebarComponent({
   const menuTitlePending =
     !!menuSessions[0] && !!titleActions[globalSessionKey(menuSessions[0])]?.pending;
   // Conversations a live crew runs are archived, deleted and stopped from Crews only.
-  const batchSettleCommand = (sessions: SessionSummary[]): SessionSettleCommand | undefined => {
-    const active = sessions.filter(
-      (session) =>
-        canSettleProjectSession(session) &&
-        !isSettled(session) &&
-        lifecycleViews?.get(session.id)?.state !== "settling",
-    );
-    return active.length
-      ? { settled: false, label: t("Settle"), run: () => runProjectSettle(active) }
-      : undefined;
+  const settleLabels = {
+    settle: t("Settle"),
+    unsettle: t("Un-settle"),
+    cancelSettle: t("Cancel settle"),
   };
-  const menuSettle = globalActionMenu
+  const batchSettleCommands = (sessions: readonly SessionSummary[]) =>
+    buildBatchSettleCommands(sessions, {
+      canSettle: canSettleProjectSession,
+      stateOf: projectSessionLifecycleState,
+      run: runProjectSettle,
+      labels: settleLabels,
+    });
+  const batchGlobalSettleCommands = (sessions: readonly SessionSummary[]) =>
+    buildBatchSettleCommands(sessions, {
+      canSettle: canSettleGlobalSession,
+      stateOf: globalSessionLifecycleState,
+      run: runGlobalSettle,
+      labels: settleLabels,
+    });
+  const menuBatchSettle = multipleMenuSessions
+    ? globalActionMenu
+      ? batchGlobalSettleCommands(menuSessions)
+      : batchSettleCommands(menuSessions)
+    : {};
+  const menuSingleSettle =
+    !globalActionMenu && !multipleMenuSessions
+      ? menuSessions[0] && projectSettleCommand(menuSessions[0])
+      : undefined;
+  const menuSingleSettleLabel = multipleMenuSessions
     ? undefined
-    : multipleMenuSessions
-      ? batchSettleCommand(menuSessions)
-      : menuSessions[0] && projectSettleCommand(menuSessions[0]);
-  const menuSettleLabel = globalActionMenu
-    ? multipleMenuSessions
-      ? undefined
-      : remoteMenuSession
+    : globalActionMenu
+      ? remoteMenuSession
         ? remoteMenuView?.state === "settling"
           ? t("Cancel settle")
           : remoteMenuUndo
             ? t("Un-settle")
             : t("Settle")
         : globalSettle.label
-    : menuSettle?.label;
+      : menuSingleSettle?.label;
   const menuCrewManaged = [...menuIdSet].some((id) => crewManagedIndex.has(id));
   const menuReminderTimes = [
     ...new Set(
@@ -2479,9 +2550,24 @@ function SidebarComponent({
     !sessionMenu && !globalActionMenu
       ? EMPTY_MENU_ITEMS
       : [
-          ...(menuSettleLabel
-            ? [{ kind: "item" as const, id: "settle", label: menuSettleLabel }]
-            : []),
+          ...(multipleMenuSessions
+            ? [
+                ...(menuBatchSettle.settle
+                  ? [{ kind: "item" as const, id: "settle", label: menuBatchSettle.settle.label }]
+                  : []),
+                ...(menuBatchSettle.unsettle
+                  ? [
+                      {
+                        kind: "item" as const,
+                        id: "unsettle",
+                        label: menuBatchSettle.unsettle.label,
+                      },
+                    ]
+                  : []),
+              ]
+            : menuSingleSettleLabel
+              ? [{ kind: "item" as const, id: "settle", label: menuSingleSettleLabel }]
+              : []),
           ...(onCancelReminders &&
           menuReminderTimes.length > 0 &&
           (!globalActionMenu || canRemindGlobal)
@@ -2758,7 +2844,13 @@ function SidebarComponent({
       closeSessionMenu();
       if (globalActionMenu && !multipleMenuSessions)
         void runGlobalSessionAction(globalMenuSession, "settle").catch(() => {});
-      else void menuSettle?.run().catch(() => {});
+      else if (multipleMenuSessions) void menuBatchSettle.settle?.run().catch(() => {});
+      else void menuSingleSettle?.run().catch(() => {});
+      return;
+    }
+    if (id === "unsettle") {
+      closeSessionMenu();
+      void menuBatchSettle.unsettle?.run().catch(() => {});
       return;
     }
     const sessionId = globalActionMenu ? globalMenuSession.id : sessionMenu!.sessionId;
@@ -2949,10 +3041,23 @@ function SidebarComponent({
   const selectedCrewManaged = lastSessionsOpen
     ? selectedSessions.some(({ id }) => crewManagedIndex.has(id))
     : [...selectedSessionIds].some((id) => crewManagedIndex.has(id));
-  const selectedSettle =
-    !lastSessionsOpen && selectedSessions.length > 1 && !contextSelection
-      ? batchSettleCommand(selectedSessions)
-      : undefined;
+  const selectedBulkSettle =
+    selectedSessions.length > 0 && !contextSelection
+      ? lastSessionsOpen
+        ? batchGlobalSettleCommands(selectedSessions)
+        : batchSettleCommands(selectedSessions)
+      : {};
+  const selectedCardSettle = (session: SessionSummary): SessionSettleCommand | undefined => {
+    if (selectedSessions.length <= 1 || contextSelection) return undefined;
+    const key = lastSessionsOpen ? globalSessionKey(session) : session.id;
+    if (!selectedSessionIds.has(key)) return undefined;
+    const state = lastSessionsOpen
+      ? globalSessionLifecycleState(session)
+      : projectSessionLifecycleState(session);
+    return state === "active"
+      ? (selectedBulkSettle.settle ?? selectedBulkSettle.unsettle)
+      : (selectedBulkSettle.unsettle ?? selectedBulkSettle.settle);
+  };
   const allSelectedArchived =
     selectedSessions.length > 0 && selectedSessions.every((session) => session.archived);
   const allSelectedPinned =
@@ -3124,7 +3229,6 @@ function SidebarComponent({
   };
 
   const onBulkFolderPick = (target: SessionFolderTarget) => {
-    setBulkFolderPickerOpen(false);
     if (!organizable || selectedOrderedIds.length === 0) return;
     const before = sessionFolders;
     if (target.kind === "existing") {
@@ -3359,11 +3463,7 @@ function SidebarComponent({
           : undefined
       }
       settleCommand={
-        selectedSettle && selectedSessionIds.has(session.id)
-          ? selectedSettle
-          : remoteProject
-            ? projectSettleCommand(session)
-            : undefined
+        selectedCardSettle(session) ?? (remoteProject ? projectSettleCommand(session) : undefined)
       }
       onArchive={
         onArchiveSession && !crewManagedIndex.has(session.id) ? cardActions.archive : undefined
@@ -4083,164 +4183,48 @@ function SidebarComponent({
           <PaneHeader actions={sessionToolbar} />
         ) : null}
         {tab === "sessions" && (lastSessionsOpen || (cwd && cwd !== "~")) && showBulkBar ? (
-          <Text
-            role="toolbar"
-            aria-label={t("Selected sessions")}
-            data-session-bulk-bar
-            data-session-selection-keep
-            as="div"
-            size="caption"
-            tone="secondary"
-            {...surfaceAttributes(
-              { frame: "pane", edge: "bottom" },
-              "flex min-h-8 shrink-0 flex-wrap items-center gap-x-1 gap-y-0.5 px-2 py-1",
-            )}
-          >
-            <Text size="inherit" tone="primary" className="mr-auto shrink-0 pl-0.5 tabular-nums">
-              {t("{p0} selected", { p0: selectedSessionIds.size })}
-            </Text>
-            <Button
-              variant="ghost"
-              motion="none"
-              type="button"
-              disabled={
-                selectionNavigationIds.length === 0 ||
-                selectedSessionIds.size === selectionNavigationIds.length
-              }
-              disabledReason={
-                selectionNavigationIds.length === 0
-                  ? t("No sessions to select.")
-                  : t("Everything shown is already selected.")
-              }
-              onClick={selectAllListedSessions}
-              className="disabled:pointer-events-none"
-            >
-              {t("Select all")}
-            </Button>
-            <Button
-              variant="ghost"
-              motion="none"
-              type="button"
-              onClick={clearSessionSelection}
-              className=""
-            >
-              {selectedSessionIds.size > 0 ? t("Clear") : t("Done")}
-            </Button>
-            {selectedSessionIds.size > 0 ? (
-              <span className="flex shrink-0 items-center gap-0">
-                {!lastSessionsOpen && organizable ? (
-                  <>
-                    <Button
-                      ref={bulkFolderTriggerRef}
-                      iconOnly
-                      label={t("Move to folder")}
-                      variant="ghost"
-                      motion="none"
-                      type="button"
-                      aria-haspopup="dialog"
-                      aria-expanded={bulkFolderPickerOpen}
-                      selected={bulkFolderPickerOpen}
-                      disabled={deleting}
-                      disabledReason={deleting ? t("Deleting…") : undefined}
-                      onClick={() => setBulkFolderPickerOpen((open) => !open)}
-                      className="grid place-items-center disabled:pointer-events-none"
-                    >
-                      <FolderPlus className="icon-xs" strokeWidth={1.75} />
-                    </Button>
-                    {bulkFolderPickerOpen ? (
-                      <Popover
-                        anchor={bulkFolderTriggerRef}
-                        side="bottom"
-                        align="end"
-                        minWidth={240}
-                        kind="dialog"
-                        aria-label={t("Move to folder")}
-                        onDismiss={() => setBulkFolderPickerOpen(false)}
-                      >
-                        <SessionFolderPicker
-                          folders={sessionFolders}
-                          onPick={onBulkFolderPick}
-                          onDismiss={() => setBulkFolderPickerOpen(false)}
-                        />
-                      </Popover>
-                    ) : null}
-                  </>
-                ) : null}
-                {!lastSessionsOpen && onOpenSessionsSideBySide && selectedOrderedIds.length > 1 ? (
-                  <BulkBarAction
-                    label={t("Open Side by Side")}
-                    onClick={() => {
-                      onOpenSessionsSideBySide(selectedOrderedIds);
-                      clearSessionSelection();
-                    }}
-                  >
-                    <SplitSquare className="icon-xs" strokeWidth={1.75} />
-                  </BulkBarAction>
-                ) : null}
-                {(
-                  lastSessionsOpen
-                    ? selectedSessions.every(canPinGlobal)
-                    : onPinSession || onPinSessions
-                ) ? (
-                  <BulkBarAction
-                    label={allSelectedPinned ? t("Unpin") : t("Pin")}
-                    disabled={deleting}
-                    disabledReason={deleting ? t("Deleting…") : undefined}
-                    onClick={() => {
-                      if (lastSessionsOpen) pinGlobalSessions(selectedSessions, !allSelectedPinned);
-                      else pinSessions(selectedOrderedIds, !allSelectedPinned);
-                    }}
-                  >
-                    <Pin className="icon-xs" strokeWidth={1.75} />
-                  </BulkBarAction>
-                ) : null}
-                {lastSessionsOpen || onArchiveSession || onArchiveSessions ? (
-                  <BulkBarAction
-                    label={allSelectedArchived ? t("Unarchive") : t("Archive")}
-                    disabled={deleting || selectedCrewManaged}
-                    disabledReason={
-                      deleting
-                        ? t("Deleting…")
-                        : selectedCrewManaged
-                          ? t("Managed from Crews")
-                          : undefined
-                    }
-                    onClick={() => {
-                      if (lastSessionsOpen)
-                        archiveGlobalSessions(selectedSessions, !allSelectedArchived);
-                      else archiveSessions(selectedOrderedIds, !allSelectedArchived);
-                    }}
-                  >
-                    <Archive className="icon-xs" strokeWidth={1.75} />
-                  </BulkBarAction>
-                ) : null}
-                {lastSessionsOpen || onDeleteSession || onDeleteSessions ? (
-                  <BulkBarAction
-                    label={deleting ? t("Deleting…") : t("Delete")}
-                    disabled={deleting || selectedCrewManaged}
-                    disabledReason={
-                      deleting
-                        ? t("Deleting…")
-                        : selectedCrewManaged
-                          ? t("Managed from Crews")
-                          : undefined
-                    }
-                    danger
-                    onClick={() => {
-                      if (lastSessionsOpen) deleteGlobalSelection(selectedOrderedIds);
-                      else void bulkDeleteSessions(selectedOrderedIds);
-                    }}
-                  >
-                    {deleting ? (
-                      <Spinner size="xs" />
-                    ) : (
-                      <Trash2 className="icon-xs" strokeWidth={1.75} />
-                    )}
-                  </BulkBarAction>
-                ) : null}
-              </span>
-            ) : null}
-          </Text>
+          <SessionBulkBar
+            selectedCount={selectedSessionIds.size}
+            totalSelectable={selectionNavigationIds.length}
+            deleting={deleting}
+            crewManaged={selectedCrewManaged}
+            canMoveToFolder={!lastSessionsOpen && organizable}
+            folders={sessionFolders}
+            onPickFolder={onBulkFolderPick}
+            canOpenSideBySide={
+              !lastSessionsOpen &&
+              Boolean(onOpenSessionsSideBySide) &&
+              selectedOrderedIds.length > 1
+            }
+            onOpenSideBySide={() => {
+              onOpenSessionsSideBySide?.(selectedOrderedIds);
+              clearSessionSelection();
+            }}
+            canPin={
+              lastSessionsOpen
+                ? selectedSessions.every(canPinGlobal)
+                : Boolean(onPinSession || onPinSessions)
+            }
+            allPinned={allSelectedPinned}
+            onTogglePin={() => {
+              if (lastSessionsOpen) pinGlobalSessions(selectedSessions, !allSelectedPinned);
+              else pinSessions(selectedOrderedIds, !allSelectedPinned);
+            }}
+            settleCommands={selectedBulkSettle}
+            canArchive={Boolean(lastSessionsOpen || onArchiveSession || onArchiveSessions)}
+            allArchived={allSelectedArchived}
+            onToggleArchive={() => {
+              if (lastSessionsOpen) archiveGlobalSessions(selectedSessions, !allSelectedArchived);
+              else archiveSessions(selectedOrderedIds, !allSelectedArchived);
+            }}
+            canDelete={Boolean(lastSessionsOpen || onDeleteSession || onDeleteSessions)}
+            onDelete={() => {
+              if (lastSessionsOpen) deleteGlobalSelection(selectedOrderedIds);
+              else void bulkDeleteSessions(selectedOrderedIds);
+            }}
+            onSelectAll={selectAllListedSessions}
+            onClear={clearSessionSelection}
+          />
         ) : null}
         <SessionDeletionNotice
           cwd={cwd}
@@ -4406,6 +4390,7 @@ function SidebarComponent({
                           projectGrouped={projectGrouped}
                           remoteMachineName={projectlessMachineName(session.cwd)}
                           settleable={!isRemoteProjectPath(session.cwd)}
+                          settleCommand={selectedCardSettle(session)}
                           onContextMenu={(_, event) => {
                             event.preventDefault();
                             event.stopPropagation();
@@ -5703,40 +5688,6 @@ function SessionOptions({
       active={active}
       onPick={onPick}
     />
-  );
-}
-
-function BulkBarAction({
-  label,
-  danger = false,
-  disabled = false,
-  disabledReason,
-  onClick,
-  children,
-}: {
-  label: string;
-  danger?: boolean;
-  disabled?: boolean;
-  disabledReason?: string;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  const t = useT();
-  return (
-    <Button
-      tone={danger ? "danger" : "neutral"}
-      iconOnly
-      label={t("{p0} selected", { p0: label })}
-      variant="ghost"
-      motion="none"
-      type="button"
-      disabled={disabled}
-      disabledReason={disabledReason}
-      onClick={onClick}
-      className="grid place-items-center disabled:pointer-events-none"
-    >
-      {children}
-    </Button>
   );
 }
 

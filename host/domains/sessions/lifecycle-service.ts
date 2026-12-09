@@ -16,6 +16,8 @@ export interface SessionRunState {
   running: boolean;
   /** Queued follow-ups not yet sent. */
   queued: number;
+  /** Latest conversation activity timestamp, used to detect a stale settle superseded by new work. */
+  lastActivityAt?: number;
 }
 
 /** What automatic settling reads about one Host session. */
@@ -87,6 +89,15 @@ export function createSessionLifecycleService(
       return { next, result: next };
     });
 
+  const hasActivitySinceSettle = (
+    record: SessionLifecycleRecord,
+    lastActivityAt: number | undefined,
+  ): boolean =>
+    record.state === "settled" &&
+    record.settledAt !== undefined &&
+    lastActivityAt !== undefined &&
+    lastActivityAt > record.settledAt + SETTLE_ACTIVITY_GRACE_MS;
+
   const service = {
     get: (sessionId: string) => store.get(sessionId),
 
@@ -100,7 +111,12 @@ export function createSessionLifecycleService(
       const state = await ports.runState(sessionId);
       if (!state.exists) throw new Error("Session not found");
       return write(sessionId, (current) => {
-        if (current.state === "settled") return current;
+        if (
+          current.state === "settled" &&
+          !state.running &&
+          !hasActivitySinceSettle(current, state.lastActivityAt)
+        )
+          return current;
         if (state.running)
           return {
             sessionId,
@@ -138,12 +154,37 @@ export function createSessionLifecycleService(
       });
     },
 
-    /** Restart recovery: a settle that waited for a turn the Host no longer runs applies now. */
+    /** Restart recovery: a settle that waited for a turn the Host no longer runs applies now,
+     *  and any stale settled record superseded by newer activity wakes back to active. */
     async recover(): Promise<number> {
       let finished = 0;
-      for (const record of await store.list()) {
+      const records = await store.list();
+      for (const record of records) {
         if (record.state !== "settling") continue;
         if ((await service.turnEnded(record.sessionId)).state === "settled") finished += 1;
+      }
+      const settledById = new Map(
+        records
+          .filter((record) => record.state === "settled" && record.settledAt !== undefined)
+          .map((record) => [record.sessionId, record]),
+      );
+      if (settledById.size > 0) {
+        const staleIds: string[] = [];
+        const activityById = new Map<string, number>();
+        for (const row of await ports.activity()) {
+          const record = settledById.get(row.sessionId);
+          if (!record || !hasActivitySinceSettle(record, row.lastActivityAt)) continue;
+          staleIds.push(row.sessionId);
+          activityById.set(row.sessionId, row.lastActivityAt);
+        }
+        for (let index = 0; index < staleIds.length; index += AUTO_SETTLE_BATCH) {
+          const batch = staleIds.slice(index, index + AUTO_SETTLE_BATCH);
+          await store.updateMany(batch, (current) =>
+            hasActivitySinceSettle(current, activityById.get(current.sessionId))
+              ? { next: active(current, false), result: true }
+              : { next: current, result: false },
+          );
+        }
       }
       return finished;
     },
@@ -170,8 +211,13 @@ export function createSessionLifecycleService(
       if (afterDays === null) return 0;
       const cutoff = ports.now() - afterDays * DAY_MS;
       const records = new Map((await store.list()).map((record) => [record.sessionId, record]));
+      const eligible = (record: SessionLifecycleRecord | undefined, lastActivityAt: number) =>
+        !record ||
+        (record.state === "active" && !record.keepActive) ||
+        hasActivitySinceSettle(record, lastActivityAt);
       let count = 0;
       let batch: string[] = [];
+      const activityById = new Map<string, number>();
       // One file write per batch; each row is re-read inside it, so a wake or un-settle that
       // landed since the checks keeps its session active. A failed batch leaves earlier ones saved.
       const flush = async () => {
@@ -179,7 +225,7 @@ export function createSessionLifecycleService(
         batch = [];
         if (!ids.length) return;
         const results = await store.updateMany(ids, (current) =>
-          current.state === "active" && !current.keepActive
+          eligible(current, activityById.get(current.sessionId) ?? 0)
             ? { next: settled(current, "auto"), result: true }
             : { next: current, result: false },
         );
@@ -189,10 +235,11 @@ export function createSessionLifecycleService(
         if (row.pinned || row.archived || row.running || row.needsInput) continue;
         if (row.lastActivityAt >= cutoff) continue;
         const record = records.get(row.sessionId);
-        if (record && (record.state !== "active" || record.keepActive)) continue;
+        if (!eligible(record, row.lastActivityAt)) continue;
         // The queue is read last, only for sessions that pass every cheaper test.
         const state = await ports.runState(row.sessionId);
         if (!state.exists || state.running || state.queued > 0) continue;
+        activityById.set(row.sessionId, row.lastActivityAt);
         batch.push(row.sessionId);
         if (batch.length >= AUTO_SETTLE_BATCH) await flush();
       }

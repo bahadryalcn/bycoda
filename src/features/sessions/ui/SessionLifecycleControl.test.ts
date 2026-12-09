@@ -200,3 +200,41 @@ it.each([
     await act(async () => root.unmount());
   }
 });
+
+it("shows Settle instead of Un-settle when a local session has activity newer than settledAt", async () => {
+  state.projectLocked = false;
+  state.settle.mockClear();
+  state.unsettle.mockClear();
+  state.view = {
+    sessionId: "session",
+    state: "settled",
+    settledAt: 10_000,
+    participants: [],
+  } as typeof state.view & { settledAt: number };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(SettleButton, {
+          sessionId: "session",
+          cwd: "/project",
+          local: true,
+          hasMessages: true,
+          lastActivityAt: 50_000,
+        }),
+      ),
+    );
+    const settleBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Settle"]');
+    expect(settleBtn).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Un-settle"]')).toBeNull();
+    await act(async () => settleBtn!.click());
+    expect(state.settle).toHaveBeenCalledExactlyOnceWith("session", false);
+    expect(state.unsettle).not.toHaveBeenCalled();
+  } finally {
+    state.view = { sessionId: "session", state: "active", participants: [] };
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
