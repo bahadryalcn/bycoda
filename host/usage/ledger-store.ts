@@ -541,12 +541,26 @@ export async function pruneUsageLedger(
 ): Promise<{ deletedEvents: number; deletedRollups: number }> {
   const cutoff = nowMs - RETENTION_MS;
   const boundarySlot = Math.floor(cutoff / SLOT_MS) * USAGE_LEDGER_SLOT_SECONDS;
+  // Fast indexed check before taking the writer scope or joining across all retained events:
+  // without an expired row, SQLite's planner otherwise scans idx_usage_events_cli_session.
+  const hasExpiredEvent = await db
+    .prepare("SELECT 1 FROM usage_events WHERE timestamp_ms < ? LIMIT 1")
+    .get(cutoff);
+  const hasExpiredRollup = hasExpiredEvent
+    ? true
+    : Boolean(
+        await db
+          .prepare("SELECT 1 FROM usage_rollups_15m WHERE slot < ? LIMIT 1")
+          .get(boundarySlot),
+      );
+  if (!hasExpiredEvent && !hasExpiredRollup) return { deletedEvents: 0, deletedRollups: 0 };
   return withLedgerTransaction(db, async () => {
-    const related = await db
-      .prepare(`
-      WITH expired_sessions AS (
+    const related = hasExpiredEvent
+      ? await db
+          .prepare(`
+      WITH expired_sessions AS MATERIALIZED (
         SELECT DISTINCT source, provider, account_id, provider_session_id
-        FROM usage_events
+        FROM usage_events INDEXED BY usage_events_timestamp
         WHERE timestamp_ms < ? AND provider_session_id IS NOT NULL
       )
       SELECT DISTINCT retained.slot
@@ -571,7 +585,8 @@ export async function pruneUsageLedger(
         AND retained.provider_session_id IS NOT NULL
         AND retained.timestamp_ms >= ?
     `)
-      .all(cutoff, cutoff, cutoff);
+          .all(cutoff, cutoff, cutoff)
+      : [];
     const partial = await db
       .prepare(`
       SELECT 1 FROM usage_events WHERE slot = ? AND timestamp_ms < ? LIMIT 1

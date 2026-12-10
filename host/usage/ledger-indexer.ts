@@ -310,18 +310,17 @@ async function indexAccounts(
       }
     }
   }
+  const pruned = await db
+    .prepare("SELECT value FROM usage_ledger_meta WHERE key = 'last_pruned_at'")
+    .get();
+  const shouldPrune = !pruned || nowMs - Number(pruned.value) >= 3_600_000;
+  if (shouldPrune) await pruneUsageLedger(db, nowMs);
   await withLedgerTransaction(db, async () => {
     const meta = db.prepare(`
       INSERT INTO usage_ledger_meta (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `);
-    const pruned = await db
-      .prepare("SELECT value FROM usage_ledger_meta WHERE key = 'last_pruned_at'")
-      .get();
-    if (!pruned || nowMs - Number(pruned.value) >= 3_600_000) {
-      await pruneUsageLedger(db, nowMs);
-      await meta.run("last_pruned_at", String(nowMs));
-    }
+    if (shouldPrune) await meta.run("last_pruned_at", String(nowMs));
     await meta.run("last_indexed_at", String(nowMs));
   });
   return result;
