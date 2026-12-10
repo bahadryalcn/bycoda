@@ -33,7 +33,8 @@ describe("useComposerRailState", () => {
           tabs: [],
           activeTabId: "tab-1",
           sessions: [],
-          files: [],
+          projectCwd: "/project",
+          dirtyFileIds: [],
         },
         resumed: null,
       });
