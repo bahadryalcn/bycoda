@@ -5044,6 +5044,7 @@
   "{p0} sessions": "{p0} sessions",
   "The host on this computer is not running.": "The host on this computer is not running.",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "Tasks, sessions and sync on this computer are unavailable until it starts.",
+  "Could not start host.": "Could not start host.",
   "Updating the host on this computer…": "Updating the host on this computer…",
   "Everything returns in about a minute.": "Everything returns in about a minute.",
   "Start host": "Start host",

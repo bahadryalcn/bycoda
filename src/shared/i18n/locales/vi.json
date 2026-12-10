@@ -5751,6 +5751,7 @@
   "Save or cancel the current agent draft before opening another.": "Lưu hoặc hủy bản nháp agent hiện tại trước khi mở bản khác.",
   "The host on this computer is not running.": "Host trên máy tính này không chạy.",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "Tác vụ, phiên và đồng bộ trên máy tính này không dùng được đến khi Host khởi động.",
+  "Could not start host.": "Không thể khởi động Host.",
   "Updating the host on this computer…": "Đang cập nhật Host trên máy tính này…",
   "Everything returns in about a minute.": "Mọi thứ sẽ trở lại sau khoảng một phút.",
   "Start host": "Khởi động Host",

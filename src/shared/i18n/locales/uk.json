@@ -5044,6 +5044,7 @@
   "{p0} sessions": "{p0} сесій",
   "The host on this computer is not running.": "Хост на цьому комп’ютері не запущено.",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "Завдання, сесії та синхронізація на цьому комп’ютері недоступні, доки він не запуститься.",
+  "Could not start host.": "Не вдалося запустити хост.",
   "Updating the host on this computer…": "Оновлення хоста на цьому комп’ютері…",
   "Everything returns in about a minute.": "Усе повернеться приблизно за хвилину.",
   "Start host": "Запустити хост",

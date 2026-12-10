@@ -11680,6 +11680,7 @@
   "Running sessions and shells on this computer are interrupted.": "इस कंप्यूटर पर चल रहे सत्र और शेल बाधित होंगे।",
   "Starting host…": "होस्ट शुरू हो रहा है…",
   "Start host": "होस्ट शुरू करें",
+  "Could not start host.": "होस्ट शुरू नहीं हो सका।",
   "Updating the host on this computer…": "इस कंप्यूटर पर होस्ट अपडेट हो रहा है…",
   "Everything returns in about a minute.": "लगभग एक मिनट में सब वापस आ जाएगा।",
   "The host on this computer could not be started.": "इस कंप्यूटर पर होस्ट शुरू नहीं हो सका।",

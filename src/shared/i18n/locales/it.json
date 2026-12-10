@@ -5763,6 +5763,7 @@
   "Save or cancel the current agent draft before opening another.": "Salva o annulla la bozza dell'agente prima di aprirne un altro.",
   "The host on this computer is not running.": "L'host di questo computer non è in esecuzione.",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "Task, sessioni e sincronizzazione su questo computer non sono disponibili finché non parte.",
+  "Could not start host.": "Impossibile avviare l'host.",
   "Updating the host on this computer…": "Aggiornamento dell'host di questo computer…",
   "Everything returns in about a minute.": "Torna tutto in circa un minuto.",
   "Start host": "Avvia host",

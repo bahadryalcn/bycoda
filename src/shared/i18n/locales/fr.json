@@ -4582,6 +4582,7 @@
   "{p0} sessions": "{p0} sessions",
   "The host on this computer is not running.": "Le host de cet ordinateur ne fonctionne pas.",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "Les tâches, sessions et la synchronisation de cet ordinateur sont indisponibles jusqu'à son démarrage.",
+  "Could not start host.": "Impossible de démarrer le host.",
   "Updating the host on this computer…": "Mise à jour du host de cet ordinateur…",
   "Everything returns in about a minute.": "Tout revient dans une minute environ.",
   "Start host": "Démarrer le host",

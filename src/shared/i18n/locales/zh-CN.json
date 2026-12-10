@@ -4582,6 +4582,7 @@
   "{p0} sessions": "{p0} 个会话",
   "The host on this computer is not running.": "此电脑上的主机未在运行。",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "主机启动前，此电脑上的任务、会话和同步不可用。",
+  "Could not start host.": "无法启动主机。",
   "Updating the host on this computer…": "正在更新此电脑上的主机…",
   "Everything returns in about a minute.": "大约一分钟后一切恢复。",
   "Start host": "启动主机",

@@ -647,7 +647,11 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
     // Unknown ownership cannot safely paint or rewrite the saved workspace.
     snapshotReadFailed = true;
     console.warn("[boot] conversation ownership could not be verified", error);
-    showBootRestoreNotice({ canRead: canReadWorkspaceSnapshot, startFresh: acceptBlankWorkspace });
+    showBootRestoreNotice({
+      canRead: canReadWorkspaceSnapshot,
+      startFresh: acceptBlankWorkspace,
+      subscribeRecovery: subscribeLocalHost,
+    });
     await Promise.all([...claimed].map((id) => abortRestoredSession(id).catch(() => {})));
     return null;
   }

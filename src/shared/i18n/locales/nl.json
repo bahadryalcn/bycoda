@@ -5044,6 +5044,7 @@
   "{p0} sessions": "{p0} sessies",
   "The host on this computer is not running.": "De host op deze computer draait niet.",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "Taken, sessies en synchronisatie op deze computer zijn niet beschikbaar totdat deze start.",
+  "Could not start host.": "Kon host niet starten.",
   "Updating the host on this computer…": "De host op deze computer bijwerken…",
   "Everything returns in about a minute.": "Alles keert binnen ongeveer een minuut terug.",
   "Start host": "Host starten",

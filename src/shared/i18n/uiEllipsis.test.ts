@@ -6,6 +6,8 @@ const surfaces = [
   ["app/shell/SidebarSessionSearch.tsx", "Search"],
   ["app/shell/Sidebar.tsx", "Search projects"],
   ["app/shell/BootLoading.tsx", "Restoring your workspace and saved drafts"],
+  ["app/shell/BootLoading.tsx", "Starting host"],
+  ["app/shell/BootLoading.tsx", "Updating host"],
   ["features/projects/ui/SearchableProjectPicker.tsx", "Search projects"],
   ["features/source-control/ui/BranchPicker.tsx", "Search or create a branch"],
   ["features/source-control/ui/SidebarWorktreeSwitcher.tsx", "Search or create a worktree"],

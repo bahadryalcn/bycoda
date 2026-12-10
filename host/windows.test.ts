@@ -55,6 +55,7 @@ $script:comScheduler = [PSCustomObject]@{}
 $script:comScheduler | Add-Member -MemberType ScriptMethod -Name Connect -Value {}
 $script:comScheduler | Add-Member -MemberType ScriptMethod -Name GetFolder -Value { param($path) $script:comFolder }
 function New-Object { param($ComObject) if ($ComObject -ne 'Schedule.Service') { throw "Unexpected COM object $ComObject" }; $script:comScheduler }
+function Get-ScheduledTaskInfo { param($TaskName, $ErrorAction) $null }
 `;
 
 it.skipIf(process.platform !== "win32")(
@@ -515,6 +516,56 @@ try {
     expect(JSON.parse(readFileSync(join(directory, "service-launcher.json"), "utf8")).entry).toBe(
       options.entry,
     );
+  },
+  60_000,
+);
+
+it.skipIf(process.platform !== "win32")(
+  "skips recursive ACL rewrites when the Host directory is already protected and repairs drift",
+  async () => {
+    const directory = temporary();
+    const aclSource = readFileSync("host/windows-acl.ps1", "utf8");
+    await protectWindowsDirectory(directory);
+
+    const skipped = JSON.parse(
+      await runPowerShell(`
+${aclSource}
+$realItem = Microsoft.PowerShell.Management\\Get-Item -LiteralPath ${psQuote(directory)} -Force
+$script:rewrites = 0
+function Get-Item {
+  param($LiteralPath, [switch] $Force, $ErrorAction)
+  $proxy = [PSCustomObject]@{ Attributes = $realItem.Attributes }
+  $proxy | Add-Member -MemberType ScriptMethod -Name GetAccessControl -Value { param($sections) $realItem.GetAccessControl($sections) }
+  $proxy | Add-Member -MemberType ScriptMethod -Name SetAccessControl -Value { param($acl) $script:rewrites++; $realItem.SetAccessControl($acl) }
+  return $proxy
+}
+Protect-BycodaDirectory ${psQuote(directory)}
+@{ rewrites = $script:rewrites } | ConvertTo-Json -Compress
+`),
+    );
+    expect(skipped.rewrites).toBe(0);
+
+    // Introduce permissive BUILTIN\Users access and confirm the next run repairs it.
+    await runPowerShell(`
+$item = Get-Item -LiteralPath ${psQuote(directory)} -Force
+$acl = $item.GetAccessControl([Security.AccessControl.AccessControlSections]::Access)
+$users = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545')
+$rule = New-Object Security.AccessControl.FileSystemAccessRule($users, 'ReadAndExecute', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+$acl.AddAccessRule($rule)
+$item.SetAccessControl($acl)
+`);
+    await protectWindowsDirectory(directory);
+    const repaired = JSON.parse(
+      await runPowerShell(`
+$acl = Get-Acl -LiteralPath ${psQuote(directory)}
+@{
+  protected = $acl.AreAccessRulesProtected
+  rules = @($acl.Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value })
+} | ConvertTo-Json -Compress
+`),
+    );
+    expect(repaired.protected).toBe(true);
+    expect(repaired.rules).not.toContain("S-1-5-32-545");
   },
   60_000,
 );
