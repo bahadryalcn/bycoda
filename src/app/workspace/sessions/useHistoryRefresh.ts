@@ -15,6 +15,7 @@ import {
   subscribeLocalHost,
 } from "../../../features/connections/public/localHost";
 import { replaceProjectHistory } from "../../../features/sessions/data/sessionHistory";
+import { watchSessionListFeed } from "../../../features/sessions/data/sessionListFeed";
 import {
   listSessionsByProject,
   type SessionSummary,
@@ -86,5 +87,12 @@ export function useHistoryRefresh({
       }),
     [refreshHistory, sidebarCwdRef],
   );
+
+  const watchLocalFeed = !!sidebarCwd && !isRemoteProjectPath(sidebarCwd);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keeps this computer's Host session index polling while a local or projectless project is open in the sidebar.
+  useEffect(() => {
+    if (!watchLocalFeed) return;
+    return watchSessionListFeed(() => undefined);
+  }, [watchLocalFeed]);
   return { refreshHistory };
 }
