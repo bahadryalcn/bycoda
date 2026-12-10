@@ -1,8 +1,8 @@
 /* Settings sections share one content column. */
 .bycoda-settings-workbench {
-  --settings-column: 76rem;
-  --settings-column-maximized: 92rem;
-  --settings-group-gap: 28px;
+  --settings-column: 48rem;
+  --settings-column-maximized: 64rem;
+  --settings-group-gap: 24px;
   container-type: inline-size;
   container-name: settings-workbench;
 }
@@ -92,11 +92,11 @@
   display: block;
   padding: 0 8px 4px;
 }
-/* Category glyphs are 14px optical slots; no glyph can grow a navigation row. */
+/* Category glyphs match the 16px optical rhythm of the nav rows. */
 .bycoda-settings-category-tabs > button svg {
   flex: none;
-  inline-size: var(--ui-icon-sm);
-  block-size: var(--ui-icon-sm);
+  inline-size: var(--ui-icon-md);
+  block-size: var(--ui-icon-md);
 }
 .bycoda-settings-category-tabs > button > span {
   min-width: 0;

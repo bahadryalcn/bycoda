@@ -435,8 +435,8 @@ describe("appearance preferences", () => {
   it("normalizes and applies interfaceTextSize as --ui-type-scale without touching default 14", () => {
     expect(APPEARANCE_DEFAULTS.interfaceTextSize).toBe(14);
     expect(normalizeAppearancePreferences({}).interfaceTextSize).toBe(14);
-    expect(normalizeAppearancePreferences({ interfaceTextSize: 10 }).interfaceTextSize).toBe(13);
-    expect(normalizeAppearancePreferences({ interfaceTextSize: 24 }).interfaceTextSize).toBe(16);
+    expect(normalizeAppearancePreferences({ interfaceTextSize: 10 }).interfaceTextSize).toBe(11);
+    expect(normalizeAppearancePreferences({ interfaceTextSize: 24 }).interfaceTextSize).toBe(20);
     expect(
       normalizeAppearancePreferences({ interfaceTextSize: "large" as never }).interfaceTextSize,
     ).toBe(14);

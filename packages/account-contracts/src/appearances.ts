@@ -81,7 +81,7 @@ function appearancePayload(strict: boolean) {
       strict,
     ).optional(),
     interfaceFont: FontFamily.optional(),
-    interfaceTextSize: z.number().int().min(13).max(16).optional(),
+    interfaceTextSize: z.number().int().min(11).max(20).optional(),
     codeFont: FontFamily.optional(),
     codeSize: z.number().int().min(11).max(18).optional(),
     codeTheme: z.enum(["github", "dracula"]).optional(),

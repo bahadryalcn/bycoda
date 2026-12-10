@@ -487,22 +487,22 @@ html.theme-light {
 }
 
 :root {
-  /* Chrome type is two steps, caption (12) and secondary (13); body (14) is reading text. */
+  /* Chrome type scales cleanly with --ui-type-scale: caption (12) and secondary/body (14). */
   --ui-font-caption: calc(0.75rem * var(--ui-type-scale, 1));
-  --ui-font-secondary: calc(0.8125rem * var(--ui-type-scale, 1));
+  --ui-font-secondary: calc(0.875rem * var(--ui-type-scale, 1));
   --ui-font-body: calc(0.875rem * var(--ui-type-scale, 1));
-  --ui-font-title: calc(1rem * var(--ui-type-scale, 1));
+  --ui-font-title: calc(1.0625rem * var(--ui-type-scale, 1));
   --ui-font-heading: calc(1.25rem * var(--ui-type-scale, 1));
   /* Illustration type scales with its container (cqi), not the density setting. */
   --ui-font-scene-label: clamp(8px, 1.4cqi, 11px);
   --ui-font-scene-label-small: clamp(7px, 1.2cqi, 9px);
   --ui-font-scene-title: clamp(10px, 2.4cqi, 21px);
   --ui-font-scene-subtitle: clamp(7px, 1.1cqi, 10px);
-  --ui-leading-caption: 1rem;
-  --ui-leading-secondary: 1.125rem;
-  --ui-leading-body: 1.25rem;
-  --ui-leading-title: 1.5rem;
-  --ui-leading-heading: 1.75rem;
+  --ui-leading-caption: calc(1.125rem * var(--ui-type-scale, 1));
+  --ui-leading-secondary: calc(1.25rem * var(--ui-type-scale, 1));
+  --ui-leading-body: calc(1.375rem * var(--ui-type-scale, 1));
+  --ui-leading-title: calc(1.5rem * var(--ui-type-scale, 1));
+  --ui-leading-heading: calc(1.75rem * var(--ui-type-scale, 1));
   /* Icon scale: pair with --ui-icon-stroke (set strokeWidth={1.5} on lucide-style icons). */
   --ui-icon-xs: 0.75rem;
   --ui-icon-sm: 0.875rem;
@@ -1545,6 +1545,8 @@ html:not(.is-mac),
 html:not(.is-mac) body,
 html:not(.is-mac) #root {
   font-family: var(--font-sans);
+  font-optical-sizing: auto;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
