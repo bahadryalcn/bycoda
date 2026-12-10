@@ -55,12 +55,6 @@
 .dialogTitleRow {
   @apply flex min-inline-0 flex-wrap items-center gap-(--space-2);
 }
-.swatchRow {
-  @apply flex flex-wrap items-center gap-(--space-1);
-}
-.swatchChip {
-  @apply inline-[16px] block-[16px];
-}
 .inlineActionRow {
   @apply flex min-inline-0 flex-wrap items-end gap-(--space-2);
 }
