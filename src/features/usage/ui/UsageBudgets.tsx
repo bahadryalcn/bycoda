@@ -3,7 +3,6 @@ import { Text } from "../../../shared/ui/Text";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Alert } from "../../../shared/ui/Alert";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
-import { Badge } from "../../../shared/ui/Badge";
 import { Heading } from "../../../shared/ui/Heading";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
@@ -247,24 +246,9 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
                   "Percentage rules compare the account's weekly or 5-hour usage with your threshold. They do not reserve provider capacity.",
                 )}
               </li>
-              <li>
-                {t(
-                  "If usage cannot be verified, a blocking rule warns and still sends the message.",
-                )}
-              </li>
               <li>{t("Running turns can exceed a budget.")}</li>
             </ul>
           </InfoPopover>
-          {(["block", "monitor"] as const).map((action) => {
-            const count = visible.filter((budget) => budget.action === action).length;
-            return count ? (
-              <Badge key={action}>
-                {action === "block"
-                  ? t("{p0} blocking", { p0: count })
-                  : t("{p0} monitor only", { p0: count })}
-              </Badge>
-            ) : null;
-          })}
         </div>
         {/* Always the same real button, so the primary action never changes form or place. */}
         <Button ref={addButton} className="ms-auto shrink-0" onClick={() => openEditor("new")}>
@@ -275,6 +259,7 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
         <EmptyState
           size="inline"
           kind="empty"
+          descriptionText={{ tone: "muted" }}
           description={t("No usage budgets. Add a project, session or workspace budget.")}
         />
       ) : null}
@@ -323,11 +308,11 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
                 <SectionLabel as="h3" classNames={{ label: "usage-budget-title" }}>
                   {budget.label}
                 </SectionLabel>
-                <Text as="p">
+                <Text as="p" size="caption" tone="secondary">
                   {scopeLabel(budget.scope)} · {periodLabel(budget.period)} ·{" "}
                   {budget.action === "block" ? t("Block new turns") : t("Monitor only")}
                 </Text>
-                <Text as="p" className="break-all">
+                <Text as="p" size="caption" tone="muted" className="break-all">
                   {budget.scope === "machine"
                     ? t("Supported local Codex and Claude usage")
                     : budget.scope === "workspace"
@@ -361,36 +346,37 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
                   compact
                   showRemaining={false}
                 />
-                <Text as="p" tone="inherit">
-                  {formatReading(reading.used!)} / {formatReading(reading.limit)} ·{" "}
-                  {reading.state === "exceeded"
-                    ? t("Budget reached")
-                    : reading.state === "warning"
-                      ? t("Approaching budget")
-                      : t("Within budget")}
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <Text size="caption">
+                    {formatReading(reading.used!)} / {formatReading(reading.limit)}
+                  </Text>
+                  <Text size="caption" tone={reading.state === "ok" ? "muted" : "secondary"}>
+                    {reading.state === "exceeded"
+                      ? t("Budget reached")
+                      : reading.state === "warning"
+                        ? t("Approaching budget")
+                        : t("Within budget")}
+                  </Text>
                   {!pending ? (
-                    <>
-                      {" · "}
+                    <Text size="caption" tone="muted">
                       <Timestamp value={now} format="relative" />
-                    </>
+                    </Text>
                   ) : null}
                   {budget.metric === "accountPercent" && reading.resetsAt != null ? (
-                    <>
-                      {` · ${formatResetCountdown(reading.resetsAt - now)} · `}
+                    <Text size="caption" tone="muted" className="inline-flex flex-wrap gap-x-2">
+                      {formatResetCountdown(reading.resetsAt - now)}
                       <Timestamp value={reading.resetsAt} format="auto" tooltip={false} />
-                    </>
+                    </Text>
                   ) : null}
-                </Text>
+                </div>
               </>
             ) : (
-              // Unknown usage is a muted dash, never a zero; the section's aria-busy covers loading.
-              <Text as="p" tone="muted">
-                <span aria-hidden="true">—</span>
-                <span className="sr-only">{t("Usage unavailable. No zero usage is assumed.")}</span>
+              <Text as="p" size="caption" tone="muted">
+                {t("Usage unavailable")}
               </Text>
             )}
             {budget.metric === "accountPercent" ? (
-              <Text as="p">
+              <Text as="p" size="caption" tone="muted">
                 {usageProviderLabel(budget.provider)} · {budgetAccountName(budget)}
               </Text>
             ) : null}

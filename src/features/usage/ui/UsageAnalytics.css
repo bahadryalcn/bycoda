@@ -1,6 +1,6 @@
 .usage-analytics {
   display: grid;
-  gap: var(--ui-space-5);
+  gap: var(--ui-space-4);
   min-inline-size: 0;
   container-type: inline-size;
 }
@@ -11,6 +11,7 @@
 .usage-analytics-actions,
 .usage-controls,
 .usage-section-heading,
+.usage-projects-toolbar,
 .usage-filter-chips,
 .usage-pagination {
   display: flex;
@@ -19,11 +20,16 @@
   gap: var(--ui-space-2);
   min-inline-size: 0;
 }
-.usage-section-heading {
+.usage-section-heading,
+.usage-projects-toolbar {
   justify-content: space-between;
 }
-/* One compact top band: view switch, scope caption, then period and filter actions.
-   It stays one row while there is room and wraps as a unit when there is not. */
+.usage-projects-toolbar {
+  gap: var(--ui-space-2) var(--ui-space-4);
+}
+.usage-filter-chips {
+  gap: var(--ui-space-1) var(--ui-space-2);
+}
 .usage-band {
   gap: var(--ui-space-2) var(--ui-space-4);
 }
@@ -39,9 +45,7 @@
   gap: var(--ui-space-2);
   flex-wrap: nowrap;
 }
-.usage-analytics-actions {
-  max-inline-size: 100%;
-}
+.usage-analytics-actions,
 .usage-analytics-actions > button {
   max-inline-size: 100%;
 }
@@ -49,11 +53,16 @@
   overflow-wrap: anywhere;
   white-space: normal;
 }
-.usage-filter-panel {
+.usage-filter-panel,
+.usage-kpi-section,
+.usage-sessions {
   display: grid;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+.usage-filter-panel {
   gap: var(--ui-space-3);
 }
-/* Key numbers are the first read: open tiles separated by space, no rules. */
 .usage-details-disclosure {
   justify-self: stretch;
 }
@@ -70,20 +79,36 @@
   min-block-size: 24rem;
 }
 .usage-chart-options {
-  align-items: flex-end;
+  align-items: center;
 }
-.usage-sessions {
-  display: grid;
-  gap: var(--ui-space-2);
-  min-inline-size: 0;
+.usage-page .usage-active-time {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--ui-space-2) var(--ui-space-5);
 }
-/* Same column grid as the active-time block above, so the tiles line up. */
-.usage-metrics {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
-  gap: var(--ui-space-2);
+.usage-page .usage-active-time .usage-active-label,
+.usage-quota-legend-value,
+.usage-quota-legend-time {
+  white-space: nowrap;
+}
+.usage-page .usage-active-time .usage-active-error {
+  grid-column: 1 / -1;
 }
 .usage-page .usage-active-time .usage-active-metrics {
+  grid-template-columns: repeat(4, minmax(6.5rem, 1fr));
+  gap: var(--ui-space-2) var(--ui-space-4);
+}
+@media (max-width: 640px) {
+  .usage-page .usage-active-time {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--ui-space-2);
+  }
+  .usage-page .usage-active-time .usage-active-metrics {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  }
+}
+.usage-metrics {
+  display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
   gap: var(--ui-space-2);
 }
@@ -96,6 +121,15 @@
 .usage-metrics strong {
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+.usage-metrics strong,
+.usage-facts b,
+.usage-contribution > span,
+.usage-week-row > [role="rowheader"],
+.usage-week-nav,
+.usage-week-grid .usage-hour-cell > span,
+.usage-quota-legend-value,
+.usage-sessions [data-usage-session] {
   font-variant-numeric: tabular-nums;
 }
 .usage-facts {
@@ -105,7 +139,6 @@
 }
 .usage-facts b {
   margin-inline-start: var(--ui-space-1);
-  font-variant-numeric: tabular-nums;
 }
 .usage-panel {
   min-inline-size: 0;
@@ -126,7 +159,6 @@
   grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
   gap: var(--ui-space-4);
 }
-/* Without the provider share beside it, the breakdown takes the full row. */
 .usage-overview-main:has(> :only-child) {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -160,9 +192,6 @@
   max-inline-size: 100%;
   overflow: clip;
 }
-.usage-contribution > span {
-  font-variant-numeric: tabular-nums;
-}
 .usage-contribution small {
   margin-inline-start: var(--ui-space-2);
 }
@@ -190,21 +219,13 @@
 .usage-data-notes p {
   margin-block-start: var(--ui-space-1);
 }
-/* Summary charts sit above the full-width heatmap, so no column is left half empty. */
-.usage-time-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  gap: var(--ui-space-4);
-  min-inline-size: 0;
-}
+.usage-time-layout,
 .usage-time-secondary {
-  /* One column: the daily calendar appearing must not flip the hourly chart between widths. */
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: var(--ui-space-4);
   min-inline-size: 0;
-  align-items: start;
 }
 .usage-hourly-chart {
   /* Compact axis ticks need less gutter than full currency amounts. */
@@ -216,6 +237,7 @@
 .usage-week-grid {
   display: grid;
   grid-template-columns: 3.5rem repeat(var(--usage-week-columns), minmax(0, 1fr));
+  max-inline-size: calc(3.5rem + var(--usage-week-columns) * 10.5rem);
   gap: var(--ui-space-1);
   margin-block-start: var(--ui-space-4);
   min-inline-size: 0;
@@ -235,13 +257,11 @@
 }
 .usage-week-row > [role="rowheader"] {
   align-self: center;
-  font-variant-numeric: tabular-nums;
 }
 .usage-week-nav {
   display: inline-flex;
   align-items: center;
   gap: var(--ui-space-1);
-  font-variant-numeric: tabular-nums;
 }
 .usage-week-grid .usage-hour-cell {
   min-inline-size: 0;
@@ -265,12 +285,10 @@
   background: var(--ui-chart-heat-4);
 }
 .usage-week-grid .usage-hour-cell > span {
-  font-variant-numeric: tabular-nums;
   min-inline-size: 0;
   overflow: hidden;
   white-space: nowrap;
 }
-/* Hours outside the period or without a price are not zero: they get their own look, not heat-0. */
 .usage-week-grid .usage-hour-cell[data-state="outside"] {
   opacity: 0.35;
 }
@@ -293,7 +311,6 @@
   margin-block: var(--ui-space-3) var(--ui-space-2);
   margin-inline: var(--usage-quota-axis-gutter) var(--ui-space-3);
 }
-/* One row per account: dot and name, latest value, and when it was read. */
 .usage-quota-legend {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
@@ -307,10 +324,6 @@
   gap: var(--ui-space-2);
   min-inline-size: 0;
 }
-.usage-quota-legend-value,
-.usage-quota-legend-time {
-  white-space: nowrap;
-}
 .usage-quota-unit {
   margin-block-start: 0;
 }
@@ -318,9 +331,6 @@
   inline-size: 6px;
   block-size: 6px;
   flex-shrink: 0;
-}
-.usage-quota-legend-value {
-  font-variant-numeric: tabular-nums;
 }
 .usage-quota-point {
   inset-inline-start: var(--usage-point-time);
@@ -333,7 +343,6 @@
   /* Centre the dot on its reading so 0 and 100 are not clipped or hang outside the plot. */
   transform: translate(-50%, 50%);
 }
-/* Connecting segments sit under the dots; the plot box is fixed, so switching type never changes height. */
 .usage-quota-lines {
   position: absolute;
   inset: 0;
@@ -376,18 +385,19 @@
   }
 }
 @container (max-width: 540px) {
-  .usage-metrics > div {
-    flex-basis: 100%;
-    padding-block: 2px;
-    gap: var(--ui-space-1);
-  }
   .usage-filter-panel .usage-controls {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-items: stretch;
   }
+  .usage-band .usage-analytics-actions {
+    flex-wrap: wrap;
+  }
   .usage-analytics-actions {
     inline-size: 100%;
+  }
+  .usage-search-actions {
+    flex-wrap: wrap;
   }
   .usage-panel {
     padding: var(--ui-space-3);
@@ -408,7 +418,8 @@
   gap: var(--ui-space-2);
   padding-block: var(--ui-space-3);
 }
-.usage-single-period > p {
+.usage-single-period > p,
+.usage-quota-axis {
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
@@ -418,10 +429,4 @@
   max-block-size: 26rem;
   overflow: auto;
   margin-block-start: var(--ui-space-3);
-}
-.usage-quota-axis {
-  display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--ui-space-2);
 }

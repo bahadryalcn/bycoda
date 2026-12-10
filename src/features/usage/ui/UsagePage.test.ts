@@ -1,8 +1,12 @@
-import { createElement } from "react";
+// @vitest-environment happy-dom
+import { Activity, act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-const { limits, filters, profiles } = vi.hoisted(() => ({
-  profiles: { empty: false },
+const { limits, filters, profiles, loadRateLimits, loadPolledRateLimits } = vi.hoisted(() => ({
+  profiles: { empty: false, antigravity: false, limitsVisible: true },
+  loadRateLimits: vi.fn(),
+  loadPolledRateLimits: vi.fn(),
   filters: {
     provider: [] as string[],
     account: [] as string[],
@@ -29,17 +33,37 @@ vi.mock("../../providers/model/providerAccounts", async (importOriginal) => ({
   subscribeProviderAccounts: () => () => {},
 }));
 vi.mock("../../providers/model/rateLimitsCache", () => ({
-  useCachedRateLimits: () => limits,
-  loadRateLimits: vi.fn(),
+  useCachedRateLimits: (provider: string) =>
+    provider === "antigravity" ? { ...limits, session: null, weekly: limits.session } : limits,
+  loadRateLimits,
+  loadPolledRateLimits,
+}));
+vi.mock("../../../integrations/harness/core/availabilityState", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../integrations/harness/core/availabilityState")
+  >()),
+  isHarnessAvailable: (provider: string) => provider === "antigravity" && profiles.antigravity,
 }));
 vi.mock("./UsageOverview", () => ({
   UsageOverview: ({
     limits,
+    onRefresh,
   }: {
     limits: (filters: import("../model/usageAnalytics").UsageFilters) => import("react").ReactNode;
-  }) => limits(filters),
+    onRefresh: () => void;
+  }) =>
+    createElement(
+      "div",
+      null,
+      createElement("button", { onClick: onRefresh, "data-refresh": true }, "Refresh"),
+      createElement(Activity, {
+        mode: profiles.limitsVisible ? "visible" : "hidden",
+        children: limits(filters),
+      }),
+    ),
 }));
-vi.mock("./GrokLimits", () => ({
+vi.mock("./GrokLimits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./GrokLimits")>()),
   GrokLimits: () => createElement("div", null, "Grok quota"),
 }));
 vi.mock("./UsageActiveTime", () => ({
@@ -48,15 +72,79 @@ vi.mock("./UsageActiveTime", () => ({
 import { UsagePage } from "./UsagePage";
 import { RevealedSetting } from "../../../shared/ui/settings";
 
-it("names missing Claude/Codex profiles while retaining Grok quota", () => {
+it("uses the Grok row by itself when no Claude or Codex profiles exist", () => {
   profiles.empty = true;
   try {
     const markup = renderToStaticMarkup(createElement(UsagePage));
     expect(markup).toContain("Grok quota");
-    expect(markup).toContain("No Claude or Codex accounts on this machine.");
-    expect(markup).not.toContain("No accounts on this machine.");
+    expect(markup).not.toContain("No accounts match the filters.");
   } finally {
     profiles.empty = false;
+  }
+});
+
+it("opens the Antigravity quota row when installed or explicitly filtered", () => {
+  const markup = () => renderToStaticMarkup(createElement(UsagePage));
+  try {
+    expect(markup()).not.toContain('aria-label="Antigravity · Default account"');
+    profiles.antigravity = true;
+    expect(markup()).toContain('aria-label="Antigravity · Default account · Weekly · left"');
+    filters.provider = ["codex"];
+    expect(markup()).not.toContain('aria-label="Antigravity · Default account"');
+    profiles.antigravity = false;
+    filters.provider = ["antigravity"];
+    filters.account = ["antigravity:default"];
+    expect(markup()).toContain('aria-label="Antigravity · Default account"');
+    filters.account = ["grok:default"];
+    expect(markup()).toContain("No accounts match the filters.");
+  } finally {
+    profiles.antigravity = false;
+    filters.provider = [];
+    filters.account = [];
+  }
+});
+
+it("uses the shared polling policy when opening Limits and only forces a live refresh", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  loadPolledRateLimits.mockClear();
+  loadRateLimits.mockClear();
+  const render = async () => act(() => root.render(createElement(UsagePage)));
+  const refresh = async () =>
+    act(() => host.querySelector<HTMLButtonElement>("[data-refresh]")!.click());
+  try {
+    profiles.antigravity = true;
+    profiles.limitsVisible = false;
+    await render();
+    await refresh();
+    expect(loadRateLimits).not.toHaveBeenCalled();
+
+    profiles.limitsVisible = true;
+    await render();
+    expect(host.textContent).toContain("58%");
+    expect(
+      loadRateLimits.mock.calls.map(([provider, accountId, force]) => [provider, accountId, force]),
+    ).toEqual([
+      ["codex", "default", false],
+      ["claude", "default", false],
+      ["antigravity", "default", false],
+    ]);
+    loadRateLimits.mockClear();
+
+    await refresh();
+    expect(
+      loadRateLimits.mock.calls.map(([provider, accountId, force]) => [provider, accountId, force]),
+    ).toEqual([
+      ["codex", "default", true],
+      ["claude", "default", true],
+      ["antigravity", "default", true],
+    ]);
+  } finally {
+    await act(() => root.unmount());
+    vi.unstubAllGlobals();
+    profiles.limitsVisible = true;
+    profiles.antigravity = false;
   }
 });
 

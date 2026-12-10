@@ -1,6 +1,6 @@
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { t, useLocale } from "../../../shared/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import "./UsagePage.css";
 import { WORKSPACE_REFRESH_EVENT } from "../../../app/shell/WorkspaceControls";
 import {
@@ -10,9 +10,13 @@ import {
   type ProviderAccount,
   subscribeProviderAccounts,
 } from "../../providers/model/providerAccounts";
-import { loadRateLimits, useCachedRateLimits } from "../../providers/model/rateLimitsCache";
+import { useCachedRateLimits } from "../../providers/model/rateLimitsCache";
 import type { RateLimitProvider } from "../../providers/model/rateLimits";
-import { UsageAccountRow } from "./UsageAccountRow";
+import {
+  isHarnessAvailable,
+  subscribeHarnessAvailability,
+} from "../../../integrations/harness/core/availabilityState";
+import { UsageAccountRow, useUsageAccountQuota } from "./UsageAccountRow";
 import { providerAccountSignedOut } from "../../providers/public/accountUsage";
 import { ProviderSignInDialog } from "../../sessions/public/ProviderSignInDialog";
 import { UsageOverview } from "./UsageOverview";
@@ -29,11 +33,14 @@ import { Heading } from "../../../shared/ui/Heading";
 import { Surface } from "../../../shared/ui/Surface";
 import { UsageBudgets } from "./UsageBudgets";
 import { UsageActiveTime } from "./UsageActiveTime";
-import { GrokLimits } from "./GrokLimits";
+import { AntigravityLimits, GrokLimits } from "./GrokLimits";
+
+const antigravityAvailable = () => isHarnessAvailable("antigravity");
 
 export function UsagePage({ limitsOnly = false }: { limitsOnly?: boolean }) {
   useLocale();
   const [refresh, setRefresh] = useState(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- listen for the workspace refresh action while the page is open
   useEffect(() => {
     const reload = () => setRefresh((v) => v + 1);
     window.addEventListener(WORKSPACE_REFRESH_EVENT, reload);
@@ -58,14 +65,23 @@ function UsageLimits({ filters, refresh }: { filters: UsageFilters; refresh: num
   const identities = useProviderAccountIdentities(accounts, refresh);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- refresh account rows on provider profile changes
   useEffect(() => subscribeProviderAccounts(() => setVersion((v) => v + 1)), []);
-  const shown = accounts.filter(
-    (account) =>
-      (!filters.provider.length || filters.provider.includes(account.provider)) &&
-      (!filters.account.length || filters.account.includes(`${account.provider}:${account.id}`)),
+  const antigravityInstalled = useSyncExternalStore(
+    subscribeHarnessAvailability,
+    antigravityAvailable,
+    antigravityAvailable,
   );
-  const showGrok =
-    (!filters.provider.length || filters.provider.includes("grok")) &&
-    (!filters.account.length || filters.account.includes("grok:default"));
+  const antigravity = useCachedRateLimits("antigravity");
+  const matches = (provider: string, accountId: string) =>
+    (!filters.provider.length || filters.provider.includes(provider)) &&
+    (!filters.account.length || filters.account.includes(`${provider}:${accountId}`));
+  const shown = accounts.filter((account) => matches(account.provider, account.id));
+  const showGrok = matches("grok", "default");
+  const showAntigravity =
+    matches("antigravity", "default") &&
+    (antigravityInstalled ||
+      antigravity.status === "ok" ||
+      filters.provider.includes("antigravity") ||
+      filters.account.includes("antigravity:default"));
   return (
     <div className="usage-limits-content" data-accounts-version={version}>
       <div className="usage-toolbar">
@@ -86,17 +102,14 @@ function UsageLimits({ filters, refresh }: { filters: UsageFilters; refresh: num
           />
         ))}
         {showGrok ? <GrokLimits refresh={refresh} /> : null}
-        {!accounts.length || (!shown.length && !showGrok) ? (
+        {showAntigravity ? <AntigravityLimits refresh={refresh} /> : null}
+        {!shown.length && !showGrok && !showAntigravity ? (
           <EmptyState
             size="inline"
-            kind="empty"
-            description={
-              accounts.length
-                ? t("No accounts match the filters.")
-                : t(
-                    "No Claude or Codex accounts on this machine. Add an account in Providers settings.",
-                  )
-            }
+            kind="filtered"
+            inset="row"
+            descriptionText={{ tone: "muted" }}
+            description={t("No accounts match the filters.")}
           />
         ) : null}
       </Surface>
@@ -122,17 +135,8 @@ function AccountLimits({
   const { id: accountId } = account;
   const name = accountDisplayLabel(account, accounts, identity?.email);
   const showRemaining = useShowRemainingUsage();
-  const limits = useCachedRateLimits(provider, accountId);
+  const { limits, retry } = useUsageAccountQuota(provider, accountId, refresh);
   const [signInOpen, setSignInOpen] = useState(false);
-  const retry = () => {
-    void loadRateLimits(provider, accountId, true).catch((error: unknown) =>
-      console.warn("Could not refresh provider account limits", error),
-    );
-  };
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- sync this account's quota cache with the page refresh generation
-  useEffect(() => {
-    void loadRateLimits(provider, accountId, refresh > 0);
-  }, [provider, accountId, refresh]);
   return (
     <>
       <UsageAccountRow
@@ -142,13 +146,12 @@ function AccountLimits({
         limits={limits}
         showRemaining={showRemaining}
         color={providerAccountColorValue(account)}
-        menu
         subtitle={
           <ProviderAccountSubtitle
             identity={identity}
             wrap
             size="caption"
-            tone="secondary"
+            tone="muted"
             className="usage-account-subtitle"
           />
         }

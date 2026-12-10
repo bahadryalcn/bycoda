@@ -318,6 +318,25 @@ describe("syncSessionUsageToLedger", () => {
     expect(await read("c")).toMatchObject({ account_id: "default", account_kind: "personal" });
   });
 
+  it("records a registered sub-folder under its repository and never a raw profile id", async () => {
+    const { store, directory } = await openStore();
+    const nested = await store.addProject(join(directory, "src-tauri"), "src-tauri");
+    const raw = "account-2910468d-e6d4-42be-afd4-a9b5ee27433e";
+    await syncSessionUsageToLedger(
+      store,
+      hostSession(
+        sessionOf("nested", "claude", [turn("t", NOW - 1000)], { providerAccountId: raw }),
+        nested.id,
+      ),
+      NOW,
+    );
+    expect(
+      await store.db
+        .prepare("SELECT project, account_label FROM usage_events WHERE session_id=?")
+        .get("nested"),
+    ).toEqual({ project: directory, account_label: "Account" });
+  });
+
   it("stores delegated and background actors with their parents", async () => {
     const { store, project } = await openStore();
     await syncSessionUsageToLedger(

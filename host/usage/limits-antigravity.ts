@@ -1,4 +1,7 @@
-import { basename } from "node:path";
+import { constants } from "node:fs";
+import { access, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { providerLaunch } from "../process";
 import type { LimitsFetch } from "./limits-fetch";
@@ -21,6 +24,36 @@ const SIGNED_OUT_PATTERN =
   /please sign in|not signed in|sign in to view|unauthenticated|login required/i;
 const UNSUPPORTED_PATTERN =
   /unknown command|unknown flag|unrecognized|invalid subcommand|usage of agy/i;
+
+async function findAgyUsageBinary(acpPath: string): Promise<string | undefined> {
+  const home = homedir();
+  const localAppData = process.env.LOCALAPPDATA ?? join(home, "AppData", "Local");
+  const appData = process.env.APPDATA ?? join(home, "AppData", "Roaming");
+  const directories = [
+    dirname(acpPath),
+    ...(process.env.PATH ?? "").split(delimiter),
+    join(localAppData, "agy", "bin"),
+    join(appData, "npm"),
+    join(home, ".local", "agy", "bin"),
+    join(home, ".local", "bin"),
+  ];
+  const windows = process.platform === "win32";
+  const names = windows ? ["agy.exe", "agy.cmd", "agy"] : ["agy", "agy.exe", "agy.cmd"];
+  for (const directory of new Set(directories.map((dir) => dir.replace(/^"|"$/g, "")))) {
+    if (!isAbsolute(directory)) continue;
+    for (const name of names) {
+      const candidate = join(directory, name);
+      try {
+        await access(candidate, windows ? constants.F_OK : constants.X_OK);
+        if (!(await stat(candidate)).isFile()) continue;
+        await providerLaunch(candidate, []);
+        return candidate;
+      } catch {
+        // Look for another installed launcher.
+      }
+    }
+  }
+}
 
 const record = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
@@ -259,13 +292,16 @@ export async function fetchAntigravityLimits(
   run: UsageRunner = runAgyUsage,
   now = Date.now,
 ): Promise<LimitsFetch> {
-  let path: string;
+  let resolvedPath: string;
   try {
-    path = (await resolveAntigravity()).path;
+    resolvedPath = (await resolveAntigravity()).path;
   } catch {
     return { status: "unavailable", error: "Antigravity CLI not found", reason: "cliMissing" };
   }
-  if (!AGY_CLI.test(basename(path.replace(/\\/g, "/")))) {
+  const path = AGY_CLI.test(basename(resolvedPath.replace(/\\/g, "/")))
+    ? resolvedPath
+    : await findAgyUsageBinary(resolvedPath);
+  if (!path) {
     return { status: "unavailable", error: "Antigravity usage requires the agy CLI" };
   }
   let stdout: string;

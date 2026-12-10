@@ -1,5 +1,13 @@
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
+import { foregroundPollsVisible } from "../../../shared/lib/foregroundPolling";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../shared/ui/Heading";
@@ -14,10 +22,40 @@ import {
   setProviderAccountColor,
   type ProviderAccount,
 } from "../../providers/public/providerAccounts";
-import type { ProviderRateLimits } from "../../providers/public/rateLimitsCache";
+import {
+  loadRateLimits,
+  useCachedRateLimits,
+  type ProviderRateLimits,
+} from "../../providers/public/rateLimitsCache";
 import { usageRenewalPending } from "../../providers/public/accountUsage";
 import { UsageProviderIdentity, usageProviderLabel } from "./UsageProviderIdentity";
 import { UsageQuotaWindows } from "./UsageQuotaWindows";
+
+export function useUsageAccountQuota(
+  provider: Parameters<typeof loadRateLimits>[0],
+  accountId: string,
+  refresh: number,
+) {
+  const limits = useCachedRateLimits(provider, accountId);
+  const observedRefresh = useRef(refresh);
+  const startReading = useEffectEvent(() => {
+    // React reconnects effects when the Limits tab becomes visible again; reuse any cached reading.
+    observedRefresh.current = refresh;
+    void loadRateLimits(provider, accountId, false, foregroundPollsVisible);
+  });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads the shared quota on account activation
+  useEffect(() => startReading(), [provider, accountId]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- refreshes quota only for a live toolbar action
+  useEffect(() => {
+    if (observedRefresh.current === refresh) return;
+    observedRefresh.current = refresh;
+    void loadRateLimits(provider, accountId, true, foregroundPollsVisible);
+  }, [provider, accountId, refresh]);
+  return {
+    limits,
+    retry: () => void loadRateLimits(provider, accountId, true, foregroundPollsVisible),
+  };
+}
 
 function colorLabel(id: (typeof PROVIDER_ACCOUNT_COLORS)[number]["id"]): string {
   switch (id) {
@@ -104,9 +142,7 @@ function AccountColorMenu({ account }: { account: ProviderAccount }) {
 }
 
 /**
- * One provider account's quota row: identity and name, last observation, an optional colour
- * menu (its slot is always reserved so rows line up), the quota windows, and load/error state.
- * Used by provider accounts and Grok so every row has the same structure.
+ * One provider account's quota row, with the observation time, windows and recovery actions.
  */
 export function UsageAccountRow({
   provider,
@@ -119,10 +155,10 @@ export function UsageAccountRow({
   retryLabel,
   onRetry,
   onSignIn,
-  menu = false,
 }: {
   provider: string;
-  account: ProviderAccount;
+  /** Isolated accounts can change their colour here. */
+  account?: ProviderAccount;
   /** Display name from `accountDisplayLabel`. */
   name: string;
   subtitle?: ReactNode;
@@ -133,8 +169,6 @@ export function UsageAccountRow({
   onRetry: () => void;
   /** The selected local account can recover through its provider sign-in. */
   onSignIn?: () => void;
-  /** Offer the colour menu; Grok has a fixed colour. */
-  menu?: boolean;
 }) {
   useLocale();
   const providerName = usageProviderLabel(provider);
@@ -154,37 +188,35 @@ export function UsageAccountRow({
           </Heading>
           {subtitle}
         </div>
-        <Text size="caption" tone="muted" leading="inherit" className="usage-account-observed">
-          {limits.updatedAt > 0 ? (
-            <>
-              <span className="sr-only">{t("Last observed")}: </span>
-              <Timestamp
-                value={limits.updatedAt}
-                format="relative"
-                relativeStyle="short"
-                title={t("Last observed: {p0}", {
-                  p0: formatDate(limits.updatedAt, { dateStyle: "medium", timeStyle: "short" }),
-                })}
-              />
-            </>
-          ) : null}
-        </Text>
-        <div className="usage-account-actions">
-          {menu ? <AccountColorMenu account={account} /> : null}
-        </div>
+        {limits.updatedAt > 0 ? (
+          <Text size="caption" tone="muted" leading="inherit" className="usage-account-observed">
+            <span className="sr-only">{t("Last observed")}: </span>
+            <Timestamp
+              value={limits.updatedAt}
+              format="relative"
+              relativeStyle="short"
+              title={t("Last observed: {p0}", {
+                p0: formatDate(limits.updatedAt, { dateStyle: "medium", timeStyle: "short" }),
+              })}
+            />
+          </Text>
+        ) : null}
+        {account ? <AccountColorMenu account={account} /> : null}
       </div>
-      <UsageQuotaWindows
-        name={`${providerName} · ${name}`}
-        windows={windows}
-        showRemaining={showRemaining}
-        color={color}
-      />
+      {windows.length ? (
+        <UsageQuotaWindows
+          name={`${providerName} · ${name}`}
+          windows={windows}
+          showRemaining={showRemaining}
+          color={color}
+        />
+      ) : null}
       {onSignIn ? (
         <div className="flex">
           <Button onClick={onSignIn}>{t("Sign in to {p0}", { p0: providerName })}</Button>
         </div>
       ) : usageRenewalPending(limits) ? (
-        <Text as="p" size="caption" tone="secondary">
+        <Text as="p" size="caption" tone="muted">
           {t("Usage updates the next time this account is used.")}
         </Text>
       ) : limits.error ? (
@@ -203,7 +235,7 @@ export function UsageAccountRow({
       {/* Stale windows stay visible while refreshing (aria-busy on the section says so). */}
       {!windows.length && !limits.error && !onSignIn ? (
         loading ? (
-          <LoadingText size="caption" tone="secondary">
+          <LoadingText size="caption" tone="muted">
             {t("Loading account limits…")}
           </LoadingText>
         ) : (

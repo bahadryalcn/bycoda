@@ -10,10 +10,13 @@ import {
 import { parseClaudeLine, parseCodexLine, sessionOf, type CodexCarry } from "./cost-scan";
 import { withLedgerTransaction, type LedgerDb } from "./ledger-schema";
 import {
+  createUsageProjectResolver,
   migrateCliUsageIdentities,
+  migrateUsageProjects,
   pruneUsageLedger,
   upsertUsageEvents,
   type UsageEventInput,
+  type UsageProjectResolver,
 } from "./ledger-store";
 
 export type CliAccountRoot = {
@@ -87,6 +90,7 @@ async function readEvents(
   codex: CodexCarry,
   start: number,
   size: number,
+  projects: UsageProjectResolver,
 ) {
   const events: UsageEventInput[] = [];
   const compressed = !path.endsWith(".jsonl");
@@ -126,7 +130,7 @@ async function readEvents(
       accountLabel: account.label,
       accountKind: account.kind,
       model,
-      project,
+      project: projects.resolve(project),
       sessionId,
       providerSessionId: parent ?? sessionId,
       parentSessionId: parent,
@@ -187,7 +191,13 @@ async function readEvents(
   }
 }
 
-async function indexFile(db: LedgerDb, path: string, account: CliAccountRoot, nowMs: number) {
+async function indexFile(
+  db: LedgerDb,
+  path: string,
+  account: CliAccountRoot,
+  nowMs: number,
+  projects: UsageProjectResolver,
+) {
   const file = await stat(path);
   if (file.mtimeMs < nowMs - USAGE_LEDGER_RETENTION_DAYS * 86_400_000) return null;
   const checkpoint = (await db
@@ -212,6 +222,7 @@ async function indexFile(db: LedgerDb, path: string, account: CliAccountRoot, no
     codex,
     append ? checkpoint.byte_offset : 0,
     file.size,
+    projects,
   );
   const after = await stat(path);
   if (
@@ -276,8 +287,10 @@ async function indexAccounts(
   db: LedgerDb,
   accounts: readonly CliAccountRoot[],
   nowMs: number,
+  projects: UsageProjectResolver,
 ): Promise<IndexResult> {
   await migrateCliUsageIdentities(db, nowMs);
+  await migrateUsageProjects(db, projects, nowMs);
   const seen = new Set<string>();
   const result = { filesScanned: 0, eventsUpserted: 0 };
   for (const account of accounts) {
@@ -286,7 +299,7 @@ async function indexAccounts(
         if (seen.has(path)) continue;
         seen.add(path);
         try {
-          const events = await indexFile(db, path, account, nowMs);
+          const events = await indexFile(db, path, account, nowMs, projects);
           if (events === null) continue;
           result.filesScanned++;
           result.eventsUpserted += events;
@@ -318,12 +331,14 @@ export async function indexCliLogsIncremental(
   db: LedgerDb,
   accounts: readonly CliAccountRoot[],
   nowMs = Date.now(),
+  /** Folds worktree and sub-folder working directories into their repository. */
+  projects: UsageProjectResolver = createUsageProjectResolver([]),
 ): Promise<IndexResult> {
   const previous = running.get(db);
   // Serialize file checkpoints without holding the Host writer scope across filesystem work.
   const scan = previous
-    ? previous.catch(() => undefined).then(() => indexAccounts(db, accounts, nowMs))
-    : indexAccounts(db, accounts, nowMs);
+    ? previous.catch(() => undefined).then(() => indexAccounts(db, accounts, nowMs, projects))
+    : indexAccounts(db, accounts, nowMs, projects);
   running.set(db, scan);
   try {
     return await scan;

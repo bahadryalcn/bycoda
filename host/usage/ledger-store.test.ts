@@ -3,9 +3,12 @@ import { USAGE_LEDGER_RETENTION_DAYS } from "../../src/shared/model/host-contrac
 import { StoreDatabase } from "../store-db";
 import { initUsageLedgerTables } from "./ledger-schema";
 import {
+  createUsageProjectResolver,
+  migrateUsageProjects,
   pruneUsageLedger,
   queryUsageLedger,
   upsertUsageEvents,
+  usageAccountLabel,
   type UsageEventInput,
 } from "./ledger-store";
 
@@ -341,5 +344,123 @@ describe("usage ledger store", () => {
     expect(
       result.rollups.every((row) => row.actorKind === "delegated" && row.accountKind === "work"),
     ).toBe(true);
+  });
+
+  it("folds stored worktree and sub-folder projects into their repository once", async () => {
+    const repo = "G:\\code\\app";
+    await upsertUsageEvents(
+      db,
+      [
+        event("root", { project: repo }),
+        event("sub", { project: `${repo}\\src-tauri`, source: "cli_log", sessionId: "cli" }),
+        event("tree", {
+          project: "C:\\Users\\me\\.bycoda\\worktrees\\app\\feat-review-d4bd8befc6390e53",
+          source: "cli_log",
+          sessionId: "cli-2",
+          slot: slot + 900,
+          timestampMs: timestampMs + 900_000,
+        }),
+      ],
+      now + 900_000,
+    );
+    const resolver = createUsageProjectResolver([repo, `${repo}\\src-tauri`]);
+    expect(await migrateUsageProjects(db, resolver, now + 900_000)).toBe(2);
+    expect(await migrateUsageProjects(db, resolver, now + 900_000)).toBe(0);
+
+    const result = await queryUsageLedger(
+      db,
+      "host",
+      { sinceMs: timestampMs - 5, untilMs: now + 900_000 },
+      now + 900_000,
+    );
+    expect(new Set(result.rollups.map((row) => row.project))).toEqual(new Set([repo]));
+    expect(new Set(result.sessions.map((row) => row.project))).toEqual(new Set([repo]));
+    expect(
+      await db.prepare("SELECT COUNT(DISTINCT project) AS n FROM usage_rollups_15m").get(),
+    ).toEqual({ n: 1 });
+  });
+
+  it("never shows a raw profile id as the account label", async () => {
+    const raw = "account-ee4f0373-d06c-406a-9eb3-135f622ab501";
+    await upsertUsageEvents(
+      db,
+      [
+        event("raw", { accountId: raw, accountLabel: raw }),
+        event("named", { accountId: "work", accountLabel: "Acme", sessionId: "other" }),
+      ],
+      now,
+    );
+    const plain = await queryUsageLedger(db, "host", window, now);
+    expect(plain.sessions.map((row) => [row.accountId, row.accountLabel]).sort()).toEqual([
+      [raw, "Account"],
+      ["work", "Acme"],
+    ]);
+    expect(plain.rollups.find((row) => row.accountId === raw)?.accountLabel).toBe("Account");
+    const renamed = await queryUsageLedger(
+      db,
+      "host",
+      window,
+      now,
+      new Map([[`claude:${raw}`, "Personal"]]),
+    );
+    expect(renamed.rollups.find((row) => row.accountId === raw)?.accountLabel).toBe("Personal");
+    expect(usageAccountLabel("default", "")).toBe("Default");
+    expect(usageAccountLabel(raw, "Former Client")).toBe("Former Client");
+  });
+});
+
+describe("usage project resolver", () => {
+  const monorepo = "G:\\Projects\\monorepo";
+  const resolver = createUsageProjectResolver([
+    "G:\\Projects",
+    monorepo,
+    "G:/Projects/monorepo",
+    `${monorepo}\\mobile`,
+    `${monorepo}\\src-tauri`,
+    "C:\\Users\\me\\.bycoda\\worktrees\\monorepo\\by-618c4cba-6bb188e9568886fc",
+    "/home/me/studio",
+  ]);
+
+  it.each([
+    [`${monorepo}\\src`, monorepo],
+    [`${monorepo}\\src-tauri\\src`, monorepo],
+    [`${monorepo}\\temp\\local\\film`, monorepo],
+    [`${monorepo}\\.claude\\worktrees\\ui-hardening\\src`, monorepo],
+    [
+      "C:\\Users\\me\\.bycoda\\worktrees\\monorepo\\feat-document-review-d4bd8befc6390e53",
+      monorepo,
+    ],
+    [
+      "C:\\Users\\me\\.bycoda\\worktrees\\monorepo\\by-618c4cba-6bb188e9568886fc\\mobile",
+      `${monorepo}\\mobile`,
+    ],
+    ["G:\\Projects\\monorepo-worktrees\\wtm-integration", monorepo],
+    ["G:\\Projects\\monorepo-wt-quota", monorepo],
+    ["g:/projects/MONOREPO/", monorepo],
+    [`${monorepo}\\mobile\\src\\features`, `${monorepo}\\mobile`],
+    ["/home/me/.codex/worktrees/1a2b/studio/src", "/home/me/studio"],
+    ["/home/me/.cursor/worktrees/unknown/feat-x", "/home/me/.cursor/worktrees/unknown"],
+    ["/home/me/other/src-tauri/src", "/home/me/other"],
+  ])("folds %s", (path, expected) => {
+    expect(resolver.resolve(path)).toBe(expected);
+  });
+
+  it.each([
+    "G:\\Projects\\Firisbe\\ui-tests",
+    `${monorepo}\\mobile`,
+    "/home/me/src/tool",
+    "",
+    "/project",
+  ])("keeps %s", (path) => {
+    expect(resolver.resolve(path)).toBe(path);
+  });
+
+  it("changes its fingerprint only with the repositories it anchors", () => {
+    expect(createUsageProjectResolver([monorepo, `${monorepo}\\src`]).fingerprint).toBe(
+      createUsageProjectResolver([monorepo]).fingerprint,
+    );
+    expect(createUsageProjectResolver([monorepo, "/x"]).fingerprint).not.toBe(
+      createUsageProjectResolver([monorepo]).fingerprint,
+    );
   });
 });

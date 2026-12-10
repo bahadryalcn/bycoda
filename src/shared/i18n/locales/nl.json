@@ -16739,5 +16739,7 @@
   "own {p0}": "eigen {p0}",
   "Whole period": "Hele periode",
   "Usage is limited to its newest records. Select a shorter interval.": "Gebruik is beperkt tot de nieuwste records. Kies een kortere periode.",
-  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sessies en hun subagents komen uit het Host-gebruiksregister. Totalen van een bovenliggende sessie bevatten de subagents; eigen agenttijd sluit ze uit."
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sessies en hun subagents komen uit het Host-gebruiksregister. Totalen van een bovenliggende sessie bevatten de subagents; eigen agenttijd sluit ze uit.",
+  "Top {p0}": "Top {p0}",
+  "Back to all days": "Terug naar alle dagen"
 }

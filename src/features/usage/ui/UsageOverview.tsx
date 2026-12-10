@@ -14,6 +14,7 @@ import {
 } from "react";
 import { dateTimeFormat, formatDate, t, useLocale } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
+import { Badge } from "../../../shared/ui/Badge";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Button } from "../../../shared/ui/Button";
@@ -22,7 +23,6 @@ import { Popover } from "../../../shared/ui/Popover";
 import { TabStrip } from "../../../shared/ui/Tabs";
 import { Select } from "../../../shared/ui/Select";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { Heading } from "../../../shared/ui/Heading";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { DateTimeRangePicker } from "../../../shared/ui/DateTimeRangePicker";
@@ -195,6 +195,53 @@ function searchTree(
 const presetWindow = (preset: Preset, now: number): UsageWindow =>
   usagePresetWindow(preset === "custom" ? "today" : preset, now);
 
+/** Compact label for a custom or drilled-down date/time window. */
+function formatCustomWindow(window: UsageWindow): string {
+  const start = new Date(window.start);
+  const end = new Date(window.end);
+  const singleDay =
+    start.getHours() === 0 &&
+    start.getMinutes() === 0 &&
+    end.getHours() === 0 &&
+    end.getMinutes() === 0 &&
+    window.end - window.start <= 86_400_000;
+  if (singleDay) {
+    return formatDate(window.start, { month: "short", day: "numeric" });
+  }
+  const sameDay =
+    start.getFullYear() === end.getFullYear() &&
+    start.getMonth() === end.getMonth() &&
+    start.getDate() === end.getDate();
+  if (sameDay) {
+    return `${formatDate(window.start, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })} – ${formatDate(window.end, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    })}`;
+  }
+  const hasTime =
+    start.getHours() !== 0 ||
+    start.getMinutes() !== 0 ||
+    end.getHours() !== 0 ||
+    end.getMinutes() !== 0;
+  const options = hasTime
+    ? ({
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      } as const)
+    : ({ month: "short", day: "numeric" } as const);
+  return `${formatDate(window.start, options)} – ${formatDate(window.end, options)}`;
+}
+
 function viewForSetting(revealed: string | null, fallback: string) {
   switch (revealed) {
     case "account-limits":
@@ -238,6 +285,7 @@ export function UsageOverview({
     setSelection({ revealed, view: viewForSetting(revealed, view) });
   }
   const [preset, setPreset] = useState<Preset>("30d");
+  const [lastStandardPreset, setLastStandardPreset] = useState<Exclude<Preset, "custom">>("30d");
   const [interval, setInterval] = useState<UsageWindow>(() => presetWindow("30d", Date.now()));
   const [appliedRefresh, setAppliedRefresh] = useState(refresh);
   // Update before committing effects, so a workspace refresh never queries the
@@ -281,6 +329,7 @@ export function UsageOverview({
       const intent = takeUsageViewIntent();
       if (!intent) return;
       setPreset(intent.preset);
+      if (intent.preset !== "custom") setLastStandardPreset(intent.preset);
       setInterval(intent.window);
       setFilters(intent.filters);
       setMetric(intent.metric);
@@ -598,6 +647,8 @@ export function UsageOverview({
     if (view === "limits") {
       result.provider.set("grok", usageProviderLabel("grok"));
       result.account.set("grok:default", usageProviderLabel("grok"));
+      result.provider.set("antigravity", usageProviderLabel("antigravity"));
+      result.account.set("antigravity:default", usageProviderLabel("antigravity"));
     }
     return result;
   }, [baseOptions, accounts, view]);
@@ -606,6 +657,7 @@ export function UsageOverview({
     provider: filters.provider.filter(
       (provider) =>
         provider === "grok" ||
+        provider === "antigravity" ||
         accounts.some(
           (account) =>
             account.provider === provider && (provider === "codex" || provider === "claude"),
@@ -614,6 +666,7 @@ export function UsageOverview({
     account: filters.account.filter(
       (key) =>
         key === "grok:default" ||
+        key === "antigravity:default" ||
         accounts.some(
           (account) =>
             `${account.provider}:${account.id}` === key &&
@@ -646,9 +699,34 @@ export function UsageOverview({
   };
   const chooseInterval = (next: UsageWindow) => {
     setPreset("custom");
-    setInterval({ start: Math.max(next.start, window.start), end: Math.min(next.end, window.end) });
+    setInterval({ start: next.start, end: next.end });
     setSelectedSession(null);
   };
+  const resetDateRange = () => {
+    setOpenDateRange(false);
+    setPreset(lastStandardPreset);
+    setInterval(presetWindow(lastStandardPreset, Date.now()));
+    setSelectedSession(null);
+  };
+  const removeFilter = (key: keyof UsageFilters, value: string) => {
+    setFilters((current) => ({
+      ...current,
+      [key]: current[key].filter((entry) => entry !== value),
+    }));
+    setSelectedSession(null);
+  };
+  const clearActiveBar = () => {
+    setFilters((current) =>
+      view === "limits" ? { ...current, provider: [], account: [] } : emptyUsageFilters(),
+    );
+    setSelectedSession(null);
+    if (preset === "custom") {
+      setOpenDateRange(false);
+      setPreset(lastStandardPreset);
+      setInterval(presetWindow(lastStandardPreset, Date.now()));
+    }
+  };
+  const showActiveBar = activeFilters.length > 0 || preset === "custom";
   const { unpriced, pricedTokens, activeDays, cacheSavings } = useMemo(
     () => usageSampleStats(filtered, pricing),
     [filtered, pricing],
@@ -796,7 +874,7 @@ export function UsageOverview({
         </Text>
         {/* One subline at most, always one line tall so tiles keep equal heights. What the numbers
         are ("API-equivalent, not billed", elapsed time) is stated in the data notes. */}
-        <Text as="small" size="caption" tone="secondary" leading="inherit">
+        <Text as="small" size="caption" tone="muted" leading="inherit">
           {subline ?? " "}
         </Text>
       </Button>
@@ -873,8 +951,10 @@ export function UsageOverview({
                   return;
                 }
                 setOpenDateRange(false);
-                setPreset(v as Preset);
-                setInterval(presetWindow(v as Preset, Date.now()));
+                const nextPreset = v as Exclude<Preset, "custom">;
+                setPreset(nextPreset);
+                setLastStandardPreset(nextPreset);
+                setInterval(presetWindow(nextPreset, Date.now()));
               }}
             />
             {preset === "custom" && (
@@ -951,6 +1031,53 @@ export function UsageOverview({
           </div>
         </div>
       </div>
+      {showActiveBar && (
+        <div role="region" aria-label={t("Filters")} className="usage-filter-chips">
+          {preset === "custom" && (
+            <Badge
+              size="xs"
+              icon={<Calendar aria-hidden strokeWidth={1.75} />}
+              onRemove={resetDateRange}
+              removeLabel={t("Remove {p0}", { p0: t("Date range") })}
+            >
+              {formatCustomWindow(window)}
+            </Badge>
+          )}
+          {activeFilters.map(({ key, value }) => {
+            const rawLabel =
+              key === "model"
+                ? modelDisplayName(value, modelProviders.get(value))
+                : key === "provider"
+                  ? usageProviderLabel(value)
+                  : usageLabel(options[key].get(value) ?? value);
+            const chipText = `${names[key]}: ${rawLabel}`;
+            const chipIcon =
+              key === "provider" || key === "account" ? (
+                <UsageProviderIdentity
+                  provider={key === "provider" ? value : value.split(":")[0]}
+                  label=""
+                />
+              ) : key === "model" ? (
+                <ModelLabel model={value} harness={modelProviders.get(value)} iconOnly size="xs" />
+              ) : undefined;
+            return (
+              <Badge
+                key={`${key}:${value}`}
+                size="xs"
+                truncate
+                icon={chipIcon}
+                onRemove={() => removeFilter(key, value)}
+                removeLabel={t("Remove {p0}", { p0: chipText })}
+              >
+                {chipText}
+              </Badge>
+            );
+          })}
+          <Button variant="ghost" size="xs" onClick={clearActiveBar}>
+            {t("Clear")}
+          </Button>
+        </div>
+      )}
       {openDateRange && preset === "custom" && (
         <Popover
           anchor={dateAnchor}
@@ -1066,7 +1193,7 @@ export function UsageOverview({
         otherMachines.length > 0 &&
         ((machineUsage.coveredSince !== null && machineUsage.coveredSince > since) ||
           machineUsage.truncated) && (
-          <Text as="p" size="caption" tone="secondary" leading="inherit">
+          <Text as="p" size="caption" tone="muted" leading="inherit">
             {machineUsage.truncated
               ? t("Other machines' usage is limited to its newest rows. Select a shorter interval.")
               : t("Other machines show at most their last 90 days of usage.")}
@@ -1099,7 +1226,7 @@ export function UsageOverview({
       {view !== "limits" && showAnalytics && (
         <>
           {prices === undefined && !isEmptyPeriod && (
-            <Text as="p" size="caption" tone="secondary" leading="inherit">
+            <Text as="p" size="caption" tone="muted" leading="inherit">
               {t("Using built-in prices while model prices load.")}
             </Text>
           )}
@@ -1107,7 +1234,7 @@ export function UsageOverview({
           {isEmptyPeriod ? (
             <EmptyState
               context="panel"
-              kind={activeFilters.length ? "filtered" : "empty"}
+              kind={activeFilters.length || preset === "custom" ? "filtered" : "empty"}
               illustration={activeFilters.length ? "search-empty" : "no-data"}
               description={
                 activeFilters.length
@@ -1122,18 +1249,24 @@ export function UsageOverview({
                     },
                     resetLabel: t("Reset filters"),
                   }
-                : {})}
+                : preset === "custom"
+                  ? {
+                      onReset: resetDateRange,
+                      resetLabel: t("Reset"),
+                    }
+                  : {})}
             />
           ) : null}
           {isEmptyPeriod
             ? null
             : view === "overview" && (
-                <>
+                <div className="usage-kpi-section">
                   <div role="group" aria-label={t("Chart metric")} className="usage-metrics">
                     {(["cost", "tokens", "duration"] as UsageMetric[]).map(metricTile)}
                   </div>
                   <Disclosure
                     size="sm"
+                    tone="muted"
                     className="usage-details-disclosure"
                     summary={t("Usage details")}
                     open={showDetails}
@@ -1147,7 +1280,7 @@ export function UsageOverview({
                     <Text
                       as="div"
                       size="caption"
-                      tone="secondary"
+                      tone="muted"
                       leading="inherit"
                       className="usage-facts"
                     >
@@ -1182,24 +1315,25 @@ export function UsageOverview({
                       </span>
                     </Text>
                   </Disclosure>
-                </>
+                </div>
               )}
           {!isEmptyPeriod && view === "overview" && actualResolution !== resolution && (
-            <Text as="p" leading="inherit" className="usage-muted">
+            <Text as="p" size="caption" tone="muted" leading="inherit">
               {t(
                 "The chart uses a coarser resolution to show the entire interval. Select a shorter range for more detail.",
               )}
             </Text>
           )}
-          {!isEmptyPeriod && !limitsOnly && view !== "limits" && (
+          {!isEmptyPeriod && !limitsOnly && view !== "limits" && view !== "projects" && (
             <div
               role="group"
               aria-label={t("Chart options")}
               className="usage-controls usage-chart-options"
             >
-              {/* The metric tiles choose the metric on Overview; the other views have no tiles. */}
+              {/* The metric tiles choose the metric on Overview; Time analysis chooses it here. */}
               {view !== "overview" && (
                 <Select
+                  hideLabel
                   controlWidth="compact"
                   label={t("Chart metric")}
                   value={metric}
@@ -1210,41 +1344,43 @@ export function UsageOverview({
                   }))}
                 />
               )}
-              {view !== "time" && (
-                <Select
-                  controlWidth="compact"
-                  label={t("Group by")}
-                  value={dimension}
-                  onValueChange={(v) => setDimension(v as UsageDimension)}
-                  options={(
-                    [
-                      "provider",
-                      "account",
-                      "accountKind",
-                      "actorKind",
-                      "model",
-                      "project",
-                      ...(otherMachines.length ? (["machine"] as const) : []),
-                    ] as const
-                  ).map((value) => ({
-                    value,
-                    label: names[value],
-                  }))}
-                />
-              )}
               {view === "overview" && (
-                <Select
-                  controlWidth="compact"
-                  label={t("Resolution")}
-                  value={resolution}
-                  onValueChange={(v) => setResolution(v as UsageResolution)}
-                  options={[
-                    { value: "15m", label: t("15 minutes") },
-                    { value: "hour", label: t("Hourly") },
-                    { value: "day", label: t("Daily") },
-                    { value: "week", label: t("Weekly") },
-                  ]}
-                />
+                <>
+                  <Select
+                    hideLabel
+                    controlWidth="compact"
+                    label={t("Group by")}
+                    value={dimension}
+                    onValueChange={(v) => setDimension(v as UsageDimension)}
+                    options={(
+                      [
+                        "provider",
+                        "account",
+                        "accountKind",
+                        "actorKind",
+                        "model",
+                        "project",
+                        ...(otherMachines.length ? (["machine"] as const) : []),
+                      ] as const
+                    ).map((value) => ({
+                      value,
+                      label: names[value],
+                    }))}
+                  />
+                  <Select
+                    hideLabel
+                    controlWidth="compact"
+                    label={t("Resolution")}
+                    value={resolution}
+                    onValueChange={(v) => setResolution(v as UsageResolution)}
+                    options={[
+                      { value: "15m", label: t("15 minutes") },
+                      { value: "hour", label: t("Hourly") },
+                      { value: "day", label: t("Daily") },
+                      { value: "week", label: t("Weekly") },
+                    ]}
+                  />
+                </>
               )}
             </div>
           )}
@@ -1296,19 +1432,55 @@ export function UsageOverview({
               metric={metric}
               window={window}
               onSelect={chooseInterval}
+              onClear={preset === "custom" ? resetDateRange : undefined}
               colors={providerColors}
             />
           )}
           {!isEmptyPeriod && view === "projects" && !metricUnavailable && (
             <>
               <div
-                className="usage-section-heading"
+                className="usage-projects-toolbar"
                 id="setting-provider-usage"
                 data-setting-id="provider-usage"
               >
-                <Heading size="item" level={3}>
-                  {t("Usage breakdown")}
-                </Heading>
+                <div
+                  role="group"
+                  aria-label={t("Chart options")}
+                  className="usage-controls usage-chart-options"
+                >
+                  <Select
+                    hideLabel
+                    controlWidth="compact"
+                    label={t("Chart metric")}
+                    value={metric}
+                    onValueChange={(v) => setMetric(v as UsageMetric)}
+                    options={metricKeys.map((value) => ({
+                      value,
+                      label: metricName(value),
+                    }))}
+                  />
+                  <Select
+                    hideLabel
+                    controlWidth="compact"
+                    label={t("Group by")}
+                    value={dimension}
+                    onValueChange={(v) => setDimension(v as UsageDimension)}
+                    options={(
+                      [
+                        "provider",
+                        "account",
+                        "accountKind",
+                        "actorKind",
+                        "model",
+                        "project",
+                        ...(otherMachines.length ? (["machine"] as const) : []),
+                      ] as const
+                    ).map((value) => ({
+                      value,
+                      label: names[value],
+                    }))}
+                  />
+                </div>
                 <div className="usage-controls usage-search-actions">
                   <SearchInput
                     appearance="field"
@@ -1331,30 +1503,18 @@ export function UsageOverview({
                   </Button>
                 </div>
               </div>
-              <div className="usage-overview-main">
-                <Contribution
-                  title={names[dimension]}
-                  rows={matchedRows}
-                  total={usageTotals(breakdown)[metric]}
-                  metric={metric}
-                  colors={colors}
-                  onSelect={(value) => chooseFilter(dimension, value)}
-                />
-                {/* Grouped by provider, the breakdown already is the provider share. */}
-                {dimension === "provider" ? null : (
-                  <UsageShare
-                    rows={providers}
-                    metric={metric}
-                    colors={providerColors}
-                    onSelect={(value) => chooseFilter("provider", value)}
-                    activeKey={filters.provider.length === 1 ? filters.provider[0] : null}
-                    onClear={() => setFilters((f) => ({ ...f, provider: [] }))}
-                  />
-                )}
-              </div>
+              <Contribution
+                title={names[dimension]}
+                rows={matchedRows}
+                total={usageTotals(breakdown)[metric]}
+                metric={metric}
+                colors={colors}
+                onSelect={(value) => chooseFilter(dimension, value)}
+              />
               <Disclosure
                 summary={t("Show as table")}
                 size="sm"
+                tone="muted"
                 open={showProjectTable}
                 onOpenChange={setShowProjectTable}
               >

@@ -6,7 +6,9 @@ import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { useState, type CSSProperties } from "react";
 import { formatDate, formatNumber, t, useLocale } from "../../../shared/i18n";
 import { EmptyState } from "../../../shared/ui/EmptyState";
+import { FailureState } from "../../../shared/ui/FailureState";
 import { Heading } from "../../../shared/ui/Heading";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Select } from "../../../shared/ui/Select";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
@@ -14,6 +16,7 @@ import { SortableDataTable } from "../../../shared/ui/SortableDataTable";
 import {
   accountDisplayLabel,
   providerAccountColorValue,
+  sharedCliAccount,
   type ProviderAccount,
 } from "../../providers/public/providerAccounts";
 import { useRateLimitHistory } from "../../providers/public/rateLimitHistory";
@@ -30,7 +33,10 @@ import { useUsageChartKind } from "../model/usageChartKinds";
 import { UsageProviderIdentity, usageProviderLabel } from "./UsageProviderIdentity";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 
-const accountKey = (account: ProviderAccount) => `${account.provider}:${account.id}`;
+type HistoryAccount =
+  | ProviderAccount
+  | (Omit<ProviderAccount, "provider"> & { provider: "antigravity" });
+const accountKey = (account: HistoryAccount) => `${account.provider}:${account.id}`;
 const KINDS: readonly RateLimitWindowKind[] = ["session", "weekly", "monthly"];
 const THREE_DAYS = 3 * 86_400_000;
 const observationTime = (value: number) =>
@@ -67,13 +73,24 @@ export function QuotaHistory({
   const [chartKind, setChartKind] = useUsageChartKind("quotaHistory");
   // The shared Disclosure keeps closed bodies mounted, so the table is only built while open.
   const [tableOpen, setTableOpen] = useState(false);
-  const knownAccounts = accounts.filter(
+  const antigravity = { ...sharedCliAccount("antigravity"), provider: "antigravity" as const };
+  const historyAccounts: HistoryAccount[] = history.some(
+    (sample) => sample.account === accountKey(antigravity),
+  )
+    ? [...accounts, antigravity]
+    : accounts;
+  const knownAccounts = historyAccounts.filter(
     (a) =>
       (!filters.provider.length || filters.provider.includes(a.provider)) &&
       (!filters.account.length || filters.account.includes(`${a.provider}:${a.id}`)),
   );
-  const accountLabel = (account: ProviderAccount) =>
-    `${usageProviderLabel(account.provider)} · ${accountDisplayLabel(account, accounts)}`;
+  const accountLabel = (account: HistoryAccount) => {
+    const name =
+      account.provider === "antigravity"
+        ? account.label || t("Default account")
+        : accountDisplayLabel(account, accounts);
+    return `${usageProviderLabel(account.provider)} · ${name}`;
+  };
   // Samples are used-based; the remaining toggle only changes what is shown.
   const shownValue = (used: number) => (showRemaining ? 100 - used : used);
   const unitLabel = showRemaining ? t("Remaining (%)") : t("Used (%)");
@@ -185,7 +202,11 @@ export function QuotaHistory({
                 style={{ "--surface-user-color": providerAccountColorValue(a) } as CSSProperties}
               />
               <UsageProviderIdentity provider={a.provider} label={accountLabel(a)} />
-              <Text size="inherit" tone="secondary" className="usage-quota-legend-value">
+              <Text
+                size="inherit"
+                tone={sample ? "secondary" : "muted"}
+                className="usage-quota-legend-value"
+              >
                 {sample ? formatQuotaPercent(shownValue(sample.used)) : t("No records")}
               </Text>
               <Text size="inherit" tone="muted" className="usage-quota-legend-time">
@@ -202,10 +223,10 @@ export function QuotaHistory({
             role="img"
             aria-label={`${t("Limit history")} (${unitLabel}): ${rows.length} ${t("recorded samples")}${latestSummary ? `. ${latestSummary}` : ""}`}
           >
-            <Text size="caption" tone="secondary" leading="inherit" className="usage-quota-max">
+            <Text size="caption" tone="muted" leading="inherit" className="usage-quota-max">
               100%
             </Text>
-            <Text size="caption" tone="secondary" leading="inherit" className="usage-quota-zero">
+            <Text size="caption" tone="muted" leading="inherit" className="usage-quota-zero">
               0%
             </Text>
             {segments.length ? (
@@ -256,7 +277,7 @@ export function QuotaHistory({
               );
             })}
           </div>
-          <Text as="p" leading="inherit" className="usage-quota-axis usage-muted">
+          <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-quota-axis">
             {axisTicks.map((tick, index) => (
               <span key={index}>{axisTime(tick, span)}</span>
             ))}
@@ -276,6 +297,7 @@ export function QuotaHistory({
                   className="usage-history-table"
                   role="region"
                   aria-label={t("Limit history")}
+                  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users must be able to scroll the table region
                   tabIndex={0}
                 >
                   <SortableDataTable
@@ -330,19 +352,24 @@ export function QuotaHistory({
             ) : null}
           </Disclosure>
         </>
-      ) : (
-        // Missing or unreadable history is not an empty one.
-        <EmptyState
+      ) : historyState === "loading" ? (
+        <LoadingText size="caption" tone="muted">
+          {t("Loading…")}
+        </LoadingText>
+      ) : historyState === "unavailable" || historyState === "error" ? (
+        <FailureState
           size="inline"
           description={
             historyState === "unavailable"
               ? t("This computer's Host does not keep limit history yet")
-              : historyState === "error"
-                ? t("Limit history could not be read")
-                : historyState === "loading"
-                  ? t("Loading…")
-                  : t("No limit history yet")
+              : t("Limit history could not be read")
           }
+        />
+      ) : (
+        <EmptyState
+          size="inline"
+          descriptionText={{ tone: "muted" }}
+          description={t("No limit history yet")}
         />
       )}
     </section>

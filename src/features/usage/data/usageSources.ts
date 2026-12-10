@@ -182,7 +182,7 @@ export function loadMachineUsage(
             machine,
             status: "ok",
             sinceMs: ledger.sinceMs,
-            truncated: ledger.coverage.truncatedRollups || ledger.coverage.truncatedSessions,
+            truncated: ledger.coverage.truncatedRollups,
             accounts: [],
             ledger,
           };

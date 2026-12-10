@@ -205,6 +205,15 @@ export function usageSamples(
   groupFor: (path: string) => { id: string; name: string } | null,
 ): UsageSample[] {
   return usage.flatMap(({ account, rows, machine = LOCAL_USAGE_MACHINE }) => {
+    const isLocal = machine.id === LOCAL_USAGE_MACHINE.id;
+    const accountKey =
+      isLocal || account.id.startsWith(`${machine.id}/`)
+        ? `${account.provider}:${account.id}`
+        : `${account.provider}:${machine.id}/${account.id}`;
+    const accountLabel =
+      isLocal || account.label.startsWith(`${machine.label} · `)
+        ? account.label
+        : `${machine.label} · ${account.label}`;
     const kind: UsageAccountKind = account.kind ?? "personal";
     return rows.map((row) => {
       const group = groupFor(row.project);
@@ -214,8 +223,8 @@ export function usageSamples(
         source: "logs" as const,
         at: row.slot * 1000,
         provider: account.provider,
-        account: `${account.provider}:${account.id}`,
-        accountLabel: account.label,
+        account: accountKey,
+        accountLabel,
         accountKind: kind,
         accountKindLabel: accountKindLabel(kind),
         actorKind: "main" as const,
@@ -367,6 +376,8 @@ export function usageBreakdown(
   metric: UsageMetric,
 ): UsageBreakdown[] {
   const rows = new Map<string, UsageBreakdown>();
+  const accountMeta =
+    dimension === "account" ? new Map<string, { machine: string; machineLabel: string }>() : null;
   for (const sample of samples) {
     const key = sampleDimensionKey(sample, dimension);
     const label =
@@ -392,13 +403,44 @@ export function usageBreakdown(
       logSamples: 0,
       timedSamples: 0,
     };
+    if (accountMeta && !accountMeta.has(key)) {
+      accountMeta.set(key, { machine: sample.machine, machineLabel: sample.machineLabel });
+    }
     addUsage(row, sample);
     if (sample.source === "logs") row.logSamples++;
     if (sample.duration > 0 || sample.source === "duration") row.timedSamples++;
     if (!sample.priced) row.unpricedTokens += sample.tokens;
     rows.set(key, row);
   }
-  return [...rows.values()].sort((a, b) => b[metric] - a[metric] || a.label.localeCompare(b.label));
+  const result = [...rows.values()];
+  if (accountMeta && result.length > 1) {
+    const machinesByLabel = new Map<string, Set<string>>();
+    for (const row of result) {
+      const machines = machinesByLabel.get(row.label) ?? new Set<string>();
+      machines.add(accountMeta.get(row.key)?.machine ?? "");
+      machinesByLabel.set(row.label, machines);
+    }
+    for (const row of result) {
+      const meta = accountMeta.get(row.key);
+      if (
+        (machinesByLabel.get(row.label)?.size ?? 0) > 1 &&
+        meta?.machineLabel &&
+        !row.label.startsWith(`${meta.machineLabel} · `)
+      ) {
+        row.label = `${meta.machineLabel} · ${row.label}`;
+      }
+    }
+    const countsByLabel = new Map<string, number>();
+    for (const row of result) countsByLabel.set(row.label, (countsByLabel.get(row.label) ?? 0) + 1);
+    for (const row of result) {
+      if ((countsByLabel.get(row.label) ?? 0) > 1) {
+        const separator = row.key.indexOf(":");
+        const accountId = separator < 0 ? row.key : row.key.slice(separator + 1);
+        if (accountId) row.label = `${row.label} (${accountId})`;
+      }
+    }
+  }
+  return result.sort((a, b) => b[metric] - a[metric] || a.label.localeCompare(b.label));
 }
 
 export function bucketStart(timestamp: number, resolution: UsageResolution): number {

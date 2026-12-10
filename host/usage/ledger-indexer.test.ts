@@ -7,7 +7,7 @@ import { USAGE_LEDGER_RETENTION_DAYS } from "../../src/shared/model/host-contrac
 import { StoreDatabase } from "../store-db";
 import { indexCliLogsIncremental, type CliAccountRoot } from "./ledger-indexer";
 import { initUsageLedgerTables } from "./ledger-schema";
-import { queryUsageLedger } from "./ledger-store";
+import { createUsageProjectResolver, queryUsageLedger, upsertUsageEvents } from "./ledger-store";
 
 const now = Date.parse("2026-12-10T12:00:00Z");
 const timestamp = new Date(now - 1000).toISOString();
@@ -267,5 +267,61 @@ describe("incremental CLI usage indexer", () => {
         output: expectedOutput,
       }),
     ]);
+  });
+
+  it("indexes worktree and sub-folder working directories under their repository", async () => {
+    const logs = (cwd: string, id: string) =>
+      line({
+        timestamp,
+        type: "assistant",
+        cwd,
+        message: { id, model: "opus", usage: { input_tokens: 5, output_tokens: 1 } },
+      });
+    await writeFile(
+      join(root, "worktree.jsonl"),
+      logs("/home/me/.bycoda/worktrees/app/feat-studio-zoom-lane-abebb87900cd8a3a", "a"),
+    );
+    await writeFile(join(root, "subdir.jsonl"), logs("/code/app/src-tauri", "b"));
+    // A row stored before the rules existed is folded by the migration as well.
+    await upsertUsageEvents(
+      db,
+      [
+        {
+          eventKey: "legacy",
+          source: "cli_log",
+          slot: Math.floor((now - 1000) / 900_000) * 900,
+          timestampMs: now - 1000,
+          provider: "claude",
+          accountId: "other",
+          accountLabel: "Other",
+          accountKind: "personal",
+          model: "opus",
+          project: "/code/app/src",
+          sessionId: "legacy",
+          parentSessionId: null,
+          actorKind: "main",
+          subagentId: null,
+          subagentLabel: null,
+          title: "",
+          durationMs: null,
+          input: 1,
+          output: 1,
+          cacheRead: null,
+          cacheWrite5m: null,
+          cacheWrite1h: null,
+        },
+      ],
+      now,
+    );
+    await indexCliLogsIncremental(
+      db,
+      [account("claude")],
+      now,
+      createUsageProjectResolver(["/code/app"]),
+    );
+    const result = await queryUsageLedger(db, "host", window, now);
+    expect(result.sessions).toHaveLength(3);
+    expect(new Set(result.sessions.map((row) => row.project))).toEqual(new Set(["/code/app"]));
+    expect(new Set(result.rollups.map((row) => row.project))).toEqual(new Set(["/code/app"]));
   });
 });

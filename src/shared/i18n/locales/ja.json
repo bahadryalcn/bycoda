@@ -16739,5 +16739,7 @@
   "own {p0}": "自身 {p0}",
   "Whole period": "期間全体",
   "Usage is limited to its newest records. Select a shorter interval.": "使用量は直近の記録に限定されています。より短い期間を選択してください。",
-  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "セッションとサブエージェントは Host の使用量台帳から取得します。親の合計にはサブエージェントが含まれ、自身のエージェント時間には含まれません。"
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "セッションとサブエージェントは Host の使用量台帳から取得します。親の合計にはサブエージェントが含まれ、自身のエージェント時間には含まれません。",
+  "Top {p0}": "上位 {p0}",
+  "Back to all days": "すべての日へ戻る"
 }

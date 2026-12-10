@@ -173,7 +173,7 @@ export function ContinuousUsageTable({
       <div className="usage-section-heading">
         <div className="flex min-w-0 items-center gap-2">
           {heading}
-          <Text as="span" leading="inherit" className="usage-muted">
+          <Text as="span" size="caption" tone="muted" leading="inherit" className="usage-muted">
             {rows.length === 1
               ? t("1 record")
               : t("{p0} records", { p0: formatNumber(rows.length) })}
@@ -225,9 +225,13 @@ export function ContinuousUsageTable({
             numeric: true,
             sortable: true,
             render: (_: unknown, row: Record<string, unknown>) =>
-              !available(row, key)
-                ? "—"
-                : `${key === "cost" && Number(row.unpricedTokens ?? row.unpricedTurns ?? 0) > 0 ? "≥ " : ""}${formatMetric(Number(row[key]), key)}`,
+              !available(row, key) ? (
+                <Text as="span" size="inherit" tone="muted" leading="inherit">
+                  —
+                </Text>
+              ) : (
+                `${key === "cost" && Number(row.unpricedTokens ?? row.unpricedTurns ?? 0) > 0 ? "≥ " : ""}${formatMetric(Number(row[key]), key)}`
+              ),
           })),
           ...(showShare
             ? [
@@ -235,10 +239,13 @@ export function ContinuousUsageTable({
                   key: "share",
                   label: t("Share of total"),
                   numeric: true,
-                  render: (_: unknown, row: Record<string, unknown>) =>
-                    shareKnown(row)
-                      ? formatUsagePercent(total ? (Number(row[metric]) / total) * 100 : 0)
-                      : "—",
+                  render: (_: unknown, row: Record<string, unknown>) => (
+                    <Text as="span" size="inherit" tone="muted" leading="inherit">
+                      {shareKnown(row)
+                        ? formatUsagePercent(total ? (Number(row[metric]) / total) * 100 : 0)
+                        : "—"}
+                    </Text>
+                  ),
                 },
               ]
             : []),
@@ -312,7 +319,7 @@ export function UsageDataNotes({
         <p>{t("Token timestamps have 15-minute precision. End time is exclusive.")}</p>
       </InfoPopover>
       {/* The trigger never stands alone: a visible name says what the icon opens. */}
-      <Text as="span" leading="inherit" className="usage-muted">
+      <Text as="span" size="caption" tone="muted" leading="inherit" className="usage-muted">
         {t("Data sources and coverage")}
         {unpriced.length > 0 && ` · ${t("Models without prices")}: ${unpriced.length}`}
       </Text>

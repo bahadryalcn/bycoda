@@ -5,12 +5,13 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { RevealedSetting } from "../../../shared/ui/settings";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const { invoke, fetchUsage, fetchPrices, exportCsv, chart } = vi.hoisted(() => ({
+const { invoke, fetchUsage, fetchPrices, exportCsv, chart, share } = vi.hoisted(() => ({
   invoke: vi.fn(),
   fetchUsage: vi.fn(),
   fetchPrices: vi.fn(),
   exportCsv: vi.fn(),
   chart: vi.fn(),
+  share: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 // The Host reads the recorded turns; `invoke` stands in for its `usage.turns.read` answer.
@@ -48,7 +49,10 @@ vi.mock("./UsageVisualizations", () => ({
     chart(props);
     return null;
   },
-  UsageShare: () => null,
+  UsageShare: (props: unknown) => {
+    share(props);
+    return null;
+  },
   Contribution: () => null,
   TimeDistribution: () => null,
 }));
@@ -446,4 +450,44 @@ it("preserves independent Grok provider and account filters for limits", async (
     provider: ["codex"],
     account: ["grok:default"],
   });
+});
+
+it("shows removable chips for active filters and custom drilldowns with a single-click Clear", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 10, 20));
+  await render(0);
+  expect(host.querySelector(".usage-filter-chips")).toBeNull();
+  await selectPreset("7d");
+  await selectPreset("custom");
+  const setCustom = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "Set custom interval",
+  )!;
+  await act(async () => setCustom.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Filters"]')!.click());
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((b) => b.textContent === "Select Provider Codex")!
+      .click(),
+  );
+  const chipBar = host.querySelector(".usage-filter-chips");
+  expect(chipBar).toBeTruthy();
+  expect(chipBar!.textContent).toContain("Provider: Codex");
+  const clearButton = [...chipBar!.querySelectorAll("button")].find(
+    (b) => b.textContent === "Clear",
+  )!;
+  expect(clearButton).toBeTruthy();
+  await act(async () => clearButton.click());
+  expect(host.querySelector(".usage-filter-chips")).toBeNull();
+  expect(host.querySelector<HTMLSelectElement>('[aria-label="Date range"]')?.value).toBe("7d");
+  expect(host.querySelector('[aria-label="Filters"]')).toBeTruthy();
+});
+
+it("keeps By provider share on Overview without duplicating it on Projects", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 10, 20));
+  await render(0);
+  expect(share).toHaveBeenCalled();
+  share.mockClear();
+  await act(async () =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === "Projects")!.click(),
+  );
+  expect(share).not.toHaveBeenCalled();
 });

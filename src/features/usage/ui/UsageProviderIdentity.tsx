@@ -67,14 +67,19 @@ export function UsageProviderIdentity({
   label?: string;
 }) {
   const provider = knownProvider(key) ? key : providerFromAccountKey(key);
+  const iconOnly = label === "";
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5">
+    <span
+      className={
+        iconOnly ? "inline-flex shrink-0 items-center" : "inline-flex min-w-0 items-center gap-1.5"
+      }
+    >
       {knownProvider(provider) && <HarnessIcon harness={provider} size="sm" className="shrink-0" />}
       <Text
         size="inherit"
         tone="inherit"
-        truncate={label !== ""}
-        className={label === "" ? "sr-only" : undefined}
+        truncate={!iconOnly}
+        className={iconOnly ? "sr-only" : undefined}
       >
         {label || usageProviderLabel(provider)}
       </Text>

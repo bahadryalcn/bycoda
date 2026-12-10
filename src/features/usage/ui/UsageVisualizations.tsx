@@ -131,7 +131,14 @@ function SeriesIdentity({ item, dimension }: { item: UsageBreakdown; dimension?:
 }
 
 /** One provider account's share of an hour, interval or the whole period. */
-export type UsageContributor = { key: string; provider: string; label: string; value: number };
+export type UsageContributor = {
+  key: string;
+  provider: string;
+  label: string;
+  value: number;
+  machine?: string;
+  machineLabel?: string;
+};
 
 /** Adds a sample to its account's contribution. */
 function addContributor(target: Map<string, UsageContributor>, sample: UsageSample, value: number) {
@@ -143,6 +150,8 @@ function addContributor(target: Map<string, UsageContributor>, sample: UsageSamp
       provider: sample.provider,
       label: sample.accountLabel,
       value,
+      machine: sample.machine,
+      machineLabel: sample.machineLabel,
     });
 }
 
@@ -156,24 +165,49 @@ export function ContributorBreakdown({
   metric: UsageMetric;
   limit?: number;
 }) {
-  const sorted = [...contributors].filter((entry) => entry.value > 0);
-  sorted.sort((a, b) => b.value - a.value);
-  if (!sorted.length) return null;
+  const positive = [...contributors].filter((entry) => entry.value > 0);
+  if (!positive.length) return null;
+  // Disambiguate colliding account labels across machines, then merge identical same-machine labels.
+  const baseDisplay = (entry: UsageContributor) =>
+    `${usageProviderLabel(entry.provider)} · ${usageLabel(entry.label)}`;
+  const machinesByDisplay = new Map<string, Set<string>>();
+  for (const entry of positive) {
+    const name = baseDisplay(entry);
+    const machines = machinesByDisplay.get(name) ?? new Set<string>();
+    machines.add(entry.machine ?? "");
+    machinesByDisplay.set(name, machines);
+  }
+  const merged = new Map<string, UsageContributor & { displayLabel: string }>();
+  for (const entry of positive) {
+    const name = baseDisplay(entry);
+    const distinctMachines = (machinesByDisplay.get(name)?.size ?? 0) > 1;
+    const translatedLabel = usageLabel(entry.label);
+    const translatedMachine = entry.machineLabel ? usageLabel(entry.machineLabel) : "";
+    const displayLabel =
+      distinctMachines &&
+      translatedMachine &&
+      !translatedLabel.startsWith(`${translatedMachine} · `)
+        ? `${usageProviderLabel(entry.provider)} · ${translatedMachine} · ${translatedLabel}`
+        : name;
+    const existing = merged.get(displayLabel);
+    if (existing) existing.value += entry.value;
+    else merged.set(displayLabel, { ...entry, displayLabel });
+  }
+  const sorted = [...merged.values()].sort((a, b) => b.value - a.value);
   return (
     <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
       {sorted.slice(0, limit).map((entry) => (
-        <span key={entry.key} className="inline-flex min-w-0 items-center gap-1">
-          <UsageProviderIdentity
-            provider={entry.provider}
-            label={`${usageProviderLabel(entry.provider)} · ${usageLabel(entry.label)}`}
-          />
+        <span key={entry.displayLabel} className="inline-flex min-w-0 items-center gap-1">
+          <UsageProviderIdentity provider={entry.provider} label={entry.displayLabel} />
           <Text as="strong" size="inherit" tone="primary" weight="medium">
             {formatMetric(entry.value, metric)}
           </Text>
         </span>
       ))}
       {sorted.length > limit ? (
-        <span>{t("+{p0} records", { p0: formatNumber(sorted.length - limit) })}</span>
+        <Text as="span" size="inherit" tone="muted" leading="inherit">
+          {t("+{p0} records", { p0: formatNumber(sorted.length - limit) })}
+        </Text>
       ) : null}
     </span>
   );
@@ -276,7 +310,7 @@ export function UsageTrend({
           <Heading size="item" level={3}>
             {t("Usage over time")}
           </Heading>
-          <Text as="p" leading="inherit" className="usage-muted">
+          <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-muted">
             {subtitle}
           </Text>
         </div>
@@ -286,7 +320,7 @@ export function UsageTrend({
       </div>
       {buckets.length === 1 ? (
         <div className="usage-single-period">
-          <Text as="p" leading="inherit" className="usage-muted">
+          <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-muted">
             {formatBucket(buckets[0].start, resolution)} –{" "}
             {formatBucket(buckets[0].end, resolution)}
           </Text>
@@ -321,7 +355,7 @@ export function UsageTrend({
                 variant="ghost"
                 size="sm"
                 aria-pressed={!hiddenSeries.includes(item.key)}
-                textTone={hiddenSeries.includes(item.key) ? "secondary" : undefined}
+                textTone={hiddenSeries.includes(item.key) ? "muted" : undefined}
                 onClick={() =>
                   setHiddenSeries((hidden) =>
                     hidden.includes(item.key)
@@ -521,7 +555,7 @@ export function UsageShare({
                 <Text
                   as="span"
                   size="caption"
-                  tone={available ? "primary" : "secondary"}
+                  tone={available ? "primary" : "muted"}
                   weight="medium"
                   leading="inherit"
                 >
@@ -529,7 +563,7 @@ export function UsageShare({
                     ? "—"
                     : `${metric === "cost" && row.unpricedTokens > 0 ? "≥ " : ""}${formatMetric(row[metric], metric)}`}
                 </Text>
-                <Text as="span" size="caption" tone="secondary" leading="inherit">
+                <Text as="span" size="caption" tone="muted" leading="inherit">
                   {share === null ? "—" : formatUsagePercent(share)}
                 </Text>
               </Button>
@@ -590,11 +624,11 @@ export function Contribution({
           )}
           {usageLabel(row.label)}
         </Button>
-        <Text size="caption" tone={available ? "primary" : "secondary"} leading="inherit">
+        <Text size="caption" tone={available ? "primary" : "muted"} leading="inherit">
           {!available
             ? "—"
             : `${metric === "cost" && row.unpricedTokens > 0 ? "≥ " : ""}${formatMetric(row[metric], metric)}`}{" "}
-          <Text as="small" size="inherit" tone="secondary">
+          <Text as="small" size="inherit" tone="muted">
             {share === null ? "—" : formatUsagePercent(share)}
           </Text>
         </Text>
@@ -739,12 +773,15 @@ export function TimeDistribution({
   samples,
   metric,
   onSelect,
+  onClear,
   window,
   colors,
 }: {
   samples: UsageSample[];
   metric: UsageMetric;
   onSelect: (window: UsageWindow) => void;
+  /** Optional parent reset callback when clearing a day/hour drilldown. */
+  onClear?: () => void;
   window: UsageWindow;
   /** Provider and account colours; other groups take a stable derived colour. */
   colors?: Colors;
@@ -752,12 +789,74 @@ export function TimeDistribution({
   const locale = useLocale();
   const [hourlyKind, setHourlyKind] = useUsageChartKind("hourly");
   const [weekOffset, setWeekOffset] = useState(0);
-  // Week paging counts back from the period end, so a new period starts on its latest week.
+  // Week paging and drilldown history sync synchronously when the parent window changes.
   const [pagedWindow, setPagedWindow] = useState(window);
+  const [drilldownStack, setDrilldownStack] = useState<
+    { previous: UsageWindow; selected: UsageWindow }[]
+  >([]);
+  const [pendingTransition, setPendingTransition] = useState<
+    | { kind: "push"; previous: UsageWindow; selected: UsageWindow }
+    | {
+        kind: "pop";
+        target: UsageWindow;
+        remaining: { previous: UsageWindow; selected: UsageWindow }[];
+      }
+    | null
+  >(null);
   if (pagedWindow.start !== window.start || pagedWindow.end !== window.end) {
     setPagedWindow(window);
     setWeekOffset(0);
+    setPendingTransition(null);
+    if (
+      pendingTransition?.kind === "push" &&
+      pendingTransition.selected.start === window.start &&
+      pendingTransition.selected.end === window.end
+    ) {
+      setDrilldownStack([
+        ...drilldownStack,
+        { previous: pendingTransition.previous, selected: pendingTransition.selected },
+      ]);
+    } else if (
+      pendingTransition?.kind === "pop" &&
+      pendingTransition.target.start === window.start &&
+      pendingTransition.target.end === window.end
+    ) {
+      setDrilldownStack(pendingTransition.remaining);
+    } else {
+      setDrilldownStack([]);
+    }
   }
+  const isDrilldownActive =
+    drilldownStack.length > 0 || (onClear != null && window.end - window.start < 86_400_000);
+  const popDrilldown = () => {
+    const top = drilldownStack[drilldownStack.length - 1];
+    if (!top) {
+      onClear?.();
+      return;
+    }
+    const remaining = drilldownStack.slice(0, -1);
+    setPendingTransition({ kind: "pop", target: top.previous, remaining });
+    if (onClear && remaining.length === 0) onClear();
+    else onSelect(top.previous);
+  };
+  const resetDrilldown = () => {
+    const rootWindow = drilldownStack[0]?.previous;
+    if (!rootWindow) {
+      onClear?.();
+      return;
+    }
+    setPendingTransition({ kind: "pop", target: rootWindow, remaining: [] });
+    if (onClear) onClear();
+    else onSelect(rootWindow);
+  };
+  const drillIntoWindow = (next: UsageWindow) => {
+    if (drilldownStack.length > 0 && next.start === window.start && next.end === window.end) {
+      popDrilldown();
+      return;
+    }
+    setPendingTransition({ kind: "push", previous: window, selected: next });
+    onSelect(next);
+  };
   const [intervalMode, setIntervalMode] = useState<"clock" | UsageResolution>("clock");
   const [groupBy, setGroupBy] = useState<TimeGroup>("none");
   // The hovered or focused bar; its provider and account breakdown shows under the chart.
@@ -841,6 +940,15 @@ export function TimeDistribution({
     // Account buckets carry every account's share of each interval; the grouped buckets the stacks.
     const byAccount = usageBuckets(samples, window, chronologicalResolution, "account", metric);
     const accountLabels = new Map(byAccount.series.map((entry) => [entry.key, entry.label]));
+    const accountMachines = new Map<string, { machine: string; machineLabel: string }>();
+    for (const sample of samples) {
+      if (!accountMachines.has(sample.account)) {
+        accountMachines.set(sample.account, {
+          machine: sample.machine,
+          machineLabel: sample.machineLabel,
+        });
+      }
+    }
     const grouped =
       groupBy === "none"
         ? null
@@ -873,6 +981,8 @@ export function TimeDistribution({
             provider: providerFromAccountKey(key),
             label: accountLabels.get(key) ?? key,
             value: values[metric],
+            machine: accountMachines.get(key)?.machine,
+            machineLabel: accountMachines.get(key)?.machineLabel,
           },
         ]),
       ),
@@ -933,7 +1043,7 @@ export function TimeDistribution({
               <Heading size="item" level={3}>
                 {t("Usage over time")}
               </Heading>
-              <Text as="p" leading="inherit" className="usage-muted">
+              <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-muted">
                 {metricName(metric)}
                 {/* The line chart has no average readout of its own, so the header carries it. */}
                 {hourlyKind === "line"
@@ -1078,7 +1188,7 @@ export function TimeDistribution({
               <Heading size="item" level={3}>
                 {t("Daily activity")}
               </Heading>
-              <Text as="span" leading="inherit">
+              <Text as="span" size="caption" tone="muted" leading="inherit">
                 {t("Latest 90 days within the selected interval")}
               </Text>
             </div>
@@ -1094,7 +1204,7 @@ export function TimeDistribution({
               formatValue={(value) => formatMetric(value, metric)}
               onSelectDate={(date) => {
                 const start = new Date(`${date}T00:00:00`).getTime();
-                onSelect({
+                drillIntoWindow({
                   start: Math.max(start, window.start),
                   end: Math.min(addDays(start, 1), window.end),
                 });
@@ -1115,7 +1225,7 @@ export function TimeDistribution({
             <Heading size="item" level={3}>
               {t("Day and hour activity")}
             </Heading>
-            <Text as="p" leading="inherit" className="usage-muted">
+            <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-muted">
               {t("Week {p0} of {p1}", {
                 p0: formatNumber(page + 1),
                 p1: formatNumber(weekStarts.length),
@@ -1124,43 +1234,63 @@ export function TimeDistribution({
               {metricName(metric)}
             </Text>
           </div>
-          <div className="usage-week-nav">
-            <Button
-              variant="ghost"
-              iconOnly
-              label={t("Previous week")}
-              disabled={page === 0}
-              disabledReason={t("This is the first week of the period.")}
-              onClick={() => setWeekOffset((value) => value + 1)}
-            >
-              <ChevronLeft className="icon-sm" />
-            </Button>
-            <Text as="span" size="caption" tone="secondary" leading="inherit">
-              {formatDate(from, { month: "short", day: "numeric", weekday: "short" })} –{" "}
-              {formatDate(dates[dates.length - 1], {
-                month: "short",
-                day: "numeric",
-                weekday: "short",
-              })}
-            </Text>
-            <Button
-              variant="ghost"
-              iconOnly
-              label={t("Next week")}
-              disabled={page === weekStarts.length - 1}
-              disabledReason={t("This is the last week of the period.")}
-              onClick={() => setWeekOffset((value) => Math.max(0, value - 1))}
-            >
-              <ChevronRight className="icon-sm" />
-            </Button>
+          <div className="usage-controls">
+            {isDrilldownActive && (
+              <Button
+                variant="ghost"
+                size="sm"
+                startIcon={<ChevronLeft className="icon-sm" />}
+                onClick={resetDrilldown}
+              >
+                {t("Back to all days")}
+              </Button>
+            )}
+            <div className="usage-week-nav">
+              <Button
+                variant="ghost"
+                iconOnly
+                label={t("Previous week")}
+                disabled={page === 0}
+                disabledReason={t("This is the first week of the period.")}
+                onClick={() => setWeekOffset((value) => value + 1)}
+              >
+                <ChevronLeft className="icon-sm" />
+              </Button>
+              <Text as="span" size="caption" tone="muted" leading="inherit">
+                {formatDate(from, { month: "short", day: "numeric", weekday: "short" })} –{" "}
+                {formatDate(dates[dates.length - 1], {
+                  month: "short",
+                  day: "numeric",
+                  weekday: "short",
+                })}
+              </Text>
+              <Button
+                variant="ghost"
+                iconOnly
+                label={t("Next week")}
+                disabled={page === weekStarts.length - 1}
+                disabledReason={t("This is the last week of the period.")}
+                onClick={() => setWeekOffset((value) => Math.max(0, value - 1))}
+              >
+                <ChevronRight className="icon-sm" />
+              </Button>
+            </div>
           </div>
         </div>
         <HeatScale className="mt-2" />
-        <Text as="p" size="caption" tone="secondary" leading="inherit" className="mt-1">
-          {t("Colors are relative to the busiest hour of the period.")}
-        </Text>
         <div
-          className="usage-week-grid"
+          className={[
+            "usage-week-grid",
+            dates.length === 1
+              ? "max-w-xs"
+              : dates.length === 2
+                ? "max-w-md"
+                : dates.length === 3
+                  ? "max-w-xl"
+                  : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           ref={hourGrid}
           role="grid"
           aria-label={t("Day and hour activity")}
@@ -1181,13 +1311,13 @@ export function TimeDistribution({
           }
         >
           <div role="row" className="usage-week-row">
-            <Text size="caption" tone="secondary" leading="inherit" role="columnheader">
+            <Text size="caption" tone="muted" leading="inherit" role="columnheader">
               {t("Time")}
             </Text>
             {dates.map((date) => (
               <Text
                 size="caption"
-                tone="secondary"
+                tone="muted"
                 leading="inherit"
                 key={date}
                 role="columnheader"
@@ -1206,7 +1336,7 @@ export function TimeDistribution({
           </div>
           {hours.map((hour, rowIndex) => (
             <div role="row" className="usage-week-row" key={hour.key}>
-              <Text size="caption" tone="secondary" leading="inherit" role="rowheader">
+              <Text size="caption" tone="muted" leading="inherit" role="rowheader">
                 {hour.label}
               </Text>
               {dates.map((day, columnIndex) => {
@@ -1217,11 +1347,28 @@ export function TimeDistribution({
                 end.setHours(rowIndex + 1);
                 const key = `${rowIndex}:${columnIndex}`;
                 const outside = isHourOutside(day, rowIndex, window);
+                const cellStart = Math.max(start.getTime(), window.start);
+                const cellEnd = Math.min(end.getTime(), window.end);
+                const isSelectedCell =
+                  isDrilldownActive &&
+                  !outside &&
+                  cellStart === window.start &&
+                  cellEnd === window.end;
                 const state = hourCellState({
                   amount,
                   outside,
                   unpriced: unpricedHours.has(`${dayKey(day)}:${rowIndex}`),
                 });
+                const level =
+                  state === "outside" || state === "unavailable" || amount === 0
+                    ? 0
+                    : amount / maximum <= 0.25
+                      ? 1
+                      : amount / maximum <= 0.5
+                        ? 2
+                        : amount / maximum <= 0.75
+                          ? 3
+                          : 4;
                 const when = formatBucket(start.getTime(), "hour");
                 const reading =
                   state === "outside"
@@ -1236,24 +1383,24 @@ export function TimeDistribution({
                     variant="item"
                     motion="none"
                     className="usage-hour-cell"
-                    textTone={amount > 0 && amount / maximum > 0.75 ? "on-solid" : "primary"}
+                    selected={isSelectedCell}
+                    aria-selected={isSelectedCell || undefined}
+                    textTone={
+                      state === "unavailable" || state === "outside"
+                        ? "muted"
+                        : level === 4
+                          ? "on-solid"
+                          : level === 1
+                            ? "secondary"
+                            : "primary"
+                    }
                     disabled={outside}
                     disabledReason={t("Outside the selected period.")}
                     tabIndex={defaultHour === key ? 0 : -1}
                     data-usage-hour={key}
                     data-state={state}
-                    data-level={
-                      state === "outside" || state === "unavailable" || amount === 0
-                        ? 0
-                        : amount / maximum <= 0.25
-                          ? 1
-                          : amount / maximum <= 0.5
-                            ? 2
-                            : amount / maximum <= 0.75
-                              ? 3
-                              : 4
-                    }
-                    aria-label={`${when}: ${reading}${outside ? "" : `. ${t("Select to filter to this hour.")}`}`}
+                    data-level={level}
+                    aria-label={`${when}: ${reading}${outside ? "" : `. ${isSelectedCell ? t("Clear selection") : t("Select to filter to this hour.")}`}`}
                     tooltip={`${when}: ${reading}`}
                     tooltipWide
                     tooltipDetails={[
@@ -1264,10 +1411,9 @@ export function TimeDistribution({
                       />,
                     ]}
                     onClick={() =>
-                      onSelect({
-                        start: Math.max(start.getTime(), window.start),
-                        end: Math.min(end.getTime(), window.end),
-                      })
+                      isSelectedCell
+                        ? popDrilldown()
+                        : drillIntoWindow({ start: cellStart, end: cellEnd })
                     }
                     onKeyDown={(event) => {
                       // Home/End jump along the row; with Ctrl they jump along the column.
@@ -1311,7 +1457,7 @@ export function TimeDistribution({
                       {state === "unavailable"
                         ? "—"
                         : amount > 0
-                          ? `${state === "partial" ? "≥ " : ""}${formatMetricTick(amount, metric)}`
+                          ? formatMetricTick(amount, metric)
                           : ""}
                     </Text>
                   </Button>

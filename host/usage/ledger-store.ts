@@ -10,6 +10,7 @@ import {
   type UsageLedgerRollupRow,
   type UsageLedgerSessionRow,
 } from "../../src/shared/model/host-contracts/usage-ledger";
+import { createHash } from "node:crypto";
 import { withLedgerTransaction, type LedgerDb } from "./ledger-schema";
 
 export type UsageEventInput = {
@@ -203,6 +204,242 @@ export async function migrateCliUsageIdentities(db: LedgerDb, nowMs: number) {
   });
 }
 
+/** Bumped when the project folding rules change so stored projects are folded again. */
+const PROJECT_RULES_VERSION = "1";
+const PROJECT_ROOTS_KEY = "project_roots";
+const PROJECT_MIGRATION_SLOTS = 96;
+/**
+ * Folders that belong to the repository around them. A working directory inside one of them (or a
+ * registered "project" that is one) counts as its repository, so `src` or `src-tauri` never
+ * becomes a project of its own. Nested repositories such as `mobile` stay separate.
+ */
+const REPO_SUBDIRS = new Set([
+  "src",
+  "src-tauri",
+  "host",
+  "apps",
+  "packages",
+  "crates",
+  "lib",
+  "scripts",
+  "docs",
+  "test",
+  "tests",
+  "public",
+  "temp",
+  "tmp",
+  "node_modules",
+  "dist",
+  "build",
+  "target",
+  ".claude",
+  ".agents",
+  ".github",
+]);
+
+type ProjectPath = { parts: string[]; windows: boolean; key: string };
+
+function projectPath(path: string): ProjectPath {
+  const forward = path.replace(/\\/g, "/").replace(/(.)\/+$/, "$1");
+  const windows = path.includes("\\") || /^[A-Za-z]:/.test(forward) || forward.startsWith("//");
+  return { parts: forward.split("/"), windows, key: windows ? forward.toLowerCase() : forward };
+}
+
+function fromParts(parts: readonly string[], windows: boolean): ProjectPath {
+  const joined = parts.join("/");
+  return { parts: [...parts], windows, key: windows ? joined.toLowerCase() : joined };
+}
+
+function displayOf(path: ProjectPath) {
+  const joined = path.parts.join("/");
+  return path.windows ? joined.replace(/\//g, "\\") : joined;
+}
+
+const inside = (path: ProjectPath, root: ProjectPath) =>
+  path.key === root.key || path.key.startsWith(`${root.key}/`);
+
+/**
+ * Folds a working directory inside a worktree to its repository: Claude Code's
+ * `<repo>/.claude/worktrees/<name>`, app stores `~/.<app>/worktrees/<project>/<name>` (or
+ * `<hash>/<project>`), `<repo>/.worktrees/<name>`, `<repo>-worktrees/<name>` and a registered
+ * repository's `<repo>-wt-<name>` sibling. Returns null when the path is no worktree.
+ */
+function foldWorktree(
+  path: ProjectPath,
+  byName: ReadonlyMap<string, ProjectPath | null>,
+  roots: ReadonlySet<string>,
+): ProjectPath | null {
+  const { parts, windows } = path;
+  const named = (name: string | undefined) => (name ? byName.get(name.toLowerCase()) : undefined);
+  for (let index = 1; index < parts.length; index++) {
+    const segment = parts[index].toLowerCase();
+    const rest = (from: number) => parts.slice(from);
+    if (segment === "worktrees" && parts[index - 1].startsWith(".") && index + 1 < parts.length) {
+      if (parts[index - 1].toLowerCase() === ".claude")
+        return fromParts([...parts.slice(0, index - 1), ...rest(index + 2)], windows);
+      const project = named(parts[index + 1]);
+      if (project && index + 2 < parts.length)
+        return fromParts([...project.parts, ...rest(index + 3)], project.windows);
+      const nested = named(parts[index + 2]);
+      if (nested) return fromParts([...nested.parts, ...rest(index + 3)], nested.windows);
+      if (index + 2 >= parts.length) return null;
+      // Unregistered repository: `<project>/<name>` or `<hash>/<project>` names it.
+      const hashed = /^[0-9a-f]{4,}$/i.test(parts[index + 1]);
+      return fromParts(parts.slice(0, index + (hashed ? 3 : 2)), windows);
+    }
+    if (segment === ".worktrees" && index + 1 < parts.length)
+      return fromParts([...parts.slice(0, index), ...rest(index + 2)], windows);
+    const base = /^(.+)-worktrees$/i.exec(parts[index]);
+    if (base && index + 1 < parts.length)
+      return fromParts([...parts.slice(0, index), base[1], ...rest(index + 2)], windows);
+    const sibling = /^(.+?)-wt-./i.exec(parts[index]);
+    if (sibling) {
+      const owner = fromParts([...parts.slice(0, index), sibling[1]], windows);
+      if (roots.has(owner.key)) return fromParts([...owner.parts, ...rest(index + 1)], windows);
+    }
+  }
+  return null;
+}
+
+export type UsageProjectResolver = {
+  /** Repository a recorded working directory belongs to, in native separators. */
+  resolve(path: string): string;
+  /** Changes whenever the folding of stored projects could change. */
+  fingerprint: string;
+};
+
+/**
+ * Resolves working directories to the repository they belong to, using the Host's registered
+ * project folders as anchors. Worktrees (also deleted ones, by path layout) fold into their
+ * repository and repository sub-folders such as `src` into the repository around them.
+ */
+export function createUsageProjectResolver(knownRoots: readonly string[]): UsageProjectResolver {
+  const candidates = new Map<string, ProjectPath>();
+  for (const root of knownRoots) {
+    if (!root.trim()) continue;
+    const path = projectPath(root);
+    if (!candidates.has(path.key)) candidates.set(path.key, path);
+  }
+  const keys = new Set(candidates.keys());
+  const canonical: ProjectPath[] = [];
+  for (const path of [...candidates.values()].sort((a, b) => a.parts.length - b.parts.length)) {
+    if (foldWorktree(path, new Map(), keys)) continue;
+    const owner = canonical
+      .filter((root) => root.key !== path.key && inside(path, root))
+      .sort((a, b) => b.parts.length - a.parts.length)[0];
+    if (owner && REPO_SUBDIRS.has(path.parts[owner.parts.length].toLowerCase())) continue;
+    canonical.push(path);
+  }
+  const byName = new Map<string, ProjectPath | null>();
+  for (const root of canonical) {
+    const name = root.parts.at(-1)?.toLowerCase();
+    if (name) byName.set(name, byName.has(name) ? null : root);
+  }
+  const canonicalKeys = new Set(canonical.map((root) => root.key));
+  const cache = new Map<string, string>();
+
+  function fold(path: ProjectPath): ProjectPath {
+    const owner = canonical
+      .filter((root) => inside(path, root))
+      .sort((a, b) => b.parts.length - a.parts.length)[0];
+    if (owner) {
+      const next = path.parts[owner.parts.length];
+      if (next === undefined || REPO_SUBDIRS.has(next.toLowerCase())) return owner;
+    }
+    let parts = path.parts;
+    while (parts.length > 2 && REPO_SUBDIRS.has(parts[parts.length - 1].toLowerCase()))
+      parts = parts.slice(0, -1);
+    const stripped = fromParts(parts, path.windows);
+    return canonical.find((root) => root.key === stripped.key) ?? stripped;
+  }
+
+  return {
+    fingerprint: createHash("sha1")
+      .update([PROJECT_RULES_VERSION, ...canonical.map((root) => root.key).sort()].join("\n"))
+      .digest("hex"),
+    resolve(raw) {
+      if (!raw.includes("/") && !raw.includes("\\")) return raw;
+      const hit = cache.get(raw);
+      if (hit !== undefined) return hit;
+      const path = projectPath(raw);
+      const resolved = displayOf(fold(foldWorktree(path, byName, canonicalKeys) ?? path));
+      if (cache.size >= 4096) cache.clear();
+      cache.set(raw, resolved);
+      return resolved;
+    },
+  };
+}
+
+/**
+ * Re-folds stored projects whenever the Host's project folders or folding rules change, so
+ * worktree and sub-folder rows written before are counted under their repository. Each slot
+ * batch is its own bounded writer scope; an interrupted run resumes on the next index.
+ */
+export async function migrateUsageProjects(
+  db: LedgerDb,
+  resolver: UsageProjectResolver,
+  nowMs: number,
+): Promise<number> {
+  const done = await db
+    .prepare("SELECT value FROM usage_ledger_meta WHERE key = ?")
+    .get(PROJECT_ROOTS_KEY);
+  if (done?.value === resolver.fingerprint) return 0;
+  const renames = (await db.prepare("SELECT DISTINCT project FROM usage_events").all())
+    .map((row) => String(row.project))
+    .map((project) => [project, resolver.resolve(project)] as const)
+    .filter(([project, resolved]) => project !== resolved);
+  let changed = 0;
+  if (renames.length) {
+    const pairs = JSON.stringify(renames);
+    const olds = "SELECT json_extract(value, '$[0]') FROM json_each(?)";
+    const slots = (
+      await db
+        .prepare(`SELECT DISTINCT slot FROM usage_events WHERE project IN (${olds}) ORDER BY slot`)
+        .all(pairs)
+    ).map((row) => Number(row.slot));
+    for (let index = 0; index < slots.length; index += PROJECT_MIGRATION_SLOTS) {
+      const batch = slots.slice(index, index + PROJECT_MIGRATION_SLOTS);
+      changed += await withLedgerTransaction(db, async () => {
+        const result = await db
+          .prepare(`
+          UPDATE usage_events SET updated_at = ?, project = (
+            SELECT json_extract(value, '$[1]') FROM json_each(?)
+            WHERE json_extract(value, '$[0]') = usage_events.project
+          )
+          WHERE slot IN (SELECT value FROM json_each(?)) AND project IN (${olds})
+        `)
+          .run(nowMs, pairs, JSON.stringify(batch), pairs);
+        await rebuildSlots(db, batch, nowMs);
+        return Number(result.changes);
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+  await withLedgerTransaction(db, async () => {
+    await db
+      .prepare(`
+      INSERT INTO usage_ledger_meta (key, value) VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `)
+      .run(PROJECT_ROOTS_KEY, resolver.fingerprint);
+  });
+  return changed;
+}
+
+/** Profile directory ids (`account-<uuid>`) are storage names, never a label to show. */
+const RAW_ACCOUNT_ID = /^account-[0-9a-f]{8}-[0-9a-f-]{4,}$/i;
+
+/** Display label of a ledger account: the current owner-given name, else a clean fallback. */
+export function usageAccountLabel(
+  accountId: string,
+  label: string | null | undefined,
+  current?: string,
+): string {
+  for (const candidate of [current, label])
+    if (candidate && !RAW_ACCOUNT_ID.test(candidate)) return candidate;
+  return accountId === "default" ? "Default" : "Account";
+}
+
 export async function upsertUsageEvents(
   db: LedgerDb,
   events: readonly UsageEventInput[],
@@ -366,7 +603,17 @@ export async function queryUsageLedger(
   environmentId: string,
   params: UsageLedgerQueryParams,
   nowMs = Date.now(),
+  /** Current account labels by `provider:accountId`; renamed accounts show their new name. */
+  accountLabels?: ReadonlyMap<string, string>,
 ): Promise<UsageLedgerQueryResult> {
+  const labelled = <Row extends UsageLedgerRollupRow | UsageLedgerSessionRow>(row: Row): Row => {
+    const accountLabel = usageAccountLabel(
+      row.accountId,
+      row.accountLabel,
+      accountLabels?.get(`${row.provider}:${row.accountId}`),
+    );
+    return accountLabel === row.accountLabel ? row : { ...row, accountLabel };
+  };
   const sinceMs = Math.max(params.sinceMs, nowMs - RETENTION_MS);
   const untilMs = params.untilMs ?? nowMs + 60_000;
   const window = "events.timestamp_ms >= ? AND events.timestamp_ms < ?";
@@ -441,8 +688,8 @@ export async function queryUsageLedger(
       sampledAt: nowMs,
       sinceMs,
       untilMs,
-      rollups: rollups.slice(0, USAGE_LEDGER_MAX_ROLLUPS),
-      sessions: sessions.slice(0, USAGE_LEDGER_MAX_SESSIONS),
+      rollups: rollups.slice(0, USAGE_LEDGER_MAX_ROLLUPS).map(labelled),
+      sessions: sessions.slice(0, USAGE_LEDGER_MAX_SESSIONS).map(labelled),
       coverage: {
         retentionDays: USAGE_LEDGER_RETENTION_DAYS,
         lastIndexedAt: meta ? Number(meta.value) : null,

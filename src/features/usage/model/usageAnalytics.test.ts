@@ -758,4 +758,53 @@ describe("usage analysis contracts", () => {
     expect(breakdownMetricAvailable(opencode, "tokens")).toBe(false);
     expect(breakdownMetricAvailable(opencode, "duration")).toBe(true);
   });
+
+  it("scopes remote usageSamples accounts by machine and disambiguates duplicate account labels", () => {
+    const [local] = accounts();
+    const remote: AccountUsage = {
+      ...local,
+      account: {
+        id: "default",
+        provider: "claude",
+        label: "Personal",
+        color: "blue",
+        isDefault: true,
+      },
+      machine: { id: "office", label: "Office" },
+    };
+    const localClaude: AccountUsage = {
+      ...local,
+      account: {
+        id: "default",
+        provider: "claude",
+        label: "Personal",
+        color: "blue",
+        isDefault: true,
+      },
+      machine: { id: "local", label: "This machine" },
+    };
+    const samples = filterUsage(
+      usageSamples([localClaude, remote], pricing, groupFor),
+      emptyUsageFilters(),
+      window,
+    );
+    const byAccount = usageBreakdown(samples, "account", "tokens");
+    expect(byAccount.map((row) => [row.key, row.label])).toEqual([
+      ["claude:office/default", "Office · Personal"],
+      ["claude:default", "Personal"],
+    ]);
+
+    const sameMachineDuplicate = usageBreakdown(
+      [
+        ...samples.slice(0, 1),
+        { ...samples[0], account: "claude:personal-2", accountLabel: "Personal" },
+      ],
+      "account",
+      "tokens",
+    );
+    expect(sameMachineDuplicate.map((row) => row.label).sort()).toEqual([
+      "Personal (default)",
+      "Personal (personal-2)",
+    ]);
+  });
 });
