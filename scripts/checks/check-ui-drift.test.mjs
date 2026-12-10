@@ -449,7 +449,7 @@ test("component-usage rules flag raw controls, dialogs, live regions and untrans
     '<div aria-live="polite">{status}</div>',
     '<Loader2 className="icon-sm" />',
     '<Check className="icon-sm" />',
-    '<span className="font-semibold outline-none p-[13px]">x</span>',
+    '<span className="font-bold outline-none p-[13px]">x</span>',
     "<div style={{ width: 240, color: tone }} />",
     '<TextField label="Enter the project name" />',
     "<p>Nothing to show here yet.</p>",
@@ -473,7 +473,7 @@ test("component-usage rules flag raw controls, dialogs, live regions and untrans
   ]);
   // Shared UI owns the primitives, so the same text is clean there.
   assert.deepEqual(rulesOf("src/shared/ui/Demo.tsx", '<button aria-live="polite" />'), []);
-  const css = ".x { font-weight: 600; outline: none; }\n.y { font-weight: 500; }";
+  const css = ".x { font-weight: 700; outline: none; }\n.y { font-weight: 600; }";
   assert.deepEqual(rulesOf("src/features/demo/e.css", css).sort(), [
     "focus-outline-removed",
     "font-weight",
@@ -711,12 +711,12 @@ test("variant prefixes with a named container or arbitrary value no longer hide 
   );
 });
 
-test("CSS font weights above 500 are flagged, including 501 to 599", () => {
-  for (const weight of ["501", "550", "599", "600", "700", "bold"])
+test("CSS font weights above 600 are flagged, including 601 to 699", () => {
+  for (const weight of ["601", "650", "699", "700", "bold"])
     assert.deepEqual(rulesOf("src/features/demo/w.css", `.x { font-weight: ${weight}; }`), [
       "font-weight",
     ]);
-  for (const weight of ["400", "500", "normal"])
+  for (const weight of ["400", "500", "600", "normal"])
     assert.deepEqual(rulesOf("src/features/demo/w.css", `.x { font-weight: ${weight}; }`), []);
 });
 

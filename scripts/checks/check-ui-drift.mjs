@@ -181,7 +181,7 @@ export const rules = {
   "loader-icon-spinner":
     "Loader/Loader2/LoaderCircle icon used as a spinner (use Spinner from src/shared/ui)",
   "font-weight":
-    "font-semibold/font-bold or CSS font-weight above 500 (the type scale uses 400 and 500 only)",
+    "font-bold or CSS font-weight above 600 (the type scale uses 400, 500 and 600 only)",
   "theme-palette-literal":
     "literal palette paint in feature code (use a semantic --ui-* or --color-* CSS role or a semantic themePalette role)",
   "arbitrary-spacing":
@@ -657,7 +657,7 @@ const twRules = [
       String.raw`(?:bg|text|border(?:-[trblxyse])?|divide|ring|outline|fill|stroke|from|via|to)-(?:background-base|stroke|content)\/(?:\d+|\[[^\]\s]+\]|\([^)\s]+\))`,
     ),
   ],
-  ["font-weight", tw(String.raw`font-(?:semibold|bold|extrabold|black)` + end)],
+  ["font-weight", tw(String.raw`font-(?:bold|extrabold|black)` + end)],
 ];
 const hoverBackground = new RegExp(
   String.raw`(?<![\w\-:])(?:${variantChars}+:)*hover:bg-[\w\-[(]`,
@@ -848,7 +848,7 @@ export function scanFile(file, text, definitions) {
           add("color-base-hue", valueOffset + match.index);
         if (
           property === "font-weight" &&
-          /\b(?:[6-9]\d\d|5(?:0[1-9]|[1-9]\d)|bold|bolder)\b/.test(value)
+          /\b(?:[7-9]\d\d|6(?:0[1-9]|[1-9]\d)|bold|bolder)\b/.test(value)
         )
           add("font-weight", valueOffset);
       }

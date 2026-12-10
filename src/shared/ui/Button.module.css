@@ -570,7 +570,7 @@
   background: var(--ui-surface-selected);
   color: var(--foreground);
   border-color: transparent;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 /* Sortable tab wrappers expose their lifted state without replacing the shared palette. */
