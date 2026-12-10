@@ -513,8 +513,8 @@ it("skips outside-workspace edit paths during checkpoint attribution while keepi
       paths: [outsidePath],
     });
     await vi.waitFor(() => {
-      expect(prepareSpy).toHaveBeenCalledWith(t.id, t.project.cwd, runId, [insidePath]);
-      expect(claimSpy).toHaveBeenCalledWith(t.id, t.project.cwd, runId, [insidePath]);
+      expect(prepareSpy).toHaveBeenCalledWith(t.id, t.project.cwd, runId, ["inside.txt"]);
+      expect(claimSpy).toHaveBeenCalledWith(t.id, t.project.cwd, runId, ["inside.txt"]);
     });
     expect(claimSpy).toHaveBeenCalledTimes(1);
     expect(warn).not.toHaveBeenCalledWith("Checkpoint tool attribution failed", expect.anything());

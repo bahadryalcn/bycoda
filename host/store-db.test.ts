@@ -193,13 +193,13 @@ const slowWorker = () => {
   const directory = mkdtempSync(join(tmpdir(), "store-slow-worker-"));
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
   const file = join(directory, "slow-worker.mjs");
-  // Answers ping/enter/leave at once; every statement takes 400 ms.
+  // Answers ping/enter/leave at once; every statement takes 2_000 ms so CI load cannot race the 50 ms deadline.
   writeFileSync(
     file,
     `import { parentPort } from "node:worker_threads"; parentPort.postMessage({ ready: true });
 parentPort.on("message", ({ id, method }) => {
   if (method === "ping" || method === "enter" || method === "leave") parentPort.postMessage({ id });
-  else setTimeout(() => parentPort.postMessage({ id, value: { n: 1 } }), 400);
+  else setTimeout(() => parentPort.postMessage({ id, value: { n: 1 } }), 2_000).unref?.();
 });`,
   );
   return pathToFileURL(file);
