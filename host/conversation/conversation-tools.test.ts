@@ -296,6 +296,39 @@ describe("Conversation Tools boundary", () => {
       );
       expect(tool.description.length, tool.action).toBeGreaterThan(100);
     }
+    const deviceTools = catalog.filter((tool) => tool.action.startsWith("devices."));
+    expect(deviceTools.map((tool) => tool.action)).toContain("devices.open");
+    const body = (tool: { action: string; description: string }) =>
+      tool.description.slice(tool.action.length + 2);
+    expect(new Set(deviceTools.map(body)).size).toBe(deviceTools.length);
+  });
+  it("validates devices.open inputs and publishes it as a write action", () => {
+    expect(conversationAuthorizationScope("devices.open")).toBe("write");
+    expect(
+      conversationToolCatalog().find((tool) => tool.action === "devices.open")?.annotations
+        .readOnlyHint,
+    ).toBe(false);
+    expect(() => validateConversationTool("devices.open", {})).not.toThrow();
+    expect(() =>
+      validateConversationTool("devices.open", {
+        machineId: "mac-1",
+        deviceId: "Pixel_8_API_35",
+        platform: "android",
+        claim: true,
+        show: true,
+        requestId: "open_req-1",
+      }),
+    ).not.toThrow();
+    expect(() => validateConversationTool("devices.open", { platform: "ios" })).not.toThrow();
+    for (const bad of [
+      { platform: "windows" },
+      { requestId: "bad id!" },
+      { claim: "yes" },
+      { show: 1 },
+      { unknownField: true },
+      { projectId: "foreign" },
+    ])
+      expect(() => validateConversationTool("devices.open", bad)).toThrow();
   });
   it("accepts schema-valid editor saves larger than the old stdio line cap", async () => {
     const input = new PassThrough(),

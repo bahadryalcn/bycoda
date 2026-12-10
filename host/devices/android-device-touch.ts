@@ -227,6 +227,65 @@ function adbDependencies(adb: string) {
   };
 }
 
+const scrcpyServerDownloads = new Map<string, Promise<string>>();
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error
+    ? signal.reason
+    : new Error(signal.reason ? String(signal.reason) : "DEVICE_TOUCH_OPEN_ABORTED");
+}
+
+async function resolvePinnedScrcpyServer(vendor: string, signal: AbortSignal): Promise<string> {
+  if (signal.aborted) throw abortError(signal);
+  const bundledServer = join(vendor, "vendor/scrcpy-server-v4.0");
+  try {
+    await access(bundledServer);
+    return bundledServer;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") throw error;
+  }
+  if (signal.aborted) throw abortError(signal);
+
+  let download = scrcpyServerDownloads.get(vendor);
+  if (!download) {
+    const serverEntry = pathToFileURL(join(vendor, "dist/scrcpy-server.js")).href;
+    const pending = (async () => {
+      const serverModule = (await import(/* @vite-ignore */ serverEntry)) as {
+        ensureScrcpyServer?: () => Promise<string>;
+      };
+      if (typeof serverModule.ensureScrcpyServer !== "function")
+        throw new Error("DEVICE_TOUCH_SERVER_UNAVAILABLE");
+      const serverPath = await serverModule.ensureScrcpyServer();
+      if (typeof serverPath !== "string" || !serverPath)
+        throw new Error("DEVICE_TOUCH_SERVER_UNAVAILABLE");
+      return serverPath;
+    })();
+    download = pending.finally(() => {
+      if (scrcpyServerDownloads.get(vendor) === download) scrcpyServerDownloads.delete(vendor);
+    });
+    // Callers may abort before the shared download settles; observe rejections to avoid unhandledRejection.
+    void download.catch(() => undefined);
+    scrcpyServerDownloads.set(vendor, download);
+  }
+
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      download,
+      new Promise<never>((_resolve, reject) => {
+        if (signal.aborted) {
+          reject(abortError(signal));
+          return;
+        }
+        onAbort = () => reject(abortError(signal));
+        signal.addEventListener("abort", onAbort, { once: true });
+      }),
+    ]);
+  } finally {
+    if (onAbort) signal.removeEventListener("abort", onAbort);
+  }
+}
+
 async function openPinnedControl(
   adb: string,
   packageRoot: string,
@@ -240,8 +299,8 @@ async function openPinnedControl(
   if (manifest.name !== "expo-device-hub" || manifest.version !== PINNED_HUB_VERSION)
     throw new Error("DEVICE_TOUCH_UNSUPPORTED_HUB");
   const vendor = join(packageRoot, "vendor/serve-emu");
-  const bundledServer = join(vendor, "vendor/scrcpy-server-v4.0");
-  await access(bundledServer);
+  const serverPath = await resolvePinnedScrcpyServer(vendor, signal);
+  if (signal.aborted) throw abortError(signal);
   const entry = pathToFileURL(join(vendor, "dist/scrcpy.js")).href;
   const scrcpy = (await import(/* @vite-ignore */ entry)) as {
     startScrcpyControl(
@@ -251,7 +310,7 @@ async function openPinnedControl(
   };
   return scrcpy.startScrcpyControl(
     { serial, signal },
-    { ...adbDependencies(adb), ensureServer: async () => bundledServer },
+    { ...adbDependencies(adb), ensureServer: async () => serverPath },
   );
 }
 

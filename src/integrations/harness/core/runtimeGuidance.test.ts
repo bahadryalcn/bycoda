@@ -81,7 +81,10 @@ it("refreshes delivered workflows when offered transports change without claimin
   expect(next).toContain("Groups: conversation, social.");
   expect(pendingRuntimeHint("workflow-freshness", thread, next)).toBe(next);
   expect(next).toContain("conversation_tools_search");
-  expect(next).not.toMatch(/Computer Use|desktop\.|browser\.|visuals\./i);
+  expect(next).toContain("conversation:devices.open");
+  expect(next).toContain("conversation:browser.preview");
+  expect(next).toContain("conversation:headless.page");
+  expect(next).not.toMatch(/Computer Use|desktop\.|visuals\./i);
   expect(next).not.toContain("policy.get");
   forgetRuntimeHint("workflow-freshness");
 });
@@ -193,11 +196,14 @@ it("gives a delegated child its scoped message channel and delegation limits", a
     "runtime-logs",
     "bycoda-runtime-logs",
     "visuals.",
-    "browser.",
+    "desktop.",
     "Cross-provider delegation",
     "Ordinary coding",
   ])
     expect(child).not.toContain(parentOnly);
+  expect(child).toContain("conversation:devices.open");
+  expect(child).toContain("conversation:browser.preview");
+  expect(child).toContain("conversation:headless.page");
   expect(child).toContain("conversation:agents.send");
   // A subagent holding the owner's selection may split its own task one level down.
   expect(child).toContain("agents.options");
@@ -218,7 +224,7 @@ it("keeps the delegated child hint within its size budget", async () => {
   forgetRuntimeHint("child-budget");
   const child = await harnessRuntimeHints("child-budget", { delegationParent: "{}" });
   expect(child.length).toBeGreaterThan(0);
-  expect(child.length).toBeLessThanOrEqual(300);
+  expect(child.length).toBeLessThanOrEqual(450);
   expect(child).not.toContain("agents.options");
   forgetRuntimeHint("child-budget-nested");
   const nested = await harnessRuntimeHints("child-budget-nested", {
@@ -226,7 +232,7 @@ it("keeps the delegated child hint within its size budget", async () => {
     crossSubagents: "auto",
   });
   expect(nested).toContain("agents.options");
-  expect(nested.length).toBeLessThanOrEqual(420);
+  expect(nested.length).toBeLessThanOrEqual(545);
   // An advisor writes only to its parent and never delegates.
   forgetRuntimeHint("child-budget-advisor");
   const advisor = await harnessRuntimeHints("child-budget-advisor", {

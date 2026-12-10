@@ -127,8 +127,20 @@ import {
 const string = { type: "string", minLength: 1, maxLength: 300 };
 /** A 1 MiB editor save may expand sixfold when JSON escapes control characters. */
 export const CONVERSATION_MAX_INPUT_BYTES = 8 * 1024 * 1024;
-const target = { machineId: string };
-const device = { ...target, deviceId: string };
+const target = {
+  machineId: {
+    ...string,
+    description:
+      "Optional machineId from machines.list (connected Mac or SSH device host). Omit for this host.",
+  },
+};
+const device = {
+  ...target,
+  deviceId: {
+    ...string,
+    description: "Device ID or Android AVD name from devices.list.",
+  },
+};
 const task = { taskId: string };
 const version = { type: "integer", minimum: 0 };
 const pagination = {
@@ -167,11 +179,18 @@ const inboxItem = {
   additionalProperties: false,
 };
 const server = {
-  id: string,
-  tree: { type: "boolean" },
-  expectedImpact: { type: "string", minLength: 64, maxLength: 64, pattern: "^[a-f0-9]{64}$" },
+  id: { ...string, description: "Dev server ID from devServers.list." },
+  tree: { type: "boolean", description: "Set true to include the full child process tree." },
+  expectedImpact: {
+    type: "string",
+    minLength: 64,
+    maxLength: 64,
+    pattern: "^[a-f0-9]{64}$",
+    description: "Process-tree impact hash from devServers.details when required.",
+  },
   identity: {
     type: "object",
+    description: "Verified process pid and startedAt from devServers.details.",
     properties: { pid: { type: "integer", minimum: 1 }, startedAt: string },
     required: ["pid", "startedAt"],
     additionalProperties: false,
@@ -599,35 +618,132 @@ export const CONVERSATION_TOOLS = {
     ["requestId", "snapshotId", "key", "target"],
   ),
   "machines.list": object(pagination),
+  "devices.open": object({
+    machineId: {
+      type: "string",
+      minLength: 1,
+      maxLength: 200,
+      description:
+        "Optional machineId from machines.list (connected Mac or SSH device host). Omit for this host.",
+    },
+    deviceId: {
+      type: "string",
+      minLength: 1,
+      maxLength: 200,
+      description:
+        "Optional deviceId (or Android AVD name) from devices.list. Omit to auto-pick a booted or default simulator/emulator.",
+    },
+    platform: {
+      type: "string",
+      enum: ["ios", "android"],
+      description: "Optional platform filter (ios or android) when omitting deviceId.",
+    },
+    claim: {
+      type: "boolean",
+      description: "Claim exclusive control lease for actions and inspection (default true).",
+    },
+    show: {
+      type: "boolean",
+      description: "Open the Devices panel in bycoda so the owner can watch (default true).",
+    },
+    requestId: {
+      type: "string",
+      minLength: 1,
+      maxLength: 100,
+      pattern: "^[A-Za-z0-9_-]+$",
+      description: "Optional idempotency key for claiming the control lease.",
+    },
+  }),
   "devices.status": object(target),
   "devices.preflight": object(device),
   "devices.preview": object(
     {
       ...device,
-      requestId: string,
-      url: { type: "string", minLength: 1, maxLength: 2048 },
-      installExpoGo: { type: "boolean" },
-      expectedText: string,
+      requestId: {
+        ...string,
+        description: "Unique idempotency key for this preview run; reuse only for identical input.",
+      },
+      url: {
+        type: "string",
+        minLength: 1,
+        maxLength: 2048,
+        description: "Reachable Metro exp:// URL to open in Expo Go.",
+      },
+      installExpoGo: {
+        type: "boolean",
+        description: "Allow installing or updating official Expo Go on the simulator or emulator.",
+      },
+      expectedText: {
+        ...string,
+        description: "Optional UI text that must appear to verify the app loaded.",
+      },
     },
     ["requestId", "deviceId", "url"],
   ),
-  "devices.preview.status": object({ ...target, id: string, includeFrame: { type: "boolean" } }, [
-    "id",
-  ]),
+  "devices.preview.status": object(
+    {
+      ...target,
+      id: { ...string, description: "Preview job ID returned by devices.preview." },
+      includeFrame: {
+        type: "boolean",
+        description: "Include the latest captured screenshot image in the response.",
+      },
+    },
+    ["id"],
+  ),
   "devices.list": object({ ...target, ...pagination }),
   "devices.start": object(target),
   "devices.boot": object(device, ["deviceId"]),
   "devices.capture": object(device, ["deviceId"]),
   "devices.control.status": object(device, ["deviceId"]),
-  "devices.control.claim": object({ ...device, requestId: string }, ["deviceId", "requestId"]),
-  "devices.control.release": object({ ...device, leaseId: string }, ["deviceId", "leaseId"]),
-  "devices.control.renew": object({ ...device, leaseId: string }, ["deviceId", "leaseId"]),
-  "devices.inspect": object({ ...device, leaseId: string }, ["deviceId", "leaseId"]),
+  "devices.control.claim": object(
+    {
+      ...device,
+      requestId: {
+        ...string,
+        description: "Unique idempotency key for claiming the control lease.",
+      },
+    },
+    ["deviceId", "requestId"],
+  ),
+  "devices.control.release": object(
+    {
+      ...device,
+      leaseId: {
+        ...string,
+        description: "Active control leaseId from devices.open or devices.control.claim.",
+      },
+    },
+    ["deviceId", "leaseId"],
+  ),
+  "devices.control.renew": object(
+    {
+      ...device,
+      leaseId: {
+        ...string,
+        description: "Active control leaseId from devices.open or devices.control.claim.",
+      },
+    },
+    ["deviceId", "leaseId"],
+  ),
+  "devices.inspect": object(
+    {
+      ...device,
+      leaseId: {
+        ...string,
+        description: "Active control leaseId from devices.open or devices.control.claim.",
+      },
+    },
+    ["deviceId", "leaseId"],
+  ),
   "devices.action": object(
     {
       ...device,
-      leaseId: string,
-      requestId: string,
+      leaseId: {
+        ...string,
+        description: "Active control leaseId from devices.open or devices.control.claim.",
+      },
+      requestId: { ...string, description: "Unique idempotency key for this device action." },
       action: {
         description:
           "Use integer coordinates in 0..20000; type text must contain 1..4096 characters, no NUL or leading hyphen. App targets: 1..256 trimmed characters, no leading hyphen or line breaks. Labels and text expectations: 1..300 nonblank characters without NUL or line breaks; expectations cannot start with a hyphen. Appearance and text size apply device-wide on Android and iOS simulators. openUrl takes 1..2048 characters with a scheme (https:, myapp:), no whitespace; intent:, file:, content:, javascript: and data: links are refused. permission changes one runtime permission of an installed app by Android package ID or iOS bundle ID, on emulators and simulators only. longPress durationMs is 100..5000 (default 800). scroll amount is 0.1..1 of the screen. fill needs a fresh inspection and the same text rules as type. Hosts without capability devices.actions.v2 reject openUrl, alert, permission, longPress, scroll and fill.",
@@ -802,66 +918,167 @@ export const CONVERSATION_TOOLS = {
   "logs.sources": object({}),
   "logs.wait": LOG_WAIT_TOOL_SCHEMA,
   "logs.read": object({
-    source: { enum: ["browser", "server"] },
-    sourceId: string,
-    streamId: string,
-    after: { type: "integer", minimum: 0 },
-    limit: { type: "integer", minimum: 1, maximum: 500 },
-    search: { type: "string", maxLength: 500 },
+    source: {
+      enum: ["browser", "server"],
+      description: "Optional log source kind filter: browser or server.",
+    },
+    sourceId: { ...string, description: "Optional source ID from logs.sources." },
+    streamId: {
+      ...string,
+      description: "Stream generation ID returned by a prior logs.read call.",
+    },
+    after: { type: "integer", minimum: 0, description: "Cursor offset to read log entries after." },
+    limit: {
+      type: "integer",
+      minimum: 1,
+      maximum: 500,
+      description: "Maximum number of log entries to return (1..500).",
+    },
+    search: {
+      type: "string",
+      maxLength: 500,
+      description: "Optional case-insensitive substring filter.",
+    },
     levels: {
       type: "array",
       minItems: 1,
       maxItems: 4,
       items: { enum: ["debug", "info", "warn", "error"] },
+      description: "Optional log severity filter.",
     },
   }),
   "logs.monitors.list": object(pagination),
-  "logs.monitors.start": object({ url: { type: "string", minLength: 1, maxLength: 4096 } }, [
-    "url",
-  ]),
-  "logs.monitors.stop": object({ id: string }, ["id"]),
+  "logs.monitors.start": object(
+    {
+      url: {
+        type: "string",
+        minLength: 1,
+        maxLength: 4096,
+        description: "HTTP(S) URL to open in a monitored browser log session.",
+      },
+    },
+    ["url"],
+  ),
+  "logs.monitors.stop": object(
+    { id: { ...string, description: "Monitor ID from logs.monitors.list." } },
+    ["id"],
+  ),
   "browser.status": object({}),
   "browser.claim": object({}),
-  "browser.release": object({ leaseId: string }, ["leaseId"]),
+  "browser.release": object(
+    { leaseId: { ...string, description: "Active browser leaseId from browser.claim." } },
+    ["leaseId"],
+  ),
   "browser.open": object(
     {
-      leaseId: string,
-      url: { type: "string", minLength: 1, maxLength: 4096 },
-      profile: { type: "string", minLength: 1, maxLength: 60 },
+      leaseId: { ...string, description: "Active browser leaseId from browser.claim." },
+      url: {
+        type: "string",
+        minLength: 1,
+        maxLength: 4096,
+        description: "HTTP(S) URL to open in the shared project browser.",
+      },
+      profile: {
+        type: "string",
+        minLength: 1,
+        maxLength: 60,
+        description: "Optional owner-granted profile name or ID from browser.status, or isolated.",
+      },
     },
     ["leaseId", "url"],
   ),
-  "browser.frame": object({ leaseId: string }),
+  "browser.frame": object({
+    leaseId: { ...string, description: "Optional browser leaseId (not required to read a frame)." },
+  }),
   "browser.resize": object(
     {
-      leaseId: string,
-      width: { type: "integer", minimum: 240, maximum: BROWSER_VIEWPORT_MAX_WIDTH },
-      height: { type: "integer", minimum: 240, maximum: BROWSER_VIEWPORT_MAX_HEIGHT },
+      leaseId: { ...string, description: "Active browser leaseId from browser.claim." },
+      width: {
+        type: "integer",
+        minimum: 240,
+        maximum: BROWSER_VIEWPORT_MAX_WIDTH,
+        description: "CSS viewport width in pixels.",
+      },
+      height: {
+        type: "integer",
+        minimum: 240,
+        maximum: BROWSER_VIEWPORT_MAX_HEIGHT,
+        description: "CSS viewport height in pixels.",
+      },
     },
     ["leaseId", "width", "height"],
   ),
   "browser.preview": object(
     {
-      requestId: { type: "string", minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$" },
-      url: { type: "string", minLength: 1, maxLength: 4096 },
-      width: { type: "integer", minimum: 240, maximum: BROWSER_VIEWPORT_MAX_WIDTH },
-      height: { type: "integer", minimum: 240, maximum: BROWSER_VIEWPORT_MAX_HEIGHT },
-      show: { type: "boolean" },
-      profile: { type: "string", minLength: 1, maxLength: 60 },
+      requestId: {
+        type: "string",
+        minLength: 1,
+        maxLength: 100,
+        pattern: "^[A-Za-z0-9_-]+$",
+        description: "Unique idempotency key; reuse only with identical input.",
+      },
+      url: {
+        type: "string",
+        minLength: 1,
+        maxLength: 4096,
+        description: "HTTP(S) URL to open and capture in the shared browser.",
+      },
+      width: {
+        type: "integer",
+        minimum: 240,
+        maximum: BROWSER_VIEWPORT_MAX_WIDTH,
+        description: "Optional CSS viewport width in pixels.",
+      },
+      height: {
+        type: "integer",
+        minimum: 240,
+        maximum: BROWSER_VIEWPORT_MAX_HEIGHT,
+        description: "Optional CSS viewport height in pixels.",
+      },
+      show: {
+        type: "boolean",
+        description: "Whether to mount the Browser panel in bycoda (defaults to Host setting).",
+      },
+      profile: {
+        type: "string",
+        minLength: 1,
+        maxLength: 60,
+        description: "Optional owner-granted profile name or ID from browser.status, or isolated.",
+      },
     },
     ["requestId", "url"],
   ),
-  "browser.close": object({ leaseId: string }, ["leaseId"]),
+  "browser.close": object(
+    { leaseId: { ...string, description: "Active browser leaseId from browser.claim." } },
+    ["leaseId"],
+  ),
   "browser.recording.start": object(
     {
-      leaseId: string,
-      fps: { type: "integer", enum: [4, 8, 10, 15, 30, 60] },
-      maxSeconds: { type: "integer", minimum: 5, maximum: 300 },
+      leaseId: { ...string, description: "Active browser leaseId from browser.claim." },
+      fps: {
+        type: "integer",
+        enum: [4, 8, 10, 15, 30, 60],
+        description: "Frames per second for the WebM recording.",
+      },
+      maxSeconds: {
+        type: "integer",
+        minimum: 5,
+        maximum: 300,
+        description: "Maximum recording duration in seconds (5..300).",
+      },
     },
     ["leaseId"],
   ),
-  "browser.recording.stop": object({ recordingId: string }, ["recordingId"]),
-  "browser.recording.status": object({ recordingId: string }),
+  "browser.recording.stop": object(
+    { recordingId: { ...string, description: "Recording ID from browser.recording.start." } },
+    ["recordingId"],
+  ),
+  "browser.recording.status": object({
+    recordingId: {
+      ...string,
+      description: "Optional recording ID; omit to inspect this conversation's latest recording.",
+    },
+  }),
   "tasks.list": object(pagination),
   "tasks.delete": object({ ...task, expectedUpdatedAt: version }, ["taskId", "expectedUpdatedAt"]),
   "tasks.transfer": object({ ...task, targetProjectId: string, expectedUpdatedAt: version }, [
@@ -901,21 +1118,51 @@ export const CONVERSATION_TOOLS = {
     ["taskId", "noteIds"],
   ),
   "devServers.list": object({
-    refresh: { type: "boolean" },
-    allProjects: { type: "boolean" },
+    refresh: { type: "boolean", description: "Set true to refresh running server discovery." },
+    allProjects: {
+      type: "boolean",
+      description: "Set true to list dev servers across all visible projects on this host.",
+    },
     ...pagination,
   }),
-  "devServers.details": object({ id: string, tree: { type: "boolean" } }, ["id"]),
+  "devServers.details": object(
+    {
+      id: { ...string, description: "Dev server ID from devServers.list." },
+      tree: {
+        type: "boolean",
+        description: "Set true to inspect the child process tree and impact hash.",
+      },
+    },
+    ["id"],
+  ),
   "devServers.start": object(
     {
-      command: { type: "string", minLength: 1, maxLength: 10000 },
-      expectedPort: { type: "integer", minimum: 1, maximum: 65535 },
+      command: {
+        type: "string",
+        minLength: 1,
+        maxLength: 10000,
+        description: "Shell command to start the persistent dev server or watcher.",
+      },
+      expectedPort: {
+        type: "integer",
+        minimum: 1,
+        maximum: 65535,
+        description: "Optional TCP port the server is expected to listen on.",
+      },
     },
     ["command"],
   ),
   "devServers.stop": object(server, ["id"]),
   "devServers.restart": object(
-    { ...server, command: { type: "string", minLength: 1, maxLength: 10000 } },
+    {
+      ...server,
+      command: {
+        type: "string",
+        minLength: 1,
+        maxLength: 10000,
+        description: "Optional replacement command when restarting the dev server.",
+      },
+    },
     ["id"],
   ),
   "resources.read": object({}),
@@ -1042,8 +1289,28 @@ function conversationToolDescription(action: string) {
     return "Post a comment to an issue discovered with inbox.providers.list. For Jira in a focused session, optionally pass imagePaths for up to four PNG, JPEG, GIF or WebP screenshots already saved in this session's checkout (10 MiB total). The desktop asks the owner to approve the exact comment and file paths. Wait for inbox.result with the same requestId; queued means nothing has been sent yet. If a write is uncertain, check the Jira issue and attachments before retrying.";
   if (action.startsWith("inbox."))
     return "Host attention Inbox plus connected GitHub/GitLab/Azure DevOps/Linear/Jira APIs. Check inbox.providers.connections before claiming a provider is unreachable; never ask for separate credentials for a connected provider. Provider operations return durable queued/running/completed/failed/uncertain receipts: poll inbox.result with the SAME requestId, never report queued as done. Copy only provider/kind/number/repo/id/identifier into item. Comment/PR mutations require in-app owner approval of the exact target/content; tool input cannot grant approval. Reuse requestId for the exact payload after uncertain replies. Provider credentials remain in the desktop. Social Media Inbox uses bycoda-social and its own policy.";
-  if (action.startsWith("devices."))
-    return "Use machines.list and an explicit machineId for a connected Mac/iOS target; omitted machineId means this host. Capture returns an image.";
+  if (action === "devices.open")
+    return "One-step mobile device startup: starts the device hub, selects or boots an Android emulator or iOS simulator, opens the Devices panel in bycoda, and claims an exclusive control lease. Omit machineId for this host or pass a machineId from machines.list. Use this instead of raw emulator, simctl or adb UI commands.";
+  if (action === "devices.status")
+    return "Read Android and iOS SDK readiness, device hub installation, and running state on this host or a connected machineId from machines.list without starting, booting, or installing anything. Read-only check before launching or debugging mobile simulators and emulators.";
+  if (action === "devices.list")
+    return "List available and booted Android emulators, iOS simulators, and connected mobile devices on this host or a connected machineId from machines.list. Returns each device's ID, platform, and state for use with devices.open, devices.boot, devices.capture, or devices.action.";
+  if (action === "devices.start")
+    return "Start the device hub process on this host or an explicit machineId from machines.list so Android emulators and iOS simulators can be booted and streamed. Prefer devices.open for one-step startup, booting, panel presentation, and control lease acquisition.";
+  if (action === "devices.boot")
+    return "Boot a specific stopped Android emulator or iOS simulator by deviceId on this host or an explicit machineId from machines.list. Returns the booted deviceId, which on Windows Android becomes emulator-XXXX. Prefer devices.open to start the hub, boot, show the Devices panel, and claim control in one call.";
+  if (action === "devices.capture")
+    return "Capture a live PNG or JPEG screenshot image of a booted Android emulator or iOS simulator by deviceId on this host or an explicit machineId from machines.list. Read-only and does not require a control lease; returns an image alongside metadata.";
+  if (action === "devices.control.status")
+    return "Read whether this conversation or another controller currently holds the exclusive control lease on a running Android emulator or iOS simulator. Pass deviceId and optional machineId from machines.list; read-only and never takes over an active lease.";
+  if (action === "devices.control.claim")
+    return "Acquire an exclusive control lease and leaseId on a running Android emulator or iOS simulator before calling devices.inspect or devices.action. Pass deviceId, optional machineId, and a unique requestId (reuse the same requestId on retries); never takes over another controller's lease.";
+  if (action === "devices.control.release")
+    return "Release this conversation's active exclusive control leaseId on an Android emulator or iOS simulator when finished controlling or inspecting it. Pass the exact deviceId, leaseId, and optional machineId; never releases another controller's lease.";
+  if (action === "devices.control.renew")
+    return "Extend this conversation's active exclusive control leaseId on a running Android emulator or iOS simulator before it expires during long interactions. Pass the exact deviceId, current leaseId, and optional machineId; fails if the lease was lost or expired.";
+  if (action === "devices.inspect")
+    return "Read the accessible UI element tree and bounds of the foreground app on a leased Android emulator or iOS simulator. Requires the running deviceId and active leaseId from devices.open or devices.control.claim; use returned node IDs with devices.action pressNode or fill.";
   if (action.startsWith("agents.")) return describeAgentTool(action);
   if (action === "work.compose")
     return "Room and voice: the preferred way to create board work. One draft becomes a task (shape task), an epic planned first (shape plan) or a repeat (when repeat), started now or saved for later, in this project. Use tasks.create, epics.create or automations.create only for what a draft cannot say. The Host assigns requestId, origin and project and checks the draft; review shows the exact draft. Reuse the call requestId only for the identical draft; it returns the first result. Returns kind and id; read the task, epic or automation back. Delivery settings, merge and publication stay with the owner.";

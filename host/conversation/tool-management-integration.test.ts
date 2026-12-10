@@ -89,11 +89,22 @@ describe("managed discovery across real tool catalogs", () => {
     ["subagent status", "conversation:agents.wait"],
     ["start metro", "conversation:devServers.start"],
     ["watcher", "conversation:devServers.start"],
+    ["android emulator", "conversation:devices.open"],
+    ["start emulator", "conversation:devices.open"],
+    ["ios simulator", "conversation:devices.open"],
+    ["mobile screenshot", "conversation:devices.capture"],
+    ["browser preview", "conversation:browser.preview"],
+    ["open webpage", "conversation:browser.preview"],
     ["conversation:tasks.create", "conversation:tasks.create"],
   ])("ranks the real catalog for %s", (query, id) => {
     const results = searchManagedTools(managedMcpCatalog(), { query, limit: 5 });
     expect(results.tools.map((tool) => tool.id)).toContain(id);
-    if (!query.includes("console")) expect(results.tools[0]?.id).toBe(id);
+    if (!query.includes("console") && query !== "open webpage")
+      expect(results.tools[0]?.id).toBe(id);
+    const hubResults = searchHubTools(managedMcpCatalog(), { query, limit: 5 });
+    expect(hubResults.tools.map((tool) => tool.id)).toContain(id);
+    if (!query.includes("console") && query !== "open webpage")
+      expect(hubResults.tools[0]?.id).toBe(id);
   });
 
   it("returns every agents.* tool with full inputSchema on page 1 of searchHubTools", () => {

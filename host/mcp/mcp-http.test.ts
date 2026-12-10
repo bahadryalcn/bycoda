@@ -1191,6 +1191,8 @@ describe("MCP tool deadline chain", () => {
     for (const action of [
       "agents.wait",
       "browser.recording.stop",
+      "devices.boot",
+      "devices.open",
       "liveStream.obsStream",
       "mcp.apply",
       "mcp.setEnabled",
@@ -1347,7 +1349,9 @@ describe("Streamable HTTP MCP", () => {
     const { result } = (await s.send(token, "initialize", { protocolVersion: "2025-06-18" })).body;
     expect(result.protocolVersion).toBe("2025-06-18");
     expect(result.instructions).toContain("conversation_tools_search");
-    expect(result.instructions).not.toMatch(/Computer Use|desktop\.|browser\.|visuals\./i);
+    expect(result.instructions).toContain("conversation:devices.open");
+    expect(result.instructions).toContain("conversation:browser.preview");
+    expect(result.instructions).not.toMatch(/Computer Use|desktop\.|visuals\./i);
     expect((await s.send(token)).body.result.tools).toEqual(hubCoreTools());
     expect(mcpCatalog("conversation")).toEqual(conversationToolCatalog());
     for (const tool of SOCIAL_TOOLS) {

@@ -3,8 +3,17 @@ import {
   BROWSER_VIEWPORT_MAX_HEIGHT,
 } from "../../src/shared/lib/browserViewport";
 const id = { type: "string", minLength: 1, maxLength: 300 };
-const scope = { leaseId: id, navigationId: id };
-const selection = { ...scope, annotationId: id };
+const leaseId = { ...id, description: "Active browser leaseId from browser.claim." };
+const optionalLeaseId = {
+  ...id,
+  description: "Optional browser leaseId (not required for reads).",
+};
+const navigationId = { ...id, description: "Navigation ID from browser.status or browser.frame." };
+const scope = { leaseId, navigationId };
+const selection = {
+  ...scope,
+  annotationId: { ...id, description: "Annotation session ID from browser.annotation.start." },
+};
 const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({
   type: "object",
   properties,
@@ -13,27 +22,58 @@ const object = (properties: Record<string, unknown>, required = Object.keys(prop
 });
 const point = {
   ...selection,
-  x: { type: "number", minimum: 0, maximum: BROWSER_VIEWPORT_MAX_WIDTH - 1 },
-  y: { type: "number", minimum: 0, maximum: BROWSER_VIEWPORT_MAX_HEIGHT - 1 },
+  x: {
+    type: "number",
+    minimum: 0,
+    maximum: BROWSER_VIEWPORT_MAX_WIDTH - 1,
+    description: "Horizontal viewport coordinate in pixels.",
+  },
+  y: {
+    type: "number",
+    minimum: 0,
+    maximum: BROWSER_VIEWPORT_MAX_HEIGHT - 1,
+    description: "Vertical viewport coordinate in pixels.",
+  },
 };
 
-const elementRef = { type: "string", minLength: 1, maxLength: 20, pattern: "^e[0-9]+$" };
+const elementRef = {
+  type: "string",
+  minLength: 1,
+  maxLength: 20,
+  pattern: "^e[0-9]+$",
+  description: "Element ref from browser.read (e.g. e12).",
+};
 
 /** Page reading (no vision needed) and element-targeted input via refs. */
 export const BROWSER_PAGE_TOOLS = {
   "browser.read": object(
     {
-      leaseId: id,
-      cursor: { type: "integer", minimum: 0 },
-      maxChars: { type: "integer", minimum: 1, maximum: 40000 },
+      leaseId: optionalLeaseId,
+      cursor: {
+        type: "integer",
+        minimum: 0,
+        description: "Character offset from a prior nextCursor to continue reading.",
+      },
+      maxChars: {
+        type: "integer",
+        minimum: 1,
+        maximum: 40000,
+        description: "Maximum visible text characters to return (1..40000).",
+      },
     },
     [],
   ),
   "browser.input": object(
     {
-      documentId: id,
-      navigationId: id,
-      leaseId: id,
+      documentId: {
+        ...id,
+        description: "Optional document ID from browser.read to guard against navigation races.",
+      },
+      navigationId: {
+        ...id,
+        description: "Optional navigation ID from browser.status or browser.frame.",
+      },
+      leaseId,
       kind: {
         enum: [
           "click",
@@ -48,57 +88,120 @@ export const BROWSER_PAGE_TOOLS = {
           "upload",
           "drag",
         ],
+        description: "Input action type to perform on the page.",
       },
-      x: { type: "number", minimum: 0, maximum: BROWSER_VIEWPORT_MAX_WIDTH - 1 },
-      y: { type: "number", minimum: -2000, maximum: BROWSER_VIEWPORT_MAX_HEIGHT - 1 },
+      x: {
+        type: "number",
+        minimum: 0,
+        maximum: BROWSER_VIEWPORT_MAX_WIDTH - 1,
+        description: "Horizontal viewport coordinate in pixels (fallback when not using ref).",
+      },
+      y: {
+        type: "number",
+        minimum: -2000,
+        maximum: BROWSER_VIEWPORT_MAX_HEIGHT - 1,
+        description: "Vertical viewport coordinate in pixels, or scroll delta for scroll.",
+      },
       ref: elementRef,
-      targetRef: elementRef,
-      text: { type: "string", maxLength: 4096 },
-      key: id,
+      targetRef: {
+        ...elementRef,
+        description: "Destination element ref from browser.read for drag.",
+      },
+      text: {
+        type: "string",
+        maxLength: 4096,
+        description: "Text to type or fill into the targeted element.",
+      },
+      key: { ...id, description: "Keyboard key name to press (e.g. Enter, Escape, Tab)." },
       values: {
         type: "array",
         minItems: 1,
         maxItems: 20,
         items: { type: "string", minLength: 1, maxLength: 200 },
+        description: "Option values or labels for a native select element.",
       },
-      checked: { type: "boolean" },
+      checked: {
+        type: "boolean",
+        description: "Target checked state (true or false) for a checkbox or radio.",
+      },
       paths: {
         type: "array",
         minItems: 1,
         maxItems: 10,
         items: { type: "string", minLength: 1, maxLength: 4096 },
+        description:
+          "Absolute file paths inside this project folder for file upload (1..10 files).",
       },
     },
     ["leaseId", "kind"],
   ),
   "browser.dialog": object(
     {
-      leaseId: id,
-      dialogId: id,
-      accept: { type: "boolean" },
-      promptText: { type: "string", maxLength: 4096 },
+      leaseId,
+      dialogId: {
+        ...id,
+        description: "Pending dialog ID from browser.status or a browser tool result.",
+      },
+      accept: {
+        type: "boolean",
+        description: "Set true to accept or confirm the dialog, or false to dismiss it.",
+      },
+      promptText: {
+        type: "string",
+        maxLength: 4096,
+        description: "Optional text response when accepting a prompt dialog.",
+      },
     },
     ["leaseId", "dialogId", "accept"],
   ),
   "browser.wait": object(
     {
-      leaseId: id,
-      text: { type: "string", minLength: 1, maxLength: 500 },
+      leaseId: optionalLeaseId,
+      text: {
+        type: "string",
+        minLength: 1,
+        maxLength: 500,
+        description: "Visible text substring to wait for on the page.",
+      },
       ref: elementRef,
-      urlIncludes: { type: "string", minLength: 1, maxLength: 2000 },
-      timeoutMs: { type: "integer", minimum: 1, maximum: 30000 },
+      urlIncludes: {
+        type: "string",
+        minLength: 1,
+        maxLength: 2000,
+        description: "Substring that the current page URL must contain.",
+      },
+      timeoutMs: {
+        type: "integer",
+        minimum: 1,
+        maximum: 30000,
+        description: "Maximum wait time in milliseconds (1..30000, default 10000).",
+      },
     },
     [],
   ),
   "browser.appearance": object(
-    { leaseId: id, colorScheme: { enum: ["light", "dark", "system"] } },
+    {
+      leaseId,
+      colorScheme: {
+        enum: ["light", "dark", "system"],
+        description: "Preferred page color scheme: light, dark, or system.",
+      },
+    },
     ["leaseId", "colorScheme"],
   ),
   "browser.evaluate": object(
     {
-      leaseId: id,
-      expression: { type: "string", minLength: 1, maxLength: 16000 },
-      awaitPromise: { type: "boolean" },
+      leaseId,
+      expression: {
+        type: "string",
+        minLength: 1,
+        maxLength: 16000,
+        description: "JavaScript expression to evaluate in the isolated page context.",
+      },
+      awaitPromise: {
+        type: "boolean",
+        description: "Set true to await a returned Promise before serializing.",
+      },
     },
     ["leaseId", "expression"],
   ),

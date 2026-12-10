@@ -50,6 +50,15 @@ const DEV_SUBCOMMAND_FRAMEWORKS = new Set([
   "sveltekit",
   "wrangler",
 ]);
+const HEADLESS_BROWSER_BINARIES = new Set([
+  "chrome",
+  "google-chrome",
+  "google-chrome-stable",
+  "google chrome",
+  "chromium",
+  "chromium-browser",
+  "msedge",
+]);
 
 type ParsedSegment = {
   tokens: string[];
@@ -66,6 +75,13 @@ function baseBinary(token: string): string {
   const slash = Math.max(unquoted.lastIndexOf("/"), unquoted.lastIndexOf("\\"));
   const name = (slash >= 0 ? unquoted.slice(slash + 1) : unquoted).toLowerCase();
   return name.replace(/\.(exe|cmd|bat|ps1)$/i, "");
+}
+
+function isShellEscape(next: string | undefined, quote: "'" | '"' | null): boolean {
+  if (next === undefined) return false;
+  if (quote === '"')
+    return next === '"' || next === "\\" || next === "$" || next === "`" || next === "\n";
+  return /[\s'"\\;|&><$`()]/.test(next);
 }
 
 /** Splits a shell command into top-level segments, ignoring operators inside quotes. */
@@ -88,7 +104,7 @@ function splitShellSegments(command: string): ParsedSegment[] {
       escape = false;
       continue;
     }
-    if (ch === "\\" && quote !== "'") {
+    if (ch === "\\" && quote !== "'" && isShellEscape(command[i + 1], quote)) {
       escape = true;
       continue;
     }
@@ -143,7 +159,7 @@ function tokenizeSegment(segment: string): string[] {
       escape = false;
       continue;
     }
-    if (ch === "\\" && quote !== "'") {
+    if (ch === "\\" && quote !== "'" && isShellEscape(segment[i + 1], quote)) {
       escape = true;
       continue;
     }
@@ -284,6 +300,37 @@ function matchesDevServerOrWatcher(tokens: readonly string[]): boolean {
 function matchesDeviceUiCommand(tokens: readonly string[]): boolean {
   if (tokens.length < 2 || hasHelpOrVersion(tokens)) return false;
   const bin = baseBinary(tokens[0]);
+  if (bin === "emulator") {
+    const isInfoOnly = tokens.slice(1).some((token) => {
+      const lower = token.toLowerCase();
+      return (
+        lower === "-list-avds" ||
+        lower === "--list-avds" ||
+        lower === "-version" ||
+        lower === "-help" ||
+        lower.startsWith("-help-")
+      );
+    });
+    return !isInfoOnly;
+  }
+  if (bin === "open") {
+    for (let i = 1; i < tokens.length; i++) {
+      if (tokens[i] === "-a" && i + 1 < tokens.length) {
+        const app = baseBinary(tokens[i + 1]);
+        if (app === "simulator" || app === "simulator.app") return true;
+      }
+    }
+    return false;
+  }
+  if (bin === "flutter") {
+    const subIndex = tokens.findIndex((token, idx) => idx > 0 && !token.startsWith("-"));
+    if (subIndex > 0 && tokens[subIndex]?.toLowerCase() === "emulators") {
+      return tokens
+        .slice(subIndex + 1)
+        .some((token) => token === "--launch" || token.startsWith("--launch="));
+    }
+    return false;
+  }
   if (bin === "xcrun" && tokens[1]?.toLowerCase() === "simctl") {
     const sub = tokens[2]?.toLowerCase();
     if (sub && ["boot", "launch", "terminate", "openurl", "ui"].includes(sub)) return true;
@@ -301,7 +348,9 @@ function matchesDeviceUiCommand(tokens: readonly string[]): boolean {
       if ((flag === "-s" || flag === "-t" || flag === "-H" || flag === "-P") && i < tokens.length)
         i++;
     }
-    if (tokens[i]?.toLowerCase() !== "shell") return false;
+    const sub = tokens[i]?.toLowerCase();
+    if (sub === "emu") return true;
+    if (sub !== "shell") return false;
     const shellCmd = tokens[i + 1]?.toLowerCase();
     if (shellCmd === "screencap" || shellCmd === "monkey") return true;
     if (shellCmd === "input") {
@@ -323,6 +372,18 @@ function matchesAdhocBrowserCommand(tokens: readonly string[]): boolean {
   if (bin === "playwright") {
     const sub = tokens[1]?.toLowerCase();
     return !!sub && ["open", "codegen", "screenshot", "pdf"].includes(sub);
+  }
+  if (HEADLESS_BROWSER_BINARIES.has(bin)) {
+    return tokens.slice(1).some((token) => {
+      const lower = token.toLowerCase();
+      return (
+        lower === "--headless" ||
+        lower.startsWith("--headless=") ||
+        lower === "--screenshot" ||
+        lower.startsWith("--screenshot=") ||
+        lower === "--dump-dom"
+      );
+    });
   }
   if (bin === "node" || bin === "python" || bin === "python3") {
     const evalIndex = tokens.findIndex(
@@ -369,28 +430,28 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
     if (matchesAdhocBrowserCommand(tokens)) adhocBrowser = true;
   }
 
+  if (deviceUi) {
+    return {
+      action: "deny",
+      rule: "device-ui",
+      reason:
+        'Bycoda provides managed Devices tools so the owner can watch in the Devices panel. Call conversation_tools_call with id "conversation:devices.open" (starts the hub, boots or selects a simulator/emulator, opens the Devices panel, and claims control), then use conversation:devices.capture, devices.inspect, and devices.action. Use raw emulator/simctl/adb/idb only for builds, installs, port forwards, logs, or test runners.',
+    };
+  }
+  if (adhocBrowser) {
+    return {
+      action: "deny",
+      rule: "browser-adhoc",
+      reason:
+        'Use Bycoda\'s managed Browser tools instead of ad-hoc Playwright/Puppeteer or standalone headless browser commands. Call conversation_tools_call with id "conversation:browser.preview" for a visible Browser panel preview or "conversation:headless.page" for a quick private DOM/console/eval check. Automated test suites (playwright test, vitest, jest) remain allowed.',
+    };
+  }
   if (foregroundDevServer) {
     return {
       action: "warn",
       rule: "dev-server",
       context:
         'For persistent dev servers or watchers, prefer conversation_tools_call id "conversation:devServers.start" (check conversation:devServers.list first) instead of a shell command so it runs without a provider timeout and shows logs and controls in Servers.',
-    };
-  }
-  if (deviceUi) {
-    return {
-      action: "warn",
-      rule: "device-ui",
-      context:
-        "Bycoda provides managed Devices tools (conversation:devices.list, devices.boot, devices.action, devices.capture) so the owner can watch in the Devices panel. Prefer those over raw simctl/adb/idb UI commands when available.",
-    };
-  }
-  if (adhocBrowser) {
-    return {
-      action: "warn",
-      rule: "browser-adhoc",
-      context:
-        "For quick page checks or visible browser previews, prefer Bycoda's conversation:headless.page or conversation:browser.preview instead of ad-hoc Playwright/Puppeteer commands.",
     };
   }
   return { action: "allow" };

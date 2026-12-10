@@ -248,6 +248,7 @@ CONVERSATION_ACTIONS.add("browser.preview");
 CONVERSATION_ACTIONS.add("models.pool.list");
 CONVERSATION_ACTIONS.add("sessions.projects.list");
 for (const action of [
+  "devices.open",
   "devices.control.status",
   "devices.control.claim",
   "devices.control.renew",
@@ -486,7 +487,7 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
   if (/^pullRequests\.(checks\.rerun|update|respond|review|merge)$/.test(action))
     return ["external-write"];
   if (
-    /^(agents\.(delegate|consult|reply|cancel|send)|sessions\.(start|message)|devServers\.(start|stop|restart|kill)|images\.generate|terminals\.(write|interrupt|close|create)|devices\.(start|boot|action|preview)|tasks\.(start|retry|stop|review\.recheck)|crews\.(start|assign|member\.ask|respond|answer|stop)|automations\.(runNow|stopRun)|stewards\.(runNow|stopRun)|logs\.monitors\.(start|stop)|epics\.(create|replan|cancel)|(browser|devices)\.recording\.(start|stop))$/.test(
+    /^(agents\.(delegate|consult|reply|cancel|send)|sessions\.(start|message)|devServers\.(start|stop|restart|kill)|images\.generate|terminals\.(write|interrupt|close|create)|devices\.(open|start|boot|action|preview)|tasks\.(start|retry|stop|review\.recheck)|crews\.(start|assign|member\.ask|respond|answer|stop)|automations\.(runNow|stopRun)|stewards\.(runNow|stopRun)|logs\.monitors\.(start|stop)|epics\.(create|replan|cancel)|(browser|devices)\.recording\.(start|stop))$/.test(
       action,
     )
   )
@@ -570,7 +571,10 @@ function buildManagedToolCatalog(
         (/^crews\.(start|assign|member\.ask|request|resolve|respond|answer)$/.test(action) ||
           action.startsWith("inbox.") ||
           /^agents\.(delegate|consult|reply|send)$/.test(action) ||
+          action === "devices.open" ||
           action === "devices.preview" ||
+          action === "devices.control.claim" ||
+          action === "devices.action" ||
           action === "devices.recording.start" ||
           action === "terminals.create" ||
           action === "servers.ssh.execute" ||
@@ -606,6 +610,9 @@ function buildManagedToolCatalog(
       if (action.startsWith("ui.workspace.")) readback = ["ui.workspace.status"];
       if (action.startsWith("browser.annotation."))
         readback = ["browser.annotation.read", "browser.status"];
+      if (action === "devices.open") readback = ["devices.status", "devices.list"];
+      if (["devices.boot", "devices.start", "devices.action"].includes(action))
+        readback = ["devices.status", "devices.capture"];
       if (action === "devices.preview") readback = ["devices.preview.status"];
       if (action.startsWith("secrets.") && action !== "secrets.list") readback = ["secrets.list"];
       if (action === "browser.preview") readback = ["browser.status", "ui.tools.status"];
@@ -682,7 +689,9 @@ function buildManagedToolCatalog(
                   "desktop.screenshot",
                 ].includes(action)
               ? "image"
-              : action.startsWith("ui.") || action === "browser.preview"
+              : action.startsWith("ui.") ||
+                  action === "browser.preview" ||
+                  action === "devices.open"
                 ? "native-panel"
                 : "none";
       const capability: ManagedTool["capability"] = !supported
@@ -817,6 +826,24 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:devServers.start":
     "metro expo vite next webpack nuxt astro watcher watch daemon background process serve",
   "conversation:devServers.list": "metro expo vite next ports running background process",
+  "conversation:devices.open":
+    "emulator simulator android ios mobile phone launch start boot open device panel",
+  "conversation:devices.list": "emulators simulators avd mobile phones",
+  "conversation:devices.boot": "start launch avd",
+  "conversation:devices.start": "device host hub",
+  "conversation:devices.capture": "screenshot screen photo image mobile",
+  "conversation:devices.action": "tap press click swipe type input scroll openapp deep link",
+  "conversation:devices.inspect": "accessibility tree ui elements snapshot",
+  "conversation:devices.preview": "expo go mobile preview metro",
+  "conversation:browser.preview": "open url webpage website browser preview screenshot show page",
+  "conversation:browser.open": "navigate goto url webpage browser",
+  "conversation:browser.frame": "browser screenshot capture image",
+  "conversation:browser.read": "dom html console content browser",
+  "conversation:browser.input": "click type fill press scroll upload browser",
+  "conversation:headless.page":
+    "headless playwright puppeteer dom console eval quick check webpage",
+  "conversation:logs.read": "console errors server logs browser logs",
+  "conversation:logs.wait": "watch wait stream logs",
 };
 
 function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {
