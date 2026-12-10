@@ -11,19 +11,52 @@ import {
 
 const MAX_SUBMODULES = 256;
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" };
+const TRANSIENT_GIT_RETRY_DELAYS_MS = [100, 200] as const;
 
-async function git(cwd: string, args: string[], timeout = 15_000): Promise<string> {
-  if (timeout <= 0) throw new Error("Repository discovery timed out");
-  const { stdout } = await hostGitExec.exec("git", ["--no-pager", ...args], {
-    lane: "background",
-    cwd,
-    windowsHide: true,
-    timeout,
-    maxBuffer: 8 * 1024 * 1024,
-    encoding: "utf8",
-    env: GIT_ENV,
-  });
-  return stdout;
+function errorText(error: unknown): string {
+  if (error && typeof error === "object" && "stderr" in error && error.stderr)
+    return String(error.stderr);
+  return error instanceof Error ? error.message : String(error);
+}
+
+function isInvalidCandidateGitError(message: string): boolean {
+  return /not a git repository|not a valid repository|not point to a valid repository|dubious ownership|not a gitfile|invalid gitfile|bad gitdir/i.test(
+    message,
+  );
+}
+
+function isTransientGitError(message: string): boolean {
+  return /index\.lock|permission denied|cannot open|unable to read|unable to create|file exists|short read|bad signature|index file smaller than expected|index file corrupt|resource temporarily unavailable|sharing violation|being used by another process/i.test(
+    message,
+  );
+}
+
+const pause = (ms: number) => new Promise<void>((resolveDelay) => setTimeout(resolveDelay, ms));
+
+async function git(cwd: string, args: string[], remaining: () => number): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    const timeout = remaining();
+    if (timeout <= 0) throw new Error("Repository discovery timed out");
+    try {
+      const { stdout } = await hostGitExec.exec("git", ["--no-pager", ...args], {
+        lane: "background",
+        cwd,
+        windowsHide: true,
+        timeout,
+        maxBuffer: 8 * 1024 * 1024,
+        encoding: "utf8",
+        env: GIT_ENV,
+      });
+      return stdout;
+    } catch (error) {
+      const delay = TRANSIENT_GIT_RETRY_DELAYS_MS[attempt];
+      if (delay !== undefined && isTransientGitError(errorText(error)) && remaining() > delay) {
+        await pause(delay);
+        continue;
+      }
+      throw error;
+    }
+  }
 }
 
 /** Repository paths relative to the checkout, and the size bound that cut a scan short, if any. */
@@ -96,7 +129,7 @@ export async function hostGitSubmodules(
     // Listing the whole index only to find gitlinks is slow on large checkouts; a checkout
     // without `.gitmodules` registers no submodules (source repositories are found below).
     if (!(await stat(join(parent, ".gitmodules")).catch(() => null))) continue;
-    const entries = await git(parent, ["ls-files", "--stage", "-z", "--", "."], remaining()).catch(
+    const entries = await git(parent, ["ls-files", "--stage", "-z", "--", "."], remaining).catch(
       (error: { stderr?: unknown }) => {
         // A plain folder has no gitlinks, but may still hold source repositories.
         if (parent === root && /not a git repository/i.test(String(error?.stderr ?? error)))
@@ -114,8 +147,17 @@ export async function hostGitSubmodules(
       if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue;
       // Uninitialized submodules otherwise inherit their parent's repository.
       if (!(await stat(join(child, ".git")).catch(() => null))) continue;
-      const top = await git(child, ["rev-parse", "--show-toplevel"], remaining());
-      if ((await realpath(top.trim())) !== child) continue;
+      const top = await git(child, ["rev-parse", "--show-toplevel"], remaining).catch(
+        async (error: unknown) => {
+          if (
+            !(await stat(join(child, ".git")).catch(() => null)) ||
+            isInvalidCandidateGitError(errorText(error))
+          )
+            return null;
+          throw error;
+        },
+      );
+      if (!top || (await realpath(top.trim()).catch(() => null)) !== child) continue;
       if (paths.length >= maxPaths) {
         // Keep what was verified; the caller shows the list as limited.
         limit = "repositories";
@@ -132,10 +174,15 @@ export async function hostGitSubmodules(
     const children: string[] = [];
     // A linked worktree is another checkout, not a repository of this one; nothing inside it counts.
     const worktrees: string[] = [];
-    for (const candidate of discovery.repositories)
-      if (await isLinkedWorktree(candidate)) worktrees.push(await realpath(candidate));
     for (const candidate of discovery.repositories) {
-      const child = await realpath(candidate);
+      if (await isLinkedWorktree(candidate)) {
+        const resolved = await realpath(candidate).catch(() => null);
+        if (resolved) worktrees.push(resolved);
+      }
+    }
+    for (const candidate of discovery.repositories) {
+      const child = await realpath(candidate).catch(() => null);
+      if (!child) continue;
       if (worktrees.some((tree) => child === tree || child.startsWith(tree + sep))) continue;
       const rel = relative(root, child);
       if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel) || seen.has(child))
@@ -155,8 +202,16 @@ export async function hostGitSubmodules(
     );
     for (const [index, child] of children.entries()) {
       const top = tops[index];
-      if ("failure" in top) throw discoveryCommandError("git", top.failure);
-      if ((await realpath(top.stdout.trim())) !== child) continue;
+      if ("failure" in top) {
+        if (
+          top.failure.phase === "exit" &&
+          (!(await stat(join(child, ".git")).catch(() => null)) ||
+            isInvalidCandidateGitError(top.failure.stderr))
+        )
+          continue;
+        throw discoveryCommandError("git", top.failure);
+      }
+      if ((await realpath(top.stdout.trim()).catch(() => null)) !== child) continue;
       const rel = relative(root, child);
       if (paths.length >= maxPaths) {
         limit = "repositories";

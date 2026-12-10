@@ -181,6 +181,16 @@ it("deduplicates conflicted gitlink stages and preserves recursive discovery wit
   expect(await paths(parent)).toEqual(["core pack"]);
 });
 
+it("skips invalid or dangling nested .git candidates without failing workspace discovery", async () => {
+  const f = fixture();
+  const parent = f.repo("parent");
+  f.repo("parent/mobile");
+  mkdirSync(join(parent, "scratch-empty-git", ".git"), { recursive: true });
+  mkdirSync(join(parent, "dangling-gitfile"), { recursive: true });
+  writeFileSync(join(parent, "dangling-gitfile", ".git"), "gitdir: ../does-not-exist\n");
+  expect((await hostGitSubmodules(parent, true)).paths).toEqual(["mobile"]);
+});
+
 it("shares one discovery per checkout for a short while and never reuses a failure", async () => {
   const f = fixture();
   const parent = f.repo("parent");
