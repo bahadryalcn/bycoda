@@ -1,4 +1,5 @@
 import { useT } from "../../../shared/i18n";
+import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import type { DockAgent } from "../model/activityDock";
 import { modelNameBesideIcon } from "../model/modelDisplayName";
 import type { HarnessId } from "../model/session";
@@ -45,8 +46,12 @@ export function DockAgentCard({
         agent.round && agent.round > 1 ? t("Round {p0}", { p0: agent.round }) : undefined,
         builtInAdvisor && agent.status === "done" && agent.advice ? t("Consulted") : undefined,
         agent.model ? modelNameBesideIcon(agent.model) : advisor ? undefined : t("Subagent"),
-        // An account this device does not list (a remote Host's) still names the exact one used.
-        account?.accountLabel ?? agent.providerAccountId,
+        // Show an account label only when multiple accounts exist or a remote Host names a non-default one.
+        account
+          ? account.accountLabel
+          : agent.providerAccountId && agent.providerAccountId !== DEFAULT_PROVIDER_ACCOUNT_ID
+            ? agent.providerAccountId
+            : undefined,
         effort,
         elapsed,
         agent.nested ? t("Subagents: {p0}", { p0: agent.nested }) : undefined,

@@ -15,24 +15,26 @@ export type SubagentRunSession = Partial<
   Pick<Session, "harness" | "providerAccountId" | "modelSettings" | "runningModelTarget">
 >;
 
-/** A value-stable snapshot: the account list lives in storage. Only several accounts get a number. */
+/** A value-stable snapshot: the account list lives in storage. Only several accounts show an account label or number. */
 function accountSnapshot(provider: HarnessId | undefined, accountId: string | undefined): string {
   if (!provider || !accountId || !supportsProviderAccounts(provider)) return "";
-  const identity = modelAccountIdentities(provider, providerAccounts(provider)).find(
+  const accounts = providerAccounts(provider);
+  const identity = modelAccountIdentities(provider, accounts).find(
     (account) => account.id === accountId,
   );
-  return identity ? JSON.stringify(identity) : "";
+  if (!identity) return "";
+  return JSON.stringify(accounts.length > 1 ? identity : { ...identity, accountLabel: undefined });
 }
 
 /**
- * Account and effort of a delegated child, preferring what its live turn captured. A native
- * subagent records only its model, so both stay empty for it rather than guessing from the parent,
- * which may run with different settings.
+ * Provider, account and effort of a delegated child, preferring what its live turn captured. A
+ * native subagent records only its model, so account and effort stay empty rather than guessing
+ * from the parent, which may run with different settings.
  */
 export function useSubagentRunIdentity(
   session: SubagentRunSession | undefined,
   modelId: string | undefined,
-): { account?: ModelAccountIdentity; effort?: string } {
+): { provider?: HarnessId; account?: ModelAccountIdentity; effort?: string } {
   const running = session?.runningModelTarget;
   const provider = running?.harness ?? session?.harness;
   const accountId = running?.providerAccountId ?? session?.providerAccountId;
@@ -47,6 +49,7 @@ export function useSubagentRunIdentity(
   const effort =
     settings && setting && settings[setting.id] ? settingValueLabel(setting, settings) : undefined;
   return {
+    provider,
     account: accountJson ? (JSON.parse(accountJson) as ModelAccountIdentity) : undefined,
     effort,
   };

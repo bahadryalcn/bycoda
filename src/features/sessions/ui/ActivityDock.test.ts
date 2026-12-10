@@ -640,5 +640,34 @@ describe("ActivityDock", () => {
       expect(row?.textContent).toContain("Stopped");
       expect(row?.getAttribute("aria-label")).toContain("Stopped by you");
     });
+
+    it("right-aligns the status column and omits Default account when only one account exists", () => {
+      render({
+        busy: true,
+        blocks: [user],
+        sessionId: "s-single-account",
+        delegatedAgents: [
+          {
+            blockId: "delegated:c1",
+            sessionId: "c1",
+            kind: "agent",
+            name: "Blind review v5 T2",
+            harness: "codex",
+            providerAccountId: "default",
+            model: "GPT-6.2-Sol",
+            detail: "",
+            status: "done",
+          },
+        ],
+      });
+      expand();
+      const row = container.querySelector("[data-dock-agent='delegated:c1']")!;
+      expect(row.textContent).toContain("GPT-6.2-Sol");
+      expect(row.textContent).not.toContain("Default account");
+      expect(row.textContent).not.toContain("default");
+      const status = row.querySelector("[data-dock-agent-status]")!;
+      expect(status.className).toContain("justify-end");
+      expect(status.className).toContain("ms-auto");
+    });
   });
 });

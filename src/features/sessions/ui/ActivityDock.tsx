@@ -12,6 +12,7 @@ import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { useDelegatedRunDiscovery } from "../../connections/public/delegatedRuns";
 import { InlineError } from "../../../shared/ui/InlineError";
 import {
+  DEFAULT_PROVIDER_ACCOUNT_ID,
   providerAccounts,
   subscribeProviderAccounts,
   supportsProviderAccounts,
@@ -756,7 +757,9 @@ function DockFigures({
 
 function accountSnapshot(provider: HarnessId | undefined, accountId: string | undefined): string {
   if (!provider || !accountId || !supportsProviderAccounts(provider)) return "";
-  const account = providerAccounts(provider).find((item) => item.id === accountId);
+  const accounts = providerAccounts(provider);
+  if (accounts.length <= 1) return "";
+  const account = accounts.find((item) => item.id === accountId);
   return account ? JSON.stringify(account) : "";
 }
 
@@ -791,7 +794,11 @@ function DockAgentRow({
     accountSnapshot(provider, agent.providerAccountId),
   );
   const account: ProviderAccount | undefined = accountJson ? JSON.parse(accountJson) : undefined;
-  const accountLabel = account?.label ?? agent.providerAccountId;
+  const accountLabel =
+    account?.label ??
+    (agent.providerAccountId && agent.providerAccountId !== DEFAULT_PROVIDER_ACCOUNT_ID
+      ? agent.providerAccountId
+      : undefined);
   const advisor = agent.kind === "advisor";
   const card = agent.kind !== "command";
   // An advisor row opens only once its text arrived; there is nothing else behind it.
@@ -859,7 +866,7 @@ function DockAgentRow({
           </>
         )}
         <span
-          className="activity-dock-agent-status flex min-w-0 shrink-0 items-center gap-1"
+          className="activity-dock-agent-status ms-auto flex min-w-0 shrink-0 items-center justify-end gap-1"
           data-dock-agent-status
         >
           {needsInput ? (
@@ -872,7 +879,7 @@ function DockAgentRow({
           </Text>
         </span>
         {/* Keeps the row's text clear of the Stop and arrow that sit over its end. */}
-        <span aria-hidden="true" className="w-11 shrink-0" />
+        <span aria-hidden="true" className={stoppable ? "w-11 shrink-0" : "w-6 shrink-0"} />
       </Button>
       {stoppable ? (
         <Button

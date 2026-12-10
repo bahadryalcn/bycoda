@@ -488,6 +488,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.mouse.move(0, 0);
     await expect(savedActions).toHaveCSS("opacity", "1");
     await expect(savedMenu).toBeVisible();
+    await saved.scrollIntoViewIfNeeded();
     const savedBox = await savedActions.boundingBox();
     const titleBox = await saved.getByText("Fixture look", { exact: true }).boundingBox();
     expect(savedBox && titleBox).toBeTruthy();

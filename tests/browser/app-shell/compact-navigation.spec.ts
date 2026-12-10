@@ -473,8 +473,20 @@ async function installNavigationFixture(page: Page) {
                 ? [
                     {
                       path: "/fixture/bycoda",
-                      branch: fixture.get("pickerBranch") ?? "main",
+                      branch: "main",
                       isMain: true,
+                      head: "abcdef",
+                      locked: false,
+                      prunable: false,
+                      missing: false,
+                      dirty: false,
+                      unpushed: 0,
+                      sessionIds: [],
+                    },
+                    {
+                      path: "/fixture/bycoda-wt",
+                      branch: fixture.get("pickerBranch") ?? "main",
+                      isMain: false,
                       head: "abcdef",
                       locked: false,
                       prunable: false,

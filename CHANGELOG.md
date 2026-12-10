@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.57]
+
+### Added
+
+- Redesigned Appearance settings and AI Studio theme generation, adding text size/color controls, alternating sidebar row striping, and Community theme sharing.
+- Unified inline choice docks with the chat composer and polished the subagent activity UI.
+- Added GitHub pull request tracking, MCP Hub support across providers, and inspectable transcript commands.
+- Added unified Source Control master-detail workspace, single active worktree header, and live worktree sync.
+- Added expanded project and session folder icons, bulk session settle/un-settle controls, and skill path management.
+
+### Changed
+
+- Unified Settings section column widths, header alignment, and spacing.
+- Improved transcript turn actions, offline remote connection handling, and Host startup/diagnostics stability.
+- The Host bundles Bykit 0.4.12 with streamlined Settings update controls and manual update toasts.
+
 ## [0.7.55]
 
 ### Added

@@ -1,3 +1,5 @@
+import type { Block } from "./session";
+
 export type InlineChoiceOption = {
   /** Short badge label such as "1", "2", or "A". */
   index: string;
@@ -7,7 +9,7 @@ export type InlineChoiceOption = {
   description?: string;
   /** True when the option was marked Recommended / Önerilen. */
   recommended: boolean;
-  /** Clean text inserted into the chat composer when the user picks this option. */
+  /** Clean text inserted or submitted when the user picks this option. */
   insertText: string;
 };
 
@@ -79,8 +81,8 @@ function parseBracketedOption(line: string): InlineChoiceOption | null {
 
 /**
  * Extracts a trailing bracketed choice list (e.g. `- [1] (Recommended) ...` / `- [2] ...`) from a
- * completed assistant reply so the transcript can render scannable, clickable choice cards.
- * Never extracts from inside a fenced code block or mid-document lists.
+ * completed assistant reply so the composer can offer unified radio choices with notes, dictation
+ * and attachments. Never extracts from inside a fenced code block or mid-document lists.
  */
 export function extractTrailingChoiceOptions(markdown: string): ExtractedInlineChoices | null {
   if (!markdown || !markdown.includes("[")) return null;
@@ -131,4 +133,47 @@ export function extractTrailingChoiceOptions(markdown: string): ExtractedInlineC
 
   const body = bodyLines.join("\n").trimEnd();
   return { body, options: collected };
+}
+
+export type LatestInlineChoices = {
+  blockId: string;
+  sourceText: string;
+  options: readonly InlineChoiceOption[];
+};
+
+/**
+ * Finds trailing bracketed choice options on the latest completed assistant block when no user
+ * message, system notice, or handoff has followed it yet.
+ */
+export function latestTrailingChoices(blocks: readonly Block[]): LatestInlineChoices | null {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]!;
+    if (block.role === "user" || block.role === "system" || block.role === "handoff") {
+      return null;
+    }
+    if (block.role !== "assistant") continue;
+    if (block.streaming || block.remoteContent || !block.text) return null;
+    const choices = extractTrailingChoiceOptions(block.text);
+    if (!choices) return null;
+    return {
+      blockId: block.id,
+      sourceText: block.text,
+      options: choices.options,
+    };
+  }
+  return null;
+}
+
+export function sameLatestInlineChoices(
+  previous: LatestInlineChoices | null,
+  next: LatestInlineChoices | null,
+): boolean {
+  if (!previous || !next) return previous === next;
+  return previous.blockId === next.blockId && previous.sourceText === next.sourceText;
+}
+
+/** Combines a chosen option with any optional note typed or dictated in the composer. */
+export function composeChoiceMessage(option: InlineChoiceOption, note: string): string {
+  const trimmed = note.trim();
+  return trimmed ? `${option.insertText}\n${note}` : option.insertText;
 }

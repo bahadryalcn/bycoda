@@ -268,14 +268,19 @@ describe("device runner", () => {
   });
 
   it("keeps running while pings arrive", async () => {
-    const host = fakeRunnerHost();
-    const runner = startRunner(host, 60);
-    for (let index = 0; index < 4; index++) {
-      runner.send({ t: "ping", n: index });
-      await new Promise((resolve) => setTimeout(resolve, 25));
+    vi.useFakeTimers();
+    try {
+      const host = fakeRunnerHost();
+      const runner = startRunner(host, 60);
+      for (let index = 0; index < 4; index++) {
+        runner.send({ t: "ping", n: index });
+        await vi.advanceTimersByTimeAsync(25);
+      }
+      expect(host.dispose).not.toHaveBeenCalled();
+      runner.input.end();
+      await runner.done;
+    } finally {
+      vi.useRealTimers();
     }
-    expect(host.dispose).not.toHaveBeenCalled();
-    runner.input.end();
-    await runner.done;
   });
 });

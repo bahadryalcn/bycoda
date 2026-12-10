@@ -246,8 +246,15 @@ import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
 import { HandoffMiniCard } from "./HandoffMiniCard";
 import { ModelControlPills, ModelPicker } from "./ModelPicker";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
+import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
+import { composeChoiceMessage } from "../model/inlineChoiceOptions";
+import {
+  COMPOSER_CHOICE_OTHER,
+  ComposerChoiceDock,
+  type ComposerInlineChoices,
+} from "./ComposerChoiceDock";
 import { ComposerQuestionForm } from "./ComposerQuestionForm";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { SkillPicker } from "../../skills/ui/SkillPicker";
@@ -455,6 +462,9 @@ type Props = {
   inboxCard?: InboxComposerCard;
   noteCard?: NoteComposerCard;
   handoffCard?: HandoffComposerCard;
+  /** Trailing bracketed choices from the latest completed reply, docked directly on this composer. */
+  inlineChoices?: ComposerInlineChoices;
+  onInlineChoicesDismiss?: () => void;
   /** An open question this composer shows itself; a surface with a transcript shows it there. */
   question?: UserQuestionPrompt;
   /** A question is open on this surface, wherever it shows: the composer leaves focus to it. */
@@ -699,6 +709,8 @@ export const Composer = memo(function Composer({
   inboxCard,
   noteCard,
   handoffCard,
+  inlineChoices,
+  onInlineChoicesDismiss,
   question,
   questionOpen = false,
   busy = false,
@@ -1330,16 +1342,27 @@ export const Composer = memo(function Composer({
     (text) => leadingModeCommand(text, skillNames, { shell: true })?.name,
   );
   const modeIndent = leadingModeName ? MODE_COMMAND_INDENT : undefined;
+  const [choicePick, setChoicePick] = useState<{ blockId: string; value: string } | null>(null);
+  const activeChoiceValue =
+    inlineChoices && choicePick?.blockId === inlineChoices.blockId ? choicePick.value : "";
+  const selectedChoice =
+    inlineChoices && activeChoiceValue && activeChoiceValue !== COMPOSER_CHOICE_OTHER
+      ? (inlineChoices.options.find((item) => item.index === activeChoiceValue) ?? null)
+      : null;
   const composerPlaceholder =
     worktreeRemoved && !(hasProject && onWorktreeChange)
       ? t("Select a branch or worktree to continue…")
-      : inboxCard
-        ? t("Add a note, or send to start…")
-        : noteCard
-          ? t("Add a message, or send…")
-          : handoffCard
-            ? t("Add context, or send to continue…")
-            : (placeholder ?? t("Message"));
+      : selectedChoice
+        ? t("Additional note (optional)")
+        : inlineChoices && activeChoiceValue === COMPOSER_CHOICE_OTHER
+          ? t("Type your answer")
+          : inboxCard
+            ? t("Add a note, or send to start…")
+            : noteCard
+              ? t("Add a message, or send…")
+              : handoffCard
+                ? t("Add context, or send to continue…")
+                : (placeholder ?? t("Message"));
   // No token can be styled without one of these introducers. Plain drafts use
   // the native text once, avoiding a second full wrapping layout in the overlay.
   const plainText = useDraftValue(
@@ -1422,6 +1445,7 @@ export const Composer = memo(function Composer({
     hasText ||
     liveCitations(citations).length > 0 ||
     attachments.length > 0 ||
+    !!selectedChoice ||
     !!inboxCard ||
     !!noteCard ||
     !!handoffCard;
@@ -2990,13 +3014,30 @@ export const Composer = memo(function Composer({
     const text = bareCommand ? orchestratorCommand.text : trimMessage(orchestratorCommand.text);
     const submittedCitations = [...citationsRef.current];
     const hasSubmittedCitations = liveCitations(submittedCitations).length > 0;
+    const files = attachmentsRef.current;
+    // `!command` runs in the shell: it goes out exactly as typed, with none of
+    // the context a prompt would carry.
+    const shellLine =
+      !selectedChoice &&
+      !hasSubmittedCitations &&
+      files.length === 0 &&
+      !resendEdited &&
+      !inboxCard &&
+      !noteCard &&
+      !handoffCard &&
+      parseShellCommand(value) !== undefined;
+    const sendingChoice = !bareCommand && !shellLine ? selectedChoice : null;
+    const sendingChoiceBlockId = sendingChoice ? inlineChoices?.blockId : undefined;
+    const messageBody = sendingChoice ? composeChoiceMessage(sendingChoice, text) : text;
     const submittedText = serializeCitationDraft(
-      operatorSelected && !consumeOperatorCommand(text).matched ? `/operator ${text}` : text,
+      operatorSelected && !consumeOperatorCommand(messageBody).matched
+        ? `/operator ${messageBody}`
+        : messageBody,
       submittedCitations,
     );
-    const files = attachmentsRef.current;
     if (
       !text &&
+      !sendingChoice &&
       !hasSubmittedCitations &&
       files.length === 0 &&
       !sendingInboxCard &&
@@ -3011,16 +3052,6 @@ export const Composer = memo(function Composer({
       );
       return;
     }
-    // `!command` runs in the shell: it goes out exactly as typed, with none of
-    // the context a prompt would carry.
-    const shellLine =
-      !hasSubmittedCitations &&
-      files.length === 0 &&
-      !resendEdited &&
-      !inboxCard &&
-      !noteCard &&
-      !handoffCard &&
-      parseShellCommand(value) !== undefined;
     // Clear the parent draft before onSubmit. The app can synchronously remount
     // the composer when the first message leaves an empty session (EmptySession →
     // docked layout). If draftRef still holds the sent text, the new instance
@@ -3131,6 +3162,9 @@ export const Composer = memo(function Composer({
           // Operator stays on after a send, so never turn it back on if it was turned off since.
           setOperatorSelected((selected) => selected && operatorSelected);
           setOrchestrationSelected(orchestrationSelected || orchestratorCommand.matched);
+          if (sendingChoice && sendingChoiceBlockId) {
+            setChoicePick({ blockId: sendingChoiceBlockId, value: sendingChoice.index });
+          }
           return true;
         },
         ...(resendEdited
@@ -3198,6 +3232,7 @@ export const Composer = memo(function Composer({
     setPlanSelected(false);
     // Operator stays on, and its pill shows it, until the owner turns it off.
     setOrchestrationSelected(false);
+    if (sendingChoice) setChoicePick(null);
     setSessionFolderSelected(false);
     setSessionFolderOpen(false);
     setModeOpen(false);
@@ -4570,6 +4605,29 @@ export const Composer = memo(function Composer({
             `relative z-(--layer-pane-sheet) rounded-xl border ${resendEdited || editingQueuedMessage ? "edit-last-turn-composer" : ""}`,
           )}
         >
+          {inlineChoices && !editingQueuedMessage && !resendEdited ? (
+            <ComposerChoiceDock
+              choices={inlineChoices}
+              selectedValue={activeChoiceValue}
+              disabled={disabled || parentClosed}
+              onSelect={(value) => {
+                setChoicePick({ blockId: inlineChoices.blockId, value });
+                if (value === COMPOSER_CHOICE_OTHER) {
+                  requestAnimationFrame(() => ref.current?.focus());
+                }
+              }}
+              onDismiss={
+                onInlineChoicesDismiss
+                  ? () => {
+                      setChoicePick(null);
+                      onInlineChoicesDismiss();
+                      requestAnimationFrame(() => ref.current?.focus());
+                    }
+                  : undefined
+              }
+              onSubmitSelected={() => submit(ref.current?.value ?? "")}
+            />
+          ) : null}
           {editingQueuedMessage ? (
             <Text
               as="div"
@@ -4588,10 +4646,28 @@ export const Composer = memo(function Composer({
             onChange={changeCitations}
             drafts={citationCommentDrafts}
           />
-          {attachments.length > 0 ? (
+          {attachments.length > 0 || selectedChoice ? (
             // Draft actions take the chip row's top-right corner so the text keeps its full width.
             <div className={`flex items-start ps-3 pt-1.5 ${draftActions ? "" : "pe-3"}`}>
               <div className="flex min-w-0 flex-1 flex-wrap gap-1.5 pt-0.5">
+                {selectedChoice && inlineChoices ? (
+                  <Badge
+                    tone="accent"
+                    size="xs"
+                    truncate
+                    className="max-w-full"
+                    removeLabel={t("Clear selection")}
+                    onRemove={() => {
+                      setChoicePick({
+                        blockId: inlineChoices.blockId,
+                        value: COMPOSER_CHOICE_OTHER,
+                      });
+                      requestAnimationFrame(() => ref.current?.focus());
+                    }}
+                  >
+                    {selectedChoice.insertText}
+                  </Badge>
+                ) : null}
                 {attachments.map((file, index) => (
                   <AttachmentChip
                     key={file.id}
@@ -4771,7 +4847,7 @@ export const Composer = memo(function Composer({
               />
               <ComposerDictationPreview field={ref} chat={sessionId} />
             </div>
-            {draftActions && attachments.length === 0 ? (
+            {draftActions && attachments.length === 0 && !selectedChoice ? (
               <div className="mt-1.5">{draftActions}</div>
             ) : null}
           </div>

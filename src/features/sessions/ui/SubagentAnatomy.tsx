@@ -1,5 +1,4 @@
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
-import { ModelLabel } from "./ModelLabel";
 import { Text } from "../../../shared/ui/Text";
 import { Badge } from "../../../shared/ui/Badge";
 import { StatusDot } from "../../../shared/ui/StatusDot";
@@ -9,8 +8,10 @@ import { createContext, useContext } from "react";
 import { Bot } from "../../../shared/ui/icons";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import { blockLifecycle, type DockAgentStatus } from "../model/activityDock";
+import { modelNameBesideIcon } from "../model/modelDisplayName";
 import { useModelIdentity } from "../model/modelHooks";
-import type { AgentStep, Block, HarnessId } from "../model/session";
+import { useModelHarness } from "../model/reactiveReads";
+import { HARNESS_TITLE, type AgentStep, type Block, type HarnessId } from "../model/session";
 import {
   subagentReport,
   subagentStatusLine,
@@ -110,14 +111,17 @@ export function SubagentStatusSummary({
 }
 
 /**
- * State and time lead; agent type, model and the step summary are quiet and
- * truncate. `busy` is whether the owning session is working, as for the dock.
+ * State and time lead; provider (plus account when multiple exist), full model name, effort, and
+ * step counts sit on aligned flex items that wrap cleanly instead of clipping mid-label.
  */
 export function SubagentStateLine({
   block,
   busy,
   steps,
   model,
+  harness,
+  account,
+  effort,
   inline = false,
   needsInput = false,
   className = "",
@@ -126,30 +130,50 @@ export function SubagentStateLine({
   busy: boolean;
   steps: AgentStep[];
   model?: string;
+  harness?: HarnessId;
+  account?: ModelAccountIdentity;
+  effort?: string;
   inline?: boolean;
   /** The run waits on the user (the dock's `needsInput`); shown only while it is running. */
   needsInput?: boolean;
   className?: string;
 }) {
   const t = useT();
+  const turnHarness = useContext(RunHarness);
   const run = block.agentRun;
   const lifecycle = blockLifecycle(block, busy);
   const running = lifecycle === "running";
   const waiting = running && needsInput;
   const failed = toolCallState(block) === "rejected";
   const summary = lifecycle === "stopped" ? "" : subagentStatusLine(block, steps);
-  const identity = [run?.agentType, model].filter(Boolean).join(" · ");
-  const identityType = run?.agentType;
   const visibleSummary = summary && !failed ? summary : undefined;
+  const identityType = run?.agentType;
+  const displayModel = model ? modelNameBesideIcon(model) : undefined;
+  const rawInferredHarness = useModelHarness(run?.model ?? "", harness);
+  const inferredHarness = run?.model ? rawInferredHarness : undefined;
+  const provider = harness ?? inferredHarness ?? (displayModel ? turnHarness : undefined);
+  const accountLabel = account?.accountLabel;
+  const showProvider = Boolean(provider && (displayModel || harness || accountLabel || effort));
+  const providerTitle = showProvider && provider ? HARNESS_TITLE[provider] : undefined;
+  const providerSegment = providerTitle
+    ? accountLabel
+      ? `${providerTitle} (${accountLabel})`
+      : providerTitle
+    : accountLabel;
+  const identityParts = [identityType, providerSegment, displayModel, effort].filter(Boolean);
+  const hasIdentity = identityParts.length > 0;
   return (
     <Text
       as={inline ? "span" : "div"}
+      size="caption"
+      tone="secondary"
       data-subagent-state
-      className={`flex min-w-0 items-center gap-x-2 whitespace-nowrap ${className}`}
+      className={`flex min-w-0 items-center ${inline ? "gap-x-2 whitespace-nowrap" : "flex-wrap gap-x-2.5 gap-y-1.5"} ${className}`}
     >
       <Badge
         size="xs"
         appearance="subtle"
+        className="shrink-0"
         tone={
           waiting
             ? "warning"
@@ -166,21 +190,36 @@ export function SubagentStateLine({
         {waiting ? t("Needs input") : lifecycleLabel(lifecycle, t)}
       </Badge>
       {run?.round && run.round > 1 ? (
-        <Text size="inherit" tone="muted">
+        <Text as="span" size="caption" tone="muted" className="shrink-0">
           {t("Round {p0}", { p0: run.round })}
         </Text>
       ) : null}
       <AgentClock startedAt={run?.startedAt} endedAt={run?.endedAt} live={running} />
-      {identity || visibleSummary ? (
-        <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
-          {identityType}
-          {identityType && model ? " · " : ""}
-          {model ? <ModelLabel model={run?.model ?? ""} name={model} size="xs" /> : null}
-          {identity && visibleSummary ? " · " : ""}
-          {visibleSummary ? (
-            <SubagentStatusSummary parts={subagentStatusParts(block, steps)} />
+      {hasIdentity ? (
+        <span data-subagent-run-identity className="inline-flex min-w-0 items-center gap-1.5">
+          {showProvider && provider ? (
+            <span className="relative inline-flex shrink-0 items-center" aria-hidden="true">
+              <HarnessIcon harness={provider} size="xs" />
+              <ModelAccountNumber account={account} className="absolute -end-1.5 -top-1" />
+            </span>
           ) : null}
-        </Text>
+          <Text
+            as="span"
+            size="caption"
+            tone="neutral"
+            weight="medium"
+            wrap={inline ? undefined : "anywhere"}
+            truncate={inline}
+            className="min-w-0"
+          >
+            {identityParts.join(" · ")}
+          </Text>
+        </span>
+      ) : null}
+      {visibleSummary ? (
+        <span className="inline-flex shrink-0 items-center gap-1">
+          <SubagentStatusSummary parts={subagentStatusParts(block, steps)} />
+        </span>
       ) : null}
     </Text>
   );
