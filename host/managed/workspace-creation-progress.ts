@@ -1,3 +1,4 @@
+import { HostDomainRefusalError } from "../domains/context";
 import type {
   WorkspaceCreationProgress,
   WorkspaceCreationStage,
@@ -39,7 +40,8 @@ export function createWorkspaceCreationProgress(
     const bound = owners.get(progressId);
     // Someone else's id looks exactly like an unknown one.
     // An id nobody bound is not reachable by any client either.
-    if (!found || (owner !== undefined && bound?.owner !== owner)) throw new Error(NOT_FOUND);
+    if (!found || (owner !== undefined && bound?.owner !== owner))
+      throw new HostDomainRefusalError("CONTEXT_CHANGED", "conflict", true, NOT_FOUND);
     return found;
   };
   return {

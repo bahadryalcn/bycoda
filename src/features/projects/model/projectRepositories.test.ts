@@ -195,10 +195,35 @@ describe("refreshProjectRepositories", () => {
     expect(gitRemotes).toHaveBeenCalledTimes(1);
     expect(loadProjectRepositories()[pathKey(MAC)]).toBe("github.com/owner/clinic");
     connection.status = "connected";
-    gitRemotes.mockRejectedValueOnce(new Error("timeout"));
+    gitRemotes.mockRejectedValueOnce(new Error("[RPC_TIMEOUT] Host did not answer within 15 s"));
     await refreshProjectRepositories([MAC], connected);
     await refreshProjectRepositories([MAC], connected);
     expect(gitRemotes).toHaveBeenCalledTimes(3);
+  });
+
+  it("settles remote paths on non-connection errors like ENOENT without re-polling", async () => {
+    const enoent = Object.assign(new Error("ENOENT: no such file or directory"), {
+      code: "ENOENT",
+    });
+    gitRemotes.mockRejectedValueOnce(enoent);
+    await refreshProjectRepositories([MAC], connected);
+    await refreshProjectRepositories([MAC], connected);
+    expect(gitRemotes).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries remote paths after connection or connecting failures", async () => {
+    gitRemotes
+      .mockRejectedValueOnce(new Error("Machine is unreachable"))
+      .mockRejectedValueOnce(
+        new Error("Machine is unreachable right now: a connection attempt is in progress."),
+      )
+      .mockResolvedValueOnce([{ name: "origin", url: "git@github.com:owner/clinic.git" }]);
+    await refreshProjectRepositories([MAC], connected);
+    await refreshProjectRepositories([MAC], connected);
+    await refreshProjectRepositories([MAC], connected);
+    await refreshProjectRepositories([MAC], connected);
+    expect(gitRemotes).toHaveBeenCalledTimes(3);
+    expect(loadProjectRepositories()[pathKey(MAC)]).toBe("github.com/owner/clinic");
   });
 
   it("forgets projects that left the rail", async () => {

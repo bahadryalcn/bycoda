@@ -511,4 +511,24 @@ describe("host turn checkpoints", () => {
     await expect(hostGitAction(f.cwd, "stage", "escape/a.txt")).rejects.toThrow("outside");
     expect(await readFile(join(outside, "a.txt"), "utf8")).toBe("outside\n");
   });
+  it("skips outside and nested repository paths in claim batches without dropping valid files", async () => {
+    const f = await fixture();
+    const nestedDir = join(f.cwd, "nested");
+    await mkdir(nestedDir);
+    const nested = (...args: string[]) => exec("git", args, { cwd: nestedDir, windowsHide: true });
+    await nested("init", "-q");
+    await writeFile(join(nestedDir, "sub.txt"), "nested\n");
+    await nested("add", "sub.txt");
+    await nested("-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-qm", "n");
+    await f.checkpoints.begin("first", f.cwd, "one");
+    await f.checkpoints.begin("peer", f.cwd, "two");
+    await writeFile(join(f.cwd, "a.txt"), "first-edit\n");
+    await writeFile(join(f.cwd, "b.txt"), "peer-edit\n");
+    await f.checkpoints.claim("first", f.cwd, "one", ["../outside.txt", "nested/sub.txt", "a.txt"]);
+    await f.checkpoints.claim("peer", f.cwd, "two", ["b.txt"]);
+    await f.checkpoints.finish("first", f.cwd, "one");
+    await f.checkpoints.finish("peer", f.cwd, "two");
+    const status = await f.checkpoints.status("first", f.cwd);
+    expect(status.files.map((file) => file.relative)).toEqual(["a.txt"]);
+  });
 });

@@ -164,6 +164,28 @@ describe("message path context", () => {
     expect(listDir).not.toHaveBeenCalled();
   });
 
+  it("does not call listDir on outside-cwd folders for remote workspaces", async () => {
+    const cwd = "remote://mac-env/Users/me/project";
+    const sessionPaths = [
+      "remote://mac-env/Users/me/.claude/plans/plan.md",
+      "remote://mac-env/Users/me/other-repo/temp/read.patch",
+      "remote://mac-env/Users/me/project/src/deep/b.ts",
+    ];
+    statFiles.mockImplementation(existsOnly(""));
+    await expect(
+      resolveMessageFileReference(`${cwd}/read.rs`, cwd, "`read.rs`", sessionPaths),
+    ).resolves.toBe(`${cwd}/read.rs`);
+    expect(listDir).not.toHaveBeenCalled();
+
+    // Direct in-cwd candidates still resolve through statFiles without listing outside folders.
+    const inWorkspace = `${cwd}/src/deep/read.rs`;
+    statFiles.mockImplementation(existsOnly(inWorkspace));
+    await expect(
+      resolveMessageFileReference(`${cwd}/read.rs`, cwd, "`read.rs`", sessionPaths),
+    ).resolves.toBe(inWorkspace);
+    expect(listDir).not.toHaveBeenCalled();
+  });
+
   it("returns the original path when nothing exists", async () => {
     statFiles.mockImplementation(async (paths: string[]) =>
       paths.map((path) => ({ path, mtimeMs: null })),

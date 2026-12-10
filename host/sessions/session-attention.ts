@@ -1,6 +1,7 @@
 import type { HostSession } from "../../src/features/connections/model/protocol";
 import { changedBlocks, type BlockChanges } from "../../src/features/sessions/model/blockChanges";
 import { sessionNeedsInput, type Block } from "../../src/features/sessions/model/session";
+import { HostDomainRefusalError } from "../domains/context";
 
 export interface SessionAttentionPatch {
   unread?: boolean;
@@ -9,8 +10,24 @@ export interface SessionAttentionPatch {
 }
 
 export function sessionAttentionUpdate(current: HostSession, patch: SessionAttentionPatch) {
-  if (patch.expectedRevision !== undefined && patch.expectedRevision !== current.revision)
-    throw new Error("This session changed. Refresh the list and review it again.");
+  const staleReadAck =
+    patch.unread === false &&
+    patch.snoozedUntil === undefined &&
+    patch.expectedRevision !== undefined &&
+    patch.expectedRevision < current.revision &&
+    (current.agentActivityRevision ?? 0) <= patch.expectedRevision &&
+    current.forceUnread !== true;
+  if (
+    patch.expectedRevision !== undefined &&
+    patch.expectedRevision !== current.revision &&
+    !staleReadAck
+  )
+    throw new HostDomainRefusalError(
+      "CONTEXT_CHANGED",
+      "conflict",
+      false,
+      "This session changed. Refresh the list and review it again.",
+    );
   if (patch.unread !== undefined && typeof patch.unread !== "boolean")
     throw new Error("Invalid unread value");
   if (
@@ -26,7 +43,12 @@ export function sessionAttentionUpdate(current: HostSession, patch: SessionAtten
           forceUnread: patch.unread,
           ...(patch.unread
             ? {}
-            : { lastViewedAt: Date.now(), lastViewedRevision: current.revision }),
+            : {
+                lastViewedAt: Date.now(),
+                lastViewedRevision: staleReadAck
+                  ? Math.max(current.lastViewedRevision ?? 0, patch.expectedRevision!)
+                  : current.revision,
+              }),
         }),
     ...(patch.snoozedUntil === undefined ? {} : { snoozedUntil: patch.snoozedUntil }),
   };

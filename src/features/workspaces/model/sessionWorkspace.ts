@@ -75,6 +75,8 @@ export async function prepareSessionWorkspace(
 export type PrepareSessionWorkspaceOptions = {
   /** Client-chosen id (`newCreationProgressId()`) the progress card polls; sent only to v2 Hosts. */
   progressId?: string;
+  /** Called right before `workspaces.prepare` is sent to a v2 Host so polling never starts early or for `current` mode. */
+  onProgressStart?: (progressId: string) => void;
 };
 
 /**
@@ -210,6 +212,7 @@ export async function prepareSessionWorkspaceDetailed(
   const snapshot = sessionWorktreeSnapshot(session);
   const roots = await sessionRepositoryRoots(session.cwd, snapshot.worktreeRepositories);
   const v2 = (await getWorkspaceCapabilities(context)).includes(WORKSPACE_CREATION_V2);
+  if (v2 && options.progressId) options.onProgressStart?.(options.progressId);
   // The idempotency key makes a retry recover the same workspace, so a stalled prepare is retryable.
   const { workspace, extraWorktrees, baseSource } = await withTimeout(
     workspaceRequest(

@@ -67,7 +67,7 @@ import { SessionApprovalGrants, sessionApprovalOwner } from "./approvals/session
 import { parseProviderAccountId } from "../src/features/providers/model/providerAccountId";
 import { assertHostProviderAccount } from "./providers/provider-accounts";
 import { readFile, realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, dirname, join } from "node:path";
+import { basename, isAbsolute, dirname, join, relative } from "node:path";
 import { HostCheckpoints } from "./checkpoints/checkpoints";
 import { workspacePath } from "./workspaces/workspace";
 import type { TurnGitHistory } from "./workspaces/workspace-service-contracts";
@@ -6707,8 +6707,9 @@ export class HostEngine {
       for (const candidate of candidates) {
         if (typeof candidate !== "string" || candidate.split(/[\\/]/).includes("..")) continue;
         try {
-          workspacePath(cwd, candidate);
-          inside.push(candidate);
+          const resolved = workspacePath(cwd, candidate);
+          const rel = relative(cwd, resolved);
+          if (rel) inside.push(rel);
         } catch {
           // Provider tools legitimately touch files outside the checkout (plans, scratch,
           // other repos); checkpoint attribution only tracks files inside the workspace.

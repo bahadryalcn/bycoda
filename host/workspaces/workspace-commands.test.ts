@@ -1487,3 +1487,31 @@ it("refuses to delete a symlink that is itself registered as a nested project ro
   );
   expect((await lstat(nestedLink)).isSymbolicLink()).toBe(true);
 });
+
+it("returns empty remotes on ENOENT/ENOTDIR inside a registered project, while still refusing outside paths", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "bycoda-git-remotes-missing-")));
+  roots.push(root);
+  const existingProject = join(root, "existing");
+  const unregistered = join(root, "unregistered");
+  await mkdir(existingProject);
+  await mkdir(unregistered);
+  const filePath = join(existingProject, "not-a-dir.txt");
+  await writeFile(filePath, "hello");
+  const commands = new WorkspaceCommands(
+    {
+      projects: () => [{ cwd: existingProject }],
+      attachmentDir: join(root, "attachments"),
+    } as never,
+    (async (_id: string, action: () => Promise<unknown>) => await action()) as never,
+  );
+  // Missing subfolder / worktree inside a registered project (ENOENT) -> []
+  await expect(
+    commands.run("git_remotes", { cwd: join(existingProject, "gone-subdir") }),
+  ).resolves.toEqual([]);
+  // Non-directory ancestor inside a registered project (ENOTDIR) -> []
+  await expect(commands.run("git_remotes", { cwd: join(filePath, "nested") })).resolves.toEqual([]);
+  // Unregistered outside path -> security refusal preserved
+  await expect(commands.run("git_remotes", { cwd: unregistered })).rejects.toThrow(
+    "Path is outside this machine’s projects",
+  );
+});

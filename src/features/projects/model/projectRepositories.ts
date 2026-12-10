@@ -1,5 +1,6 @@
 import { pathKey } from "../../../shared/lib/paths";
 import { gitRemotes } from "../../../platform/tauri/fs";
+import { classifyRemoteError, isConnectionFailure } from "../../connections/public/remoteFailure";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { loadRecents, type RecentProject } from "./recents";
 
@@ -253,7 +254,7 @@ export function foldLinkedProjects(
     });
 }
 
-/** Folders whose remote was read this run; a remote read that failed is asked again. */
+/** Folders whose remote was read this run; a remote read that failed due to connection/transport is asked again. */
 const settled = new Set<string>();
 const reading = new Set<string>();
 
@@ -290,9 +291,17 @@ export async function refreshProjectRepositories(
       try {
         found.set(key, await readRepository(path));
         settled.add(key);
-      } catch {
-        // Not a repository, or the machine went away: a local folder is not asked again.
-        if (!machineOf(path)) settled.add(key);
+      } catch (error) {
+        // Settle local folders and non-connection remote errors (e.g. ENOENT / not a repo);
+        // retry remote paths only when the machine or transport could not answer.
+        const failure = classifyRemoteError(error);
+        if (
+          !machineOf(path) ||
+          (!isConnectionFailure(failure) &&
+            failure.kind !== "temporary" &&
+            failure.kind !== "disabled")
+        )
+          settled.add(key);
       } finally {
         reading.delete(key);
       }
