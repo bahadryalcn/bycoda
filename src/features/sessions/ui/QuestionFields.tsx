@@ -45,6 +45,7 @@ export function QuestionFields({
   lockedReason,
   externalTextInput = false,
   compact = false,
+  recommendedOptionIds,
   onPickOther,
   onSubmitSelected,
 }: {
@@ -63,6 +64,8 @@ export function QuestionFields({
   externalTextInput?: boolean;
   /** Use denser option spacing when docked above the composer. */
   compact?: boolean;
+  /** Option ids highlighted with a Recommended badge without altering their submitted label. */
+  recommendedOptionIds?: ReadonlySet<string>;
   /** Called when the user selects the custom/Other option in external-text mode. */
   onPickOther?: () => void;
   /** Called when pressing Enter on an already-selected single-choice option in external-text mode. */
@@ -169,7 +172,7 @@ export function QuestionFields({
   if (externalTextInput && options.length === 0) return null;
 
   const optionLabel = (option: UserQuestion["options"][number]) =>
-    option.recommended ? (
+    recommendedOptionIds?.has(option.id) ? (
       <span className="inline-flex flex-wrap items-center gap-2">
         <span>{option.label}</span>
         <Badge tone="accent" size="xs">

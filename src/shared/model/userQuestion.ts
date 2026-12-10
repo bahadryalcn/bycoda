@@ -19,8 +19,6 @@ export type UserQuestionOption = {
   description?: string;
   /** Literal schema value; labels such as Other must not become a free-text option. */
   literal?: boolean;
-  /** Highlights a recommended choice without altering its submitted value. */
-  recommended?: boolean;
 };
 
 export type UserQuestion = {

@@ -61,9 +61,8 @@ function makePrompt(over: Partial<UserQuestionPrompt> = {}): UserQuestionPrompt 
         options: [
           {
             id: "dev",
-            label: "dev'in tasarımı esas",
+            label: "dev'in tasarımı esas (Önerilen)",
             description: "Koyu temada beyaz dolgu kalır.",
-            recommended: true,
           },
           { id: "demo", label: "Benim demoo teması esas" },
         ],
@@ -282,7 +281,7 @@ describe("Composer unified question dock — live pendingQuestion", () => {
     expect(dock).not.toBeNull();
     expect(dock.closest("[data-composer-box]")).not.toBeNull();
     expect(dock.textContent).toContain("Tema yönü");
-    expect(dock.textContent).toContain("Recommended");
+    expect(dock.textContent).toContain("dev'in tasarımı esas (Önerilen)");
 
     const radios = Array.from(dock.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
     expect(radios).toHaveLength(3);

@@ -69,9 +69,11 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
         id: option.index,
         label: option.title,
         description: option.description,
-        recommended: option.recommended,
       })),
     };
+    const recommendedOptionIds = new Set(
+      choices.options.filter((option) => option.recommended).map((option) => option.index),
+    );
     const selected = selectedValue
       ? [selectedValue === COMPOSER_CHOICE_OTHER ? CUSTOM_OPTION_ID : selectedValue]
       : [];
@@ -116,6 +118,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
             lockedReason={t("Wait for the current action to finish.")}
             externalTextInput
             compact
+            recommendedOptionIds={recommendedOptionIds}
             onPickOther={onFocusComposer}
             onSubmitSelected={onSubmitSelected}
             onSelect={(optionId) =>
