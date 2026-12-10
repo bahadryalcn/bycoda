@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { sharedBrowserUrl, sharedBrowserViewport } from "../browser/shared-browser";
 import { RetiredRequestFence } from "../storage/request-fence";
 import { isDesktopRelayPreDeliveryError } from "./conversation-desktop-relay";
@@ -16,7 +16,7 @@ type PreviewReceipt = {
 };
 
 export type ConversationPreviewInput = {
-  requestId: string;
+  requestId?: string;
   url: string;
   width?: number;
   height?: number;
@@ -60,6 +60,8 @@ export type ConversationPreviewPorts = {
 };
 export type ConversationPreviewResult = {
   requestId: string;
+  leaseId?: string;
+  next?: string;
   observedAt: string;
   execution: {
     state: "succeeded" | "blocked" | "outcome-unknown";
@@ -115,7 +117,8 @@ export class ConversationPreviewWorkflow {
       !scope.principalId
     )
       throw new Error("Preview requires an authenticated project, conversation and principal.");
-    if (typeof input.requestId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(input.requestId))
+    const requestId = input.requestId === undefined ? randomUUID() : input.requestId;
+    if (typeof requestId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(requestId))
       throw new Error(
         "Preview requires a stable requestId (1-128 letters, digits, underscores or hyphens).",
       );
@@ -138,7 +141,7 @@ export class ConversationPreviewWorkflow {
         : ["session", scope.sessionId],
       scope.principalId,
     ]);
-    const key = JSON.stringify([scopeKey, input.requestId]);
+    const key = JSON.stringify([scopeKey, requestId]);
     const signature = createHash("sha256")
       .update(JSON.stringify([url, viewport, input.show, input.profile]))
       .digest("hex");
@@ -192,7 +195,7 @@ export class ConversationPreviewWorkflow {
       this.requests.set(key, request);
       const entry = request;
       const current = this.execute(
-        { ...input, url, show: input.show ?? ports.autoShow },
+        { ...input, requestId, url, show: input.show ?? ports.autoShow },
         viewport,
         {
           ...ports,
@@ -242,7 +245,7 @@ export class ConversationPreviewWorkflow {
   }
 
   private async execute(
-    input: ConversationPreviewInput,
+    input: ConversationPreviewInput & { requestId: string },
     viewport: { width: number; height: number } | undefined,
     ports: ConversationPreviewPorts,
   ): Promise<{ result: ConversationPreviewResult; settleable: boolean }> {
@@ -252,6 +255,14 @@ export class ConversationPreviewWorkflow {
       execution: { state: "blocked", stage: "status" },
       presentation: { state: input.show === false ? "not-requested" : "blocked" },
       evidence: {},
+    };
+    const buildNext = () => {
+      if (result.leaseId) {
+        return result.execution.state === "succeeded"
+          ? `Next: use browser.read, browser.input, browser.resize, or browser.frame with leaseId="${result.leaseId}". Call browser.release with leaseId="${result.leaseId}" when done.`
+          : `Next: inspect browser.status, then use browser.read / browser.input or call browser.release with leaseId="${result.leaseId}" when done.`;
+      }
+      return "Next: inspect browser.status before retrying or claiming control.";
     };
     let claimDenied = false;
     let presentationAttempted = false;
@@ -288,6 +299,7 @@ export class ConversationPreviewWorkflow {
         throw new Error("Browser control was not granted. No preview navigation was attempted.");
       }
       const leaseId = browser.leaseId;
+      result.leaseId = leaseId;
       // Same-page requests keep the user's current page state and unsent form inputs.
       const profile = input.profile;
       const profileMatches =
@@ -306,6 +318,7 @@ export class ConversationPreviewWorkflow {
           ...(input.profile !== undefined ? { profile: input.profile } : {}),
         });
       if (!browser.open) throw new Error("Browser did not confirm an open page.");
+      result.leaseId = browser.leaseId ?? leaseId;
       result.evidence.browser = browser;
       if (
         viewport &&
@@ -317,6 +330,7 @@ export class ConversationPreviewWorkflow {
           browser.viewport?.height !== viewport.height
         )
           throw new Error("Browser did not confirm the requested viewport.");
+        result.leaseId = browser.leaseId ?? leaseId;
         result.evidence.browser = browser;
       }
       const frame = await call("frame", { leaseId });
@@ -338,7 +352,10 @@ export class ConversationPreviewWorkflow {
         error instanceof Error ? error.message : "Preview could not be verified.";
       // An opened page can still be shown when its frame or resize failed.
       // Presentation must not silently inherit capture's success state.
-      if (!result.evidence.browser?.open) return { result, settleable: isSettleable() };
+      if (!result.evidence.browser?.open) {
+        result.next = buildNext();
+        return { result, settleable: isSettleable() };
+      }
     }
     if (input.show !== false) {
       presentationAttempted = true;
@@ -366,6 +383,7 @@ export class ConversationPreviewWorkflow {
         };
       }
     }
+    result.next = buildNext();
     return { result, settleable: isSettleable() };
   }
 }

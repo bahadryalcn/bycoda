@@ -209,4 +209,23 @@ describe("tool-schema-signature", () => {
     const emptyBranches = { allOf: Array.from({ length: 5000 }, () => ({})) };
     expect(extractSchemaPropertyNames(emptyBranches)).toEqual([]);
   });
+
+  it("renders up to 24 union branches and 32 enum literals by default without hiding entries", () => {
+    const branches = Array.from({ length: 20 }, (_, i) => ({
+      type: "object",
+      required: ["type"],
+      properties: { type: { const: `action${i}` }, target: { type: "string" } },
+    }));
+    const unionText = formatSchemaAsTypeScript({ oneOf: branches });
+    expect(unionText).toContain('"action0"');
+    expect(unionText).toContain('"action19"');
+    expect(unionText).not.toContain("/* +");
+
+    const enumText = formatSchemaAsTypeScript({
+      enum: Array.from({ length: 26 }, (_, i) => `view${i}`),
+    });
+    expect(enumText).toContain('"view0"');
+    expect(enumText).toContain('"view25"');
+    expect(enumText).not.toContain("/* +");
+  });
 });

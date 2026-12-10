@@ -245,4 +245,160 @@ describe("managed discovery across real tool catalogs", () => {
     expect(send.authorization.requirement).toBe("owner-or-active-rule");
     expect(send.effects).toEqual(["external-write"]);
   });
+
+  it("ranks browser and device queries with core entry points first and expands family aliases", () => {
+    const catalog = managedMcpCatalog();
+    const browserPage = searchHubTools(catalog, { query: "browser" });
+    expect(browserPage.tools[0]?.id).toBe("conversation:browser.preview");
+    expect(browserPage.tools.map((tool) => tool.action)).toEqual([
+      "browser.preview",
+      "browser.open",
+      "browser.status",
+      "browser.frame",
+      "browser.read",
+      "browser.input",
+      "browser.release",
+      "browser.claim",
+    ]);
+
+    const devicePage = searchHubTools(catalog, { query: "device" });
+    expect(devicePage.tools[0]?.id).toBe("conversation:devices.open");
+    expect(devicePage.tools.map((tool) => tool.action).slice(0, 5)).toEqual([
+      "devices.open",
+      "devices.list",
+      "devices.status",
+      "devices.capture",
+      "devices.action",
+    ]);
+
+    const expectedTop1: ReadonlyArray<readonly [string, readonly string[]]> = [
+      [
+        "git pr",
+        [
+          "conversation:pullRequests.read",
+          "conversation:pullRequests.list",
+          "conversation:pullRequests.create",
+          "conversation:pullRequests.review",
+          "conversation:pullRequests.watch",
+        ],
+      ],
+      [
+        "read secret",
+        [
+          "conversation:secrets.list",
+          "conversation:secrets.request",
+          "conversation:secrets.materialize",
+        ],
+      ],
+      [
+        "cron",
+        [
+          "conversation:automations.list",
+          "conversation:automations.get",
+          "conversation:automations.create",
+          "conversation:automations.update",
+        ],
+      ],
+      ["edit task", ["conversation:tasks.update"]],
+      ["find file", ["conversation:files.search", "conversation:files.searchContent"]],
+    ];
+    for (const [query, expectedPrefix] of expectedTop1) {
+      const page = searchHubTools(catalog, { query });
+      expect(
+        page.tools.slice(0, expectedPrefix.length).map((tool) => tool.id),
+        `query="${query}"`,
+      ).toEqual(expectedPrefix);
+    }
+
+    const expectedHits: ReadonlyArray<readonly [string, string]> = [
+      ["jira ticket", "conversation:inbox.list"],
+      ["poll result", "conversation:inbox.result"],
+      ["ssh", "conversation:servers.list"],
+      ["markdown note", "conversation:notes.list"],
+      ["computer use", "conversation:desktop.status"],
+      ["pty", "conversation:terminals.list"],
+      ["multi-agent", "conversation:crews.list"],
+      ["roadmap", "conversation:epics.list"],
+      ["git status", "conversation:git.status"],
+      ["go live", "conversation:liveStream.goLive"],
+      ["chart", "conversation:visuals.render"],
+      ["generate image", "conversation:images.generate"],
+    ];
+    for (const [query, expectedId] of expectedHits) {
+      const page = searchHubTools(catalog, { query });
+      expect(
+        page.tools.map((tool) => tool.id),
+        `query="${query}"`,
+      ).toContain(expectedId);
+    }
+
+    const byId = new Map(catalog.map((entry) => [entry.id, entry]));
+    expect(byId.get("conversation:devices.open")?.cancellation).toEqual([
+      "conversation:devices.control.release",
+    ]);
+    expect(byId.get("conversation:devices.control.claim")?.cancellation).toEqual([
+      "conversation:devices.control.release",
+    ]);
+    for (const action of [
+      "sessions.start",
+      "sessions.message",
+      "sessions.cancel",
+      "sessions.configure",
+      "sessions.contextual.create",
+      "sessions.draft",
+      "workspaces.prepare",
+      "workspaces.resume",
+      "workspaces.finish",
+      "workspaces.close",
+      "workspaces.featureClaims.acquire",
+      "workspaces.featureClaims.release",
+      "sprints.create",
+      "sprints.update",
+      "sprints.start",
+      "sprints.complete",
+      "sprints.archive",
+      "sprints.plan",
+      "git.stage",
+      "git.unstage",
+      "git.commit",
+      "git.stash",
+      "git.pull",
+      "git.push",
+      "git.merge",
+      "projects.organization.patch",
+      "preferences.patch",
+      "providers.quota.refresh",
+      "commands.dispatch",
+      "ownerQuestions.answer",
+    ]) {
+      expect(byId.get(`conversation:${action}`)?.retry.mode, action).toBe("same-request");
+    }
+  });
+
+  it("browses large families in one page, preserves large inline schemas, and renders full TS contracts", () => {
+    const catalog = managedMcpCatalog();
+    for (const family of ["browser", "devices", "pullRequests", "tasks", "inbox", "crews"]) {
+      const page = searchHubTools(catalog, { group: "conversation", family });
+      expect(page.nextCursor, `family=${family}`).toBeNull();
+      expect(page.tools.length, `family=${family}`).toBe(page.total);
+    }
+
+    for (const id of ["conversation:devices.action", "social:campaigns.create"]) {
+      const single = searchHubTools(catalog, { query: id, limit: 1 });
+      expect(single.tools[0]?.id).toBe(id);
+      expect(single.tools[0], id).toHaveProperty("inputSchema");
+      expect(single.tools[0], id).not.toHaveProperty("describe");
+    }
+
+    for (const id of [
+      "conversation:devices.action",
+      "conversation:desktop.act",
+      "conversation:ui.workspace.open",
+    ]) {
+      const described = describeManagedTools(catalog, { ids: [id], format: "typescript" });
+      expect(described.content, id).not.toContain("/* +");
+      expect(described.content, id).toContain("declare function ");
+      expect(described.content, id).toContain(": Promise<unknown>;");
+    }
+  });
 });
