@@ -536,10 +536,11 @@ const luminance = ({ r, g, b }: Rgba) => {
   return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
 };
 
-// Worst contrast of `ink` against every pixel behind the reply. The text is made transparent and
-// icons, chips, code cards and guide lines (which carry their own ink and fill) are hidden,
-// the reply is captured, and each captured pixel is compared, so the measure is the real composite.
-async function worstContrast(page: Page, reply: Locator, ink: Rgba): Promise<number> {
+// Worst contrast of each `ink` against every pixel behind the reply. The text is made transparent
+// and icons, chips, code cards and guide lines (which carry their own ink and fill) are hidden,
+// the reply is captured once, and each captured pixel is compared, so the measure is the real
+// composite without repeating the 3200px screenshot per ink.
+async function worstContrasts(page: Page, reply: Locator, inks: Rgba[]): Promise<number[]> {
   const style = await page.addStyleTag({
     content:
       '[data-transcript-reply] * { transition: none !important; color: transparent !important; -webkit-text-fill-color: transparent !important; border-color: transparent !important; } [data-transcript-reply] *::before, [data-transcript-reply] *::after { visibility: hidden !important; } [data-transcript-reply] :is(svg, img, canvas, button, code, pre, table, .bg-sidebar, [class*="_badge_"], [class*="_appearance_"], [class*="_track_"], [data-transcript-inset]) { visibility: hidden !important; }',
@@ -553,7 +554,7 @@ async function worstContrast(page: Page, reply: Locator, ink: Rgba): Promise<num
   await page.setViewportSize(viewport);
   await style.evaluate((node: HTMLElement) => node.remove());
   return page.evaluate(
-    async ({ base64, ink }) => {
+    async ({ base64, inks }) => {
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
       const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
       const canvas = document.createElement("canvas");
@@ -562,30 +563,38 @@ async function worstContrast(page: Page, reply: Locator, ink: Rgba): Promise<num
       const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
       ctx.drawImage(bitmap, 0, 0);
       const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-      const lum = (r: number, g: number, b: number) => {
-        const c = [r, g, b].map((v) => {
-          const s = v / 255;
-          return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-        });
-        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-      };
-      const inkLum = lum(ink.r, ink.g, ink.b);
-      let worst = Infinity;
+      const linear = new Float64Array(256);
+      for (let v = 0; v < 256; v++) {
+        const s = v / 255;
+        linear[v] = s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      }
+      const inkLums = inks.map(
+        (ink) => 0.2126 * linear[ink.r] + 0.7152 * linear[ink.g] + 0.0722 * linear[ink.b],
+      );
+      const worst = inkLums.map(() => Infinity);
       // Text never sits in the rounded corners or the padding ring, where the capture shows the
       // wallpaper past the surface edge instead of the surface.
       const edge = 16;
-      for (let i = 0; i < data.length; i += 4) {
-        const px = (i / 4) % canvas.width;
-        const py = Math.floor(i / 4 / canvas.width);
-        if (px < edge || py < edge || px >= canvas.width - edge || py >= canvas.height - edge)
-          continue;
-        const bgLum = lum(data[i], data[i + 1], data[i + 2]);
-        const ratio = (Math.max(inkLum, bgLum) + 0.05) / (Math.min(inkLum, bgLum) + 0.05);
-        if (ratio < worst) worst = ratio;
+      const width = canvas.width;
+      const maxX = width - edge;
+      const maxY = canvas.height - edge;
+      for (let py = edge; py < maxY; py++) {
+        let offset = (py * width + edge) * 4;
+        for (let px = edge; px < maxX; px++, offset += 4) {
+          const bgLum =
+            0.2126 * linear[data[offset]] +
+            0.7152 * linear[data[offset + 1]] +
+            0.0722 * linear[data[offset + 2]];
+          for (let k = 0; k < inkLums.length; k++) {
+            const inkLum = inkLums[k];
+            const ratio = (Math.max(inkLum, bgLum) + 0.05) / (Math.min(inkLum, bgLum) + 0.05);
+            if (ratio < worst[k]) worst[k] = ratio;
+          }
+        }
       }
       return worst;
     },
-    { base64: png.toString("base64"), ink },
+    { base64: png.toString("base64"), inks },
   );
 }
 
@@ -644,9 +653,11 @@ test.describe("ink order", () => {
         const body = reply.locator(".agent-markdown p").first();
         const chrome = reply.getByText("bun run check", { exact: true }).first();
         const action = reply.locator("[data-transcript-actions-row] button").first();
-        const bodyWorst = await worstContrast(page, reply, await inkOf(page, body));
-        const chromeWorst = await worstContrast(page, reply, await inkOf(page, chrome));
-        const actionWorst = await worstContrast(page, reply, await inkOf(page, action));
+        const [bodyWorst, chromeWorst, actionWorst] = await worstContrasts(page, reply, [
+          await inkOf(page, body),
+          await inkOf(page, chrome),
+          await inkOf(page, action),
+        ]);
         expect(bodyWorst).toBeGreaterThanOrEqual(chromeWorst);
         expect(bodyWorst).toBeGreaterThanOrEqual(actionWorst);
       });
@@ -657,14 +668,17 @@ test.describe("imghigh contrast", () => {
     test(`body reaches 7:1 and chrome 4.5:1 over the busiest wallpaper in ${theme}`, async ({
       page,
     }) => {
+      test.slow();
       await open(page, { scene: "interleaved", theme, bg: "image", opacity: "0.65" });
       const reply = interleavedReply(page);
       const body = reply.locator(".agent-markdown p").first();
       const chrome = reply.getByText("bun run check", { exact: true }).first();
-      expect(await worstContrast(page, reply, await inkOf(page, body))).toBeGreaterThanOrEqual(7);
-      expect(await worstContrast(page, reply, await inkOf(page, chrome))).toBeGreaterThanOrEqual(
-        4.5,
-      );
+      const [bodyWorst, chromeWorst] = await worstContrasts(page, reply, [
+        await inkOf(page, body),
+        await inkOf(page, chrome),
+      ]);
+      expect(bodyWorst).toBeGreaterThanOrEqual(7);
+      expect(chromeWorst).toBeGreaterThanOrEqual(4.5);
     });
 });
 

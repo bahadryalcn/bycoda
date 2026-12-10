@@ -32,6 +32,7 @@ import type { LiveAgent } from "../../../src/features/sessions/model/liveAgents"
 import { WorkspaceFooter } from "../../../src/app/workspace/layout/WorkspaceFooter";
 import type { ProviderRateLimits } from "../../../src/features/providers/model/rateLimits";
 import { setCachedRateLimits } from "../../../src/features/providers/model/rateLimitsCache";
+import { setWorktreeFocus } from "../../../src/features/source-control/model/worktreeFocus";
 import "./compact-navigation.css";
 
 // Browser-local fixture only. Actions record selections; no Host, filesystem or provider writes.
@@ -90,6 +91,12 @@ const history = Array.from({ length: 9 }, (_, index) => ({
 // ?draft=1 leaves unsent composer text in a listed, idle discussion.
 if (new URLSearchParams(location.search).has("draft"))
   setComposerDraft(history[7].id, "Unsent follow-up");
+// ?pickerWidth tests dual project+branch truncation, which appears on secondary worktrees.
+if (new URLSearchParams(location.search).has("pickerWidth"))
+  setWorktreeFocus(projects[0], {
+    path: "/fixture/bycoda-wt",
+    branch: new URLSearchParams(location.search).get("pickerBranch") ?? "main",
+  });
 const attentionCase = new URLSearchParams(location.search).get("attention") ?? "failed";
 const railAgents: LiveAgent[] = railPolish
   ? [

@@ -31,6 +31,30 @@ fn blocked_child() -> Command {
     command
 }
 
+/// Spawn a detached console-less member into `job` so Windows does not attach a
+/// per-child `conhost.exe` whose asynchronous exit could race `job.observe()`.
+fn spawn_detached_in_job(job: &OwnedProcessJob, command: &mut Command) -> std::process::Child {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::{
+        JobObjects::AssignProcessToJobObject,
+        Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_SUSPENDED, DETACHED_PROCESS},
+    };
+    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED);
+    let child = command.spawn().unwrap();
+    assert_ne!(
+        unsafe { AssignProcessToJobObject(job.as_handle().as_raw_handle(), child.as_raw_handle()) },
+        0,
+        "AssignProcessToJobObject failed"
+    );
+    job.observe();
+    assert!(
+        !job.uncertain.load(Ordering::Acquire),
+        "member capture incomplete before resume"
+    );
+    resume_child(child.id()).unwrap();
+    child
+}
+
 /// Returns the open stdout: the member still prints after release, and a closed
 /// pipe would fail that write.
 fn wait_ready(member: &mut std::process::Child) -> BufReader<std::process::ChildStdout> {
@@ -56,11 +80,12 @@ fn exited_members_release_their_handles_and_retirement_stays_verified() {
     let mut running = job.spawn(&mut blocked_child()).unwrap();
     let _running_output = wait_ready(&mut running);
     let running_pid = running.id();
-    // Observe each child while alive so both it and its transient conhost.exe are
-    // captured before exit; then release it so the job must drop exited HANDLEs
-    // instead of holding them for its whole life.
+    // Spawn detached sequential members so each child is captured while alive
+    // without attaching a per-child conhost.exe that can exit mid-observation,
+    // then release it so the job must drop exited HANDLEs instead of holding
+    // them for its whole life.
     for _ in 0..SEQUENTIAL {
-        let mut child = job.spawn(&mut blocked_child()).unwrap();
+        let mut child = spawn_detached_in_job(&job, &mut blocked_child());
         let _child_output = wait_ready(&mut child);
         job.observe();
         child.stdin.take().unwrap().write_all(b"release\n").unwrap();

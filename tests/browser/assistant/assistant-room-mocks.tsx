@@ -1652,11 +1652,15 @@ export class AssistantSessionDetachError extends Error {
 
 // The Room renders shared markdown (sessions AgentMarkdown), whose link handling imports Host
 // tool helpers from the aliased hostFeatureClient. The Room scenarios never call them.
+export const SSH_DEVICE_SOURCES_CAPABILITY = "devices.sources.ssh.v1";
 export async function featureHost(_cwd: string, _capability: string): Promise<never> {
   throw new Error("featureHost is not available in the Assistant Room fixture");
 }
 export async function hostFeatureRequest<T>(..._args: unknown[]): Promise<T> {
   throw new Error("hostFeatureRequest is not available in the Assistant Room fixture");
+}
+export async function hostSupports(_cwd: string, _capability: string): Promise<boolean> {
+  return false;
 }
 export async function listHostToolMachines(): Promise<never[]> {
   return [];
