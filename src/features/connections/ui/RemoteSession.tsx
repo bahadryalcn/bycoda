@@ -5096,8 +5096,14 @@ function ConnectedRemoteSession({
     graceMs: REMOTE_QUEUE_READ_GRACE_MS,
     scope: questionDraftScope,
   });
+  const conversationTransientFailure =
+    remoteDataState.phase === "error" &&
+    !!remoteDataState.error &&
+    isTransientTransportError(remoteDataState.error);
+  const queueCoveredByConversationNotice =
+    conversationTransientFailure && !!queue.error && isTransientTransportError(queue.error);
   const notice =
-    queueProblem && !pendingNeedsConfirmation
+    queueProblem && !pendingNeedsConfirmation && !queueCoveredByConversationNotice
       ? remoteQueueReadNotice(queueProblem, queue.retry, queue.failure, machine.name)
       : pending && !sending && !(waitingForReconnect && outageShownCentrally)
         ? remotePendingRequestNotice(
@@ -6371,20 +6377,23 @@ function ConnectedRemoteSession({
           cwdOrEnvironmentId={owner?.environmentId ?? project.key}
           stale={!!hostSession}
         />
-        {!remoteDeleted && (
+        {/* Open tabs stay mounted and share one alert stack, so a hidden one shows nothing in it. */}
+        {visible && !remoteDeleted && (
           <RemoteDataStatus
             key={questionDraftScope}
             cwd={owner?.environmentId ?? project.key}
             presentation="notice"
             state={remoteDataState}
             machineLabel={machine.name}
-            onRefresh={refreshOwnerContent}
+            onRefresh={() => {
+              refreshOwnerContent();
+              if (queue.error) queue.retry();
+            }}
             label={t("conversation")}
             connectionIssueHandled={connectionIssueHandled}
           />
         )}
         <RemoteOutboxNotice project={project.key} environment={machine.environmentId} />
-        {/* Open tabs stay mounted and share one alert stack, so a hidden one shows nothing in it. */}
         {visible && deletedNotice && closedNotice !== deletedNotice ? (
           <Toast
             tone="info"

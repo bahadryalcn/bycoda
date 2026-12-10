@@ -5037,6 +5037,63 @@ it("keeps a timed-out shared queue read quiet through its full grace window befo
   }
 });
 
+it("does not leak a conversation refresh toast from a hidden tab and merges concurrent transient queue failures into one retry", async () => {
+  sharedQueueSupported = true;
+  openExistingChat();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  let failTransient = true;
+  let queueReads = 0;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const method = (input as { method?: string } | undefined)?.method;
+    if (command === "remote_request" && method === "sessions.queue.get") {
+      queueReads += 1;
+      if (failTransient) throw new Error("RPC_WS_OVERLOAD: Host is busy; retry.");
+    }
+    if (
+      command === "remote_request" &&
+      (method === "sessions.get" || method === "sessions.sync" || method === "sessions.page") &&
+      failTransient
+    ) {
+      throw new Error("RPC_WS_OVERLOAD: Host is busy; retry.");
+    }
+    return original(command, input);
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    // Hidden background tab must not portal its conversation refresh error into the shared stack.
+    await renderRemoteProbe(false);
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expectNoReadNotice();
+    expect(document.body.textContent).not.toContain(
+      "Could not load queued messages. Sending is held",
+    );
+
+    // Once the tab is visible, only the conversation refresh toast shows while both fail
+    // transiently for the same busy Host; sending stays held and Retry reloads both.
+    await renderRemoteProbe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(document.body.textContent).toContain("Couldn’t refresh conversation");
+    expect(document.body.textContent).not.toContain(
+      "Could not load queued messages. Sending is held",
+    );
+    expect(remoteOverrides.sendBlockedReason).toContain("Could not load queued messages");
+
+    const retry = [...document.body.querySelectorAll("button")].find(
+      (button) => button.textContent === "Retry",
+    );
+    expect(retry).toBeDefined();
+    failTransient = false;
+    const readsBeforeRetry = queueReads;
+    await act(async () => retry!.click());
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
+    expect(queueReads).toBeGreaterThan(readsBeforeRetry);
+    expectNoReadNotice();
+    expect(remoteOverrides.sendBlockedReason).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("refreshes without remounting the composer or clearing its draft", async () => {
   lazyHistorySupported = true;
   openExistingChat();
