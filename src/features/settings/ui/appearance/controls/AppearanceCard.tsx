@@ -68,7 +68,7 @@ export function AppearanceCard({
   const Element = as as "div";
   const surface = surfaceAttributes(
     { frame: "pane", radius: "preview" },
-    cn(styles.card, className),
+    cn(styles.card, "grid min-inline-0 gap-(--space-1) p-(--space-1)", className),
   );
   return (
     <Element
@@ -81,7 +81,7 @@ export function AppearanceCard({
         variant="item"
         layout="media"
         data-action-primary=""
-        className={styles.primary}
+        className="col-span-full row-[1/span_2] min-inline-0"
         aria-label={label}
         aria-current={selected ? "true" : undefined}
         disabled={disabled}
@@ -90,18 +90,29 @@ export function AppearanceCard({
         loadingLabel={loadingLabel}
         onClick={onSelect}
       >
-        <span className={styles.body}>
-          <span {...surfaceAttributes({ radius: "preview" }, styles.preview)}>
-            <span className={styles.art} aria-hidden="true">
+        <span className="grid min-inline-0 gap-(--space-1)">
+          <span
+            {...surfaceAttributes(
+              { radius: "preview" },
+              cn(styles.preview, "relative grid min-inline-0 overflow-hidden"),
+            )}
+          >
+            <span
+              className={cn(styles.art, "grid inline-full block-full min-inline-0")}
+              aria-hidden="true"
+            >
               {preview}
             </span>
             {badge ? (
-              <span className={styles.badge} data-placement={badgePlacement}>
+              <span
+                className={cn(styles.badge, "pointer-events-none absolute flex")}
+                data-placement={badgePlacement}
+              >
                 {badge}
               </span>
             ) : null}
           </span>
-          <span className={styles.name}>
+          <span className={cn(styles.name, "grid min-inline-0 content-center")}>
             <OverflowTooltip label={title}>
               <Text
                 as="span"
@@ -122,8 +133,15 @@ export function AppearanceCard({
           </span>
         </span>
       </Button>
-      {menu ? <span className={styles.menu}>{menu}</span> : null}
-      {footer ? <div className={styles.footer}>{footer}</div> : null}
+      {/* The menu paints above the primary button while sharing its title row. */}
+      {menu ? (
+        <span className="relative col-start-2 row-start-2 grid place-items-center">{menu}</span>
+      ) : null}
+      {footer ? (
+        <div className="col-span-full row-start-3 flex min-inline-0 flex-wrap items-center gap-(--space-1)">
+          {footer}
+        </div>
+      ) : null}
     </Element>
   );
 }

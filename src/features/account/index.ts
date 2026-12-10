@@ -30,6 +30,8 @@ export {
 } from "./model/anonymousStats";
 export { ACCOUNT_CACHE_TTL_MS } from "./model/accountCache";
 export { accountApi, reportAccountFailure } from "./model/accountApi";
+export { AccountNativeError } from "./model/accountNative";
+export { accountAppearancesUrl, accountAppearanceUrl } from "./model/accountPortal";
 export { accountNotificationsPort } from "./model/notificationsPort";
 export { AccountAvatar } from "./ui/AccountAvatar";
 export { AccountMenu, type AccountMenuPresence } from "./ui/AccountMenu";

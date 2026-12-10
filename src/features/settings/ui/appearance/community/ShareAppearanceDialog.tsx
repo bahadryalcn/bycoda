@@ -16,11 +16,14 @@ import { Text } from "../../../../../shared/ui/Text";
 import { TextField } from "../../../../../shared/ui/TextField";
 import { TextareaField } from "../../../../../shared/ui/TextareaField";
 import { Check, Copy, ExternalLink } from "../../../../../shared/ui/icons";
-import { useAccount } from "../../../../account/hooks/useAccount";
-import { accountApi, reportAccountFailure } from "../../../../account/model/accountApi";
-import { accountAppearanceUrl } from "../../../../account/model/accountPortal";
-import { startAccount } from "../../../../account/model/accountService";
-import { isSignedIn } from "../../../../account/model/accountState";
+import {
+  accountApi,
+  accountAppearanceUrl,
+  isSignedIn,
+  reportAccountFailure,
+  startAccount,
+  useAccount,
+} from "../../../../account";
 import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import { normalizeThemeName, SAVED_THEME_NAME_MAX } from "../../../model/savedThemes";
 import {

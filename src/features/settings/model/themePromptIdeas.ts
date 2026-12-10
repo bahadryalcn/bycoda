@@ -175,23 +175,13 @@ const schemes = () => [t("light theme"), t("dark theme")];
  */
 const curated = () => [
   t(
-    "Obsidian Tide: dark theme on a pure black canvas with a faint cold blue-teal tint and a sea-glass teal accent (#4FD1C5).",
+    "Obsidian Tide: dark theme on a pure black canvas with a faint cold blue-teal tint and a sea-glass teal accent.",
   ),
-  t(
-    "Ember Study: dark theme on a warm charcoal tinted canvas with a glowing amber accent (#F2A65A).",
-  ),
-  t(
-    "Violet Hour: dark theme on a deep aubergine tinted canvas with an electric lavender accent (#B9A6FF).",
-  ),
-  t(
-    "Porcelain Ink: light theme on a pure white, barely cool canvas with a deep cobalt accent (#2447D6).",
-  ),
-  t(
-    "Linen Press: light theme on a warm unbleached paper canvas with a terracotta accent (#B4441E).",
-  ),
-  t(
-    "Sage Atelier: light theme on a soft sage-grey canvas with a deep pine green accent (#1F6B4A).",
-  ),
+  t("Ember Study: dark theme on a warm charcoal tinted canvas with a glowing amber accent."),
+  t("Violet Hour: dark theme on a deep aubergine tinted canvas with an electric lavender accent."),
+  t("Porcelain Ink: light theme on a pure white, barely cool canvas with a deep cobalt accent."),
+  t("Linen Press: light theme on a warm unbleached paper canvas with a terracotta accent."),
+  t("Sage Atelier: light theme on a soft sage-grey canvas with a deep pine green accent."),
   t("A Swiss grid editorial theme: crisp white paper, black ink type and one signal-red accent."),
   t(
     "A warm analog studio at night: dark walnut tones, soft lamp light and a muted mustard accent.",

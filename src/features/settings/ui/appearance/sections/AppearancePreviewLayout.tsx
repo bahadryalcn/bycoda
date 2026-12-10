@@ -26,9 +26,17 @@ export function AppearancePreviewLayout({
   className,
 }: AppearancePreviewLayoutProps) {
   return (
-    <div className={cn(styles.layout, className)} data-preview-width={previewWidth}>
-      <div className={styles.controls}>{children}</div>
-      <div className={styles.dock} data-appearance-preview-dock="">
+    <div
+      className={cn(styles.layout, "grid min-inline-0 gap-(--settings-group-gap)", className)}
+      data-preview-width={previewWidth}
+    >
+      <div className={cn(styles.controls, "grid min-inline-0 gap-(--settings-group-gap)")}>
+        {children}
+      </div>
+      <div
+        className={cn(styles.dock, "order-[-1] grid min-inline-0 self-start gap-(--space-2)")}
+        data-appearance-preview-dock=""
+      >
         {preview}
       </div>
     </div>

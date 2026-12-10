@@ -14,11 +14,14 @@ import { Modal, ModalActions } from "../../../../../shared/ui/Modal";
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
 import { TextField } from "../../../../../shared/ui/TextField";
-import { useAccount } from "../../../../account/hooks/useAccount";
-import { accountApi, reportAccountFailure } from "../../../../account/model/accountApi";
-import { AccountNativeError } from "../../../../account/model/accountNative";
-import { startAccount } from "../../../../account/model/accountService";
-import { isSignedIn } from "../../../../account/model/accountState";
+import {
+  accountApi,
+  AccountNativeError,
+  isSignedIn,
+  reportAccountFailure,
+  startAccount,
+  useAccount,
+} from "../../../../account";
 import { isLightScheme } from "../../../model/appearance";
 import { addSavedTheme, loadSavedThemes, saveSavedThemes } from "../../../model/savedThemes";
 import {

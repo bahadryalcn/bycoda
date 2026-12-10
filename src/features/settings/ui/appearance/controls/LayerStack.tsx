@@ -38,7 +38,7 @@ export function LayerStack({
   layers: readonly BackgroundLayer[];
   label: string;
   description: string;
-  action: ReactNode;
+  action?: ReactNode;
 }) {
   const headingId = useId();
   const descriptionId = useId();

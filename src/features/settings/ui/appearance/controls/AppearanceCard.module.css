@@ -1,45 +1,15 @@
-/* Placement only: ActionHost paints hover, press and selection; Surface draws the frame and radii.
-   The primary button spans the preview and title rows; the menu takes the reserved slot at the
-   end of the title row as its sibling, and the title stops before that slot. */
 .card {
   --appearance-card-trailing-size: 28px;
-  display: grid;
   grid-template-columns: minmax(0, 1fr) var(--appearance-card-trailing-size);
   grid-template-rows: auto auto;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  padding: var(--space-1);
-}
-
-.primary {
-  grid-column: 1 / -1;
-  grid-row: 1 / span 2;
-  min-inline-size: 0;
-}
-
-.body {
-  display: grid;
-  gap: var(--space-1);
-  min-inline-size: 0;
 }
 
 .preview {
-  position: relative;
-  display: grid;
   aspect-ratio: 16 / 10;
-  overflow: hidden;
-  min-inline-size: 0;
 }
 
 .card[data-aspect="2/1"] .preview {
   aspect-ratio: 2 / 1;
-}
-
-.art {
-  display: grid;
-  inline-size: 100%;
-  block-size: 100%;
-  min-inline-size: 0;
 }
 
 .art > :is(img, video) {
@@ -50,11 +20,8 @@
 }
 
 .badge {
-  position: absolute;
   inset-block-start: var(--space-1);
   inset-inline-end: var(--space-1);
-  display: flex;
-  pointer-events: none;
 }
 
 .badge[data-placement="start"] {
@@ -64,31 +31,9 @@
 
 /* The title row is as tall as the menu slot, so both share one centre line. */
 .name {
-  display: grid;
-  align-content: center;
   min-block-size: var(--appearance-card-trailing-size);
-  min-inline-size: 0;
 }
 
 .card[data-has-menu] .name {
   margin-inline-end: calc(var(--appearance-card-trailing-size) + var(--space-1));
-}
-
-/* Positioned like the button, and later in the document, so it paints above the button's span. */
-.menu {
-  position: relative;
-  grid-column: 2;
-  grid-row: 2;
-  display: grid;
-  place-items: center;
-}
-
-.footer {
-  grid-column: 1 / -1;
-  grid-row: 3;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  min-inline-size: 0;
 }

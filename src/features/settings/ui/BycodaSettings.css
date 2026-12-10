@@ -1,8 +1,5 @@
-/* Shared settings frame: one header row, one shared content column, open topics.
-   Pages compose Group / Row from src/shared/ui/settings and never reskin them. */
+/* Settings sections share one content column. */
 .bycoda-settings-workbench {
-  /* One shared column for every settings section (preferences, collections, tables and list/detail
-     libraries); no page opts into another width. Maximizing widens it for every page alike. */
   --settings-column: 76rem;
   --settings-column-maximized: 92rem;
   --settings-group-gap: 28px;
@@ -18,7 +15,6 @@
       var(--settings-page-bar-padding-end)
   );
 }
-/* Dialogs, including the peek panel, share the sticky page bar's opaque ground. */
 .bycoda-settings-workbench[data-settings-embedded] {
   /* Match the Modal header inset of the floating close target. */
   --settings-page-bar-top-inset: var(--modal-close-inset, 12px);
@@ -35,14 +31,12 @@
   min-width: 0;
 }
 
-/* One header row per page: title on the left, 28px ghost icon actions on the right.
-   It sits inside the scroller so it shares the content column's width and scrollbar gutter. */
+/* The page bar shares the form's scroll container and gutter. */
 .settings-page-bar {
   position: sticky;
   inset-block-start: 0;
   z-index: 2;
   flex-shrink: 0;
-  /* Sticky text must occlude the form while it scrolls underneath. */
 }
 .settings-page-bar-inner {
   --settings-page-bar-side-padding: 32px;
@@ -68,8 +62,6 @@
   gap: 4px;
   min-inline-size: 0;
 }
-/* The closed search is a ghost icon button like its neighbours; the shared
-   control opens its field as an overlay sized by expandedWidth. */
 .settings-page-bar .settings-search {
   flex: none;
   inline-size: var(--ui-control-height-compact);
@@ -89,7 +81,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.bycoda-settings-category-group {
+.bycoda-settings-category-group,
+.bycoda-settings-category-tabs {
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -98,12 +91,6 @@
 .bycoda-settings-category-label {
   display: block;
   padding: 0 8px 4px;
-}
-.bycoda-settings-category-tabs {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  min-width: 0;
 }
 /* Category glyphs are 14px optical slots; no glyph can grow a navigation row. */
 .bycoda-settings-category-tabs > button svg {
@@ -145,13 +132,11 @@
   min-height: 0;
   min-width: 0;
 }
-/* Maximizing is the only thing that widens the shared column, for every page alike. */
 .bycoda-settings-workbench[data-settings-maximized] {
   --settings-column: var(--settings-column-maximized);
 }
 
-/* Full-height list/detail pages (Skills) own internal scrollers while sharing the same column
-   width and left alignment as form pages (16px outer + 16px internal header = 32px). */
+/* Align list/detail pages by pairing their 16px inset with their internal 16px header. */
 .bycoda-settings-workspace {
   display: flex;
   flex: 1 1 0;
@@ -173,8 +158,7 @@
   );
   padding-inline-end: calc(12px + var(--ui-control-height-compact) + 2px);
 }
-/* The page bar is sticky at z-index 2, the same layer as the overlay's close action, and comes
-   later in the DOM, so it would paint over and intercept clicks on that action. */
+/* Keep the sticky page bar below the overlay's close action. */
 [data-settings-embedded] .settings-page-bar {
   z-index: 1;
 }

@@ -4,7 +4,6 @@ import { ColorPickerPopover } from "../../../../../shared/ui/ColorPickerPopover"
 import { Popover } from "../../../../../shared/ui/Popover";
 import { Segmented } from "../../../../../shared/ui/settings";
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
-import styles from "./ColorSourceControl.module.css";
 
 export type ColorSourceOption<T extends string> = { value: T; label: string };
 
@@ -69,7 +68,10 @@ export function ColorSourceControl<T extends string>({
   );
   const custom = value === customValue;
   return (
-    <div ref={anchor} className={styles.source}>
+    <div
+      ref={anchor}
+      className="flex min-inline-0 flex-wrap items-center justify-end gap-(--space-2)"
+    >
       <Segmented<T>
         label={label}
         value={value}
@@ -92,7 +94,7 @@ export function ColorSourceControl<T extends string>({
           <span
             {...surfaceAttributes(
               { frame: "pane", edge: "all", radius: "circle", variant: "user-color" },
-              styles.dot,
+              "block inline-3.5 block-3.5",
             )}
             style={
               {

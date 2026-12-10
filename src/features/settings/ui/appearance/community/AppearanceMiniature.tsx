@@ -3,7 +3,6 @@ import { appearanceMiniature, type SharedAppearancePayload } from "@bycoda/accou
 import { cn } from "../../../../../shared/lib/utils";
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { isLightScheme } from "../../../model/appearance";
-import styles from "./AppearanceMiniature.module.css";
 
 export type AppearanceMiniatureProps = {
   payload: SharedAppearancePayload;
@@ -21,7 +20,7 @@ function colorVar(value: string): CSSProperties {
 /**
  * Deterministic miniature workbench preview built from `@bycoda/account-contracts`'s
  * `appearanceMiniature` palette. Every painted region rides `Surface` `variant="user-color"`
- * custom properties so feature CSS holds layout only.
+ * custom properties.
  */
 export function AppearanceMiniature({
   payload,
@@ -35,81 +34,117 @@ export function AppearanceMiniature({
 
   return (
     <div
-      {...surfaceAttributes({ variant: "user-color" }, cn(styles.miniature, className))}
+      {...surfaceAttributes(
+        { variant: "user-color" },
+        cn(
+          "relative grid inline-full block-full min-inline-0 min-block-0 overflow-hidden",
+          className,
+        ),
+      )}
       style={colorVar(palette.canvas)}
       aria-hidden="true"
     >
       {palette.gradientCss ? (
         <span
-          {...surfaceAttributes({ variant: "user-color" }, styles.gradient)}
+          {...surfaceAttributes({ variant: "user-color" }, "pointer-events-none absolute inset-0")}
           style={colorVar(palette.gradientCss)}
         />
       ) : null}
-      <div className={styles.chrome}>
+      <div className="relative grid inline-full block-full min-inline-0 min-block-0 grid-cols-[28%_minmax(0,1fr)]">
         <div
-          {...surfaceAttributes({ variant: "user-color" }, styles.sidebar)}
+          {...surfaceAttributes(
+            { variant: "user-color" },
+            "flex min-inline-0 flex-col gap-1 p-1.5",
+          )}
           style={colorVar(palette.sidebar)}
         >
           <span
-            {...surfaceAttributes({ variant: "user-color", radius: "xs" }, styles.navActive)}
+            {...surfaceAttributes(
+              { variant: "user-color", radius: "xs" },
+              "flex items-center gap-1 p-1",
+            )}
             style={colorVar(palette.selection)}
           >
             <span
-              {...surfaceAttributes({ variant: "user-color", radius: "circle" }, styles.navDot)}
+              {...surfaceAttributes(
+                { variant: "user-color", radius: "circle" },
+                "inline-[5px] block-[5px] flex-none",
+              )}
               style={colorVar(palette.accent)}
             />
             <span
-              {...surfaceAttributes({ variant: "user-color", radius: "pill" }, styles.navLine)}
+              {...surfaceAttributes(
+                { variant: "user-color", radius: "pill" },
+                "block-[4px] max-inline-[72%] flex-1",
+              )}
               style={colorVar(palette.text)}
             />
           </span>
           <span
-            {...surfaceAttributes({ variant: "user-color", radius: "pill" }, styles.navLineMuted)}
+            {...surfaceAttributes(
+              { variant: "user-color", radius: "pill" },
+              "ms-1 inline-[62%] block-[3px]",
+            )}
             style={colorVar(palette.textMuted)}
           />
           <span
-            {...surfaceAttributes({ variant: "user-color", radius: "pill" }, styles.navLineShort)}
+            {...surfaceAttributes(
+              { variant: "user-color", radius: "pill" },
+              "ms-1 inline-[46%] block-[3px]",
+            )}
             style={colorVar(palette.textMuted)}
           />
         </div>
-        <div className={styles.main}>
-          <div className={styles.messages}>
+        <div className="flex min-inline-0 flex-col justify-between gap-1.5 p-2">
+          <div className="flex min-inline-0 flex-col gap-1.5">
             <div
-              {...surfaceAttributes({ variant: "user-color", radius: "sm" }, styles.userBubble)}
+              {...surfaceAttributes(
+                { variant: "user-color", radius: "sm" },
+                "flex inline-[58%] items-center self-end px-1.5 py-1",
+              )}
               style={colorVar(palette.messageBg)}
             >
               <span
-                {...surfaceAttributes({ variant: "user-color", radius: "pill" }, styles.textLine)}
+                {...surfaceAttributes(
+                  { variant: "user-color", radius: "pill" },
+                  "inline-[78%] block-[4px]",
+                )}
                 style={colorVar(palette.text)}
               />
             </div>
             <div
-              {...surfaceAttributes({ variant: "user-color", radius: "sm" }, styles.replyCard)}
+              {...surfaceAttributes(
+                { variant: "user-color", radius: "sm" },
+                "flex flex-col gap-1 p-1.5",
+              )}
               style={colorVar(palette.card)}
             >
               <span
-                {...surfaceAttributes({ variant: "user-color", radius: "pill" }, styles.textLine)}
+                {...surfaceAttributes(
+                  { variant: "user-color", radius: "pill" },
+                  "inline-[78%] block-[4px]",
+                )}
                 style={colorVar(palette.text)}
               />
               <span
                 {...surfaceAttributes(
                   { variant: "user-color", radius: "pill" },
-                  styles.textLineMuted,
+                  "inline-[58%] block-[3px]",
                 )}
                 style={colorVar(palette.textMuted)}
               />
-              <div className={styles.cardFooter}>
+              <div className="mbs-0.5 flex items-center justify-between gap-1">
                 <span
                   {...surfaceAttributes(
                     { variant: "user-color", radius: "pill" },
-                    styles.accentPill,
+                    "flex inline-[28px] block-[10px] items-center justify-center px-1 py-0.5",
                   )}
                   style={colorVar(palette.accent)}
                 >
                   <span
                     {...surfaceAttributes(
                       { variant: "user-color", radius: "pill" },
-                      styles.accentInk,
+                      "inline-[14px] block-[2px]",
                     )}
                     style={colorVar(palette.accentText)}
                   />
@@ -118,11 +153,14 @@ export function AppearanceMiniature({
             </div>
           </div>
           {showSwatches ? (
-            <div className={styles.swatches}>
+            <div className="flex items-center gap-1">
               {palette.swatches.map((color) => (
                 <span
                   key={color}
-                  {...surfaceAttributes({ variant: "user-color", radius: "circle" }, styles.swatch)}
+                  {...surfaceAttributes(
+                    { variant: "user-color", radius: "circle" },
+                    "inline-[8px] block-[8px] flex-none",
+                  )}
                   style={colorVar(color)}
                 />
               ))}

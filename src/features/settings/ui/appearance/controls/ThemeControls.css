@@ -1,15 +1,10 @@
-/* Theme tab controls. Colors are semantic roles only; the few computed swatches (palette cards,
-   suggestions) set their own values inline from the stored tint, the same way they always did. */
+@reference "tailwindcss";
 
 /* Live preview: one app window drawn from the real surface and selection roles. */
 .theme-preview {
-  display: grid;
+  @apply box-border m-0 grid inline-full overflow-hidden;
   grid-template-columns: minmax(7.5rem, 9rem) minmax(0, 1fr);
-  inline-size: 100%;
-  box-sizing: border-box;
   min-block-size: 11rem;
-  margin: 0;
-  overflow: hidden;
   border: 1px solid var(--color-stroke);
   border-radius: var(--ui-radius-control);
   background: var(--color-background-base);
@@ -17,8 +12,7 @@
   font-size: var(--ui-font-secondary);
 }
 .theme-preview-side {
-  display: grid;
-  align-content: start;
+  @apply grid content-start;
   gap: 2px;
   padding: 0.5rem;
   border-inline-end: 1px solid var(--color-stroke);
@@ -30,9 +24,7 @@
   letter-spacing: 0.08em;
 }
 .theme-preview-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  @apply flex items-center justify-between;
   gap: 0.5rem;
   padding: 0.375rem 0.5rem;
   border-radius: 0.4375rem;
@@ -53,11 +45,9 @@
   transform: scale(0.98);
 }
 .theme-preview-main {
-  display: grid;
-  align-content: space-between;
+  @apply grid min-inline-0 content-between;
   gap: 0.625rem;
   padding: 0.875rem;
-  min-inline-size: 0;
 }
 .theme-preview-user {
   justify-self: end;
@@ -83,8 +73,7 @@
   text-underline-offset: 0.1875rem;
 }
 .theme-preview-composer {
-  display: flex;
-  align-items: center;
+  @apply flex items-center;
   gap: 0.5rem;
   padding: 0.375rem 0.375rem 0.375rem 0.625rem;
   border: 1px solid var(--color-stroke);
@@ -96,79 +85,46 @@
   color: var(--ui-text-secondary);
 }
 
-/*
- * Looks: a heading with the model-free shuffle, then the result tiles. The studio owns the
- * description, the model and the generation activity above them.
- */
 .theme-generator {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  inline-size: 100%;
-  min-inline-size: 0;
+  @apply flex inline-full min-inline-0 flex-col gap-3;
 }
-/* Generation activity: one hairline list (Surface dividers); each row is name and kind, status,
-   then actions, so every column lines up from row to row. */
+/* Keep generation status and actions aligned across rows. */
 .theme-generation-activity {
-  display: grid;
+  @apply grid min-inline-0;
   grid-template-columns: minmax(0, 1fr);
-  min-inline-size: 0;
 }
 .theme-generation-entry {
-  display: grid;
-  gap: var(--space-1);
-  padding-block: var(--space-2);
-  min-inline-size: 0;
+  @apply grid min-inline-0 gap-(--space-1) py-(--space-2);
 }
 .theme-generation-row {
-  display: grid;
+  @apply grid min-inline-0 items-center;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
   gap: var(--space-1) var(--space-3);
-  min-inline-size: 0;
 }
 .theme-generation-name {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-inline-size: 0;
+  @apply flex min-inline-0 items-center gap-(--space-2);
 }
 .theme-generation-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
+  @apply flex items-center justify-end;
 }
-/* Look tiles: the same miniature cards as saved themes, wrapping so none hides behind a scroll. */
-.theme-looks {
+/* Generated and saved themes use the same wrapping card grid. */
+.theme-looks,
+.theme-saved {
+  @apply m-0 list-none gap-2.5 p-0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
-  gap: 0.625rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
 .theme-look-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
+  @apply flex flex-wrap items-center gap-(--space-1);
 }
-/* While the first looks generate: card-shaped shimmers under the running status. */
 .theme-looks-waiting {
-  display: grid;
-  gap: var(--space-3);
-  min-inline-size: 0;
+  @apply grid min-inline-0 gap-(--space-3);
 }
 .theme-look-placeholder {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-1);
-  min-inline-size: 0;
+  @apply grid min-inline-0 gap-(--space-2) p-(--space-1);
 }
 .theme-look-placeholder-art {
-  position: relative;
-  display: block;
-  aspect-ratio: 16 / 10;
+  @apply relative block aspect-[16/10];
 }
 
 /* Palettes: named cards; the selected card gets a ring, never a side stripe. */
@@ -197,7 +153,8 @@
   border-radius: 0.3125rem;
   border: 1px solid var(--color-stroke);
 }
-.theme-palette-swatches > span {
+.theme-palette-swatches > span,
+.look-art-swatches > span {
   flex: 1;
 }
 
@@ -211,19 +168,12 @@
   --control-fill: transparent;
 }
 
-/* Accent: swatches, the AA toggle and the contrast readout share one wrapping row. */
-.accent-ring {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
+.accent-ring,
+.accent-ring .appearance-accent {
+  @apply flex flex-wrap items-center gap-2;
 }
 .accent-ring .appearance-accent {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   justify-content: flex-end;
-  gap: 0.5rem;
 }
 .theme-contrast-readout {
   font-variant-numeric: tabular-nums;
@@ -239,62 +189,30 @@
   }
 }
 
-/* Saved themes: every card visible in one wrapping grid, never a hidden horizontal scroll. The
-   panel pads itself like a row, because the group frame has no padding. */
+/* The saved panel supplies the row inset inside the group frame. */
 .theme-saved-panel {
-  display: grid;
-  gap: var(--ui-space-2);
-  min-inline-size: 0;
+  @apply grid min-inline-0 gap-(--ui-space-2);
   padding: var(--ui-row-inset-block) var(--ui-row-inset-inline);
 }
 .theme-saved-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
+  @apply flex flex-wrap justify-end gap-(--space-2);
 }
-.theme-saved {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
-  gap: 0.625rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-/* Look art (LookArt): the image, canvas colour or kind icon above the look's swatches; the
-   image shimmer covers it all while drawing. */
 .look-art {
-  position: relative;
-  display: grid;
+  @apply relative grid inline-full block-full min-inline-0;
   grid-template-rows: minmax(0, 1fr);
-  inline-size: 100%;
-  block-size: 100%;
-  min-inline-size: 0;
 }
 .look-art[data-swatches] {
   grid-template-rows: minmax(0, 1fr) 28%;
 }
 .look-art > img {
-  display: block;
-  inline-size: 100%;
-  block-size: 100%;
-  min-block-size: 0;
-  object-fit: cover;
+  @apply block inline-full block-full min-block-0 object-cover;
 }
 .look-art-canvas {
-  display: grid;
-  place-items: center;
-  min-block-size: 0;
+  @apply grid min-block-0 place-items-center;
 }
 .look-art-swatches {
-  display: flex;
-  min-inline-size: 0;
+  @apply flex min-inline-0;
 }
-.look-art-swatches > span {
-  flex: 1;
-}
-/* The menu trigger fills the card's reserved slot beside the title. */
 .theme-saved-actions {
-  display: grid;
-  place-items: center;
+  @apply grid place-items-center;
 }

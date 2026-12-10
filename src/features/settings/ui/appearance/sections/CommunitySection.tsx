@@ -35,15 +35,16 @@ import {
   Trash2,
 } from "../../../../../shared/ui/icons";
 import { Group, Row, SettingsFeedback } from "../../../../../shared/ui/settings";
-import { useAccount } from "../../../../account/hooks/useAccount";
-import { accountApi, reportAccountFailure } from "../../../../account/model/accountApi";
 import {
+  accountApi,
   accountAppearancesUrl,
   accountAppearanceUrl,
-} from "../../../../account/model/accountPortal";
-import { AccountNativeError } from "../../../../account/model/accountNative";
-import { startAccount } from "../../../../account/model/accountService";
-import { isSignedIn } from "../../../../account/model/accountState";
+  AccountNativeError,
+  isSignedIn,
+  reportAccountFailure,
+  startAccount,
+  useAccount,
+} from "../../../../account";
 import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import { addSavedTheme, loadSavedThemes, saveSavedThemes } from "../../../model/savedThemes";
 import {

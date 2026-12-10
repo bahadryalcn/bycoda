@@ -16,7 +16,7 @@ import {
 } from "../../../model/appearancePreferences";
 import { loadSavedThemes } from "../../../model/savedThemes";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
-import type { AccountState } from "../../../../account/model/accountState";
+import type { AccountState } from "../../../../account";
 
 const mocks = vi.hoisted(() => ({
   accountState: { phase: "signed-out", notice: null, message: null } as AccountState,

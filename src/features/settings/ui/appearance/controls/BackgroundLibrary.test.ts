@@ -164,7 +164,7 @@ it.each([false, true])("opens the naming dialog from the card menu (named=%s)", 
   expect(remove.hasAttribute("disabled")).toBe(named);
   await act(async () => name.click());
   expect(prepareBackgroundName).toHaveBeenCalledWith(fixture.path, fixture, undefined);
-  expect(document.querySelector<HTMLDialogElement>('[role="dialog"] input')?.value).toBe(
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe(
     named ? design.name : "",
   );
 });

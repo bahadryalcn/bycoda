@@ -312,9 +312,6 @@
     "src/features/source-control/ui/GitGraphList.module.css": {
       "feature-typography": 1
     },
-    "src/features/source-control/ui/GitStashSection.tsx": {
-      "surface-style": 1
-    },
     "src/features/source-control/ui/conflict-layout.css": {
       "feature-typography": 1,
       "shared-internal-selector": 6,
