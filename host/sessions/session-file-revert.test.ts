@@ -733,15 +733,59 @@ describe("session message file revert", () => {
     );
     expect(await f.read("a.txt")).toBe("mine plus external\n");
   });
-  it("rejects attribution to Git metadata and paths outside the checkout", async () => {
+  it("skips attribution to Git metadata and paths outside the checkout without failing", async () => {
     const f = await fixture();
     const head = await f.git("rev-parse", "HEAD");
     await f.checkpoints.beginFilesTurn("s", f.cwd, "one");
     for (const path of [".git/HEAD", "../outside.txt", ".git./HEAD"]) {
-      await expect(f.checkpoints.claim("s", f.cwd, "one", [path])).rejects.toThrow();
+      await f.checkpoints.prepareFilesTurn("s", f.cwd, "one", [path]);
+      await f.checkpoints.claim("s", f.cwd, "one", [path]);
     }
     await f.checkpoints.finishFilesTurn("s", f.cwd, "one");
+    expect((await f.checkpoints.filesRevertPlan("s", f.cwd, "one")).files).toEqual([]);
     expect(await f.git("rev-parse", "HEAD")).toBe(head);
+  });
+  it("skips nested repository and outside paths in a batch while attributing normal workspace files", async () => {
+    const f = await fixture();
+    const nestedDir = join(f.cwd, "nested");
+    await mkdir(nestedDir);
+    await execFileAsync("git", ["init", "-q"], { cwd: nestedDir, windowsHide: true });
+    await writeFile(join(nestedDir, "sub.txt"), "nested before\n");
+    await f.checkpoints.beginFilesTurn("s", f.cwd, "one");
+    await f.checkpoints.prepareFilesTurn("s", f.cwd, "one", [
+      "nested/sub.txt",
+      "../outside.txt",
+      "a.txt",
+    ]);
+    await writeFile(join(nestedDir, "sub.txt"), "nested after\n");
+    await f.write("a.txt", "mine\n");
+    await f.checkpoints.claim("s", f.cwd, "one", ["nested/sub.txt", "../outside.txt", "a.txt"]);
+    await f.checkpoints.finishFilesTurn("s", f.cwd, "one");
+    const plan = await f.checkpoints.filesRevertPlan("s", f.cwd, "one");
+    expect(plan.files.map((file) => file.path)).toEqual(["a.txt"]);
+    expect(await f.checkpoints.filesRevert("s", f.cwd, "one")).toEqual({
+      reverted: ["a.txt"],
+      skipped: [],
+    });
+    expect(await f.read("a.txt")).toBe("base\n");
+    expect(await readFile(join(nestedDir, "sub.txt"), "utf8")).toBe("nested after\n");
+  });
+  it("attributes relative workspace paths when cwd is a symlink to the checkout", async () => {
+    const f = await fixture();
+    const linkCwd = join(f.root, "repo-link");
+    await symlink(f.cwd, linkCwd, "junction");
+    await f.checkpoints.beginFilesTurn("s", linkCwd, "one");
+    await f.checkpoints.prepareFilesTurn("s", linkCwd, "one", ["a.txt"]);
+    await f.write("a.txt", "edited via link\n");
+    await f.checkpoints.claim("s", linkCwd, "one", ["a.txt"]);
+    await f.checkpoints.finishFilesTurn("s", linkCwd, "one");
+    const plan = await f.checkpoints.filesRevertPlan("s", linkCwd, "one");
+    expect(plan.files.map((file) => file.path)).toEqual(["a.txt"]);
+    expect(await f.checkpoints.filesRevert("s", linkCwd, "one")).toEqual({
+      reverted: ["a.txt"],
+      skipped: [],
+    });
+    expect(await f.read("a.txt")).toBe("base\n");
   });
   it("retires removed conversation turns without touching files", async () => {
     const f = await fixture();

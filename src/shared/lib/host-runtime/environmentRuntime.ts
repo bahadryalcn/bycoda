@@ -173,6 +173,7 @@ export class HostRpcUncertainError extends Error {
 export class EnvironmentRuntime {
   private readonly registry = new SubscriptionRegistry();
   private readonly entries = new Map<string, Entry>();
+  private readonly closingIds = new Set<string>();
   private readonly pending = new Map<
     string,
     { cancel(): void; cancelQueued(reason: string, code?: string): void; cost: "read" | "control" }
@@ -292,6 +293,7 @@ export class EnvironmentRuntime {
       entry.consumers.clear();
     }
     this.entries.clear();
+    this.closingIds.clear();
     this.stopListening?.();
     this.stopListening = undefined;
     await this.port.detach();
@@ -523,7 +525,7 @@ export class EnvironmentRuntime {
     const key = JSON.stringify(target);
     let entry = this.entries.get(key);
     if (!entry) {
-      if (this.entries.size >= WS_LIMITS.maxSubscriptionsPerSocket)
+      if (this.entries.size + this.closingIds.size >= WS_LIMITS.maxSubscriptionsPerSocket)
         throw new Error("Host subscription limit reached");
       entry = {
         target,
@@ -570,8 +572,18 @@ export class EnvironmentRuntime {
       entry!.closed = true;
       if (this.entries.get(key) === entry) this.entries.delete(key);
       if (entry!.generation === this.stateValue.generation && this.stateValue.transport === "ready")
-        void this.request("subscriptions.close", { subscriptionId: entry!.id }).catch(() => {});
+        void this.closeSubscription(entry!.id);
     };
+  }
+
+  private closeSubscription(subscriptionId: string): Promise<void> {
+    this.closingIds.add(subscriptionId);
+    return this.request("subscriptions.close", { subscriptionId })
+      .then(() => undefined)
+      .catch(() => {})
+      .finally(() => {
+        this.closingIds.delete(subscriptionId);
+      });
   }
 
   /**
@@ -622,7 +634,8 @@ export class EnvironmentRuntime {
           generation: event.generation,
         });
         this.registry.setGeneration(event.generation);
-        for (const entry of this.entries.values()) {
+        this.closingIds.clear();
+        for (const [key, entry] of Array.from(this.entries)) {
           entry.generation = undefined;
           entry.streamId = undefined;
           if (!this.interruptQueue(entry, false)) {
@@ -632,6 +645,7 @@ export class EnvironmentRuntime {
               true,
             );
             entry.closed = true;
+            if (this.entries.get(key) === entry) this.entries.delete(key);
           }
         }
       }
@@ -647,6 +661,7 @@ export class EnvironmentRuntime {
         for (const entry of this.entries.values())
           void this.open(entry).catch((error) => this.report(entry, error));
       } else if (event.phase !== "connecting") {
+        this.closingIds.clear();
         this.stateValue = reduceConnectionState(this.stateValue, {
           type: "failed",
           generation,
@@ -857,7 +872,8 @@ export class EnvironmentRuntime {
         new Error("Host subscription could not recover after two fresh snapshots"),
       );
       entry.closed = true;
-      await this.request("subscriptions.close", { subscriptionId: entry.id }).catch(() => {});
+      if (this.entries.get(entry.key) === entry) this.entries.delete(entry.key);
+      await this.closeSubscription(entry.id);
       return;
     }
     const previousId = entry.id;
@@ -931,7 +947,7 @@ export class EnvironmentRuntime {
       )
         return;
       if (entry.closed) {
-        await this.request("subscriptions.close", { subscriptionId: entry.id });
+        await this.closeSubscription(entry.id);
         return;
       }
       if (result.subscriptionId !== subscriptionId)

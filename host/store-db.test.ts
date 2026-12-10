@@ -116,6 +116,56 @@ it("fails a queue holder that never returns so later requests are served", async
   }
 });
 
+it("grants one bounded post-wake grace window when a scope deadline overshoots across OS sleep", async () => {
+  const database = new StoreDatabase(":memory:");
+  await database.ready;
+  cleanups.push(() => database.close());
+  database.scopeDeadlineMs = 100;
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const realNow = performance.now.bind(performance);
+  let sleepJumpMs = 0;
+  const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => realNow() + sleepJumpMs);
+  try {
+    const recovered = await database.scope(async () => {
+      // Yield a microtask so `withDeadline` records `startedAt` before the simulated OS sleep jump.
+      await Promise.resolve();
+      sleepJumpMs = 20_000;
+      await new Promise((resolve) => setTimeout(resolve, 130));
+      return "ok";
+    });
+    expect(recovered).toBe("ok");
+    expect(error).not.toHaveBeenCalled();
+  } finally {
+    nowSpy.mockRestore();
+    error.mockRestore();
+  }
+});
+
+it("still abandons a genuinely hung scope after the post-wake grace window expires", async () => {
+  const database = new StoreDatabase(":memory:");
+  await database.ready;
+  cleanups.push(() => database.close());
+  database.scopeDeadlineMs = 40;
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const realNow = performance.now.bind(performance);
+  let sleepJumpMs = 0;
+  const nowSpy = vi.spyOn(performance, "now").mockImplementation(() => realNow() + sleepJumpMs);
+  try {
+    const hung = database.scope(async () => {
+      await Promise.resolve();
+      sleepJumpMs = 20_000;
+      await new Promise<never>(() => undefined);
+    });
+    const waiting = database.prepare("SELECT 1 AS n").get();
+    await expect(hung).rejects.toThrow(/exceeded its deadline/);
+    expect(await waiting).toEqual({ n: 1 });
+    expect(database.restartRequired).toBe(false);
+  } finally {
+    nowSpy.mockRestore();
+    error.mockRestore();
+  }
+});
+
 it("fails the database instead of waiting forever when the worker stops answering", async () => {
   const directory = mkdtempSync(join(tmpdir(), "store-silent-worker-"));
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
@@ -143,13 +193,13 @@ const slowWorker = () => {
   const directory = mkdtempSync(join(tmpdir(), "store-slow-worker-"));
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
   const file = join(directory, "slow-worker.mjs");
-  // Answers ping/enter/leave at once; every statement takes 400 ms.
+  // Answers ping/enter/leave at once; every statement takes 2_000 ms so CI load cannot race the 50 ms deadline.
   writeFileSync(
     file,
     `import { parentPort } from "node:worker_threads"; parentPort.postMessage({ ready: true });
 parentPort.on("message", ({ id, method }) => {
   if (method === "ping" || method === "enter" || method === "leave") parentPort.postMessage({ id });
-  else setTimeout(() => parentPort.postMessage({ id, value: { n: 1 } }), 400);
+  else setTimeout(() => parentPort.postMessage({ id, value: { n: 1 } }), 2_000).unref?.();
 });`,
   );
   return pathToFileURL(file);

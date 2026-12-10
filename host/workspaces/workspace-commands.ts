@@ -2180,7 +2180,14 @@ export class WorkspaceCommands {
   }
 
   private async gitActionCommand(command: GitActionCommand, input: Record<string, unknown>) {
-    const root = await this.gitRoot(input.cwd);
+    let root: string;
+    try {
+      root = await this.gitRoot(input.cwd);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | undefined)?.code;
+      if (command === "git_remotes" && (code === "ENOENT" || code === "ENOTDIR")) return [];
+      throw error;
+    }
     const run = async () => await runGitAction(command, root, input);
     return GIT_ACTIONS_NEEDING_IDLE.has(command)
       ? await this.withIdleGitProject(root, run)

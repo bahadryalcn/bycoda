@@ -227,14 +227,30 @@ async function placeExclusive(from: string, to: string) {
   if (taken) throw new Error("File changed during revert");
   await rename(from, to);
 }
+/** Expected per-path refusal when a path cannot participate in file-level revert. */
+class UnrevertablePathError extends Error {}
+
+const UNREVERTABLE_PATH_MESSAGES = new Set([
+  "Invalid workspace path",
+  "Invalid Git path",
+  "Path is outside the workspace",
+  "Path is outside the checkout",
+]);
+
+/** True when `error` is an expected per-path refusal (outside checkout, nested repo, link, metadata). */
+export function isUnrevertablePathError(error: unknown): boolean {
+  if (error instanceof UnrevertablePathError) return true;
+  return error instanceof Error && UNREVERTABLE_PATH_MESSAGES.has(error.message);
+}
+
 /** The parent-folder part of `filePath`: no link, a directory, and not a nested repository. */
 async function plainFolder(folder: string) {
   const meta = await lstat(folder).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return undefined;
     throw error;
   });
-  if (meta?.isSymbolicLink()) throw new Error("Linked paths cannot be reverted");
-  if (meta && !meta.isDirectory()) throw new Error("Parent is not a directory");
+  if (meta?.isSymbolicLink()) throw new UnrevertablePathError("Linked paths cannot be reverted");
+  if (meta && !meta.isDirectory()) throw new UnrevertablePathError("Parent is not a directory");
   if (
     meta &&
     (await lstat(join(folder, ".git")).then(
@@ -245,7 +261,7 @@ async function plainFolder(folder: string) {
       },
     ))
   )
-    throw new Error("Nested repositories cannot be reverted");
+    throw new UnrevertablePathError("Nested repositories cannot be reverted");
 }
 /** Reject every symlink component (including links within the checkout), nested
  * repositories, and hard links. Restoring an alias must never modify another path. */
@@ -255,7 +271,7 @@ async function filePath(cwd: string, path: string, scan?: ScanFolders) {
   if (
     parts.some((part) => part.replace(/[. ]+$/, "").toLowerCase() === ".git" || part.includes(":"))
   )
-    throw new Error("Git metadata and alternate data streams cannot be reverted");
+    throw new UnrevertablePathError("Git metadata and alternate data streams cannot be reverted");
   let cursor = cwd;
   for (let i = 0; i < parts.length; i++) {
     cursor = join(cursor, parts[i]);
@@ -274,9 +290,9 @@ async function filePath(cwd: string, path: string, scan?: ScanFolders) {
       if (error.code === "ENOENT") return undefined;
       throw error;
     });
-    if (meta?.isSymbolicLink()) throw new Error("Linked paths cannot be reverted");
+    if (meta?.isSymbolicLink()) throw new UnrevertablePathError("Linked paths cannot be reverted");
     if (meta && i < parts.length - 1 && !meta.isDirectory())
-      throw new Error("Parent is not a directory");
+      throw new UnrevertablePathError("Parent is not a directory");
     if (
       meta?.isDirectory() &&
       (await lstat(join(cursor, ".git")).then(
@@ -287,8 +303,9 @@ async function filePath(cwd: string, path: string, scan?: ScanFolders) {
         },
       ))
     )
-      throw new Error("Nested repositories cannot be reverted");
-    if (meta?.isFile() && meta.nlink > 1) throw new Error("Hard-linked files cannot be reverted");
+      throw new UnrevertablePathError("Nested repositories cannot be reverted");
+    if (meta?.isFile() && meta.nlink > 1)
+      throw new UnrevertablePathError("Hard-linked files cannot be reverted");
   }
   return abs;
 }
@@ -297,7 +314,7 @@ async function image(cwd: string, path: string, scan?: ScanFolders): Promise<Ima
   try {
     const meta = await lstat(abs);
     if (!meta.isFile() || meta.size > MAX_FILE)
-      throw new Error("File is unsupported or exceeds 8 MiB");
+      throw new UnrevertablePathError("File is unsupported or exceeds 8 MiB");
     return { raw: (await readFile(abs)).toString("base64"), mode: meta.mode & 0o777 };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -773,10 +790,17 @@ export class SessionFileRevert {
     const active = this.active.get(session);
     if (!active || active.turn.id !== turnId || active.cwd !== (await realpath(cwd))) return;
     for (const path of paths) {
-      const normalized = relative(active.cwd, await filePath(active.cwd, path)).replace(/\\/g, "/");
-      // Host storage is never read here, even when a provider names it.
-      if (await this.isHostOwned(active.cwd, normalized)) continue;
-      const before = await image(active.cwd, normalized);
+      let normalized: string;
+      let before: Image;
+      try {
+        normalized = relative(active.cwd, await filePath(active.cwd, path)).replace(/\\/g, "/");
+        // Host storage is never read here, even when a provider names it.
+        if (await this.isHostOwned(active.cwd, normalized)) continue;
+        before = await image(active.cwd, normalized);
+      } catch (error) {
+        if (isUnrevertablePathError(error)) continue;
+        throw error;
+      }
       if (this.active.get(session) !== active) return;
       if (active.claimed.has(normalized) && !same(active.claimed.get(normalized)!, before))
         active.conflicts.add(normalized);
@@ -787,9 +811,16 @@ export class SessionFileRevert {
     const active = this.active.get(session);
     if (!active || active.turn.id !== turnId || active.cwd !== (await realpath(cwd))) return;
     for (const path of paths) {
-      const normalized = relative(active.cwd, await filePath(active.cwd, path)).replace(/\\/g, "/");
-      if (await this.isHostOwned(active.cwd, normalized)) continue;
-      const after = await image(active.cwd, normalized);
+      let normalized: string;
+      let after: Image;
+      try {
+        normalized = relative(active.cwd, await filePath(active.cwd, path)).replace(/\\/g, "/");
+        if (await this.isHostOwned(active.cwd, normalized)) continue;
+        after = await image(active.cwd, normalized);
+      } catch (error) {
+        if (isUnrevertablePathError(error)) continue;
+        throw error;
+      }
       if (this.active.get(session) !== active) return;
       active.claimed.set(normalized, after);
     }

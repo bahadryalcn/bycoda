@@ -1124,7 +1124,7 @@ impl SubscriptionWork {
         shared: &Shared,
         contracts: &Contracts,
         generation: u64,
-    ) -> Result<(), (&'static str, bool)> {
+    ) -> Result<(), ((&'static str, bool), String)> {
         let cohort_expiry = self.union.expire_cohorts(Instant::now(), |id| {
             self.cohort_witnesses.get(id).is_some_and(|proof| {
                 shared.active(&id.owner)
@@ -1132,7 +1132,8 @@ impl SubscriptionWork {
                     && proof.issuer.as_ref().is_some_and(|issuer| issuer.is_live())
             })
         });
-        self.effects(shared, contracts, generation, cohort_expiry)?;
+        self.effects(shared, contracts, generation, cohort_expiry)
+            .map_err(|failure| (failure, "subscription cohort expiry".into()))?;
         let now = Instant::now();
         let expired: Vec<_> = self
             .waiters
@@ -1147,14 +1148,16 @@ impl SubscriptionWork {
             if let Some(request) = self.waiters.remove(&member) {
                 settle(request, generation, false, code, message);
                 if let Ok(effects) = self.union.close(&member) {
-                    self.effects(shared, contracts, generation, effects)?;
+                    self.effects(shared, contracts, generation, effects)
+                        .map_err(|failure| (failure, "subscription waiter expiry".into()))?;
                 }
             }
         }
         let detached = self.union.detach(|owner| shared.active(owner));
         self.bindings
             .retain(|member, _| shared.active(&member.owner));
-        self.effects(shared, contracts, generation, detached)?;
+        self.effects(shared, contracts, generation, detached)
+            .map_err(|failure| (failure, "subscription detach".into()))?;
         if let Some(id) = self
             .pending
             .iter()
@@ -1162,10 +1165,17 @@ impl SubscriptionWork {
             .map(|(id, _)| id.clone())
         {
             let operation = self.pending.remove(&id).unwrap();
+            let method = operation.operation.method;
             let effects = self.union.failed(&operation.operation);
-            self.effects(shared, contracts, generation, effects)?;
-            // Never claim an upstream close or cumulative ACK that timed out.
-            return Err(("schema", true));
+            self.effects(shared, contracts, generation, effects)
+                .map_err(|failure| (failure, format!("subscription {method} deadline effects")))?;
+            // Never claim an upstream close or cumulative ACK that timed out;
+            // reconnect to resynchronize upstream subscription state instead of
+            // permanently blocking the route as a schema violation.
+            return Err((
+                ("unavailable", false),
+                format!("subscription {method} deadline"),
+            ));
         }
         Ok(())
     }
@@ -1346,7 +1356,8 @@ async fn serve(
                 settle(request, generation, true, code, message);
             }
         }
-        if let Err(failure) = subscriptions.maintenance(shared, contracts, generation) {
+        if let Err((failure, reason)) = subscriptions.maintenance(shared, contracts, generation) {
+            cause = reason;
             break failure;
         }
         for _ in 0..parked_controls.len() {
@@ -1741,3 +1752,87 @@ mod host_overload_tests;
 
 #[cfg(test)]
 mod handshake_budget_tests;
+
+#[cfg(test)]
+mod maintenance_deadline_tests {
+    use super::{InternalOperation, Operation, OperationKind, SubscriptionWork};
+    use crate::host_ws::{permits, Contracts, NativeRoute, Shared};
+    use serde_json::json;
+    use std::{
+        collections::{HashMap, HashSet},
+        sync::{
+            atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize},
+            Arc, Mutex,
+        },
+        time::{Duration, Instant},
+    };
+    use tokio::sync::Notify;
+
+    fn test_shared() -> Shared {
+        let route = NativeRoute::new(
+            "machine.test",
+            "env.test",
+            "http://127.0.0.1:1",
+            "test-token",
+            "auth.test",
+        )
+        .unwrap();
+        Shared {
+            permits: Arc::new(permits::Permits::new(&route.environment_id)),
+            route,
+            consumers: Mutex::new(HashMap::from([("window.a".into(), None)])),
+            cancelled: Arc::new(Mutex::new(HashSet::new())),
+            ids: Arc::new(Mutex::new(HashMap::new())),
+            stop: AtomicBool::new(false),
+            pending: Arc::new(AtomicUsize::new(0)),
+            control_pending: Arc::new(AtomicUsize::new(0)),
+            bytes: Arc::new(AtomicUsize::new(0)),
+            control_bytes: Arc::new(AtomicUsize::new(0)),
+            next_generation: Arc::new(AtomicU64::new(1)),
+            last_state: Mutex::new(None),
+            retry_streak: AtomicU32::new(0),
+            logged: Mutex::default(),
+            resume: Mutex::new(HashMap::new()),
+            resume_cuts: Mutex::new(HashMap::new()),
+            resume_disabled: AtomicBool::new(false),
+            changed: Notify::new(),
+        }
+    }
+
+    #[test]
+    fn pending_subscription_control_timeout_disconnects_as_retryable_unavailable() {
+        let contracts = Contracts::get().unwrap();
+        let shared = test_shared();
+        for (kind, method) in [
+            (OperationKind::Open, "subscriptions.open"),
+            (OperationKind::Close, "subscriptions.close"),
+            (OperationKind::Ack, "subscriptions.ack"),
+        ] {
+            let mut work = SubscriptionWork::new(&contracts);
+            work.pending.insert(
+                "op-1".into(),
+                InternalOperation {
+                    operation: Operation {
+                        id: "op-1".into(),
+                        key: "group-1".into(),
+                        serial: 1,
+                        kind,
+                        method,
+                        params: json!({"subscriptionId": "sub-1"}),
+                    },
+                    deadline: Instant::now() - Duration::from_millis(1),
+                },
+            );
+            let err = work
+                .maintenance(&shared, &contracts, 1)
+                .expect_err("expired subscription control operation must fail maintenance");
+            assert_eq!(
+                err,
+                (
+                    ("unavailable", false),
+                    format!("subscription {method} deadline")
+                )
+            );
+        }
+    }
+}

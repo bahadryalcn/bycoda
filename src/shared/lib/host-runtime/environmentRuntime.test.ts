@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { WS_LIMITS } from "../../model/host-contracts";
 import {
   EnvironmentRuntime,
   HostCommandUncertainError,
@@ -1484,5 +1485,103 @@ describe("environment logical runtime", () => {
     await runtime.close();
     finishListen(() => {});
     await flush();
+  });
+  it("counts in-flight subscription closes toward socket capacity until they settle or reset", async () => {
+    const { runtime, port, calls, receive } = fixture();
+    const pendingCloses: Array<() => void> = [];
+    vi.mocked(port.request).mockImplementation(async (method, params) => {
+      if (method === "subscriptions.close") {
+        await new Promise<void>((resolve) => {
+          pendingCloses.push(resolve);
+        });
+        return { generation: 1, result: { accepted: true } };
+      }
+      return {
+        generation: 1,
+        result:
+          method === "subscriptions.open"
+            ? {
+                subscriptionId: (params as { subscriptionId: string }).subscriptionId,
+                streamId: "stream",
+              }
+            : { accepted: true },
+      };
+    });
+    const releases: Array<() => void> = [];
+    for (let i = 0; i < WS_LIMITS.maxSubscriptionsPerSocket; i++) {
+      releases.push(
+        runtime.retain(
+          { kind: "session", sessionId: `s-${i}` },
+          { parse: (value) => value, commit: vi.fn() },
+        ),
+      );
+    }
+    await flush();
+    expect(runtime.subscriptionCount).toBe(WS_LIMITS.maxSubscriptionsPerSocket);
+    // Release one subscription while its close is still in flight on the wire.
+    releases[0]!();
+    await flush();
+    expect(runtime.subscriptionCount).toBe(WS_LIMITS.maxSubscriptionsPerSocket - 1);
+    expect(calls("subscriptions.close")).toHaveLength(1);
+    expect(pendingCloses).toHaveLength(1);
+    // Opening a new subscription before the close finishes must still respect the 64-slot limit.
+    expect(() =>
+      runtime.retain(
+        { kind: "session", sessionId: "s-replacement" },
+        { parse: (value) => value, commit: vi.fn() },
+      ),
+    ).toThrow("Host subscription limit reached");
+    // Once the close completes, the slot is released.
+    pendingCloses.shift()!();
+    await flush();
+    const releaseReplacement = runtime.retain(
+      { kind: "session", sessionId: "s-replacement" },
+      { parse: (value) => value, commit: vi.fn() },
+    );
+    await flush();
+    expect(runtime.subscriptionCount).toBe(WS_LIMITS.maxSubscriptionsPerSocket);
+    // Disconnecting also clears any in-flight close reservations for the dead socket.
+    releaseReplacement();
+    await flush();
+    expect(pendingCloses).toHaveLength(1);
+    receive({
+      kind: "state",
+      environmentId: "env",
+      generation: 1,
+      phase: "retry-wait",
+      category: "unavailable",
+    });
+    expect(() =>
+      runtime.retain(
+        { kind: "session", sessionId: "s-after-disconnect" },
+        { parse: (value) => value, commit: vi.fn() },
+      ),
+    ).not.toThrow();
+    pendingCloses.shift()!();
+    await flush();
+  });
+  it("removes the subscription entry when giving up after two failed resyncs", async () => {
+    const { runtime, emit, calls } = fixture();
+    const errors = vi.fn();
+    runtime.retain(
+      { kind: "session", sessionId: "s-exhausted" },
+      { parse: (value) => value, commit: vi.fn(), onError: errors },
+    );
+    await flush();
+    expect(runtime.subscriptionCount).toBe(1);
+    for (let sequence = 1; sequence <= 3; sequence++) {
+      emit(undefined, sequence, {}, "resync-required");
+      await flush();
+    }
+    expect(errors).toHaveBeenCalledOnce();
+    expect(runtime.subscriptionCount).toBe(0);
+    // Re-retaining the same target opens a fresh subscription instead of hitting a stale closed entry.
+    runtime.retain(
+      { kind: "session", sessionId: "s-exhausted" },
+      { parse: (value) => value, commit: vi.fn() },
+    );
+    await flush();
+    expect(runtime.subscriptionCount).toBe(1);
+    expect(calls("subscriptions.open")).toHaveLength(4);
   });
 });

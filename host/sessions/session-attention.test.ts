@@ -6,7 +6,13 @@ import { DatabaseSync } from "node:sqlite";
 import type { HostSession } from "../../src/features/connections/model/protocol";
 import { HostStore, summary } from "../store";
 import { sessionNeedsInput } from "../../src/features/sessions/model/session";
-import { sessionAttention, sessionSnoozed, sessionUnread } from "./session-attention";
+import { HostDomainRefusalError } from "../domains/context";
+import {
+  sessionAttention,
+  sessionAttentionUpdate,
+  sessionSnoozed,
+  sessionUnread,
+} from "./session-attention";
 
 const cleanups: (() => Promise<unknown> | void)[] = [];
 afterEach(async () => {
@@ -215,4 +221,60 @@ it("evaluates only the known block delta instead of rescanning the transcript", 
   expect(
     sessionAttention(input, old, false, new Map([[reply.id, reply]]), positions),
   ).toMatchObject({ unread: true, agentActivityRevision: 2 });
+});
+
+it("accepts a stale read acknowledgement when no new agent activity arrived after expectedRevision", () => {
+  const current: HostSession = {
+    ...base(),
+    revision: 6,
+    agentActivityRevision: 4,
+    lastViewedRevision: 2,
+    forceUnread: false,
+  };
+  const update = sessionAttentionUpdate(current, { unread: false, expectedRevision: 4 });
+  expect(update).toMatchObject({ forceUnread: false, lastViewedRevision: 4 });
+  expect(sessionUnread({ ...current, ...update })).toBe(false);
+
+  // Never moves lastViewedRevision backwards if a newer read marker is already recorded.
+  const newerViewed = sessionAttentionUpdate(
+    { ...current, lastViewedRevision: 5 },
+    { unread: false, expectedRevision: 4 },
+  );
+  expect(newerViewed).toMatchObject({ forceUnread: false, lastViewedRevision: 5 });
+});
+
+it("throws a domain refusal when unseen agent activity or forceUnread conflicts with expectedRevision", () => {
+  const withNewActivity: HostSession = {
+    ...base(),
+    revision: 6,
+    agentActivityRevision: 5,
+    lastViewedRevision: 2,
+    forceUnread: false,
+  };
+  let caught: unknown;
+  try {
+    sessionAttentionUpdate(withNewActivity, { unread: false, expectedRevision: 4 });
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(HostDomainRefusalError);
+  expect(caught).toMatchObject({
+    code: "CONTEXT_CHANGED",
+    category: "conflict",
+    delivery: "not-sent",
+    message: "This session changed. Refresh the list and review it again.",
+  });
+
+  const forcedUnread: HostSession = {
+    ...base(),
+    revision: 6,
+    agentActivityRevision: 4,
+    forceUnread: true,
+  };
+  expect(() =>
+    sessionAttentionUpdate(forcedUnread, { unread: false, expectedRevision: 4 }),
+  ).toThrow(HostDomainRefusalError);
+  expect(() =>
+    sessionAttentionUpdate(withNewActivity, { unread: true, expectedRevision: 4 }),
+  ).toThrow(HostDomainRefusalError);
 });

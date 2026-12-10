@@ -27,6 +27,7 @@ import {
   SessionFileRevert,
   assertFileRevertAuthority,
   fileRevertGeneration,
+  isUnrevertablePathError,
   type FileRevertAuthority,
 } from "../sessions/session-file-revert";
 
@@ -860,7 +861,13 @@ export class HostCheckpoints {
         return;
       const claimed = new Set(record.active.claimed);
       for (const path of paths) {
-        const absolute = await safeGitPath(record.cwd, path);
+        let absolute: string;
+        try {
+          absolute = await safeGitPath(record.cwd, path);
+        } catch (error) {
+          if (isUnrevertablePathError(error)) continue;
+          throw error;
+        }
         claimed.add(relative(record.cwd, absolute).replace(/\\/g, "/"));
       }
       record.active.claimed = [...claimed];

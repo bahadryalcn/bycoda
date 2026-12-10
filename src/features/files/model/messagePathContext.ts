@@ -1,6 +1,7 @@
 import { listDir, statFiles } from "../../../platform/tauri/fs";
 import {
   isEqualOrInside,
+  isRemoteProjectPath,
   joinPath,
   parentPath,
   pathKey,
@@ -164,9 +165,14 @@ async function sessionNeighborCandidates(
     if (pathKey(parent) !== pathKey(folder) && !tooBroadToSearch(parent, cwd))
       roots.set(pathKey(parent), parent);
   }
-  const listings = await Promise.all(
-    [...roots.values()].map((root) => listDir(root).catch(() => [])),
+  // Remote Host `list_dir` only allows registered project roots; probing arbitrary
+  // outside-cwd folders on a remote machine always fails with "Path is outside...".
+  const listableRoots = [...roots.values()].filter(
+    (root) =>
+      (!isRemoteProjectPath(root) && !isRemoteProjectPath(cwd)) || isEqualOrInside(root, cwd),
   );
+  if (listableRoots.length === 0) return [];
+  const listings = await Promise.all(listableRoots.map((root) => listDir(root).catch(() => [])));
   const seen = new Set<string>();
   const candidates: string[] = [];
   for (const entries of listings) {

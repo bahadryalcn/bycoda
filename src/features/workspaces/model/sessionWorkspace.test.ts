@@ -390,3 +390,53 @@ it("repeats the frozen repositories and slug when the choice or title changes be
     expect.anything(),
   );
 });
+
+it("invokes onProgressStart only right before workspaces.prepare on a v2 Host", async () => {
+  const events: string[] = [];
+  vi.mocked(getWorkspaceCapabilities).mockResolvedValue([
+    "workspaces.policy.v1",
+    "workspaces.managed.v1",
+    "workspaces.creation.v2",
+  ]);
+  vi.mocked(workspaceRequest).mockImplementation(async (method) => {
+    events.push(method);
+    if (method === "projects.workspacePolicy.get")
+      return { revision: 1, resolved: { policy, appliedScopes: ["host"] } } as never;
+    return { workspace, operationId: "op" } as never;
+  });
+  await prepareSessionWorkspaceDetailed({ ...session, workspaceMode: "worktree" }, true, {
+    progressId: "progress-v2",
+    onProgressStart: (id) => events.push(`progress:${id}`),
+  });
+  expect(events).toEqual([
+    "projects.workspacePolicy.get",
+    "progress:progress-v2",
+    "workspaces.prepare",
+  ]);
+
+  // Policy resolving to current checkout never starts progress polling.
+  const onCurrentStart = vi.fn();
+  vi.mocked(workspaceRequest).mockResolvedValueOnce({
+    revision: 1,
+    resolved: { policy: { ...policy, defaultMode: "current" }, appliedScopes: ["project"] },
+  } as never);
+  await expect(
+    prepareSessionWorkspaceDetailed(session, true, {
+      progressId: "progress-current",
+      onProgressStart: onCurrentStart,
+    }),
+  ).resolves.toMatchObject({ workspace: null, outcome: "current" });
+  expect(onCurrentStart).not.toHaveBeenCalled();
+
+  // Legacy Hosts without creation-v2 never start progress polling.
+  const onLegacyStart = vi.fn();
+  vi.mocked(getWorkspaceCapabilities).mockResolvedValue([
+    "workspaces.policy.v1",
+    "workspaces.managed.v1",
+  ]);
+  await prepareSessionWorkspaceDetailed({ ...session, workspaceMode: "worktree" }, true, {
+    progressId: "progress-legacy",
+    onProgressStart: onLegacyStart,
+  });
+  expect(onLegacyStart).not.toHaveBeenCalled();
+});

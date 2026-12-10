@@ -3079,7 +3079,6 @@ function ConnectedRemoteSession({
         throw new Error(t("Update bycoda to create managed sessions on this remote Host."));
       const reservedSessionId = managedCreateId();
       const progressId = newCreationProgressId();
-      if (!projectless) setCreationProgressId(progressId);
       // The Host creates the primary worktree and one per chosen repository; a retry recovers
       // the same workspace through the idempotency key. An old Host raises the update error.
       const prepared = projectless
@@ -3096,7 +3095,17 @@ function ConnectedRemoteSession({
               ...creationSnapshot(),
             },
             !!managedCreation,
-            { progressId },
+            {
+              progressId,
+              onProgressStart: (id) => {
+                if (
+                  alive.current &&
+                  version === bindingGen.version &&
+                  generation === submissionGeneration.current
+                )
+                  setCreationProgressId(id);
+              },
+            },
           ).finally(() => setCreationProgressId(undefined));
       if (prepared) localStorage.removeItem(creationSnapshotKey);
       const workspace = prepared?.workspace ?? null;
@@ -3773,7 +3782,6 @@ function ConnectedRemoteSession({
       creating.current = generation;
       const reservedSessionId = managedCreateId();
       const progressId = newCreationProgressId();
-      setCreationProgressId(progressId);
       const prepared = await prepareSessionWorkspaceDetailed(
         {
           ...shell,
@@ -3786,7 +3794,12 @@ function ConnectedRemoteSession({
           ...creationSnapshot(),
         },
         !!managedCreation,
-        { progressId },
+        {
+          progressId,
+          onProgressStart: (id) => {
+            if (isCurrent()) setCreationProgressId(id);
+          },
+        },
       ).finally(() => setCreationProgressId(undefined));
       localStorage.removeItem(creationSnapshotKey);
       const workspace = prepared.workspace;

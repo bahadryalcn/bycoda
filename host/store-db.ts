@@ -98,6 +98,10 @@ const slowScopeWarn = createDedupedWarn({ windowMs: 10 * 60_000 });
 const STUCK_SCOPE_MS = 15_000;
 const SCOPE_DEADLINE_MS = 5 * 60_000;
 const BOUNDARY_DEADLINE_MS = 60_000;
+/** Timer overshoot above `deadlineMs` that indicates OS sleep/suspend rather than an active hang. */
+const SCOPE_WAKE_OVERSHOOT_MS = 15_000;
+/** Bounded post-wake grace window granted once when a deadline timer overshoots across OS sleep. */
+const SCOPE_WAKE_GRACE_MS = 30_000;
 export type ScopeOptions = {
   deadlineMs?: number;
   /** Stable attribution for a known database operation when entering an idle queue. */
@@ -945,13 +949,29 @@ export class StoreDatabase {
     return new Promise<T>((resolve, reject) => {
       const startedAt = monotonicNow();
       let settled = false;
-      const timer = setTimeout(() => {
+      let graceGranted = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let immediate: ReturnType<typeof setImmediate> | undefined;
+      const clearTimers = () => {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        if (immediate !== undefined) {
+          clearImmediate(immediate);
+          immediate = undefined;
+        }
+      };
+      const abandonNow = () => {
+        if (settled) return;
         const error = new ScopeDeadlineError(
           scopeSite(entry, 8),
           Math.round(elapsedSince(startedAt)),
         );
         const abandon = () => {
           if (settled) return;
+          settled = true;
+          clearTimers();
           console.error(`Host database queue holder abandoned: ${error.message}`);
           reject(error);
         };
@@ -963,13 +983,36 @@ export class StoreDatabase {
         // answer a ping is failed; a responsive one lets the holder be abandoned.
         // A missing answer already failed the database in `watchReply`, which rejects the work.
         this.pingWorker().then(abandon, () => undefined);
-      }, deadlineMs);
-      timer.unref?.();
+      };
+      const schedule = (waitMs: number) => {
+        timer = setTimeout(() => {
+          timer = undefined;
+          // Mirror `watchReply`: defer onto `setImmediate` so worker replies or I/O callbacks
+          // that arrived across OS sleep/wake or a main-thread stall can settle the scope first.
+          immediate = setImmediate(() => {
+            immediate = undefined;
+            if (settled) return;
+            const elapsed = elapsedSince(startedAt);
+            // A large timer overshoot means the process was suspended (macOS advances
+            // `performance.now()` during sleep). Grant one bounded post-wake grace window
+            // so in-flight work can finish before abandoning.
+            if (!graceGranted && elapsed > deadlineMs + SCOPE_WAKE_OVERSHOOT_MS) {
+              graceGranted = true;
+              schedule(Math.min(deadlineMs, SCOPE_WAKE_GRACE_MS));
+              return;
+            }
+            abandonNow();
+          });
+          immediate.unref?.();
+        }, waitMs);
+        timer.unref?.();
+      };
+      schedule(deadlineMs);
       Promise.resolve(work)
         .then(resolve, reject)
         .finally(() => {
           settled = true;
-          clearTimeout(timer);
+          clearTimers();
         });
     });
   }
