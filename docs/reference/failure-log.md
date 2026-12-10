@@ -80,6 +80,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 - **What happened:** The shared error notice began rendering short reasons directly, but several browser tests still waited for a Details button.
 - **Rule:** Assert short reasons in the owning notice. Exercise the Details control with technical diagnostics that the notice actually discloses.
 
+### A live scene loop depends on runner frame rate
+
+- **What happened:** The scene rendered and collected lanterns in CI, but the lap assertion timed out. The scene caps the simulated time per rendered frame.
+- **Rule:** Drive animation frames with the Playwright clock when asserting completion and reset. Keep the live rendering, reduced-motion and save/apply assertions.
+
 ### Mobile theme generation differs across platforms
 
 - **What happened:** Windows and Linux emitted different final digits for
