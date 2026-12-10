@@ -635,7 +635,7 @@ export class EnvironmentRuntime {
         });
         this.registry.setGeneration(event.generation);
         this.closingIds.clear();
-        for (const [key, entry] of [...this.entries.entries()]) {
+        for (const [key, entry] of Array.from(this.entries)) {
           entry.generation = undefined;
           entry.streamId = undefined;
           if (!this.interruptQueue(entry, false)) {
