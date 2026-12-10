@@ -1163,6 +1163,8 @@ export class HostCheckpoints {
   ) {
     if (raw !== undefined) return Buffer.from(raw, "base64");
     if (!blob) return Buffer.alloc(0);
+    // Gitlinks (mode 160000) point to a commit in a nested repository, not an object in this repo.
+    if (blob.mode === "160000") return Buffer.from(`Subproject commit ${blob.oid}\n`);
     const size = Number((await git(cwd, ["cat-file", "-s", blob.oid])).toString());
     if (size > MAX_BYTES) throw new CheckpointTooLarge();
     // cat-file's filter path is repository-relative, unlike our checkpoint paths.

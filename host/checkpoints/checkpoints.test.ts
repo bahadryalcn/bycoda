@@ -108,6 +108,40 @@ describe("host turn checkpoints", () => {
       (await f.checkpoints.status("session", f.cwd)).files.map((file) => file.relative),
     ).toEqual(["a.txt"]);
   });
+  it("reviews a turn when a nested repository commit changes without failing on git cat-file", async () => {
+    const f = await fixture();
+    await mkdir(join(f.cwd, "nested"));
+    const nested = (...args: string[]) =>
+      exec("git", args, { cwd: join(f.cwd, "nested"), encoding: "utf8", windowsHide: true });
+    await nested("init", "-q");
+    await writeFile(join(f.cwd, "nested", "n.txt"), "n1\n");
+    await nested("add", "n.txt");
+    await nested("-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-qm", "n1");
+    const beforeOid = (await nested("rev-parse", "HEAD")).stdout.trim();
+    await f.checkpoints.begin("session", f.cwd, "one");
+    await writeFile(join(f.cwd, "a.txt"), "one\n");
+    await writeFile(join(f.cwd, "nested", "n.txt"), "n2\n");
+    await nested("add", "n.txt");
+    await nested("-c", "user.email=t@example.invalid", "-c", "user.name=T", "commit", "-qm", "n2");
+    const afterOid = (await nested("rev-parse", "HEAD")).stdout.trim();
+    await f.checkpoints.finish("session", f.cwd, "one");
+
+    const status = await f.checkpoints.status("session", f.cwd);
+    const byPath = new Map(status.files.map((file) => [file.relative, file]));
+    expect([...byPath.keys()].sort()).toEqual(["a.txt", "nested"]);
+    expect(byPath.get("a.txt")?.undoable).toBe(true);
+    expect(byPath.get("nested")).toMatchObject({
+      relative: "nested",
+      status: "modified",
+      undoable: false,
+      additions: 1,
+      deletions: 1,
+    });
+
+    const diff = await f.checkpoints.fileDiff("session", f.cwd, "nested");
+    expect(diff.original).toBe(`Subproject commit ${beforeOid}\n`);
+    expect(diff.current).toBe(`Subproject commit ${afterOid}\n`);
+  });
   it("binds guarded keep/undo to the exact reviewed delta and rejects a later completed turn", async () => {
     const f = await fixture();
     await f.checkpoints.begin("session", f.cwd, "one");
