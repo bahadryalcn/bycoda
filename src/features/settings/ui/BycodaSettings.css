@@ -1,7 +1,7 @@
 /* Settings sections share one content column. */
 .bycoda-settings-workbench {
-  --settings-column: 48rem;
-  --settings-column-maximized: 64rem;
+  --settings-column: 76rem;
+  --settings-column-maximized: 92rem;
   --settings-group-gap: 24px;
   container-type: inline-size;
   container-name: settings-workbench;
