@@ -8,7 +8,7 @@ import type { Locator, Page } from "@playwright/test";
 export async function scrollToAsReader(page: Page, target: Locator, center = false) {
   const viewport = page.viewportSize()!;
   const wheelPoint = await target
-    .evaluate((node, preferLeftGutter) => {
+    .evaluate((node) => {
       let current: Element | null = node.parentElement;
       while (current) {
         const style = getComputedStyle(current);
@@ -19,7 +19,8 @@ export async function scrollToAsReader(page: Page, target: Locator, center = fal
           const rect = current.getBoundingClientRect();
           const inset = Math.min(24, Math.max(4, rect.width / 4));
           return {
-            x: preferLeftGutter ? rect.left + inset : rect.right - inset,
+            // The transcript's right edge can be covered by its turn navigator.
+            x: rect.left + inset,
             top: rect.top + current.clientTop,
             bottom: rect.top + current.clientTop + current.clientHeight,
           };
@@ -27,13 +28,13 @@ export async function scrollToAsReader(page: Page, target: Locator, center = fal
         current = current.parentElement;
       }
       return null;
-    }, center)
+    })
     .catch(() => null);
   const top = Math.max(0, wheelPoint?.top ?? 0);
   const bottom = Math.min(viewport.height, wheelPoint?.bottom ?? viewport.height);
   const middle = (top + bottom) / 2;
   const height = bottom - top;
-  await page.mouse.move(wheelPoint ? wheelPoint.x : center ? 24 : viewport.width - 24, middle);
+  await page.mouse.move(wheelPoint?.x ?? 24, middle);
   let stalled = 0;
   let lastY: number | null = null;
   for (let attempt = 0; attempt < 40; attempt += 1) {
