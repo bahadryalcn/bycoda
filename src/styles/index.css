@@ -503,12 +503,12 @@ html.theme-light {
   --ui-leading-body: 1.25rem;
   --ui-leading-title: 1.5rem;
   --ui-leading-heading: 1.75rem;
-  /* Icon scale: pair with --ui-icon-stroke (set strokeWidth={1.75} on lucide-style icons). */
+  /* Icon scale: pair with --ui-icon-stroke (set strokeWidth={1.5} on lucide-style icons). */
   --ui-icon-xs: 0.75rem;
   --ui-icon-sm: 0.875rem;
   --ui-icon-md: 1rem;
   --ui-icon-lg: 1.25rem;
-  --ui-icon-stroke: 1.75;
+  --ui-icon-stroke: 1.5;
   /* One floating family for Popover, Modal, Select, Menu and Combobox surfaces. */
   --ui-radius-floating: 0.75rem;
   --ui-radius-popup: var(--ui-radius-floating);

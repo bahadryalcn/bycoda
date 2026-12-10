@@ -201,7 +201,7 @@ export function TasksView({
         leading={
           besideRail ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
         }
-        icon={navigating ? undefined : <DashboardSquare strokeWidth={1.75} />}
+        icon={navigating ? undefined : <DashboardSquare strokeWidth={1.5} />}
         title={navigating ? undefined : t("Workflows")}
         trailing={IS_MAC ? null : <WindowControls />}
       >

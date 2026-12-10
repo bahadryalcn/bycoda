@@ -917,7 +917,7 @@ export function BykitSettingsPage() {
               disabled={busy}
               onClick={onCheckUpdates}
             >
-              <RefreshCw className="icon-sm" strokeWidth={1.75} aria-hidden />
+              <RefreshCw className="icon-sm" strokeWidth={1.5} aria-hidden />
             </Button>
           ) : null}
         </div>

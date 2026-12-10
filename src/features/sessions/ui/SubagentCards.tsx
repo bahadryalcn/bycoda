@@ -292,7 +292,7 @@ function DelegatedAdvisorRow({
             onClick={delegated.onStop}
             className="shrink-0"
           >
-            <Square className="icon-xs" strokeWidth={1.75} aria-hidden />
+            <Square className="icon-xs" strokeWidth={1.5} aria-hidden />
           </Button>
         ) : null
       }
@@ -413,7 +413,7 @@ function SubagentPanel({
       onClick={delegated.onStop}
       className="shrink-0"
     >
-      <Square className="icon-xs" strokeWidth={1.75} aria-hidden />
+      <Square className="icon-xs" strokeWidth={1.5} aria-hidden />
     </Button>
   ) : null;
 

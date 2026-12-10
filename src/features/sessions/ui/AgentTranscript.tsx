@@ -1948,9 +1948,9 @@ function TurnDuration({
       <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         {hasOutput ? null : stopped ||
           turn.some((block) => block.role === "user" && block.turnOutcome === "stopped") ? (
-          <X className="icon-sm" strokeWidth={1.75} />
+          <X className="icon-sm" strokeWidth={1.5} />
         ) : (
-          <Check className="icon-sm" strokeWidth={1.75} />
+          <Check className="icon-sm" strokeWidth={1.5} />
         )}
         <TurnOutputActions
           getText={hasOutput ? getText : undefined}
@@ -2110,7 +2110,7 @@ function TurnMetricsBadge({
         })
       ) : (
         <Button variant="ghost" iconOnly label={t("Turn metrics: {p0}", { p0: label })}>
-          <ChartBreakoutSquare className="icon-sm" strokeWidth={1.75} />
+          <ChartBreakoutSquare className="icon-sm" strokeWidth={1.5} />
         </Button>
       )}
       {(renderTrigger ? open : hovered) ? (
@@ -2174,7 +2174,7 @@ function CopyTurnButton({
       motion="none"
       variant="ghost"
       type="button"
-      icon={<ChatCopy className={showLabel ? "icon-sm" : "icon-md"} strokeWidth={1.75} />}
+      icon={<ChatCopy className={showLabel ? "icon-sm" : "icon-md"} strokeWidth={1.5} />}
       resetKeys={[text, getText, attachments]}
       errorDetail
       onClick={(event) => event.stopPropagation()}
@@ -2220,9 +2220,9 @@ function SaveNoteButton({
         startIcon={
           showLabel ? (
             saved ? (
-              <Check className="icon-sm" strokeWidth={1.75} />
+              <Check className="icon-sm" strokeWidth={1.5} />
             ) : (
-              <FilePlusCorner className="icon-sm" strokeWidth={1.75} />
+              <FilePlusCorner className="icon-sm" strokeWidth={1.5} />
             )
           ) : undefined
         }
@@ -2235,9 +2235,9 @@ function SaveNoteButton({
       >
         {!showLabel &&
           (saved ? (
-            <Check className="icon-md" strokeWidth={1.75} />
+            <Check className="icon-md" strokeWidth={1.5} />
           ) : (
-            <FilePlusCorner className="icon-md" strokeWidth={1.75} />
+            <FilePlusCorner className="icon-md" strokeWidth={1.5} />
           ))}
         {showLabel ? <span>{saved ? t("Saved to Notes") : t("Save as note")}</span> : null}
       </Button>
@@ -2289,7 +2289,7 @@ function MessageEditMenu({
           setOpen((value) => !value);
         }}
       >
-        <MoreHorizontal className="icon-md" strokeWidth={1.75} />
+        <MoreHorizontal className="icon-md" strokeWidth={1.5} />
       </Button>
       {open ? (
         <DropdownMenu
@@ -2607,7 +2607,7 @@ function ShellRunCard({ run, embedded }: { run: ShellRun; embedded?: boolean }) 
         <div className="flex min-w-0 items-start gap-2 px-3 py-1.5">
           <ChatRun
             className="mt-1 icon-xs shrink-0 text-(--transcript-ink-chrome)"
-            strokeWidth={1.75}
+            strokeWidth={1.5}
             aria-hidden
           />
           <span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-(--ui-tone-neutral-fg)">

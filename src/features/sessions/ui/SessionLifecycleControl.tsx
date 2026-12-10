@@ -91,7 +91,7 @@ export function useSessionLifecycleActions({
     settle: {
       id: "settle",
       label,
-      icon: <Icon aria-hidden className="icon-sm" strokeWidth={1.75} />,
+      icon: <Icon aria-hidden className="icon-sm" strokeWidth={1.5} />,
       disabled: !hasMessages && !settled,
       onSelect: () => {
         const checkOwner = () => {
@@ -120,7 +120,7 @@ export function useSessionLifecycleActions({
       : {
           id: "link-task",
           label: t("Link to a task"),
-          icon: <Link2 aria-hidden className="icon-sm" strokeWidth={1.75} />,
+          icon: <Link2 aria-hidden className="icon-sm" strokeWidth={1.5} />,
           onSelect: () => {
             Promise.all([
               remoteRequest<LinkableTask[]>(machineId, "tasks.list", {}),

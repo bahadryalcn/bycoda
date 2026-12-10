@@ -96,7 +96,7 @@ export function ComposerAction({
                 disabledReason={t("Wait for the current action to finish.")}
                 onClick={onQueue}
               >
-                <ListEnd className="icon-sm" strokeWidth={1.75} />
+                <ListEnd className="icon-sm" strokeWidth={1.5} />
               </Button>
             ) : null}
             <Button
@@ -119,7 +119,7 @@ export function ComposerAction({
                 followUpAction === "steer" ? (
                   <span className="composer-steer-icon icon-sm" aria-hidden="true" />
                 ) : busyLabel ? (
-                  <ListEnd className="icon-sm" strokeWidth={1.75} />
+                  <ListEnd className="icon-sm" strokeWidth={1.5} />
                 ) : undefined
               }
               onClick={onSend}
@@ -187,7 +187,7 @@ export function ComposerAction({
           disabledReason={t("Wait for the current action to finish.")}
           onClick={onQueue}
         >
-          <ListEnd className="icon-sm" strokeWidth={1.75} />
+          <ListEnd className="icon-sm" strokeWidth={1.5} />
         </Button>
       ) : null}
       <Button

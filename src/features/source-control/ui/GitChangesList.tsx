@@ -476,9 +476,9 @@ const ChangeDirRow = memo(function ChangeDirRow({
             onClick={() => onFolderAction(path, kind === "staged" ? "unstage" : "stage")}
           >
             {kind === "staged" ? (
-              <Minus className="icon-sm" strokeWidth={1.75} />
+              <Minus className="icon-sm" strokeWidth={1.5} />
             ) : (
-              <Plus className="icon-sm" strokeWidth={1.75} />
+              <Plus className="icon-sm" strokeWidth={1.5} />
             )}
           </InlineAction>
         </div>

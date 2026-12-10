@@ -373,7 +373,7 @@ export function ShortcutEditor({
               disabledReason={busy ? t("Finish the current change first.") : undefined}
               onClick={() => void run(onReset, "reset")}
             >
-              <RotateCcw aria-hidden strokeWidth={1.75} />
+              <RotateCcw aria-hidden strokeWidth={1.5} />
             </Button>
           ) : null}
         </span>
@@ -768,7 +768,7 @@ export function KeybindingsPage() {
           aria-haspopup="dialog"
           onClick={() => setFiltersOpen(!filtersOpen)}
         >
-          <ListFilter aria-hidden strokeWidth={1.75} />
+          <ListFilter aria-hidden strokeWidth={1.5} />
         </Button>
         {query.trim() || filtered ? (
           <InlineMessage

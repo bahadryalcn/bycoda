@@ -217,13 +217,13 @@ export function SessionGroupListRow({
           needsApproval={sessions.some((session) => approvalIds.has(session.id))}
           groupIcon={
             reminders ? (
-              <Clock className="icon-sm" strokeWidth={1.75} />
+              <Clock className="icon-sm" strokeWidth={1.5} />
             ) : working ? (
               <WorkingIndicator size="sm" />
             ) : entry.kind === "settled" ? (
-              <CheckCheck className="icon-sm" strokeWidth={1.75} />
+              <CheckCheck className="icon-sm" strokeWidth={1.5} />
             ) : (
-              <Pin className="icon-sm" strokeWidth={1.75} />
+              <Pin className="icon-sm" strokeWidth={1.5} />
             )
           }
           onToggle={onToggle}

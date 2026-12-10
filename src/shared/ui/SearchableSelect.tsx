@@ -779,7 +779,7 @@ function SearchableSelectMenu({
           ) : (
             <ChevronDown
               className={`shrink-0 text-(--ui-text-secondary) motion-safe:transition-transform duration-150 ease-out ${compact ? "size-3" : "size-3.5"} ${open ? "rotate-180" : ""}`}
-              strokeWidth={1.75}
+              strokeWidth={1.5}
             />
           )}
         </SelectTrigger>

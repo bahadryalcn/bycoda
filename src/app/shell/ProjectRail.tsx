@@ -1450,7 +1450,7 @@ function ProjectSection({
             size="sm"
             type="button"
             motion="none"
-            startIcon={<Plus className="icon-sm" strokeWidth={1.75} />}
+            startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
             padding={{ inline: "md" }}
             onClick={onAdd}
             data-project-inline-add=""
@@ -1638,9 +1638,9 @@ function RemoteProjectSuggestion({
       >
         <span className="project-rail-leading shrink-0">
           {selected ? (
-            <Check className="icon-md" strokeWidth={1.75} />
+            <Check className="icon-md" strokeWidth={1.5} />
           ) : (
-            <LinkIcon className="icon-md" strokeWidth={1.75} />
+            <LinkIcon className="icon-md" strokeWidth={1.5} />
           )}
         </span>
         <Text
@@ -1716,7 +1716,7 @@ function ProjectSectionHeader({
               }}
               className="shrink-0"
             >
-              <FolderPlus className="icon-sm" strokeWidth={1.75} />
+              <FolderPlus className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
           ) : null}
           {onAdd ? <AddProjectButton onOpenFolder={onAdd} /> : null}
@@ -2042,7 +2042,7 @@ function ProjectGroupSection({
                   "grid size-4 shrink-0 place-items-center @max-[140px]/rail:hidden",
                 )}
               >
-                <FolderTree className="icon-xs" strokeWidth={1.75} aria-hidden="true" />
+                <FolderTree className="icon-xs" strokeWidth={1.5} aria-hidden="true" />
               </Text>
             </Tooltip>
           ) : null}
@@ -2058,7 +2058,7 @@ function ProjectGroupSection({
                 tone="warning"
                 className="grid size-4 shrink-0 place-items-center @max-[140px]/rail:hidden"
               >
-                <AlertCircle className="icon-xs" strokeWidth={1.75} aria-hidden="true" />
+                <AlertCircle className="icon-xs" strokeWidth={1.5} aria-hidden="true" />
               </Text>
             </Tooltip>
           ) : null}
@@ -2106,7 +2106,7 @@ function ProjectGroupSection({
                 }}
                 className="shrink-0"
               >
-                <GitBranch className="icon-xs" strokeWidth={1.75} />
+                <GitBranch className="icon-xs" strokeWidth={1.5} />
               </InlineAction>
             ) : null}
             <InlineAction
@@ -2129,9 +2129,9 @@ function ProjectGroupSection({
               className="shrink-0"
             >
               {locked ? (
-                <Lock className="icon-sm" strokeWidth={1.75} />
+                <Lock className="icon-sm" strokeWidth={1.5} />
               ) : (
-                <LockOpen className="icon-sm" strokeWidth={1.75} />
+                <LockOpen className="icon-sm" strokeWidth={1.5} />
               )}
             </InlineAction>
           </div>
@@ -2152,7 +2152,7 @@ function ProjectGroupSection({
             }}
             className="shrink-0"
           >
-            <MoreHorizontal className="icon-md" strokeWidth={1.75} />
+            <MoreHorizontal className="icon-md" strokeWidth={1.5} />
           </InlineAction>
         </div>
         {overviewOpen && !locked && !workspaceRoot ? (
@@ -2254,7 +2254,7 @@ function ProjectWaitingMark() {
   const t = useT();
   return (
     <span data-project-waiting-indicator role="img" aria-label={t("Waiting")} className="shrink-0">
-      <Clock aria-hidden className="icon-sm text-(--color-active)" strokeWidth={1.75} />
+      <Clock aria-hidden className="icon-sm text-(--color-active)" strokeWidth={1.5} />
     </span>
   );
 }
@@ -2509,7 +2509,7 @@ function ProjectCard({
                 remote ? (
                   <Server
                     className="icon-xs shrink-0 self-start mt-0.5"
-                    strokeWidth={1.75}
+                    strokeWidth={1.5}
                     aria-hidden="true"
                   />
                 ) : (
@@ -2608,7 +2608,7 @@ function ProjectCard({
               ) : null}
               {waiting ? (
                 <Badge size="sm" tone="accent" appearance="subtle">
-                  <Clock aria-hidden className="icon-sm" strokeWidth={1.75} />
+                  <Clock aria-hidden className="icon-sm" strokeWidth={1.5} />
                   {t("Waiting")}
                 </Badge>
               ) : null}
@@ -2705,7 +2705,7 @@ function ProjectCard({
               tone="warning"
               className="grid size-4 shrink-0 place-items-center @max-[140px]/rail:hidden"
             >
-              <BellOff className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
+              <BellOff className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
             </Text>
           ) : null}
           {change ? (
@@ -2746,7 +2746,7 @@ function ProjectCard({
             }}
             className="absolute end-2 [inset-block-start:50%] -translate-y-1/2 @max-[140px]/rail:hidden!"
           >
-            <MoreHorizontal className="icon-md" strokeWidth={1.75} />
+            <MoreHorizontal className="icon-md" strokeWidth={1.5} />
           </InlineAction>
           {onTogglePin ? (
             <InlineAction
@@ -2766,9 +2766,9 @@ function ProjectCard({
               className="absolute start-2.5 [inset-block-start:50%] -translate-y-1/2 @max-[140px]/rail:hidden!"
             >
               {pinned ? (
-                <PinOff className="icon-sm" strokeWidth={1.75} />
+                <PinOff className="icon-sm" strokeWidth={1.5} />
               ) : (
-                <Pin className="icon-sm" strokeWidth={1.75} />
+                <Pin className="icon-sm" strokeWidth={1.5} />
               )}
             </InlineAction>
           ) : null}
@@ -2826,9 +2826,9 @@ function CompactLiveAgents({
             state === "retrying" ||
             state === "failed",
         ) ? (
-          <CircleAlert aria-hidden className="icon-sm" tone="warning" strokeWidth={1.75} />
+          <CircleAlert aria-hidden className="icon-sm" tone="warning" strokeWidth={1.5} />
         ) : (
-          <Clock aria-hidden className="icon-sm" strokeWidth={1.75} />
+          <Clock aria-hidden className="icon-sm" strokeWidth={1.5} />
         )}
       </Button>
       <div
@@ -2914,7 +2914,7 @@ function ProjectGitChangeMark({ change }: { change: ProjectGitChange }) {
         tone="secondary"
         className="items-center gap-0.5"
       >
-        <FileDiff className="icon-xs shrink-0" strokeWidth={1.75} />
+        <FileDiff className="icon-xs shrink-0" strokeWidth={1.5} />
         {change.files > 0 ? (
           <Badge data-git-count="" variant="count" size="xs">
             {projectGitCountLabel(change.files)}

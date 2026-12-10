@@ -105,7 +105,7 @@ export function AccountUsageRefresh({ usage }: { usage: AccountUsage }) {
       loading={usage.refreshing}
       onClick={usage.refresh}
     >
-      <RefreshCw className="icon-sm" strokeWidth={1.75} />
+      <RefreshCw className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
 }

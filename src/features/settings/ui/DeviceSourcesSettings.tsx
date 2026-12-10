@@ -286,7 +286,7 @@ export function DeviceSourcesGroup() {
               loading={status.state === "loading" && statuses[source] !== undefined}
               onClick={() => void check(source, true)}
             >
-              <RefreshCw className="icon-md" strokeWidth={1.75} aria-hidden />
+              <RefreshCw className="icon-md" strokeWidth={1.5} aria-hidden />
             </Button>
           ) : (
             <Button
@@ -303,7 +303,7 @@ export function DeviceSourcesGroup() {
                 setMenu((current) => (current?.source === source ? undefined : { source, anchor }));
               }}
             >
-              <MoreHorizontal className="icon-md" strokeWidth={1.75} aria-hidden />
+              <MoreHorizontal className="icon-md" strokeWidth={1.5} aria-hidden />
             </Button>
           )}
         </span>
@@ -332,7 +332,7 @@ export function DeviceSourcesGroup() {
             }
           }}
         >
-          <Plus className="icon-sm" strokeWidth={1.75} aria-hidden />
+          <Plus className="icon-sm" strokeWidth={1.5} aria-hidden />
           {t("Add source")}
         </Button>
       }

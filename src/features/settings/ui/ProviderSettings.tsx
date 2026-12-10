@@ -465,7 +465,7 @@ export function ProvidersPage({
                       onClick={runCheck}
                       disabled={checking}
                       loading={checking}
-                      startIcon={<RefreshCw className="icon-sm" strokeWidth={1.75} aria-hidden />}
+                      startIcon={<RefreshCw className="icon-sm" strokeWidth={1.5} aria-hidden />}
                     >
                       {t("Check all")}
                     </Button>

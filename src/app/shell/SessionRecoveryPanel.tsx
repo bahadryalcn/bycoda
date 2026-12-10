@@ -343,7 +343,7 @@ export function SessionRecoveryPanel({
         loading={listMaintenancePending}
         onClick={() => setMenuOpen((value) => !value)}
       >
-        <MoreHorizontal className="icon-sm" strokeWidth={1.75} />
+        <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
       </Button>
       {menuOpen ? (
         <DropdownMenu

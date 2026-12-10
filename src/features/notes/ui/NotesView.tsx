@@ -1317,7 +1317,7 @@ export function NotesView({
             tone="inherit"
             className="flex min-w-0 flex-1 items-center gap-2 px-3"
           >
-            <File className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />
+            <File className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
             <Text size="inherit" tone="primary" truncate className="min-w-0">
               {t("Notes")}
             </Text>

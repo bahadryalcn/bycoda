@@ -257,7 +257,7 @@ export function GitHistoryGraph({
         setShowAll(!showAll);
       }}
     >
-      <GitBranch className="icon-sm" strokeWidth={1.75} />
+      <GitBranch className="icon-sm" strokeWidth={1.5} />
     </Button>
   ) : null;
 
@@ -428,7 +428,7 @@ export function GitHistoryGraph({
                     setQuery("");
                   }}
                 >
-                  <Search className="icon-sm" strokeWidth={1.75} />
+                  <Search className="icon-sm" strokeWidth={1.5} />
                 </Button>
                 {cwd && cwd !== "~" ? (
                   <Button
@@ -440,7 +440,7 @@ export function GitHistoryGraph({
                     type="button"
                     onClick={() => setFullGraphOpen(true)}
                   >
-                    <Maximize2 className="icon-sm" strokeWidth={1.75} />
+                    <Maximize2 className="icon-sm" strokeWidth={1.5} />
                   </Button>
                 ) : null}
               </>

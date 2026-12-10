@@ -207,7 +207,7 @@ export function WebSearchRow({ block, working }: { block: Block; working: boolea
         "group/web-search inline-flex min-w-0 max-w-full items-center gap-2 py-0.5 ps-0.5 pe-3",
       )}
     >
-      <Avatar size="sm" fallback={<Globe className="icon-xs" strokeWidth={1.75} />} />
+      <Avatar size="sm" fallback={<Globe className="icon-xs" strokeWidth={1.5} />} />
       {working ? (
         <WorkingIndicator glyph={false} truncate text={{ size: "secondary", weight: "medium" }}>
           {label}

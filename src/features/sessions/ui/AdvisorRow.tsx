@@ -166,7 +166,7 @@ export function AdvisorLine({
             className="min-w-0 flex-1 text-start"
             aria-label={openLabel}
             aria-description={description}
-            endIcon={<ChevronRight className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden />}
+            endIcon={<ChevronRight className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden />}
             onClick={onOpen}
             data-advisor-open
           >

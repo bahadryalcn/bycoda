@@ -338,7 +338,7 @@ export function SidebarWorktreeSwitcher({
                 fullWidth
                 align="start"
                 loading={creating}
-                startIcon={<Plus className="icon-md" strokeWidth={1.75} />}
+                startIcon={<Plus className="icon-md" strokeWidth={1.5} />}
                 onClick={() => void create()}
                 tooltip={t("Create worktree {p0}", { p0: createName })}
                 tooltipWhen="overflow"

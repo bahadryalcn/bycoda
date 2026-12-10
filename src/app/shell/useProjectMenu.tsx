@@ -854,7 +854,7 @@ export function useProjectMenu({
         {
           kind: "item" as const,
           ...item,
-          icon: <item.icon className="icon-sm" strokeWidth={1.75} />,
+          icon: <item.icon className="icon-sm" strokeWidth={1.5} />,
         },
       ]),
     });

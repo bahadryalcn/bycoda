@@ -104,7 +104,7 @@ function NativeWindowControls() {
         data-tauri-drag-region="false"
         onClick={handleMinimize}
       >
-        <Minus className="icon-sm" strokeWidth={1.75} />
+        <Minus className="icon-sm" strokeWidth={1.5} />
       </Button>
       <Button
         iconOnly
@@ -121,9 +121,9 @@ function NativeWindowControls() {
         onClick={handleToggleMaximize}
       >
         {isMaximized || isFullscreen ? (
-          <Copy className="icon-sm" strokeWidth={1.75} />
+          <Copy className="icon-sm" strokeWidth={1.5} />
         ) : (
-          <Square className="icon-sm" strokeWidth={1.75} />
+          <Square className="icon-sm" strokeWidth={1.5} />
         )}
       </Button>
       <Button
@@ -134,7 +134,7 @@ function NativeWindowControls() {
         data-tauri-drag-region="false"
         onClick={handleClose}
       >
-        <X className="icon-sm" strokeWidth={1.75} />
+        <X className="icon-sm" strokeWidth={1.5} />
       </Button>
     </div>
   );

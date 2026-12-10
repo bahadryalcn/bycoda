@@ -369,7 +369,7 @@ export function InboxCommentForm({
             onClick={onCancelReply}
             className="shrink-0"
           >
-            <X className="icon-xs" strokeWidth={1.75} />
+            <X className="icon-xs" strokeWidth={1.5} />
           </Button>
         </Text>
       ) : null}

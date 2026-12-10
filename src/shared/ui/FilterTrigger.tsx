@@ -38,7 +38,7 @@ export function FilterTrigger({
 }: FilterTriggerProps) {
   const t = useT();
   const active = activeCount > 0;
-  const glyph = icon ?? <ListFilter className="icon-sm" strokeWidth={1.75} />;
+  const glyph = icon ?? <ListFilter className="icon-sm" strokeWidth={1.5} />;
   // One stable element tree: the trigger button keeps its identity when filters
   // become active, so a Popover anchored to it can still return focus there.
   return (
@@ -61,7 +61,7 @@ export function FilterTrigger({
       </Button>
       {active && onReset ? (
         <InlineAction reveal="always" label={resetLabel ?? t("Reset filters")} onClick={onReset}>
-          <X className="icon-sm" strokeWidth={1.75} />
+          <X className="icon-sm" strokeWidth={1.5} />
         </InlineAction>
       ) : null}
     </ActionHost>

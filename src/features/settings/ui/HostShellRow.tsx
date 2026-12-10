@@ -157,7 +157,7 @@ export function HostShellRow({
             disabledReason={t("Wait for the current operation to finish")}
             onClick={onRefresh}
           >
-            <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />
+            <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             variant="ghost"

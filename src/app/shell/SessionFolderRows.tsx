@@ -97,7 +97,7 @@ export function FolderRow({
           <CircleAlert
             className="icon-xs"
             tone={issue === "failed" ? "danger" : "warning"}
-            strokeWidth={1.75}
+            strokeWidth={1.5}
           />
         </span>
       ) : !expanded && !busy && done ? (
@@ -105,7 +105,7 @@ export function FolderRow({
       ) : null}
       {draft && !expanded ? (
         <span role="img" aria-label={t("Draft")}>
-          <PenLine className="icon-xs" tone="warning" strokeWidth={1.75} />
+          <PenLine className="icon-xs" tone="warning" strokeWidth={1.5} />
         </span>
       ) : null}
       {showCount ? (
@@ -147,9 +147,9 @@ export function FolderRow({
                 className="icon-sm"
               />
             ) : expanded || dropActive ? (
-              <FolderOpen className="icon-sm" strokeWidth={1.75} />
+              <FolderOpen className="icon-sm" strokeWidth={1.5} />
             ) : (
-              <Folder className="icon-sm" strokeWidth={1.75} />
+              <Folder className="icon-sm" strokeWidth={1.5} />
             ))}
         </Text>
       }
@@ -207,7 +207,7 @@ export function FolderRow({
             aria-label={`${newSessionLabel}: ${folder.name}`}
             onClick={onNewSession}
           >
-            <Plus className="icon-xs shrink-0" strokeWidth={1.75} />
+            <Plus className="icon-xs shrink-0" strokeWidth={1.5} />
           </InlineAction>
         ) : null}
         {onOpenMenu ? (
@@ -274,7 +274,7 @@ export function FolderRenameRow({
         tone="muted"
         className="relative grid size-4 shrink-0 place-items-center"
       >
-        <FolderOpen className="icon-sm" strokeWidth={1.75} />
+        <FolderOpen className="icon-sm" strokeWidth={1.5} />
       </Text>
       <TextField
         fieldClassName="min-w-0 flex-1"

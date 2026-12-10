@@ -247,7 +247,7 @@ export function MessagesPanel({
               label={t("Manage messaging accounts")}
               onClick={openSettings}
             >
-              <Settings className="icon-sm" strokeWidth={1.75} />
+              <Settings className="icon-sm" strokeWidth={1.5} />
             </Button>
             <MailComposeAction accounts={accounts} preferredAccountId={selectedMailboxId} />
           </div>
@@ -289,7 +289,7 @@ export function MessagesPanel({
             onClick={refresh}
             className="shrink-0"
           >
-            <RefreshCw className="icon-sm" strokeWidth={1.75} />
+            <RefreshCw className="icon-sm" strokeWidth={1.5} />
           </Button>
         </div>
         {failures.length > 0 && !(threads.length === 0 && allFailed) ? (

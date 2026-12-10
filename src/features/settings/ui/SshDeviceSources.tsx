@@ -130,7 +130,7 @@ export function SshDeviceSourceRow({
             setMenu((current) => (current ? undefined : anchor));
           }}
         >
-          <MoreHorizontal className="icon-md" strokeWidth={1.75} aria-hidden />
+          <MoreHorizontal className="icon-md" strokeWidth={1.5} aria-hidden />
         </Button>
         {menu ? (
           <DropdownMenu

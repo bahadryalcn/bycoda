@@ -134,7 +134,7 @@ function GithubStarPromptBody({
         aria-label={t("Dismiss GitHub repository prompt")}
         onClick={star.dismiss}
       >
-        <X className="icon-xs" strokeWidth={1.75} />
+        <X className="icon-xs" strokeWidth={1.5} />
       </Button>
     </>
   ) : null;

@@ -237,11 +237,11 @@ export function HistoryItem({
       <span className="notification-history-actions-inline" data-no-drag="">
         {unread ? (
           <InlineAction label={t("Mark read")} onClick={() => void run("read")}>
-            <Check className="icon-sm" strokeWidth={1.75} aria-hidden />
+            <Check className="icon-sm" strokeWidth={1.5} aria-hidden />
           </InlineAction>
         ) : null}
         <InlineAction label={t("Dismiss")} onClick={() => void run("remove")}>
-          <X className="icon-sm" strokeWidth={1.75} aria-hidden />
+          <X className="icon-sm" strokeWidth={1.5} aria-hidden />
         </InlineAction>
       </span>
       {expanded ? (
@@ -270,7 +270,7 @@ export function HistoryItem({
                 variant="secondary"
                 size="sm"
                 type="button"
-                startIcon={<ExternalLink className="icon-sm" strokeWidth={1.75} aria-hidden />}
+                startIcon={<ExternalLink className="icon-sm" strokeWidth={1.5} aria-hidden />}
                 loading={busy === "open"}
                 onClick={() => void run("open")}
               >

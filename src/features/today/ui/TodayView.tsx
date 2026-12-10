@@ -154,7 +154,7 @@ export function TodayView() {
             loading={(loading || refreshing) && Boolean(data)}
             onClick={reload}
           >
-            <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />
+            <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
           </Button>
         </div>
       </div>

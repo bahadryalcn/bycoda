@@ -198,7 +198,7 @@ function LargeTextFileView({ path, onRetry }: { path: string; onRetry: () => voi
           <Button
             size="sm"
             variant="ghost"
-            startIcon={<Folder className="icon-xs" strokeWidth={1.75} />}
+            startIcon={<Folder className="icon-xs" strokeWidth={1.5} />}
             onClick={() => void reveal()}
           >
             {revealLabel()}

@@ -29,7 +29,7 @@ function experimentalChoices(): ExperimentalChoice[] {
       group: "features",
       label: t("Social Media"),
       description: t("Manage social accounts, drafts and conversations."),
-      icon: <Globe aria-hidden="true" className="icon-md shrink-0" strokeWidth={1.75} />,
+      icon: <Globe aria-hidden="true" className="icon-md shrink-0" strokeWidth={1.5} />,
     },
     {
       id: "inbox-gitlab",

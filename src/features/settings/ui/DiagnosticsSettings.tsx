@@ -210,7 +210,7 @@ export function DiagnosticsGroup() {
         />
         <Button
           className="shrink-0"
-          startIcon={<Trash2 strokeWidth={1.75} aria-hidden />}
+          startIcon={<Trash2 strokeWidth={1.5} aria-hidden />}
           onClick={onClear}
         >
           {t("Clear")}

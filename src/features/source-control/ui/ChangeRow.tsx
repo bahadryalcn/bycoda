@@ -244,7 +244,7 @@ export const ChangeRow = memo(function ChangeRow({
               tabIndex={-1}
               onClick={() => perform("discard")}
             >
-              <Undo2 className="icon-sm" strokeWidth={1.75} />
+              <Undo2 className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
           ) : null}
           {busy ? null : kind === "staged" ? (
@@ -253,11 +253,11 @@ export const ChangeRow = memo(function ChangeRow({
               tabIndex={-1}
               onClick={() => perform("unstage")}
             >
-              <Minus className="icon-sm" strokeWidth={1.75} />
+              <Minus className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
           ) : (
             <InlineAction label={t("Stage Changes")} tabIndex={-1} onClick={() => perform("stage")}>
-              <Plus className="icon-sm" strokeWidth={1.75} />
+              <Plus className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
           )}
           <InlineMoreAction

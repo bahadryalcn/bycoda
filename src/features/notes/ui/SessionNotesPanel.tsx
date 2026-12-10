@@ -329,7 +329,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
         requestOpenNoteLibrary({ id: selected?.id, cwd: selected?.sourceCwd ?? project })
       }
     >
-      <BookOpen className="icon-sm" strokeWidth={1.75} />
+      <BookOpen className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
 
@@ -352,7 +352,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
               setListOpen((open) => !open);
             }}
           >
-            <ListBullet className="icon-sm" strokeWidth={1.75} />
+            <ListBullet className="icon-sm" strokeWidth={1.5} />
           </Button>
         }
         actions={
@@ -368,7 +368,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
               disabledReason={t("Loading notes…")}
               onClick={() => void onCreate()}
             >
-              <Plus className="icon-sm" strokeWidth={1.75} />
+              <Plus className="icon-sm" strokeWidth={1.5} />
             </Button>
             <Button
               variant="ghost"
@@ -379,7 +379,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
               motion="none"
               onClick={() => setNotesPanelOpen(false)}
             >
-              <X className="icon-sm" strokeWidth={1.75} />
+              <X className="icon-sm" strokeWidth={1.5} />
             </Button>
           </>
         }

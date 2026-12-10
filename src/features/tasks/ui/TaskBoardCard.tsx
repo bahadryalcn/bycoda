@@ -112,7 +112,7 @@ function TaskCardBody({
         {task.source === "steward" ? (
           <Tooltip label={t("Suggested by a project steward")} asChild>
             <Badge data-task-suggested tone="info">
-              <Bot className="icon-xs shrink-0" strokeWidth={1.75} />
+              <Bot className="icon-xs shrink-0" strokeWidth={1.5} />
               {t("Suggested")}
             </Badge>
           </Tooltip>
@@ -165,7 +165,7 @@ function TaskCardBody({
             { phase: "interaction", hide: "opacity" },
             motionAttributes({ transition: "opacity" }, "task-drag-grip icon-xs").className,
           )}
-          strokeWidth={1.75}
+          strokeWidth={1.5}
         />
       </Heading>
       {showStatus ? (
@@ -193,7 +193,7 @@ function TaskCardBody({
               aria-label={t("A helper failed")}
               className="inline-flex shrink-0"
             >
-              <TriangleAlert className="icon-xs" tone="danger" strokeWidth={1.75} />
+              <TriangleAlert className="icon-xs" tone="danger" strokeWidth={1.5} />
             </span>
           </Tooltip>
         ) : null}

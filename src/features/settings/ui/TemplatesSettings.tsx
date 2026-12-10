@@ -253,7 +253,7 @@ export function TemplatesSettings() {
       }
       onClick={addTemplate}
     >
-      <Plus strokeWidth={1.75} />
+      <Plus strokeWidth={1.5} />
       {t("Add template")}
     </Button>
   );

@@ -126,9 +126,9 @@ export function SessionRowStatus({
       ) : kind === "done" ? (
         <Check className="icon-xs" strokeWidth={2} />
       ) : kind === "draft" ? (
-        <PenLine className="icon-xs" strokeWidth={1.75} />
+        <PenLine className="icon-xs" strokeWidth={1.5} />
       ) : (
-        <CircleAlert className="icon-xs" strokeWidth={1.75} />
+        <CircleAlert className="icon-xs" strokeWidth={1.5} />
       )}
       <span
         {...actionContentAttributes(

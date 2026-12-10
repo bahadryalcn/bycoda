@@ -536,7 +536,7 @@ export function SearchView({
 
   const searchField = (
     <SearchInputGroup appearance="field" className="w-full">
-      <Search className="icon-sm shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      <Search className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />
       <SearchInput
         type="search"
         focusOwner="group"

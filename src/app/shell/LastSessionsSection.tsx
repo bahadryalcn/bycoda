@@ -384,7 +384,7 @@ function SessionRow({
               active={status === "working"}
             />
           ) : projectless ? (
-            <FolderOpen className="icon-sm" tone="secondary" strokeWidth={1.75} />
+            <FolderOpen className="icon-sm" tone="secondary" strokeWidth={1.5} />
           ) : logoPath && status !== "working" ? (
             <ProjectLogoIcon
               path={logoPath}
@@ -410,7 +410,7 @@ function SessionRow({
             aria-hidden="true"
             className="icon-xs shrink-0"
             tone="warning"
-            strokeWidth={1.75}
+            strokeWidth={1.5}
           />
         ) : null}
         {row.remote ? (
@@ -418,7 +418,7 @@ function SessionRow({
             aria-label={t("On another machine")}
             className="icon-xs shrink-0"
             tone="secondary"
-            strokeWidth={1.75}
+            strokeWidth={1.5}
           />
         ) : null}
         <HarnessIcon harness={row.harness} className="icon-xs shrink-0 @max-[200px]/rail:hidden" />
@@ -428,7 +428,7 @@ function SessionRow({
             aria-label={t("Interrupted")}
             className="icon-xs shrink-0"
             tone="warning"
-            strokeWidth={1.75}
+            strokeWidth={1.5}
           />
         ) : status ? (
           <Tooltip label={statusLabel}>

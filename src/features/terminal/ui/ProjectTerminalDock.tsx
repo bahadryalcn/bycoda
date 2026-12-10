@@ -111,10 +111,10 @@ function sideIcon(side: DockSide) {
 
 /** Collapse-panel glyphs: distinct from X (close) and the profile picker. */
 function hideIcon(side: DockSide) {
-  if (side === "top") return <PanelTopClose className="icon-sm" strokeWidth={1.75} />;
-  if (side === "left") return <PanelLeftClose className="icon-sm" strokeWidth={1.75} />;
-  if (side === "right") return <PanelRightClose className="icon-sm" strokeWidth={1.75} />;
-  return <PanelBottomClose className="icon-sm" strokeWidth={1.75} />;
+  if (side === "top") return <PanelTopClose className="icon-sm" strokeWidth={1.5} />;
+  if (side === "left") return <PanelLeftClose className="icon-sm" strokeWidth={1.5} />;
+  if (side === "right") return <PanelRightClose className="icon-sm" strokeWidth={1.5} />;
+  return <PanelBottomClose className="icon-sm" strokeWidth={1.5} />;
 }
 
 /** The output keeps 360px, and in a narrow panel at least 60% of the width. */
@@ -306,7 +306,7 @@ function ProjectTerminalDockComponent({
                       onAddTerminal();
                     }}
                   >
-                    <Plus className="icon-sm" strokeWidth={1.75} />
+                    <Plus className="icon-sm" strokeWidth={1.5} />
                   </Button>
                 ) : null}
                 {onAddTerminalWithProfile ? (
@@ -374,7 +374,7 @@ function ProjectTerminalDockComponent({
                       setCloseMenu(closeMenu ? null : closeButton.current);
                     }}
                   >
-                    <X className="icon-sm" strokeWidth={1.75} />
+                    <X className="icon-sm" strokeWidth={1.5} />
                   </Button>
                 </div>
               </div>
@@ -447,7 +447,7 @@ function ProjectTerminalDockComponent({
                         type="button"
                         onClick={() => splitTerminal(file.id)}
                       >
-                        <SplitSquare className="icon-sm" strokeWidth={1.75} />
+                        <SplitSquare className="icon-sm" strokeWidth={1.5} />
                       </InlineAction>
                     ) : null}
                     <InlineAction
@@ -456,7 +456,7 @@ function ProjectTerminalDockComponent({
                       type="button"
                       onClick={() => onCloseTerminal(file.id)}
                     >
-                      <X className="icon-sm" strokeWidth={1.75} />
+                      <X className="icon-sm" strokeWidth={1.5} />
                     </InlineAction>
                   </div>
                 </ActionHost>

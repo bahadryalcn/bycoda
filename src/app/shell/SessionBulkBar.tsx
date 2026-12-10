@@ -208,7 +208,7 @@ export function SessionBulkBar({
                 onClick={() => setFolderPickerOpen((open) => !open)}
                 className="grid place-items-center disabled:pointer-events-none"
               >
-                <FolderPlus className="icon-xs" strokeWidth={1.75} />
+                <FolderPlus className="icon-xs" strokeWidth={1.5} />
               </Button>
               {folderPickerOpen ? (
                 <Popover
@@ -234,7 +234,7 @@ export function SessionBulkBar({
           ) : null}
           {canOpenSideBySide ? (
             <BulkBarAction label={t("Open Side by Side")} onClick={onOpenSideBySide}>
-              <SplitSquare className="icon-xs" strokeWidth={1.75} />
+              <SplitSquare className="icon-xs" strokeWidth={1.5} />
             </BulkBarAction>
           ) : null}
           {hasOrganizeActions && hasLifecycleActions ? (
@@ -248,9 +248,9 @@ export function SessionBulkBar({
               onClick={onTogglePin}
             >
               {allPinned ? (
-                <PinOff className="icon-xs" strokeWidth={1.75} />
+                <PinOff className="icon-xs" strokeWidth={1.5} />
               ) : (
-                <Pin className="icon-xs" strokeWidth={1.75} />
+                <Pin className="icon-xs" strokeWidth={1.5} />
               )}
             </BulkBarAction>
           ) : null}
@@ -261,7 +261,7 @@ export function SessionBulkBar({
               disabledReason={deleting ? t("Deleting…") : undefined}
               onClick={() => void settleCommands.settle?.run().catch(() => {})}
             >
-              <CheckCheck className="icon-xs" strokeWidth={1.75} />
+              <CheckCheck className="icon-xs" strokeWidth={1.5} />
             </BulkBarAction>
           ) : null}
           {settleCommands.unsettle ? (
@@ -271,7 +271,7 @@ export function SessionBulkBar({
               disabledReason={deleting ? t("Deleting…") : undefined}
               onClick={() => void settleCommands.unsettle?.run().catch(() => {})}
             >
-              <Undo2 className="icon-xs" strokeWidth={1.75} />
+              <Undo2 className="icon-xs" strokeWidth={1.5} />
             </BulkBarAction>
           ) : null}
           {canArchive ? (
@@ -283,7 +283,7 @@ export function SessionBulkBar({
               }
               onClick={onToggleArchive}
             >
-              <Archive className="icon-xs" strokeWidth={1.75} />
+              <Archive className="icon-xs" strokeWidth={1.5} />
             </BulkBarAction>
           ) : null}
           {canDelete ? (
@@ -297,7 +297,7 @@ export function SessionBulkBar({
               className="ml-auto"
               onClick={onDelete}
             >
-              {deleting ? <Spinner size="xs" /> : <Trash2 className="icon-xs" strokeWidth={1.75} />}
+              {deleting ? <Spinner size="xs" /> : <Trash2 className="icon-xs" strokeWidth={1.5} />}
             </BulkBarAction>
           ) : null}
         </div>

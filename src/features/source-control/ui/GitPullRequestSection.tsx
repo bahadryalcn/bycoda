@@ -113,7 +113,7 @@ export function GitPullRequestSection({
               type="button"
               onClick={onFocus ?? openPr}
             >
-              <Maximize2 className="icon-sm" strokeWidth={1.75} />
+              <Maximize2 className="icon-sm" strokeWidth={1.5} />
             </Button>
           </>
         }
@@ -129,7 +129,7 @@ export function GitPullRequestSection({
             className="mx-1 min-w-0 justify-start gap-2"
           >
             <span className="flex w-3.5 shrink-0 justify-center">
-              <GitPullRequest className="icon-xs" tone="secondary" strokeWidth={1.75} />
+              <GitPullRequest className="icon-xs" tone="secondary" strokeWidth={1.5} />
             </span>
             <Text as="span" size="inherit" tone="neutral" truncate>
               {pr.title}
@@ -218,7 +218,7 @@ function CheckRow({ check }: { check: GithubPrCheck }) {
     ) : check.state === "cancel" ? (
       <Minus className="icon-xs shrink-0" tone="muted" strokeWidth={2} />
     ) : (
-      <CircleAlert className="icon-xs shrink-0" tone="warning" strokeWidth={1.75} />
+      <CircleAlert className="icon-xs shrink-0" tone="warning" strokeWidth={1.5} />
     );
   return (
     <Button
@@ -240,7 +240,7 @@ function CheckRow({ check }: { check: GithubPrCheck }) {
         </Text>
       ) : null}
       {check.url ? (
-        <ChevronRight className="icon-xs shrink-0" tone="secondary" strokeWidth={1.75} />
+        <ChevronRight className="icon-xs shrink-0" tone="secondary" strokeWidth={1.5} />
       ) : null}
     </Button>
   );

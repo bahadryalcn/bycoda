@@ -84,7 +84,7 @@ export function SessionSubagentsMenu({
         <ChevronRight
           className="pointer-events-none col-start-2 row-start-1 me-2 icon-xs shrink-0 self-center"
           tone="secondary"
-          strokeWidth={1.75}
+          strokeWidth={1.5}
           aria-hidden
         />
       </div>

@@ -203,7 +203,7 @@ export function MessageThreadView({
           onClick={reload}
           className="shrink-0"
         >
-          <RefreshCw className="icon-sm" strokeWidth={1.75} />
+          <RefreshCw className="icon-sm" strokeWidth={1.5} />
         </Button>
         {account?.connected &&
         account.id === thread.accountId &&
@@ -230,7 +230,7 @@ export function MessageThreadView({
             onClick={() => openLink(thread.url as string)}
             className="shrink-0"
           >
-            <ExternalLink className="icon-sm" strokeWidth={1.75} />
+            <ExternalLink className="icon-sm" strokeWidth={1.5} />
           </Button>
         ) : null}
       </header>

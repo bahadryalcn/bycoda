@@ -25,7 +25,7 @@ export function InboxReviewBadge({
       size="xs"
       appearance="subtle"
       tone={tone}
-      icon={children ? undefined : <Icon strokeWidth={1.75} />}
+      icon={children ? undefined : <Icon strokeWidth={1.5} />}
       aria-hidden={children ? undefined : true}
     >
       {children}

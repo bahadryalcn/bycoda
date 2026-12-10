@@ -125,7 +125,7 @@ export function SortGlyph({
       : { duration: motionTokens.duration.instant, ease: [...motionTokens.ease.standard] };
   return (
     <span className={styles.sortIcon} aria-hidden="true">
-      <ArrowUp className={styles.sortHint} size={16} strokeWidth={1.75} />
+      <ArrowUp className={styles.sortHint} size={16} strokeWidth={1.5} />
       <motion.span
         className={styles.sortArrow}
         style={{ rotate }}
@@ -133,7 +133,7 @@ export function SortGlyph({
         animate={active ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.6 }}
         transition={transition}
       >
-        <ArrowUp size={16} strokeWidth={1.75} />
+        <ArrowUp size={16} strokeWidth={1.5} />
       </motion.span>
     </span>
   );
@@ -198,7 +198,7 @@ export function SelectBox({
                 : { d: motionTokens.spring.morph, pathLength: motionTokens.spring.snappy, opacity }
             }
             stroke="currentColor"
-            strokeWidth={1.75}
+            strokeWidth={1.5}
             strokeLinecap="round"
             strokeLinejoin="round"
           />

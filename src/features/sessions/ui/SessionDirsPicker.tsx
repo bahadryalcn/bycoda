@@ -346,7 +346,7 @@ export function SessionDirsPicker({
         <Folder
           className="icon-sm shrink-0"
           tone={overridden && !worktreeMode ? "accent" : undefined}
-          strokeWidth={1.75}
+          strokeWidth={1.5}
         />
         <Text data-session-dirs-label size="inherit" tone="inherit" truncate>
           {label}

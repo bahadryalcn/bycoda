@@ -197,13 +197,13 @@ export type IconComponent = ReturnType<typeof wrap>;
 /**
  * Defaults are a contract, not an accident. `size = 24` is the lucide grid: Button, SearchableSelect and other CSS size icons through
  * `svg[viewBox="0 0 24 24"]` or `.icon > svg` rules, and a bare icon with no size, class or CSS keeps its natural size.
- * `strokeWidth = 1.75` mirrors the `--ui-icon-stroke` theme token. It stays a presentation attribute on purpose: an inline
+ * `strokeWidth = 1.5` mirrors the `--ui-icon-stroke` theme token. It stays a presentation attribute on purpose: an inline
  * `style="stroke-width: var(--ui-icon-stroke)"` would outrank every stylesheet override, and attributes cannot hold `var()`.
  * Pass `size`/`strokeWidth` (or style the glyph from CSS) to change either; the icon scale tokens are `--ui-icon-xs..lg`.
  */
 function wrap(Icon: LucideIcon, name: string) {
   const Component = forwardRef<SVGSVGElement, IconProps>(function BycodaIcon(
-    { size = 24, strokeWidth = 1.75, title, tone, className, children, ...props },
+    { size = 24, strokeWidth = 1.5, title, tone, className, children, ...props },
     ref,
   ) {
     const id = useId();
@@ -238,7 +238,7 @@ function custom(name: string, glyph: ReactNode) {
   const Component = forwardRef<SVGSVGElement, IconProps>(function BycodaCustomIcon(
     {
       size = 24,
-      strokeWidth = 1.75,
+      strokeWidth = 1.5,
       absoluteStrokeWidth,
       color = "currentColor",
       title,

@@ -2182,7 +2182,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           ariaLabel: showNotesPanel ? t("Close notes") : t("Open notes panel"),
           shortcut: notesShortcut,
           active: showNotesPanel,
-          icon: <StickyNote className="icon-sm" strokeWidth={1.75} />,
+          icon: <StickyNote className="icon-sm" strokeWidth={1.5} />,
           onSelect: () => toggleNotesPanel(),
         }
       : null;
@@ -2229,7 +2229,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
             shortcut={closeShortcut}
             onClick={() => onClose(session.id)}
           >
-            <X className="icon-sm" strokeWidth={1.75} />
+            <X className="icon-sm" strokeWidth={1.5} />
           </Button>
         ) : null
       }
@@ -2314,7 +2314,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
         >
           <div className="session-header-title flex min-w-0 flex-1 items-center gap-1.5">
             {onPaneDragStart ? (
-              <GripVertical className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />
+              <GripVertical className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
             ) : null}
             <OverflowTooltip label={title}>
               <Text

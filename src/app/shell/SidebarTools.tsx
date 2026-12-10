@@ -195,7 +195,7 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
     kind: "item",
     id: tool.id,
     label: tool.dot ? t("Inbox, new items") : tool.label,
-    icon: <Icon className="icon-sm" strokeWidth={1.75} />,
+    icon: <Icon className="icon-sm" strokeWidth={1.5} />,
     shortcut: tool.shortcut ?? undefined,
     checked: tool.active || undefined,
     selectionRole: "radio",
@@ -220,7 +220,7 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
         label={label}
         tools={visible.map(({ icon: Icon, ...tool }) => ({
           ...tool,
-          icon: <Icon className="icon-sm" strokeWidth={1.75} />,
+          icon: <Icon className="icon-sm" strokeWidth={1.5} />,
         }))}
         overflow={
           <Button

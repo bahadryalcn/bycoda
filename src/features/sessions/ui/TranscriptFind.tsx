@@ -111,7 +111,7 @@ export const TranscriptFind = memo(function TranscriptFind({
             id: "find-conversation",
             label: findLabel,
             shortcut: findShortcut,
-            icon: <Search className="icon-sm" strokeWidth={1.75} />,
+            icon: <Search className="icon-sm" strokeWidth={1.5} />,
             onSelect: openFind,
             render: (renderTrigger) =>
               renderTrigger({
@@ -201,7 +201,7 @@ export const TranscriptFind = memo(function TranscriptFind({
       onMouseDown={(event) => event.stopPropagation()}
       onClick={openFind}
     >
-      <Search className="icon-sm" strokeWidth={1.75} />
+      <Search className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
   // Pane-hosted portal into the title bar's trigger slot, not an overlay.
@@ -273,7 +273,7 @@ export const TranscriptFind = memo(function TranscriptFind({
                   />
                   {retry && (
                     <FindButton label={t("Retry")} onClick={retry}>
-                      <RefreshCw className="icon-sm" strokeWidth={1.75} />
+                      <RefreshCw className="icon-sm" strokeWidth={1.5} />
                     </FindButton>
                   )}
                   <FindButton
@@ -282,7 +282,7 @@ export const TranscriptFind = memo(function TranscriptFind({
                     onClick={() => step(-1)}
                     disabled={!matches.length}
                   >
-                    <ChevronUp className="icon-sm" strokeWidth={1.75} />
+                    <ChevronUp className="icon-sm" strokeWidth={1.5} />
                   </FindButton>
                   <FindButton
                     label={t("Next match")}
@@ -290,10 +290,10 @@ export const TranscriptFind = memo(function TranscriptFind({
                     onClick={() => step(1)}
                     disabled={!matches.length}
                   >
-                    <ChevronDown className="icon-sm" strokeWidth={1.75} />
+                    <ChevronDown className="icon-sm" strokeWidth={1.5} />
                   </FindButton>
                   <FindButton label={t("Close find")} shortcut="Esc" onClick={closeFind}>
-                    <X className="icon-sm" strokeWidth={1.75} />
+                    <X className="icon-sm" strokeWidth={1.5} />
                   </FindButton>
                 </>
               }

@@ -401,7 +401,7 @@ export function SettingsView({
                 });
               }}
             >
-              <RotateCcw aria-hidden className="icon-sm" strokeWidth={1.75} />
+              <RotateCcw aria-hidden className="icon-sm" strokeWidth={1.5} />
             </Button>
           ) : null}
           {onToggleMaximize ? (
@@ -414,9 +414,9 @@ export function SettingsView({
               onClick={onToggleMaximize}
             >
               {maximized ? (
-                <Minimize2 aria-hidden="true" className="icon-sm" strokeWidth={1.75} />
+                <Minimize2 aria-hidden="true" className="icon-sm" strokeWidth={1.5} />
               ) : (
-                <Maximize2 aria-hidden="true" className="icon-sm" strokeWidth={1.75} />
+                <Maximize2 aria-hidden="true" className="icon-sm" strokeWidth={1.5} />
               )}
             </Button>
           ) : null}
@@ -455,7 +455,7 @@ export function SettingsView({
               tooltip={t("Back to workspace")}
               tooltipWhen="overflow"
             >
-              <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
+              <ArrowLeft aria-hidden="true" strokeWidth={1.5} />
               <Text size="inherit" tone="inherit" truncate>
                 {t("Back to workspace")}
               </Text>
@@ -518,7 +518,7 @@ export function SettingsView({
                         controls={panelId}
                         disabled={!onSelectSection && category.id !== section}
                         data-category-group={category.group}
-                        icon={<Icon aria-hidden className="icon-sm" strokeWidth={1.75} />}
+                        icon={<Icon aria-hidden className="icon-sm" strokeWidth={1.5} />}
                       >
                         <Text size="inherit" tone="inherit" truncate>
                           {category.label}

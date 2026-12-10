@@ -58,7 +58,7 @@ export function PlatformIcon({
   return (
     <HugeiconsIcon
       icon={GLYPHS[platform]}
-      strokeWidth={1.75}
+      strokeWidth={1.5}
       className={["social-platform-icon", className].join(" ")}
       role={label ? "img" : undefined}
       aria-label={label}

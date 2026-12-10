@@ -219,7 +219,7 @@ function StatusIcon({ status }: { status: Status }) {
     return <X tone="danger" className="icon-sm shrink-0" strokeWidth={2} />;
   }
   if (status === "pending") {
-    return <CircleDashed tone="muted" className="icon-sm shrink-0" strokeWidth={1.75} />;
+    return <CircleDashed tone="muted" className="icon-sm shrink-0" strokeWidth={1.5} />;
   }
   return null;
 }

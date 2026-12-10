@@ -161,7 +161,7 @@ export function OrchestrationSidebarAgents({
                   task.status === "failed" ||
                   task.status === "blocked" ||
                   task.status === "interrupted" ? (
-                    <CircleAlert className="icon-xs" strokeWidth={1.75} />
+                    <CircleAlert className="icon-xs" strokeWidth={1.5} />
                   ) : working ? (
                     <WorkingIndicator />
                   ) : task.status === "completed" ? (

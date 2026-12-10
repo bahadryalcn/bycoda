@@ -321,14 +321,14 @@ export function PrMergeControl({ cwd, detail, onResolveConflicts, onDetail }: Pr
   const icon =
     control.kind === "closed" ? (
       reopen ? (
-        <GitPullRequest className="icon-sm" strokeWidth={1.75} />
+        <GitPullRequest className="icon-sm" strokeWidth={1.5} />
       ) : (
-        <GitPullRequestClosed className="icon-sm" strokeWidth={1.75} />
+        <GitPullRequestClosed className="icon-sm" strokeWidth={1.5} />
       )
     ) : control.kind === "ready" ? (
-      <GitPullRequest className="icon-sm" strokeWidth={1.75} />
+      <GitPullRequest className="icon-sm" strokeWidth={1.5} />
     ) : (
-      <GitMerge className="icon-sm" strokeWidth={1.75} />
+      <GitMerge className="icon-sm" strokeWidth={1.5} />
     );
 
   const shared = {

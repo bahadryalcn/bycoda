@@ -48,7 +48,7 @@ export const SelectTrigger = forwardRef<
       {expanded === undefined ? null : (
         <ChevronDown
           className={`bycoda-arc-select-chevron size-3.5 shrink-0 ${expanded ? "rotate-180" : ""}`}
-          strokeWidth={1.75}
+          strokeWidth={1.5}
         />
       )}
     </button>

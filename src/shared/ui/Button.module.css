@@ -481,6 +481,23 @@
   ) {
   color: var(--text-secondary);
 }
+/* Resting icon-only ghost chrome stays quiet until hovered, focused, expanded or selected. */
+.control.iconOnly[data-button-tone="neutral"][data-button-hierarchy="ghost"]:not(
+    :hover,
+    :focus-visible,
+    [data-button-selected],
+    [aria-expanded="true"],
+    :disabled,
+    [aria-disabled="true"]
+  ) {
+  color: var(--ui-text-muted);
+}
+.control.iconOnly[data-button-tone="neutral"][data-button-hierarchy="ghost"]:focus-visible:not(
+    :disabled,
+    [aria-disabled="true"]
+  ) {
+  color: var(--foreground);
+}
 /* Inside an assistant reply a neutral quiet button reads the chrome ink role. */
 :global([data-transcript-reply])
   .control[data-button-tone="neutral"]:is(

@@ -52,7 +52,7 @@ export function EditorSelectionMenu({
       <Button
         size="sm"
         variant="ghost"
-        startIcon={<MessageSquarePlus aria-hidden="true" className="icon-sm" strokeWidth={1.75} />}
+        startIcon={<MessageSquarePlus aria-hidden="true" className="icon-sm" strokeWidth={1.5} />}
         endIcon={<ShortcutKeys shortcut="mod+l" size="xs" />}
         aria-keyshortcuts="Control+l Meta+l"
         onMouseDown={(event) => event.preventDefault()}

@@ -306,7 +306,7 @@ export function GitPanelSections({
                         onCreatePr();
                       }}
                     >
-                      <Plus className="icon-sm" strokeWidth={1.75} />
+                      <Plus className="icon-sm" strokeWidth={1.5} />
                     </Button>
                   ) : undefined
                 }

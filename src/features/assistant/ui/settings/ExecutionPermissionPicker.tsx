@@ -29,7 +29,7 @@ export function ExecutionPermissionPicker({
                 <Icon
                   className="icon-sm"
                   tone={mode === "full-access" ? "warning" : undefined}
-                  strokeWidth={1.75}
+                  strokeWidth={1.5}
                 />
               ),
             };

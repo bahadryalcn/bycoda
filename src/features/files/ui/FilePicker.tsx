@@ -407,7 +407,7 @@ export function FilePicker({
               "flex items-center gap-2 py-2.5 px-2",
             )}
           >
-            <Search className="icon-sm shrink-0" strokeWidth={1.75} />
+            <Search className="icon-sm shrink-0" strokeWidth={1.5} />
             <SearchInput
               ref={search}
               clearable={false}

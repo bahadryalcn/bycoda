@@ -445,7 +445,7 @@ function WorkspaceModePicker({
             value: "existing",
             title: t("Existing worktree…"),
             icon: <FolderTree className="icon-md" />,
-            trailing: <ChevronRight aria-hidden className="icon-sm" strokeWidth={1.75} />,
+            trailing: <ChevronRight aria-hidden className="icon-sm" strokeWidth={1.5} />,
             onAction: () => openWorktreeMenu(),
             popup: { listId: flyoutListId, expanded: worktreeMenu },
           },

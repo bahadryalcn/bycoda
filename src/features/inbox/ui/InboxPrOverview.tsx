@@ -180,7 +180,7 @@ export function InboxPrChangesGlance({
             {files.length > shown.length
               ? t("View all {p0}", { p0: files.length })
               : t("View diff")}
-            <ChevronRight className="icon-sm" strokeWidth={1.75} />
+            <ChevronRight className="icon-sm" strokeWidth={1.5} />
           </Button>
         ) : null}
       </Text>

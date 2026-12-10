@@ -355,7 +355,7 @@ export function NativeContextMenu({
         </span>
         {hasSubmenu ? (
           <span className={slot.trailing} aria-hidden="true">
-            <ChevronRight data-branch-indicator strokeWidth={1.75} />
+            <ChevronRight data-branch-indicator strokeWidth={1.5} />
           </span>
         ) : item.checked ? (
           <span className={slot.trailing} aria-hidden="true">

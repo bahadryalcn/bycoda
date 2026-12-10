@@ -404,7 +404,7 @@ export function InboxDetail({
           disabledReason={externalUrl || item.url ? undefined : t("No link available")}
           onClick={() => openUrlSafely(externalUrl || item.url)}
         >
-          <ExternalLink className="icon-sm" strokeWidth={1.75} />
+          <ExternalLink className="icon-sm" strokeWidth={1.5} />
           <span className="@max-[420px]/linked:hidden">{externalActionLabel}</span>
         </Button>
       ) : null}
@@ -419,7 +419,7 @@ export function InboxDetail({
           tone="secondary"
           className="me-0.5 inline-flex shrink-0 items-center gap-1"
         >
-          <MessageMultiple className="icon-sm" strokeWidth={1.75} />
+          <MessageMultiple className="icon-sm" strokeWidth={1.5} />
           {t("Related")} {relatedSessions.length === 1 ? t("thread") : t("threads")}
         </Text>
         {relatedSessions.map((session) => {
@@ -598,7 +598,7 @@ export function InboxDetail({
                       />
                       {onDiscuss ? (
                         <Button variant="secondary" type="button" onClick={onDiscuss}>
-                          <MessageSquare className="icon-sm" strokeWidth={1.75} /> {t("Ask")}
+                          <MessageSquare className="icon-sm" strokeWidth={1.5} /> {t("Ask")}
                         </Button>
                       ) : null}
                     </>
@@ -845,7 +845,7 @@ export function InboxDetail({
                       <>
                         {githubWorkspace ? null : <span aria-hidden>·</span>}
                         <span className="inline-flex min-w-0 items-center gap-1">
-                          <GitCompare className="icon-xs shrink-0" strokeWidth={1.75} />
+                          <GitCompare className="icon-xs shrink-0" strokeWidth={1.5} />
                           <span className="min-w-0 wrap-anywhere">
                             {baseRef} ← {headRef}
                           </span>
@@ -945,7 +945,7 @@ export function InboxDetail({
                     ) : null}
                     {onDiscuss ? (
                       <Button variant="secondary" size="md" type="button" onClick={onDiscuss}>
-                        <MessageSquare className="icon-sm" strokeWidth={1.75} /> {t("Ask")}
+                        <MessageSquare className="icon-sm" strokeWidth={1.5} /> {t("Ask")}
                       </Button>
                     ) : null}
                   </div>
@@ -964,7 +964,7 @@ export function InboxDetail({
                         disabledReason={item.url ? undefined : t("No link available")}
                         onClick={() => openUrlSafely(item.url)}
                       >
-                        <ExternalLink className="icon-sm" strokeWidth={1.75} />
+                        <ExternalLink className="icon-sm" strokeWidth={1.5} />
                         {externalActionLabel}
                       </Button>
                     )}

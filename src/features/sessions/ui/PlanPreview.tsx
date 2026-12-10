@@ -66,13 +66,10 @@ export function PlanPreview({
           {streaming ? (
             <CircleDashed
               className="icon-md shrink-0 text-(--transcript-ink-chrome)"
-              strokeWidth={1.75}
+              strokeWidth={1.5}
             />
           ) : (
-            <AiIdea
-              className="icon-md shrink-0 text-(--transcript-ink-chrome)"
-              strokeWidth={1.75}
-            />
+            <AiIdea className="icon-md shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
           )}
           <div className="min-w-0 flex-1">
             {onOpen ? (
@@ -136,7 +133,7 @@ export function PlanPreview({
                 disabledReason={buildDisabledReason}
                 onClick={() => onBuild()}
               >
-                <Play className="icon-xs" strokeWidth={1.75} />
+                <Play className="icon-xs" strokeWidth={1.5} />
                 {buildLabel}
               </Button>
               {harness ? (

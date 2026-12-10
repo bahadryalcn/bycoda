@@ -613,7 +613,7 @@ export function GitChangesPanel({
                     changesRef.current?.refreshPr?.();
                   }}
                 >
-                  <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />
+                  <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
                 </Button>
               ) : null}
               {worktreesInTarget || notRepository || (repository && !detailsOpen) ? null : (
@@ -1769,7 +1769,7 @@ function ChangedFiles({
                     get title() {
                       return t("Open All Changes");
                     },
-                    icon: <FileDiff className="icon-sm" strokeWidth={1.75} />,
+                    icon: <FileDiff className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => onOpenAllChanges("staged"),
                   },
                   {
@@ -1778,7 +1778,7 @@ function ChangedFiles({
                         ? t("Unstage {p0} shown", { p0: visibleStaged.length })
                         : t("Unstage All Changes");
                     },
-                    icon: <Minus className="icon-sm" strokeWidth={1.75} />,
+                    icon: <Minus className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => void runAll("unstage"),
                   },
                 ]}
@@ -1819,7 +1819,7 @@ function ChangedFiles({
                     get title() {
                       return t("Open All Changes");
                     },
-                    icon: <FileDiff className="icon-sm" strokeWidth={1.75} />,
+                    icon: <FileDiff className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => onOpenAllChanges("unstaged"),
                   },
                   {
@@ -1828,7 +1828,7 @@ function ChangedFiles({
                         ? t("Discard {p0} shown", { p0: visibleUnstaged.length })
                         : t("Discard All Changes");
                     },
-                    icon: <Undo2 className="icon-sm" strokeWidth={1.75} />,
+                    icon: <Undo2 className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => void runAll("discard"),
                   },
                   {
@@ -1837,7 +1837,7 @@ function ChangedFiles({
                         ? t("Stage {p0} shown", { p0: visibleUnstaged.length })
                         : t("Stage all changes");
                     },
-                    icon: <Plus className="icon-sm" strokeWidth={1.75} />,
+                    icon: <Plus className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => void runAll("stage"),
                   },
                 ]}

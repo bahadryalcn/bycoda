@@ -187,7 +187,7 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
         {isCurrent ? (
           <Check className="icon-sm shrink-0" />
         ) : (
-          <GitBranch className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />
+          <GitBranch className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
         )}
         <OverflowTooltip label={reference}>
           <Text
@@ -242,7 +242,7 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
               setMenu(menu?.branch === branch ? null : { branch, anchor: event.currentTarget })
             }
           >
-            <MoreHorizontal className="icon-sm" strokeWidth={1.75} />
+            <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
           </Button>
         )}
       </li>
@@ -337,7 +337,7 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
             motion="none"
             type="button"
             disabled={busy}
-            startIcon={<Plus className="icon-sm" strokeWidth={1.75} />}
+            startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
             onClick={() => startEditing({ kind: "create" })}
           >
             {t("New branch")}

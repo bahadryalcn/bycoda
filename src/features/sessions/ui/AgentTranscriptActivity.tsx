@@ -778,7 +778,7 @@ export function ActivityThinkingRow({
   // While reasoning streams in, the line itself carries the shared sweep. Brain, as on the
   // turn's activity line, so thinking wears one mark wherever it shows.
   const icon = bare ? null : (
-    <Brain className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.75} />
+    <Brain className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
   );
   const label = block.streaming ? (
     <WorkingIndicator
@@ -856,7 +856,7 @@ function ActivityNoteRow({
   const [open, setOpen] = useRetainedDisclosure<boolean>(`ActivityNoteRow:${block.id}`, false);
   const text = proseSummary(block.text);
   const icon = bare ? null : (
-    <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.75} />
+    <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
   );
 
   if (!expandable) {
@@ -1206,12 +1206,10 @@ function ActivityToolIcon({ state }: { state: ToolCallState }) {
   useLocale();
   // Still even while live: the running label's sweep is the row's only motion.
   if (state === "pending") {
-    return <ChatPending className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />;
+    return <ChatPending className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />;
   }
 
-  return (
-    <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.75} />
-  );
+  return <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />;
 }
 
 /** Failure stays marked. Running and success do not get a trailing icon. */

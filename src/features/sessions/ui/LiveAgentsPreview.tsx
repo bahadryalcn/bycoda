@@ -81,7 +81,7 @@ export function LiveAgentsPreview({
 
   const title = t("Activity");
   const counts = liveActivityCounts(rows, t, format.formatNumber);
-  const statusMark = <Clock aria-hidden className="icon-sm shrink-0" strokeWidth={1.75} />;
+  const statusMark = <Clock aria-hidden className="icon-sm shrink-0" strokeWidth={1.5} />;
   const countText = (
     <span className="inline-flex min-w-0 flex-wrap items-center justify-end gap-x-1 gap-y-0.5">
       {counts.map(({ state, count, label }) => (
@@ -302,7 +302,7 @@ function LiveAgentCard({
           className="icon-xs shrink-0"
           active={state === "working"}
         />
-        {remote ? <Internet aria-hidden className="icon-xs shrink-0" strokeWidth={1.75} /> : null}
+        {remote ? <Internet aria-hidden className="icon-xs shrink-0" strokeWidth={1.5} /> : null}
         <Text
           size="inherit"
           tone="inherit"

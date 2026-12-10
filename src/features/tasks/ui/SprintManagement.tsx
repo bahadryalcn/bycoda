@@ -158,7 +158,7 @@ export function SprintManagement({
               disabled={!!busy}
               onClick={() => onSelect("")}
             >
-              <ArrowLeft aria-hidden className="icon-sm" strokeWidth={1.75} />
+              <ArrowLeft aria-hidden className="icon-sm" strokeWidth={1.5} />
             </Button>
           }
           title={selected.name}

@@ -431,7 +431,7 @@ export function ModelExtras({
         data-extras-trigger
         className="shrink-0"
       >
-        <SlidersHorizontal className="icon-xs shrink-0" strokeWidth={1.75} />
+        <SlidersHorizontal className="icon-xs shrink-0" strokeWidth={1.5} />
         {changed > 0 && (
           <Text
             as="span"

@@ -37,7 +37,7 @@ export function InboxCommentPreview({
               pressed={previewing}
               onClick={() => setMode(previewing ? "source" : "preview")}
             >
-              <Eye className="icon-sm" strokeWidth={1.75} />
+              <Eye className="icon-sm" strokeWidth={1.5} />
             </Button>
           ) : null}
         </div>

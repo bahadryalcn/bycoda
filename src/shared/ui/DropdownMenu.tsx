@@ -567,7 +567,7 @@ function MenuSurface({
           <BranchIndicator
             data-branch-indicator
             className={`icon-sm shrink-0 ${slot.trailing}`}
-            strokeWidth={1.75}
+            strokeWidth={1.5}
           />
         ) : null}
       </MenuRow>

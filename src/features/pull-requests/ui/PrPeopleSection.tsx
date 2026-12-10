@@ -58,7 +58,7 @@ function reviewerChip(reviewer: Reviewer, t: Translate): Chip {
         id: reviewer.login,
         label: reviewer.login,
         tone: "neutral",
-        icon: <MessageSquare strokeWidth={1.75} />,
+        icon: <MessageSquare strokeWidth={1.5} />,
         state: t("Commented"),
       };
     case "requested":
@@ -306,7 +306,7 @@ function MetadataRow({
                     props.onClick(event);
                   }}
                 >
-                  <Plus className="icon-xs" strokeWidth={1.75} />
+                  <Plus className="icon-xs" strokeWidth={1.5} />
                 </Button>
               )}
             />

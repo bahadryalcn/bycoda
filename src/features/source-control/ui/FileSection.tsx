@@ -83,9 +83,9 @@ export function FileSection({
               onClick={onToggleView}
             >
               {view === "tree" ? (
-                <ListBullet className="icon-sm" strokeWidth={1.75} />
+                <ListBullet className="icon-sm" strokeWidth={1.5} />
               ) : (
-                <FolderTree className="icon-sm" strokeWidth={1.75} />
+                <FolderTree className="icon-sm" strokeWidth={1.5} />
               )}
             </Button>
           ) : null}

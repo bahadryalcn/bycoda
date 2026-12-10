@@ -41,7 +41,7 @@ export function PrivacyLaunchGate({ children }: { children: ReactNode }) {
           aria-labelledby="privacy-launch-title"
           className="flex w-full max-w-sm flex-col items-center gap-5 text-center"
         >
-          <Shield aria-hidden className="size-10" tone="muted" strokeWidth={1.75} />
+          <Shield aria-hidden className="size-10" tone="muted" strokeWidth={1.5} />
           <Heading size="page" id="privacy-launch-title">
             {t("Privacy mode")}
           </Heading>

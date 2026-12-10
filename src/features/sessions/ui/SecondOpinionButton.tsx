@@ -321,7 +321,7 @@ export function SecondOpinionButton({
             setOpen((value) => !value);
           }}
         >
-          <Icon className="icon-sm" strokeWidth={1.75} />
+          <Icon className="icon-sm" strokeWidth={1.5} />
         </Button>
       )}
       {open && button ? (

@@ -102,7 +102,7 @@ export function JiraBoardToolbar(props: Props) {
         disabledReason={t("Wait for the current action to finish.")}
         onClick={props.onRefresh}
       >
-        <RefreshCw className="icon-sm" strokeWidth={1.75} />
+        <RefreshCw className="icon-sm" strokeWidth={1.5} />
       </Button>
     </div>
   );

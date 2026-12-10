@@ -106,7 +106,7 @@ function ExtrasEntry({ extras, onOpen }: { extras: ModelFlyoutExtras; onOpen: ()
       onClick={onOpen}
       className="shrink-0 text-start"
     >
-      <SlidersHorizontal className="icon-sm shrink-0" strokeWidth={1.75} />
+      <SlidersHorizontal className="icon-sm shrink-0" strokeWidth={1.5} />
       <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
         {t("Extras")}
       </Text>
@@ -115,7 +115,7 @@ function ExtrasEntry({ extras, onOpen }: { extras: ModelFlyoutExtras; onOpen: ()
           {changed}
         </Badge>
       ) : null}
-      <ChevronRight className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />
+      <ChevronRight className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
     </Button>
   );
 }
@@ -153,7 +153,7 @@ function ExtrasView({ extras, onBack }: { extras: ModelFlyoutExtras; onBack: () 
             onClick={onBack}
             className="-ms-1 shrink-0"
           >
-            <ArrowLeft className="icon-sm" strokeWidth={1.75} />
+            <ArrowLeft className="icon-sm" strokeWidth={1.5} />
           </Button>
         }
       />

@@ -268,7 +268,7 @@ function ProjectSearchContent({
           )}
         >
           <Button variant="ghost" iconOnly label={t("Back to files")} onClick={onClose}>
-            <ChevronLeft className="icon-md" strokeWidth={1.75} />
+            <ChevronLeft className="icon-md" strokeWidth={1.5} />
           </Button>
         </div>
       ) : null}
@@ -308,21 +308,21 @@ function ProjectSearchContent({
                   active={caseSensitive}
                   onClick={() => setCaseSensitive((value) => !value)}
                 >
-                  <CaseSensitive className="icon-sm" strokeWidth={1.75} />
+                  <CaseSensitive className="icon-sm" strokeWidth={1.5} />
                 </Toggle>
                 <Toggle
                   label={labels.matchWholeWord}
                   active={wholeWord}
                   onClick={() => setWholeWord((value) => !value)}
                 >
-                  <WholeWord className="icon-sm" strokeWidth={1.75} />
+                  <WholeWord className="icon-sm" strokeWidth={1.5} />
                 </Toggle>
                 <Toggle
                   label={labels.useRegex}
                   active={regex}
                   onClick={() => setRegex((value) => !value)}
                 >
-                  <Regex className="icon-sm" strokeWidth={1.75} />
+                  <Regex className="icon-sm" strokeWidth={1.5} />
                 </Toggle>
               </div>
             </SearchInputGroup>

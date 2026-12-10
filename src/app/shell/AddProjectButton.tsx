@@ -51,7 +51,7 @@ export function AddProjectButton({ onOpenFolder }: { onOpenFolder: () => void })
         onClick={() => setOpen((value) => !value)}
         className="shrink-0"
       >
-        <Plus className="icon-sm" strokeWidth={1.75} />
+        <Plus className="icon-sm" strokeWidth={1.5} />
       </InlineAction>
       {open ? (
         <DropdownMenu
@@ -115,7 +115,7 @@ export function AddProjectSplitButton({
       fullWidth
       motion="none"
       type="button"
-      startIcon={<FolderPlus className="icon-sm" strokeWidth={1.75} />}
+      startIcon={<FolderPlus className="icon-sm" strokeWidth={1.5} />}
       label={prominent ? t("Open folder…") : t("Add project")}
       menuLabel={t("More ways to open a project")}
       onClick={onOpenFolder}

@@ -53,7 +53,7 @@ export function MessagesFilterMenu({
     kind: "item",
     id: MANAGE_ID,
     label: t("Manage messaging accounts"),
-    icon: <Settings className="icon-sm" strokeWidth={1.75} />,
+    icon: <Settings className="icon-sm" strokeWidth={1.5} />,
   });
 
   return (

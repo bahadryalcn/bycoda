@@ -149,7 +149,7 @@ export function GitStashSection({
             loadingLabel={t("Stashing…")}
             onClick={() => void run("create", () => gitStash(cwd))}
           >
-            <Plus className="icon-sm" strokeWidth={1.75} />
+            <Plus className="icon-sm" strokeWidth={1.5} />
           </Button>
         }
       >

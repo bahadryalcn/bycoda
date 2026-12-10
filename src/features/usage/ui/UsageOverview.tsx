@@ -885,7 +885,7 @@ export function UsageOverview({
                 aria-expanded={openDateRange}
                 onClick={() => setOpenDateRange(!openDateRange)}
               >
-                <Calendar aria-hidden className="icon-sm" strokeWidth={1.75} />
+                <Calendar aria-hidden className="icon-sm" strokeWidth={1.5} />
               </Button>
             )}
           </div>
@@ -900,7 +900,7 @@ export function UsageOverview({
             aria-expanded={openFilters}
             onClick={() => setOpenFilters(!openFilters)}
           >
-            <ListFilter aria-hidden className="icon-sm" strokeWidth={1.75} />
+            <ListFilter aria-hidden className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             variant="ghost"
@@ -911,7 +911,7 @@ export function UsageOverview({
             loading={refreshing && !(view !== "limits" && (firstLoad || unavailable))}
             onClick={onRefresh ?? refreshData}
           >
-            <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />
+            <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
           </Button>
           <div className="usage-band-scope">
             <InfoPopover label={t("Data sources and coverage")}>
@@ -1324,7 +1324,7 @@ export function UsageOverview({
                     disabled={!matchedRows.length}
                     onClick={exportCsv}
                   >
-                    <ArrowDownCircle aria-hidden className="icon-sm" strokeWidth={1.75} />
+                    <ArrowDownCircle aria-hidden className="icon-sm" strokeWidth={1.5} />
                     {t("Export CSV")}
                   </Button>
                 </div>

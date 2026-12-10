@@ -13,7 +13,7 @@ export function InboxStatusBadge({
 }) {
   return (
     <>
-      <StatusText tone={statusTextTone(mark.tone)} icon={<mark.Icon strokeWidth={1.75} />}>
+      <StatusText tone={statusTextTone(mark.tone)} icon={<mark.Icon strokeWidth={1.5} />}>
         {label}
       </StatusText>
       {attention ? <StatusText tone="needs-you">{attention}</StatusText> : null}

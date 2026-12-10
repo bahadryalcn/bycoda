@@ -132,7 +132,7 @@ export function WorkItemDocument({
               {workItemLabel(chatTarget)}
             </Text>
           ) : null}
-          <CircleX tone="danger" className="icon-lg" strokeWidth={1.75} />
+          <CircleX tone="danger" className="icon-lg" strokeWidth={1.5} />
           <ErrorNotice className="max-w-sm" title={t("Could not load this item.")} detail={error} />
           {openProblem ? <InlineError>{openProblem}</InlineError> : null}
           <div className="flex flex-wrap justify-center gap-2">
@@ -152,7 +152,7 @@ export function WorkItemDocument({
                   });
                 }}
               >
-                <ExternalLink className="icon-sm" strokeWidth={1.75} />
+                <ExternalLink className="icon-sm" strokeWidth={1.5} />
                 {chatTarget ? t("Open in browser") : t("Open on GitHub")}
               </Button>
             ) : null}
@@ -242,7 +242,7 @@ export function LinkedWorkItemPanel({
         onClick={onClose}
         className="absolute end-2 top-1 z-1"
       >
-        <X className="icon-sm" strokeWidth={1.75} />
+        <X className="icon-sm" strokeWidth={1.5} />
       </Button>
       <WorkItemDocument {...props} target={target} visible={visible} />
     </Text>

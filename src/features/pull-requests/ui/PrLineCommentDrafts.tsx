@@ -83,7 +83,7 @@ function DraftRow({
             label={t("Edit comment")}
             onClick={() => setEditing(draft.body)}
           >
-            <Pencil className="icon-sm" strokeWidth={1.75} />
+            <Pencil className="icon-sm" strokeWidth={1.5} />
           </Button>
         ) : null}
         <Button
@@ -95,7 +95,7 @@ function DraftRow({
           label={t("Remove comment")}
           onClick={() => onRemove(draft.id)}
         >
-          <Trash2 className="icon-sm" strokeWidth={1.75} />
+          <Trash2 className="icon-sm" strokeWidth={1.5} />
         </Button>
       </div>
       {editing === null ? (

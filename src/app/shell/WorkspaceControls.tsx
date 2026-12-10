@@ -134,9 +134,9 @@ function WorkspaceControlsMenu({
       id: "fullscreen",
       label: fullscreen.label,
       icon: fullscreen.fullscreen ? (
-        <Minimize2 className="icon-sm" strokeWidth={1.75} />
+        <Minimize2 className="icon-sm" strokeWidth={1.5} />
       ) : (
-        <Maximize2 className="icon-sm" strokeWidth={1.75} />
+        <Maximize2 className="icon-sm" strokeWidth={1.5} />
       ),
       shortcut: fullscreen.shortcut ?? undefined,
     },

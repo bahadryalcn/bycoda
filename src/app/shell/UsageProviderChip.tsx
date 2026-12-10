@@ -573,7 +573,7 @@ export function UsageProviderDetails({
                       identity={activeIdentity}
                       tone="secondary"
                     />
-                    <ChevronRight className="size-2.5 shrink-0" strokeWidth={1.75} aria-hidden />
+                    <ChevronRight className="size-2.5 shrink-0" strokeWidth={1.5} aria-hidden />
                   </Text>
                 ) : null}
               </div>

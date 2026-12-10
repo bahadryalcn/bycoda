@@ -354,7 +354,7 @@ function IdleSubagentsDock({
               "pointer-events-none relative col-start-3 row-start-1 me-2 icon-sm shrink-0 self-center rotate-180",
             )}
             tone="secondary"
-            strokeWidth={1.75}
+            strokeWidth={1.5}
             aria-hidden
           />
         </div>
@@ -593,7 +593,7 @@ function DockBody({
                 `pointer-events-none relative col-start-3 row-start-1 me-2 icon-sm shrink-0 self-center ${open ? "rotate-180" : ""}`,
               )}
               tone="secondary"
-              strokeWidth={1.75}
+              strokeWidth={1.5}
               aria-hidden
             />
           </div>
@@ -695,7 +695,7 @@ function DockMark({ state }: { state: ActivityDockModel["state"] }) {
     );
   }
   if (state === "needs-input") {
-    return <CircleHelp className="icon-sm shrink-0" tone="feature" strokeWidth={1.75} />;
+    return <CircleHelp className="icon-sm shrink-0" tone="feature" strokeWidth={1.5} />;
   }
   return (
     <StatusDot
@@ -745,7 +745,7 @@ function DockFigures({
               className="inline-flex items-center gap-1 tabular-nums"
               data-dock-figure={key}
             >
-              <Icon className="icon-sm shrink-0" tone={tone} strokeWidth={1.75} />
+              <Icon className="icon-sm shrink-0" tone={tone} strokeWidth={1.5} />
               {count}
             </Text>
           </Tooltip>
@@ -906,7 +906,7 @@ function DockAgentRow({
           {stopFailed ? (
             <RotateCcw className="icon-xs" aria-hidden />
           ) : (
-            <Square className="icon-xs" strokeWidth={1.75} aria-hidden />
+            <Square className="icon-xs" strokeWidth={1.5} aria-hidden />
           )}
         </Button>
       ) : null}
@@ -919,7 +919,7 @@ function DockAgentRow({
         <ChevronRight
           className="pointer-events-none col-start-3 row-start-1 me-2 icon-xs shrink-0 self-center"
           tone="secondary"
-          strokeWidth={1.75}
+          strokeWidth={1.5}
           aria-hidden
         />
       ) : null}

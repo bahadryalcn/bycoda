@@ -171,7 +171,7 @@ export function SectionMenuButton({
       }}
       className="shrink-0"
     >
-      <MoreHorizontal className="icon-sm" strokeWidth={1.75} />
+      <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
     </InlineAction>
   );
 }

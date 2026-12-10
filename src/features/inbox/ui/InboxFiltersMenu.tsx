@@ -103,14 +103,14 @@ const KIND_OPTIONS: {
     get label() {
       return t("Issues");
     },
-    icon: <CircleDot className="icon-sm shrink-0" strokeWidth={1.75} />,
+    icon: <CircleDot className="icon-sm shrink-0" strokeWidth={1.5} />,
   },
   {
     id: "pr",
     get label() {
       return t("Pull requests");
     },
-    icon: <GitPullRequest className="icon-sm shrink-0" strokeWidth={1.75} />,
+    icon: <GitPullRequest className="icon-sm shrink-0" strokeWidth={1.5} />,
   },
 ];
 

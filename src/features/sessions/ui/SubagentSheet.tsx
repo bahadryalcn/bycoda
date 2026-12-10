@@ -643,7 +643,7 @@ function CommandDetails({
               type="button"
               onClick={jumpToLatest}
             >
-              <ArrowDown className="icon-sm" strokeWidth={1.75} />
+              <ArrowDown className="icon-sm" strokeWidth={1.5} />
               {t("Jump to latest")}
             </Button>
           ) : null}

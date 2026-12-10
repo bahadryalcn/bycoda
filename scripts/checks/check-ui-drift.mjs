@@ -132,7 +132,7 @@ export const rules = {
     "background fill or backdrop filter on a transcript element that is not the data-transcript-reply surface; the reply surface owns the fill, so the chrome around it stays transparent",
   "icon-size-class": "size-3/3.5/4/5 on a shared icon component (use icon-* sizes)",
   "icon-numeric-size": "numeric size={n} prop",
-  "icon-stroke-width": "strokeWidth other than 1.75 or 2",
+  "icon-stroke-width": "strokeWidth other than 1.5 or 2",
   "lucide-import": "direct lucide-react import outside src/shared/ui/icons.tsx",
   "loading-motion":
     "hand-written animate-spin/pulse/shimmer loading (use Spinner, LoadingText or Skeleton)",
@@ -930,7 +930,7 @@ export function scanFile(file, text, definitions) {
   }
   for (const match of source.matchAll(/\bstrokeWidth=\{?\s*["']?(\d*\.?\d+)/g)) {
     const tag = containing(match.index);
-    if (tag && /^[A-Z]/.test(tag.name) && !["1.75", "2"].includes(match[1]))
+    if (tag && /^[A-Z]/.test(tag.name) && !["1.5", "2"].includes(match[1]))
       add("icon-stroke-width", match.index);
   }
 

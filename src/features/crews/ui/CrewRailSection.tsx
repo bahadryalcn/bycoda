@@ -137,7 +137,7 @@ export function CrewRailSection({
             aria-haspopup="dialog"
             onClick={() => setDialog({ kind: "edit", createScope: "project" })}
           >
-            <Plus className="icon-sm" strokeWidth={1.75} />
+            <Plus className="icon-sm" strokeWidth={1.5} />
           </InlineAction>
         }
       />
@@ -260,7 +260,7 @@ export function CrewRailSection({
                   }
                   onClick={() => setDialog({ kind: "start", definitionId: crew.id })}
                 >
-                  <Play className="icon-sm" strokeWidth={1.75} />
+                  <Play className="icon-sm" strokeWidth={1.5} />
                 </InlineAction>
               </span>
             </ActionHost>

@@ -38,7 +38,7 @@ export function InboxCardPreview({ item }: { item: InboxItem }) {
       <DescriptionList hideTerms size="sm" className="items-center gap-y-1.5">
         <DescriptionItem
           term={t("Assignees")}
-          icon={<UserRound className={iconClass} strokeWidth={1.75} />}
+          icon={<UserRound className={iconClass} strokeWidth={1.5} />}
         >
           {people.length ? (
             <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -84,7 +84,7 @@ export function InboxCardPreview({ item }: { item: InboxItem }) {
           )}
         >
           <span className="flex min-w-0 items-center gap-1.5 tabular-nums">
-            <Clock className={iconClass} strokeWidth={1.75} />
+            <Clock className={iconClass} strokeWidth={1.5} />
             <Timestamp value={updated} prefix={t("Updated")} />
           </span>
           {Number.isFinite(created) ? (

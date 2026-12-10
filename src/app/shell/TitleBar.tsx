@@ -320,7 +320,7 @@ function TabHarnesses({
             {status === "busy" ? (
               <TerminalSpinner />
             ) : status === "waiting" ? (
-              <Clock className="icon-sm shrink-0 text-(--color-active)" strokeWidth={1.75} />
+              <Clock className="icon-sm shrink-0 text-(--color-active)" strokeWidth={1.5} />
             ) : status === "done" ? (
               <CheckCircle className="icon-sm shrink-0" tone="success" strokeWidth={2} />
             ) : (
@@ -491,7 +491,7 @@ function TitleTabItem({
           <Terminal
             className="icon-sm shrink-0"
             tone={active ? "primary" : "secondary"}
-            strokeWidth={1.75}
+            strokeWidth={1.5}
           />
         ) : (
           <span className={!active ? "opacity-55" : undefined}>
@@ -527,7 +527,7 @@ function TitleTabItem({
                       : t("Moves to a new window when the response finishes")
                   }
                 >
-                  <Clock className="icon-xs" strokeWidth={1.75} />
+                  <Clock className="icon-xs" strokeWidth={1.5} />
                 </Text>
               </Tooltip>
             ) : null}
@@ -571,7 +571,7 @@ function TitleTabItem({
           }}
           className="absolute end-0 inset-bs-1/2 -translate-y-1/2"
         >
-          <X className="icon-xs" strokeWidth={1.75} />
+          <X className="icon-xs" strokeWidth={1.5} />
         </InlineAction>
       ) : null}
     </ActionHost>
@@ -595,7 +595,7 @@ function TabStripChevron({ side, onClick }: { side: "left" | "right"; onClick: (
       onClick={onClick}
       className="shrink-0"
     >
-      <Icon className="icon-sm" strokeWidth={1.75} />
+      <Icon className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
 }
@@ -685,7 +685,7 @@ function AppMenuButton() {
         data-tauri-drag-region="false"
         onClick={(event) => toggleAppMenuAt(event.currentTarget)}
       >
-        <Menu className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
+        <Menu className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
       </Button>
     </div>
   );
@@ -713,7 +713,7 @@ export function TabVisitNav({
   return (
     <div className="flex shrink-0 items-center">
       <IconButton label={t("Back")} command="Tab: Back" disabled={!canGoBack} onClick={onGoBack}>
-        <ChevronLeft className="icon-sm" strokeWidth={1.75} />
+        <ChevronLeft className="icon-sm" strokeWidth={1.5} />
       </IconButton>
       <IconButton
         label={t("Forward")}
@@ -721,7 +721,7 @@ export function TabVisitNav({
         disabled={!canGoForward}
         onClick={onGoForward}
       >
-        <ChevronRight className="icon-sm" strokeWidth={1.75} />
+        <ChevronRight className="icon-sm" strokeWidth={1.5} />
       </IconButton>
       {onTogglePanel ? (
         <IconButton
@@ -730,7 +730,7 @@ export function TabVisitNav({
           active={panelActive}
           onClick={onTogglePanel}
         >
-          <PanelLeft className="icon-sm" strokeWidth={1.75} />
+          <PanelLeft className="icon-sm" strokeWidth={1.5} />
         </IconButton>
       ) : null}
     </div>
@@ -767,7 +767,7 @@ export function OverlayNav({
     <div className="flex shrink-0 items-center px-1.5">
       {onBack ? (
         <IconButton label={t("Back")} command="Tab: Back" onClick={onBack}>
-          <ChevronLeft className="icon-sm" strokeWidth={1.75} />
+          <ChevronLeft className="icon-sm" strokeWidth={1.5} />
         </IconButton>
       ) : null}
       {onToggleSidebar ? (
@@ -777,7 +777,7 @@ export function OverlayNav({
           active={false}
           onClick={onToggleSidebar}
         >
-          <PanelLeft className="icon-sm" strokeWidth={1.75} />
+          <PanelLeft className="icon-sm" strokeWidth={1.5} />
         </IconButton>
       ) : null}
     </div>
@@ -1201,7 +1201,7 @@ function TitleBarComponent({
           });
         }}
       >
-        <SplitSquare className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
+        <SplitSquare className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
       </Button>
     </div>
   ) : null;
@@ -1219,28 +1219,28 @@ function TitleBarComponent({
             {projectless && railHidden && onOpenInbox ? (
               <WorkspaceFeatureGate id="inbox">
                 <IconButton label={t("Inbox")} command="App: Open Inbox" onClick={onOpenInbox}>
-                  <Inbox className="icon-sm" strokeWidth={1.75} />
+                  <Inbox className="icon-sm" strokeWidth={1.5} />
                 </IconButton>
               </WorkspaceFeatureGate>
             ) : null}
             {projectless && railHidden && onOpenNotes ? (
               <IconButton label={t("Notes")} command="App: Open Notes" onClick={onOpenNotes}>
-                <StickyNote className="icon-sm" strokeWidth={1.75} />
+                <StickyNote className="icon-sm" strokeWidth={1.5} />
               </IconButton>
             ) : null}
             {!sessionSidebarOpen && !projectless ? (
               <>
                 <IconButton label={t("Go to File")} command="App: Go to File" onClick={onGoToFile}>
-                  <Search className="icon-sm" strokeWidth={1.75} />
+                  <Search className="icon-sm" strokeWidth={1.5} />
                 </IconButton>
                 <IconButton label={t("New session")} command="Tab: New" onClick={onNew}>
-                  <Plus className="icon-sm" strokeWidth={1.75} />
+                  <Plus className="icon-sm" strokeWidth={1.5} />
                 </IconButton>
               </>
             ) : null}
             {railHidden && !showCurrentProject && onOpenSettings ? (
               <IconButton label={t("Settings")} command="App: Settings" onClick={onOpenSettings}>
-                <Settings className="icon-sm" strokeWidth={1.75} />
+                <Settings className="icon-sm" strokeWidth={1.5} />
               </IconButton>
             ) : null}
           </div>
@@ -1279,7 +1279,7 @@ function TitleBarComponent({
             <SidebarIcon
               data-icon={SidebarIcon.displayName}
               className="icon-sm"
-              strokeWidth={1.75}
+              strokeWidth={1.5}
             />
           </IconButton>
           <TabVisitNav

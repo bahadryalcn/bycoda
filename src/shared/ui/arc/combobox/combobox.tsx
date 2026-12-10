@@ -433,7 +433,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           .filter(Boolean)
           .join(" ")}
       >
-        <Search className={styles.searchIcon} size={16} strokeWidth={1.75} aria-hidden="true" />
+        <Search className={styles.searchIcon} size={16} strokeWidth={1.5} aria-hidden="true" />
         <SearchInput
           {...inputProps}
           focusOwner="group"
@@ -517,11 +517,11 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                   },
                 }}
               >
-                <X size={16} strokeWidth={1.75} aria-hidden="true" />
+                <X size={16} strokeWidth={1.5} aria-hidden="true" />
               </motion.button>
             )}
         </AnimatePresence>
-        <ChevronDown className={styles.chevron} size={16} strokeWidth={1.75} aria-hidden="true" />
+        <ChevronDown className={styles.chevron} size={16} strokeWidth={1.5} aria-hidden="true" />
       </SearchInputGroup>
       {description && (
         <span id={hintId} className={styles.hint}>

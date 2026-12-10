@@ -151,7 +151,7 @@ function WorkspaceFooterComponent({
       role="img"
       aria-label={t("Development build")}
     >
-      <FlaskConical className="icon-sm" strokeWidth={1.75} aria-hidden />
+      <FlaskConical className="icon-sm" strokeWidth={1.5} aria-hidden />
     </Badge>
   ) : null;
   return (

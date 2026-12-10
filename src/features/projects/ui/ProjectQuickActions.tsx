@@ -347,7 +347,7 @@ function ProjectQuickActionsFor({
             icon: onlyActions ? (
               actionsIcon
             ) : (
-              <MoreHorizontal className="icon-sm" strokeWidth={1.75} />
+              <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
             ),
             render: (renderTrigger: (props: ExpandingButtonGroupTriggerProps) => ReactNode) =>
               renderTrigger({

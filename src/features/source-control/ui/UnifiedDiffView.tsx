@@ -318,7 +318,7 @@ export function UnifiedDiffView({
                   type="button"
                   onClick={() => setOpen(new Set(files.map((file) => file.id)))}
                 >
-                  <UnfoldVertical className="icon-sm" strokeWidth={1.75} />
+                  <UnfoldVertical className="icon-sm" strokeWidth={1.5} />
                 </Button>
                 <Button
                   size="sm"
@@ -331,7 +331,7 @@ export function UnifiedDiffView({
                   disabledReason={open.size === 0 ? t("All files are collapsed.") : undefined}
                   onClick={() => setOpen(new Set())}
                 >
-                  <FoldVertical className="icon-sm" strokeWidth={1.75} />
+                  <FoldVertical className="icon-sm" strokeWidth={1.5} />
                 </Button>
               </>
             ) : null}
@@ -585,7 +585,7 @@ const FileSection = memo(function FileSection({
             disabled={busy}
             onClick={() => onDiscardFile(file.id)}
           >
-            {showChrome && <Undo2 className="icon-sm" strokeWidth={1.75} />}
+            {showChrome && <Undo2 className="icon-sm" strokeWidth={1.5} />}
           </InlineAction>
         ) : null}
         {file.canStage && onStageFile ? (
@@ -597,7 +597,7 @@ const FileSection = memo(function FileSection({
             disabled={busy}
             onClick={() => onStageFile(file.id)}
           >
-            {showChrome && <Plus className="icon-sm" strokeWidth={1.75} />}
+            {showChrome && <Plus className="icon-sm" strokeWidth={1.5} />}
           </InlineAction>
         ) : null}
         {accessory?.(file)}
@@ -1575,7 +1575,7 @@ const DiffLineRow = memo(function DiffLineRow({
                 )
               }
             >
-              <MessageSquarePlus className="icon-xs" strokeWidth={1.75} />
+              <MessageSquarePlus className="icon-xs" strokeWidth={1.5} />
             </InlineAction>
           </ActionHost>
         ) : null}
@@ -1594,7 +1594,7 @@ const DiffLineRow = memo(function DiffLineRow({
                 if (fileId !== undefined && stagePos !== undefined) onStage(fileId, stagePos);
               }}
             >
-              <Plus className="icon-xs" strokeWidth={1.75} />
+              <Plus className="icon-xs" strokeWidth={1.5} />
             </InlineAction>
           </ActionHost>
         ) : null}

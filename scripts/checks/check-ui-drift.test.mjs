@@ -387,7 +387,7 @@ test("flags token drift but keeps defined, inline-set and Arc-rooted variables",
     'import { X } from "../../shared/ui/icons";',
     'const a = <div className="bg-(--ui-surface) text-(--missing) rounded-(--radius-control)" />;',
     'const b = <div style={{ "--local": 1 }} className="w-(--local)" />;',
-    'const c = <X className="size-3.5 text-danger bg-accent animate-spin z-[var(--layer-popover)]" strokeWidth={1.5} />;',
+    'const c = <X className="size-3.5 text-danger bg-accent animate-spin z-[var(--layer-popover)]" strokeWidth={1.25} />;',
     '// className="text-[13px]" in a comment is ignored',
   ].join("\n");
   assert.deepEqual(rulesOf("src/features/demo/A.tsx", tsx).sort(), [

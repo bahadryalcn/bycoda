@@ -116,7 +116,7 @@ function MarkGlyph({ mark, size }: { mark: Mark; size: "sm" | "md" }) {
       size="xs"
       tone={mark.tone}
       aria-hidden="true"
-      icon={mark.Icon === "spinner" ? <Spinner size={size} /> : <mark.Icon strokeWidth={1.75} />}
+      icon={mark.Icon === "spinner" ? <Spinner size={size} /> : <mark.Icon strokeWidth={1.5} />}
     />
   );
 }
@@ -376,7 +376,7 @@ function PrCheckRow({
       data-no-drag=""
       className="shrink-0"
     >
-      <Sparkles className="icon-sm" strokeWidth={1.75} />
+      <Sparkles className="icon-sm" strokeWidth={1.5} />
     </Button>
   ) : (
     <span className="size-7 shrink-0" aria-hidden="true" />
@@ -391,7 +391,7 @@ function PrCheckRow({
       data-no-drag=""
       onClick={() => openUrlSafely(url)}
     >
-      <ExternalLink className="icon-xs" strokeWidth={1.75} />
+      <ExternalLink className="icon-xs" strokeWidth={1.5} />
     </Button>
   ) : (
     <span className="size-6 shrink-0" aria-hidden="true" />
@@ -663,7 +663,7 @@ export function InboxPrChecks({
           type="button"
           aria-label={t("Retry loading checks")}
           loading={loading || refreshing}
-          startIcon={<RefreshCw className="icon-sm" strokeWidth={1.75} />}
+          startIcon={<RefreshCw className="icon-sm" strokeWidth={1.5} />}
           onClick={onRefresh}
         >
           {t("Retry")}
@@ -815,7 +815,7 @@ export function InboxPrChecks({
               aria-expanded={Boolean(selection && selection.anchor === allFixRef.current)}
               className="shrink-0"
             >
-              <Sparkles className="icon-sm" strokeWidth={1.75} />
+              <Sparkles className="icon-sm" strokeWidth={1.5} />
               {t("Fix all failed")}
               <Badge variant="count" size="xs" aria-hidden="true">
                 {counts.fail}
@@ -832,7 +832,7 @@ export function InboxPrChecks({
             loading={refreshing && !stale}
             onClick={onRefresh}
           >
-            <RefreshCw className="icon-sm" strokeWidth={1.75} />
+            <RefreshCw className="icon-sm" strokeWidth={1.5} />
           </Button>
         </div>
       </div>

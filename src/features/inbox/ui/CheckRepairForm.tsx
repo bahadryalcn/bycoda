@@ -63,7 +63,7 @@ export function CheckRepairForm({
     {
       value: "",
       title: t("New project chat"),
-      icon: <Plus className="icon-sm" strokeWidth={1.75} />,
+      icon: <Plus className="icon-sm" strokeWidth={1.5} />,
     },
     ...repair.sessions
       .filter((session) =>
@@ -74,7 +74,7 @@ export function CheckRepairForm({
       .map((session) => ({
         value: session.id,
         title: session.title || t("Untitled chat"),
-        icon: <MessageSquare className="icon-sm" strokeWidth={1.75} />,
+        icon: <MessageSquare className="icon-sm" strokeWidth={1.5} />,
       })),
   ];
   // Selecting a chat never closes the popover: the form's Start fix action is the commit.
@@ -190,7 +190,7 @@ export function CheckRepairForm({
       header={
         <>
           <div className="flex shrink-0 items-start gap-2.5 px-3.5 pb-3 pt-3.5">
-            <Sparkles tone="secondary" className="mt-0.5 icon-md shrink-0" strokeWidth={1.75} />
+            <Sparkles tone="secondary" className="mt-0.5 icon-md shrink-0" strokeWidth={1.5} />
             <div className="min-w-0 flex-1">
               <Text as="p" size="secondary" weight="medium" tone="neutral" leading="normal">
                 {t("Fix with AI")}
@@ -222,7 +222,7 @@ export function CheckRepairForm({
               onClick={() => dismiss(true)}
               className="shrink-0"
             >
-              <X className="icon-sm" strokeWidth={1.75} />
+              <X className="icon-sm" strokeWidth={1.5} />
             </Button>
           </div>
           <PopoverSearchHeader

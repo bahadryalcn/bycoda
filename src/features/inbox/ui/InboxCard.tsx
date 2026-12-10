@@ -112,7 +112,7 @@ export const InboxCard = memo(function InboxCard({
     <StatusText
       data-inbox-row-metadata=""
       tone={statusTextTone(rowStatus.tone)}
-      icon={<rowStatus.Icon strokeWidth={1.75} />}
+      icon={<rowStatus.Icon strokeWidth={1.5} />}
       className={showStatusWord ? "min-w-0 max-w-[60%] shrink-0" : "shrink-0"}
     >
       {showStatusWord ? (
@@ -205,7 +205,7 @@ export const InboxCard = memo(function InboxCard({
                 tone="inherit"
                 className="flex shrink-0 items-center gap-1 tabular-nums"
               >
-                <MessageMultiple className="icon-xs" strokeWidth={1.75} />
+                <MessageMultiple className="icon-xs" strokeWidth={1.5} />
                 {relatedSessionCount}
               </Text>
             ) : null}

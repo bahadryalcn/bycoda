@@ -758,13 +758,13 @@ export function SurfaceTabs({
                   className="relative flex min-w-0 flex-1 cursor-default items-center gap-1.5 self-center pe-7"
                 >
                   {terminal ? (
-                    <Terminal className="icon-sm shrink-0" strokeWidth={1.75} />
+                    <Terminal className="icon-sm shrink-0" strokeWidth={1.5} />
                   ) : agent ? (
                     <HarnessIcon harness={agent.harness} className="icon-sm shrink-0" />
                   ) : subagent ? (
                     <SubagentTabIcon subagent={subagent} />
                   ) : changes || commit || review ? (
-                    <GitCompare className="icon-sm shrink-0" strokeWidth={1.75} />
+                    <GitCompare className="icon-sm shrink-0" strokeWidth={1.5} />
                   ) : (
                     <FileTypeIcon name={iconName} isDir={false} size="sm" />
                   )}
@@ -796,7 +796,7 @@ export function SurfaceTabs({
                   }}
                   className="absolute end-1 inset-y-0 my-auto"
                 >
-                  <X className="icon-xs" strokeWidth={1.75} />
+                  <X className="icon-xs" strokeWidth={1.5} />
                 </InlineAction>
               </ActionHost>
             );

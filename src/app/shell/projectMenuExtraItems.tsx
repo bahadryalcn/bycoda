@@ -116,7 +116,7 @@ export function projectMenuExtraItems(
                 kind: "item" as const,
                 id: "reconnect-machine",
                 label: t("Reconnect machine"),
-                icon: <RefreshCw className="icon-sm" strokeWidth={1.75} />,
+                icon: <RefreshCw className="icon-sm" strokeWidth={1.5} />,
               },
               ...(machine.canEdit
                 ? [
@@ -124,7 +124,7 @@ export function projectMenuExtraItems(
                       kind: "item" as const,
                       id: "edit-machine",
                       label: t("Edit machine…"),
-                      icon: <Pencil className="icon-sm" strokeWidth={1.75} />,
+                      icon: <Pencil className="icon-sm" strokeWidth={1.5} />,
                     },
                   ]
                 : []),

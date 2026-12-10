@@ -90,7 +90,7 @@ function branchOption(entry: GitBranchInfo, tree?: Worktree, locked = false): Pi
       </Text>
     ),
     textValue: entry.name,
-    icon: <GitBranch className="icon-sm" strokeWidth={1.75} />,
+    icon: <GitBranch className="icon-sm" strokeWidth={1.5} />,
     meta: tree ? (
       <Badge size="xs" appearance="subtle">
         {t("worktree")}
@@ -526,7 +526,7 @@ export function BranchPicker({
                   type="button"
                   fullWidth
                   align="start"
-                  startIcon={<Plus className="icon-md" strokeWidth={1.75} />}
+                  startIcon={<Plus className="icon-md" strokeWidth={1.5} />}
                   disabled={busy}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(createRow)}
@@ -546,7 +546,7 @@ export function BranchPicker({
                 type="button"
                 fullWidth
                 align="start"
-                startIcon={<GitBranch className="icon-md" strokeWidth={1.75} />}
+                startIcon={<GitBranch className="icon-md" strokeWidth={1.5} />}
                 disabled={busy || !projectBranches?.branches.length}
                 disabledReason={
                   busy

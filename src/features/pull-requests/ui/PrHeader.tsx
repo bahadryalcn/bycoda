@@ -79,7 +79,7 @@ export function PrHeader({
             disabledReason={t("No link available")}
             onClick={() => openUrlSafely(url)}
           >
-            <ExternalLink className="icon-xs" strokeWidth={1.75} />
+            <ExternalLink className="icon-xs" strokeWidth={1.5} />
           </Button>
         </Text>
         {state ? (
@@ -128,7 +128,7 @@ export function PrHeader({
               className="flex min-w-0 items-center gap-1"
               data-pr-header-branches
             >
-              <GitCompare className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden />
+              <GitCompare className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden />
               <span className="min-w-0 font-mono wrap-anywhere">
                 {detail.baseBranch} ← {detail.headBranch}
               </span>
@@ -136,7 +136,7 @@ export function PrHeader({
                 iconOnly
                 type="button"
                 className="shrink-0"
-                icon={<Terminal className="icon-xs" strokeWidth={1.75} />}
+                icon={<Terminal className="icon-xs" strokeWidth={1.5} />}
                 label={t("Copy command")}
                 tooltip={checkout}
                 resetKeys={[checkout]}

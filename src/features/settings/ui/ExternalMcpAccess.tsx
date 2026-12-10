@@ -460,7 +460,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
             aria-haspopup="dialog"
             onClick={() => setHelp(!help)}
           >
-            <CircleHelp className="icon-sm" strokeWidth={1.75} />
+            <CircleHelp className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             variant="ghost"
@@ -471,7 +471,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
             disabledReason={t("Wait for the current operation to finish")}
             onClick={() => void refresh()}
           >
-            <RefreshCw className="icon-sm" strokeWidth={1.75} />
+            <RefreshCw className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             variant="primary"

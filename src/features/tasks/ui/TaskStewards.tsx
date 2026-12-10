@@ -123,7 +123,7 @@ function StewardsPanel({
           onClick={onAdd}
           disabled={draft != null}
           disabledReason={t("Finish or close the open steward form first.")}
-          startIcon={<Plus className="icon-sm" strokeWidth={1.75} />}
+          startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
         >
           {t("Add steward")}
         </Button>

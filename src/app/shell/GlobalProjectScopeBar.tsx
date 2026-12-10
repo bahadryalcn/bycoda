@@ -58,9 +58,9 @@ export function GlobalProjectScopeBar({
   const startIcon = singleProject ? (
     <SessionProjectIcon cwd={singleProject.cwd} />
   ) : activeCount === 1 && includesProjectless ? (
-    <StandaloneChat className="icon-xs shrink-0" strokeWidth={1.75} />
+    <StandaloneChat className="icon-xs shrink-0" strokeWidth={1.5} />
   ) : (
-    <Folder className="icon-xs shrink-0" strokeWidth={1.75} />
+    <Folder className="icon-xs shrink-0" strokeWidth={1.5} />
   );
 
   const toggleProject = (key: string) => {
@@ -92,7 +92,7 @@ export function GlobalProjectScopeBar({
             kind: "item" as const,
             id: `project:${PROJECTLESS_GROUP_KEY}`,
             label: t("Standalone chats"),
-            icon: <StandaloneChat className="icon-xs shrink-0" strokeWidth={1.75} />,
+            icon: <StandaloneChat className="icon-xs shrink-0" strokeWidth={1.5} />,
             checked: includesProjectless,
           },
         ]
@@ -109,7 +109,7 @@ export function GlobalProjectScopeBar({
         size="xs"
         selected={activeCount > 0}
         startIcon={startIcon}
-        endIcon={<ChevronsUpDown className="icon-xs shrink-0" strokeWidth={1.75} />}
+        endIcon={<ChevronsUpDown className="icon-xs shrink-0" strokeWidth={1.5} />}
         aria-haspopup="menu"
         aria-expanded={anchor !== null}
         aria-label={t("Filter by project")}
@@ -125,7 +125,7 @@ export function GlobalProjectScopeBar({
           label={t("All projects")}
           onClick={() => onChange([])}
         >
-          <X className="icon-xs shrink-0" strokeWidth={1.75} />
+          <X className="icon-xs shrink-0" strokeWidth={1.5} />
         </Button>
       ) : null}
       {hiddenActiveProject ? (

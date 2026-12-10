@@ -576,7 +576,7 @@ export function BtwSheet({
             type="button"
             onClick={btw.startDraft}
           >
-            <Plus className="icon-sm" strokeWidth={1.75} />
+            <Plus className="icon-sm" strokeWidth={1.5} />
           </Button>
         ) : null
       }
@@ -611,7 +611,7 @@ export function BtwSheet({
                     type="button"
                     onClick={() => btw.closeTab(tab)}
                   >
-                    <X className="icon-xs" strokeWidth={1.75} />
+                    <X className="icon-xs" strokeWidth={1.5} />
                   </InlineAction>
                 </ActionHost>
               );

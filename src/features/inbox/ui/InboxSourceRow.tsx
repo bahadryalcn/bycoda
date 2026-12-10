@@ -124,7 +124,7 @@ export function InboxSourceRow({
           aria-expanded={connectOpen}
           onClick={onToggleConnect}
         >
-          <Plus className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
+          <Plus className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
         </Button>
       ) : null}
     </div>

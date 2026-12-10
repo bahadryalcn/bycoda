@@ -127,7 +127,7 @@ export function PopoverSearchHeader({
       data-size={size}
       data-divider={divider ? "" : undefined}
     >
-      {Icon ? <Icon aria-hidden className={`${styles.icon} icon-sm`} strokeWidth={1.75} /> : null}
+      {Icon ? <Icon aria-hidden className={`${styles.icon} icon-sm`} strokeWidth={1.5} /> : null}
       <SearchInput
         {...props}
         ref={input}

@@ -90,7 +90,7 @@ export function JiraStatusPicker({
         aria-haspopup="dialog"
         expanded={open}
         loading={saving}
-        startIcon={<mark.Icon className="icon-sm" strokeWidth={1.75} aria-hidden="true" />}
+        startIcon={<mark.Icon className="icon-sm" strokeWidth={1.5} aria-hidden="true" />}
         onClick={() => {
           setOpen(!open);
           if (!open && state?.phase !== "loading" && !(state?.phase === "error" && state.saved))
@@ -160,7 +160,7 @@ export function JiraStatusPicker({
                 align="start"
                 onClick={() => openUrlSafely(url)}
               >
-                <ExternalLink className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
+                <ExternalLink className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
                 {t("Open in Jira")}
               </Button>
             ) : null}

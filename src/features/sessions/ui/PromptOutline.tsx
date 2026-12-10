@@ -288,7 +288,7 @@ export const PromptOutline = memo(function PromptOutline({
         ? {
             id: "prompt-outline",
             label: menuLabel,
-            icon: <Menu className="icon-sm" strokeWidth={1.75} />,
+            icon: <Menu className="icon-sm" strokeWidth={1.5} />,
             render: (renderTrigger) =>
               renderTrigger({
                 ref: setMenuAnchor,

@@ -207,7 +207,7 @@ function NavRow({
         aria-hidden="true"
         className="icon-sm shrink-0"
         tone={active ? "inherit" : "secondary"}
-        strokeWidth={1.75}
+        strokeWidth={1.5}
       />
       <Text
         size="body"

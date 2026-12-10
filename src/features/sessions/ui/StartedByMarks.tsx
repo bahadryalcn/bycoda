@@ -23,7 +23,7 @@ function RowMark({ startedBy, cwd }: Props & { startedBy: string }) {
     // ui-drift-ignore: tooltip-repeats-label -- icon-only mark: the tooltip is its only visible text
     <Tooltip label={label} asChild>
       <span role="img" aria-label={label} className="inline-flex shrink-0 items-center">
-        <AgentMessage className="icon-xs" tone="secondary" strokeWidth={1.75} />
+        <AgentMessage className="icon-xs" tone="secondary" strokeWidth={1.5} />
       </span>
     </Tooltip>
   );

@@ -166,13 +166,13 @@ export function GitCommitActions({
       </Text>
     );
   const syncIcon = canPublish ? (
-    <CloudUpload className="icon-sm shrink-0" strokeWidth={1.75} />
+    <CloudUpload className="icon-sm shrink-0" strokeWidth={1.5} />
   ) : twoWay || (ahead === 0 && behind === 0) ? (
-    <RefreshCw className="icon-sm shrink-0" strokeWidth={1.75} />
+    <RefreshCw className="icon-sm shrink-0" strokeWidth={1.5} />
   ) : behind > 0 ? (
-    <ArrowDown className="icon-sm shrink-0" strokeWidth={1.75} />
+    <ArrowDown className="icon-sm shrink-0" strokeWidth={1.5} />
   ) : (
-    <ArrowUp className="icon-sm shrink-0" strokeWidth={1.75} />
+    <ArrowUp className="icon-sm shrink-0" strokeWidth={1.5} />
   );
 
   const lead =
@@ -196,7 +196,7 @@ export function GitCommitActions({
             disabled: createDisabled,
             loading: busy === "pr",
             loadingLabel: t("Creating pull request…"),
-            icon: <GitPullRequest className="icon-sm shrink-0" strokeWidth={1.75} />,
+            icon: <GitPullRequest className="icon-sm shrink-0" strokeWidth={1.5} />,
             trailing: null,
             onClick: onCreatePr,
           }
@@ -208,7 +208,7 @@ export function GitCommitActions({
               disabled: viewDisabled,
               loading: false,
               loadingLabel: undefined,
-              icon: <ExternalLink className="icon-sm shrink-0" strokeWidth={1.75} />,
+              icon: <ExternalLink className="icon-sm shrink-0" strokeWidth={1.5} />,
               trailing: null,
               onClick: onViewPr,
             }

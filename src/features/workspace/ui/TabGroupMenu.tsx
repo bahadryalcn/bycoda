@@ -289,7 +289,7 @@ export function TabGroupMenu({
               }}
               className="grid shrink-0 place-items-center"
             >
-              <Trash2 className="icon-sm" strokeWidth={1.75} />
+              <Trash2 className="icon-sm" strokeWidth={1.5} />
             </Button>
           ) : null}
         </div>
@@ -323,7 +323,7 @@ export function TabGroupMenu({
           type="button"
           onClick={() => cycleProjectMonogramVariant(name.trim() || mascotProject || label)}
         >
-          <RefreshCw className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          <RefreshCw className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
           {t("Change")}
         </Button>
       </div>
@@ -383,7 +383,7 @@ export function TabGroupMenu({
       disabled: item.disabled || Boolean(logoBusy),
       icon: item.badge ? (
         <span className="relative grid shrink-0 place-items-center">
-          <Icon className="icon-sm" strokeWidth={1.75} />
+          <Icon className="icon-sm" strokeWidth={1.5} />
           <StatusDot
             label={item.badge.label}
             tone={item.badge.tone}
@@ -391,7 +391,7 @@ export function TabGroupMenu({
           />
         </span>
       ) : (
-        <Icon className="icon-sm" strokeWidth={1.75} />
+        <Icon className="icon-sm" strokeWidth={1.5} />
       ),
       ...extra,
     };
@@ -415,7 +415,7 @@ export function TabGroupMenu({
           <TextField
             fieldClassName="mb-2 min-w-0 flex-1"
             label={nameCaption}
-            startAdornment={<Pencil className="icon-sm" strokeWidth={1.75} />}
+            startAdornment={<Pencil className="icon-sm" strokeWidth={1.5} />}
             value={name}
             disabled={Boolean(logoBusy)}
             onChange={(e) => setName(e.target.value)}

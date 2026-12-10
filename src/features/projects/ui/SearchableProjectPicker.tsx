@@ -357,7 +357,7 @@ export function SearchableProjectPicker({
                 }}
                 className="flex w-full items-center gap-2.5 text-start"
               >
-                <Plus className="icon-sm shrink-0" strokeWidth={1.75} />
+                <Plus className="icon-sm shrink-0" strokeWidth={1.5} />
                 <span>{openProjectLabel ?? t("New project")}</span>
               </Button>
             </div>

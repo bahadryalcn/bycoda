@@ -218,9 +218,9 @@ export function SwitchBranchDialog({
               className="self-end"
             >
               {generating ? (
-                <X className="icon-sm" strokeWidth={1.75} />
+                <X className="icon-sm" strokeWidth={1.5} />
               ) : (
-                <WandSparkles className="icon-sm" strokeWidth={1.75} />
+                <WandSparkles className="icon-sm" strokeWidth={1.5} />
               )}
             </Button>
           </div>

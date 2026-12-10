@@ -1092,7 +1092,7 @@ function FileTreeInner({
               data-explorer-action="new-file"
               onClick={() => runHeaderAction("new-file")}
             >
-              <FilePlus className="icon-sm" strokeWidth={1.75} />
+              <FilePlus className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
             <InlineAction
               reveal="always"
@@ -1102,7 +1102,7 @@ function FileTreeInner({
               data-explorer-action="new-folder"
               onClick={() => runHeaderAction("new-folder")}
             >
-              <FolderPlus className="icon-sm" strokeWidth={1.75} />
+              <FolderPlus className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
             {narrowHeader ? null : (
               <InlineAction
@@ -1111,7 +1111,7 @@ function FileTreeInner({
                 data-explorer-action="collapse"
                 onClick={() => runHeaderAction("collapse")}
               >
-                <FoldVertical className="icon-sm" strokeWidth={1.75} />
+                <FoldVertical className="icon-sm" strokeWidth={1.5} />
               </InlineAction>
             )}
             {onSearch && !narrowHeader ? (
@@ -1121,7 +1121,7 @@ function FileTreeInner({
                 aria-pressed={!!search}
                 onClick={search ? onCloseSearch : onSearch}
               >
-                <Search className="icon-sm" strokeWidth={1.75} />
+                <Search className="icon-sm" strokeWidth={1.5} />
               </InlineAction>
             ) : null}
             <InlineAction
@@ -1753,7 +1753,7 @@ export function NameRow({
         className="flex w-full min-w-0 items-center gap-2 [padding-inline-start:var(--layout-padding-inline-start)]"
       >
         <TreeRowToggle>
-          {isDir ? <ChevronRight className="icon-sm" strokeWidth={1.75} /> : null}
+          {isDir ? <ChevronRight className="icon-sm" strokeWidth={1.5} /> : null}
         </TreeRowToggle>
         <TreeRowIcon>
           <FileTypeIcon name={leaf} isDir={isDir} />

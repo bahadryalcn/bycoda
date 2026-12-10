@@ -84,7 +84,7 @@ export function SessionWriteCallRow({
   const working = call.action === "start" ? t("Starting a chat…") : t("Sending a message…");
   const summary = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5 font-sans">
-      <AgentMessage className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} aria-hidden />
+      <AgentMessage className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} aria-hidden />
       {call.phase === "sent" ? (
         <SentLine call={call} />
       ) : live ? (

@@ -33,10 +33,10 @@ export function TriggerMark({
 }) {
   useLocale();
   if (kind === "time") {
-    return <Clock className={className} tone={tone} strokeWidth={1.75} />;
+    return <Clock className={className} tone={tone} strokeWidth={1.5} />;
   }
-  if (kind === "tasks") return <CheckCircle className={className} tone={tone} strokeWidth={1.75} />;
-  if (kind === "social") return <Inbox className={className} tone={tone} strokeWidth={1.75} />;
+  if (kind === "tasks") return <CheckCircle className={className} tone={tone} strokeWidth={1.5} />;
+  if (kind === "social") return <Inbox className={className} tone={tone} strokeWidth={1.5} />;
   return <InboxProviderMark provider={kind} className={className} tone={tone} />;
 }
 

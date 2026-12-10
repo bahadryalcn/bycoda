@@ -94,7 +94,7 @@ export function PrSessionBadge({
       className="flex items-center gap-0.5"
       data-pr-session-badge={pullRequest?.state ?? ""}
     >
-      <Icon className="icon-xs shrink-0" strokeWidth={1.75} />
+      <Icon className="icon-xs shrink-0" strokeWidth={1.5} />
       <span>#{number}</span>
       {checks === "failed" ? (
         <X className="icon-xs shrink-0" tone="danger" strokeWidth={2} data-pr-checks="failed" />

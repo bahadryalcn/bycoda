@@ -37,7 +37,7 @@ export function InboxMiniCard({ card, onDismiss, embedded = false }: Props) {
               type="button"
               onClick={onDismiss}
             >
-              <X className="icon-xs" strokeWidth={1.75} />
+              <X className="icon-xs" strokeWidth={1.5} />
             </InlineAction>
           ) : undefined
         }

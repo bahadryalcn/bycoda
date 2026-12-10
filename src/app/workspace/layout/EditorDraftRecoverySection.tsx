@@ -120,7 +120,7 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
           loading={recovery.loading && rows.length > 0 && !recovery.error}
           onClick={() => void recovery.refresh()}
         >
-          <RefreshCw className="icon-sm" strokeWidth={1.75} />
+          <RefreshCw className="icon-sm" strokeWidth={1.5} />
         </Button>
       </div>
       {recovery.error ? (

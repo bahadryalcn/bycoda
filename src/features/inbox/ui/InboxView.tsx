@@ -736,7 +736,7 @@ export function InboxView({
         onClick={toggleFilterMenu}
         badge={filterCount > 0 ? <CountBadge count={filterCount} /> : undefined}
       >
-        <ListFilter strokeWidth={1.75} />
+        <ListFilter strokeWidth={1.5} />
       </Button>
     );
 
@@ -792,7 +792,7 @@ export function InboxView({
             tabIndex={jiraView === "list" ? 0 : -1}
             onClick={() => setJiraView("list")}
           >
-            <ListBullet className="icon-sm" strokeWidth={1.75} />
+            <ListBullet className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             iconOnly
@@ -803,7 +803,7 @@ export function InboxView({
             tabIndex={jiraView === "board" ? 0 : -1}
             onClick={() => setJiraView("board")}
           >
-            <SquareKanban className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
+            <SquareKanban className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
           </Button>
         </>
       ) : null}
@@ -828,7 +828,7 @@ export function InboxView({
           }}
           className="shrink-0"
         >
-          <CheckCheck className="icon-sm" strokeWidth={1.75} />
+          <CheckCheck className="icon-sm" strokeWidth={1.5} />
         </Button>
       ) : null}
       {source === "jira" && jiraView === "board" ? null : (
@@ -843,7 +843,7 @@ export function InboxView({
           onClick={() => requestRefresh("toolbar")}
           className="shrink-0"
         >
-          <RefreshCw className="icon-sm" strokeWidth={1.75} />
+          <RefreshCw className="icon-sm" strokeWidth={1.5} />
         </Button>
       )}
     </ButtonGroup>
@@ -908,7 +908,7 @@ export function InboxView({
                     aria-expanded={sortMenuOpen}
                     onClick={() => setSortMenuOpen((open) => !open)}
                   >
-                    <ChevronsUpDown className="icon-xs" strokeWidth={1.75} />
+                    <ChevronsUpDown className="icon-xs" strokeWidth={1.5} />
                   </Button>
                   {sortMenuOpen ? (
                     <DropdownMenu
@@ -1168,7 +1168,7 @@ export function InboxView({
         leading={
           besideRail ? null : <OverlayNav onBack={onClose} onToggleSidebar={onToggleSidebar} />
         }
-        icon={toolNavigation ? undefined : <Inbox strokeWidth={1.75} />}
+        icon={toolNavigation ? undefined : <Inbox strokeWidth={1.5} />}
         title={toolNavigation ? undefined : pullRequestsOnly ? t("Pull Requests") : t("Inbox")}
         trailing={IS_MAC ? null : <WindowControls />}
         className={toolNavigation ? "items-stretch" : undefined}

@@ -436,7 +436,7 @@ function AutomationsContent({
               variant="ghost"
               aria-label={t("AI assistant")}
               aria-haspopup="dialog"
-              startIcon={<Sparkles className="icon-sm" strokeWidth={1.75} />}
+              startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} />}
               onClick={() => setAssistantOpen(true)}
             >
               <span className="automation-wide-only">{t("AI assistant")}</span>
@@ -446,7 +446,7 @@ function AutomationsContent({
             <Button
               variant="primary"
               aria-label={t("New automation")}
-              startIcon={<Plus className="icon-sm" strokeWidth={1.75} />}
+              startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
               onClick={() => void beginNew()}
             >
               {t("New automation")}

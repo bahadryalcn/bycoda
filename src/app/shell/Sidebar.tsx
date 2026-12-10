@@ -4535,7 +4535,7 @@ function SidebarComponent({
                     />
                     {draggingFromFolder && !lastSessionsOpen && organizable ? (
                       <div data-session-ungroup-zone="">
-                        <FolderTree className="icon-xs shrink-0" strokeWidth={1.75} />
+                        <FolderTree className="icon-xs shrink-0" strokeWidth={1.5} />
                         <Text as="span" size="caption" tone="inherit">
                           {t("Drop here to remove from folder")}
                         </Text>
@@ -5396,7 +5396,7 @@ function CompactProjectRail({
             active={projectNavigationOpen}
             badge={
               hasWaitingProjects ? (
-                <Clock aria-hidden className="icon-xs text-(--color-active)" strokeWidth={1.75} />
+                <Clock aria-hidden className="icon-xs text-(--color-active)" strokeWidth={1.5} />
               ) : undefined
             }
             badgeLabel={hasWaitingProjects ? t("Waiting") : undefined}
@@ -5537,7 +5537,7 @@ function CompactRailAction({
     >
       <Icon
         className={`icon-sm ${dot ? "compact-rail-icon-with-dot" : ""}`}
-        strokeWidth={1.75}
+        strokeWidth={1.5}
         aria-hidden
       />
       {marks}
@@ -6091,7 +6091,7 @@ const SessionCard = memo(function SessionCard({
         <PrSessionBadge number={badgeItem.number} pullRequest={badge?.pullRequest} />
       ) : (
         <>
-          <CircleDot className="icon-xs" strokeWidth={1.75} />
+          <CircleDot className="icon-xs" strokeWidth={1.5} />
           <span>#{badgeItem.number}</span>
         </>
       )}
@@ -6548,7 +6548,7 @@ const SessionCard = memo(function SessionCard({
         tone="secondary"
         className="flex shrink-0"
       >
-        <MachineIcon className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        <MachineIcon className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
       </Text>
     ) : null;
   const providerMarks = showModel ? (
@@ -6570,7 +6570,7 @@ const SessionCard = memo(function SessionCard({
         className={`session-row-branch flex items-center gap-1 ${projectLine ? "min-w-14 shrink-[9999]" : "min-w-0"}`}
       >
         <span className="sr-only">{worktree ? t("Worktree") : t("Branch")}</span>
-        <BranchIcon className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        <BranchIcon className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
         <Text as="span" truncate size="inherit" tone="inherit">
           <SessionSearchText text={branchText} />
         </Text>
@@ -6591,9 +6591,9 @@ const SessionCard = memo(function SessionCard({
         }}
       >
         {compact && session.pinned ? (
-          <PinOff className="icon-xs" strokeWidth={1.75} />
+          <PinOff className="icon-xs" strokeWidth={1.5} />
         ) : (
-          <Pin className="icon-xs" strokeWidth={1.75} />
+          <Pin className="icon-xs" strokeWidth={1.5} />
         )}
       </InlineAction>
     ) : null;
@@ -6649,7 +6649,7 @@ const SessionCard = memo(function SessionCard({
             onArchive(session.id, !session.archived);
           }}
         >
-          <Archive className="icon-xs shrink-0" strokeWidth={1.75} />
+          <Archive className="icon-xs shrink-0" strokeWidth={1.5} />
         </InlineAction>
       ) : null}
       {onDelete ? (
@@ -6667,7 +6667,7 @@ const SessionCard = memo(function SessionCard({
             onDelete(session.id);
           }}
         >
-          <Trash2 className="icon-xs shrink-0" strokeWidth={1.75} />
+          <Trash2 className="icon-xs shrink-0" strokeWidth={1.5} />
         </InlineAction>
       ) : null}
     </span>
@@ -6685,7 +6685,7 @@ const SessionCard = memo(function SessionCard({
             tone="warning"
             className="grid size-5 -mr-1 shrink-0 place-items-center"
           >
-            <Zap className="icon-xs" strokeWidth={1.75} />
+            <Zap className="icon-xs" strokeWidth={1.5} />
           </Text>
         </Tooltip>
       ) : null}
@@ -6884,7 +6884,7 @@ const SessionCard = memo(function SessionCard({
                   />
                 ) : null}
                 {session.pinned && !inPinnedSection ? (
-                  <Pin className="icon-xs shrink-0" tone="secondary" strokeWidth={1.75} />
+                  <Pin className="icon-xs shrink-0" tone="secondary" strokeWidth={1.5} />
                 ) : null}
                 <SessionAppearanceMark
                   id={session.id}

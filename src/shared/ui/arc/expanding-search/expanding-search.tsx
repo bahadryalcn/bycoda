@@ -494,7 +494,7 @@ export function ExpandingSearch({
           className={styles.icon}
           width={variant === "ghost" ? 14 : 18}
           height={variant === "ghost" ? 14 : 18}
-          strokeWidth={1.75}
+          strokeWidth={1.5}
           aria-hidden="true"
         />
         {/* The placeholder waits for the shape to start moving, then fades in; on close it leaves first. */}
@@ -562,7 +562,7 @@ export function ExpandingSearch({
               inputRef.current?.focus({ preventScroll: true });
             }}
           >
-            <X width={16} height={16} strokeWidth={1.75} aria-hidden="true" />
+            <X width={16} height={16} strokeWidth={1.5} aria-hidden="true" />
           </Button>
         )}
       </motion.div>

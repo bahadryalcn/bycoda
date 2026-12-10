@@ -489,7 +489,7 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
       >
         <Button
           className="shrink-0"
-          startIcon={<Sparkles strokeWidth={1.75} aria-hidden />}
+          startIcon={<Sparkles strokeWidth={1.5} aria-hidden />}
           onClick={() => onOpenWhatsNew(snapshot.currentVersion)}
           disabled={snapshot.currentVersion === "…"}
           disabledReason={t("Wait for the version to load.")}
@@ -515,9 +515,9 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
             loadingLabel={snapshot.phase === "checking" ? t("Checking for updates…") : undefined}
             startIcon={
               hasUpdate ? (
-                <ArrowDownCircle strokeWidth={1.75} aria-hidden />
+                <ArrowDownCircle strokeWidth={1.5} aria-hidden />
               ) : (
-                <RefreshCw strokeWidth={1.75} aria-hidden />
+                <RefreshCw strokeWidth={1.5} aria-hidden />
               )
             }
           >

@@ -151,7 +151,7 @@ function CheckAnnotation({
               onClick={() => openUrlSafely(fileUrl)}
               className="-my-1 -me-1 shrink-0"
             >
-              <ExternalLink className="icon-xs" strokeWidth={1.75} />
+              <ExternalLink className="icon-xs" strokeWidth={1.5} />
             </Button>
           ) : null}
         </Text>
@@ -202,7 +202,7 @@ function CheckAnnotation({
         <Mark
           tone={annotation.level === "failure" ? "danger" : "warning"}
           className="mt-0.5 icon-xs shrink-0"
-          strokeWidth={1.75}
+          strokeWidth={1.5}
         />
         <div className="min-w-0 flex-1">
           <Text

@@ -112,7 +112,7 @@ export function SessionSettleButton({
       data-tauri-drag-region="false"
       onClick={() => void run().catch(() => {})}
     >
-      <Icon aria-hidden className="icon-xs shrink-0" strokeWidth={1.75} />
+      <Icon aria-hidden className="icon-xs shrink-0" strokeWidth={1.5} />
     </InlineAction>
   );
 }

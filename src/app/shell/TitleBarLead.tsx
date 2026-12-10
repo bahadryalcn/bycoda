@@ -81,7 +81,7 @@ export function TitleBarSearch({ active, onClick }: { active: boolean; onClick: 
       onClick={onClick}
       className="bycoda-title-search flex shrink-0 items-center gap-2"
     >
-      <Search className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />
+      <Search className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
       <Text
         data-title-search-label
         size="caption"

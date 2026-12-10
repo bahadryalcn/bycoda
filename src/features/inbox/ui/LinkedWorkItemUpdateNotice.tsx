@@ -56,12 +56,12 @@ function entryKindLabel(entry: LinkedWorkItemActivityEntry): string {
 function ActivityIcon({ entry }: { entry: LinkedWorkItemActivityEntry }) {
   useLocale();
   if (entry.kind === "commit") {
-    return <GitBranch className="icon-sm shrink-0" strokeWidth={1.75} />;
+    return <GitBranch className="icon-sm shrink-0" strokeWidth={1.5} />;
   }
   if (entry.kind === "review") {
-    return <Check className="icon-sm shrink-0" strokeWidth={1.75} />;
+    return <Check className="icon-sm shrink-0" strokeWidth={1.5} />;
   }
-  return <MessageSquare className="icon-sm shrink-0" strokeWidth={1.75} />;
+  return <MessageSquare className="icon-sm shrink-0" strokeWidth={1.5} />;
 }
 
 export function LinkedWorkItemUpdateNotice({
@@ -158,7 +158,7 @@ export function LinkedWorkItemUpdateNotice({
           className="block w-full text-start"
         >
           <span className="flex min-w-0 items-center gap-1.5">
-            <KindIcon tone="secondary" className="icon-sm shrink-0" strokeWidth={1.75} />
+            <KindIcon tone="secondary" className="icon-sm shrink-0" strokeWidth={1.5} />
             <Text as="span" size="secondary" weight="medium" tone="inherit" truncate hoverUnderline>
               {card.title}
             </Text>
@@ -234,7 +234,7 @@ export function LinkedWorkItemUpdateNotice({
                 tone={terminalState === "pr_merged" ? "accent" : "success"}
                 size="xs"
                 appearance="subtle"
-                icon={<TerminalIcon strokeWidth={1.75} />}
+                icon={<TerminalIcon strokeWidth={1.5} />}
               >
                 {terminalLabel}
               </Badge>
@@ -250,7 +250,7 @@ export function LinkedWorkItemUpdateNotice({
                     : t("This session cannot be archived here.")
                 }
                 loading={cleanupAction === "archive"}
-                startIcon={<Archive className="icon-xs shrink-0" strokeWidth={1.75} />}
+                startIcon={<Archive className="icon-xs shrink-0" strokeWidth={1.5} />}
                 onClick={() => void runCleanup("archive", onArchiveSession)}
                 className="min-w-0"
               >
@@ -269,7 +269,7 @@ export function LinkedWorkItemUpdateNotice({
                     : t("This session cannot be deleted here.")
                 }
                 loading={cleanupAction === "delete"}
-                startIcon={<Trash2 className="icon-xs shrink-0" strokeWidth={1.75} />}
+                startIcon={<Trash2 className="icon-xs shrink-0" strokeWidth={1.5} />}
                 onClick={() => void runCleanup("delete", onDeleteSession)}
                 className="ms-auto min-w-0"
               >

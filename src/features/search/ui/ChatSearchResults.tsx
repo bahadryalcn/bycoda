@@ -272,7 +272,7 @@ export function ChatSearchResults({
             className="app-search-project-heading"
             classNames={{ label: "app-search-project-label" }}
           >
-            <Folder className="icon-xs shrink-0" strokeWidth={1.75} />
+            <Folder className="icon-xs shrink-0" strokeWidth={1.5} />
             <span className="min-w-0 flex-1 break-words">{group.name}</span>
             {group.groupName ? (
               <Badge size="sm" appearance="subtle" className="shrink-0">
@@ -361,7 +361,7 @@ export function ChatSearchResults({
                       <MessageSquare
                         className="icon-xs shrink-0"
                         tone="secondary"
-                        strokeWidth={1.75}
+                        strokeWidth={1.5}
                       />
                       <Text
                         size="caption"
