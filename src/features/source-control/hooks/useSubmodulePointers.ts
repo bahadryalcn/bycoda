@@ -29,6 +29,5 @@ export function useSubmodulePointers(
   useEffect(() => {
     publish({ files: pointers, act });
   }, [pointers, publish, act]);
-  useEffect(() => () => publish({ files: [], act }), [publish, act]);
   return split;
 }

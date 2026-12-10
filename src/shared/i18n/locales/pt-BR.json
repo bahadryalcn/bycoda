@@ -475,5 +475,10 @@
   "https://account.bycoda.codes/appearances/… or share code": "https://account.bycoda.codes/appearances/… ou código para compartilhar",
   "{p0} saves": "Salva {p0} vezes",
   "“{p0}” is now public in the community gallery.": "“{p0}” já está pública na galeria da comunidade.",
-  "“{p0}” is ready to share by link.": "“{p0}” está pronta para compartilhar por link."
+  "“{p0}” is ready to share by link.": "“{p0}” está pronta para compartilhar por link.",
+  "No open pull request": "Nenhum pull request aberto",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "Pesquisar repositórios…",
+  "No matching repositories": "Nenhum repositório correspondente",
+  "PR": "PR"
 }

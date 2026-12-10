@@ -42,44 +42,45 @@ repository's Graph. A project opened on an empty folder outside any repository,
 including one created by the assistant, a crew or a remote machine, is
 initialized automatically.
 
-**All repositories** (the default when a project has several worktrees) uses a Master-Detail
-layout: a compact upper strip lists worktrees and the selected checkout's nested repositories
-(such as `mobile`) as single-line rows, above one focused Changes panel for the selected row.
-When both active and clean worktrees exist (or agent worktrees are present), the strip offers
-**Active**, **All** and **Agents** filters; **Active** shows worktrees with uncommitted changes
-or unpushed commits first, and clean or unselected worktrees do not mount diff panels or run
-child-repository scans until selected. Each row shows an icon, a distinct name (project name
-plus branch for the main folder, branch name for worktrees, nested relative name for
-submodules), live change counts and sync arrows, with the full path in its tooltip. Selecting a
-row switches the focused panel (and its Stashes and Graph) while preserving every repository's
-commit draft. Clean branches awaiting Publish, Push or Create PR show their primary action
-directly with a single-line clean status and **Amend** trigger, without an unused commit text
-box. Targeted refresh on the focused panel rereads only that repository; the strip's refresh
-also reruns repository discovery. Live diff and stat observations sync back into the worktree
-list immediately so the Changes panel and header picker stay aligned.
+The sidebar header selects the single active worktree (defaulting to the project's primary
+checkout); worktrees are never duplicated inside the Changes panel. On the primary checkout,
+the header shows the project name with a compact `{p0} wt` count when additional worktrees exist
+(avoiding repeating the default branch name above the Changes header); secondary worktrees show
+their branch name. When the active worktree has initialized submodules or nested repositories
+(such as `mobile`), the Changes header adapts automatically: 2–3 repositories show inline
+sibling switcher pills beside the active branch picker on one row, and 4 or more repositories
+switch to a compact searchable repository picker beside the branch picker plus a one-line rail
+for repositories with uncommitted changes (when two or more are dirty). Every repository keeps
+its own commit draft, Stashes, Pull request and Graph scoped to the selected repository. Clean
+branches awaiting Publish, Push or Create PR show their primary action directly with a
+single-line clean status and **Amend** trigger, without an unused commit text box. Targeted
+refresh rereads only the active repository, and live diff and stat observations sync back into
+the header worktree list immediately so badges stay aligned.
 
 The header picker scopes only the Changes panel and where new sessions start; the
 Sessions list always shows every session of the project.
 
 Remote projects use the same picker, with a server icon before the project icon.
 
-The header picker is the repository list: **All repositories** with the total count, worktrees
-with uncommitted changes first, then the project folder and other worktrees, and last
-**Agent worktrees** (shown with an agent icon, no folder name), collapsed to **… N more**
-after five rows. Open tab counts carry a window icon so they stay visually distinct from
-uncommitted file counts. A worktree whose state could not be read shows no change count and is
-never counted as clean. A panel keeps its commit draft when switching between repositories.
+The header picker is the single worktree selector: worktrees with uncommitted changes first,
+then the project folder and other worktrees, and last clean **Agent worktrees** collapsed
+behind a single disclosure row until expanded or searched (dirty agent worktrees appear under
+**Uncommitted changes**). Open tab counts carry a window icon so they stay visually distinct
+from uncommitted file counts. A worktree whose state could not be read shows no change count
+and is never counted as clean. A panel keeps its commit draft when switching between
+repositories.
 
 Change totals update when the changed-file, added-line or deleted-line count changes.
 Each machine loads a few summaries at a time, giving the selected checkout priority
 over background summaries.
 
-With one worktree selected, the Changes header is a single row: a `folder · branch`
-picker leads, with refresh, worktree management and the Git menu at the end. The panel
-has no Worktrees or Branches tabs. A branch checked out in another worktree appears under
-**In a worktree** with a worktree badge; selecting it opens that worktree.
-When the branch list scrolls, **New branch** and **New branch from…** stay
-visible below the list.
+With one worktree selected, the Changes header is a single row: the branch picker (and inline
+sibling pills or searchable repository picker when nested repositories are present) leads, with
+refresh, worktree management and the Git menu at the end. Upstream sync counts stay on the
+Sync/Push action instead of repeating in the header. The panel has no Worktrees or Branches
+tabs. A branch checked out in another worktree appears under **In a worktree** with a worktree
+badge; selecting it opens that worktree. When the branch list scrolls, **New branch** and
+**New branch from…** stay visible below the list.
 
 When a conversation's worktree folder is gone, the composer offers to continue in the
 project folder's current branch or choose another worktree. The conversation and draft
@@ -91,14 +92,15 @@ default branch.
 
 Each panel's staging, unstaging, commit and sync actions apply only to that exact
 repository. A file with the same relative name in another checkout is a separate
-target. A single review target shows its Stashes and Graph sections below its changes.
-All repositories shows one Stashes and Graph below the rows instead
-of one per row: Auto follows the repository you last used in the list, and the
-selector in the Graph header shows the active repository even when collapsed and
-switches to another repository. The full Commit graph offers the same selector;
-when Graph is hidden, it appears above Stashes. Right-click an empty part of the Git panel to show or
-hide Stashes and Graph in every panel, or to switch Auto Fetch. The Changes tab totals include discovered child repositories in All
-checkouts and wait for every target's reading before showing a complete total.
+target. Below the changed-files list sits a single compact utility dock for **Stashes**,
+**Pull request** and **Graph** scoped to the active repository. Clicking a dock item opens an
+upward popover above the dock without shrinking or shifting the changed-files list; **Graph**
+and **Pull request** keep their full-window views reachable in one click. When **Pull request**
+is enabled in the panel's context menu, its dock button always stays visible—showing `#N` when
+an open PR exists, or a quick **Create PR** action inside the popover when eligible.
+Right-click an empty part of the Git panel to show or hide Stashes, Pull request and Graph in
+every panel, or to switch Auto Fetch. The Changes tab totals reflect the active worktree (and
+its gitlinks) without scanning other worktrees.
 
 In narrow Commit graph windows, reopening Branches keeps the commit inspector visible; the commit column yields space while branch and file controls stay reachable.
 
@@ -115,11 +117,10 @@ repository count), the repositories found so far stay listed and the panel shows
 because they would be incomplete. A timeout or access error keeps the previous
 inventory and offers Refresh rather than presenting an incomplete scan as an empty result.
 
-When All repositories lists a submodule as its own row, the parent's change list
-leaves out that submodule's pointer (gitlink) change and the submodule row shows it
+When the Changes tab bar lists a submodule as its own tab, the parent's change list
+leaves out that submodule's pointer (gitlink) change and the submodule header shows it
 instead, as Pointer changed or Pointer staged with a button to stage or unstage it in
-the parent. The parent's change count and Commit still include the pointer. Choosing
-only the parent repository lists the pointer as an ordinary change again.
+the parent. The parent's change count and Commit still include the pointer.
 
 Changes retain staged and unstaged sections and the saved list/tree presentation.
 File rows expose the exact relative path. File names keep the same size and weight,

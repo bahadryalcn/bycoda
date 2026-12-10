@@ -69,6 +69,7 @@ import { assertHostProviderAccount } from "./providers/provider-accounts";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, dirname, join } from "node:path";
 import { HostCheckpoints } from "./checkpoints/checkpoints";
+import { workspacePath } from "./workspaces/workspace";
 import type { TurnGitHistory } from "./workspaces/workspace-service-contracts";
 import type { ConversationRewindAdapter } from "./sessions/session-rewind";
 import { durableWrite, refComponent } from "./git/turn-git-history";
@@ -1185,8 +1186,10 @@ export class HostEngine {
           if (!held) {
             this.deletingSessions.add(id);
             held = true;
-            this.onParentStopped?.(id).catch((error) =>
-              console.warn("Subagent stop failed:", error),
+            this.store.db.outsideScope(() =>
+              this.onParentStopped?.(id).catch((error) =>
+                console.warn("Subagent stop failed:", error),
+              ),
             );
           }
           await admitted();
@@ -6448,8 +6451,10 @@ export class HostEngine {
                 console.warn("Could not release waiting steers:", error),
               );
               if (active.cancelled)
-                this.onParentStopped?.(session.id).catch((error) =>
-                  console.warn("Subagent stop failed:", error),
+                this.store.db.outsideScope(() =>
+                  this.onParentStopped?.(session.id).catch((error) =>
+                    console.warn("Subagent stop failed:", error),
+                  ),
                 );
               await this.onSettled?.(session.id, {
                 ...(active.cancelled ? { cancelled: true } : {}),
@@ -6692,12 +6697,31 @@ export class HostEngine {
   // The checkpoint queue owns evidence and serializes it with finish/revert. Enqueue
   // before persisting the event, then let the file reads run without a database owner.
   private captureEventFiles(id: string, cwd: string, runId: string, event: HarnessEvent): void {
+    const workspacePaths = () => {
+      if (event.type !== "tool.started" && event.type !== "tool.updated") return [];
+      const candidates = [
+        ...(event.paths ?? []),
+        ...(event.preview?.path ? [event.preview.path] : []),
+      ];
+      const inside: string[] = [];
+      for (const candidate of candidates) {
+        if (typeof candidate !== "string" || candidate.split(/[\\/]/).includes("..")) continue;
+        try {
+          workspacePath(cwd, candidate);
+          inside.push(candidate);
+        } catch {
+          // Provider tools legitimately touch files outside the checkout (plans, scratch,
+          // other repos); checkpoint attribution only tracks files inside the workspace.
+        }
+      }
+      return inside;
+    };
     if (
       event.type === "tool.started" &&
       event.fileChanges === undefined &&
       isEditTool(event.kind, event.title, event.preview)
     ) {
-      const paths = [...(event.paths ?? []), ...(event.preview?.path ? [event.preview.path] : [])];
+      const paths = workspacePaths();
       const active = this.running.get(id);
       if (paths.length && active?.runId === runId) {
         const preparation = this.store.db
@@ -6722,10 +6746,7 @@ export class HostEngine {
           )
           .catch((error) => console.warn("File history provider proof failed", error));
       } else {
-        const paths = [
-          ...(event.paths ?? []),
-          ...(event.preview?.path ? [event.preview.path] : []),
-        ];
+        const paths = workspacePaths();
         if (paths.length)
           void this.store.db
             .outsideScope(() => this.checkpoints.claim(id, cwd, runId, paths))

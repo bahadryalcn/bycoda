@@ -74,6 +74,7 @@ export const GIT_MENU_BUSY = "git-menu";
 /** What the changed-files list exposes so the menu can drive its commit box. */
 export type ChangesActions = {
   refreshPr?: () => void;
+  createPr?: () => Promise<void>;
   commit: (options: CommitMenuOptions) => Promise<void>;
   runAll: (action: "stage" | "unstage" | "discard") => Promise<void>;
 };

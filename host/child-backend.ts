@@ -971,9 +971,12 @@ export class HostChildBackend implements ChildBackend {
           delete env[key];
       // Agent sessions run the bundled bykit ahead of any user-installed one; terminals and the user's shell are untouched.
       withBundledBykit(env);
-      // A management or utility child has no stored conversation to grant against:
+      // A management, utility, or auxiliary text child has no stored conversation to grant against:
       // it gets the same stripped environment and no issuance.
-      const sessionless = args.purpose === "management" || args.purpose === "utility";
+      const sessionless =
+        args.purpose === "management" ||
+        args.purpose === "utility" ||
+        (!!runWriters && !!hostRun && runWriters.executionSource(hostRun).auxiliary);
       const launchArgs = Array.isArray(args.args) ? args.args : [];
       const toolFreePi =
         args.binaryProvider === "pi" &&

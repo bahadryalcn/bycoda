@@ -237,8 +237,16 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
     if (!Number.isSafeInteger(value) || value < 1)
       throw new Error("Invalid Host WS resource limit.");
   const workBudget = new HostReadWorkBudget(limits);
-  // Authorization work keeps bounded slots until physical settlement.
+  // Boundary checks share one control slot per device; checks inside an already-admitted
+  // dispatch cannot join a queued boundary check without deadlocking the store scope, so
+  // their budget matches admitted read+control capacity instead of capping concurrent reads
+  // at maxControlJobsPerDevice.
   const authBudget = new HostReadWorkBudget(limits);
+  const dispatchAuthBudget = new HostReadWorkBudget({
+    ...limits,
+    maxControlJobs: limits.maxReadJobs + limits.maxControlJobs,
+    maxControlJobsPerDevice: limits.maxReadJobsPerDevice + limits.maxControlJobsPerDevice,
+  });
   const heartbeatBudget = new HostReadWorkBudget({
     ...limits,
     maxControlJobs: limits.maxAuthenticatedSockets,
@@ -407,7 +415,8 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
 
   async function executionAuthorized(peer: Peer, mode: AuthMode = "own"): Promise<boolean> {
     try {
-      const budget = mode === "heartbeat" ? heartbeatBudget : authBudget;
+      const budget =
+        mode === "heartbeat" ? heartbeatBudget : mode === "own" ? dispatchAuthBudget : authBudget;
       return await authorizeWith(budget, mode, peer.principal);
     } catch (error) {
       if (error instanceof HostDispatchError && error.code === "overloaded") throw error;

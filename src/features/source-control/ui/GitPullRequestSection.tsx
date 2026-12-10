@@ -47,6 +47,7 @@ export function GitPullRequestSection({
   cwd,
   pr,
   onFocus,
+  popover = false,
 }: {
   cwd: string;
   pr: GitPr;
@@ -55,9 +56,12 @@ export function GitPullRequestSection({
    * expand button, title and passed-checks rows open the pull request in the browser.
    */
   onFocus?: () => void;
+  /** True when rendered inside the bottom dock's upward Popover (no outer top border, always open). */
+  popover?: boolean;
 }) {
   useLocale();
   const [open, setOpen] = useState(pullRequestOpen);
+  const isOpen = popover || open;
   const repo = githubRepoOfPrUrl(pr.url);
   const view = useGithubPrChecks({
     provider: "github",
@@ -74,17 +78,23 @@ export function GitPullRequestSection({
   const openPr = () => openUrlSafely(pr.url);
   return (
     <div
-      {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0")}
+      {...(popover
+        ? { className: "flex min-h-0 flex-col" }
+        : surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0"))}
       data-git-pull-request=""
     >
       <SectionLabel
         className="px-1.5"
-        collapsible
-        expanded={open}
-        onExpandedChange={() => {
-          pullRequestOpen = !open;
-          setOpen(pullRequestOpen);
-        }}
+        collapsible={!popover}
+        expanded={isOpen}
+        onExpandedChange={
+          popover
+            ? undefined
+            : () => {
+                pullRequestOpen = !open;
+                setOpen(pullRequestOpen);
+              }
+        }
         actions={
           <>
             <PrStatus
@@ -110,7 +120,7 @@ export function GitPullRequestSection({
       >
         {`${t("Pull request")} #${pr.number}`}
       </SectionLabel>
-      {open ? (
+      {isOpen ? (
         <div className="flex max-h-64 min-h-0 flex-col overflow-y-auto pb-1">
           <Button
             variant="item"

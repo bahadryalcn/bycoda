@@ -229,40 +229,44 @@ async function runAcpText(
   if (!input.operationContext?.hostRun) scratch.cwd = workspace.cwd;
   input.signal?.throwIfAborted();
   let output = "";
-  const acp = new AcpClient(child, {
-    onNotification(method, params) {
-      if (method !== "session/update") return;
-      const update = asRecord(asRecord(params)?.update);
-      if (update?.sessionUpdate === "tool_call" || update?.sessionUpdate === "tool_call_update") {
-        acp.close(new Error("Antigravity text request attempted to use a tool"));
-        void retirements.retire([child]);
-        return;
-      }
-      const content = asRecord(update?.content);
-      if (
-        update?.sessionUpdate === "agent_message_chunk" &&
-        content?.type === "text" &&
-        typeof content.text === "string"
-      )
-        output += content.text;
+  const acp = new AcpClient(
+    child,
+    {
+      onNotification(method, params) {
+        if (method !== "session/update") return;
+        const update = asRecord(asRecord(params)?.update);
+        if (update?.sessionUpdate === "tool_call" || update?.sessionUpdate === "tool_call_update") {
+          acp.close(new Error("Antigravity text request attempted to use a tool"));
+          void retirements.retire([child]);
+          return;
+        }
+        const content = asRecord(update?.content);
+        if (
+          update?.sessionUpdate === "agent_message_chunk" &&
+          content?.type === "text" &&
+          typeof content.text === "string"
+        )
+          output += content.text;
+      },
+      onRequest(requestId, method) {
+        const response = acpTurnWriter(
+          child,
+          acp,
+          input.operationContext?.nativeControlTurn,
+          input.operationContext,
+        ).then((original) =>
+          method === "session/request_permission"
+            ? original.respond(requestId, { outcome: { outcome: "cancelled" } })
+            : original.respondError(requestId, {
+                code: -32601,
+                message: "Text requests have no client tools",
+              }),
+        );
+        void response.catch(() => undefined);
+      },
     },
-    onRequest(requestId, method) {
-      const response = acpTurnWriter(
-        child,
-        acp,
-        input.operationContext?.nativeControlTurn,
-        input.operationContext,
-      ).then((original) =>
-        method === "session/request_permission"
-          ? original.respond(requestId, { outcome: { outcome: "cancelled" } })
-          : original.respondError(requestId, {
-              code: -32601,
-              message: "Text requests have no client tools",
-            }),
-      );
-      void response.catch(() => undefined);
-    },
-  });
+    { sessionless: true },
+  );
   const abort = () => {
     acp.close(new Error("Antigravity text request cancelled"));
     void retirements.retire([child]);

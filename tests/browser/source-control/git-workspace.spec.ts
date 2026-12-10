@@ -419,6 +419,7 @@ async function open(page: import("@playwright/test").Page, conflict = false, lar
       waitUntil: "domcontentloaded",
     },
   );
+  await page.getByRole("button", { name: "Graph", exact: true }).click();
   await page.getByRole("button", { name: "Open full graph", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Commit graph", exact: true });
   await expect(dialog).toBeVisible();

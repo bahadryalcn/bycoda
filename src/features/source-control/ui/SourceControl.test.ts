@@ -48,6 +48,9 @@ vi.mock("./GitChangesPanel", () => ({
   GitChangesPanel: (props: {
     cwd: string;
     selectedPath?: string;
+    headerBeforeBranch?: unknown;
+    headerAfterBranch?: unknown;
+    belowHeader?: unknown;
     onOpenFile: (file: string, kind: string) => void;
     onOpenCommit: (commit: { sha: string }) => void;
     checkout?: { onRefresh: () => void };
@@ -55,6 +58,9 @@ vi.mock("./GitChangesPanel", () => ({
     createElement(
       "section",
       { "data-cwd": props.cwd, "data-selected": props.selectedPath },
+      props.headerBeforeBranch as never,
+      props.headerAfterBranch as never,
+      props.belowHeader as never,
       createElement("button", { onClick: () => props.onOpenFile("same.ts", "unstaged") }, "diff"),
       createElement("button", { onClick: () => props.onOpenCommit({ sha: "abc" }) }, "commit"),
       props.checkout
@@ -125,12 +131,12 @@ const render = (
     ),
   );
 
-const stripPaths = () =>
-  [...container.querySelectorAll<HTMLElement>("[data-git-repository]")].map(
-    (node) => node.dataset.gitRepository,
+const switchValues = () =>
+  [...container.querySelectorAll<HTMLElement>("[data-repository-switch]")].map(
+    (node) => node.dataset.repositorySwitch,
   );
 
-it("opens the session checkout, lists others in the strip, and scopes diffs and commits", async () => {
+it("shows the single active worktree without listing other worktrees and follows header focus", async () => {
   state.snapshot = {
     data: {
       defaultRoot: "/trees",
@@ -142,16 +148,15 @@ it("opens the session checkout, lists others in the strip, and scopes diffs and 
     },
   };
   await render("/trees/task/src");
-  expect(stripPaths()).toEqual(["/trees/task", "/repo"]);
+  expect(switchValues()).toEqual([]);
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe("/trees/task");
   expect(container.querySelector('select[aria-label="Worktree"]')).toBeNull();
-  expect(container.querySelector('[role="tab"]')).toBeNull();
   expect(container.textContent).not.toContain("mc/deleted");
 
-  // The header focus shows one worktree without the overview strip and scopes diffs and commits to it.
+  // Header focus switches the active checkout and scopes diffs and commits to it.
   await act(async () => setWorktreeFocus("/repo", { path: "/trees/task", branch: "mc/task" }));
-  expect(stripPaths()).toEqual([]);
+  expect(switchValues()).toEqual([]);
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe("/trees/task");
   const buttons = container.querySelector("section")!.querySelectorAll("button");
@@ -177,7 +182,7 @@ it("opens the session checkout, lists others in the strip, and scopes diffs and 
   expect(container.querySelector("section")?.dataset.cwd).toBe("/repo");
 });
 
-it("keeps the overview anchored to the session while a file from another worktree is open", async () => {
+it("keeps the active checkout anchored to the session while a file from another worktree is open", async () => {
   state.snapshot = {
     data: {
       defaultRoot: "/trees",
@@ -185,23 +190,18 @@ it("keeps the overview anchored to the session while a file from another worktre
     },
   };
   await render("/repo", undefined, { sessionCwd: "/repo" });
-  expect(stripPaths()).toEqual(["/repo", "/trees/task"]);
   const first = container.querySelector("section");
-  // Opening a file from the task worktree keeps the strip order and does not remount the active panel.
+  expect(first?.dataset.cwd).toBe("/repo");
+  // Opening a file from the task worktree does not remount the active session's checkout panel.
   await render("/trees/task", undefined, { sessionCwd: "/repo", selectedPath: "a.ts" });
-  expect(stripPaths()).toEqual(["/repo", "/trees/task"]);
   expect(container.querySelector("section")).toBe(first);
-  // Switching to the task row passes the selected file path to it.
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[data-git-repository="/trees/task"] button')!
-      .click(),
-  );
+  // Focusing the task worktree from the header passes the selected file path to it.
+  await act(async () => setWorktreeFocus("/repo", { path: "/trees/task", branch: "mc/task" }));
   expect(container.querySelector("section")?.dataset.cwd).toBe("/trees/task");
   expect(container.querySelector("section")?.dataset.selected).toBe("a.ts");
 });
 
-it("focuses a remote worktree without changing machine identity and returns to all worktrees", async () => {
+it("focuses a remote worktree without changing machine identity and falls back to main when cleared", async () => {
   const main = "remote://mac/Users/me/repo";
   const task = "remote://mac/Users/me/trees/task";
   state.snapshot = {
@@ -211,9 +211,7 @@ it("focuses a remote worktree without changing machine identity and returns to a
     },
   };
   await render(main);
-  expect(container.querySelectorAll("[data-checkout-overview] [data-git-repository]")).toHaveLength(
-    2,
-  );
+  expect(container.querySelector("section")?.dataset.cwd).toBe(main);
   await act(async () => setWorktreeFocus(main, { path: task, branch: "mc/task" }));
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe(task);
@@ -223,7 +221,7 @@ it("focuses a remote worktree without changing machine identity and returns to a
   expect(state.refresh).toHaveBeenCalledOnce();
   expect(state.notify).toHaveBeenCalledWith(task, "checkout");
   await act(async () => setWorktreeFocus(main, undefined));
-  expect(container.querySelector("[data-checkout-overview]")).not.toBeNull();
+  expect(container.querySelector("section")?.dataset.cwd).toBe(main);
 });
 
 it("shows no worktree discovery failure for a folder that is not a repository", async () => {
@@ -262,20 +260,25 @@ it("preserves the ordinary panel when discovery fails and keeps a usable list on
     },
   };
   await render();
-  expect(stripPaths()).toEqual(["/repo", "/trees/task"]);
+  expect(container.querySelector("section")?.dataset.cwd).toBe("/repo");
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not refresh worktrees",
   );
 });
 
-it("shows the parent and nested submodules in the strip and opens each diff in its own repository", async () => {
+it("shows nested submodules inline in the header bar and opens each diff in its own repository", async () => {
   state.modules = { "/repo": ["/repo/core-pack", "/repo/core-pack/nested"] };
   await render();
-  expect(stripPaths()).toEqual(["/repo", "/repo/core-pack", "/repo/core-pack/nested"]);
-  const moduleRow = container.querySelector('[data-git-repository="/repo/core-pack"]')!;
-  expect(moduleRow.textContent).toContain("core-pack");
-  await act(async () => moduleRow.querySelector<HTMLButtonElement>("button")!.click());
-  await act(async () => container.querySelector("section")!.querySelectorAll("button")[0].click());
+  expect(switchValues()).toEqual(["/repo/core-pack", "/repo/core-pack/nested"]);
+  const moduleButton = container.querySelector<HTMLButtonElement>(
+    '[data-repository-switch="/repo/core-pack"]',
+  )!;
+  expect(moduleButton.textContent).toContain("core-pack");
+  await act(async () => moduleButton.click());
+  const diffButton = [...container.querySelector("section")!.querySelectorAll("button")].find(
+    (button) => button.textContent === "diff",
+  )!;
+  await act(async () => diffButton.click());
   expect(opened).toHaveBeenLastCalledWith({
     type: "diff",
     cwd: "/repo/core-pack",
@@ -283,11 +286,10 @@ it("shows the parent and nested submodules in the strip and opens each diff in i
     kind: "unstaged",
     pin: undefined,
   });
-  await act(async () => {
-    const select = container.querySelector("select")!;
-    select.value = "/repo/core-pack/nested";
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const nestedButton = container.querySelector<HTMLButtonElement>(
+    '[data-repository-switch="/repo/core-pack/nested"]',
+  )!;
+  await act(async () => nestedButton.click());
   expect(container.querySelectorAll("section")).toHaveLength(1);
   expect(container.querySelector("section")?.dataset.cwd).toBe("/repo/core-pack/nested");
 });

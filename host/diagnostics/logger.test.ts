@@ -13,6 +13,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { buildCrashMarker, createFatalHandler, crashMarkerPath } from "./crash";
 import { installConsoleBridge, parseConsoleCategory } from "./console-bridge";
 import { createLogger, LogSink, parseLogLevel, setDefaultLogSink } from "./logger";
+import { isSuppressedExperimentalWarning } from "../suppress-sqlite-warning";
 
 // Spy on the sync fs calls so a regression back to them on the async flush path is caught.
 vi.mock("node:fs", async (importOriginal) => {
@@ -197,4 +198,37 @@ it("bounds the crash marker fields", () => {
   const marker = buildCrashMarker(new Error("e".repeat(5_000)), "1.0.0");
   expect(marker.message.length).toBeLessThanOrEqual(2_000);
   expect(marker.backtrace.length).toBeLessThanOrEqual(20_000);
+});
+
+it("suppresses only known Node experimental sqlite and localStorage warnings", () => {
+  const warn = (name: string, message: string) => Object.assign(new Error(message), { name });
+  expect(
+    isSuppressedExperimentalWarning(
+      warn("ExperimentalWarning", "SQLite is an experimental feature and might change at any time"),
+    ),
+  ).toBe(true);
+  expect(
+    isSuppressedExperimentalWarning(
+      warn(
+        "ExperimentalWarning",
+        "localStorage is not available because --localstorage-file was not provided.",
+      ),
+    ),
+  ).toBe(true);
+  expect(
+    isSuppressedExperimentalWarning(
+      warn("ExperimentalWarning", "`--localstorage-file` was provided without a valid path"),
+    ),
+  ).toBe(true);
+  expect(isSuppressedExperimentalWarning(warn("ExperimentalWarning", "Some other feature"))).toBe(
+    false,
+  );
+  expect(
+    isSuppressedExperimentalWarning(
+      warn(
+        "DeprecationWarning",
+        "localStorage is not available because --localstorage-file was not provided.",
+      ),
+    ),
+  ).toBe(false);
 });

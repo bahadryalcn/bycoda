@@ -265,3 +265,29 @@ it("passes the exact tracked response consumer through MCP preparation without a
   );
   expect(consume).not.toHaveBeenCalled(); // The mocked RPC has not delivered an actual response.
 });
+
+it("skips session tool bridge lookups for management, utility, and sessionless ACP children", async () => {
+  mocks.bridge.mockResolvedValue({ command: "trusted-host" });
+  const management = new AcpClient(
+    createChildProcessHandle("bycoda-antigravity-probe-1", undefined, "management"),
+    {},
+  );
+  const utility = new AcpClient(
+    createChildProcessHandle("bycoda-antigravity-text-1", undefined, "utility"),
+    {},
+  );
+  const explicit = new AcpClient(
+    createChildProcessHandle("bycoda-antigravity-text-2"),
+    {},
+    { sessionless: true },
+  );
+  const params = { cwd: "/workspace", mcpServers: [] };
+  await management.request("session/new", params);
+  await utility.request("session/new", params);
+  await explicit.request("session/new", params);
+  expect(mocks.bridge).not.toHaveBeenCalled();
+  expect(mocks.logsBridge).not.toHaveBeenCalled();
+  expect(mocks.conversationBridge).not.toHaveBeenCalled();
+  expect(mocks.request).toHaveBeenCalledTimes(3);
+  expect(mocks.request).toHaveBeenLastCalledWith("session/new", params, 0);
+});

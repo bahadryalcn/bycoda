@@ -16694,5 +16694,10 @@
   "https://account.bycoda.codes/appearances/… or share code": "https://account.bycoda.codes/appearances/… ou code de partage",
   "{p0} saves": "{p0} enregistrements",
   "“{p0}” is now public in the community gallery.": "« {p0} » est désormais publique dans la galerie de la communauté.",
-  "“{p0}” is ready to share by link.": "« {p0} » peut maintenant être partagée par lien."
+  "“{p0}” is ready to share by link.": "« {p0} » peut maintenant être partagée par lien.",
+  "No open pull request": "Aucune pull request ouverte",
+  "{p0} wt": "{p0} wt",
+  "Search repositories…": "Rechercher des dépôts…",
+  "No matching repositories": "Aucun dépôt correspondant",
+  "PR": "PR"
 }
