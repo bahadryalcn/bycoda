@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from "react";
 import { useT } from "../i18n";
-import { truncateGraphemes } from "../lib/text/truncate";
 import { Button } from "./Button";
 import { CopyButton } from "./CopyButton";
 import { ChevronDown } from "./icons";
@@ -205,15 +204,11 @@ export function ErrorDetails({
   );
 }
 
-/** Longest raw error shown whole in a row; anything longer or multi-line goes behind Details. */
-export const ERROR_HEADLINE_CHARS = 120;
-
-/** Whether raw error text fits one short line, so it can be shown as written. */
-export function fitsOneLine(error: string): boolean {
-  return error.length <= ERROR_HEADLINE_CHARS && !/[\r\n]/.test(error);
-}
-
-/** First line of raw error text, shortened to fit one row. */
-export function errorHeadline(error: string): string {
-  return truncateGraphemes(error.trimStart().split(/[\r\n]/, 1)[0], ERROR_HEADLINE_CHARS);
-}
+// Headline helpers live with the shared presentation decision; these names stay importable here.
+export {
+  ERROR_HEADLINE_CHARS,
+  ERROR_PROSE_MAX_CHARS,
+  errorHeadline,
+  fitsOneLine,
+  resolveErrorPresentation,
+} from "./errorPresentation";

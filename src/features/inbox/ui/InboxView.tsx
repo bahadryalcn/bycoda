@@ -3,7 +3,7 @@ import { InboxCollectionStatus } from "./InboxCollectionStatus";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
-import { InboxLoadError } from "./InboxLoadError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { RemoteActivityNotices } from "../../sessions/public/RemoteActivityNotices";
 import {
   defaultGithubHiddenProjects,
@@ -971,11 +971,14 @@ export function InboxView({
         </InlineMessage>
       ) : null}
       {sourceError && visibleItems.length > 0 ? (
-        <InboxLoadError
-          error={sourceError}
-          retrying={refreshAction === "retry"}
-          disabled={refreshAction === "toolbar"}
-          onRetry={() => requestRefresh("retry", source === "github")}
+        <ErrorNotice
+          title={t("Could not load.")}
+          detail={sourceError}
+          retry={{
+            onRetry: () => requestRefresh("retry", source === "github"),
+            pending: refreshAction === "retry",
+            disabled: refreshAction === "toolbar",
+          }}
         />
       ) : null}
       <div ref={setListScrollRef} className="min-h-0 flex-1 overflow-hidden flex flex-col">

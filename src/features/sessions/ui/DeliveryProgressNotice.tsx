@@ -8,7 +8,7 @@ import { DeliveryReviewChoice, type DeliveryReviewOutcome } from "./DeliveryRevi
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Check, TriangleAlert } from "../../../shared/ui/icons";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { nextQueueStatus } from "../../connections/public/queueState";
@@ -352,9 +352,9 @@ export function DeliveryProgressNotice({
             onChoose={choose}
           />
           {resolveError ? (
-            <InlineError details={resolveError}>
+            <ErrorNotice variant="inline" detail={resolveError}>
               {t("Could not record your choice. Try again.")}
-            </InlineError>
+            </ErrorNotice>
           ) : null}
         </div>
       );
@@ -381,9 +381,9 @@ export function DeliveryProgressNotice({
           {t("Send again")}
         </Button>
         {resolveError ? (
-          <InlineError details={resolveError}>
+          <ErrorNotice variant="inline" detail={resolveError}>
             {t("Could not record your choice. Try again.")}
-          </InlineError>
+          </ErrorNotice>
         ) : null}
       </div>
     );
@@ -415,9 +415,9 @@ export function DeliveryProgressNotice({
           />
         ) : null}
         {resolveError ? (
-          <InlineError className="mt-1" details={resolveError}>
+          <ErrorNotice variant="inline" className="mt-1" detail={resolveError}>
             {t("Could not record your choice. Try again.")}
-          </InlineError>
+          </ErrorNotice>
         ) : null}
       </TranscriptNotice>
     </div>

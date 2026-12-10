@@ -847,12 +847,10 @@ it("keeps toggle progress on its automation and allows retry after a failed chan
   await act(async () => fail(new Error("Automation unavailable")));
   expect(toggle.hasAttribute("aria-busy")).toBe(false);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Details: Could not update the automation."]')!
-      .click(),
+  // A short readable reason is shown as written under the title, not behind Details.
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Automation unavailable",
   );
-  expect(document.body.textContent).toContain("Automation unavailable");
   await act(async () => toggle.click());
   expect(fakeHost.enable).toHaveBeenCalledTimes(2);
 });
@@ -900,12 +898,7 @@ it("locks editable fields while keeping save feedback focusable", async () => {
   expect(form.getAttribute("aria-busy")).toBe("false");
   expect(name.disabled).toBe(false);
   expect(name.value).toBe("Submitted review");
-  await act(async () =>
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Details: Could not save the automation."]')!
-      .click(),
-  );
-  expect(document.body.textContent).toContain("Save unavailable");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Save unavailable");
   await changeInput(name, "Retry review");
   expect(name.value).toBe("Retry review");
 });

@@ -1,11 +1,8 @@
 import { createContext, useContext, type ComponentProps } from "react";
 import { useT } from "../../../shared/i18n";
-import {
-  ERROR_HEADLINE_CHARS,
-  ErrorDetails,
-  errorHeadline,
-  fitsOneLine,
-} from "../../../shared/ui/ErrorDetails";
+import { errorHeadline } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { Text } from "../../../shared/ui/Text";
 import type { Block } from "../model/session";
 import { sessionErrorPresentation } from "../model/sessionErrorPresentation";
 import {
@@ -14,7 +11,7 @@ import {
   REMOVED_WORKTREE_ERROR,
 } from "../model/sessionIssue";
 import { useFailedTurnRecovery } from "./RetryFailedTurn";
-import { NoticeActionButton, TranscriptNotice } from "./TranscriptNotice";
+import { TranscriptNotice } from "./TranscriptNotice";
 import { UsageLimitNotice } from "./UsageLimitNotice";
 
 export type UsageLimitRecovery = {
@@ -42,32 +39,11 @@ export function modelCreditFailureId(blocks: readonly Block[]): string | undefin
   return block && sessionErrorPresentation(block.text).modelCredits ? block.id : undefined;
 }
 
-const INLINE_PLAIN_MAX_CHARS = 360;
-const INLINE_PLAIN_MAX_LINES = 4;
-const STACK_FRAME_LINE = /^\s*at\s+/;
-
-/** Short plain multi-line errors (e.g. an exit header plus one readable sentence) read directly under the title. */
-function inlinePlainError(text: string): { headline: string; body: string } | undefined {
-  const trimmed = text.trim();
-  if (!trimmed || trimmed.length > INLINE_PLAIN_MAX_CHARS || fitsOneLine(trimmed)) return undefined;
-  const lines = trimmed
-    .split(/\r?\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length < 2 || lines.length > INLINE_PLAIN_MAX_LINES) return undefined;
-  if (lines[0].length > ERROR_HEADLINE_CHARS) return undefined;
-  if (lines.some((line) => STACK_FRAME_LINE.test(line))) return undefined;
-  return {
-    headline: lines[0].replace(/:\s*$/, ""),
-    body: lines.slice(1).join(" "),
-  };
-}
-
 /**
  * The one transcript failure notice: the reason once, with Retry beside it when the turn can be
- * resent. Short plain multi-line messages show their continuation directly under the title;
- * longer or protocol diagnostics expand inline under Details; a usage limit says everything in
- * its title and reset line, so it has no Details.
+ * resent. Readable plain text that fits shows as written (a long one-line reason is a sentence,
+ * not a Details drawer); stack traces, protocol output and very long text show a clean headline
+ * with Details; a usage limit says everything in its title and reset line, so it has no Details.
  */
 export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: string }) {
   const t = useT();
@@ -76,12 +52,11 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
   if (text === REMOVED_WORKTREE_ERROR) text = t("Worktree unavailable");
   const message = sessionErrorPresentation(text);
   const missingPath = isMissingPathError(text);
-  const inlinePlain = !missingPath && !message.detail ? inlinePlainError(text) : undefined;
-  const detail =
-    message.detail ?? (!inlinePlain && (missingPath || !fitsOneLine(text)) ? text : undefined);
-  const summary = inlinePlain
-    ? inlinePlain.headline
-    : errorHeadline(!missingPath && message.summary ? message.summary : t("The last turn failed"));
+  // A provider payload or a missing path has no readable text of its own: it gets a clean sentence and Details.
+  const reason =
+    missingPath || message.detail
+      ? errorHeadline(!missingPath && message.summary ? message.summary : t("The last turn failed"))
+      : undefined;
   if (message.usageLimit) {
     const title = message.modelCredits
       ? t("Usage credits required")
@@ -110,35 +85,25 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
       />
     );
   }
-  const details = detail ? <ErrorDetails title={summary} detail={detail} /> : undefined;
   const recoveryNote =
     recovery && !recovery.retry
       ? t("You did not write all of this turn’s text, so it can’t be retried as yours.")
       : undefined;
-  const noticeDetail =
-    inlinePlain && recoveryNote ? (
-      <>
-        <div>{inlinePlain.body}</div>
-        <div>{recoveryNote}</div>
-      </>
-    ) : (
-      (inlinePlain?.body ?? recoveryNote)
-    );
   return (
-    <TranscriptNotice
-      kind="error"
-      title={summary}
-      detail={noticeDetail}
-      actions={
-        details || recovery?.retry ? (
-          <>
-            {details}
-            {recovery?.retry ? (
-              <NoticeActionButton
-                action={{ label: t("Retry"), onClick: recovery.retry, pending: recovery.pending }}
-              />
-            ) : null}
-          </>
+    <ErrorNotice
+      variant="card"
+      message={reason}
+      detail={text}
+      retry={
+        recovery?.retry
+          ? { onRetry: recovery.retry, label: t("Retry"), pending: recovery.pending }
+          : undefined
+      }
+      extra={
+        recoveryNote ? (
+          <Text as="div" size="caption" tone="secondary">
+            {recoveryNote}
+          </Text>
         ) : undefined
       }
       data-retry-failed-turn={recovery?.retry ? "" : undefined}

@@ -7,6 +7,7 @@ const isErrorLike = (node) =>
 
 const feedbackSinks = new Set([
   "Alert",
+  "ErrorNotice",
   "InlineError",
   "InlineMessage",
   "Text",
@@ -86,7 +87,7 @@ export default defineRule({
   files: ["src/**/*.ts", "src/**/*.tsx"],
   ignores: [...TESTS, "**/*.spec.ts", "**/*.spec.tsx", "src/shared/ui/ErrorDetails*"],
   message:
-    "Show what happened in a translated title and put raw error text in the shared ErrorDetails, or use the existing describe/present error helpers. See K1.",
+    'Show what happened in a translated title. Pass raw text to <ErrorNotice variant="..." detail={...} />, use ErrorDetails for a dedicated disclosure, or use the existing describe/present error helpers. See K1.',
   create(context, report) {
     const setters = new Map();
     const sinks = [];

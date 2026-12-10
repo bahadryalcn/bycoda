@@ -119,15 +119,16 @@ it("never marks replacement diagnostics copied when an earlier write finishes", 
     .mockResolvedValue(undefined);
   const render = async (error: string) =>
     act(async () => root.render(createElement(FailureState, { title: "Failed", error })));
-  await render("First diagnostic");
+  // Stack traces stay behind Show details; a short plain reason would be shown directly instead.
+  await render("First diagnostic\n    at first (a.ts:1:1)");
   await act(async () => button("Show details").click());
   await act(async () => button("Copy details").click());
-  await render("New diagnostic");
+  await render("New diagnostic\n    at second (b.ts:2:2)");
   await act(async () => resolveCopy());
   expect(button("Copied")).toBeUndefined();
   expect(button("Copy details").getAttribute("aria-busy")).not.toBe("true");
   await act(async () => button("Copy details").click());
-  expect(write).toHaveBeenLastCalledWith("Failed\n\nNew diagnostic");
+  expect(write).toHaveBeenLastCalledWith("Failed\n\nNew diagnostic\n    at second (b.ts:2:2)");
   expect(button("Copied")).toBeDefined();
   await render("Third diagnostic");
   expect(button("Copied")).toBeUndefined();

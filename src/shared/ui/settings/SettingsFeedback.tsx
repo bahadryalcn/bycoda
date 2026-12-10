@@ -1,5 +1,7 @@
 import { EmptyState } from "../EmptyState";
 import { ErrorDetails } from "../ErrorDetails";
+import { resolveErrorPresentation } from "../errorPresentation";
+import { Text } from "../Text";
 import { LoadingText } from "../LoadingText";
 import type { ComponentProps, ReactNode } from "react";
 import { Alert } from "../Alert";
@@ -16,7 +18,10 @@ export type SettingsFeedbackProps = {
   secondaryAction?: NoticeAction;
   /** Standard retry action for error/warning states (renders as "Try again" by default). */
   retry?: ComponentProps<typeof InlineError>["retry"];
-  /** Raw technical error text placed behind a copyable Details popover when state is "error". */
+  /**
+   * Raw error text when state is "error". A repeat of the sentence is dropped; on `surface` a short
+   * plain reason reads under the sentence, and long or technical text sits behind copyable Details.
+   */
   details?: string;
   /** For state="empty": distinguishes an empty list from a filter with no matches. */
   emptyKind?: "empty" | "filtered";
@@ -98,12 +103,19 @@ export function SettingsOperationFeedback({
   const dismiss: NoticeAction | undefined = onDismiss
     ? { label: t("Dismiss"), onClick: onDismiss }
     : undefined;
+  // The sentence heads the banner: a repeat is dropped, a short plain reason reads under it, and
+  // only long or technical text goes behind Details.
+  const surfaceError =
+    presentation === "surface" && state === "error"
+      ? resolveErrorPresentation({ title: children, detail: details, surface: "banner" })
+      : undefined;
+  const surfaceReason = surfaceError?.disclosure === undefined ? surfaceError?.body : undefined;
   const surfaceExtra =
     extra ??
-    (state === "error" && details ? (
+    (surfaceError?.disclosure ? (
       <ErrorDetails
         title={typeof children === "string" ? children : t("Error details")}
-        detail={details}
+        detail={surfaceError.disclosure}
       />
     ) : undefined);
   const surfaceRetryAction: NoticeAction | undefined = retry
@@ -128,6 +140,11 @@ export function SettingsOperationFeedback({
           open={onDismiss ? true : undefined}
         >
           {children}
+          {surfaceReason ? (
+            <Text as="span" size="inherit" tone="secondary" className="block select-text">
+              {surfaceReason}
+            </Text>
+          ) : null}
         </Alert>
       ) : state === "error" ? (
         <InlineError

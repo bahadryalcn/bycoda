@@ -4,9 +4,8 @@ import { useId, useState } from "react";
 import { t } from "../../../shared/i18n";
 import { pathKey } from "../../../shared/lib/paths";
 import { Button } from "../../../shared/ui/Button";
-import { InlineMessage } from "../../../shared/ui/InlineError";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
@@ -223,16 +222,7 @@ export function useCrewMachineScope(cwd: string, state: CrewState) {
           </Modal>
         ) : null}
         {projects.error && !projectsShownCentrally ? (
-          <InlineMessage
-            tone="warning"
-            extra={
-              summaryDetails && summaryDetails !== summary ? (
-                <ErrorDetails title={summary} detail={summaryDetails} />
-              ) : undefined
-            }
-          >
-            {summary}
-          </InlineMessage>
+          <ErrorNotice variant="inline" tone="warning" message={summary} detail={summaryDetails} />
         ) : null}
       </div>
     );

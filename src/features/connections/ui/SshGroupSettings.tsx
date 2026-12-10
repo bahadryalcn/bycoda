@@ -15,8 +15,7 @@ import { TextField } from "../../../shared/ui/TextField";
 import { SshIdentityField } from "./SshIdentityField";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { X } from "../../../shared/ui/icons";
 import { sshProvenanceText } from "./sshProvenanceText";
@@ -443,17 +442,11 @@ export function SshGroupSettings({
     >
       <div className="flex min-w-0 flex-col gap-3">
         {problem ? (
-          <Alert
-            tone="danger"
+          <ErrorNotice
+            title={problem.title}
+            detail={problem.details}
             action={initialized ? undefined : { label: t("Retry"), onClick: () => void load() }}
-            extra={
-              problem.details ? (
-                <ErrorDetails title={problem.title} detail={problem.details} />
-              ) : undefined
-            }
-          >
-            {problem.title}
-          </Alert>
+          />
         ) : null}
         <LiveText
           text={notice === "applied" ? t("SSH inheritance updated.") : ""}

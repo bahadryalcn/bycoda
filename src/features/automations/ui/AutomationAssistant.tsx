@@ -4,8 +4,7 @@ import { t, getLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { TextareaField } from "../../../shared/ui/TextareaField";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { SearchableProjectPicker } from "../../projects/ui/SearchableProjectPicker";
@@ -161,17 +160,7 @@ export function AutomationAssistant({
             </span>
           </div>
         </div>
-        {outcome ? (
-          <Alert
-            tone="danger"
-            title={outcome.summary}
-            extra={
-              outcome.details ? (
-                <ErrorDetails title={outcome.summary} detail={outcome.details} />
-              ) : undefined
-            }
-          />
-        ) : null}
+        {outcome ? <ErrorNotice title={outcome.summary} detail={outcome.details} /> : null}
       </div>
     </Modal>
   );

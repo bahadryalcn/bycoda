@@ -6,8 +6,7 @@ import { Text } from "../../../shared/ui/Text";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { ActionHost } from "../../../shared/ui/ActionHost";
 import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { InboxLoadError } from "./InboxLoadError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
@@ -409,10 +408,9 @@ function PrCheckRow({
         <LoadingText inset="row">{t("Loading steps…")}</LoadingText>
       ) : null}
       {error ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
           title={t("Could not load job details.")}
-          extra={<ErrorDetails title={t("Could not load job details.")} detail={error} />}
+          detail={error}
           action={{
             label: t("Retry details"),
             onClick: retryDetails,
@@ -659,7 +657,7 @@ export function InboxPrChecks({
   if (!checks && error) {
     return (
       <div className="flex flex-col items-start gap-2" data-inbox-pr-checks>
-        <InboxLoadError title={t("Could not load the checks.")} error={error} />
+        <ErrorNotice title={t("Could not load the checks.")} detail={error} />
         <Button
           variant="ghost"
           type="button"
@@ -838,22 +836,18 @@ export function InboxPrChecks({
           </Button>
         </div>
       </div>
-      {stale ? (
-        <Alert tone={error ? "danger" : "warning"}>
+      {stale && error ? (
+        <ErrorNotice
+          title={t("Checks refresh failed")}
+          message={t("Saved results may be out of date.")}
+          detail={error}
+          action={{ label: t("Retry loading checks"), onClick: onRefresh, pending: refreshing }}
+        />
+      ) : stale ? (
+        <Alert tone="warning">
           <Text as="p" size="caption" tone="inherit" weight="medium">
-            {error ? t("Checks refresh failed") : t("Checking the latest revision…")}
+            {t("Checking the latest revision…")}
           </Text>
-          {error ? (
-            <>
-              <Text as="p" size="caption" tone="inherit" className="break-words">
-                {t("Saved results may be out of date.")}{" "}
-                <ErrorDetails title={t("Checks refresh failed")} detail={error} />
-              </Text>
-              <Button variant="ghost" loading={refreshing} onClick={onRefresh}>
-                {t("Retry loading checks")}
-              </Button>
-            </>
-          ) : null}
         </Alert>
       ) : null}
       {repair ? (

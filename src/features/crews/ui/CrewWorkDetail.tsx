@@ -11,7 +11,7 @@ import type { HostModelCatalog } from "../../connections/model/protocol";
 import type { CrewDefinition } from "../model/crew";
 import type { CrewRunView } from "../model/crewClient";
 import type { CrewActionError } from "../model/crewActionError";
-import { FailureAlert } from "./FailureAlert";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import {
   crewActivityKnown,
   crewCanStop,
@@ -192,12 +192,12 @@ export function CrewWorkDetail({
       ) : null}
       {error ? (
         <div className="pt-3">
-          <FailureAlert title={error.title} detail={error.detail} />
+          <ErrorNotice title={error.title} detail={error.detail} />
         </div>
       ) : null}
       {run.error ? (
         <div className="pt-3">
-          <FailureAlert tone="warning" title={t("Work stopped with an error")} detail={run.error} />
+          <ErrorNotice tone="warning" title={t("Work stopped with an error")} detail={run.error} />
         </div>
       ) : null}
       <CrewWorkSessions

@@ -2,8 +2,7 @@ import { errorText } from "../../shared/lib/errors";
 import { Text } from "../../shared/ui/Text";
 import { LiveText } from "../../shared/ui/LiveText";
 import { EmptyState } from "../../shared/ui/EmptyState";
-import { Alert } from "../../shared/ui/Alert";
-import { ErrorDetails } from "../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../shared/ui/ErrorNotice";
 import { useConnectionErrorShownCentrally } from "../../shared/ui/connectionErrorGate";
 import { Button } from "../../shared/ui/Button";
 import { InfoPopover } from "../../shared/ui/InfoPopover";
@@ -289,11 +288,7 @@ function ProjectDiagnosticsPanel({
         </InfoPopover>
       </header>
       {error && !shownCentrally ? (
-        <Alert
-          tone="danger"
-          title={t("Could not measure resource usage.")}
-          extra={<ErrorDetails title={t("Could not measure resource usage.")} detail={error} />}
-        />
+        <ErrorNotice title={t("Could not measure resource usage.")} detail={error} />
       ) : null}
       {!sample && !busy && !error ? (
         <EmptyState

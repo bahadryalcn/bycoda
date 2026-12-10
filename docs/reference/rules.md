@@ -77,7 +77,7 @@ fall. Suppress one line only, always with a reason.
 - `bycoda/menu-uses-dropdown` (`src/app/**/*.tsx, src/features/**/*.tsx`)
   - Menus are not built by hand: a Popover holding MenuRow items, or a literal role=menu/menuitem, has no menu role wiring and no arrow-key navigation. Use DropdownMenu from src/shared/ui (items/content) or ContextMenu, which own the role, focus and keyboard behavior.
 - `bycoda/no-raw-error-text` (`src/**/*.ts, src/**/*.tsx`)
-  - Show what happened in a translated title and put raw error text in the shared ErrorDetails, or use the existing describe/present error helpers. See K1.
+  - Show what happened in a translated title. Pass raw text to \<ErrorNotice variant="..." detail={...} />, use ErrorDetails for a dedicated disclosure, or use the existing describe/present error helpers. See K1.
 - `bycoda/safe-timestamp-render` (`src/**, host/**`)
   - `new Date(value).toISOString()` throws a RangeError on an invalid date and takes the whole React tree down. Use `isoTimestamp(value)` from src/shared/lib/time/timestamps.ts, which returns undefined for invalid input.
 - `bycoda/shared-container-appearance` (`src/features/**/*.tsx, src/app/**/*.tsx`)
@@ -275,6 +275,10 @@ fall. Suppress one line only, always with a reason.
   - hand-written animate-spin/pulse/shimmer loading (use Spinner, LoadingText or Skeleton)
 - `lucide-import` (`src/app, src/features, shared stylesheets`)
   - direct lucide-react import outside src/shared/ui/icons.tsx
+- `manual-error-surface` (`TSX in src/app and src/features (excluding tests)`)
+  - A danger Alert, error NoticeCard or error TranscriptNotice passes ErrorDetails in a prop. Use \<ErrorNotice variant="banner" detail={...} /> for a strip or \<ErrorNotice variant="card" detail={...} /> for a card.
+- `manual-error-truncation` (`TS and TSX in src/app and src/features (excluding tests)`)
+  - Feature code truncates error text with truncateGraphemes. Pass the full text to ErrorNotice or resolveErrorPresentation to choose truncation and disclosure.
 - `modal-padded-child` (`src/app, src/features, shared stylesheets`)
   - \<Modal>/\<Sheet> without padding="none" or scroll="none" whose first child adds its own padding (the body already pads; drop the child padding or set padding="none")
 - `motion-literal` (`src/app, src/features, shared stylesheets`)
@@ -305,6 +309,8 @@ fall. Suppress one line only, always with a reason.
   - aria-live= in feature code (use InlineMessage live=, LoadingText, Toast or Alert)
 - `raw-native-control` (`src/app, src/features, shared stylesheets`)
   - raw \<button>/\<input>/\<select>/\<textarea> outside src/shared/ui (use Button, TextField, TextareaField, Select/SearchableSelect, Checkbox; ProgressBar for meters, Tabs/SegmentedControl for choices)
+- `redundant-error-details` (`TSX in src/app and src/features (excluding tests)`)
+  - ErrorDetails repeats text already used as its title or as errorHeadline in the same view. Use \<ErrorNotice variant="..." detail={...} /> to apply resolveErrorPresentation.
 - `role-alert-container` (`src/app, src/features, shared stylesheets`)
   - \<div>/\<small>/\<li>/\<section> role=alert (use the shared inline error)
 - `role-alert-text` (`src/app, src/features, shared stylesheets`)

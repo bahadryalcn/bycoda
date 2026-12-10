@@ -1,7 +1,8 @@
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import { optionalTextAttributes, type TextRoles } from "./Text";
 import { useT } from "../i18n";
-import { ErrorDetails, errorHeadline, fitsOneLine } from "./ErrorDetails";
+import { ErrorDetails } from "./ErrorDetails";
+import { resolveErrorPresentation } from "./errorPresentation";
 import {
   NoticeGlyph,
   NoticeLink,
@@ -129,9 +130,10 @@ export type InlineErrorProps = Omit<InlineMessageProps, "tone" | "children"> & {
   /** The visible sentence. Optional when `details` carries the raw text. */
   children?: ReactNode;
   /**
-   * Raw backend, command or transport text. Without `children`, text that fits one short line shows as
-   * written and anything longer or multi-line shows its first line with a Details link. With `children`,
-   * the raw text always sits behind Details.
+   * Raw backend, command or transport text. Without `children`, plain text that fits one line
+   * (`ERROR_INLINE_MAX_CHARS`) shows as written and anything longer, multi-line or technical shows its
+   * first line with a Details link. With `children`, the raw text sits behind Details unless it only
+   * repeats the sentence.
    */
   details?: string;
 };
@@ -158,31 +160,34 @@ export function InlineError({ details, children, extra, ...props }: InlineErrorP
     details ?? (typeof children === "string" ? children : undefined),
   );
   if (shownCentrally) return null;
-  if (details === undefined || (!hasSummary && fitsOneLine(details))) {
+  const resolved = resolveErrorPresentation({
+    message: hasSummary ? children : undefined,
+    detail: details,
+    surface: "inline",
+  });
+  const sentence = hasSummary ? children : (resolved.body ?? resolved.title ?? details);
+  if (!resolved.disclosure) {
     return (
       <InlineMessage {...props} tone="danger" extra={extra}>
-        {hasSummary ? children : details}
+        {sentence}
       </InlineMessage>
     );
   }
-  const headline = hasSummary ? children : errorHeadline(details);
   return (
     <InlineMessage
       {...props}
       tone="danger"
       extra={
         <>
-          {details && details !== headline ? (
-            <ErrorDetails
-              title={typeof headline === "string" ? headline : undefined}
-              detail={details}
-            />
-          ) : null}
+          <ErrorDetails
+            title={typeof sentence === "string" ? sentence : undefined}
+            detail={resolved.disclosure}
+          />
           {extra ? <> {extra}</> : null}
         </>
       }
     >
-      {headline}
+      {sentence}
     </InlineMessage>
   );
 }

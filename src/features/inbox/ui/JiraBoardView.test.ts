@@ -89,14 +89,6 @@ async function click(text: string) {
   expect(button).toBeDefined();
   await act(async () => button!.click());
 }
-async function openDetails() {
-  const details = [...container.querySelectorAll<HTMLElement>("button")].find((b) =>
-    b.textContent?.startsWith("Details"),
-  );
-  expect(details).toBeDefined();
-  await act(async () => details!.click());
-}
-
 it("names the status on backlog cards only; a kanban column already is the status", () => {
   const card = () => container.querySelector("article")!.textContent;
   expect(card()).toContain("ENG-1");
@@ -240,8 +232,8 @@ it("keeps failed writes visible after reloading the server state", async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "The Jira request failed.",
   );
-  await openDetails();
-  expect(document.querySelector("pre")?.textContent).toBe("Permission denied");
+  // A short readable reason is shown under the title as written, not behind Details.
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Permission denied");
   expect(container.querySelector('section[aria-label="Ready"]')?.textContent).toContain("ENG-1");
 });
 it("does not claim an empty sprint after its refresh failed", async () => {
@@ -257,8 +249,7 @@ it("does not claim an empty sprint after its refresh failed", async () => {
   );
   await click("Refresh");
   expect(sprint().textContent).toContain("Could not load these issues.");
-  await openDetails();
-  expect(document.querySelector("pre")?.textContent).toContain("Sprint unavailable");
+  expect(sprint().textContent).toContain("Sprint unavailable");
   expect(sprint().textContent).not.toContain("Drop issues here");
   expect(sprint().querySelector('[role="alert"]')).not.toBeNull();
 });
@@ -569,8 +560,7 @@ it("keeps loaded issues and offers retry after a later page fails", async () => 
   await click("Load more issues");
   expect(container.textContent).toContain("ENG-1");
   expect(container.textContent).toContain("Could not load these issues.");
-  await openDetails();
-  expect(document.querySelector("pre")?.textContent).toContain("Page unavailable");
+  expect(container.textContent).toContain("Page unavailable");
   expect(container.textContent).toContain("Retry");
 });
 
@@ -605,5 +595,5 @@ it("names the board group and its last verification when a refresh failed over l
   // Which data could not be verified: the group's name, not a generic "data".
   expect(text).toContain("Updates have not been verified.");
   expect(text).not.toContain("Showing last loaded data.");
-  expect(container.querySelector('button[aria-label^="Details: "]')).not.toBeNull();
+  expect(text).toContain("Jira unavailable");
 });

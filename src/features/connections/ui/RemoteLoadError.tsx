@@ -2,6 +2,7 @@ import { Alert } from "../../../shared/ui/Alert";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { NoticeButton, NoticeLink, type NoticeAction } from "../../../shared/ui/Notice";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { t, useLocale } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { useState } from "react";
@@ -173,12 +174,12 @@ export function RemoteLoadError({
       onDismiss={onDismiss}
     >
       {reconnectFailed ? (
-        <InlineMessage
+        <ErrorNotice
+          variant="inline"
           tone="warning"
-          extra={<ErrorDetails title={t("Reconnecting failed")} detail={reconnectError} />}
-        >
-          {t("Reconnecting failed")}
-        </InlineMessage>
+          message={t("Reconnecting failed")}
+          detail={reconnectError}
+        />
       ) : null}
     </Alert>
   );

@@ -108,6 +108,17 @@ shared component or token to use instead, and all of them are listed in [rules.m
 `docs/reference/ui-design-system.md` and the component catalog in
 `docs/reference/ui-components.md`.
 
+### Error presentation
+
+Pass full backend, command or provider text as `detail` on `ErrorNotice`. Choose `inline`,
+`banner`, `card`, `state` or `toast` to fit the surface. Its `resolveErrorPresentation` policy
+shows readable prose that fits, removes repeated text and discloses longer or technical details.
+Use translated copy for the title and any caller-supplied message.
+
+UI drift flags `ErrorDetails` that repeats a title or `errorHeadline` input, manual `ErrorDetails`
+props on error banners and cards, and feature calls to `truncateGraphemes` with error-like inputs.
+`bycoda/no-raw-error-text` checks the visible slots of `ErrorNotice`. Pass raw text through `detail`.
+
 ## Adding or changing a rule
 
 1. Start from a reproducible failure and write the sanctioned helper first, with a focused test.

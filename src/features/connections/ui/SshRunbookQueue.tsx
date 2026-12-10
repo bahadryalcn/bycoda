@@ -6,8 +6,7 @@ import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Modal } from "../../../shared/ui/Modal";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Badge } from "../../../shared/ui/Badge";
 import { refreshSshRunbookQueue, useSshRunbookQueue } from "../model/sshRunbookQueue";
 import {
@@ -93,22 +92,15 @@ export function SshRunbookQueue({ openRequest = 0 }: { openRequest?: number }) {
         <Modal title={t("SSH reviews")} onClose={() => setOpen(false)} size="md">
           <div className="flex min-w-0 flex-col gap-2">
             {error || queue.error ? (
-              <Alert
-                tone="danger"
+              <ErrorNotice
+                title={t("Could not update the SSH review queue.")}
+                detail={error || queue.error}
                 action={
                   error
                     ? undefined
                     : { label: t("Retry"), onClick: () => void operation(refreshSshRunbookQueue) }
                 }
-                extra={
-                  <ErrorDetails
-                    title={t("Could not update the SSH review queue.")}
-                    detail={error || queue.error}
-                  />
-                }
-              >
-                {t("Could not update the SSH review queue.")}
-              </Alert>
+              />
             ) : null}
             {review?.runId ? (
               <div className="flex justify-end">

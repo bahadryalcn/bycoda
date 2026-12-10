@@ -9,6 +9,7 @@ import { BadgeList } from "../../shared/ui/BadgeList";
 import { InfoTooltip } from "../../shared/ui/InfoPopover";
 import { Alert } from "../../shared/ui/Alert";
 import { ErrorDetails } from "../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../shared/ui/ErrorNotice";
 import { useConnectionErrorShownCentrally } from "../../shared/ui/connectionErrorGate";
 import { NumberField } from "../../shared/ui/NumberField";
 import { TextField } from "../../shared/ui/TextField";
@@ -1009,12 +1010,7 @@ function ProjectDevServersPanel({
         </div>
       ) : null}
       {server.error ? (
-        <Alert
-          tone="danger"
-          extra={<ErrorDetails title={t("The server reported an error.")} detail={server.error} />}
-        >
-          {t("The server reported an error.")}
-        </Alert>
+        <ErrorNotice title={t("The server reported an error.")} detail={server.error} />
       ) : null}
       {selectedDetails ? renderDetails(selectedDetails) : null}
     </aside>
@@ -1130,21 +1126,20 @@ function ProjectDevServersPanel({
         </div>
       ) : null}
       {scanError && !scanShownCentrally ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
           title={t("Could not refresh servers.")}
-          action={{
-            label: t("Try again"),
+          message={
+            scan
+              ? t("Showing the last successful scan. Retry to update.")
+              : t("Check the host connection and retry the scan.")
+          }
+          detail={scanError}
+          retry={{
+            onRetry: retryScan,
             pending: operation === "refresh",
             disabled: unavailable("refresh") || (scanning && operation !== "refresh"),
-            onClick: retryScan,
           }}
-          extra={<ErrorDetails title={t("Could not refresh servers.")} detail={scanError} />}
-        >
-          {scan
-            ? t("Showing the last successful scan. Retry to update.")
-            : t("Check the host connection and retry the scan.")}
-        </Alert>
+        />
       ) : null}
       {error ? (
         <Alert

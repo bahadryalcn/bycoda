@@ -4,7 +4,7 @@ import { JiraBoardToolbar } from "./JiraBoardToolbar";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { InboxLoadError } from "./InboxLoadError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SkeletonBar } from "../../../shared/ui/Skeleton";
@@ -983,7 +983,7 @@ export function JiraBoardView({
         ) : null}
         {group.error ? (
           <div className="min-w-0 flex-1">
-            <InboxLoadError title={t("Could not load these issues.")} error={group.error} />
+            <ErrorNotice title={t("Could not load these issues.")} detail={group.error} />
           </div>
         ) : null}
         {group.stale ||
@@ -1094,7 +1094,7 @@ export function JiraBoardView({
       ) : null}
       {error ? (
         <div className="jira-board-error">
-          <InboxLoadError title={t("The Jira request failed.")} error={error} />
+          <ErrorNotice title={t("The Jira request failed.")} detail={error} />
         </div>
       ) : null}
       {pick ? (

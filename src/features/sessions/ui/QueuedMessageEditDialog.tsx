@@ -1,9 +1,8 @@
 import { errorText } from "../../../shared/lib/errors";
 import { describeRemoteError } from "../../connections/public/remoteFailure";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Text } from "../../../shared/ui/Text";
-import { Alert } from "../../../shared/ui/Alert";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { PromptField } from "../../../shared/ui/PromptField";
 import { Button } from "../../../shared/ui/Button";
@@ -1132,15 +1131,7 @@ function QueueEditContent({
             </Text>
           ) : null}
           {feedback ? (
-            <Alert
-              tone="danger"
-              title={feedback.title}
-              extra={
-                feedback.detail ? (
-                  <ErrorDetails title={feedback.title} detail={feedback.detail} />
-                ) : undefined
-              }
-            />
+            <ErrorNotice variant="banner" title={feedback.title} detail={feedback.detail} />
           ) : null}
         </div>
       </Modal>

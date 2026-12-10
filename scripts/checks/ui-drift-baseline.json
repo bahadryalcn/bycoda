@@ -15,8 +15,14 @@
     "src/app/shell/toolNavigation.css": {
       "shared-internal-selector": 4
     },
+    "src/app/shell/useMenuError.tsx": {
+      "manual-error-surface": 1
+    },
     "src/features/assistant/ui/AssistantOwnerQuestions.tsx": {
       "aria-label-without-role": 1
+    },
+    "src/features/assistant/ui/AssistantView.tsx": {
+      "manual-error-surface": 1
     },
     "src/features/assistant/ui/room/Jobs.module.css": {
       "feature-typography": 1
@@ -26,6 +32,15 @@
     },
     "src/features/automations/ui/automations.css": {
       "shared-internal-selector": 2
+    },
+    "src/features/connections/ui/ConnectionsSettings.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/connections/ui/MachineForm.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/connections/ui/RemoveMachineDialog.tsx": {
+      "manual-error-surface": 1
     },
     "src/features/connections/ui/ServerFiles.tsx": {
       "aria-label-without-role": 1
@@ -51,6 +66,12 @@
     "src/features/devices/DevicePanel.css": {
       "shared-internal-selector": 11
     },
+    "src/features/devices/DevicePanel.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/devices/ui/DeviceSetupPanel.tsx": {
+      "manual-error-surface": 1
+    },
     "src/features/files/ui/FilePicker.tsx": {
       "aria-label-without-role": 1
     },
@@ -66,6 +87,9 @@
     },
     "src/features/host-tools/DesktopControlSettings.module.css": {
       "shared-internal-selector": 1
+    },
+    "src/features/host-tools/DevServersPanel.tsx": {
+      "manual-error-surface": 1
     },
     "src/features/host-tools/runtime-logs.css": {
       "shared-internal-selector": 2
@@ -92,7 +116,11 @@
       "surface-style": 1
     },
     "src/features/notes/ui/NotesView.tsx": {
-      "aria-label-without-role": 1
+      "aria-label-without-role": 1,
+      "manual-error-surface": 4
+    },
+    "src/features/notes/ui/SessionNotesPanel.tsx": {
+      "manual-error-surface": 3
     },
     "src/features/notes/ui/notes.css": {
       "shared-internal-selector": 3
@@ -102,6 +130,18 @@
     },
     "src/features/notifications/ui/ProjectNotificationSettings.css": {
       "shared-internal-selector": 4
+    },
+    "src/features/onboarding/ui/OnboardingAccount.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/onboarding/ui/OnboardingAgents.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/onboarding/ui/OnboardingDialog.tsx": {
+      "manual-error-surface": 2
+    },
+    "src/features/onboarding/ui/OnboardingHost.tsx": {
+      "manual-error-surface": 1
     },
     "src/features/onboarding/ui/featureHighlights.css": {
       "shared-internal-selector": 1
@@ -116,6 +156,12 @@
       "feature-typography": 1,
       "shared-internal-selector": 2
     },
+    "src/features/orchestration/ui/OrchestrationPreview.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/orchestration/ui/OrchestrationSidebarAgents.tsx": {
+      "manual-error-surface": 2
+    },
     "src/features/projects/model/projectCodeIcons.ts": {
       "theme-palette-literal": 56
     },
@@ -123,10 +169,21 @@
       "surface-style": 2
     },
     "src/features/providers/ui/GenericAcpSettings.tsx": {
-      "aria-label-without-role": 1
+      "aria-label-without-role": 1,
+      "manual-error-surface": 1
+    },
+    "src/features/providers/ui/HarnessUpdateNotice.tsx": {
+      "manual-error-surface": 2
+    },
+    "src/features/pull-requests/ui/PrGuideTab.tsx": {
+      "manual-error-surface": 1
     },
     "src/features/quick-composer/ui/QuickComposer.tsx": {
-      "aria-label-without-role": 1
+      "aria-label-without-role": 1,
+      "manual-error-surface": 1
+    },
+    "src/features/search/ui/SearchView.tsx": {
+      "manual-error-surface": 1
     },
     "src/features/sessions/ui/AgentTabView.tsx": {
       "surface-style": 1
@@ -258,6 +315,21 @@
       "feature-typography": 3,
       "surface-style": 11
     },
+    "src/features/skills/ui/AutoGroupDialog.tsx": {
+      "manual-error-surface": 2
+    },
+    "src/features/skills/ui/SkillGroupDialogs.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/skills/ui/SkillGroupEditor.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/skills/ui/SkillPicker.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/skills/ui/SkillsPage.tsx": {
+      "manual-error-surface": 1
+    },
     "src/features/social/ui/accounts/accounts.css": {
       "shared-internal-selector": 2
     },
@@ -312,6 +384,9 @@
     "src/features/source-control/ui/GitGraphList.module.css": {
       "feature-typography": 1
     },
+    "src/features/source-control/ui/SwitchBranchDialog.tsx": {
+      "manual-error-surface": 2
+    },
     "src/features/source-control/ui/conflict-layout.css": {
       "feature-typography": 1,
       "shared-internal-selector": 6,
@@ -365,8 +440,23 @@
     "src/features/usage/ui/UsageVisualizations.css": {
       "feature-typography": 1
     },
+    "src/features/voice/model/voiceJobs.ts": {
+      "manual-error-truncation": 1
+    },
+    "src/features/voice/model/voiceToolActivity.ts": {
+      "manual-error-truncation": 1
+    },
+    "src/features/voice/model/voiceWorkspaceInspect.ts": {
+      "manual-error-truncation": 1
+    },
     "src/features/voice/ui/VoiceCompanion.module.css": {
       "spacing-step": 6
+    },
+    "src/features/workspace/ui/TabGroupMenu.tsx": {
+      "manual-error-surface": 1
+    },
+    "src/features/workspaces/ui/WorkspaceRewindPreview.tsx": {
+      "manual-error-surface": 1
     },
     "src/shared/ui/arc/activity-heatmap/activity-heatmap.module.css": {
       "motion-literal": 2,

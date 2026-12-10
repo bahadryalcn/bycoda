@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { t } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
-import { FailureAlert } from "./FailureAlert";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Button } from "../../../shared/ui/Button";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
@@ -89,7 +89,7 @@ export function CrewEditorBanners({
       {error ? (
         // A failed action must be seen even when the roster is scrolled far down.
         <div ref={(element) => element?.scrollIntoView({ block: "nearest" })}>
-          <FailureAlert title={error.summary} detail={error.details} />
+          <ErrorNotice title={error.summary} detail={error.details} />
         </div>
       ) : null}
       {catalogError ? (

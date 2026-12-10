@@ -31,8 +31,8 @@ export type NoticeCardProps = Omit<
   kind?: NoticeCardKind;
   /** Replaces the kind glyph; `null` drops it. */
   icon?: ReactNode | null;
-  /** The short, strong line. */
-  title: ReactNode;
+  /** The short, strong line. Omit only when the body (`children`) is one readable sentence. */
+  title?: ReactNode;
   /** The quieter line under the title. */
   detail?: ReactNode;
   /** Controls under the detail (a Details trigger, a menu, links). */
@@ -111,9 +111,11 @@ export function NoticeCard({
         />
         <errorDetailsInlineContext.Provider value={detailsHost}>
           <div className={styles.body}>
-            <Text as="strong" size="secondary" tone="neutral" weight="medium" className="block">
-              {title}
-            </Text>
+            {title ? (
+              <Text as="strong" size="secondary" tone="neutral" weight="medium" className="block">
+                {title}
+              </Text>
+            ) : null}
             {detail ? (
               <Text as="div" size="caption" tone="secondary" className="tabular-nums">
                 {detail}

@@ -1,8 +1,8 @@
 import { Text } from "../../../../shared/ui/Text";
 import { t } from "../../../../shared/i18n";
-import { truncateGraphemes } from "../../../../shared/lib/text/truncate";
 import { Button } from "../../../../shared/ui/Button";
 import { ErrorDetails } from "../../../../shared/ui/ErrorDetails";
+import { resolveErrorPresentation } from "../../../../shared/ui/errorPresentation";
 import { TriangleAlert } from "../../../../shared/ui/icons";
 import { isMicrophoneBlocked } from "../../model/microphoneAccess";
 import { voiceError } from "../../model/voiceAssistantNotices";
@@ -65,9 +65,9 @@ export function voiceErrorDetail(error: string) {
 
 /** The first line of an error without a sentence of its own. It is shown, never only in Details. */
 export function voiceErrorReason(error: string) {
-  return voiceErrorTitle(error) === t("Voice needs attention")
-    ? truncateGraphemes(error.trim().split("\n", 1)[0]!.trim(), 240)
-    : "";
+  if (voiceErrorTitle(error) !== t("Voice needs attention")) return "";
+  const { title, body } = resolveErrorPresentation({ detail: error, surface: "inline" });
+  return title ?? body ?? "";
 }
 
 /** Whether Reconnect (start the call again) is a sensible next step for this error. */

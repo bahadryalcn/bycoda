@@ -45,6 +45,7 @@ const catalogModule = await import("./ui-catalog.mjs").catch(() => null);
 const defaultRoot = fileURLToPath(new URL("../../", import.meta.url));
 export const baselineFile = "scripts/checks/ui-drift-baseline.json";
 const productScope = "CSS and TSX in src/app and src/features (excluding tests)";
+const productViewScope = "TSX in src/app and src/features (excluding tests)";
 const viewScope = "TSX in src/app, src/features, src/shared (excluding tests)";
 export const ruleScopes = {
   "segmented-options": viewScope,
@@ -56,6 +57,9 @@ export const ruleScopes = {
     "TSX in src/app and src/features; deprecated aliases also in CSS there and in TS/TSX outside src/shared/ui (excluding tests)",
   "aria-label-without-role": "TSX in src/app and src/features (excluding tests)",
   "duplicate-feedback-channel": viewScope,
+  "redundant-error-details": productViewScope,
+  "manual-error-surface": productViewScope,
+  "manual-error-truncation": "TS and TSX in src/app and src/features (excluding tests)",
   "button-manual-pending": "TSX in src/app and src/features (excluding tests)",
   "nested-card": "TSX in src/app, src/features, src/shared (excluding tests)",
   "hover-only-reveal": "TSX in src/features, src/shared (excluding tests)",
@@ -92,6 +96,12 @@ export const rules = {
     "aria-label on a div without a semantic role (use a named semantic element or associate the label with its intended control)",
   "duplicate-feedback-channel":
     "one operation, pending action, or disabled control repeats the same status across feedback channels (keep one visible owner: never spin two buttons for the same loading flag, nest a Spinner inside a loading Button/InlineAction, or pair a loading Button with a sibling running StatusBadge/StatusText/Badge/LiveText/LoadingText)",
+  "redundant-error-details":
+    'ErrorDetails repeats text already used as its title or as errorHeadline in the same view. Use <ErrorNotice variant="..." detail={...} /> to apply resolveErrorPresentation.',
+  "manual-error-surface":
+    'A danger Alert, error NoticeCard or error TranscriptNotice passes ErrorDetails in a prop. Use <ErrorNotice variant="banner" detail={...} /> for a strip or <ErrorNotice variant="card" detail={...} /> for a card.',
+  "manual-error-truncation":
+    "Feature code truncates error text with truncateGraphemes. Pass the full text to ErrorNotice or resolveErrorPresentation to choose truncation and disclosure.",
   "button-manual-pending":
     "Button shows its pending state by hand (use loading with loadingLabel instead of a label swap, and startIcon instead of an icon child)",
   "nested-card":

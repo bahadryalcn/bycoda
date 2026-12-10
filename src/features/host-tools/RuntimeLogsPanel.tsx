@@ -62,7 +62,7 @@ import {
   type ToolsDraftScope,
 } from "./toolsDraftTransfer";
 import { runtimeLogDisplayLevel, type RuntimeLogDisplayLevel } from "./runtimeLogPresentation";
-import { ErrorDetails } from "../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../shared/ui/ErrorNotice";
 import { toolPreferences } from "./model/toolPreferences";
 import "./runtime-logs.css";
 
@@ -984,18 +984,20 @@ function ScopedRuntimeLogsPanel({
         </Popover>
       ) : null}
       {error ? (
-        <Alert tone="danger" extra={<ErrorDetails detail={error} />}>
-          {t("Could not read logs. Check the host connection and retry.")}
-        </Alert>
+        <ErrorNotice
+          message={t("Could not read logs. Check the host connection and retry.")}
+          detail={error}
+        />
       ) : null}
       {actionError ? (
-        <Alert tone="danger" extra={<ErrorDetails detail={actionError} />}>
-          <p>
-            {actionError.includes("ERR_CONNECTION_REFUSED")
+        <ErrorNotice
+          message={
+            actionError.includes("ERR_CONNECTION_REFUSED")
               ? t("Website is not running. Start it in Development servers, then try again.")
-              : t("The action failed. Check the details and retry.")}
-          </p>
-        </Alert>
+              : t("The action failed. Check the details and retry.")
+          }
+          detail={actionError}
+        />
       ) : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
 

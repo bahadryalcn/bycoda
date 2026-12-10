@@ -188,13 +188,8 @@ it("keeps cached rows visible with a provider failure and clears the warning aft
   const alert = container.querySelector('[role="alert"]')!;
   expect(alert.textContent).toContain("Could not load.");
   expect(alert.querySelector("details")).toBeNull();
-  expect(alert.textContent).not.toContain("GitHub unavailable");
-  const detailsButton = [...alert.querySelectorAll("button")].find((button) =>
-    button.textContent?.startsWith("Details"),
-  )!;
-  await act(async () => detailsButton.click());
-  expect(document.querySelector("pre")?.textContent).toContain("GitHub unavailable");
-  await act(async () => detailsButton.click());
+  // A short readable reason is shown under the title as written, not behind Details.
+  expect(alert.textContent).toContain("GitHub unavailable");
   failed = false;
   await act(async () => refresh().click());
   expect(

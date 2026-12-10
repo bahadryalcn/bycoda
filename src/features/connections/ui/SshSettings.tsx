@@ -18,7 +18,7 @@ import { TextareaField } from "../../../shared/ui/TextareaField";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { connectionProblem } from "../model/connectionReason";
 import {
@@ -244,22 +244,15 @@ export function SshSettings({
               ) : null}
             </div>
             {agentInventory.error ? (
-              <Alert
-                tone="danger"
+              <ErrorNotice
+                title={t("Could not read the SSH agent.")}
+                detail={agentInventory.error}
                 action={{
                   label: t("Retry"),
                   onClick: agentInventory.retry,
                   pending: agentInventory.loading,
                 }}
-                extra={
-                  <ErrorDetails
-                    title={t("Could not read the SSH agent.")}
-                    detail={agentInventory.error}
-                  />
-                }
-              >
-                {t("Could not read the SSH agent.")}
-              </Alert>
+              />
             ) : null}
             {agent ? (
               <Text as="div" tone="inherit" className="mbs-2">
@@ -308,22 +301,15 @@ export function SshSettings({
               aria-label={t("Search SSH keys…")}
             />
             {keyInventory.error ? (
-              <Alert
-                tone="danger"
+              <ErrorNotice
+                title={t("Could not load the SSH keys.")}
+                detail={keyInventory.error}
                 action={{
                   label: t("Retry"),
                   onClick: keyInventory.retry,
                   pending: keyInventory.loading,
                 }}
-                extra={
-                  <ErrorDetails
-                    title={t("Could not load the SSH keys.")}
-                    detail={keyInventory.error}
-                  />
-                }
-              >
-                {t("Could not load the SSH keys.")}
-              </Alert>
+              />
             ) : null}
             {keyInventory.loading && keys.length === 0 ? <LoadingText className="mbs-2" /> : null}
             {!keyInventory.loading && !keyInventory.error && keys.length === 0 ? (
@@ -401,19 +387,15 @@ export function SshSettings({
             />
             {hostInventory.loading ? <LoadingText /> : null}
             {hostsError ? (
-              <Alert
-                tone="danger"
+              <ErrorNotice
+                title={t("Could not load the known hosts.")}
+                detail={hostsError}
                 action={{
                   label: t("Retry"),
                   onClick: hostInventory.retry,
                   pending: hostInventory.loading,
                 }}
-                extra={
-                  <ErrorDetails title={t("Could not load the known hosts.")} detail={hostsError} />
-                }
-              >
-                {t("Could not load the known hosts.")}
-              </Alert>
+              />
             ) : null}
             {!hosts.length && !hostInventory.loading && !hostsError ? (
               <EmptyState size="inline" description={t("No known hosts yet.")} />

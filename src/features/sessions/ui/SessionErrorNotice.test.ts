@@ -60,7 +60,7 @@ it("shows a short multi-line plain error directly under the title without a Deta
   expect(alert.textContent).toContain(
     "Usage credits need to be set up for your account. Run /model to review and enable.",
   );
-  expect(host.querySelector("button")).toBeNull();
+  expect(host.querySelector("button[aria-expanded]")).toBeNull();
 });
 
 it("shows an unknown plain error exactly without generic replacement or hidden detail", async () => {
@@ -68,6 +68,28 @@ it("shows an unknown plain error exactly without generic replacement or hidden d
   await act(async () => root.render(createElement(SessionErrorNotice, { text })));
   expect(host.querySelector('[role="alert"]')?.textContent).toBe(text);
   expect(host.querySelector("button")).toBeNull();
+});
+
+it("shows a 200+ character single-line plain reason whole without a Details toggle", async () => {
+  const text =
+    "Claude Code can't use your Claude subscription, usually because a payment is past due · Pay or renew at https://claude.ai/settings/billing (if you just paid, try again shortly), or use an Anthropic API key instead";
+  expect(text.length).toBeGreaterThan(200);
+  await act(async () => root.render(createElement(SessionErrorNotice, { text })));
+  const alert = host.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toContain(text);
+  expect(host.querySelector("button[aria-expanded]")).toBeNull();
+  expect(
+    [...host.querySelectorAll("button")].some((b) => /details/i.test(b.textContent ?? "")),
+  ).toBe(false);
+});
+
+it("keeps a stack trace behind Details with a clean headline", async () => {
+  const raw = "Error: spawn failed\n    at connect (shop.js:1)\n    at run (shop.js:9)";
+  await act(async () => root.render(createElement(SessionErrorNotice, { text: raw })));
+  expect(host.textContent).toContain("Error: spawn failed");
+  expect(host.textContent).not.toContain("at connect");
+  await act(async () => host.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+  expect(host.querySelector('[role="region"] pre')?.textContent).toBe(raw);
 });
 
 it("keeps long raw diagnostics complete while the summary stays short", async () => {

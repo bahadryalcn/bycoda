@@ -6,6 +6,7 @@ import {
   type EmptyStateProps as ArcEmptyStateProps,
 } from "./arc/empty-state/empty-state";
 import { InlineError } from "./InlineError";
+import { resolveErrorPresentation } from "./errorPresentation";
 import { NoticeButton, type NoticeAction } from "./Notice";
 import { Button } from "./Button";
 import { copyText } from "../../platform/tauri/clipboard";
@@ -118,6 +119,19 @@ export function FailureState({
   const retryGuard = useRef(false);
   const preview = useRef<HTMLPreElement>(null);
   const full = errorText(error ?? "");
+  // A short plain reason reads as the description; only long or technical text hides behind Details.
+  const resolved =
+    error === undefined
+      ? undefined
+      : resolveErrorPresentation({ title, message: description, detail: full, surface: "state" });
+  const shownTitle = title || resolved?.title || "";
+  const hasDescription =
+    description !== undefined &&
+    description !== null &&
+    description !== false &&
+    description !== "";
+  const shownDescription = hasDescription ? description : resolved?.body;
+  const disclosed = resolved?.disclosure !== undefined;
   const copyFeedback = useCopyFeedback({ resetKeys: [title, full] });
   const copy = copyFeedback.status;
   const truncated = full.length > FAILURE_PREVIEW_CHARS;
@@ -129,7 +143,7 @@ export function FailureState({
   const shownCentrally = useConnectionErrorShownCentrally(fullScreen ? undefined : error);
 
   function copyDetails() {
-    copyFeedback.copy(() => copyText(`${title}\n\n${full}`));
+    copyFeedback.copy(() => copyText(shownTitle ? `${shownTitle}\n\n${full}` : full));
   }
   async function retry() {
     if (retryGuard.current || retrying || !onRetry) return;
@@ -246,10 +260,10 @@ export function FailureState({
           <div className={styles.heading}>
             {icon}
             <Heading id={titleId} className={styles.title}>
-              {title}
+              {shownTitle}
             </Heading>
           </div>
-          <p className={styles.description}>{description}</p>
+          <p className={styles.description}>{shownDescription}</p>
         </div>
         <div className={styles.actions}>
           {onRetry ? (
@@ -266,7 +280,7 @@ export function FailureState({
           {action ? <NoticeButton action={action} /> : null}
           {secondaryAction ? <NoticeButton action={secondaryAction} /> : null}
           {extra}
-          {error !== undefined ? (
+          {disclosed ? (
             <Button
               variant="ghost"
               size="sm"
@@ -279,7 +293,7 @@ export function FailureState({
             </Button>
           ) : null}
         </div>
-        {error !== undefined && details && (
+        {disclosed && details && (
           <div id={detailsId} className={styles.details}>
             <div className={styles.detailsHeader}>
               <span className={styles.detailsLabel}>{t("Technical details")}</span>
