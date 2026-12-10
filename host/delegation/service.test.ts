@@ -6,6 +6,7 @@ import type { HostModelCatalog } from "../../src/features/connections/model/prot
 import type { Block, Session } from "../../src/features/sessions/model/session";
 import {
   CROSS_ADVISOR_KEY,
+  CROSS_SUBAGENT_MAX_EFFORT_KEY,
   CROSS_SUBAGENTS_KEY,
   DELEGATION_CHAT_ONLY_KEY,
   DELEGATION_LIMITS,
@@ -1157,6 +1158,28 @@ describe("agents.cancel and parent cancel", () => {
     });
   });
 
+  it("cancels several runs with runIds and reports one failure without hiding the rest", async () => {
+    setup({ subagents: [codexFive] });
+    const first = await delegate("req-1");
+    const second = await delegate("req-2");
+    const result = (await call("agents.cancel", {
+      runIds: [first.runId, "missing-run", second.runId],
+    })) as { runs: Array<Record<string, unknown>> };
+    expect(result.runs).toMatchObject([
+      { runId: first.runId, status: "cancelled" },
+      { runId: "missing-run", error: expect.stringContaining("not found") },
+      { runId: second.runId, status: "cancelled" },
+    ]);
+    await expect(call("agents.cancel", {})).rejects.toThrow("exactly one");
+    await expect(
+      call("agents.cancel", { runId: first.runId, runIds: [first.runId] }),
+    ).rejects.toThrow("exactly one");
+    await expect(call("agents.cancel", { runIds: [first.runId, first.runId] })).rejects.toThrow(
+      "unique",
+    );
+    await expect(call("agents.cancel", { runIds: [] })).rejects.toThrow("1 to 20");
+  });
+
   it("starts no queued background launch for a stopped or interrupted parent", async () => {
     setup({ subagents: [codexFive] });
     const parentEntry = host.entries.get("parent")!;
@@ -1566,6 +1589,122 @@ describe("continuations and multi-wait", () => {
       );
       await expect(replyMany([])).rejects.toThrow("1 to 20");
     });
+  });
+
+  it("supports notifyOnCompletion override on agents.reply and enforces Work parent guard", async () => {
+    setup({ subagents: [codexFive] });
+    const first = await delegate("first");
+    host.finish(String(first.sessionId), "Round 1");
+    expect((await delegation.store.find(String(first.runId)))?.notifyOnCompletion).toBeUndefined();
+
+    // Opt in to completion notices on reply (also works after cancel flipped notifyOnCompletion off).
+    await call("agents.reply", {
+      runId: first.runId,
+      requestId: "opt-in",
+      message: "Round 2",
+      notifyOnCompletion: true,
+    });
+    expect((await delegation.store.find(String(first.runId)))?.notifyOnCompletion).toBe(true);
+    // Changing notifyOnCompletion with the same requestId is rejected as a different payload.
+    await expect(
+      call("agents.reply", {
+        runId: first.runId,
+        requestId: "opt-in",
+        message: "Round 2",
+        notifyOnCompletion: false,
+      }),
+    ).rejects.toThrow("different payload");
+
+    // Explicit false opts back out.
+    host.finish(String(first.sessionId), "Round 2 done");
+    await call("agents.reply", {
+      runId: first.runId,
+      requestId: "opt-out",
+      message: "Round 3",
+      notifyOnCompletion: false,
+    });
+    expect((await delegation.store.find(String(first.runId)))?.notifyOnCompletion).toBe(false);
+
+    // Work-owned child cannot opt in to background completion on reply.
+    host.finish(String(first.sessionId), "Round 3 done");
+    await delegation.store.patch(String(first.runId), { rootWorkId: "work-root-1" });
+    const sendsBefore = host.commandsOf("send").length;
+    await expect(
+      call("agents.reply", {
+        runId: first.runId,
+        requestId: "work-bg",
+        message: "Round 4",
+        notifyOnCompletion: true,
+      }),
+    ).rejects.toThrow("Unattended Work parents");
+    expect(host.commandsOf("send")).toHaveLength(sendsBefore);
+  });
+
+  it("supports subagent effort override capped by ceiling on agents.reply and refuses advisor effort", async () => {
+    setup({ subagents: [codexFive], advisor: codexSix });
+    deps.models = async () => ({
+      ...catalog,
+      models: {
+        ...catalog.models,
+        codex: [
+          catalog.models.codex![0]!,
+          {
+            ...catalog.models.codex![1]!,
+            settings: [
+              {
+                id: "reasoningEffort",
+                label: "Reasoning",
+                kind: "select",
+                value: "medium",
+                options: [
+                  { value: "low", label: "Low" },
+                  { value: "medium", label: "Medium" },
+                  { value: "high", label: "High" },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const sub = await delegate("sub-effort", { effort: "low" });
+    host.finish(String(sub.sessionId), "Done low");
+    await call("agents.reply", {
+      runId: sub.runId,
+      requestId: "raise-effort",
+      message: "Go deeper",
+      effort: "high",
+    });
+    const configured = host.commandsOf("configure").at(-1)!;
+    expect(configured.modelSettings).toMatchObject({ reasoningEffort: "high" });
+    expect((await delegation.store.find(String(sub.runId)))?.modelSettings).toMatchObject({
+      reasoningEffort: "high",
+    });
+
+    // Effort ceiling clamps an explicit reply effort override.
+    host.finish(String(sub.sessionId), "Done high");
+    host.entries.get("parent")!.session.modelSettings[CROSS_SUBAGENT_MAX_EFFORT_KEY] = "medium";
+    await call("agents.reply", {
+      runId: sub.runId,
+      requestId: "clamped-effort",
+      message: "Check again",
+      effort: "high",
+    });
+    expect(host.commandsOf("configure").at(-1)!.modelSettings).toMatchObject({
+      reasoningEffort: "medium",
+    });
+
+    // Advisors match the parent's effort and refuse an explicit override.
+    const adv = await consult("adv-1");
+    host.finish(String(adv.sessionId), "Opinion");
+    await expect(
+      call("agents.reply", {
+        runId: adv.runId,
+        requestId: "adv-effort",
+        message: "Follow up",
+        effort: "high",
+      }),
+    ).rejects.toThrow("Advisors match the parent's effort");
   });
 
   it("rejects running, approval-blocked, foreign and recursive replies", async () => {

@@ -434,15 +434,24 @@ describe("canonical tool contracts", () => {
   });
 });
 
-it("reports reply execution, cancellation and idempotency", () => {
+it("reports reply and send execution, readback, cancellation and idempotency", () => {
   const entries = createManagedToolCatalog("conversation", [
     tool("agents.reply", false, { requestId: text, runId: text, message: text }),
-    tool("agents.cancel", false),
+    tool("agents.send", false, { requestId: text, runId: text, message: text }),
+    tool("agents.wait", true, { runId: text }),
+    tool("agents.list", true, {}),
+    tool("agents.cancel", false, { runId: text }),
   ]);
   expect(entries.find((entry) => entry.action === "agents.reply")).toMatchObject({
     effects: ["execution", "local-state"],
+    readback: ["conversation:agents.wait", "conversation:agents.list"],
     cancellation: ["conversation:agents.cancel"],
-    retry: { mode: "same-request" },
+    retry: { mode: "same-request", persistence: "operation-contract" },
+  });
+  expect(entries.find((entry) => entry.action === "agents.send")).toMatchObject({
+    effects: ["execution", "local-state"],
+    readback: ["conversation:agents.list"],
+    retry: { mode: "same-request", persistence: "operation-contract" },
   });
 });
 

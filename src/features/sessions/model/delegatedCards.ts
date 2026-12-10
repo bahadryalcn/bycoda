@@ -66,7 +66,9 @@ function parseDelegateCall(block: Block): DelegateCall | undefined {
   const sessionIds: string[] = [];
   try {
     const detail: unknown = JSON.parse(block.tool?.detail ?? "");
-    const runs = (detail as { runs?: unknown } | null)?.runs;
+    const runs =
+      (detail as { runs?: unknown; replies?: unknown } | null)?.runs ??
+      (detail as { replies?: unknown } | null)?.replies;
     for (const run of Array.isArray(runs) ? runs : [detail]) {
       const id = (run as { sessionId?: unknown } | null)?.sessionId;
       if (typeof id === "string" && id) sessionIds.push(id);

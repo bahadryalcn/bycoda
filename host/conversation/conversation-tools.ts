@@ -1163,6 +1163,23 @@ export function sessionConversationToolCatalog() {
   return conversationToolCatalog(true).filter((tool) => !isRoomOnlyConversationAction(tool.action));
 }
 
+const PROTECTED_IDENTITY_FIELDS = new Set([
+  "projectId",
+  "sessionId",
+  "session",
+  "environmentId",
+  "hostId",
+  "machineId",
+  "principal",
+  "caller",
+  "token",
+  "authorization",
+  "endpoint",
+  "cwd",
+  "worktreeCwd",
+]);
+const SAFE_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+
 function validate(schema: any, value: any, path: string): void {
   if (Array.isArray(schema.type)) {
     return validate(
@@ -1207,28 +1224,41 @@ function validate(schema: any, value: any, path: string): void {
         throw new Error("Object exceeds the management input limit.");
       return;
     }
-    if (Object.keys(value).some((key) => !Object.hasOwn(schema.properties, key))) {
+    const unexpected = Object.keys(value).filter((key) => !Object.hasOwn(schema.properties, key));
+    if (unexpected.length) {
       const allowedFields = Object.keys(schema.properties);
       const allowedHint = allowedFields.length
         ? ` Allowed fields: ${allowedFields.join(", ")}.`
         : " This action takes no fields.";
-      throw new Error(
-        `${path}: unknown or protected field. Identity is assigned by the host.${allowedHint}`,
-      );
+      const safeNames = unexpected.filter((key) => SAFE_FIELD_NAME.test(key));
+      const named = safeNames.length
+        ? ` (${safeNames.slice(0, 5).join(", ")}${safeNames.length > 5 ? ", ..." : ""})`
+        : "";
+      const identityNote = unexpected.some((key) => PROTECTED_IDENTITY_FIELDS.has(key))
+        ? " Identity is assigned by the host."
+        : "";
+      throw new Error(`${path}: unknown or protected field${named}.${identityNote}${allowedHint}`);
     }
     for (const key of schema.required ?? [])
       if (!Object.hasOwn(value, key)) throw new Error(`Missing ${key} at ${path}.`);
     for (const key of Object.keys(value))
       validate(schema.properties[key], value[key], `${path}.${key}`);
   } else if (schema.type === "string") {
-    if (
-      typeof value !== "string" ||
-      value.length < (schema.minLength ?? 0) ||
-      value.length > (schema.maxLength ?? Infinity) ||
-      (schema.pattern && !new RegExp(schema.pattern).test(value)) ||
-      value.includes("\0")
-    )
-      throw new Error(`${path}: invalid text field.`);
+    if (typeof value !== "string" || value.includes("\0"))
+      throw new Error(`${path}: expected a text string.`);
+    const min = schema.minLength ?? 0;
+    const max = schema.maxLength ?? Infinity;
+    if (value.length < min || value.length > max) {
+      const bounds =
+        Number.isFinite(max) && min > 0
+          ? `${min} to ${max} characters`
+          : Number.isFinite(max)
+            ? `at most ${max} characters`
+            : `at least ${min} characters`;
+      throw new Error(`${path}: invalid text length. Expected ${bounds}.`);
+    }
+    if (schema.pattern && !new RegExp(schema.pattern).test(value))
+      throw new Error(`${path}: invalid text format. Expected pattern ${schema.pattern}.`);
   } else if (schema.type === "number" || schema.type === "integer") {
     if (
       typeof value !== "number" ||
@@ -1253,8 +1283,18 @@ function validate(schema: any, value: any, path: string): void {
       throw new Error(`Invalid numeric field ${path}. Expected ${expected}${bounds}.${recovery}`);
     }
   } else if (schema.type === "array") {
-    if (!Array.isArray(value) || value.length < schema.minItems || value.length > schema.maxItems)
-      throw new Error(`${path}: invalid list.`);
+    if (!Array.isArray(value)) throw new Error(`${path}: expected a list.`);
+    const min = schema.minItems ?? 0;
+    const max = schema.maxItems ?? Infinity;
+    if (value.length < min || value.length > max) {
+      const bounds =
+        Number.isFinite(max) && min > 0
+          ? `${min} to ${max} items`
+          : Number.isFinite(max)
+            ? `at most ${max} items`
+            : `at least ${min} items`;
+      throw new Error(`${path}: invalid list length. Expected ${bounds}.`);
+    }
     if (
       schema.uniqueItems &&
       new Set(value.map((item: unknown) => JSON.stringify(item))).size !== value.length

@@ -486,7 +486,7 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
   if (/^pullRequests\.(checks\.rerun|update|respond|review|merge)$/.test(action))
     return ["external-write"];
   if (
-    /^(agents\.(delegate|consult|reply|cancel)|sessions\.(start|message)|devServers\.(start|stop|restart|kill)|images\.generate|terminals\.(write|interrupt|close|create)|devices\.(start|boot|action|preview)|tasks\.(start|retry|stop|review\.recheck)|crews\.(start|assign|member\.ask|respond|answer|stop)|automations\.(runNow|stopRun)|stewards\.(runNow|stopRun)|logs\.monitors\.(start|stop)|epics\.(create|replan|cancel)|(browser|devices)\.recording\.(start|stop))$/.test(
+    /^(agents\.(delegate|consult|reply|cancel|send)|sessions\.(start|message)|devServers\.(start|stop|restart|kill)|images\.generate|terminals\.(write|interrupt|close|create)|devices\.(start|boot|action|preview)|tasks\.(start|retry|stop|review\.recheck)|crews\.(start|assign|member\.ask|respond|answer|stop)|automations\.(runNow|stopRun)|stewards\.(runNow|stopRun)|logs\.monitors\.(start|stop)|epics\.(create|replan|cancel)|(browser|devices)\.recording\.(start|stop))$/.test(
       action,
     )
   )
@@ -569,7 +569,7 @@ function buildManagedToolCatalog(
         requestFields.length &&
         (/^crews\.(start|assign|member\.ask|request|resolve|respond|answer)$/.test(action) ||
           action.startsWith("inbox.") ||
-          /^agents\.(delegate|consult|reply)$/.test(action) ||
+          /^agents\.(delegate|consult|reply|send)$/.test(action) ||
           action === "devices.preview" ||
           action === "devices.recording.start" ||
           action === "terminals.create" ||
@@ -639,6 +639,9 @@ function buildManagedToolCatalog(
       if (action === "mcp.apply" || action === "mcp.setEnabled") readback = ["mcp.list"];
       if (action === "sessions.start" || action === "sessions.message")
         readback = ["sessions.read"];
+      if (/^agents\.(delegate|consult|reply|cancel)$/.test(action))
+        readback = ["agents.wait", "agents.list"];
+      else if (action === "agents.send") readback = ["agents.list"];
       if (/^pullRequests\.(link|unlink|watch|unwatch)$/.test(action))
         readback = ["pullRequests.linked"];
       else if (/^pullRequests\.(create|update|respond|review|merge|checks\.rerun)$/.test(action))
@@ -803,7 +806,14 @@ function nextCursor(key: string, offset: number, total: number) {
   return offset < total ? `v1:${key}:${offset}` : null;
 }
 const ACTION_ALIASES: Record<string, string> = {
-  "conversation:agents.send": "ask parent message reply",
+  "conversation:agents.options": "subagent advisor models list available delegate",
+  "conversation:agents.delegate": "subagent spawn child worker background parallel",
+  "conversation:agents.consult": "advisor second opinion review",
+  "conversation:agents.reply": "continue resume followup follow up subagent child",
+  "conversation:agents.wait": "subagent status result poll check child",
+  "conversation:agents.cancel": "stop abort kill subagent child",
+  "conversation:agents.list": "subagents children group siblings parent",
+  "conversation:agents.send": "ask parent sibling message steer queue",
   "conversation:devServers.start":
     "metro expo vite next webpack nuxt astro watcher watch daemon background process serve",
   "conversation:devServers.list": "metro expo vite next ports running background process",
@@ -879,9 +889,10 @@ export function searchManagedTools(entries: readonly ManagedTool[], input: ToolS
 
 /** A compact first page can carry complete schemas. Larger ones include a compact TS signature and a describe continuation. */
 export function searchHubTools(entries: readonly ManagedTool[], input: ToolSearchInput = {}) {
-  const page = searchManagedTools(entries, { ...input, limit: input.limit ?? 5 });
+  const defaultLimit = input.family ? 10 : 8;
+  const page = searchManagedTools(entries, { ...input, limit: input.limit ?? defaultLimit });
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  let remaining = 4_000;
+  let remaining = 6_000;
   return {
     ...page,
     tools: page.tools.map((tool) => {

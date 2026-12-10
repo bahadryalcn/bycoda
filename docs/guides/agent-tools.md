@@ -772,11 +772,11 @@ stopped child keeps the work it has already done, so check its files before cont
 
 The assistant chooses each subagent's effort by the difficulty of its part, up to the
 highest level the model offers; a run with no effort named uses the model's default. Advisors match the main model's reasoning level, or the closest offered
-level. The assistant answers a finished child's question with `agents.reply`, keeping
-the same conversation context. Follow-ups can update earlier task instructions;
+level. The assistant continues one or several finished children with `agents.reply`, keeping
+the same conversation context and optionally updating background completion notices or subagent effort. Follow-ups can update earlier task instructions;
 advisor read-only access and child authority limits still apply. Approvals still
 need your answer in the child panel.
-The assistant can wait for up to 16 runs together: up to 240 seconds for Claude,
+The assistant can wait for up to 16 runs together (or stop up to 20 with `agents.cancel`): up to 240 seconds for Claude,
 Codex and Grok, or 50 seconds for other providers.
 
 Child cards and the activity dock follow each child's own execution status after
