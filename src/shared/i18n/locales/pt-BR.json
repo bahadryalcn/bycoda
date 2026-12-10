@@ -508,5 +508,15 @@
   "What to apply": "O que aplicar",
   "Apply without image": "Aplicar sem imagem",
   "Save without image": "Salvar sem imagem",
-  "Could not download the background image. Nothing was changed.": "Não foi possível baixar a imagem de fundo. Nada foi alterado."
+  "Could not download the background image. Nothing was changed.": "Não foi possível baixar a imagem de fundo. Nada foi alterado.",
+  "Main": "Principal",
+  "Provider subagent": "Subagente do provedor",
+  "Delegated": "Delegado",
+  "Agent role": "Papel do agente",
+  "1 subagent": "1 subagente",
+  "{p0} subagents": "{p0} subagentes",
+  "own {p0}": "próprio {p0}",
+  "Whole period": "Período completo",
+  "Usage is limited to its newest records. Select a shorter interval.": "O uso é limitado aos registros mais recentes. Selecione um intervalo menor.",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "As sessões e seus subagentes vêm do registro de uso do Host. Os totais de uma sessão pai incluem seus subagentes; o tempo próprio do agente os exclui."
 }

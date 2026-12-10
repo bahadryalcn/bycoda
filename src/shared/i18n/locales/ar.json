@@ -16729,5 +16729,15 @@
   "What to apply": "ما تريد تطبيقه",
   "Apply without image": "التطبيق بدون صورة",
   "Save without image": "الحفظ بدون صورة",
-  "Could not download the background image. Nothing was changed.": "تعذّر تنزيل صورة الخلفية. لم يتغير شيء."
+  "Could not download the background image. Nothing was changed.": "تعذّر تنزيل صورة الخلفية. لم يتغير شيء.",
+  "Main": "رئيسي",
+  "Provider subagent": "وكيل فرعي للمزوّد",
+  "Delegated": "مفوَّض",
+  "Agent role": "دور الوكيل",
+  "1 subagent": "وكيل فرعي واحد",
+  "{p0} subagents": "{p0} وكلاء فرعيون",
+  "own {p0}": "{p0} الخاص",
+  "Whole period": "الفترة كاملة",
+  "Usage is limited to its newest records. Select a shorter interval.": "الاستخدام مقتصر على أحدث السجلات. اختر فترة أقصر.",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "تأتي الجلسات ووكلاؤها الفرعيون من سجل استخدام Host. تشمل إجماليات الجلسة الأم وكلاءها الفرعيين، ولا يشملهم وقت الوكيل الخاص."
 }

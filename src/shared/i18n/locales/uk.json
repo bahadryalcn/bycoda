@@ -16729,5 +16729,15 @@
   "What to apply": "Що застосувати",
   "Apply without image": "Застосувати без зображення",
   "Save without image": "Зберегти без зображення",
-  "Could not download the background image. Nothing was changed.": "Не вдалося завантажити фонове зображення. Нічого не змінилося."
+  "Could not download the background image. Nothing was changed.": "Не вдалося завантажити фонове зображення. Нічого не змінилося.",
+  "Main": "Основний",
+  "Provider subagent": "Субагент провайдера",
+  "Delegated": "Делегований",
+  "Agent role": "Роль агента",
+  "1 subagent": "1 субагент",
+  "{p0} subagents": "{p0} субагентів",
+  "own {p0}": "власні {p0}",
+  "Whole period": "Увесь період",
+  "Usage is limited to its newest records. Select a shorter interval.": "Використання обмежено найновішими записами. Виберіть коротший інтервал.",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Сесії та їхні субагенти надходять із журналу використання Host. Підсумки батьківської сесії включають її субагентів; власний час агента їх виключає."
 }

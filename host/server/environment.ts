@@ -26,6 +26,7 @@ import {
 } from "../../src/shared/model/host-contracts/native-devices";
 import { DELEGATION_MESSAGES_STREAM } from "../../src/shared/model/host-contracts/delegation";
 import { HOST_USAGE_ROWS } from "../../src/shared/model/host-contracts/usage-rows";
+import { HOST_USAGE_LEDGER_CAPABILITY } from "../../src/shared/model/host-contracts/usage-ledger";
 import {
   PULL_REQUESTS_GUIDE_CAPABILITY,
   PULL_REQUESTS_SERVICE_CAPABILITY,
@@ -388,6 +389,7 @@ export function createEnvironmentRuntime(
         "usage.planShare.v1",
         "usage.quotaHistory.v1",
         HOST_USAGE_ROWS,
+        HOST_USAGE_LEDGER_CAPABILITY,
         COMPOSER_DRAFTS_CAPABILITY,
         SESSION_REMINDERS_CAPABILITY,
         NOTES_ASSETS_CAPABILITY,

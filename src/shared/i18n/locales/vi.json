@@ -16729,5 +16729,15 @@
   "What to apply": "Nội dung muốn áp dụng",
   "Apply without image": "Áp dụng không kèm ảnh",
   "Save without image": "Lưu không kèm ảnh",
-  "Could not download the background image. Nothing was changed.": "Không thể tải ảnh nền xuống. Không có thay đổi nào."
+  "Could not download the background image. Nothing was changed.": "Không thể tải ảnh nền xuống. Không có thay đổi nào.",
+  "Main": "Chính",
+  "Provider subagent": "Tác tử phụ của nhà cung cấp",
+  "Delegated": "Được ủy quyền",
+  "Agent role": "Vai trò tác tử",
+  "1 subagent": "1 tác tử phụ",
+  "{p0} subagents": "{p0} tác tử phụ",
+  "own {p0}": "{p0} riêng",
+  "Whole period": "Toàn bộ khoảng thời gian",
+  "Usage is limited to its newest records. Select a shorter interval.": "Mức sử dụng chỉ giới hạn ở các bản ghi mới nhất. Chọn khoảng thời gian ngắn hơn.",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Phiên và tác tử phụ của chúng lấy từ sổ cái sử dụng của Host. Tổng của phiên cha bao gồm tác tử phụ; thời gian tác tử riêng loại trừ chúng."
 }

@@ -16729,5 +16729,15 @@
   "What to apply": "適用する項目",
   "Apply without image": "画像なしで適用",
   "Save without image": "画像なしで保存",
-  "Could not download the background image. Nothing was changed.": "背景画像をダウンロードできませんでした。変更はありません。"
+  "Could not download the background image. Nothing was changed.": "背景画像をダウンロードできませんでした。変更はありません。",
+  "Main": "メイン",
+  "Provider subagent": "プロバイダーのサブエージェント",
+  "Delegated": "委任",
+  "Agent role": "エージェントの役割",
+  "1 subagent": "サブエージェント 1 件",
+  "{p0} subagents": "サブエージェント {p0} 件",
+  "own {p0}": "自身 {p0}",
+  "Whole period": "期間全体",
+  "Usage is limited to its newest records. Select a shorter interval.": "使用量は直近の記録に限定されています。より短い期間を選択してください。",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "セッションとサブエージェントは Host の使用量台帳から取得します。親の合計にはサブエージェントが含まれ、自身のエージェント時間には含まれません。"
 }

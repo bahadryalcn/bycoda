@@ -16729,5 +16729,15 @@
   "What to apply": "Neler uygulansın?",
   "Apply without image": "Görsel olmadan uygula",
   "Save without image": "Görsel olmadan kaydet",
-  "Could not download the background image. Nothing was changed.": "Arka plan görseli indirilemedi. Hiçbir değişiklik yapılmadı."
+  "Could not download the background image. Nothing was changed.": "Arka plan görseli indirilemedi. Hiçbir değişiklik yapılmadı.",
+  "Main": "Ana",
+  "Provider subagent": "Sağlayıcı alt ajanı",
+  "Delegated": "Devredilen",
+  "Agent role": "Ajan rolü",
+  "1 subagent": "1 alt ajan",
+  "{p0} subagents": "{p0} alt ajan",
+  "own {p0}": "kendi {p0}",
+  "Whole period": "Tüm dönem",
+  "Usage is limited to its newest records. Select a shorter interval.": "Kullanım yalnızca en yeni kayıtlarla sınırlıdır. Daha kısa bir aralık seçin.",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Oturumlar ve alt ajanları Host kullanım defterinden gelir. Üst oturumun toplamları alt ajanlarını içerir; kendi ajan süresi bunları hariç tutar."
 }

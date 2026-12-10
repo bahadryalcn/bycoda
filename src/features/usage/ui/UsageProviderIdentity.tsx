@@ -25,12 +25,48 @@ export function usageLabel(label: string): string {
       return t("Default account");
     case "This machine":
       return t("This machine");
+    case "Personal":
+      return t("Personal");
+    case "Work":
+      return t("Work");
+    case "Shared":
+      return t("Shared");
+    case "Main":
+      return t("Main");
+    case "Provider subagent":
+      return t("Provider subagent");
+    case "Delegated":
+      return t("Delegated");
+    case "Crew":
+      return t("Crew");
+    case "Task":
+      return t("Task");
+    case "Automation":
+      return t("Automation");
     default:
       return label;
   }
 }
 
-export function UsageProviderIdentity({ provider, label }: { provider: string; label?: string }) {
+/** Account names are owner-chosen ("Work", "Main"); only the model's default constant is translated. */
+export function usageAccountLabel(label: string): string {
+  return label === "Default account" ? t("Default account") : label;
+}
+
+/** Provider of a usage account key (`codex:default`, `claude:machine/work`); a bare provider passes through. */
+export function providerFromAccountKey(key: string): string {
+  const separator = key.indexOf(":");
+  return separator < 0 ? key : key.slice(0, separator);
+}
+
+export function UsageProviderIdentity({
+  provider: key,
+  label,
+}: {
+  provider: string;
+  label?: string;
+}) {
+  const provider = knownProvider(key) ? key : providerFromAccountKey(key);
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       {knownProvider(provider) && <HarnessIcon harness={provider} size="sm" className="shrink-0" />}

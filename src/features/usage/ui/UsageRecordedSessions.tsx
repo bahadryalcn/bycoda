@@ -5,8 +5,10 @@ import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { recordedSessionRows } from "../model/recordedSessionRows";
-import type { UsageMetric, sessionUsage } from "../model/usageAnalytics";
+import type { UsageMetric, UsageSessionTreeNode, sessionUsage } from "../model/usageAnalytics";
+import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ContinuousUsageTable } from "./UsageCharts";
+import { UsageSessionTree } from "./UsageSessionTree";
 import { UsageProviderIdentity } from "./UsageProviderIdentity";
 
 /** Recorded-turn sessions; kept apart from provider-log totals by design. */
@@ -18,9 +20,12 @@ export function UsageRecordedSessions({
   selectedSession,
   onSelectSession,
   metric = "duration",
+  sessionTree,
 }: {
   unavailable: boolean;
   stateKey: string;
+  /** Ledger sessions as a Parent -> Subagent tree; replaces the turn-based table when present. */
+  sessionTree?: UsageSessionTreeNode[];
   sessionRows: ReturnType<typeof sessionUsage>;
   turnRows: ComponentProps<typeof ContinuousUsageTable>["rows"];
   selectedSession: string | null;
@@ -31,6 +36,38 @@ export function UsageRecordedSessions({
   useLocale();
   // A failed read of the session logs is reported once, in the notice above the results.
   if (unavailable) return null;
+  if (sessionTree) {
+    const treeMetric =
+      metric !== "duration" && sessionTree.some((node) => node.total[metric] > 0)
+        ? metric
+        : "duration";
+    return (
+      <section className="usage-sessions">
+        <div className="usage-section-heading">
+          <div className="flex items-center gap-1">
+            <Heading size="item" level={3}>
+              {t("Recorded sessions")}
+            </Heading>
+            <InfoTooltip label={t("Recorded sessions")}>
+              {t(
+                "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.",
+              )}
+            </InfoTooltip>
+          </div>
+        </div>
+        {sessionTree.length ? (
+          <UsageSessionTree nodes={sessionTree} metric={treeMetric} />
+        ) : (
+          <EmptyState
+            size="inline"
+            kind="empty"
+            className="usage-muted"
+            description={t("No records")}
+          />
+        )}
+      </section>
+    );
+  }
   const rows = recordedSessionRows(sessionRows);
   const tableMetric =
     metric !== "duration" && rows.some((row) => row[metric] != null) ? metric : "duration";

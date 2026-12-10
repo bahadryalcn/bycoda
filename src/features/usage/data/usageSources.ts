@@ -3,12 +3,19 @@ import { localHostRequest } from "../../connections/public/localHost";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import {
+  HOST_USAGE_LEDGER_QUERY_METHOD,
+  type UsageLedgerQueryResult,
+} from "../../../shared/model/host-contracts/usage-ledger";
+import {
   HOST_USAGE_ROWS_METHOD,
   type UsageRowsResult,
 } from "../../../shared/model/host-contracts/usage-rows";
-import { withTimeout } from "../../../shared/lib/withTimeout";
+import { TimeoutError, withTimeout } from "../../../shared/lib/withTimeout";
 import { t } from "../../../shared/i18n";
-import type { ProviderAccount } from "../../providers/public/providerAccounts";
+import {
+  isProviderAccountKind,
+  type ProviderAccount,
+} from "../../providers/public/providerAccounts";
 import {
   fetchModelPrices,
   fetchProviderUsage,
@@ -24,6 +31,8 @@ export type UsageSources = {
   turns: Promise<UsageTurnReport | null>;
   /** Null when the price list is unavailable. */
   prices: Promise<ModelPrices | null>;
+  /** Null when the Host does not support `usage.ledger.query` or the read failed. */
+  ledger: Promise<UsageLedgerQueryResult | null>;
 };
 
 /** Recorded turns of this computer's sessions, read from its Host. Rejects when the read fails. */
@@ -32,7 +41,25 @@ export function readRecordedTurns(sinceMs: number, untilMs: number): Promise<Usa
 }
 
 /**
- * The reads behind every Usage figure: provider logs per account, recorded turns and prices.
+ * Usage ledger of this computer across all providers, accounts, and agent roles, read from its Host.
+ * Returns null when the Host does not support `usage.ledger.query` yet or the read fails.
+ */
+export async function readLocalUsageLedger(
+  sinceMs: number,
+  untilMs: number,
+): Promise<UsageLedgerQueryResult | null> {
+  try {
+    return await localHostRequest<UsageLedgerQueryResult>(HOST_USAGE_LEDGER_QUERY_METHOD, {
+      sinceMs: Math.max(0, Math.floor(sinceMs)),
+      ...(Number.isFinite(untilMs) && untilMs > 0 ? { untilMs: Math.floor(untilMs) } : {}),
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The reads behind every Usage figure: provider logs per account, recorded turns, prices, and ledger.
  * The dashboard and the voice report share it so both see the same sources for one interval.
  */
 export function loadUsageSources(
@@ -57,6 +84,7 @@ export function loadUsageSources(
     ),
     turns: readRecordedTurns(sinceMs, untilMs).catch(() => null),
     prices: fetchModelPrices().catch(() => null),
+    ledger: readLocalUsageLedger(sinceMs, untilMs),
   };
 }
 
@@ -71,6 +99,8 @@ export type MachineUsageRead =
       /** Start the Host actually read, later than requested when it clamped the window. */
       sinceMs: number;
       truncated: boolean;
+      /** Present when the remote Host answered `usage.ledger.query`. */
+      ledger?: UsageLedgerQueryResult;
     }
   | { machine: { id: string; label: string }; status: "unavailable" };
 
@@ -91,6 +121,17 @@ export function otherUsageMachines(
 }
 
 type ReadRows = (machineId: string, sinceMs: number) => Promise<UsageRowsResult>;
+type ReadLedger = (
+  machineId: string,
+  sinceMs: number,
+  untilMs?: number,
+) => Promise<UsageLedgerQueryResult>;
+export type MachineUsageReadOptions = {
+  untilMs?: number;
+  readRows?: ReadRows;
+  readLedger?: ReadLedger;
+};
+
 const defaultReadRows: ReadRows = (machineId, sinceMs) =>
   withTimeout(
     remoteRequest<UsageRowsResult>(machineId, HOST_USAGE_ROWS_METHOD, { sinceMs }),
@@ -98,21 +139,59 @@ const defaultReadRows: ReadRows = (machineId, sinceMs) =>
     HOST_USAGE_ROWS_METHOD,
   );
 
+const defaultReadLedger: ReadLedger = (machineId, sinceMs, untilMs) =>
+  withTimeout(
+    remoteRequest<UsageLedgerQueryResult>(machineId, HOST_USAGE_LEDGER_QUERY_METHOD, {
+      sinceMs,
+      ...(untilMs != null && Number.isFinite(untilMs) && untilMs > 0
+        ? { untilMs: Math.floor(untilMs) }
+        : {}),
+    }),
+    MACHINE_USAGE_TIMEOUT_MS,
+    HOST_USAGE_LEDGER_QUERY_METHOD,
+  );
+
 /**
- * Provider-log rows of every other machine, read in parallel through its Host. A machine that
- * fails or answers late is `unavailable` and never holds back the others or this computer.
- * Each account becomes its own dashboard account (`<machine id>/<account id>`), named after the
- * machine, so two machines' default accounts stay apart.
+ * Usage of every other machine, read in parallel through its Host. Prefers `usage.ledger.query`
+ * and falls back to legacy `usage.rows.read` when the remote Host does not support the ledger yet.
+ * A machine that fails or answers late is `unavailable` and never holds back the others or this computer.
+ * Legacy rows become dashboard accounts (`<machine id>/<account id>`), named after the machine, so two
+ * machines' default accounts stay apart.
  */
 export function loadMachineUsage(
   machines: readonly { id: string; label: string }[],
   sinceMs: number,
-  readRows: ReadRows = defaultReadRows,
+  readRowsOrOptions: ReadRows | number | MachineUsageReadOptions = {},
 ): Promise<MachineUsageRead[]> {
+  const options: MachineUsageReadOptions =
+    typeof readRowsOrOptions === "function"
+      ? { readRows: readRowsOrOptions }
+      : typeof readRowsOrOptions === "number"
+        ? { untilMs: readRowsOrOptions, readLedger: defaultReadLedger }
+        : { readLedger: defaultReadLedger, ...readRowsOrOptions };
+  const readRows = options.readRows ?? defaultReadRows;
+  const readLedger = options.readLedger;
+  const clampedSince = Math.max(0, Math.floor(sinceMs));
+
   return Promise.all(
     machines.map(async (machine): Promise<MachineUsageRead> => {
+      if (readLedger) {
+        try {
+          const ledger = await readLedger(machine.id, clampedSince, options.untilMs);
+          return {
+            machine,
+            status: "ok",
+            sinceMs: ledger.sinceMs,
+            truncated: ledger.coverage.truncatedRollups || ledger.coverage.truncatedSessions,
+            accounts: [],
+            ledger,
+          };
+        } catch (error) {
+          if (error instanceof TimeoutError) return { machine, status: "unavailable" };
+        }
+      }
       try {
-        const result = await readRows(machine.id, Math.max(0, Math.floor(sinceMs)));
+        const result = await readRows(machine.id, clampedSince);
         return {
           machine,
           status: "ok",
@@ -125,6 +204,7 @@ export function loadMachineUsage(
               label: `${machine.label} · ${
                 entry.accountId === "default" ? t("Default account") : entry.label
               }`,
+              ...(isProviderAccountKind(entry.kind) ? { kind: entry.kind } : {}),
             },
             rows: entry.rows,
             failed: false,

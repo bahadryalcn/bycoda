@@ -36,6 +36,7 @@ export type UsageRowsAccount = {
   provider: "claude" | "codex";
   accountId: string;
   label: string;
+  kind?: "personal" | "work" | "shared";
   rows: UsageRowsRow[];
 };
 
