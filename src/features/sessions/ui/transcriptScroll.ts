@@ -1,5 +1,3 @@
-import { followTop } from "./transcriptQuestion";
-
 export const NEAR_BOTTOM_PX = 16;
 export const WHEEL_HOLD_MS = 150;
 /** How long after a key, wheel, pointer or touch a scroll still counts as the reader's. */
@@ -22,10 +20,10 @@ export function scrollClampedToBottom(el: HTMLElement, previousTop: number): boo
   return previousTop > bottom && Math.abs(el.scrollTop - bottom) < 1;
 }
 
-/** Follows the end of the chat: the very end, or the open question's start when it is taller than the window. */
+/** Follows the end of the chat. */
 export function pinToBottom(el: HTMLElement | null) {
   if (!el) return;
-  el.scrollTop = followTop(el);
+  el.scrollTop = el.scrollHeight;
 }
 
 /** Bottom padding of each transcript's inner column, read once per resize. */

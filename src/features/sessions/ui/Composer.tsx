@@ -101,6 +101,7 @@ import {
   CursorMagicSelection,
   Pencil,
   Share,
+  Square,
   Undo2,
   X,
 } from "../../../shared/ui/icons";
@@ -125,6 +126,7 @@ import {
 import {
   attachmentsFromFiles,
   filesFromClipboard,
+  MAX_ATTACHMENTS,
   mergeAttachments,
   pickAttachments,
   retainAttachmentPickerSelection,
@@ -252,10 +254,12 @@ import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortc
 import { composeChoiceMessage } from "../model/inlineChoiceOptions";
 import {
   COMPOSER_CHOICE_OTHER,
-  ComposerChoiceDock,
+  ComposerQuestionDock,
   type ComposerInlineChoices,
-} from "./ComposerChoiceDock";
-import { ComposerQuestionForm } from "./ComposerQuestionForm";
+} from "./ComposerQuestionDock";
+import type { QuestionDraftAttachment } from "../model/questionAttachments";
+import { QuestionAttachmentList } from "./QuestionAttachmentList";
+import { useQuestionFormController } from "./useQuestionFormController";
 import { ComposerSuggestions } from "./ComposerSuggestions";
 import { SkillPicker } from "../../skills/ui/SkillPicker";
 import { pathKey, projectKey } from "../../../shared/lib/paths";
@@ -977,9 +981,11 @@ export const Composer = memo(function Composer({
     // later unrelated commit reports the typed text as a change and voids an open closure.
     if (edited) parentInputRef.current?.();
   }, []);
+  const liveQuestionActiveRef = useRef(false);
   const publishedDraft = useRef<string | undefined>(undefined);
   const publishDraft = useCallback(
     (text: string, includeCitations = true) => {
+      if (liveQuestionActiveRef.current) return;
       draftTextRef.current = text;
       if (mountedClosureRef.current?.retired) return;
       const persisted = includeCitations
@@ -1342,15 +1348,46 @@ export const Composer = memo(function Composer({
     (text) => leadingModeCommand(text, skillNames, { shell: true })?.name,
   );
   const modeIndent = leadingModeName ? MODE_COMMAND_INDENT : undefined;
+  const liveQuestionFilesRef = useRef<QuestionDraftAttachment[]>([]);
+  const liveQuestionAttachmentFlight = useRef(false);
+  const liveQuestionAttachmentsSupported =
+    attachmentsSupported && (!remote || !!remoteFeatures?.questionAttachments);
+  const liveQuestion = useQuestionFormController({
+    prompt: editingQueuedId || resendEdited ? undefined : (question ?? undefined),
+    draftScope: questionDraftScope ?? sessionId,
+    parentSessionId: logicalParentSessionId,
+    sessionId,
+    attachmentsSupported: liveQuestionAttachmentsSupported,
+    remote,
+    containerRef: boxRef,
+    filesRef: liveQuestionFilesRef,
+    attachmentFlight: liveQuestionAttachmentFlight,
+    externalDropHost: true,
+    onReply: onQuestionReply,
+    onInteraction: onQuestionInteraction,
+  });
+  const liveQuestionActive = liveQuestion.active;
+  const liveQuestionRef = useRef(liveQuestion);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps live question controller refs aligned for stable mention, draft and dictation callbacks.
+  useLayoutEffect(() => {
+    liveQuestionRef.current = liveQuestion;
+    liveQuestionActiveRef.current = liveQuestionActive;
+  });
   const [choicePick, setChoicePick] = useState<{ blockId: string; value: string } | null>(null);
   const activeChoiceValue =
     inlineChoices && choicePick?.blockId === inlineChoices.blockId ? choicePick.value : "";
   const selectedChoice =
-    inlineChoices && activeChoiceValue && activeChoiceValue !== COMPOSER_CHOICE_OTHER
+    !liveQuestionActive &&
+    inlineChoices &&
+    activeChoiceValue &&
+    activeChoiceValue !== COMPOSER_CHOICE_OTHER
       ? (inlineChoices.options.find((item) => item.index === activeChoiceValue) ?? null)
       : null;
-  const composerPlaceholder =
-    worktreeRemoved && !(hasProject && onWorktreeChange)
+  const composerPlaceholder = liveQuestionActive
+    ? liveQuestion.externalTextKind === "note"
+      ? t("Additional note (optional)")
+      : t("Type your answer")
+    : worktreeRemoved && !(hasProject && onWorktreeChange)
       ? t("Select a branch or worktree to continue…")
       : selectedChoice
         ? t("Additional note (optional)")
@@ -2081,6 +2118,9 @@ export const Composer = memo(function Composer({
       let cursor = token.start + skill.invocation.length + 1;
       if (next[cursor] === " ") cursor += 1;
       el.setSelectionRange(cursor, cursor);
+      if (liveQuestionRef.current.active) {
+        liveQuestionRef.current.applyExternalText(next);
+      }
       setDraft(next);
       syncHasText(next);
       setSlash(null);
@@ -2134,6 +2174,9 @@ export const Composer = memo(function Composer({
       let cursor = token.start + label.length + 1;
       if (!hint && next[cursor] === " ") cursor += 1;
       el.setSelectionRange(cursor, cursor);
+      if (liveQuestionRef.current.active) {
+        liveQuestionRef.current.applyExternalText(next);
+      }
       setDraft(next);
       syncHasText(next);
       setMention(
@@ -2186,14 +2229,62 @@ export const Composer = memo(function Composer({
 
   useComposerFileDrop({
     enabled,
-    disabled,
-    attachmentsSupported,
+    disabled: liveQuestionActive ? liveQuestion.held : disabled,
+    attachmentsSupported: liveQuestionActive ? liveQuestion.canAttach : attachmentsSupported,
     boxRef,
     sinkRef: attachmentSink,
-    attachmentsRef,
-    readDroppedAttachments,
-    setPasteError,
+    attachmentsRef: liveQuestionActive ? liveQuestionFilesRef : attachmentsRef,
+    persistBlobs: !liveQuestionActive,
+    readDroppedAttachments: liveQuestionActive
+      ? liveQuestion.readAttachments
+      : readDroppedAttachments,
+    setPasteError: liveQuestionActive ? liveQuestion.setAttachmentNotice : setPasteError,
   });
+  const stashedDraftBeforeQuestionRef = useRef<{ text: string; active: boolean }>({
+    text: "",
+    active: false,
+  });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- preserves the owner's chat draft while a live question uses the composer textarea, and syncs active question text into the DOM field.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (liveQuestionActive) {
+      if (!stashedDraftBeforeQuestionRef.current.active) {
+        stashedDraftBeforeQuestionRef.current = {
+          text: el?.value ?? draftTextRef.current,
+          active: true,
+        };
+      }
+      const targetText = liveQuestion.externalTextValue;
+      if (el && el.value !== targetText) {
+        el.value = targetText;
+        inputResize.schedule(el);
+      }
+      draftTextRef.current = targetText;
+      setDraft(targetText);
+      syncHasText(targetText);
+      return;
+    }
+    if (stashedDraftBeforeQuestionRef.current.active) {
+      const restored = stashedDraftBeforeQuestionRef.current.text;
+      stashedDraftBeforeQuestionRef.current = { text: "", active: false };
+      if (el && el.value !== restored) {
+        el.value = restored;
+        inputResize.schedule(el);
+      }
+      draftTextRef.current = restored;
+      setDraft(restored);
+      syncHasText(restored);
+    }
+  }, [
+    liveQuestionActive,
+    liveQuestion.draftKey,
+    liveQuestion.index,
+    liveQuestion.externalTextKind,
+    liveQuestion.externalTextValue,
+    inputResize,
+    setDraft,
+    syncHasText,
+  ]);
   useEffect(() => {
     // Reads begun before files became unsupported must not land on this draft.
     if (!attachmentsSupported) pasteGenerationRef.current += 1;
@@ -2258,6 +2349,7 @@ export const Composer = memo(function Composer({
     occupied: () =>
       !canMutateDraft() ||
       disabled ||
+      liveQuestionActive ||
       resendEdited ||
       !!editingQueuedId ||
       composingRef.current ||
@@ -3462,6 +3554,9 @@ export const Composer = memo(function Composer({
     // the running turn; when idle, Esc leaves edit mode and Esc Esc on an
     // empty composer recalls the last message for editing.
     if (!(slash || mentionOpen || pickerOpen)) {
+      if (liveQuestionActive && isDefaultStopChord(e)) {
+        return;
+      }
       if (editingQueuedMessage && isDefaultStopChord(e)) {
         e.preventDefault();
         cancelQueuedEdit();
@@ -3549,7 +3644,9 @@ export const Composer = memo(function Composer({
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      if (editingQueuedMessage) {
+      if (liveQuestionActive) {
+        if (!e.repeat) liveQuestion.continueCurrent();
+      } else if (editingQueuedMessage) {
         if (!e.repeat) saveQueuedEdit();
       } else if (showResume && !e.ctrlKey && !e.metaKey && !e.altKey && !pasteFlightRef.current) {
         if (!e.repeat) resumeTurn();
@@ -3721,6 +3818,10 @@ export const Composer = memo(function Composer({
   };
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (liveQuestionActive) {
+      liveQuestion.handlePaste(e);
+      return;
+    }
     if (!canMutateDraft()) {
       e.preventDefault();
       return;
@@ -4216,18 +4317,6 @@ export const Composer = memo(function Composer({
       onMouseDown={disabled ? undefined : onFocus}
       onKeyDownCapture={disabled ? undefined : onComposerKeyDown}
     >
-      <ComposerQuestionForm
-        checkpointNoticeOwned
-        question={question}
-        sessionId={sessionId}
-        parentSessionId={logicalParentSessionId}
-        draftScope={questionDraftScope}
-        onReply={onQuestionReply}
-        onInteraction={onQuestionInteraction}
-        attachmentsSupported={attachmentsSupported}
-        remoteFeatures={remoteFeatures}
-        remote={remote}
-      />
       {parentClosed ? (
         <p role="status" className="px-3 text-ui-caption text-(--ui-text-secondary)">
           {t("Preparing session checkpoint. Your draft is kept.")}
@@ -4592,6 +4681,10 @@ export const Composer = memo(function Composer({
           data-ui-focus-quiet=""
           onPointerDown={focusFromComposerSpace}
           onDrop={(event) => {
+            if (liveQuestionActive) {
+              liveQuestion.handleDropLimit(event);
+              return;
+            }
             const tooLong = dropLimitNotice(event, ref.current, attachmentsSupported && !shell);
             if (!tooLong) return;
             event.preventDefault();
@@ -4605,16 +4698,20 @@ export const Composer = memo(function Composer({
             `relative z-(--layer-pane-sheet) rounded-xl border ${resendEdited || editingQueuedMessage ? "edit-last-turn-composer" : ""}`,
           )}
         >
-          {inlineChoices && !editingQueuedMessage && !resendEdited ? (
-            <ComposerChoiceDock
+          {liveQuestionActive ? (
+            <ComposerQuestionDock
+              mode="live"
+              controller={liveQuestion}
+              onFocusComposer={() => requestAnimationFrame(() => ref.current?.focus())}
+            />
+          ) : inlineChoices && !editingQueuedMessage && !resendEdited ? (
+            <ComposerQuestionDock
+              mode="inline"
               choices={inlineChoices}
               selectedValue={activeChoiceValue}
               disabled={disabled || parentClosed}
               onSelect={(value) => {
                 setChoicePick({ blockId: inlineChoices.blockId, value });
-                if (value === COMPOSER_CHOICE_OTHER) {
-                  requestAnimationFrame(() => ref.current?.focus());
-                }
               }}
               onDismiss={
                 onInlineChoicesDismiss
@@ -4625,6 +4722,7 @@ export const Composer = memo(function Composer({
                     }
                   : undefined
               }
+              onFocusComposer={() => requestAnimationFrame(() => ref.current?.focus())}
               onSubmitSelected={() => submit(ref.current?.value ?? "")}
             />
           ) : null}
@@ -4646,7 +4744,42 @@ export const Composer = memo(function Composer({
             onChange={changeCitations}
             drafts={citationCommentDrafts}
           />
-          {attachments.length > 0 || selectedChoice ? (
+          {liveQuestionActive &&
+          liveQuestion.question &&
+          (liveQuestion.selectedChips.length > 0 ||
+            (liveQuestion.canAttach && liveQuestion.files.length > 0)) ? (
+            <div className="flex items-start px-3 pt-1.5">
+              <div className="flex min-w-0 flex-1 flex-wrap gap-1.5 pt-0.5">
+                {liveQuestion.selectedChips.map((chip) => (
+                  <Badge
+                    key={chip.id}
+                    tone="accent"
+                    size="xs"
+                    truncate
+                    className="max-w-full"
+                    removeLabel={t("Clear selection")}
+                    onRemove={() => {
+                      liveQuestion.removeSelectedOption(chip.id);
+                      requestAnimationFrame(() => ref.current?.focus());
+                    }}
+                  >
+                    {chip.label}
+                  </Badge>
+                ))}
+                {liveQuestion.canAttach && liveQuestion.files.length > 0 ? (
+                  <QuestionAttachmentList
+                    files={liveQuestion.files}
+                    held={liveQuestion.held}
+                    questionId={liveQuestion.question.id}
+                    update={liveQuestion.updateDraft}
+                    busy={liveQuestion.setReadingAttachments}
+                    error={liveQuestion.setAttachmentNotice}
+                    flight={liveQuestionAttachmentFlight}
+                  />
+                ) : null}
+              </div>
+            </div>
+          ) : !liveQuestionActive && (attachments.length > 0 || selectedChoice) ? (
             // Draft actions take the chip row's top-right corner so the text keeps its full width.
             <div className={`flex items-start ps-3 pt-1.5 ${draftActions ? "" : "pe-3"}`}>
               <div className="flex min-w-0 flex-1 flex-wrap gap-1.5 pt-0.5">
@@ -4720,11 +4853,17 @@ export const Composer = memo(function Composer({
             />
           ) : null}
 
-          <div className="flex items-start">
+          <div
+            className={
+              liveQuestionActive && !liveQuestion.acceptsExternalText
+                ? "hidden"
+                : "flex items-start"
+            }
+          >
             <div className="relative min-w-0 flex-1">
               <ComposerDraftPaint
                 draftText={draftText}
-                painted={!plainDraft && !inlineActive}
+                painted={!liveQuestionActive && !plainDraft && !inlineActive}
                 shell={!!shell}
                 cwd={cwd}
                 highlightRef={highlightRef}
@@ -4746,7 +4885,7 @@ export const Composer = memo(function Composer({
                 }}
                 label={inputAriaLabel ?? t("Message")}
                 placeholder={composerPlaceholder}
-                readOnly={parentClosed}
+                readOnly={parentClosed || (liveQuestionActive && liveQuestion.held)}
                 disabled={disabled}
                 spellCheck={spelling}
                 onInlineAttachments={setInlineAttachments}
@@ -4759,18 +4898,20 @@ export const Composer = memo(function Composer({
                 ref={ref}
                 hidden={inlineActive}
                 aria-hidden={inlineActive || undefined}
-                readOnly={parentClosed}
+                readOnly={parentClosed || (liveQuestionActive && liveQuestion.held)}
                 data-ui-focus="group"
                 data-composer-empty={navigationEmpty ? "true" : undefined}
-                data-composer-plain={plainDraft ? "true" : undefined}
-                style={{ textIndent: modeIndent }}
+                data-composer-plain={liveQuestionActive || plainDraft ? "true" : undefined}
+                style={{ textIndent: liveQuestionActive ? undefined : modeIndent }}
                 rows={reading ? 1 : 2}
                 // A group chip hides its source slug, which the spellchecker would still underline.
                 spellCheck={spelling && !hasGroupToken}
                 autoCorrect={spelling ? "on" : "off"}
                 defaultValue={mountDraft}
                 placeholder={composerPlaceholder}
-                aria-label={inputAriaLabel ?? t("Message")}
+                aria-label={
+                  liveQuestionActive ? composerPlaceholder : (inputAriaLabel ?? t("Message"))
+                }
                 disabled={disabled}
                 className={`composer-field relative max-h-(--composer-draft-max-height) w-full resize-none overflow-x-hidden whitespace-pre-wrap wrap-break-word bg-transparent px-3 text-ui-body leading-5.5 placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap font-sans ${
                   shell ? "py-4" : "py-3"
@@ -4785,11 +4926,23 @@ export const Composer = memo(function Composer({
                 onKeyUp={(e) => syncTokensFromTextarea(e.currentTarget, true)}
                 onSelect={(e) => syncTokensFromTextarea(e.currentTarget, true)}
                 onInput={(e) => {
+                  const el = e.currentTarget;
+                  if (liveQuestionActive) {
+                    if (!liveQuestion.applyExternalText(el.value)) {
+                      el.value = liveQuestion.externalTextValue;
+                      liveQuestion.onRejectedInput();
+                      return;
+                    }
+                    inputResize.schedule(el);
+                    setDraft(el.value);
+                    syncHasText(el.value);
+                    syncTokensFromTextarea(el);
+                    return;
+                  }
                   if (!parentChanged.canMutate()) {
                     parentChanged();
                     return;
                   }
-                  const el = e.currentTarget;
                   const history = currentTranslationHistory();
                   if (history && el.value !== history.original && el.value !== history.translated)
                     translationHistoryRef.current = null;
@@ -4847,7 +5000,7 @@ export const Composer = memo(function Composer({
               />
               <ComposerDictationPreview field={ref} chat={sessionId} />
             </div>
-            {draftActions && attachments.length === 0 && !selectedChoice ? (
+            {draftActions && !liveQuestionActive && attachments.length === 0 && !selectedChoice ? (
               <div className="mt-1.5">{draftActions}</div>
             ) : null}
           </div>
@@ -4938,13 +5091,29 @@ export const Composer = memo(function Composer({
               className={compact ? "hidden" : undefined}
               usageGuide="composer-plus"
               uploadUnavailable={
-                attachmentsSupported
-                  ? undefined
-                  : remote && !remoteFeatures?.attachments
-                    ? t("Update this machine’s host to attach files")
-                    : t("{p0} does not support attachments", { p0: HARNESS_TITLE[harness] })
+                liveQuestionActive
+                  ? !liveQuestion.canAttach
+                    ? remote && !remoteFeatures?.questionAttachments
+                      ? t("Update this machine’s host to attach files")
+                      : !harnessSupportsAttachments(harness)
+                        ? t("{p0} does not support attachments", { p0: HARNESS_TITLE[harness] })
+                        : t("Action unavailable.")
+                    : liveQuestion.held
+                      ? t("Wait for the current action to finish.")
+                      : liveQuestion.files.length >= MAX_ATTACHMENTS
+                        ? t("You can attach up to {p0} files.", { p0: MAX_ATTACHMENTS })
+                        : undefined
+                  : attachmentsSupported
+                    ? undefined
+                    : remote && !remoteFeatures?.attachments
+                      ? t("Update this machine’s host to attach files")
+                      : t("{p0} does not support attachments", { p0: HARNESS_TITLE[harness] })
               }
               onUpload={() => {
+                if (liveQuestionActive) {
+                  liveQuestion.handlePickFiles();
+                  return;
+                }
                 if (canMutateDraft()) attachFromPicker();
               }}
             />
@@ -5049,17 +5218,83 @@ export const Composer = memo(function Composer({
                 sessionId={sessionId}
                 projectId={projectKey(cwd)}
                 editorRef={ref}
-                disabled={disabled}
+                disabled={
+                  disabled ||
+                  (liveQuestionActive && (liveQuestion.held || !liveQuestion.acceptsExternalText))
+                }
                 onText={(text, final, run, raw) => {
                   const el = ref.current;
                   if (!el) return;
+                  if (liveQuestionActive) {
+                    if (!liveQuestion.held && liveQuestion.acceptsExternalText)
+                      insertDictatedText(el, text, final, run, raw);
+                    else keepDictatedText(el, text, final, run, raw);
+                    return;
+                  }
                   if (canMutateDraft()) insertDictatedText(el, text, final, run, raw);
                   // The draft cannot change now. Final text waits for Insert.
                   else keepDictatedText(el, text, final, run, raw);
                 }}
-                onError={setPasteError}
+                onError={liveQuestionActive ? liveQuestion.setAttachmentNotice : setPasteError}
               />
-              {editingQueuedMessage ? (
+              {liveQuestionActive && liveQuestion.presentation ? (
+                <>
+                  <Button
+                    variant="primary"
+                    tone="accent"
+                    size="sm"
+                    type="submit"
+                    disabled={!liveQuestion.ready || liveQuestion.held}
+                    loading={
+                      liveQuestion.leadingIcon
+                        ? liveQuestion.sending && !liveQuestion.presentation.dismissing
+                        : undefined
+                    }
+                    loadingLabel={
+                      liveQuestion.leadingIcon ? liveQuestion.presentation.pendingLabel : undefined
+                    }
+                    startIcon={
+                      liveQuestion.leadingIcon ? (
+                        <liveQuestion.presentation.SubmitIcon />
+                      ) : undefined
+                    }
+                    endIcon={
+                      liveQuestion.leadingIcon ? undefined : (
+                        <liveQuestion.presentation.SubmitIcon />
+                      )
+                    }
+                    stableWidth={liveQuestion.leadingIcon}
+                    reserveLabels={
+                      liveQuestion.last ? [t("Send again"), t("Connection issue")] : undefined
+                    }
+                    aria-describedby={
+                      liveQuestion.presentation.status ? liveQuestion.statusId : undefined
+                    }
+                    onClick={(event) => {
+                      event.preventDefault();
+                      liveQuestion.continueCurrent();
+                    }}
+                  >
+                    {liveQuestion.presentation.submitLabel}
+                  </Button>
+                  {busy && onStop ? (
+                    <Button
+                      variant="secondary"
+                      tone="danger"
+                      motion="none"
+                      iconOnly
+                      label={t("Stop")}
+                      shortcut={stopShortcut ? `${stopShortcut} / Ctrl+C` : "Ctrl+C"}
+                      data-usage-guide="stop-button"
+                      loading={stopping}
+                      loadingLabel={t("Stopping…")}
+                      onClick={stopPendingSend}
+                    >
+                      <Square className="size-2.5 fill-current stroke-none" />
+                    </Button>
+                  ) : null}
+                </>
+              ) : editingQueuedMessage ? (
                 <div className="flex items-center gap-1" data-composer-queued-edit-actions="">
                   <Button
                     variant="ghost"

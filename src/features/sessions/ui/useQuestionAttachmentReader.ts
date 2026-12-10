@@ -33,8 +33,8 @@ type Options = {
   updateDraft: (change: (current: QuestionDraft) => QuestionDraft) => boolean;
   sessionId: string | undefined;
   draftScope: string | undefined;
-  prompt: UserQuestionPrompt;
-  question: UserQuestion;
+  prompt: UserQuestionPrompt | undefined;
+  question: UserQuestion | undefined;
   t: ReturnType<typeof useT>;
 };
 
@@ -63,10 +63,15 @@ export function useQuestionAttachmentReader({
     paste?: QuestionImagePaste,
   ) => {
     const admission =
-      canAttach && !held && !attachmentFlight.current && parentChanged.canMutate()
+      prompt &&
+      question &&
+      canAttach &&
+      !held &&
+      !attachmentFlight.current &&
+      parentChanged.canMutate()
         ? parentChanged.admit()
         : null;
-    if (!admission) {
+    if (!admission || !prompt || !question) {
       if (paste) setAttachmentError(paste.notice([]));
       paste?.release();
       return;

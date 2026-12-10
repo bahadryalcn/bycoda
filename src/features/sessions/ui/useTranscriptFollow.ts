@@ -18,7 +18,6 @@ import { deferDuringResize, resizeGestureActive } from "../../../shared/lib/resi
 import { nextReadingHistory } from "./composerReading";
 import { TranscriptRetentionContext } from "./TranscriptPool";
 import { useTurnScrollAnchor } from "./useTurnScrollAnchor";
-import { questionHeld, questionOffset } from "./transcriptQuestion";
 
 type Options = {
   visible: boolean;
@@ -74,8 +73,6 @@ export function useTranscriptFollow({
   const showJumpRef = useRef(false);
   const readingRef = useRef(false);
   const distanceFromBottom = useRef(0);
-  // Where the open question's top edge sat in the window at the last settled position.
-  const questionTop = useRef<number | null>(null);
   const wheelHold = useRef(0);
   // Reader input that can scroll the transcript: a held pointer or touch
   // (scrollbar drag, swipe), or a recent key, wheel or released gesture. `upTop` is the
@@ -135,7 +132,6 @@ export function useTranscriptFollow({
       const height = el.scrollHeight;
       const viewport = el.clientHeight;
       publishReading(el, height - topOffset - viewport);
-      questionTop.current = questionOffset(el);
       scrollGeometry.current = { el, top: topOffset, height, viewport };
       if (!retention || restoringCheckpoint.current || !el.isConnected || !viewport) return;
       // Following the end restores by pinning to the bottom; skip the per-turn
@@ -459,7 +455,7 @@ export function useTranscriptFollow({
     wasAnchored.current = anchorTurn;
     const el = scroller.current;
     if (!released || !visible || !el || !stickToBottom.current) return;
-    if (performance.now() < wheelHold.current || questionHeld(el, true)) return;
+    if (performance.now() < wheelHold.current) return;
     pinToBottom(el);
     distanceFromBottom.current = 0;
     rememberScroll(el);
@@ -533,15 +529,6 @@ export function useTranscriptFollow({
         !live && (!entries || entries.some((entry) => entry.target === el)),
       );
       if (live) settle();
-      // The reader is working in the open question: its top edge stays where it was, whatever
-      // grew above it (streamed text) or inside it (typing, another step).
-      if (questionHeld(el, stickToBottom.current)) {
-        const before = questionTop.current;
-        const now = questionOffset(el);
-        if (before !== null && now !== null && now !== before) el.scrollTop += now - before;
-        rememberScroll(el);
-        return;
-      }
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (stickToBottom.current) {
         if (performance.now() < wheelHold.current) return;

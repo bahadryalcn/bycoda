@@ -3,10 +3,8 @@ import { saveHostSessionBinding } from "../../../src/features/connections/public
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { QuestionForm } from "../../../src/features/sessions/ui/QuestionForm";
+import { ComposerQuestionForm } from "../../../src/features/sessions/ui/ComposerQuestionForm";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
-import { TranscriptQuestionCard } from "../../../src/features/sessions/ui/TranscriptQuestionCard";
-import { revealQuestion } from "../../../src/features/sessions/ui/transcriptQuestion";
-import { questionAwaitsAnswer } from "../../../src/features/sessions/model/session";
 import { Button } from "../../../src/shared/ui/Button";
 import {
   CUSTOM_OPTION_ID,
@@ -613,9 +611,7 @@ function Fixture() {
   const [reply, setReply] = useState<UserQuestionReply>();
   const [calls, setCalls] = useState(0);
   const [blocks, setBlocks] = useState<Block[]>([]);
-  // The reader is away from the end of the chat, and the open card is inside its window.
   const [away, setAway] = useState(false);
-  const [inView, setInView] = useState(true);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const update = (delivery: UserQuestionPrompt["delivery"]) =>
     setPrompt((current) => current && { ...current, delivery });
@@ -645,7 +641,6 @@ function Fixture() {
       turn.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
     );
   }, [scroller]);
-  const jumpToQuestion = !!prompt && !inView && questionAwaitsAnswer(prompt);
 
   return (
     <main
@@ -723,7 +718,6 @@ function Fixture() {
           </Button>
         </header>
         <output aria-label="Send count">{calls}</output>
-        {/* The open question is the last item of the chat, in its own scroller and column. */}
         <section
           aria-label="Chat"
           data-question-chat
@@ -741,25 +735,7 @@ function Fixture() {
             questionBehavior={prompt?.behavior}
             onJumpToBottomChange={setAway}
             onScrollerChange={setScroller}
-            questionCard={
-              shown && prompt ? (
-                <TranscriptQuestionCard
-                  question={prompt}
-                  draftScope={scope}
-                  // Attachment custody is owned by the session; only the attachments mode
-                  // installs the native custody stand-in.
-                  sessionId={query.has("attachments") ? scope : undefined}
-                  onReply={(_, value) => {
-                    setReply(value);
-                    setCalls((count) => count + 1);
-                    update("sending");
-                  }}
-                  onViewChange={setInView}
-                />
-              ) : undefined
-            }
           />
-          {/* The pane's jump pill: it leads to the open question while that is out of view. */}
           {away ? (
             <div
               style={{
@@ -778,15 +754,28 @@ function Fixture() {
                 data-jump-to-bottom
                 style={{ pointerEvents: "auto" }}
                 onClick={() => {
-                  if (jumpToQuestion && scroller && revealQuestion(scroller)) return;
                   if (scroller) scroller.scrollTop = scroller.scrollHeight;
                 }}
               >
-                {jumpToQuestion ? "Go to question" : "Jump to latest"}
+                Jump to latest
               </Button>
             </div>
           ) : null}
         </section>
+        {shown && prompt ? (
+          <ComposerQuestionForm
+            question={prompt}
+            draftScope={scope}
+            // Attachment custody is owned by the session; only the attachments mode
+            // installs the native custody stand-in.
+            sessionId={query.has("attachments") ? scope : undefined}
+            onReply={(_, value) => {
+              setReply(value);
+              setCalls((count) => count + 1);
+              update("sending");
+            }}
+          />
+        ) : null}
         {/* Stands in for the composer below the chat, which stays usable. */}
         <textarea
           aria-label="Message composer"

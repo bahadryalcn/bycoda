@@ -15,22 +15,31 @@ export function useQuestionAttachmentRecovery(
   update: (change: (current: QuestionDraft) => QuestionDraft) => boolean,
   setError: (message: string | null) => void,
   sessionId: string | undefined,
-  scope: string,
-  prompt: UserQuestionPrompt,
+  scope: string | null,
+  prompt: UserQuestionPrompt | undefined,
   setBusy: (value: boolean) => void,
 ): { blocked: boolean; retry: () => void } {
-  const [blocked, setBlocked] = useState(!!sessionId);
+  const [blockedState, setBlockedState] = useState<{ scope: string | null; value: boolean }>({
+    scope,
+    value: !!sessionId && !!prompt && !!scope,
+  });
+  const blocked =
+    blockedState.scope === scope ? blockedState.value : !!sessionId && !!prompt && !!scope;
+  const setBlocked = (value: boolean) => setBlockedState({ scope, value });
   const [attempt, setAttempt] = useState(0);
-  const foreignCustody = Object.entries(draft.attachments ?? {}).some(([id, files]) =>
-    files.some(
-      (file) =>
-        file.questionCustody &&
-        (!sessionId ||
-          file.questionCustody.sessionId !== sessionId ||
-          file.questionCustody.scope !== scope ||
-          file.questionCustody.questionId !== questionAttachmentIdentity(prompt, id)),
-    ),
-  );
+  const foreignCustody =
+    !!prompt &&
+    !!scope &&
+    Object.entries(draft.attachments ?? {}).some(([id, files]) =>
+      files.some(
+        (file) =>
+          file.questionCustody &&
+          (!sessionId ||
+            file.questionCustody.sessionId !== sessionId ||
+            file.questionCustody.scope !== scope ||
+            file.questionCustody.questionId !== questionAttachmentIdentity(prompt, id)),
+      ),
+    );
   useEffect(() => {
     if (foreignCustody)
       setError(
@@ -45,11 +54,12 @@ export function useQuestionAttachmentRecovery(
   const latestSetBusy = useStableCallback(setBusy);
   const latestPrompt = useStableCallback(() => prompt);
   useEffect(() => {
-    if (!sessionId) return;
+    const activePrompt = latestPrompt();
+    if (!sessionId || !scope || !activePrompt) return;
     let current = true;
     setBlocked(true);
     latestSetBusy(true);
-    void listQuestionAttachmentDrafts(sessionId, scope, latestPrompt())
+    void listQuestionAttachmentDrafts(sessionId, scope, activePrompt)
       .then((found) => {
         if (!current) return;
         if (found.length === 0) {
@@ -87,7 +97,10 @@ export function useQuestionAttachmentRecovery(
     };
   }, [sessionId, scope, attempt, latestPrompt, latestSetBusy, latestUpdate, latestSetError]);
   useEffect(() => {
+    const activePrompt = latestPrompt();
     if (
+      !activePrompt ||
+      !scope ||
       busy ||
       !Object.values(draft.attachments ?? {}).some((files) =>
         files.some((file) => file.questionCustody),
@@ -97,7 +110,7 @@ export function useQuestionAttachmentRecovery(
     let current = true;
     void Promise.all(
       Object.entries(draft.attachments ?? {}).map(async ([questionId, files]) => {
-        const expected = questionAttachmentIdentity(latestPrompt(), questionId);
+        const expected = questionAttachmentIdentity(activePrompt, questionId);
         const resolved = await Promise.all(
           files.map((file) => {
             if (
@@ -141,9 +154,9 @@ export function useQuestionAttachmentRecovery(
     return () => {
       current = false;
     };
-  }, [draft.attachments, busy, latestPrompt, latestUpdate, latestSetError]);
+  }, [draft.attachments, busy, scope, sessionId, latestPrompt, latestUpdate, latestSetError]);
   return {
-    blocked: (!!sessionId && blocked) || foreignCustody,
+    blocked: (!!sessionId && !!prompt && !!scope && blocked) || foreignCustody,
     retry: () => setAttempt((value) => value + 1),
   };
 }

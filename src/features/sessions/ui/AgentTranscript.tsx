@@ -305,12 +305,7 @@ type Props = {
   ) => void;
   /** Session-level output shown after the latest reply and before its action row. */
   latestTurnAccessory?: ReactNode;
-  /**
-   * The open question, last in the latest turn. The pane keeps this element stable while text
-   * streams, so the card neither remounts nor re-renders with each update.
-   */
-  questionCard?: ReactNode;
-  /** Assistant block whose trailing bracketed choices are rendered in `questionCard`. */
+  /** Assistant block whose trailing bracketed choices are rendered in `ComposerQuestionDock`. */
   inlineChoiceBlockId?: string;
   /** The accessory reviews the working tree, so the latest turn omits its own changed-file list. */
   latestTurnReviewsChanges?: boolean;
@@ -372,7 +367,6 @@ function AgentTranscriptComponent({
   onRevealReady,
   onNavigateReady,
   latestTurnAccessory,
-  questionCard,
   inlineChoiceBlockId,
   latestTurnReviewsChanges = false,
   visible = true,
@@ -925,7 +919,6 @@ function AgentTranscriptComponent({
                   activitySessionId={activityOwnsClock ? sessionId : undefined}
                   anchorPrompt={anchorTurn && isLastTurn}
                   latestTurnAccessory={isLastTurn && !parked ? latestTurnAccessory : undefined}
-                  questionCard={isLastTurn && !parked ? questionCard : undefined}
                   inlineChoiceBlockId={isLastTurn && !parked ? inlineChoiceBlockId : undefined}
                   hideChangedFiles={isLastTurn && !parked && latestTurnReviewsChanges}
                   workOpen={
@@ -1151,7 +1144,6 @@ type TurnProps = {
   activitySessionId?: string;
   anchorPrompt: boolean;
   latestTurnAccessory?: ReactNode;
-  questionCard?: ReactNode;
   inlineChoiceBlockId?: string;
   /** The session review card already lists this turn's changes. */
   hideChangedFiles: boolean;
@@ -1230,7 +1222,6 @@ const Turn = memo(function Turn({
   activitySessionId,
   anchorPrompt,
   latestTurnAccessory,
-  questionCard,
   inlineChoiceBlockId,
   hideChangedFiles,
   workOpen,
@@ -1664,8 +1655,6 @@ const Turn = memo(function Turn({
         <TranscriptVirtualRows rows={promptRows} listId={`turn:${turnId}:prompt`} />
       ) : null}
       {hasReply ? <div data-transcript-reply>{replyContent}</div> : null}
-      {/* Last in the turn, outside every virtual list: the card is never evicted with a row. */}
-      {questionCard ?? null}
     </div>
   );
 }, sameTurn);
@@ -2358,7 +2347,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
   embedded?: boolean;
   /** Pages the turn's web searches returned; `[n]` in the reply links to the nth. */
   searchSources?: readonly SearchSource[];
-  /** Omit trailing bracketed choice lines already surfaced in `QuestionForm`. */
+  /** Omit trailing bracketed choice lines already surfaced in `ComposerQuestionDock`. */
   stripTrailingChoices?: boolean;
   cwd?: string;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;

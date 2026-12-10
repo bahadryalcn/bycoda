@@ -1,43 +1,21 @@
-import { Tooltip } from "../../../shared/ui/Tooltip";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { Text } from "../../../shared/ui/Text";
-import { QuestionFields, updateCustomAnswer, nextSelection } from "./QuestionFields";
-import { useQuestionFormDraft } from "./useQuestionFormDraft";
-import { useQuestionAttachmentRecovery } from "./useQuestionAttachmentRecovery";
-import { useQuestionAttachmentReader } from "./useQuestionAttachmentReader";
-import { pasteQuestionImages } from "./questionImagePaste";
-import { pastedImageText } from "../model/pastedImages";
-import { dropLimitNotice, pasteLimitNotice } from "../model/pasteLimit";
-import { captureDraft } from "../../../shared/lib/draftRestore";
-import { questionFormPresentation } from "./questionFormPresentation";
-import { QuestionAttachmentError } from "./QuestionAttachmentError";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { useRef } from "react";
+import { ChevronLeft, FilePlus } from "../../../shared/ui/icons";
 import { Button } from "../../../shared/ui/Button";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
-import styles from "./QuestionForm.module.css";
+import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { Text } from "../../../shared/ui/Text";
+import { Tooltip } from "../../../shared/ui/Tooltip";
+import { useT } from "../../../shared/i18n";
+import { MAX_ATTACHMENTS } from "../model/attachments";
+import { questionDraftKey } from "../model/questionDrafts";
+import type { UserQuestionPrompt, UserQuestionReply } from "../model/userQuestion";
+import { QuestionAttachmentError } from "./QuestionAttachmentError";
 import { QuestionAttachmentList } from "./QuestionAttachmentList";
-import { useComposerFileDrop } from "./useComposerFileDrop";
-import { useAttachmentSink } from "./useComposerAttachments";
-import {
-  attachmentsFromFiles,
-  filesFromClipboard,
-  pickAttachments,
-  MAX_ATTACHMENTS,
-} from "../model/attachments";
-import { questionTransportHeld, runQuestionAttachmentEffect } from "../model/questionAttachments";
-import { useFormat, useT } from "../../../shared/i18n";
-import { MAX_QUESTION_REPLY_CHARS, questionReplyChars } from "../../../shared/model/userQuestion";
-import { usePresentationNow } from "./AgentClock";
-import { useLayoutEffect, useId, useRef, useState } from "react";
-import { ChevronLeft, FilePlus } from "../../../shared/ui/icons";
-import { questionDraftKey, type QuestionDraft } from "../model/questionDrafts";
-import {
-  buildQuestionReply,
-  questionIsComplete,
-  type UserQuestionPrompt,
-  type UserQuestionReply,
-} from "../model/userQuestion";
+import { QuestionFields } from "./QuestionFields";
+import styles from "./QuestionForm.module.css";
+import { useQuestionFormController } from "./useQuestionFormController";
 
 type Props = {
   prompt: UserQuestionPrompt;
@@ -58,23 +36,8 @@ type Props = {
   onInteraction?: (requestId: number) => void;
 };
 
-// One shared empty list keeps `files` stable while a question has no attachments.
-const NO_FILES: NonNullable<QuestionDraft["attachments"]>[string] = [];
-
 export function QuestionForm(props: Props) {
   return <QuestionFormContent key={questionDraftKey(props.draftScope, props.prompt)} {...props} />;
-}
-
-/** Runs `run` under an admitted parent change and always releases the admission. */
-function applyAdmitted(
-  admitted: { apply: (run: () => void) => unknown; finish: () => void },
-  run: () => void,
-) {
-  try {
-    admitted.apply(run);
-  } finally {
-    admitted.finish();
-  }
 }
 
 function QuestionFormContent({
@@ -91,307 +54,71 @@ function QuestionFormContent({
   onInteraction,
 }: Props) {
   const t = useT();
-  const { formatNumber } = useFormat();
-  const {
-    draft,
-    draftRef,
-    setDraft,
-    submitted,
-    submitting,
-    setSubmitting,
-    localUnknown,
-    setLocalUnknown,
-    form,
-    parentClosed,
-    parentChanged,
-    reserved,
-    reservation,
-    mounted,
-    capacityIssue,
-    updateDraft,
-  } = useQuestionFormDraft(prompt, draftScope, parentSessionId);
-  const { step, answers, custom } = draft;
-  const statusId = useId();
-  // Countdown label only; auto-resolve and interaction checks run on the host's deadline.
-  const now = usePresentationNow(prompt.autoResolveAt != null);
-  const [attachmentError, setAttachmentError] = useState<string | null>(null);
-  const [readingAttachments, setReadingAttachments] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const attachmentFlight = useRef(false);
-  const recovery = useQuestionAttachmentRecovery(
-    draft,
-    readingAttachments,
-    updateDraft,
-    setAttachmentError,
-    sessionId,
-    questionDraftKey(draftScope, prompt),
+  const ctrl = useQuestionFormController({
     prompt,
-    setReadingAttachments,
-  );
-  const sending = submitting || prompt.delivery === "sending";
-  const transportHeld = questionTransportHeld(
-    parentClosed,
-    sending,
-    localUnknown || draft.delivery === "unknown",
-    prompt.delivery,
-  );
-  const held = transportHeld || !reserved || readingAttachments || recovery.blocked;
-
-  const interact = () => {
-    if (!reserved || !reservation.current?.current() || !parentChanged.canMutate()) return;
-    if (prompt.autoResolveAt != null) onInteraction?.(prompt.requestId);
-  };
-
-  const questions = prompt.questions;
-  const total = questions.length;
-  const index = Math.min(step, Math.max(total - 1, 0));
-  const question = questions[index];
-  const canAttach =
-    attachmentsSupported && !!question?.allowCustom && !question.preserveCustomWhitespace;
-  const files = draft.attachments?.[question?.id ?? ""] ?? NO_FILES;
-  const filesRef = useRef(files);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- async attachment reads check the files of the last committed render.
-  useLayoutEffect(() => {
-    filesRef.current = files;
-  }, [files]);
-  const readAttachments = useQuestionAttachmentReader({
-    canAttach,
-    held,
-    interact,
-    attachmentFlight,
-    setReadingAttachments,
-    setAttachmentError,
-    parentChanged,
-    draftRef,
-    mounted,
-    reservation,
-    updateDraft,
-    sessionId,
     draftScope,
-    prompt,
-    question,
-    t,
-  });
-  const sink = useAttachmentSink({
-    attachmentsSupported: canAttach,
+    parentSessionId,
+    sessionId,
+    dismissEntirePrompt,
+    attachmentsSupported,
     remote,
-    addAttachments: () => {},
+    containerRef: formRef,
+    attachmentFlight,
+    onReply,
+    onInteraction,
   });
-  useComposerFileDrop({
-    enabled: canAttach,
-    disabled: held,
-    attachmentsSupported: canAttach,
-    boxRef: form,
-    sinkRef: sink,
-    attachmentsRef: filesRef,
-    persistBlobs: false,
-    readDroppedAttachments: readAttachments,
-    setPasteError: setAttachmentError,
-  });
-  const last = index >= total - 1;
-  // The Host refuses a longer reply, so say so here, keep every typed character and hold Send.
-  const overBy =
-    questionReplyChars(
-      buildQuestionReply(questions, answers, custom, draft.attachments, draft.notes),
-    ) - MAX_QUESTION_REPLY_CHARS;
-  const ready = question
-    ? overBy <= 0 &&
-      !Object.values(draft.attachments ?? {})
-        .flat()
-        .some((file) => file.missing) &&
-      (questionIsComplete(question, answers, custom) || (canAttach && files.length > 0))
-    : false;
 
-  const sendNow = (
-    reply: UserQuestionReply,
-    pendingAction: QuestionDraft["pendingAction"] = "answer",
-  ) => {
-    if (submitted.current || held) return;
-    const originalReservation = reservation.current;
-    if (!originalReservation?.current()) return;
-    const admitted = parentChanged.admit();
-    if (!admitted) return;
-    applyAdmitted(admitted, () => {
-      if (
-        !updateDraft((current) => ({
-          ...current,
-          delivery: "sending",
-          pendingAction,
-        }))
-      )
-        return;
-      submitted.current = true;
-      setSubmitting(true);
-      setLocalUnknown(false);
-      parentChanged();
-      try {
-        onReply(prompt.requestId, reply);
-      } catch {
-        if (mounted.current) setSubmitting(false);
-        // A callback can throw after dispatch. Only an authoritative failed
-        // transport update can establish that sending again is safe.
-        if (mounted.current) setLocalUnknown(true);
-        // This is the original synchronous admitted continuation, including
-        // when dispatch retired the view. It records uncertainty, never retries.
-        const original = originalReservation.read();
-        if (original) {
-          const retained = originalReservation.write({
-            ...original,
-            delivery: "unknown",
-          });
-          if (retained.ok && mounted.current && reservation.current === originalReservation) {
-            draftRef.current = retained.value;
-            setDraft(retained.value);
-            parentChanged();
-          }
-        }
-      }
-    });
-  };
-  const send = (reply: UserQuestionReply, action: QuestionDraft["pendingAction"] = "answer") => {
-    const all = Object.values(draftRef.current.attachments ?? {}).flat();
-    if (held || (reply.kind === "answered" && all.some((file) => file.missing))) return;
-    if (questionReplyChars(reply) > MAX_QUESTION_REPLY_CHARS) return;
-    runQuestionAttachmentEffect(
-      all,
-      reply.kind === "answered" ? "retain" : "release",
-      () => sendNow(reply, action),
-      setReadingAttachments,
-      setAttachmentError,
-      attachmentFlight,
-    );
-  };
-  const finish = (
-    nextAnswers = answers,
-    nextCustom = custom,
-    pendingAction: QuestionDraft["pendingAction"] = "answer",
-  ) =>
-    send(
-      buildQuestionReply(
-        questions,
-        nextAnswers,
-        nextCustom,
-        draftRef.current.attachments,
-        draftRef.current.notes,
-      ),
-      pendingAction,
-    );
+  if (!ctrl.question || !ctrl.presentation) return null;
 
-  const skipNow = () => {
-    if (held || submitted.current) return;
-    if (
-      dismissEntirePrompt ||
-      prompt.dismissAction === "cancel" ||
-      prompt.dismissAction === "decline"
-    ) {
-      send({ kind: "skipped" }, "dismiss");
-      return;
-    }
-    if (!question) {
-      finish(answers, custom, "dismiss");
-      return;
-    }
-    const nextAnswers = { ...answers };
-    const nextCustom = { ...custom };
-    const nextAttachments = { ...draftRef.current.attachments };
-    delete nextAttachments[question.id];
-    delete nextAnswers[question.id];
-    delete nextCustom[question.id];
-    const nextNotes = { ...draftRef.current.notes };
-    delete nextNotes[question.id];
-    if (last) {
-      if (
-        !updateDraft((current) => ({
-          ...current,
-          notes: nextNotes,
-          answers: nextAnswers,
-          custom: nextCustom,
-          attachments: nextAttachments,
-        }))
-      )
-        return;
-      finish(nextAnswers, nextCustom, "dismiss");
-      return;
-    }
-    updateDraft(() => ({
-      notes: nextNotes,
-      answers: nextAnswers,
-      custom: nextCustom,
-      attachments: nextAttachments,
-      step: index + 1,
-    }));
-  };
-
-  const skipCurrent = () => {
-    if (held || submitted.current) return;
-    if (
-      dismissEntirePrompt ||
-      prompt.dismissAction === "cancel" ||
-      prompt.dismissAction === "decline"
-    ) {
-      skipNow();
-      return;
-    }
-    runQuestionAttachmentEffect(
-      files,
-      "release",
-      skipNow,
-      setReadingAttachments,
-      setAttachmentError,
-      attachmentFlight,
-    );
-  };
-  const continueCurrent = () => {
-    if (!question || !ready || held || submitted.current) return;
-    if (last) {
-      finish();
-      return;
-    }
-    updateDraft((current) => ({ ...current, step: index + 1 }));
-  };
-
-  if (!question) return null;
-
-  const heading = question.header?.trim() || prompt.title?.trim();
-  // Providers may repeat the entire question as their header.
-  const title = heading && heading !== question.prompt.trim() ? heading : undefined;
   const {
-    uncertain,
-    capacityMessage,
-    failed,
-    dismissing,
-    pendingLabel,
-    stateful,
-    status,
-    waitingDescription,
-    StatusIcon,
-    SubmitIcon,
-    submitLabel,
-  } = questionFormPresentation({
-    t,
-    prompt,
-    sending,
-    localUnknown,
-    draftDelivery: draft.delivery,
-    pendingAction: draft.pendingAction,
-    capacityIssue,
+    question,
+    title,
+    total,
+    index,
     last,
-  });
-  // The main action's icon leads its label on the last step and while it names a delivery state.
-  const leadingIcon = last || stateful;
+    selected,
+    customText,
+    noteText,
+    canAttach,
+    files,
+    held,
+    sending,
+    transportHeld,
+    overBy,
+    ready,
+    now,
+    statusId,
+    leadingIcon,
+    formatNumber,
+    presentation: {
+      uncertain,
+      capacityMessage,
+      failed,
+      dismissing,
+      pendingLabel,
+      status,
+      waitingDescription,
+      StatusIcon,
+      SubmitIcon,
+      submitLabel,
+    },
+  } = ctrl;
 
   return (
     <div
       className="px-1.5 pb-1.5"
       data-question-form
-      onPointerDownCapture={interact}
-      onClickCapture={interact}
-      onKeyDownCapture={interact}
-      onPasteCapture={interact}
-      onChangeCapture={interact}
+      onPointerDownCapture={ctrl.interact}
+      onClickCapture={ctrl.interact}
+      onKeyDownCapture={ctrl.interact}
+      onPasteCapture={ctrl.interact}
+      onChangeCapture={ctrl.interact}
     >
       <Text
         as="form"
-        ref={form}
+        ref={formRef}
         size="inherit"
         tone="neutral"
         {...surfaceAttributes(
@@ -408,79 +135,11 @@ function QuestionFormContent({
         // legend names the choices and no status line repeats it.
         aria-description={waitingDescription}
         aria-busy={sending}
-        onDrop={(event) => {
-          const tooLong = held ? null : dropLimitNotice(event, event.target, canAttach);
-          if (!tooLong) return;
-          event.preventDefault();
-          event.stopPropagation();
-          setAttachmentError(tooLong);
-        }}
-        onPaste={(event) => {
-          // Locked fields take no text.
-          const target = held ? null : captureDraft(event.target);
-          const tooLong =
-            target &&
-            pasteLimitNotice(event.clipboardData, target, canAttach ? "never" : "unsupported");
-          if (tooLong) {
-            event.preventDefault();
-            event.stopPropagation();
-            setAttachmentError(tooLong);
-            return;
-          }
-          // Typed fields keep their exact text.
-          const landing =
-            question.allowCustom && !question.preserveCustomWhitespace ? target : null;
-          const withImages = landing && pastedImageText(event.clipboardData, landing, false);
-          if (withImages) {
-            event.preventDefault();
-            event.stopPropagation();
-            const paste = pasteQuestionImages(
-              landing,
-              withImages,
-              question.id,
-              () => draftRef.current,
-            );
-            if (!paste) return;
-            const attach = () => {
-              if (paste.hasFiles()) readAttachments(paste.read, paste);
-              else {
-                setAttachmentError(paste.notice([]));
-                paste.release();
-              }
-            };
-            if (!paste.prepare) {
-              attach();
-              return;
-            }
-            paste
-              .prepare()
-              .then((mark) => {
-                if (!mounted.current) {
-                  paste.release();
-                  return;
-                }
-                updateDraft(mark);
-                attach();
-              })
-              .catch((error: unknown) => {
-                paste.release();
-                console.warn("A pasted text could not be placed in the answer", error);
-                if (mounted.current) setAttachmentError(t("Something went wrong. Try again."));
-              });
-            return;
-          }
-          const pasted = filesFromClipboard(event.clipboardData);
-          if (!canAttach || !pasted.length) return;
-          event.preventDefault();
-          event.stopPropagation();
-          // Valid files attach; blobs left out are named by the reader's notice.
-          readAttachments((onSkipped) =>
-            attachmentsFromFiles(pasted, { persistBlobs: false, onSkipped }),
-          );
-        }}
+        onDrop={ctrl.handleDropLimit}
+        onPaste={ctrl.handlePaste}
         onSubmit={(event) => {
           event.preventDefault();
-          continueCurrent();
+          ctrl.continueCurrent();
         }}
       >
         {/* The quiet head row: the heading (when the provider sent one) and the progress. Without
@@ -525,43 +184,22 @@ function QuestionFormContent({
             <QuestionFields
               key={question.id}
               question={question}
-              selected={answers[question.id] ?? []}
-              custom={custom[question.id] ?? ""}
-              note={draft.notes?.[question.id] ?? ""}
-              onNote={(value) =>
-                updateDraft((current) => ({
-                  ...current,
-                  notes: { ...current.notes, [question.id]: value },
-                }))
-              }
+              selected={selected}
+              custom={customText}
+              note={noteText}
+              onNote={ctrl.setNoteText}
               locked={held}
               lockedReason={t("Wait for the current action to finish.")}
-              onSelect={(optionId) =>
-                updateDraft((current) => ({
-                  ...current,
-                  answers: {
-                    ...current.answers,
-                    [question.id]: nextSelection(
-                      question,
-                      current.answers[question.id] ?? [],
-                      optionId,
-                    ),
-                  },
-                }))
-              }
-              onCustom={(value) =>
-                updateDraft((current) => updateCustomAnswer(current, question, value))
-              }
-              onRejectedInput={() => {
-                if (mounted.current) parentChanged();
-              }}
+              onSelect={ctrl.selectOption}
+              onCustom={ctrl.setCustomText}
+              onRejectedInput={ctrl.onRejectedInput}
             />
           </div>
         </FieldGroup>
         {/* One owner per message: sending, queued, failed, unknown, capacity and attachment
             notices all land here, directly above the files and the action row. */}
         <div className={styles.feedback}>
-          {parentClosed && !checkpointNoticeOwned ? (
+          {ctrl.parentClosed && !checkpointNoticeOwned ? (
             <LiveText text={t("Preparing session checkpoint. Your draft is kept.")} />
           ) : null}
           {capacityMessage ? <InlineError>{capacityMessage}</InlineError> : null}
@@ -600,9 +238,9 @@ function QuestionFormContent({
             </Tooltip>
           ) : null}
           <QuestionAttachmentError
-            message={attachmentError}
-            blocked={recovery.blocked}
-            retry={recovery.retry}
+            message={ctrl.attachmentNotice}
+            blocked={ctrl.recovery.blocked}
+            retry={ctrl.recovery.retry}
           />
         </div>
         {canAttach && files.length ? (
@@ -611,9 +249,9 @@ function QuestionFormContent({
               files={files}
               held={held}
               questionId={question.id}
-              update={updateDraft}
-              busy={setReadingAttachments}
-              error={setAttachmentError}
+              update={ctrl.updateDraft}
+              busy={ctrl.setReadingAttachments}
+              error={ctrl.setAttachmentNotice}
               flight={attachmentFlight}
             />
           </div>
@@ -636,8 +274,8 @@ function QuestionFormContent({
                       p0: MAX_ATTACHMENTS,
                     })
               }
-              loading={readingAttachments}
-              onClick={() => readAttachments(() => pickAttachments())}
+              loading={ctrl.readingAttachments}
+              onClick={ctrl.handlePickFiles}
             >
               <FilePlus className="icon-sm" />
             </Button>
@@ -652,7 +290,7 @@ function QuestionFormContent({
               loading={dismissing}
               loadingLabel={pendingLabel}
               aria-describedby={held ? statusId : undefined}
-              onClick={skipCurrent}
+              onClick={ctrl.skipCurrent}
             >
               {dismissing
                 ? pendingLabel
@@ -670,7 +308,7 @@ function QuestionFormContent({
                 disabled={held}
                 disabledReason={t("Wait for the current action to finish.")}
                 startIcon={<ChevronLeft />}
-                onClick={() => updateDraft((current) => ({ ...current, step: index - 1 }))}
+                onClick={ctrl.goBack}
               >
                 {t("Back")}
               </Button>
