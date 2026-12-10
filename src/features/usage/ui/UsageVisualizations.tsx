@@ -17,8 +17,10 @@ import { ChevronLeft, ChevronRight } from "../../../shared/ui/icons";
 import { Select } from "../../../shared/ui/Select";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import {
+  breakdownMetricAvailable,
   bucketStart,
   effectiveResolution,
+  hasBreakdownActivity,
   usageBreakdown,
   usageBuckets,
   usageTotals,
@@ -214,6 +216,14 @@ export function UsageTrend({
   const [tableOpen, setTableOpen] = useState(false);
   // Series without any value in the interval only add flat lines and $0 tooltip rows.
   const series = useMemo(() => allSeries.filter((entry) => entry[metric] > 0), [allSeries, metric]);
+  const unplottedCount = useMemo(
+    () => allSeries.filter((entry) => entry[metric] <= 0 && hasBreakdownActivity(entry)).length,
+    [allSeries, metric],
+  );
+  const emptyChartLabel =
+    unplottedCount > 0
+      ? `${metricName(metric)}: ${t("Unavailable")}`
+      : t("No usage recorded in this period.");
   const point = buckets.find((bucket) => bucket.key === active);
   const format = (value: number) =>
     percent ? formatUsagePercent(value) : formatMetric(value, metric);
@@ -370,7 +380,7 @@ export function UsageTrend({
                     : t("Usage over time")
                 }
                 data={series.length ? data : []}
-                emptyLabel={t("No usage recorded in this period.")}
+                emptyLabel={emptyChartLabel}
                 selectSeriesLabel={t("Choose a series to show")}
                 series={series.map((s, index) => ({
                   key: s.key,
@@ -437,7 +447,7 @@ export function UsageShare({
   useLocale();
   const [kind, setKind] = useUsageChartKind("share");
   const totals = usageTotals(rows);
-  const shown = rows.filter((row) => row[metric] > 0);
+  const shown = rows.filter(hasBreakdownActivity);
   return (
     <section
       {...surfaceAttributes(
@@ -484,48 +494,61 @@ export function UsageShare({
         role={kind === "bar" ? "group" : undefined}
         aria-label={kind === "bar" ? t("By provider") : undefined}
       >
-        {shown.map((row) => (
-          <div key={row.key} className="usage-share-row">
-            <Button
-              variant="ghost"
-              align="start"
-              pressed={activeKey === row.key}
-              onClick={() => onSelect(row.key)}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <svg
-                  className="flex-none"
-                  width="10"
-                  height="10"
-                  viewBox="0 0 10 10"
-                  aria-hidden="true"
+        {shown.map((row) => {
+          const available = breakdownMetricAvailable(row, metric);
+          const share =
+            available && totals[metric] > 0 ? (row[metric] / totals[metric]) * 100 : null;
+          return (
+            <div key={row.key} className="usage-share-row">
+              <Button
+                variant="ghost"
+                align="start"
+                pressed={activeKey === row.key}
+                onClick={() => onSelect(row.key)}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <svg
+                    className="flex-none"
+                    width="10"
+                    height="10"
+                    viewBox="0 0 10 10"
+                    aria-hidden="true"
+                  >
+                    <circle cx="5" cy="5" r="5" fill={usageChartColor(colors, row.key)} />
+                  </svg>
+                  <UsageProviderIdentity provider={row.key} />
+                </span>
+                <Text
+                  as="span"
+                  size="caption"
+                  tone={available ? "primary" : "secondary"}
+                  weight="medium"
+                  leading="inherit"
                 >
-                  <circle cx="5" cy="5" r="5" fill={usageChartColor(colors, row.key)} />
-                </svg>
-                <UsageProviderIdentity provider={row.key} />
-              </span>
-              <Text as="span" size="caption" tone="primary" weight="medium" leading="inherit">
-                {formatMetric(row[metric], metric)}
-              </Text>
-              <Text as="span" size="caption" tone="secondary" leading="inherit">
-                {formatUsagePercent((row[metric] / totals[metric]) * 100)}
-              </Text>
-            </Button>
-            {kind === "bar" ? (
-              <span className="usage-rank-track" aria-hidden="true">
-                <span
-                  {...surfaceAttributes({ variant: "user-color" })}
-                  style={
-                    {
-                      "--usage-rank-share": `${(row[metric] / totals[metric]) * 100}%`,
-                      "--surface-user-color": usageChartColor(colors, row.key),
-                    } as CSSProperties
-                  }
-                />
-              </span>
-            ) : null}
-          </div>
-        ))}
+                  {!available
+                    ? "—"
+                    : `${metric === "cost" && row.unpricedTokens > 0 ? "≥ " : ""}${formatMetric(row[metric], metric)}`}
+                </Text>
+                <Text as="span" size="caption" tone="secondary" leading="inherit">
+                  {share === null ? "—" : formatUsagePercent(share)}
+                </Text>
+              </Button>
+              {kind === "bar" ? (
+                <span className="usage-rank-track" aria-hidden="true">
+                  <span
+                    {...surfaceAttributes({ variant: "user-color" })}
+                    style={
+                      {
+                        "--usage-rank-share": `${share ?? 0}%`,
+                        "--surface-user-color": usageChartColor(colors, row.key),
+                      } as CSSProperties
+                    }
+                  />
+                </span>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -551,38 +574,44 @@ export function Contribution({
   const [expanded, setExpanded] = useState(false);
   // Shares are against the whole list, so rows revealed below keep the same percentages.
   const total = fullTotal ?? usageTotals(rows)[metric];
-  const renderRow = (row: (typeof rows)[number]) => (
-    <div className="usage-contribution" key={row.key}>
-      <Button
-        variant="link"
-        truncate
-        tooltip={usageLabel(row.label)}
-        onClick={() => onSelect(row.key)}
-      >
-        {row.providers?.length === 1 && (
-          <UsageProviderIdentity provider={row.providers[0]} label="" />
-        )}
-        {usageLabel(row.label)}
-      </Button>
-      <Text size="caption" tone="primary" leading="inherit">
-        {formatMetric(row[metric], metric)}{" "}
-        <Text as="small" size="inherit" tone="secondary">
-          {formatUsagePercent(total ? (row[metric] / total) * 100 : 0)}
+  const renderRow = (row: (typeof rows)[number]) => {
+    const available = breakdownMetricAvailable(row, metric);
+    const share = available && total > 0 ? (row[metric] / total) * 100 : null;
+    return (
+      <div className="usage-contribution" key={row.key}>
+        <Button
+          variant="link"
+          truncate
+          tooltip={usageLabel(row.label)}
+          onClick={() => onSelect(row.key)}
+        >
+          {row.providers?.length === 1 && (
+            <UsageProviderIdentity provider={row.providers[0]} label="" />
+          )}
+          {usageLabel(row.label)}
+        </Button>
+        <Text size="caption" tone={available ? "primary" : "secondary"} leading="inherit">
+          {!available
+            ? "—"
+            : `${metric === "cost" && row.unpricedTokens > 0 ? "≥ " : ""}${formatMetric(row[metric], metric)}`}{" "}
+          <Text as="small" size="inherit" tone="secondary">
+            {share === null ? "—" : formatUsagePercent(share)}
+          </Text>
         </Text>
-      </Text>
-      <div className="usage-rank-track" aria-hidden="true">
-        <span
-          {...surfaceAttributes({ variant: "user-color" })}
-          style={
-            {
-              "--usage-rank-share": `${total ? (row[metric] / total) * 100 : 0}%`,
-              "--surface-user-color": usageChartColor(colors, row.key),
-            } as CSSProperties
-          }
-        />
+        <div className="usage-rank-track" aria-hidden="true">
+          <span
+            {...surfaceAttributes({ variant: "user-color" })}
+            style={
+              {
+                "--usage-rank-share": `${share ?? 0}%`,
+                "--surface-user-color": usageChartColor(colors, row.key),
+              } as CSSProperties
+            }
+          />
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
   return (
     <section
       {...surfaceAttributes(

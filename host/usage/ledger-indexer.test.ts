@@ -215,4 +215,57 @@ describe("incremental CLI usage indexer", () => {
       eventsUpserted: 1,
     });
   });
+
+  it("chunks large files across multiple writer scopes while preserving checkpoints and idempotency", async () => {
+    const path = join(root, "large-session.jsonl");
+    const uniqueRequests = 1_250;
+    const lines: string[] = [];
+    for (let i = 0; i < uniqueRequests; i++) {
+      lines.push(claudeTokens(`req-${i}`, 2));
+    }
+    // Repeat a request from the first chunk in the final chunk with a higher output counter.
+    lines.push(claudeTokens("req-0", 7));
+    const initialContent = lines.join("");
+    await writeFile(path, initialContent);
+
+    // Simulate a checkpoint failure on the final chunk, then verify retry is idempotent.
+    await db.exec(`
+      CREATE TRIGGER fail_large_checkpoint BEFORE INSERT ON usage_scan_checkpoints
+      BEGIN SELECT RAISE(ABORT, 'large checkpoint failure'); END;
+    `);
+    await expect(indexCliLogsIncremental(db, [account("claude")], now)).rejects.toThrow(
+      "large checkpoint failure",
+    );
+    await db.exec("DROP TRIGGER fail_large_checkpoint");
+
+    expect(await indexCliLogsIncremental(db, [account("claude")], now)).toEqual({
+      filesScanned: 1,
+      eventsUpserted: uniqueRequests,
+    });
+    expect(await indexCliLogsIncremental(db, [account("claude")], now)).toEqual({
+      filesScanned: 0,
+      eventsUpserted: 0,
+    });
+    expect(await db.prepare("SELECT byte_offset FROM usage_scan_checkpoints").get()).toEqual({
+      byte_offset: Buffer.byteLength(initialContent),
+    });
+
+    // Appending after a large chunked file resumes from the saved checkpoint cleanly.
+    await appendFile(path, claudeTokens("req-append", 11));
+    expect(await indexCliLogsIncremental(db, [account("claude")], now + 1000)).toEqual({
+      filesScanned: 1,
+      eventsUpserted: 1,
+    });
+
+    const result = await queryUsageLedger(db, "host", window, now + 1000);
+    // req-0 has MAX(2, 7) = 7, the other 1,249 requests have 2 each, plus appended 11.
+    const expectedOutput = 7 + (uniqueRequests - 1) * 2 + 11;
+    expect(result.sessions).toEqual([
+      expect.objectContaining({
+        sessionId: "large-session",
+        turns: uniqueRequests + 1,
+        output: expectedOutput,
+      }),
+    ]);
+  });
 });

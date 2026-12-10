@@ -3,12 +3,14 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
-import { TimeDistribution, UsageTrend } from "./UsageVisualizations";
+import { Contribution, TimeDistribution, UsageShare, UsageTrend } from "./UsageVisualizations";
 import { zeroUsage, type UsageSample } from "../model/usageAnalytics";
 import { usageProviderLabel } from "./UsageProviderIdentity";
 
 const chartData = vi.hoisted(() => ({
   labels: [] as string[],
+  emptyLabel: undefined as string | undefined,
+  donutKeys: [] as string[],
   onActiveChange: undefined as
     | ((index: number | null, datum: { key: string } | null) => void)
     | undefined,
@@ -17,15 +19,21 @@ vi.mock("../../../shared/ui/Charts", () => ({
   ActivityHeatmap: () => null,
   BarChart: () => null,
   HeatScale: () => null,
-  DonutChart: () => null,
+  DonutChart: ({ data }: { data: { key: string }[] }) => {
+    chartData.donutKeys = data.map((d) => d.key);
+    return null;
+  },
   LineChart: ({
     data,
+    emptyLabel,
     onActiveChange,
   }: {
     data: { label: string }[];
+    emptyLabel?: string;
     onActiveChange: typeof chartData.onActiveChange;
   }) => {
     chartData.labels = data.map((point) => point.label);
+    chartData.emptyLabel = emptyLabel;
     chartData.onActiveChange = onActiveChange;
     return null;
   },
@@ -318,4 +326,125 @@ it("applies the bucket the chart reports when the chart is clicked", async () =>
   await act(async () => chartData.onActiveChange?.(1, { key: "1" }));
   await act(async () => chartArea(host).click());
   expect(onSelect).toHaveBeenCalledWith({ start: dayBucket(1).start, end: dayBucket(1).end });
+});
+
+it("keeps unpriced and duration-only providers visible in By provider without reporting $0.00", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  cleanup = () => {
+    act(() => root.unmount());
+    host.remove();
+  };
+  const onSelect = vi.fn();
+  const rows = [
+    {
+      ...zeroUsage(),
+      cost: 20,
+      tokens: 1_000,
+      key: "codex",
+      label: "codex",
+      unpricedTokens: 0,
+      logSamples: 5,
+      timedSamples: 5,
+    },
+    {
+      ...zeroUsage(),
+      cost: 0,
+      tokens: 3_100_000,
+      duration: 90_000_000,
+      key: "antigravity",
+      label: "antigravity",
+      unpricedTokens: 3_100_000,
+      logSamples: 27,
+      timedSamples: 116,
+    },
+    {
+      ...zeroUsage(),
+      cost: 0,
+      tokens: 0,
+      duration: 1_200_000,
+      key: "opencode",
+      label: "opencode",
+      unpricedTokens: 0,
+      logSamples: 0,
+      timedSamples: 7,
+    },
+  ];
+  await act(async () =>
+    root.render(
+      createElement(UsageShare, {
+        rows,
+        metric: "cost",
+        colors: new Map(),
+        onSelect,
+      }),
+    ),
+  );
+  // Donut slices stay positive-only, while all active providers appear in the selectable list.
+  expect(chartData.donutKeys).toEqual(["codex"]);
+  const buttons = [...host.querySelectorAll(".usage-share-row button")];
+  expect(buttons).toHaveLength(3);
+  expect(buttons[0].textContent).toContain("Codex");
+  expect(buttons[0].textContent).toContain("$20.00");
+  expect(buttons[1].textContent).toContain("Antigravity");
+  expect(buttons[1].textContent).toContain("—");
+  expect(buttons[1].textContent).not.toContain("$0.00");
+  expect(buttons[2].textContent).toContain("OpenCode");
+  expect(buttons[2].textContent).toContain("—");
+  expect(buttons[2].textContent).not.toContain("$0.00");
+  await act(async () => (buttons[1] as HTMLButtonElement).click());
+  expect(onSelect).toHaveBeenCalledWith("antigravity");
+});
+
+it("shows unavailable cost instead of $0.00 in Contribution and trend empty state", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  cleanup = () => {
+    act(() => root.unmount());
+    host.remove();
+  };
+  const unpricedSeries = [
+    {
+      ...zeroUsage(),
+      cost: 0,
+      tokens: 500_000,
+      duration: 60_000,
+      key: "antigravity",
+      label: "antigravity",
+      unpricedTokens: 500_000,
+      logSamples: 3,
+      timedSamples: 3,
+    },
+  ];
+  await act(async () =>
+    root.render(
+      createElement("div", null, [
+        createElement(UsageTrend, {
+          key: "trend",
+          buckets: [dayBucket(0), dayBucket(1)],
+          series: unpricedSeries,
+          metric: "cost",
+          resolution: "day",
+          percent: false,
+          colors: new Map(),
+          onSelect: vi.fn(),
+        }),
+        createElement(Contribution, {
+          key: "contrib",
+          title: "By model",
+          rows: unpricedSeries,
+          metric: "cost",
+          colors: new Map(),
+          onSelect: vi.fn(),
+        }),
+      ]),
+    ),
+  );
+  expect(chartData.emptyLabel).toBe("Estimated cost: Unavailable");
+  expect(host.textContent).toContain("—");
+  expect(host.textContent).not.toContain("$0.00");
 });

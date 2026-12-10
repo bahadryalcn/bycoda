@@ -15,7 +15,11 @@ import {
 import { saveProviderAccountStyles } from "../providers/provider-account-styles";
 import { createEnvironmentRuntime } from "../server/environment";
 import type { OwnerRpcRequest } from "../server/owner-rpc-context";
-import { handleUsageRpc, providerAccountLogRoots } from "../server/rpc-usage";
+import {
+  ensureUsageLedgerFresh,
+  handleUsageRpc,
+  providerAccountLogRoots,
+} from "../server/rpc-usage";
 import { HostStore } from "../store";
 import { clearScanCache } from "./cost-scan";
 import { clearUsageRowsCache } from "./rows-read";
@@ -266,5 +270,24 @@ describe("usage RPC wiring, account styles/kinds, and ledger query", () => {
     expect(info.capabilities).toContain("usage.limits.read");
     expect(info.capabilities).toContain("usage.cost.read");
     expect(info.capabilities).toContain("usage.sessions.read");
+  });
+
+  it("bounds wait time on ensureUsageLedgerFresh while allowing the background scan to finish", async () => {
+    const { store } = await setupProfilesFixture();
+    const deps = { engine: { store } } as never;
+    const sinceMs = Date.now() - 86_400_000;
+
+    // Zero wait budget kicks off the refresh in the background without blocking.
+    await ensureUsageLedgerFresh(store, 0);
+
+    // Waiting with a normal budget coalesces on the in-flight scan and serves complete rollups.
+    const req = makeRpcRequest(HOST_USAGE_LEDGER_QUERY_METHOD, { sinceMs });
+    await handleUsageRpc(deps, req);
+    const res = req.result as UsageLedgerQueryResult;
+    expect(res.rollups.length).toBeGreaterThanOrEqual(3);
+    expect(res.rollups.find((row) => row.accountId === "work-acct")).toMatchObject({
+      input: 200,
+      output: 20,
+    });
   });
 });

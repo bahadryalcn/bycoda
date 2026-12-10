@@ -213,12 +213,35 @@ export async function upsertUsageEvents(
   return withLedgerTransaction(db, async () => {
     const affected = db.prepare(`
       WITH changed AS (
-        SELECT slot, provider, account_id, provider_session_id FROM usage_events
+        SELECT slot, source, provider, account_id, provider_session_id FROM usage_events
         WHERE event_key IN (SELECT value FROM json_each(?))
+      ),
+      sessions AS (
+        SELECT DISTINCT source, provider, account_id, provider_session_id
+        FROM changed
+        WHERE provider_session_id IS NOT NULL
       )
       SELECT slot FROM changed
       UNION
-      SELECT related.slot FROM changed JOIN usage_events related USING (provider, account_id, provider_session_id)
+      SELECT related.slot
+      FROM sessions
+      JOIN usage_events related
+        ON related.provider = sessions.provider
+        AND related.account_id = sessions.account_id
+        AND related.provider_session_id = sessions.provider_session_id
+      WHERE sessions.source = 'cli_log'
+        AND related.source = 'host_turn'
+        AND related.provider_session_id IS NOT NULL
+      UNION
+      SELECT related.slot
+      FROM sessions
+      JOIN usage_events related
+        ON related.provider = sessions.provider
+        AND related.account_id = sessions.account_id
+        AND related.provider_session_id = sessions.provider_session_id
+      WHERE sessions.source = 'host_turn'
+        AND related.source = 'cli_log'
+        AND related.provider_session_id IS NOT NULL
     `);
     const keys = JSON.stringify(retained.map((event) => event.eventKey));
     const previous = await affected.all(keys);
@@ -284,11 +307,34 @@ export async function pruneUsageLedger(
   return withLedgerTransaction(db, async () => {
     const related = await db
       .prepare(`
+      WITH expired_sessions AS (
+        SELECT DISTINCT source, provider, account_id, provider_session_id
+        FROM usage_events
+        WHERE timestamp_ms < ? AND provider_session_id IS NOT NULL
+      )
       SELECT DISTINCT retained.slot
-      FROM usage_events expired JOIN usage_events retained USING (provider, account_id, provider_session_id)
-      WHERE expired.timestamp_ms < ? AND retained.timestamp_ms >= ?
+      FROM expired_sessions
+      JOIN usage_events retained
+        ON retained.provider = expired_sessions.provider
+        AND retained.account_id = expired_sessions.account_id
+        AND retained.provider_session_id = expired_sessions.provider_session_id
+      WHERE expired_sessions.source = 'cli_log'
+        AND retained.source = 'host_turn'
+        AND retained.provider_session_id IS NOT NULL
+        AND retained.timestamp_ms >= ?
+      UNION
+      SELECT DISTINCT retained.slot
+      FROM expired_sessions
+      JOIN usage_events retained
+        ON retained.provider = expired_sessions.provider
+        AND retained.account_id = expired_sessions.account_id
+        AND retained.provider_session_id = expired_sessions.provider_session_id
+      WHERE expired_sessions.source = 'host_turn'
+        AND retained.source = 'cli_log'
+        AND retained.provider_session_id IS NOT NULL
+        AND retained.timestamp_ms >= ?
     `)
-      .all(cutoff, cutoff);
+      .all(cutoff, cutoff, cutoff);
     const partial = await db
       .prepare(`
       SELECT 1 FROM usage_events WHERE slot = ? AND timestamp_ms < ? LIMIT 1

@@ -731,6 +731,7 @@ export function UsageOverview({
       ? ledger.coverage.truncatedRollups || ledger.coverage.truncatedSessions
       : load.failed > 0 || load.turnsFailed || !!load.turns?.truncated);
   const hasFilteredData = filtered.length > 0 || runtime.length > 0;
+  const hasMeteredSamples = filtered.some((s) => s.source === "logs");
   const showAnalytics = !firstLoad && !unavailable;
   // True zero usage or an empty filter result: one empty state stands in for every panel.
   const isEmptyPeriod = showAnalytics && !refreshing && !hasFilteredData && !partial;
@@ -788,6 +789,7 @@ export function UsageOverview({
           {!(ledger ? load.ledgerKey : key === "duration" ? load.turnsKey : load.reportsKey) ||
           (!ledger && key !== "duration" && !!load.error && !filtered.length) ||
           (key === "duration" && durationUnavailable) ||
+          (key !== "duration" && hasFilteredData && !hasMeteredSamples) ||
           (key === "cost" && unpriced.length > 0 && pricedTokens === 0)
             ? "—"
             : `${key === "cost" && unpriced.length ? "≥ " : ""}${formatMetric(totals[key], key)}`}

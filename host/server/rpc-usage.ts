@@ -51,6 +51,7 @@ export type ProviderAccountLogRoot = {
 const ACCOUNT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 const MAX_LOG_PROBE_DEPTH = 5;
 const USAGE_LEDGER_REFRESH_COOLDOWN_MS = 15_000;
+const USAGE_LEDGER_REFRESH_WAIT_MS = 2_500;
 
 function isLogFileName(name: string): boolean {
   return name.endsWith(".jsonl") || name.endsWith(".jsonl.zst") || name.endsWith(".jsonl.gz");
@@ -175,10 +176,28 @@ function getLedgerRefreshState(store: object): LedgerRefreshState {
   return state;
 }
 
-async function ensureUsageLedgerFresh(store: HostStore): Promise<void> {
+async function waitForPromiseWithBudget(promise: Promise<void>, budgetMs: number): Promise<void> {
+  if (budgetMs <= 0) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      promise,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, budgetMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export async function ensureUsageLedgerFresh(
+  store: HostStore,
+  waitMs = USAGE_LEDGER_REFRESH_WAIT_MS,
+): Promise<void> {
   const state = getLedgerRefreshState(store);
   if (state.inFlight) {
-    await state.inFlight;
+    await waitForPromiseWithBudget(state.inFlight, waitMs);
     return;
   }
   if (
@@ -197,12 +216,16 @@ async function ensureUsageLedgerFresh(store: HostStore): Promise<void> {
     await indexCliLogsIncremental(store.db, roots);
     state.lastRefreshedAt = monotonicNow();
   })();
-  state.inFlight = run;
-  try {
-    await run;
-  } finally {
-    if (state.inFlight === run) state.inFlight = null;
-  }
+  // Keep background scans from rejecting unhandled if the RPC returns after the wait budget.
+  const settled = run
+    .catch((error) => {
+      console.warn("[usage-ledger] background refresh failed:", error);
+    })
+    .finally(() => {
+      if (state.inFlight === settled) state.inFlight = null;
+    });
+  state.inFlight = settled;
+  await waitForPromiseWithBudget(settled, waitMs);
 }
 
 /** Host-wide provider quota and cost reads for the phone; read-only, no provider session is started. */

@@ -285,4 +285,61 @@ describe("usage ledger store", () => {
       input_tokens: 12,
     });
   });
+
+  it("handles thousands of events sharing one provider_session_id without quadratic join blowup", async () => {
+    const count = 4_000;
+    const sessionId = "heavy-session";
+    const host = event("host-heavy", {
+      provider: "claude",
+      providerSessionId: sessionId,
+      sessionId: "host-main",
+      actorKind: "delegated",
+      parentSessionId: "lead",
+      title: "Heavy review",
+      accountLabel: "Work",
+      accountKind: "work",
+      durationMs: 750,
+      input: 999,
+      output: 500,
+    });
+    const cliEvents: UsageEventInput[] = Array.from({ length: count }, (_, index) => {
+      const slotOffset = (index % 8) * 900;
+      return event(`cli-heavy-${index}`, {
+        source: "cli_log",
+        provider: "claude",
+        providerSessionId: sessionId,
+        sessionId,
+        slot: slot + slotOffset,
+        timestampMs: timestampMs + slotOffset * 1000 + index,
+        durationMs: null,
+        input: 3,
+        output: 2,
+      });
+    });
+
+    await upsertUsageEvents(db, [host], now);
+
+    const startMs = performance.now();
+    const upserted = await upsertUsageEvents(db, cliEvents, now);
+    // Re-upsert a batch to exercise both pre- and post-upsert related-slot lookups on a populated session.
+    await upsertUsageEvents(db, cliEvents.slice(0, 500), now);
+    const elapsedMs = performance.now() - startMs;
+
+    expect(upserted).toBe(count);
+    // Pre-fix cartesian self-join on 4,000 events (16M rows x 2) took many seconds; deduplicated query is fast.
+    expect(elapsedMs).toBeLessThan(5_000);
+
+    const result = await queryUsageLedger(
+      db,
+      "host",
+      { sinceMs: slot * 1000, untilMs: (slot + 8 * 900) * 1000 },
+      now,
+    );
+    expect(result.rollups.reduce((sum, row) => sum + row.input, 0)).toBe(count * 3);
+    expect(result.rollups.reduce((sum, row) => sum + row.output, 0)).toBe(count * 2);
+    expect(result.rollups.reduce((sum, row) => sum + row.durationMs, 0)).toBe(750);
+    expect(
+      result.rollups.every((row) => row.actorKind === "delegated" && row.accountKind === "work"),
+    ).toBe(true);
+  });
 });

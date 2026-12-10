@@ -4,6 +4,7 @@ import type {
   UsageLedgerSessionRow,
 } from "../../../shared/model/host-contracts/usage-ledger";
 import {
+  breakdownMetricAvailable,
   buildSessionTree,
   durationSamples,
   bucketStart,
@@ -11,6 +12,7 @@ import {
   effectiveResolution,
   emptyUsageFilters,
   filterUsage,
+  hasBreakdownActivity,
   ledgerRollupSamples,
   meteredTurnUsage,
   previousUsageWindow,
@@ -699,5 +701,61 @@ describe("usage analysis contracts", () => {
       own: { tokens: 240, duration: 25_000 },
       total: { tokens: 240, duration: 25_000 },
     });
+  });
+
+  it("distinguishes recorded activity from unavailable cost/token metrics", () => {
+    const rollups: UsageLedgerRollupRow[] = [
+      {
+        slot: start / 1000,
+        provider: "antigravity",
+        accountId: "default",
+        accountLabel: "Default",
+        accountKind: "personal",
+        model: "antigravity:gemini-3.8-flash-high",
+        project: "/work/app",
+        actorKind: "main",
+        input: 1_000,
+        output: 200,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        durationMs: 60_000,
+        turns: 2,
+        meteredTurns: 2,
+      },
+      {
+        slot: start / 1000,
+        provider: "opencode",
+        accountId: "default",
+        accountLabel: "Default",
+        accountKind: "personal",
+        model: "opencode:free",
+        project: "/work/app",
+        actorKind: "main",
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        durationMs: 30_000,
+        turns: 1,
+        meteredTurns: 0,
+      },
+    ];
+    const rows = usageBreakdown(
+      ledgerRollupSamples(rollups, pricing, groupFor),
+      "provider",
+      "cost",
+    );
+    const antigravity = rows.find((r) => r.key === "antigravity")!;
+    const opencode = rows.find((r) => r.key === "opencode")!;
+    expect(hasBreakdownActivity(antigravity)).toBe(true);
+    expect(breakdownMetricAvailable(antigravity, "cost")).toBe(false);
+    expect(breakdownMetricAvailable(antigravity, "tokens")).toBe(true);
+    expect(breakdownMetricAvailable(antigravity, "duration")).toBe(true);
+    expect(hasBreakdownActivity(opencode)).toBe(true);
+    expect(breakdownMetricAvailable(opencode, "cost")).toBe(false);
+    expect(breakdownMetricAvailable(opencode, "tokens")).toBe(false);
+    expect(breakdownMetricAvailable(opencode, "duration")).toBe(true);
   });
 });

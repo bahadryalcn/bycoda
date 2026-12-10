@@ -41,6 +41,12 @@ type ScanCarry = {
 
 const running = new WeakMap<LedgerDb, Promise<IndexResult>>();
 type IndexResult = { filesScanned: number; eventsUpserted: number };
+const RETENTION_MS = USAGE_LEDGER_RETENTION_DAYS * 86_400_000;
+const INDEX_BATCH_SIZE = 500;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise<void>((resolve) => setImmediate(resolve));
+}
 
 function disappeared(error: unknown) {
   return (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -217,9 +223,10 @@ async function indexFile(db: LedgerDb, path: string, account: CliAccountRoot, no
   )
     return null;
 
-  return withLedgerTransaction(db, async () => {
-    const count = await upsertUsageEvents(db, events, nowMs);
-    const carry: ScanCarry = { codex, identity, label: account.label, kind: account.kind };
+  const retained = events.filter((event) => event.timestampMs >= nowMs - RETENTION_MS);
+  const distinctCount = new Set(retained.map((event) => event.eventKey)).size;
+  const carry: ScanCarry = { codex, identity, label: account.label, kind: account.kind };
+  const saveCheckpoint = async () => {
     await db
       .prepare(`
       INSERT INTO usage_scan_checkpoints
@@ -240,7 +247,28 @@ async function indexFile(db: LedgerDb, path: string, account: CliAccountRoot, no
         JSON.stringify(carry),
         nowMs,
       );
-    return count;
+  };
+
+  if (retained.length <= INDEX_BATCH_SIZE) {
+    return withLedgerTransaction(db, async () => {
+      if (retained.length) await upsertUsageEvents(db, retained, nowMs);
+      await saveCheckpoint();
+      return distinctCount;
+    });
+  }
+
+  // Commit large files in bounded writer scopes and yield between batches so interactive
+  // Host RPCs are not starved behind a single multi-thousand-event transaction.
+  let index = 0;
+  for (; index + INDEX_BATCH_SIZE < retained.length; index += INDEX_BATCH_SIZE) {
+    await upsertUsageEvents(db, retained.slice(index, index + INDEX_BATCH_SIZE), nowMs);
+    await yieldToEventLoop();
+  }
+  const finalBatch = retained.slice(index);
+  return withLedgerTransaction(db, async () => {
+    if (finalBatch.length) await upsertUsageEvents(db, finalBatch, nowMs);
+    await saveCheckpoint();
+    return distinctCount;
   });
 }
 
@@ -262,6 +290,7 @@ async function indexAccounts(
           if (events === null) continue;
           result.filesScanned++;
           result.eventsUpserted += events;
+          await yieldToEventLoop();
         } catch (error) {
           if (!disappeared(error)) throw error;
         }

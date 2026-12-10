@@ -132,6 +132,26 @@ export type UsageBreakdown = UsageValues & {
   logSamples: number;
   timedSamples: number;
 };
+
+/** True when a breakdown row carries any recorded tokens, duration, or samples in the period. */
+export function hasBreakdownActivity(row: UsageBreakdown): boolean {
+  return (
+    row.tokens > 0 || row.duration > 0 || row.cost > 0 || row.logSamples > 0 || row.timedSamples > 0
+  );
+}
+
+/**
+ * True when `metric` is measured for `row`, rather than missing because the provider only recorded
+ * duration (no metered tokens) or all of its metered tokens came from unpriced models.
+ */
+export function breakdownMetricAvailable(row: UsageBreakdown, metric: UsageMetric): boolean {
+  if (metric === "duration") return row.duration > 0 || row.timedSamples > 0;
+  if (row.logSamples === 0 && row[metric] === 0) return false;
+  if (metric === "cost" && row.unpricedTokens > 0 && row.unpricedTokens === row.tokens) {
+    return false;
+  }
+  return true;
+}
 export type UsageSessionRow = UsageValues & {
   key: string;
   title: string;
