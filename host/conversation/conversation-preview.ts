@@ -302,6 +302,7 @@ export class ConversationPreviewWorkflow {
         browser = await call("open", {
           url: input.url,
           leaseId,
+          preview: true,
           ...(input.profile !== undefined ? { profile: input.profile } : {}),
         });
       if (!browser.open) throw new Error("Browser did not confirm an open page.");

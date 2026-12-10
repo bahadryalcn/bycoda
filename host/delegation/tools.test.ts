@@ -35,3 +35,19 @@ it("offers a subagent its own runs but no advisor, and a leaf only its group", (
   expect(agentToolAllowed("agents.send", "leaf")).toBe(true);
   expect(agentToolAllowed("files.read", "leaf")).toBe(true);
 });
+
+it("exposes notifyOnCompletion and effort on agents.reply and batch runIds on agents.cancel", () => {
+  const reply = AGENT_TOOL_SCHEMAS["agents.reply"];
+  expect(reply.properties.notifyOnCompletion).toMatchObject({ type: "boolean" });
+  expect(reply.properties.effort).toMatchObject({ type: "string", enum: expect.any(Array) });
+  expect(reply.required).toEqual(["requestId", "message"]);
+  const cancel = AGENT_TOOL_SCHEMAS["agents.cancel"];
+  expect(cancel.properties.runId).toMatchObject({ type: "string" });
+  expect(cancel.properties.runIds).toMatchObject({
+    type: "array",
+    minItems: 1,
+    maxItems: 20,
+    uniqueItems: true,
+  });
+  expect(cancel.required).toEqual([]);
+});

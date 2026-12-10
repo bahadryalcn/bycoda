@@ -1,8 +1,9 @@
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DEVICE_HUB_VERSION } from "../../src/shared/model/host-contracts/native-devices";
 import {
   AndroidDeviceTouch,
   androidTouchPacket,
@@ -424,6 +425,168 @@ describe("android live touch", () => {
         "DEVICE_TOUCH_UNSUPPORTED_HUB",
       );
     } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  async function createPinnedHubFixture(options: {
+    bundledServer?: boolean;
+    hookKey: string;
+    serverScript: string;
+  }) {
+    const root = await mkdtemp(join(tmpdir(), "android-touch-hub-"));
+    const vendor = join(root, "vendor/serve-emu");
+    await mkdir(join(vendor, "dist"), { recursive: true });
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ name: "expo-device-hub", version: DEVICE_HUB_VERSION, type: "module" }),
+    );
+    if (options.bundledServer) {
+      await mkdir(join(vendor, "vendor"), { recursive: true });
+      await writeFile(join(vendor, "vendor/scrcpy-server-v4.0"), "bundled");
+    }
+    await writeFile(join(vendor, "dist/scrcpy-server.js"), options.serverScript);
+    await writeFile(
+      join(vendor, "dist/scrcpy.js"),
+      `import { EventEmitter } from "node:events";
+export async function startScrcpyControl(_options, deps) {
+  const hook = globalThis[${JSON.stringify(options.hookKey)}];
+  hook.serverPaths.push(await deps.ensureServer());
+  const socket = new EventEmitter();
+  socket.write = (_data, cb) => { cb(null); return true; };
+  return { controlSocket: socket, proc: new EventEmitter(), close: async () => undefined };
+}
+`,
+    );
+    return { root, vendor };
+  }
+
+  it("uses the bundled scrcpy-server-v4.0 directly without calling ensureScrcpyServer", async () => {
+    vi.useRealTimers();
+    const hookKey = `__androidTouchBundled_${Date.now()}_${Math.random()}`;
+    const hook = { ensureCalls: 0, serverPaths: [] as string[] };
+    (globalThis as Record<string, unknown>)[hookKey] = hook;
+    const { root, vendor } = await createPinnedHubFixture({
+      bundledServer: true,
+      hookKey,
+      serverScript: `export async function ensureScrcpyServer() {
+  globalThis[${JSON.stringify(hookKey)}].ensureCalls += 1;
+  throw new Error("should not download when bundled");
+}
+`,
+    });
+    const touch = new AndroidDeviceTouch({
+      adbPath: () => "adb",
+      ports: { readSize: async () => SIZE },
+    });
+    try {
+      await touch.prepare(root, DEVICE, "lease", allow);
+      expect(hook.ensureCalls).toBe(0);
+      expect(hook.serverPaths).toEqual([join(vendor, "vendor/scrcpy-server-v4.0")]);
+    } finally {
+      await touch.stop();
+      delete (globalThis as Record<string, unknown>)[hookKey];
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("downloads scrcpy-server-v4.0 once across concurrent opens when absent", async () => {
+    vi.useRealTimers();
+    const hookKey = `__androidTouchDownload_${Date.now()}_${Math.random()}`;
+    let releaseDownload!: () => void;
+    const downloadGate = new Promise<void>((resolve) => {
+      releaseDownload = resolve;
+    });
+    const hook = {
+      ensureCalls: 0,
+      serverPaths: [] as string[],
+      wait: () => downloadGate,
+      downloadedPath: "",
+    };
+    (globalThis as Record<string, unknown>)[hookKey] = hook;
+    const { root, vendor } = await createPinnedHubFixture({
+      bundledServer: false,
+      hookKey,
+      serverScript: `import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+export async function ensureScrcpyServer() {
+  const hook = globalThis[${JSON.stringify(hookKey)}];
+  hook.ensureCalls += 1;
+  await hook.wait();
+  await mkdir(dirname(hook.downloadedPath), { recursive: true });
+  await writeFile(hook.downloadedPath, "downloaded");
+  return hook.downloadedPath;
+}
+`,
+    });
+    hook.downloadedPath = join(vendor, "vendor/scrcpy-server-v4.0");
+    const touch = new AndroidDeviceTouch({
+      adbPath: () => "adb",
+      ports: { readSize: async () => SIZE },
+    });
+    try {
+      const first = touch.prepare(root, "emulator-5554", "lease-1", allow);
+      const second = touch.prepare(root, "emulator-5556", "lease-2", allow);
+      await vi.waitFor(() => expect(hook.ensureCalls).toBe(1));
+      releaseDownload();
+      await Promise.all([first, second]);
+      expect(hook.ensureCalls).toBe(1);
+      expect(hook.serverPaths).toEqual([hook.downloadedPath, hook.downloadedPath]);
+    } finally {
+      releaseDownload();
+      await touch.stop();
+      delete (globalThis as Record<string, unknown>)[hookKey];
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("aborts cleanly while scrcpy-server-v4.0 is downloading and clears single-flight state", async () => {
+    vi.useRealTimers();
+    const hookKey = `__androidTouchAbort_${Date.now()}_${Math.random()}`;
+    let failDownload!: (error: Error) => void;
+    const firstAttempt = new Promise<string>((_resolve, reject) => {
+      failDownload = reject;
+    });
+    const hook = {
+      ensureCalls: 0,
+      serverPaths: [] as string[],
+      downloadedPath: "",
+      next: () => {
+        hook.ensureCalls += 1;
+        return hook.ensureCalls === 1 ? firstAttempt : Promise.resolve(hook.downloadedPath);
+      },
+    };
+    (globalThis as Record<string, unknown>)[hookKey] = hook;
+    const { root, vendor } = await createPinnedHubFixture({
+      bundledServer: false,
+      hookKey,
+      serverScript: `export function ensureScrcpyServer() {
+  return globalThis[${JSON.stringify(hookKey)}].next();
+}
+`,
+    });
+    hook.downloadedPath = join(vendor, "vendor/scrcpy-server-v4.0");
+    const touch = new AndroidDeviceTouch({
+      adbPath: () => "adb",
+      ports: { readSize: async () => SIZE },
+    });
+    try {
+      const pending = touch.prepare(root, DEVICE, "lease-1", allow);
+      await vi.waitFor(() => expect(hook.ensureCalls).toBe(1));
+      const releasePromise = touch.release(DEVICE, "lease-1");
+      await expect(pending).rejects.toThrow("DEVICE_CONTROL_LEASE_INVALID");
+      await releasePromise;
+      // Settle the orphaned download with a failure; it must not surface as unhandledRejection
+      // and must clear the single-flight map so a subsequent open succeeds.
+      failDownload(new Error("transient download error"));
+      await Promise.resolve();
+      await touch.prepare(root, DEVICE, "lease-2", allow);
+      expect(hook.ensureCalls).toBe(2);
+      expect(hook.serverPaths).toEqual([hook.downloadedPath]);
+    } finally {
+      failDownload(new Error("cleanup"));
+      await touch.stop();
+      delete (globalThis as Record<string, unknown>)[hookKey];
       await rm(root, { recursive: true, force: true });
     }
   });

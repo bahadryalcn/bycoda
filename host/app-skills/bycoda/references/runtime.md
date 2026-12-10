@@ -35,10 +35,20 @@
 
 ## Devices (simulators, emulators, phones)
 
-1. `machines.list`, then `devices.status` and `devices.list`.
-2. `devices.start`, then `devices.boot` (`deviceId`).
-3. `devices.capture` or `devices.action`: `snapshot`, `pressElement`, `type`, `press`,
-   `swipe`, `waitForText`, `openApp`, `home`. On iOS, run `openApp` first.
+1. `devices.open` — one-step workflow that starts the hub, picks or boots a simulator
+   or emulator, opens the Devices panel so the owner can watch, and claims control.
+   For a connected Mac or remote SSH device host, call `machines.list` first to get its
+   `machineId`.
+2. `devices.capture`, `devices.inspect`, or `devices.action`: `snapshot`, `pressElement`,
+   `type`, `press`, `swipe`, `waitForText`, `openApp`, `home`. On iOS, run `openApp`
+   first.
+3. For manual step-by-step control when needed: `devices.status` / `devices.list`, then
+   `devices.start` and `devices.boot` (`deviceId`).
+4. Never use raw `emulator`, `xcrun simctl` (boot/launch/terminate/openurl/ui/io),
+   `adb shell input`/`screencap`/`monkey`/`adb emu`, `idb ui`, `open -a Simulator`, or
+   `flutter emulators --launch` to launch simulators/emulators or drive UI actions —
+   keep raw CLI commands only for builds, installs, `adb reverse`/`forward`, logs, and
+   listing devices.
 
 Expo preview flow:
 

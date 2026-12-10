@@ -434,15 +434,24 @@ describe("canonical tool contracts", () => {
   });
 });
 
-it("reports reply execution, cancellation and idempotency", () => {
+it("reports reply and send execution, readback, cancellation and idempotency", () => {
   const entries = createManagedToolCatalog("conversation", [
     tool("agents.reply", false, { requestId: text, runId: text, message: text }),
-    tool("agents.cancel", false),
+    tool("agents.send", false, { requestId: text, runId: text, message: text }),
+    tool("agents.wait", true, { runId: text }),
+    tool("agents.list", true, {}),
+    tool("agents.cancel", false, { runId: text }),
   ]);
   expect(entries.find((entry) => entry.action === "agents.reply")).toMatchObject({
     effects: ["execution", "local-state"],
+    readback: ["conversation:agents.wait", "conversation:agents.list"],
     cancellation: ["conversation:agents.cancel"],
-    retry: { mode: "same-request" },
+    retry: { mode: "same-request", persistence: "operation-contract" },
+  });
+  expect(entries.find((entry) => entry.action === "agents.send")).toMatchObject({
+    effects: ["execution", "local-state"],
+    readback: ["conversation:agents.list"],
+    retry: { mode: "same-request", persistence: "operation-contract" },
   });
 });
 
@@ -559,5 +568,49 @@ describe("TypeScript describe format and parameter-aware search", () => {
     const status = entries.find((entry) => entry.action === "devices.recording.status")!;
     expect(status.authorizationScope).toBe("read");
     expect(CONVERSATION_READ_ACTIONS.has("devices.recording.status")).toBe(true);
+  });
+
+  it("describes devices.open and device control contracts with readbacks and same-request retry", () => {
+    const entries = createManagedToolCatalog("conversation", [
+      tool("devices.open", false, {
+        machineId: text,
+        deviceId: text,
+        platform: text,
+        claim: { type: "boolean" },
+        show: { type: "boolean" },
+        requestId: text,
+      }),
+      tool("devices.status", true, { machineId: text }),
+      tool("devices.list", true, { machineId: text }),
+      tool("devices.start", false, { machineId: text }),
+      tool("devices.boot", false, { machineId: text, deviceId: text }),
+      tool("devices.capture", true, { machineId: text, deviceId: text }),
+      tool("devices.control.claim", false, { machineId: text, deviceId: text, requestId: text }),
+      tool("devices.action", false, {
+        machineId: text,
+        deviceId: text,
+        leaseId: text,
+        requestId: text,
+      }),
+    ]);
+    expect(entries.find((entry) => entry.action === "devices.open")).toMatchObject({
+      supported: true,
+      effects: ["execution", "local-state"],
+      presentation: "native-panel",
+      readback: ["conversation:devices.status", "conversation:devices.list"],
+      retry: { mode: "same-request", identityFields: ["requestId"] },
+    });
+    for (const action of ["devices.boot", "devices.start", "devices.action"]) {
+      expect(entries.find((entry) => entry.action === action)?.readback).toEqual([
+        "conversation:devices.status",
+        "conversation:devices.capture",
+      ]);
+    }
+    for (const action of ["devices.control.claim", "devices.action"]) {
+      expect(entries.find((entry) => entry.action === action)?.retry).toMatchObject({
+        mode: "same-request",
+        identityFields: ["requestId"],
+      });
+    }
   });
 });

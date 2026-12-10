@@ -272,7 +272,7 @@ contract is in `src/shared/model/host-contracts/delegation.ts`, and the service 
   is selected. The assistant chooses `effort` by the task's difficulty; the closest offered level is used, and omitted uses the model default. It returns at once with the run.
 - `agents.consult` takes `requestId`, `question` and optional `context`. It starts
   the advisor with an `intent` of `plan`, so it cannot edit files.
-- `agents.reply` takes `requestId`, `runId` and `message` (1 to 16,000 characters).
+- `agents.reply` takes `requestId`, exactly one of `runId` or `runIds` (1 to 20 unique IDs), and `message` (1 to 16,000 characters), plus optional `notifyOnCompletion` (overrides background completion notices for this resumed turn; omitted keeps the child's existing setting, and Work-owned parents cannot set `true`) and optional `effort` (subagents only, capped by the session ceiling).
   It resumes the same finished child with its context and recorded model/account.
   Running children must finish or be cancelled first; approvals need an owner answer
   in the child session. Advisor replies remain read-only. Retries are idempotent.
@@ -280,7 +280,7 @@ contract is in `src/shared/model/host-contracts/delegation.ts`, and the service 
   Timeout defaults to the provider maximum: 240 seconds for Claude, Codex and Grok,
   50 for others. `runId` returns one run; `runIds` returns `{ runs: [...] }` once
   none is running or the timeout expires. `needsInput` does not block the wait.
-- `agents.cancel` takes `runId`. It stops a running child; the child keeps the work it
+- `agents.cancel` takes exactly one of `runId` or `runIds` (1 to 20 unique IDs). It stops running or queued children; children keep the work they
   already did.
 
 `requestId` matches `^[A-Za-z0-9_-]+$`, is 1 to 100 characters, and is scoped to the
@@ -317,7 +317,7 @@ Child continuations reuse delegation Work admission and budget lineage.
 Work-owned parents retain explicit waiting and cannot opt into generic background
 wakes; parent messages cannot manufacture an unbudgeted owner queue turn.
 
-`notifyOnCompletion: true` on delegate/consult opts into one parent queue notice
+`notifyOnCompletion: true` on delegate/consult/reply opts into one parent queue notice
 per completed child turn; the default retains explicit waiting. A queued launch the
 Host closes before it starts (its start kept failing, or the caller's configuration,
 model selection or account limit changed) is recorded as failed with the reason and

@@ -7,7 +7,13 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
   required,
   additionalProperties: false,
 });
-const requestId = { type: "string", minLength: 1, maxLength: 100, pattern: "^[A-Za-z0-9_-]+$" };
+const requestId = {
+  type: "string",
+  minLength: 1,
+  maxLength: 100,
+  pattern: "^[A-Za-z0-9_-]+$",
+  description: "Idempotency key (1-100 letters, digits, _ or -). Reuse only with identical input.",
+};
 const files = {
   type: "boolean",
   description:
@@ -15,15 +21,30 @@ const files = {
 };
 const runId = { type: "string", minLength: 1, maxLength: 200 };
 const prompt = { type: "string", minLength: 1, maxLength: DELEGATION_LIMITS.promptChars };
+const effort = {
+  type: "string",
+  enum: EFFORT_LEVELS,
+  description: "Optional reasoning level; omit for model default.",
+};
+const notifyOnCompletion = {
+  type: "boolean",
+  description:
+    "Set true to receive a completion notice instead of calling agents.wait (requires notifyOnCompletionAvailable in agents.options).",
+};
 
 export const AGENT_TOOL_SCHEMAS = {
   "agents.list": object({}),
   "agents.send": object(
     {
       requestId,
-      runId,
-      message: prompt,
-      mode: { type: "string", enum: ["auto", "queue", "steer"] },
+      runId: { ...runId, description: 'Target runId from agents.list, or "parent".' },
+      message: { ...prompt, description: "Message text for the recipient." },
+      mode: {
+        type: "string",
+        enum: ["auto", "queue", "steer"],
+        description:
+          "auto steers a running turn when supported or queues; queue waits; steer requires an active turn.",
+      },
     },
     ["requestId", "runId", "message"],
   ),
@@ -31,10 +52,18 @@ export const AGENT_TOOL_SCHEMAS = {
   "agents.delegate": object(
     {
       requestId,
-      effort: { type: "string", enum: EFFORT_LEVELS },
-      notifyOnCompletion: { type: "boolean" },
-      title: { type: "string", minLength: 1, maxLength: DELEGATION_LIMITS.titleChars },
-      prompt,
+      effort,
+      notifyOnCompletion,
+      title: {
+        type: "string",
+        minLength: 1,
+        maxLength: DELEGATION_LIMITS.titleChars,
+        description: "Short label shown for the subagent run.",
+      },
+      prompt: {
+        ...prompt,
+        description: "Self-contained task brief with scope and expected output.",
+      },
       files,
       model: {
         type: "string",
@@ -48,9 +77,13 @@ export const AGENT_TOOL_SCHEMAS = {
   "agents.consult": object(
     {
       requestId,
-      question: prompt,
-      context: { type: "string", maxLength: DELEGATION_LIMITS.promptChars },
-      notifyOnCompletion: { type: "boolean" },
+      question: { ...prompt, description: "Read-only question for the advisor." },
+      context: {
+        type: "string",
+        maxLength: DELEGATION_LIMITS.promptChars,
+        description: "Optional background context for the advisor.",
+      },
+      notifyOnCompletion,
       files,
     },
     ["requestId", "question"],
@@ -59,21 +92,69 @@ export const AGENT_TOOL_SCHEMAS = {
   "agents.reply": object(
     {
       requestId,
-      runId,
-      runIds: { type: "array", items: runId, minItems: 1, maxItems: 20, uniqueItems: true },
-      message: prompt,
+      runId: {
+        ...runId,
+        description: "One finished child runId. Pass exactly one of runId or runIds.",
+      },
+      runIds: {
+        type: "array",
+        items: runId,
+        minItems: 1,
+        maxItems: 20,
+        uniqueItems: true,
+        description: "1 to 20 unique finished child runIds. Pass exactly one of runId or runIds.",
+      },
+      message: { ...prompt, description: "Follow-up instructions for the child session." },
+      notifyOnCompletion: {
+        type: "boolean",
+        description:
+          "Optional override for background completion notices on this resumed turn; omit to keep the child's existing setting.",
+      },
+      effort: {
+        type: "string",
+        enum: EFFORT_LEVELS,
+        description:
+          "Optional subagent effort override, capped by the session ceiling (not supported for advisors).",
+      },
     },
     ["requestId", "message"],
   ),
   // Flat on purpose: providers reject a top-level oneOf in a tool input schema.
   // The service enforces that exactly one of runId and runIds is passed.
   "agents.wait": object({
-    runId,
-    runIds: { type: "array", items: runId, minItems: 1, maxItems: 16, uniqueItems: true },
+    runId: { ...runId, description: "One child runId. Pass exactly one of runId or runIds." },
+    runIds: {
+      type: "array",
+      items: runId,
+      minItems: 1,
+      maxItems: 16,
+      uniqueItems: true,
+      description: "1 to 16 unique child runIds. Pass exactly one of runId or runIds.",
+    },
     // No maximum: the service shortens a larger value to the caller's provider deadline.
-    timeoutSeconds: { type: "integer", minimum: 1 },
+    timeoutSeconds: {
+      type: "integer",
+      minimum: 1,
+      description:
+        "Wait budget in seconds; omitted uses the provider maximum (240s Claude/Codex/Grok, 50s others).",
+    },
   }),
-  "agents.cancel": object({ runId }, ["runId"]),
+  // Flat like agents.wait and agents.reply: the service enforces exactly one of runId and runIds.
+  "agents.cancel": object({
+    runId: {
+      ...runId,
+      description: "One running or queued child runId. Pass exactly one of runId or runIds.",
+    },
+    runIds: {
+      type: "array",
+      items: runId,
+      minItems: 1,
+      maxItems: 20,
+      uniqueItems: true,
+      description:
+        "1 to 20 unique running or queued child runIds. Pass exactly one of runId or runIds.",
+    },
+  }),
 } as const;
 
 /** Read actions: they never start or stop a child. */
@@ -102,10 +183,10 @@ export function describeAgentTool(action: string): string {
   if (action === "agents.consult")
     return "Ask the selected advisor for a read-only second opinion. Wait with agents.wait or end the turn if using background completion, and verify the advice before acting.";
   if (action === "agents.reply")
-    return "Continue finished children in their existing sessions with exactly one of runId or runIds. Direct approvals to the child session and reuse requestId only for identical input.";
+    return "Continue finished children in their existing sessions with exactly one of runId or runIds (use agents.send for active group messaging). Accepts optional notifyOnCompletion and subagent effort. Direct approvals to the child session and reuse requestId only for identical input.";
   if (action === "agents.wait")
     return "Wait for a child or group with exactly one of runId or runIds. Repeat this wait if the deadline returns running, and tell the owner when needsInput shows a child waiting for approval.";
   if (action === "agents.cancel")
-    return "Stop a running agents run started from this conversation. Its child session keeps the work it already did; verify the files before continuing.";
+    return "Stop running or queued agents runs started from this conversation with exactly one of runId or runIds. Child sessions keep the work they already did; verify files before continuing.";
   throw new Error(`Missing agents tool description: ${action}`);
 }

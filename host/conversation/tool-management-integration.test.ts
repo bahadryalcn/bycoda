@@ -15,6 +15,7 @@ import {
   hubCallArguments,
   hubCoreTools,
   pageHubConnections,
+  searchHubTools,
   searchManagedTools,
 } from "./tool-management";
 import { DESKTOP_CONTROL_CONVERSATION_TOOLS } from "./conversation-desktop-control-tools";
@@ -82,13 +83,51 @@ describe("managed discovery across real tool catalogs", () => {
     ["open page and read console", "conversation:headless.page"],
     ["create task", "conversation:tasks.create"],
     ["ask parent", "conversation:agents.send"],
+    ["reply", "conversation:agents.reply"],
+    ["continue subagent", "conversation:agents.reply"],
+    ["stop subagent", "conversation:agents.cancel"],
+    ["subagent status", "conversation:agents.wait"],
     ["start metro", "conversation:devServers.start"],
     ["watcher", "conversation:devServers.start"],
+    ["android emulator", "conversation:devices.open"],
+    ["start emulator", "conversation:devices.open"],
+    ["ios simulator", "conversation:devices.open"],
+    ["mobile screenshot", "conversation:devices.capture"],
+    ["browser preview", "conversation:browser.preview"],
+    ["open webpage", "conversation:browser.preview"],
     ["conversation:tasks.create", "conversation:tasks.create"],
   ])("ranks the real catalog for %s", (query, id) => {
     const results = searchManagedTools(managedMcpCatalog(), { query, limit: 5 });
     expect(results.tools.map((tool) => tool.id)).toContain(id);
-    if (!query.includes("console")) expect(results.tools[0]?.id).toBe(id);
+    if (!query.includes("console") && query !== "open webpage")
+      expect(results.tools[0]?.id).toBe(id);
+    const hubResults = searchHubTools(managedMcpCatalog(), { query, limit: 5 });
+    expect(hubResults.tools.map((tool) => tool.id)).toContain(id);
+    if (!query.includes("console") && query !== "open webpage")
+      expect(hubResults.tools[0]?.id).toBe(id);
+  });
+
+  it("returns every agents.* tool with full inputSchema on page 1 of searchHubTools", () => {
+    const catalog = managedMcpCatalog();
+    const byFamily = searchHubTools(catalog, { family: "agents" });
+    expect(byFamily.nextCursor).toBeNull();
+    expect(byFamily.tools.map((tool) => tool.action).sort()).toEqual([
+      "agents.cancel",
+      "agents.consult",
+      "agents.delegate",
+      "agents.list",
+      "agents.options",
+      "agents.reply",
+      "agents.send",
+      "agents.wait",
+    ]);
+    for (const tool of byFamily.tools) {
+      expect(tool, tool.id).toHaveProperty("inputSchema");
+    }
+    const byQuery = searchHubTools(catalog, { query: "agents" });
+    expect(byQuery.tools.map((tool) => tool.action)).toContain("agents.reply");
+    expect(byQuery.tools.map((tool) => tool.action)).toContain("agents.wait");
+    expect(byQuery.tools.map((tool) => tool.action)).toContain("agents.send");
   });
 
   it("prioritizes an exact unindexed connection name beyond the first page", () => {

@@ -172,6 +172,27 @@ describe("placeDelegatedCards for Host agents.delegate calls", () => {
     expect(ids(placed)).toEqual(["u1", delegatedBlockId("c1"), "r2"]);
   });
 
+  it("hides a multi-target reply call whose replies all have cards", () => {
+    const batchReply = call(
+      "r-batch",
+      "bycoda-conversation:conversation_agents_reply",
+      JSON.stringify({
+        replies: [
+          { runId: "r1", sessionId: "c1", status: "running" },
+          { runId: "r2", sessionId: "c2", status: "running" },
+        ],
+      }),
+    );
+    const blocks = [
+      user("u1", "audit", 1_000),
+      delegate("d1", "c1"),
+      delegate("d2", "c2"),
+      batchReply,
+    ];
+    const placed = placeDelegatedCards(blocks, [plain("c1"), plain("c2")]);
+    expect(ids(placed)).toEqual(["u1", delegatedBlockId("c1"), delegatedBlockId("c2")]);
+  });
+
   it("recognizes a delegate call the preview relabeled as a read", () => {
     const relabeled: Block = {
       ...delegate("d1", "c1"),

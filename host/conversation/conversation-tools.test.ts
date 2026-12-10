@@ -296,6 +296,39 @@ describe("Conversation Tools boundary", () => {
       );
       expect(tool.description.length, tool.action).toBeGreaterThan(100);
     }
+    const deviceTools = catalog.filter((tool) => tool.action.startsWith("devices."));
+    expect(deviceTools.map((tool) => tool.action)).toContain("devices.open");
+    const body = (tool: { action: string; description: string }) =>
+      tool.description.slice(tool.action.length + 2);
+    expect(new Set(deviceTools.map(body)).size).toBe(deviceTools.length);
+  });
+  it("validates devices.open inputs and publishes it as a write action", () => {
+    expect(conversationAuthorizationScope("devices.open")).toBe("write");
+    expect(
+      conversationToolCatalog().find((tool) => tool.action === "devices.open")?.annotations
+        .readOnlyHint,
+    ).toBe(false);
+    expect(() => validateConversationTool("devices.open", {})).not.toThrow();
+    expect(() =>
+      validateConversationTool("devices.open", {
+        machineId: "mac-1",
+        deviceId: "Pixel_8_API_35",
+        platform: "android",
+        claim: true,
+        show: true,
+        requestId: "open_req-1",
+      }),
+    ).not.toThrow();
+    expect(() => validateConversationTool("devices.open", { platform: "ios" })).not.toThrow();
+    for (const bad of [
+      { platform: "windows" },
+      { requestId: "bad id!" },
+      { claim: "yes" },
+      { show: 1 },
+      { unknownField: true },
+      { projectId: "foreign" },
+    ])
+      expect(() => validateConversationTool("devices.open", bad)).toThrow();
   });
   it("accepts schema-valid editor saves larger than the old stdio line cap", async () => {
     const input = new PassThrough(),
@@ -741,7 +774,30 @@ describe("Conversation Tools boundary", () => {
       "Invalid numeric field logs.read.limit. Expected a safe integer from 1 to 500.",
     );
     expect(() => validateConversationTool("tools.describe", { id: "x" })).toThrow(
-      "tools.describe: unknown or protected field. Identity is assigned by the host. Allowed fields: ids, cursor, maxChars, format.",
+      "tools.describe: unknown or protected field (id). Allowed fields: ids, cursor, maxChars, format.",
+    );
+    expect(() => validateConversationTool("tasks.list", { projectId: "foreign" })).toThrow(
+      /tasks\.list: unknown or protected field \(projectId\)\. Identity is assigned by the host\. Allowed fields:/,
+    );
+    expect(() =>
+      validateConversationTool("agents.reply", {
+        requestId: "a",
+        runId: "r",
+        message: "ok",
+        "bad secret key=123": "value-never-echoed",
+      }),
+    ).toThrow(
+      /^agents\.reply: unknown or protected field\. Allowed fields: requestId, runId, runIds, message, notifyOnCompletion, effort\.$/,
+    );
+    expect(() =>
+      validateConversationTool("agents.reply", {
+        requestId: "bad id!",
+        runId: "r",
+        message: "ok",
+      }),
+    ).toThrow(/agents\.reply\.requestId: invalid text format\. Expected pattern/);
+    expect(() => validateConversationTool("agents.wait", { runIds: [] })).toThrow(
+      "agents.wait.runIds: invalid list length. Expected 1 to 16 items.",
     );
     expect(() =>
       validateConversationTool("tools.describe", {
@@ -1191,8 +1247,28 @@ it("publishes reply as a write action and validates delegation inputs", () => {
     validateConversationTool("agents.reply", { requestId: "a", runId: "r", message: "answer" }),
   ).not.toThrow();
   expect(() =>
-    validateConversationTool("agents.reply", { requestId: "a", runId: "r", message: "" }),
+    validateConversationTool("agents.reply", {
+      requestId: "a",
+      runId: "r",
+      message: "answer",
+      notifyOnCompletion: true,
+      effort: "high",
+    }),
+  ).not.toThrow();
+  expect(() =>
+    validateConversationTool("agents.reply", {
+      requestId: "a",
+      runId: "r",
+      message: "answer",
+      effort: "invented",
+    }),
   ).toThrow();
+  expect(() =>
+    validateConversationTool("agents.reply", { requestId: "a", runId: "r", message: "" }),
+  ).toThrow("agents.reply.message: invalid text length. Expected 1 to 16000 characters.");
+  expect(() => validateConversationTool("agents.cancel", { runId: "r" })).not.toThrow();
+  expect(() => validateConversationTool("agents.cancel", { runIds: ["r", "s"] })).not.toThrow();
+  expect(() => validateConversationTool("agents.cancel", { runIds: [] })).toThrow();
   expect(() =>
     validateConversationTool("agents.delegate", {
       requestId: "a",

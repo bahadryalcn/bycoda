@@ -38,6 +38,8 @@ const LOG_WAIT_RPC_TIMEOUT_MS = 245_000;
 const OWNER_WAIT_ACTIONS = new Set([
   "agents.wait",
   "browser.recording.stop",
+  "devices.boot",
+  "devices.open",
   "liveStream.obsStream",
   "logs.wait",
   "mcp.apply",

@@ -12,9 +12,11 @@ import {
 import { isSshSourceId } from "../devices/ssh/ssh-endpoint";
 import { deviceRecordingsOf } from "../devices/device-recording";
 import { isDeviceRecordingTool } from "../devices/device-recording-tools";
+import { runDeviceOpen, type DeviceOpenInput, type DeviceOpenPanel } from "../devices/device-open";
 import { dirname } from "node:path";
 import { sessionConversationPage } from "../../src/features/agent-app/model/sessionConversation";
 import type { DeviceAction } from "../../src/features/devices/types";
+import type { DeviceSummary } from "../../src/shared/model/host-contracts/native-devices";
 import type { DevServerDetails } from "../../src/features/host-tools/devServerTypes";
 import { localSessionLinkFields } from "../../src/features/sessions/model/localSessionReference";
 import { sessionWorkCwd } from "../../src/features/sessions/model/session";
@@ -584,6 +586,65 @@ export async function dispatchConversationTools(
           dependencies.deviceHost.sources
             ? withSshMachines(machines, await dependencies.deviceHost.sources.machines())
             : machines;
+      } else if (action === "devices.open") {
+        // Compose existing device host + lease + desktop panel authorities across local,
+        // SSH device source, and paired remote machines without widening permissions.
+        if (args.machineId !== undefined) {
+          const machineId = String(args.machineId);
+          const relayDevice = (method: string, params: Record<string, unknown>) =>
+            dependencies.conversationDesktop.call(
+              method,
+              { ...params, machineId },
+              project.cwd,
+              boundPrincipal,
+              scopedDeviceAuthorized,
+            );
+          request.result = await runDeviceOpen(args as DeviceOpenInput, {
+            start: () => relayDevice("devices.start", {}),
+            list: async () =>
+              (await relayDevice("devices.list", {})) as {
+                devices: DeviceSummary[];
+                errors?: ReadonlyArray<string | { message: string }>;
+              },
+            boot: async (deviceId) =>
+              (await relayDevice("devices.boot", { deviceId })) as DeviceSummary,
+            claim: async (deviceId, requestId) =>
+              (await relayDevice("devices.control.claim", { deviceId, requestId })) as {
+                deviceId: string;
+                leaseId: string;
+                expiresAt: number;
+              },
+            present: async () =>
+              (await dependencies.conversationDesktop.call(
+                "ui.tools.open",
+                { tab: "devices", placement: "right", machineId },
+                project.cwd,
+                boundPrincipal,
+                scopedDeviceAuthorized,
+              )) as { open: boolean; panels?: ReadonlyArray<DeviceOpenPanel> },
+          });
+        } else {
+          request.result = await runDeviceOpen(args as DeviceOpenInput, {
+            start: async () => (await deviceCalls()).start(scopedDeviceEffect),
+            list: async () => (await deviceCalls()).list(scopedDeviceEffect),
+            boot: (deviceId) => dependencies.deviceHost.boot(deviceId, scopedDeviceEffect),
+            claim: (deviceId, requestId) =>
+              dependencies.deviceHost.control.claim(
+                deviceId,
+                conversationLeaseOwner(request.tokenHash, boundPrincipal.sessionId),
+                requestId,
+                scopedDeviceAuthorized,
+              ),
+            present: async () =>
+              (await dependencies.conversationDesktop.call(
+                "ui.tools.open",
+                { tab: "devices", projectHost: true },
+                project.cwd,
+                boundPrincipal,
+                scopedDeviceAuthorized,
+              )) as { open: boolean; panels?: ReadonlyArray<DeviceOpenPanel> },
+          });
+        }
       } else if (
         action.startsWith("ui.") ||
         action.startsWith("servers.") ||

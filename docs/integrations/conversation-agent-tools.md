@@ -218,9 +218,16 @@ It refuses to hide another project's surface. Navigation waits for visible mount
 state or reports a timeout. Read status before retrying a timeout. The same owner-bound
 native relay applies; no Computer Use, `/operator`, or arbitrary renderer execution.
 
-## Devices on a connected Mac
+## Devices on this host or a connected Mac
 
-1. Call `machines.list` and select the exact paired Mac `id`.
+Preferred one-step flow: call `devices.open` (optionally with `machineId` from
+`machines.list`, `platform`, or `deviceId`). It starts the device hub, selects or
+boots the simulator/emulator, opens the Devices panel when a desktop is connected,
+and claims a control lease in one call.
+
+Manual step-by-step flow:
+
+1. Call `machines.list` and select the exact paired Mac `id` (omit `machineId` for this host).
 2. Call `devices.status` and `devices.list` with that `machineId`.
 3. Start its device hub with `devices.start`, then `devices.boot` with the chosen
    `deviceId` and the same `machineId`.

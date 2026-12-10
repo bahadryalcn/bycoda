@@ -56,6 +56,11 @@ it("verifies a mobile frame and the actual originating Host panel separately", a
   expect(result.execution.state).toBe("succeeded");
   expect(result.presentation).toEqual({ state: "mounted", panelId: "panel" });
   expect(result.evidence.frame).toMatchObject({ width: 390, height: 844 });
+  expect(ports.browser).toHaveBeenCalledWith("browser.open", {
+    url: "http://localhost:3000/",
+    leaseId: "lease",
+    preview: true,
+  });
   expect(ports.browser).toHaveBeenCalledWith("browser.resize", {
     width: 390,
     height: 844,
@@ -200,6 +205,7 @@ it("honors the requested profile and retains same-profile drafts on the same pag
   expect(ports.browser).toHaveBeenCalledWith("browser.open", {
     url,
     leaseId: "lease",
+    preview: true,
     profile: "isolated",
   });
 });

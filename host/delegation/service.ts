@@ -875,6 +875,13 @@ export class ConversationDelegation {
     locate: Locate,
     brief?: string,
   ) {
+    if (args.notifyOnCompletion !== undefined && typeof args.notifyOnCompletion !== "boolean")
+      throw new Error("notifyOnCompletion must be a boolean.");
+    if (
+      args.effort !== undefined &&
+      (typeof args.effort !== "string" || !EFFORT_LEVELS.includes(args.effort))
+    )
+      throw new Error("Unknown effort level.");
     if (args.runIds === undefined) {
       if (args.runId === undefined) throw new Error("Pass exactly one of runId or runIds.");
       return await this.replyOne(args, caller, locate, brief);
@@ -928,9 +935,26 @@ export class ConversationDelegation {
       throw new Error("Invalid message length.");
     if (typeof args.runId !== "string" || args.runId.length < 1 || args.runId.length > 200)
       throw new Error("Invalid runId.");
+    if (args.notifyOnCompletion !== undefined && typeof args.notifyOnCompletion !== "boolean")
+      throw new Error("notifyOnCompletion must be a boolean.");
+    const notifyOnCompletion = args.notifyOnCompletion;
+    if (
+      args.effort !== undefined &&
+      (typeof args.effort !== "string" || !EFFORT_LEVELS.includes(args.effort))
+    )
+      throw new Error("Unknown effort level.");
+    const requestedEffort = args.effort;
     const requestKey = `agents:${caller.sessionId}:${keyParts ? keyParts.join(":") : args.requestId}`;
     const payloadHash = createHash("sha256")
-      .update(JSON.stringify(["reply", args.runId, args.message]))
+      .update(
+        JSON.stringify([
+          "reply",
+          args.runId,
+          args.message,
+          ...(notifyOnCompletion === undefined ? [] : [{ notifyOnCompletion }]),
+          ...(requestedEffort === undefined ? [] : [{ effort: requestedEffort }]),
+        ]),
+      )
       .digest("hex");
     return await this.serial(async () => {
       let record = await this.follow(await this.owned(args.runId, caller));
@@ -941,12 +965,23 @@ export class ConversationDelegation {
           throw new Error("requestId was already used with a different payload.");
         return await this.describe(existing, locate);
       }
+      if (requestedEffort !== undefined && record.kind === "advisor")
+        throw new Error(
+          "Advisors match the parent's effort and do not accept an explicit effort override.",
+        );
       const status = await this.statusOf(record);
       if (brief && (status.status === "running" || status.status === "needsInput"))
         return { waiting: true };
       if (status.status === "running") throw new Error("Run is running. Wait or cancel it first.");
       if (status.status === "needsInput")
         throw new Error("Answer the approval in the child's own session first.");
+      const rootWorkId =
+        record.rootWorkId ??
+        (await delegationWorkRoot(this.deps.engine.store, caller.sessionId, own.runId));
+      if (rootWorkId && notifyOnCompletion === true)
+        throw new Error(
+          "Unattended Work parents must wait for child results; background completion is for interactive conversations.",
+        );
       await this.verifyAccount(record.model);
       if (!brief) {
         const [spent] = await limitedDelegates(this.deps.quota, [record.model]);
@@ -979,15 +1014,19 @@ export class ConversationDelegation {
         const model = this.resolve(record.model, catalog);
         const previousSettings = record.modelSettings ?? child.session.modelSettings;
         const ceiling = own.session.modelSettings[CROSS_SUBAGENT_MAX_EFFORT_KEY];
-        if (record.kind === "subagent" && ceiling && !model)
-          throw new Error("Cannot enforce the subagent ceiling while the model is unavailable.");
+        if (record.kind === "subagent" && (ceiling || requestedEffort !== undefined) && !model)
+          throw new Error(
+            ceiling
+              ? "Cannot enforce the subagent ceiling while the model is unavailable."
+              : "Cannot change effort while the model is unavailable.",
+          );
         const effort = model && modelEffortSetting(model);
         const clamped =
-          record.kind === "subagent" && model && ceiling
-            ? childModelSettings(model, previousSettings, undefined, ceiling)
+          record.kind === "subagent" && model && (ceiling || requestedEffort !== undefined)
+            ? childModelSettings(model, previousSettings, requestedEffort, ceiling)
             : undefined;
         const restoredSettings =
-          clamped && effort
+          clamped && effort && clamped[effort.id] !== undefined
             ? { ...previousSettings, [effort.id]: clamped[effort.id]! }
             : previousSettings;
         // Restore the recorded model/account if the owner changed this child's settings.
@@ -1022,9 +1061,6 @@ export class ConversationDelegation {
           if (error instanceof Error) Object.assign(error, { notOffered: true });
           throw error;
         }
-        const rootWorkId =
-          record.rootWorkId ??
-          (await delegationWorkRoot(this.deps.engine.store, caller.sessionId, own.runId));
         if (rootWorkId) {
           const childProjectId = isProjectlessScope(caller.projectId)
             ? caller.projectId
@@ -1080,6 +1116,8 @@ export class ConversationDelegation {
           error: undefined,
           ownerFollowUp: undefined,
           communicationClosed: undefined,
+          ...(notifyOnCompletion !== undefined ? { notifyOnCompletion } : {}),
+          ...(requestedEffort !== undefined ? { modelSettings: restoredSettings } : {}),
           replies: [...(record.replies ?? []), { requestKey, payloadHash }],
         });
       } finally {
@@ -1158,7 +1196,34 @@ export class ConversationDelegation {
   }
 
   private async cancel(args: Record<string, unknown>, caller: AgentsCaller, locate: Locate) {
-    const owned = await this.owned(args.runId, caller);
+    if (args.runIds === undefined) {
+      if (args.runId === undefined) throw new Error("Pass exactly one of runId or runIds.");
+      return await this.cancelOne(args.runId, caller, locate);
+    }
+    if (args.runId !== undefined) throw new Error("Pass exactly one of runId or runIds.");
+    const ids = args.runIds;
+    if (
+      !Array.isArray(ids) ||
+      ids.length < 1 ||
+      ids.length > 20 ||
+      new Set(ids).size !== ids.length ||
+      ids.some((id) => typeof id !== "string" || id.length < 1 || id.length > 200)
+    )
+      throw new Error("runIds must be 1 to 20 unique run IDs.");
+    const runs: unknown[] = [];
+    // One failing child must not hide the others' results.
+    for (const runId of ids as string[]) {
+      try {
+        runs.push(await this.cancelOne(runId, caller, locate));
+      } catch (error) {
+        runs.push({ runId, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    return { runs };
+  }
+
+  private async cancelOne(runId: unknown, caller: AgentsCaller, locate: Locate) {
+    const owned = await this.owned(runId, caller);
     // The parent chose to cancel this one: its end is not news that wakes the parent.
     if (owned.notifyOnCompletion)
       await this.store.patch(owned.runId, { notifyOnCompletion: false });
@@ -1174,7 +1239,7 @@ export class ConversationDelegation {
         runId: record.childRunId,
       });
     }
-    return await this.describe(await this.owned(args.runId, caller), locate);
+    return await this.describe(await this.owned(runId, caller), locate);
   }
 
   /**
