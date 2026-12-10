@@ -53,7 +53,7 @@ export function SessionDetailTimes({
 
   if (worked === null) return null;
   return (
-    <Text as="div" size="caption" tone="secondary" className="mt-(--ui-space-2) tabular-nums">
+    <Text as="div" size="caption" tone="muted" className="mt-(--ui-space-2) tabular-nums">
       {t("{p0} worked", { p0: format.formatDuration(worked) })}
     </Text>
   );

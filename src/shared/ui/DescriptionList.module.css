@@ -51,7 +51,7 @@
 .term {
   min-inline-size: 0;
   margin: 0;
-  color: var(--ui-text-secondary);
+  color: var(--ui-text-muted);
 }
 .value {
   min-inline-size: 0;
@@ -92,6 +92,9 @@
 @container (max-width: 20rem) {
   .root:not(.auto):not([data-hide-terms]) {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .root.sm:not(.auto):not([data-hide-terms]) {
+    --description-gap-y: var(--ui-space-2, 0.5rem);
   }
   .root:not(.auto):not([data-hide-terms]) .item {
     grid-template-columns: minmax(0, 1fr);

@@ -60,7 +60,7 @@ export function SessionProviderTimeline({
   const activeModel = recordedModel ?? savedModel;
   return (
     <div className="mt-2">
-      <Text as="p" size="caption" weight="medium">
+      <Text as="p" size="caption" tone="muted">
         {t("Providers")}
       </Text>
       <ol className="mt-1 grid gap-0.5">
@@ -77,7 +77,11 @@ export function SessionProviderTimeline({
               >
                 <HarnessIcon harness={harness} size="md" />
               </span>
-              <Text size="caption" weight={index === 0 ? "medium" : undefined}>
+              <Text
+                size="caption"
+                tone={index === 0 ? "primary" : "muted"}
+                weight={index === 0 ? "medium" : undefined}
+              >
                 {model ?? HARNESS_TITLE[harness]}
               </Text>
             </li>

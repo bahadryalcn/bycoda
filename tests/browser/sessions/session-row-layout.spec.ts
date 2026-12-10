@@ -1211,7 +1211,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const header = row.locator("[data-session-row-header]");
     const time = header.getByText(/^(59m|1h)$/);
     const actions = header.locator("[data-session-row-actions]");
-    const yieldSlot = header.locator("[data-action-yield]");
+    const yieldSlot = header.locator("[data-session-time-yield]");
     const evidence = path.resolve("temp/verification/sidebar-row-actions");
     const name = `${theme}-${width}`;
     await mkdir(evidence, { recursive: true });
@@ -1219,24 +1219,83 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(time).toBeVisible();
     const timeBox = await time.boundingBox();
     expect(timeBox).not.toBeNull();
+    // Resting idle rows must not reserve action width ahead of the timestamp.
+    expect((await actions.boundingBox())!.width).toBe(0);
+    expect((await yieldSlot.boundingBox())!.width).toBeLessThan(48);
     await row.screenshot({ path: path.join(evidence, `${name}-rest.png`) });
 
     await row.hover();
+    await expect(yieldSlot).toHaveCSS("clip-path", "inset(50%)", { timeout: 1500 });
     await row.screenshot({ path: path.join(evidence, `${name}-hover.png`) });
-    await expect(yieldSlot).toHaveCSS("opacity", "0", { timeout: 1500 });
     for (const label of [/^Settle /, /^Archive /, /^Delete /]) {
       await expect(actions.getByRole("button", { name: label })).toBeVisible();
     }
     const actionBox = (await actions.boundingBox())!;
-    // The time follows the project name; the actions take the row's trailing edge while it yields.
+    // The time yields; the actions take the row's trailing edge while it yields.
     const rowBox = (await row.boundingBox())!;
     expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(rowBox.x + rowBox.width);
     expect(actionBox.x + actionBox.width).toBeGreaterThan(rowBox.x + rowBox.width - 24);
 
     await page.mouse.move(width - 10, 760);
-    await expect(yieldSlot).toHaveCSS("opacity", "1");
+    await expect(yieldSlot).toHaveCSS("clip-path", "none");
+    expect((await actions.boundingBox())!.width).toBe(0);
     await row.locator("[data-session-select]").focus();
-    await expect(yieldSlot).toHaveCSS("opacity", "0");
+    await expect(yieldSlot).toHaveCSS("clip-path", "inset(50%)");
+  });
+}
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`session tooltip hierarchy and resting title width in ${theme} at ${width}px`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/sessions/session-row-layout.html?${theme}`);
+    const directory = path.resolve("temp/verification/tooltip-and-title-clarity");
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+      path.join(directory, "README.md"),
+      "# Tooltip hierarchy and resting title width verification\n\nIsolated session-row-layout browser fixture. Captures resting rows, hovered rows, and the session detail tooltip in dark and light themes at 1280px and 800px.\n",
+    );
+    const row = page.locator('[data-session-card="row-multi"]');
+    const actions = row.locator("[data-session-row-actions]");
+    const select = row.locator("[data-session-select]");
+    const statusLabel = row.locator(".session-row-status-label");
+    await page.mouse.move(width - 10, 760);
+    await expect(row).toBeVisible();
+    // Resting non-idle rows collapse hidden hover actions so the title is not truncated early.
+    expect((await actions.boundingBox())!.width).toBe(0);
+    const selectBox = (await select.boundingBox())!;
+    const statusBox = (await statusLabel.boundingBox())!;
+    // Only the status icon and header flex gap sit between the title and status label at rest.
+    expect(statusBox.x - (selectBox.x + selectBox.width)).toBeLessThan(28);
+    await row.screenshot({ path: path.join(directory, `row-rest-${theme}-${width}.png`) });
+
+    await row.hover();
+    expect((await actions.boundingBox())!.width).toBeGreaterThan(30);
+    await row.screenshot({ path: path.join(directory, `row-hover-${theme}-${width}.png`) });
+
+    await select.focus();
+    const tooltip = page.getByRole("tooltip");
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip.locator("p").first()).toHaveAttribute("data-tone", "primary");
+    const termColor = await tooltip
+      .locator("dt")
+      .first()
+      .evaluate((el) => getComputedStyle(el).color);
+    const valueColor = await tooltip
+      .locator("dd")
+      .first()
+      .evaluate((el) => getComputedStyle(el).color);
+    expect(termColor).not.toBe(valueColor);
+    const providersHeading = tooltip.getByText("Providers", { exact: true });
+    await expect(providersHeading).toHaveAttribute("data-tone", "muted");
+    const providerTexts = tooltip.locator("ol li [data-tone]");
+    await expect(providerTexts.first()).toHaveAttribute("data-tone", "primary");
+    if ((await providerTexts.count()) > 1) {
+      await expect(providerTexts.nth(1)).toHaveAttribute("data-tone", "muted");
+    }
+    await page.screenshot({ path: path.join(directory, `tooltip-${theme}-${width}.png`) });
   });
 }
 
