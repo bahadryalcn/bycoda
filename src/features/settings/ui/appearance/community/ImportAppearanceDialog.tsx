@@ -1,15 +1,16 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import {
   AccountApiError,
-  appearanceMiniature,
+  appearanceCategoriesOf,
+  type AppearanceCategory,
   type SharedAppearanceSummary,
 } from "@bycoda/account-contracts";
-import { t, useLocale } from "../../../../../shared/i18n";
+import { formatNumber, t, useLocale } from "../../../../../shared/i18n";
 import { errorText } from "../../../../../shared/lib/errors";
 import { isImeComposition } from "../../../../../shared/lib/keyboard";
 import { Badge } from "../../../../../shared/ui/Badge";
 import { Button } from "../../../../../shared/ui/Button";
-import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
+import { InlineError } from "../../../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../../../shared/ui/Modal";
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
@@ -23,15 +24,26 @@ import {
   useAccount,
 } from "../../../../account";
 import { isLightScheme } from "../../../model/appearance";
+import type { AppearancePreferences } from "../../../model/appearancePreferences";
+import {
+  downloadAndImportAppearanceImage,
+  useSharedAppearanceImageUrl,
+} from "../../../model/appearanceImageTransfer";
+import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import { addSavedTheme, loadSavedThemes, saveSavedThemes } from "../../../model/savedThemes";
 import {
+  defaultImportCategories,
   notifyCommunityAppearancesChanged,
   parseShareCodeInput,
+  sharedBackgroundAction,
+  sharedLayoutChanges,
   sharedPayloadToSnapshot,
+  toSharedAppearancePayload,
 } from "../../../model/sharedAppearance";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { applyAppearanceSnapshot } from "../controls/savedThemeActions";
 import { AppearanceMiniature } from "./AppearanceMiniature";
+import { AppearanceCategoryChecklist } from "./ShareAppearanceDialog";
 import styles from "./CommunitySection.module.css";
 
 export type ImportAppearanceDialogProps = {
@@ -40,19 +52,86 @@ export type ImportAppearanceDialogProps = {
   onClose: () => void;
 };
 
-function swatchVar(color: string): CSSProperties {
-  return { "--surface-user-color": color } as CSSProperties;
+type SharedItem = Pick<SharedAppearanceSummary, "code" | "name" | "payload" | "backgroundImage">;
+
+/** Categories an import ticks by default for this computer's scale and density. */
+export function importCategoriesFor(
+  item: SharedItem,
+  appearance: AppearanceSettings,
+): AppearanceCategory[] {
+  return defaultImportCategories(item.payload, Boolean(item.backgroundImage), {
+    uiScale: appearance.uiScale,
+    controlDensity: appearance.preferences.controlDensity,
+  });
 }
 
-function saveImportedThemeLocally(
-  loaded: SharedAppearanceSummary,
-  preferences: AppearanceSettings["preferences"],
-): "saved" | "full" | "failed" {
-  const snapshot = sharedPayloadToSnapshot(loaded.payload, preferences);
+/** The shared background image could not be downloaded, verified or applied; nothing changed. */
+export class SharedImageError extends Error {}
+
+async function importSharedImage(item: SharedItem) {
+  try {
+    return await downloadAndImportAppearanceImage(item);
+  } catch (cause) {
+    throw new SharedImageError(errorText(cause), { cause });
+  }
+}
+
+function percentText(fraction: number): string {
+  return formatNumber(fraction, { style: "percent", maximumFractionDigits: 0 });
+}
+
+/**
+ * Applies the selected categories of a shared look. With `withImage`, its background image is
+ * downloaded, verified and applied first; a failed image throws `SharedImageError` before
+ * anything changes.
+ */
+export async function applySharedAppearance(
+  appearance: AppearanceSettings,
+  item: SharedItem,
+  categories: readonly AppearanceCategory[],
+  withImage = true,
+): Promise<void> {
+  const action = sharedBackgroundAction(item.payload, categories, Boolean(item.backgroundImage));
+  const snapshot = sharedPayloadToSnapshot(item.payload, appearance.preferences, categories);
+  if (action === "import" && withImage) {
+    const imported = await importSharedImage(item);
+    const path = await appearance.onChooseChatBackground(imported.path, {
+      libraryId: imported.id,
+    });
+    if (!path) throw new SharedImageError(t("Could not apply the background image."));
+  } else if (action === "clear" && appearance.chatBackgroundPath) {
+    await appearance.onClearChatBackground();
+  }
+  applyAppearanceSnapshot(appearance, snapshot);
+  // Saved themes never move chat width or word wrap; a shared look's ticked Chat category does.
+  const transcript = categories.includes("chat") ? item.payload.transcript : undefined;
+  if (
+    snapshot.preferences &&
+    (transcript?.chatWidth !== undefined || transcript?.wordWrap !== undefined)
+  )
+    appearance.onPreferences(snapshot.preferences);
+}
+
+/**
+ * Saves the selected categories as a local theme. With `withImage`, the background image is
+ * imported into the library first and the theme refers to it.
+ */
+export async function saveSharedAppearanceLocally(
+  item: SharedItem,
+  preferences: AppearancePreferences,
+  categories: readonly AppearanceCategory[],
+  withImage = true,
+): Promise<"saved" | "full" | "failed"> {
+  const action = sharedBackgroundAction(item.payload, categories, Boolean(item.backgroundImage));
+  const imageId = action === "import" && withImage ? (await importSharedImage(item)).id : undefined;
+  const baseLook = sharedPayloadToSnapshot(item.payload, preferences, categories);
+  // Keep the recipient's existing background image unless the shared look explicitly clears or imports one.
+  const look =
+    !imageId && action !== "clear" ? { ...baseLook, themeOnly: true as const } : baseLook;
   const before = loadSavedThemes();
   const after = addSavedTheme(
     before,
-    { name: loaded.name, look: snapshot },
+    { name: item.name, look, ...(imageId ? { imageId } : {}) },
     Date.now(),
     crypto.randomUUID(),
   );
@@ -60,10 +139,20 @@ function saveImportedThemeLocally(
   return saveSavedThemes(after) ? "saved" : "failed";
 }
 
+function densityLabel(density: AppearancePreferences["controlDensity"]): string {
+  if (density === "comfortable") return t("Comfortable");
+  if (density === "touch") return t("Touch");
+  return t("Compact");
+}
+
+type Failure = { headline: string; detail?: string };
+/** A background image download that failed; nothing was applied or saved. */
+type ImageFailure = { mode: "apply" | "save"; detail: string };
+
 /**
  * Loads a shared appearance by portal link or share code (works both signed out and signed in),
- * renders a live miniature preview, and lets the user apply it, save it locally, or save it to
- * their Bycoda account.
+ * previews the recipient's look with the ticked categories applied, and lets the user apply them,
+ * save them as a local theme, or save the look to their Bycoda account.
  */
 export function ImportAppearanceDialog({
   appearance,
@@ -77,18 +166,32 @@ export function ImportAppearanceDialog({
   const [input, setInput] = useState(initialInput);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState<SharedAppearanceSummary | null>(null);
-  const [loadFailure, setLoadFailure] = useState<{ headline: string; detail?: string } | null>(
-    null,
-  );
+  // `null` until the user changes a box: the defaults follow the loaded look and local layout.
+  const [chosenCategories, setCategories] = useState<AppearanceCategory[] | null>(null);
+  const [current] = useState(captureAppearanceSnapshot);
+  const [loadFailure, setLoadFailure] = useState<Failure | null>(null);
+  const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
+  const [savingLocally, setSavingLocally] = useState(false);
   const [savedLocally, setSavedLocally] = useState(false);
   const [savingAccount, setSavingAccount] = useState(false);
   const [savedAccount, setSavedAccount] = useState(false);
-  const [actionFailure, setActionFailure] = useState<{ headline: string; detail?: string } | null>(
-    null,
+  const [actionFailure, setActionFailure] = useState<Failure | null>(null);
+  const [imageFailure, setImageFailure] = useState<ImageFailure | null>(null);
+  const imageUrl = useSharedAppearanceImageUrl(
+    loaded ?? { code: "", backgroundImage: null },
+    "full",
   );
 
   const parsedCode = parseShareCodeInput(input);
+  const categories = chosenCategories ?? (loaded ? importCategoriesFor(loaded, appearance) : []);
+
+  const resetOutcome = () => {
+    setActionFailure(null);
+    setImageFailure(null);
+    setApplied(false);
+    setSavedLocally(false);
+  };
 
   const loadCode = async (rawValue: string) => {
     const code = parseShareCodeInput(rawValue);
@@ -100,14 +203,13 @@ export function ImportAppearanceDialog({
     }
     setLoading(true);
     setLoadFailure(null);
-    setActionFailure(null);
-    setApplied(false);
-    setSavedLocally(false);
+    resetOutcome();
     setSavedAccount(false);
     try {
       await startAccount();
       const response = await accountApi().getSharedAppearance({ params: { code } });
       setLoaded(response.appearance);
+      setCategories(null);
     } catch (cause) {
       if (cause instanceof AccountNativeError && cause.kind === "notConfigured") {
         setLoadFailure({
@@ -140,34 +242,44 @@ export function ImportAppearanceDialog({
     loadCode(input).catch((cause: unknown) => console.error(cause));
   };
 
-  const handleApply = () => {
-    if (!loaded) return;
-    setActionFailure(null);
+  const handleApply = async (withImage = true) => {
+    if (!loaded || applying || !categories.length) return;
+    resetOutcome();
+    setApplying(true);
     try {
-      const snapshot = sharedPayloadToSnapshot(loaded.payload, appearance.preferences);
-      applyAppearanceSnapshot(appearance, snapshot);
+      await applySharedAppearance(appearance, loaded, categories, withImage);
       setApplied(true);
     } catch (cause) {
-      setActionFailure({
-        headline: t("Could not apply this appearance."),
-        detail: errorText(cause),
-      });
+      const detail = errorText(cause);
+      if (cause instanceof SharedImageError) setImageFailure({ mode: "apply", detail });
+      else setActionFailure({ headline: t("Could not apply this appearance."), detail });
+    } finally {
+      setApplying(false);
     }
   };
 
-  const handleSaveLocally = () => {
-    if (!loaded) return;
-    setActionFailure(null);
-    const outcome = saveImportedThemeLocally(loaded, appearance.preferences);
-    if (outcome === "full") {
-      setActionFailure({ headline: t("Your saved themes list is full.") });
-      return;
+  const handleSaveLocally = async (withImage = true) => {
+    if (!loaded || savingLocally || !categories.length) return;
+    resetOutcome();
+    setSavingLocally(true);
+    try {
+      const outcome = await saveSharedAppearanceLocally(
+        loaded,
+        appearance.preferences,
+        categories,
+        withImage,
+      );
+      if (outcome === "full") setActionFailure({ headline: t("Your saved themes list is full.") });
+      else if (outcome === "failed")
+        setActionFailure({ headline: t("Could not save to your local themes.") });
+      else setSavedLocally(true);
+    } catch (cause) {
+      const detail = errorText(cause);
+      if (cause instanceof SharedImageError) setImageFailure({ mode: "save", detail });
+      else setActionFailure({ headline: t("Could not save to your local themes."), detail });
+    } finally {
+      setSavingLocally(false);
     }
-    if (outcome === "failed") {
-      setActionFailure({ headline: t("Could not save to your local themes.") });
-      return;
-    }
-    setSavedLocally(true);
   };
 
   const handleSaveToAccount = async () => {
@@ -191,14 +303,46 @@ export function ImportAppearanceDialog({
     }
   };
 
-  const resolvedScheme: "light" | "dark" = loaded
-    ? loaded.payload.scheme === "system"
-      ? isLightScheme()
-        ? "light"
-        : "dark"
-      : loaded.payload.scheme
-    : "dark";
-  const palette = loaded ? appearanceMiniature(loaded.payload, resolvedScheme) : null;
+  const run = (action: () => Promise<void>) => () => {
+    action().catch((cause: unknown) => console.error(cause));
+  };
+
+  const busy = applying || savingLocally;
+  const noneSelected = categories.length === 0;
+  const resolvedScheme = (scheme: "system" | "light" | "dark"): "light" | "dark" =>
+    scheme === "system" ? (isLightScheme() ? "light" : "dark") : scheme;
+  const preview = loaded
+    ? toSharedAppearancePayload({
+        ...current,
+        ...sharedPayloadToSnapshot(
+          loaded.payload,
+          current.preferences ?? appearance.preferences,
+          categories,
+        ),
+      })
+    : null;
+  const layoutChanges = loaded
+    ? sharedLayoutChanges(loaded.payload, {
+        uiScale: appearance.uiScale,
+        controlDensity: appearance.preferences.controlDensity,
+      })
+    : {};
+  const interfaceCaption = [
+    layoutChanges.uiScale
+      ? t("Scale {p0} → {p1}", {
+          p0: percentText(layoutChanges.uiScale.from),
+          p1: percentText(layoutChanges.uiScale.to),
+        })
+      : null,
+    layoutChanges.controlDensity
+      ? t("Density {p0} → {p1}", {
+          p0: densityLabel(layoutChanges.controlDensity.from),
+          p1: densityLabel(layoutChanges.controlDensity.to),
+        })
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <Modal
@@ -215,9 +359,7 @@ export function ImportAppearanceDialog({
                 loadingLabel={t("Saving…")}
                 success={savedAccount}
                 successLabel={t("Saved to account")}
-                onClick={() => {
-                  handleSaveToAccount().catch((cause: unknown) => console.error(cause));
-                }}
+                onClick={run(handleSaveToAccount)}
               >
                 {t("Save to my account")}
               </Button>
@@ -231,17 +373,33 @@ export function ImportAppearanceDialog({
             <>
               <Button
                 variant="secondary"
+                loading={savingLocally}
+                loadingLabel={t("Saving…")}
                 success={savedLocally}
                 successLabel={t("Saved")}
-                onClick={handleSaveLocally}
+                disabled={noneSelected || applying}
+                disabledReason={
+                  noneSelected
+                    ? t("Select at least one category.")
+                    : t("Wait for the appearance to apply.")
+                }
+                onClick={run(() => handleSaveLocally())}
               >
                 {t("Save to my themes")}
               </Button>
               <Button
                 variant="primary"
+                loading={applying}
+                loadingLabel={t("Applying…")}
                 success={applied}
                 successLabel={t("Applied")}
-                onClick={handleApply}
+                disabled={noneSelected || savingLocally}
+                disabledReason={
+                  noneSelected
+                    ? t("Select at least one category.")
+                    : t("Wait for saving to finish.")
+                }
+                onClick={run(() => handleApply())}
               >
                 {t("Apply now")}
               </Button>
@@ -292,10 +450,15 @@ export function ImportAppearanceDialog({
           </InlineError>
         ) : null}
 
-        {loaded && palette ? (
+        {loaded && preview ? (
           <>
             <div {...surfaceAttributes({ frame: "pane", radius: "preview" }, styles.dialogPreview)}>
-              <AppearanceMiniature payload={loaded.payload} scheme={resolvedScheme} />
+              <AppearanceMiniature
+                payload={preview}
+                scheme={resolvedScheme(preview.scheme)}
+                variant="detail"
+                imageUrl={categories.includes("background") ? imageUrl : null}
+              />
             </div>
             <div className={styles.dialogMeta}>
               <div className={styles.dialogTitleRow}>
@@ -323,25 +486,42 @@ export function ImportAppearanceDialog({
                     })
                   : t("{p0} saves", { p0: loaded.saveCount })}
               </Text>
-              <div className={styles.swatchRow} aria-hidden="true">
-                {palette.swatches.map((color) => (
-                  <span
-                    key={color}
-                    {...surfaceAttributes(
-                      { variant: "user-color", frame: "pane", radius: "circle" },
-                      styles.swatchChip,
-                    )}
-                    style={swatchVar(color)}
-                  />
-                ))}
-              </div>
             </div>
-            <InlineMessage tone="info" live="off">
-              {t(
-                "Applying keeps your local background image, scale, density, motion and window glass unchanged.",
-              )}
-            </InlineMessage>
+            <AppearanceCategoryChecklist
+              legend={t("What to apply")}
+              allLabel={t("All")}
+              available={appearanceCategoriesOf(loaded.payload, Boolean(loaded.backgroundImage))}
+              selected={categories}
+              disabled={busy}
+              disabledReason={t("Wait for the appearance to apply.")}
+              captions={interfaceCaption ? { interface: interfaceCaption } : {}}
+              onChange={(next) => {
+                setCategories(next);
+                resetOutcome();
+              }}
+            />
           </>
+        ) : null}
+
+        {imageFailure ? (
+          <InlineError
+            details={imageFailure.detail}
+            retry={{
+              onRetry: run(() =>
+                imageFailure.mode === "apply" ? handleApply() : handleSaveLocally(),
+              ),
+              pending: busy,
+            }}
+            action={{
+              label:
+                imageFailure.mode === "apply" ? t("Apply without image") : t("Save without image"),
+              onClick: run(() =>
+                imageFailure.mode === "apply" ? handleApply(false) : handleSaveLocally(false),
+              ),
+            }}
+          >
+            {t("Could not download the background image. Nothing was changed.")}
+          </InlineError>
         ) : null}
 
         {actionFailure ? (

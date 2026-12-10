@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import {
+  APPEARANCE_CATEGORIES,
   APPEARANCE_SCHEMA_VERSION,
   SharedAppearancePayloadSchema,
+  appearanceCategoriesOf,
   type SharedAppearancePayload,
 } from "@bycoda/account-contracts";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -13,11 +15,15 @@ import {
 import { saveBodyGlass, saveSidebarBlur, saveWindowGlass } from "./appearance";
 import type { AppearanceSnapshot } from "./appearanceSnapshot";
 import {
+  defaultImportCategories,
   parseShareCodeInput,
+  sharedBackgroundAction,
+  sharedLayoutChanges,
   sharedPayloadToSnapshot,
   toSharedAppearancePayload,
 } from "./sharedAppearance";
 import {
+  APPEARANCE_CHOICES,
   APPEARANCE_RANGES,
   THEME_HUE_MAX,
   THEME_HUE_MIN,
@@ -52,6 +58,8 @@ function fullSnapshot(): AppearanceSnapshot {
     terminalFontSource: "custom",
     terminalFont: "Fira Code",
     terminalSize: 15,
+    terminalWeight: 500,
+    terminalLineHeight: 1.15,
     transcriptSurface: "column",
     transcriptSurfaceOpacity: 72,
     transcriptSurfaceBlur: 8,
@@ -70,12 +78,14 @@ function fullSnapshot(): AppearanceSnapshot {
     fileToneArchive: "success",
     fileToneFolder: "feature",
     fileToneOther: "orchestration",
-    // Local-only preferences that must never leak into the shared payload:
     controlDensity: "touch",
     wordWrap: true,
     chatWidth: "full",
-    wheelZoom: false,
     stripedProjects: true,
+    rowStripeTone: "accent",
+    chatBackgroundLayer: false,
+    // Local input habit that must never leak into the shared payload:
+    wheelZoom: false,
   });
 
   return {
@@ -152,7 +162,7 @@ beforeEach(() => {
 });
 
 describe("toSharedAppearancePayload", () => {
-  it("converts all allowlisted visual fields and excludes local-only fields", () => {
+  it("converts all six categories and excludes local paths, wheel zoom and the motion choice", () => {
     const snapshot = fullSnapshot();
     const extra = {
       ...snapshot,
@@ -164,7 +174,7 @@ describe("toSharedAppearancePayload", () => {
     const payload = toSharedAppearancePayload(extra);
     expect(SharedAppearancePayloadSchema.safeParse(payload).success).toBe(true);
 
-    // Excluded local keys must never appear anywhere in the payload.
+    // Local keys never appear at the top level, and never anywhere in the serialized payload.
     const raw = payload as Record<string, unknown>;
     for (const forbidden of [
       "imageId",
@@ -173,18 +183,62 @@ describe("toSharedAppearancePayload", () => {
       "uiScale",
       "controlDensity",
       "sessionList",
-      "wordWrap",
-      "chatWidth",
-      "motion",
       "image",
       "themeOnly",
     ]) {
       expect(raw[forbidden]).toBeUndefined();
     }
-    expect(payload.glass).toEqual({ sidebarOpacity: 0.75, mainOpacity: 0.85 });
-    expect("windowGlass" in (payload.glass ?? {})).toBe(false);
-    expect("bodyGlass" in (payload.glass ?? {})).toBe(false);
-    expect("sidebarBlur" in (payload.glass ?? {})).toBe(false);
+    const serialized = JSON.stringify(payload);
+    for (const leak of ["wheelZoom", "motionChoice", "/Users/alice", "secret prompt", "imageId"]) {
+      expect(serialized).not.toContain(leak);
+    }
+
+    expect(payload.glass).toEqual({
+      sidebarOpacity: 0.75,
+      mainOpacity: 0.85,
+      sidebarBlur: 32,
+      bodyGlass: true,
+      windowGlass: true,
+    });
+    expect(payload.layout).toEqual({
+      uiScale: 1.5,
+      controlDensity: "touch",
+      sessionList: { density: "detailed", showModel: true, showBranch: false },
+      stripes: {
+        projects: true,
+        groups: false,
+        sessions: false,
+        sessionFolders: false,
+        tone: "accent",
+      },
+    });
+    expect(payload.background).toEqual({
+      media: "omitted",
+      scope: "all",
+      emptyOpacity: 0.4,
+      sessionOpacity: 0.25,
+      blur: 10,
+      effect: "dither",
+      veil: false,
+    });
+    expect(payload.motion).toEqual({
+      crewTheme: "matrix",
+      workingMascot: "off",
+      showCrew: false,
+      crewGrowth: false,
+      tabAnimations: false,
+    });
+    expect(payload.transcript?.chatWidth).toBe("full");
+    expect(payload.transcript?.wordWrap).toBe(true);
+    expect(payload.terminalFontSource).toBe("custom");
+    expect(payload.terminalWeight).toBe(500);
+    expect(payload.terminalLineHeight).toBe(1.15);
+    expect(payload.working).toEqual({
+      color: "custom",
+      customColor: "#f59e0b",
+      style: "glow",
+      strength: 180,
+    });
 
     // Included visual fields match.
     expect(payload.scheme).toBe("dark");
@@ -241,10 +295,36 @@ describe("toSharedAppearancePayload", () => {
     expect(payload.codeFont).toBeUndefined();
     expect(SharedAppearancePayloadSchema.safeParse(payload).success).toBe(true);
   });
+
+  it("keeps only the selected categories and marks the background media", () => {
+    const payload = toSharedAppearancePayload(fullSnapshot(), {
+      categories: ["colors", "typography"],
+    });
+    expect(appearanceCategoriesOf(payload)).toEqual(["colors", "typography"]);
+    expect(payload.background).toBeUndefined();
+    expect(payload.gradient).toBeUndefined();
+    expect(payload.transcript).toBeUndefined();
+    expect(payload.layout).toBeUndefined();
+    expect(payload.motion).toBeUndefined();
+    expect(payload.working).toBeUndefined();
+    expect(payload.accent).toBe("#a78bfa");
+    expect(payload.codeTheme).toBe("dracula");
+    expect(payload.interfaceFont).toBe("Inter");
+
+    for (const media of ["image", "none", "omitted"] as const) {
+      const withBackground = toSharedAppearancePayload(fullSnapshot(), {
+        categories: ["colors", "background"],
+        media,
+      });
+      expect(withBackground.background?.media).toBe(media);
+      expect(withBackground.gradient?.style).toBe("mesh");
+      expect(withBackground.live?.scene).toBe("soft-aurora");
+    }
+  });
 });
 
 describe("sharedPayloadToSnapshot", () => {
-  it("round-trips visual fields while preserving local ergonomics, media and windowGlass", () => {
+  it("round-trips all six categories while keeping wheel zoom and the motion choice local", () => {
     saveSidebarBlur(42);
     saveBodyGlass(false);
     saveWindowGlass(false);
@@ -307,16 +387,94 @@ describe("sharedPayloadToSnapshot", () => {
     expect(restored.preferences?.messageColor).toBe("neutral");
     expect(restored.preferences?.fileToneCode).toBe("teal");
 
-    // Local preferences stay untouched:
+    // Every shared category applies, including chat layout, interface layout and motion:
+    expect(restored.preferences?.wordWrap).toBe(true);
+    expect(restored.preferences?.chatWidth).toBe("full");
+    expect(restored.preferences?.controlDensity).toBe("touch");
+    expect(restored.preferences?.rowStripeTone).toBe("accent");
+    expect(restored.preferences?.chatBackgroundLayer).toBe(false);
+    expect(restored.preferences?.terminalWeight).toBe(500);
+    expect(restored.preferences?.terminalLineHeight).toBe(1.15);
+    expect(restored.glass).toEqual(original.glass);
+    expect(restored.uiScale).toBe(1.5);
+    expect(restored.sessionList).toEqual(original.sessionList);
+    expect(restored.image).toEqual(original.image);
+    expect(restored.motion).toEqual({
+      crewTheme: "matrix",
+      workingMascot: "off",
+      showCrew: false,
+      crewGrowth: false,
+      tabAnimations: false,
+    });
+
+    // Wheel zoom is a local input habit and the reduced-motion choice is never shared:
+    expect(restored.preferences?.wheelZoom).toBe(false);
+    expect(restored.motion?.motionChoice).toBeUndefined();
+  });
+
+  it("overlays only the selected categories and keeps every other local value", () => {
+    saveSidebarBlur(42);
+    const payload = toSharedAppearancePayload(fullSnapshot());
+    const localPrefs = normalizeAppearancePreferences({
+      ...APPEARANCE_DEFAULTS,
+      wordWrap: false,
+      chatWidth: "wide",
+      controlDensity: "comfortable",
+      interfaceFont: "Georgia",
+      contrast: 90,
+      chatBackgroundLayer: true,
+    });
+
+    const chatOnly = sharedPayloadToSnapshot(payload, localPrefs, ["chat"]);
+    expect(chatOnly.scheme).toBeUndefined();
+    expect(chatOnly.accent).toBeUndefined();
+    expect(chatOnly.diffPalette).toBeUndefined();
+    expect(chatOnly.preferences?.contrast).toBe(90);
+    expect(chatOnly.preferences?.chatWidth).toBe("full");
+    expect(chatOnly.preferences?.wordWrap).toBe(true);
+    expect(chatOnly.preferences?.transcriptSurface).toBe("column");
+    expect(chatOnly.preferences?.interfaceFont).toBe("Georgia");
+    expect(chatOnly.preferences?.controlDensity).toBe("comfortable");
+    expect(chatOnly.preferences?.chatBackgroundLayer).toBe(true);
+    for (const key of ["gradient", "live", "image", "uiScale", "glass", "motion", "working"]) {
+      expect(chatOnly[key as keyof typeof chatOnly], key).toBeUndefined();
+    }
+
+    const colorsOnly = sharedPayloadToSnapshot(payload, localPrefs, ["colors"]);
+    expect(colorsOnly.scheme).toBe("dark");
+    expect(colorsOnly.preferences?.contrast).toBe(120);
+    expect(colorsOnly.preferences?.chatWidth).toBe("wide");
+    expect(colorsOnly.preferences?.wordWrap).toBe(false);
+    expect(colorsOnly.preferences?.transcriptSurface).toBe(APPEARANCE_DEFAULTS.transcriptSurface);
+
+    const backgroundOnly = sharedPayloadToSnapshot(payload, localPrefs, ["background"]);
+    expect(backgroundOnly.gradient?.style).toBe("mesh");
+    expect(backgroundOnly.image?.effect).toBe("dither");
+    expect(backgroundOnly.preferences?.chatBackgroundLayer).toBe(false);
+  });
+
+  it("keeps local layout, motion and media when an older payload leaves them out", () => {
+    saveSidebarBlur(42);
+    saveBodyGlass(false);
+    saveWindowGlass(false);
+    const legacy: SharedAppearancePayload = {
+      ...BASE_PAYLOAD,
+      glass: { sidebarOpacity: 0.75, mainOpacity: 0.85 },
+      transcript: { transcriptSurface: "reply" },
+    };
+    const localPrefs = normalizeAppearancePreferences({
+      ...APPEARANCE_DEFAULTS,
+      wordWrap: true,
+      chatWidth: "wide",
+      controlDensity: "comfortable",
+      terminalWeight: 600,
+    });
+
+    const restored = sharedPayloadToSnapshot(legacy, localPrefs);
     expect(restored.preferences?.wordWrap).toBe(true);
     expect(restored.preferences?.chatWidth).toBe("wide");
     expect(restored.preferences?.controlDensity).toBe("comfortable");
-    expect(restored.preferences?.wheelZoom).toBe(false);
-    expect(restored.preferences?.stripedProjects).toBe(true);
     expect(restored.preferences?.terminalWeight).toBe(600);
-    expect(restored.preferences?.terminalLineHeight).toBe(1.35);
-
-    // Local glass hardware flags stay preserved while shared opacities apply:
     expect(restored.glass).toEqual({
       sidebarOpacity: 0.75,
       mainOpacity: 0.85,
@@ -324,12 +482,43 @@ describe("sharedPayloadToSnapshot", () => {
       bodyGlass: false,
       windowGlass: false,
     });
-
-    // Local-only snapshot branches are omitted so applying never overwrites them:
     expect(restored.uiScale).toBeUndefined();
     expect(restored.sessionList).toBeUndefined();
     expect(restored.image).toBeUndefined();
     expect(restored.motion).toBeUndefined();
+  });
+});
+
+describe("import category defaults", () => {
+  const payload = toSharedAppearancePayload(fullSnapshot());
+
+  it("unticks Interface & layout only when it would change scale or density", () => {
+    expect(
+      defaultImportCategories(payload, false, { uiScale: 1.5, controlDensity: "touch" }),
+    ).toEqual([...APPEARANCE_CATEGORIES]);
+    expect(
+      defaultImportCategories(payload, false, { uiScale: 1, controlDensity: "touch" }),
+    ).not.toContain("interface");
+    expect(
+      defaultImportCategories(payload, false, { uiScale: 1.5, controlDensity: "compact" }),
+    ).not.toContain("interface");
+    expect(sharedLayoutChanges(payload, { uiScale: 1, controlDensity: "compact" })).toEqual({
+      uiScale: { from: 1, to: 1.5 },
+      controlDensity: { from: "compact", to: "touch" },
+    });
+    expect(
+      defaultImportCategories(BASE_PAYLOAD, true, { uiScale: 1, controlDensity: "compact" }),
+    ).toEqual(["colors", "background"]);
+  });
+
+  it("imports, clears or keeps the background image by category and media", () => {
+    const none = toSharedAppearancePayload(fullSnapshot(), { media: "none" });
+    const omitted = toSharedAppearancePayload(fullSnapshot(), { media: "omitted" });
+    expect(sharedBackgroundAction(omitted, ["colors", "background"], true)).toBe("import");
+    expect(sharedBackgroundAction(none, ["colors", "background"], false)).toBe("clear");
+    expect(sharedBackgroundAction(omitted, ["colors", "background"], false)).toBe("keep");
+    expect(sharedBackgroundAction(none, ["colors"], false)).toBe("keep");
+    expect(sharedBackgroundAction(omitted, ["colors"], true)).toBe("keep");
   });
 });
 
@@ -496,6 +685,41 @@ describe("SharedAppearancePayloadSchema range drift", () => {
       build: (v) => ({ ...BASE_PAYLOAD, glass: { mainOpacity: v } }),
     },
     {
+      name: "glass.sidebarBlur",
+      min: APPEARANCE_RANGES.sidebarBlur.min,
+      max: APPEARANCE_RANGES.sidebarBlur.max,
+      step: 1,
+      build: (v) => ({ ...BASE_PAYLOAD, glass: { sidebarBlur: v } }),
+    },
+    {
+      name: "layout.uiScale",
+      min: APPEARANCE_RANGES.uiScale.min,
+      max: APPEARANCE_RANGES.uiScale.max,
+      step: 0.01,
+      build: (v) => ({ ...BASE_PAYLOAD, layout: { uiScale: v } }),
+    },
+    {
+      name: "background.emptyOpacity",
+      min: APPEARANCE_RANGES.chatBackgroundOpacity.min,
+      max: APPEARANCE_RANGES.chatBackgroundOpacity.max,
+      step: 0.01,
+      build: (v) => ({ ...BASE_PAYLOAD, background: { emptyOpacity: v } }),
+    },
+    {
+      name: "background.sessionOpacity",
+      min: APPEARANCE_RANGES.chatBackgroundOpacity.min,
+      max: APPEARANCE_RANGES.chatBackgroundOpacity.max,
+      step: 0.01,
+      build: (v) => ({ ...BASE_PAYLOAD, background: { sessionOpacity: v } }),
+    },
+    {
+      name: "background.blur",
+      min: APPEARANCE_RANGES.chatBackgroundBlur.min,
+      max: APPEARANCE_RANGES.chatBackgroundBlur.max,
+      step: 1,
+      build: (v) => ({ ...BASE_PAYLOAD, background: { blur: v } }),
+    },
+    {
       name: "transcript.transcriptSurfaceOpacity",
       min: APPEARANCE_RANGES.transcriptSurfaceOpacity.min,
       max: APPEARANCE_RANGES.transcriptSurfaceOpacity.max,
@@ -551,5 +775,24 @@ describe("SharedAppearancePayloadSchema range drift", () => {
         `${bound.name} above max (${bound.max + bound.step}) should fail`,
       ).toBe(false);
     }
+  });
+
+  it("accepts every terminal weight and line height choice and nothing else", () => {
+    for (const weight of APPEARANCE_CHOICES.terminalWeight)
+      expect(
+        SharedAppearancePayloadSchema.safeParse({ ...BASE_PAYLOAD, terminalWeight: weight })
+          .success,
+      ).toBe(true);
+    for (const lineHeight of APPEARANCE_CHOICES.terminalLineHeight)
+      expect(
+        SharedAppearancePayloadSchema.safeParse({ ...BASE_PAYLOAD, terminalLineHeight: lineHeight })
+          .success,
+      ).toBe(true);
+    expect(
+      SharedAppearancePayloadSchema.safeParse({ ...BASE_PAYLOAD, terminalWeight: 450 }).success,
+    ).toBe(false);
+    expect(
+      SharedAppearancePayloadSchema.safeParse({ ...BASE_PAYLOAD, terminalLineHeight: 1.2 }).success,
+    ).toBe(false);
   });
 });

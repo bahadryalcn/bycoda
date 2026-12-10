@@ -26,6 +26,7 @@ import {
   ReportAppearanceRequestSchema,
   ReportAppearanceResponseSchema,
   SharedAppearanceResponseSchema,
+  SharedAppearanceSummarySchema,
   UpdateMyAppearanceRequestSchema,
 } from "./appearances.ts";
 import { DiagnosticReportCreate, DiagnosticReportReceipt } from "./diagnostics.ts";
@@ -391,6 +392,13 @@ export const ACCOUNT_API = {
     auth: "none",
     response: SharedAppearanceResponseSchema,
   }),
+  downloadAppearanceImage: route({
+    method: "GET",
+    path: "/v1/appearances/:code/image/:version/:size",
+    auth: "none",
+    response: null,
+    kind: "file",
+  }),
   reportAppearance: route({
     method: "POST",
     path: "/v1/appearances/:code/report",
@@ -417,6 +425,18 @@ export const ACCOUNT_API = {
     auth: "user",
     body: UpdateMyAppearanceRequestSchema,
     response: SharedAppearanceResponseSchema,
+  }),
+  uploadAppearanceImage: route({
+    method: "PUT",
+    path: "/v1/me/appearances/:id/image/:size",
+    auth: "user",
+    response: SharedAppearanceSummarySchema,
+  }),
+  deleteAppearanceImage: route({
+    method: "DELETE",
+    path: "/v1/me/appearances/:id/image",
+    auth: "user",
+    response: SharedAppearanceSummarySchema,
   }),
   deleteMyAppearance: route({
     method: "DELETE",

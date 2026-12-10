@@ -1098,6 +1098,7 @@ pub fn run() {
             chat_background::remove_project_chat_background,
             chat_background_library::list_background_library,
             chat_background_library::add_background_library_image,
+            chat_background_library::add_background_library_image_bytes,
             chat_background_library::delete_background_library_image,
             project_logo::save_project_logo,
             project_logo::remove_project_logo,

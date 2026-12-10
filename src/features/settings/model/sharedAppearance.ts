@@ -2,16 +2,25 @@ import {
   APPEARANCE_SCHEMA_VERSION,
   SharedAppearancePayloadSchema,
   SharedAppearanceReadPayloadSchema,
+  appearanceCategoriesOf,
+  pickAppearanceCategories,
+  type AppearanceCategory,
   type SharedAppearancePayload,
 } from "@bycoda/account-contracts";
 import { createStore } from "../../../shared/lib/store";
+import { loadSessionListDisplay } from "../../sessions/public/sessionListDisplay";
 import {
   THEME_DARK_LIGHTNESS_DEFAULT,
   THEME_HUE_DEFAULT,
   THEME_PREFERENCE_DEFAULT,
   THEME_SATURATION_DEFAULT,
   loadBodyGlass,
+  loadChatBackgroundBlur,
+  loadChatBackgroundEmptyOpacity,
+  loadChatBackgroundScope,
+  loadChatBackgroundSessionOpacity,
   loadMainOpacity,
+  loadNewThreadBackgroundEffect,
   loadSidebarBlur,
   loadSidebarOpacity,
   loadWindowGlass,
@@ -89,12 +98,47 @@ function stopsToThreeColors(
   return [first, mid, last];
 }
 
+type Payload = SharedAppearancePayload;
+type TerminalWeight = NonNullable<Payload["terminalWeight"]>;
+type TerminalLineHeight = NonNullable<Payload["terminalLineHeight"]>;
+
+/** What a shared look says about its background image: shared, explicitly none, or left out. */
+export type SharedBackgroundMedia = NonNullable<NonNullable<Payload["background"]>["media"]>;
+
+export type ShareAppearanceOptions = {
+  /** Categories to keep; Colors & theme is always kept. Unset keeps every category. */
+  categories?: readonly AppearanceCategory[];
+  /** Background media marker; unset is `"omitted"`, so a recipient's image is never touched. */
+  media?: SharedBackgroundMedia;
+};
+
+function definedEntries<T extends Record<string, unknown>>(value: T): Partial<T> | undefined {
+  const entries = Object.entries(value).filter(([, entry]) => entry !== undefined);
+  return entries.length ? (Object.fromEntries(entries) as Partial<T>) : undefined;
+}
+
+function terminalWeight(value: number): TerminalWeight | undefined {
+  return (APPEARANCE_CHOICES.terminalWeight as readonly number[]).includes(value)
+    ? (value as TerminalWeight)
+    : undefined;
+}
+
+function terminalLineHeight(value: number): TerminalLineHeight | undefined {
+  return (APPEARANCE_CHOICES.terminalLineHeight as readonly number[]).includes(value)
+    ? (value as TerminalLineHeight)
+    : undefined;
+}
+
 /**
- * Converts a local AppearanceSnapshot into a strict, portable v1 SharedAppearancePayload.
- * Explicitly allowlists visual fields only; local media, scale, density, motion, session list,
- * word wrap, chat width and OS window glass are never included.
+ * Converts a local AppearanceSnapshot into a strict, portable SharedAppearancePayload covering
+ * the six share categories (colors, background, typography, chat, interface, motion), then keeps
+ * only `options.categories`. Local file paths, library ids, prompts, wheel zoom and the
+ * reduced-motion choice are never included; the background image itself travels separately.
  */
-export function toSharedAppearancePayload(look: AppearanceSnapshot): SharedAppearancePayload {
+export function toSharedAppearancePayload(
+  look: AppearanceSnapshot,
+  options: ShareAppearanceOptions = {},
+): SharedAppearancePayload {
   const payload: SharedAppearancePayload = {
     schema: APPEARANCE_SCHEMA_VERSION,
     scheme: look.scheme ?? THEME_PREFERENCE_DEFAULT,
@@ -155,18 +199,35 @@ export function toSharedAppearancePayload(look: AppearanceSnapshot): SharedAppea
     payload.codeTheme = prefs.codeTheme;
     payload.codeLigatures = Boolean(prefs.codeLigatures);
 
-    if (prefs.terminalFontSource === "custom") {
-      const terminalFont = validFontFamily(prefs.terminalFont);
-      if (terminalFont) payload.terminalFont = terminalFont;
-    }
+    const terminalFont =
+      prefs.terminalFontSource === "custom" ? validFontFamily(prefs.terminalFont) : undefined;
+    if (terminalFont) payload.terminalFont = terminalFont;
+    payload.terminalFontSource = terminalFont ? "custom" : "code";
     payload.terminalSize = clampInt(
       prefs.terminalSize,
       13,
       APPEARANCE_RANGES.terminalSize.min,
       APPEARANCE_RANGES.terminalSize.max,
     );
+    const weight = terminalWeight(prefs.terminalWeight);
+    if (weight !== undefined) payload.terminalWeight = weight;
+    const lineHeight = terminalLineHeight(prefs.terminalLineHeight);
+    if (lineHeight !== undefined) payload.terminalLineHeight = lineHeight;
+
+    payload.layout = {
+      controlDensity: prefs.controlDensity,
+      stripes: {
+        projects: prefs.stripedProjects,
+        groups: prefs.stripedGroups,
+        sessions: prefs.stripedSessions,
+        sessionFolders: prefs.stripedSessionFolders,
+        tone: prefs.rowStripeTone,
+      },
+    };
 
     payload.transcript = {
+      chatWidth: prefs.chatWidth,
+      wordWrap: prefs.wordWrap,
       transcriptSurface: prefs.transcriptSurface,
       transcriptSurfaceOpacity: clampInt(
         prefs.transcriptSurfaceOpacity,
@@ -314,23 +375,160 @@ export function toSharedAppearancePayload(look: AppearanceSnapshot): SharedAppea
         APPEARANCE_RANGES.mainOpacity.min,
         APPEARANCE_RANGES.mainOpacity.max,
       ),
+      sidebarBlur: clampInt(
+        look.glass.sidebarBlur,
+        24,
+        APPEARANCE_RANGES.sidebarBlur.min,
+        APPEARANCE_RANGES.sidebarBlur.max,
+      ),
+      bodyGlass: Boolean(look.glass.bodyGlass),
+      windowGlass: Boolean(look.glass.windowGlass),
     };
   }
 
-  return SharedAppearancePayloadSchema.parse(payload);
+  if (look.uiScale !== undefined || look.sessionList) {
+    payload.layout = { ...payload.layout };
+    if (look.uiScale !== undefined) {
+      payload.layout.uiScale = clampFloat(
+        look.uiScale,
+        1,
+        APPEARANCE_RANGES.uiScale.min,
+        APPEARANCE_RANGES.uiScale.max,
+      );
+    }
+    if (look.sessionList) {
+      payload.layout.sessionList = {
+        density: look.sessionList.density,
+        showModel: look.sessionList.showModel,
+        showBranch: look.sessionList.showBranch,
+      };
+    }
+  }
+
+  const background: NonNullable<Payload["background"]> = { media: options.media ?? "omitted" };
+  if (look.image) {
+    const range = APPEARANCE_RANGES.chatBackgroundOpacity;
+    background.scope = look.image.scope;
+    background.emptyOpacity = clampFloat(look.image.emptyOpacity, 0.24, range.min, range.max);
+    background.sessionOpacity = clampFloat(look.image.sessionOpacity, 0.24, range.min, range.max);
+    background.blur = clampInt(
+      look.image.blur,
+      0,
+      APPEARANCE_RANGES.chatBackgroundBlur.min,
+      APPEARANCE_RANGES.chatBackgroundBlur.max,
+    );
+    background.effect = look.image.effect;
+  }
+  if (prefs) background.veil = prefs.chatBackgroundLayer;
+  payload.background = background;
+
+  // The reduced-motion choice is an accessibility setting of the recipient; never share it.
+  const motion =
+    look.motion &&
+    definedEntries({
+      crewTheme: look.motion.crewTheme,
+      workingMascot: look.motion.workingMascot,
+      showCrew: look.motion.showCrew,
+      crewGrowth: look.motion.crewGrowth,
+      tabAnimations: look.motion.tabAnimations,
+    });
+  if (motion) payload.motion = motion;
+
+  const full = SharedAppearancePayloadSchema.parse(payload);
+  return options.categories
+    ? SharedAppearancePayloadSchema.parse(pickAppearanceCategories(full, options.categories))
+    : full;
+}
+
+type LocalLayout = { uiScale: number; controlDensity: AppearancePreferences["controlDensity"] };
+
+/** The scale and density a shared Interface category would change on this computer. */
+export function sharedLayoutChanges(
+  payload: SharedAppearancePayload,
+  current: LocalLayout,
+): {
+  uiScale?: { from: number; to: number };
+  controlDensity?: {
+    from: LocalLayout["controlDensity"];
+    to: LocalLayout["controlDensity"];
+  };
+} {
+  const layout = SharedAppearanceReadPayloadSchema.parse(payload).layout;
+  const changes: ReturnType<typeof sharedLayoutChanges> = {};
+  if (layout?.uiScale !== undefined && Math.abs(layout.uiScale - current.uiScale) > 0.001)
+    changes.uiScale = { from: current.uiScale, to: layout.uiScale };
+  if (layout?.controlDensity !== undefined && layout.controlDensity !== current.controlDensity)
+    changes.controlDensity = { from: current.controlDensity, to: layout.controlDensity };
+  return changes;
 }
 
 /**
- * Converts a validated SharedAppearancePayload into a local AppearanceSnapshot.
- * Preserves local-only preferences (wordWrap, chatWidth, controlDensity, uiScale, sessionList,
- * motion, windowGlass, bodyGlass, sidebarBlur) and never clears or sets local background media.
+ * Categories ticked when an import opens: every category the look holds, except Interface &
+ * layout when it would change this computer's scale or density (one click opts back in).
+ */
+export function defaultImportCategories(
+  payload: SharedAppearancePayload,
+  hasImage: boolean,
+  current: LocalLayout,
+): AppearanceCategory[] {
+  const changes = sharedLayoutChanges(payload, current);
+  const changesLayout = Boolean(changes.uiScale || changes.controlDensity);
+  return appearanceCategoriesOf(payload, hasImage).filter(
+    (category) => category !== "interface" || !changesLayout,
+  );
+}
+
+/**
+ * What applying the selected categories does to the recipient's chat background image:
+ * `import` the shared image, `clear` the current one (the sharer explicitly had none), or `keep`.
+ */
+export function sharedBackgroundAction(
+  payload: SharedAppearancePayload,
+  categories: readonly AppearanceCategory[],
+  hasImage: boolean,
+): "import" | "clear" | "keep" {
+  if (!categories.includes("background")) return "keep";
+  if (hasImage) return "import";
+  return SharedAppearanceReadPayloadSchema.parse(payload).background?.media === "none"
+    ? "clear"
+    : "keep";
+}
+
+/** The payload without its optional Colors & theme fields; the required scheme fields stay. */
+function withoutColorFields(payload: SharedAppearancePayload): SharedAppearancePayload {
+  const {
+    canvasBackground: _canvasBackground,
+    surfaceContrast: _surfaceContrast,
+    contrast: _contrast,
+    accentReadability: _accentReadability,
+    interactionTint: _interactionTint,
+    codeTheme: _codeTheme,
+    diffPalette: _diffPalette,
+    ...rest
+  } = payload;
+  return rest;
+}
+
+/**
+ * Converts a validated SharedAppearancePayload into a local AppearanceSnapshot that overlays the
+ * recipient's current appearance. Only `categories` (default: every category) are taken from the
+ * payload; every other setting, and any field the payload leaves out, keeps the recipient's value.
+ * Wheel zoom and the reduced-motion choice always stay local. The background image itself is not
+ * part of the snapshot: see `sharedBackgroundAction`.
  */
 export function sharedPayloadToSnapshot(
   payload: SharedAppearancePayload,
   currentPrefs: AppearancePreferences,
+  categories?: readonly AppearanceCategory[],
 ): AppearanceSnapshot {
-  const safe = SharedAppearanceReadPayloadSchema.parse(payload);
-  const transcript = safe.transcript;
+  const parsed = SharedAppearanceReadPayloadSchema.parse(payload);
+  const colors = !categories || categories.includes("colors");
+  const picked = categories ? pickAppearanceCategories(parsed, categories) : parsed;
+  const safe = colors ? picked : withoutColorFields(picked);
+  const { transcript, layout, background } = safe;
+  const stripes = layout?.stripes;
+  const terminalFontSource =
+    safe.terminalFontSource ?? (safe.terminalFont !== undefined ? "custom" : undefined);
 
   const mergedPreferences = normalizeAppearancePreferences({
     ...currentPrefs,
@@ -352,10 +550,24 @@ export function sharedPayloadToSnapshot(
     ...(safe.codeSize !== undefined ? { codeSize: safe.codeSize } : {}),
     ...(safe.codeTheme !== undefined ? { codeTheme: safe.codeTheme } : {}),
     ...(safe.codeLigatures !== undefined ? { codeLigatures: safe.codeLigatures } : {}),
-    ...(safe.terminalFont !== undefined
-      ? { terminalFont: safe.terminalFont, terminalFontSource: "custom" as const }
-      : {}),
+    ...(safe.terminalFont !== undefined ? { terminalFont: safe.terminalFont } : {}),
+    ...(terminalFontSource !== undefined ? { terminalFontSource } : {}),
     ...(safe.terminalSize !== undefined ? { terminalSize: safe.terminalSize } : {}),
+    ...(safe.terminalWeight !== undefined ? { terminalWeight: safe.terminalWeight } : {}),
+    ...(safe.terminalLineHeight !== undefined
+      ? { terminalLineHeight: safe.terminalLineHeight }
+      : {}),
+    ...(transcript?.chatWidth !== undefined ? { chatWidth: transcript.chatWidth } : {}),
+    ...(transcript?.wordWrap !== undefined ? { wordWrap: transcript.wordWrap } : {}),
+    ...(layout?.controlDensity !== undefined ? { controlDensity: layout.controlDensity } : {}),
+    ...(stripes?.projects !== undefined ? { stripedProjects: stripes.projects } : {}),
+    ...(stripes?.groups !== undefined ? { stripedGroups: stripes.groups } : {}),
+    ...(stripes?.sessions !== undefined ? { stripedSessions: stripes.sessions } : {}),
+    ...(stripes?.sessionFolders !== undefined
+      ? { stripedSessionFolders: stripes.sessionFolders }
+      : {}),
+    ...(stripes?.tone !== undefined ? { rowStripeTone: stripes.tone } : {}),
+    ...(background?.veil !== undefined ? { chatBackgroundLayer: background.veil } : {}),
     ...(transcript?.transcriptSurface !== undefined
       ? { transcriptSurface: transcript.transcriptSurface }
       : {}),
@@ -398,29 +610,20 @@ export function sharedPayloadToSnapshot(
       ? { fileToneFolder: transcript.fileToneFolder }
       : {}),
     ...(transcript?.fileToneOther !== undefined ? { fileToneOther: transcript.fileToneOther } : {}),
-    // Always preserve owner-local ergonomics and layout preferences.
-    wordWrap: currentPrefs.wordWrap,
-    chatWidth: currentPrefs.chatWidth,
-    controlDensity: currentPrefs.controlDensity,
+    // Ctrl+wheel zoom is an input habit of this computer; a shared look never moves it.
     wheelZoom: currentPrefs.wheelZoom,
-    chatBackgroundLayer: currentPrefs.chatBackgroundLayer,
-    stripedProjects: currentPrefs.stripedProjects,
-    stripedGroups: currentPrefs.stripedGroups,
-    stripedSessions: currentPrefs.stripedSessions,
-    stripedSessionFolders: currentPrefs.stripedSessionFolders,
-    rowStripeTone: currentPrefs.rowStripeTone,
-    terminalWeight: currentPrefs.terminalWeight,
-    terminalLineHeight: currentPrefs.terminalLineHeight,
   });
 
-  const snapshot: AppearanceSnapshot = {
-    scheme: safe.scheme,
-    hue: safe.hue,
-    saturation: safe.saturation,
-    darkLightness: safe.darkLightness,
-    accent: safe.accent,
-    preferences: mergedPreferences,
-  };
+  const snapshot: AppearanceSnapshot = colors
+    ? {
+        scheme: safe.scheme,
+        hue: safe.hue,
+        saturation: safe.saturation,
+        darkLightness: safe.darkLightness,
+        accent: safe.accent,
+        preferences: mergedPreferences,
+      }
+    : { preferences: mergedPreferences };
 
   if (safe.diffPalette !== undefined) {
     snapshot.diffPalette = safe.diffPalette;
@@ -459,18 +662,50 @@ export function sharedPayloadToSnapshot(
     snapshot.panelBlur = safe.panelBlur;
   }
 
-  if (
-    safe.glass !== undefined &&
-    (safe.glass.sidebarOpacity !== undefined || safe.glass.mainOpacity !== undefined)
-  ) {
+  const glass = safe.glass && definedEntries(safe.glass);
+  if (glass) {
     snapshot.glass = {
-      sidebarOpacity: safe.glass.sidebarOpacity ?? loadSidebarOpacity(),
-      mainOpacity: safe.glass.mainOpacity ?? loadMainOpacity(),
-      sidebarBlur: loadSidebarBlur(),
-      bodyGlass: loadBodyGlass(),
-      windowGlass: loadWindowGlass(),
+      sidebarOpacity: glass.sidebarOpacity ?? loadSidebarOpacity(),
+      mainOpacity: glass.mainOpacity ?? loadMainOpacity(),
+      sidebarBlur: glass.sidebarBlur ?? loadSidebarBlur(),
+      bodyGlass: glass.bodyGlass ?? loadBodyGlass(),
+      windowGlass: glass.windowGlass ?? loadWindowGlass(),
     };
   }
+
+  if (layout?.uiScale !== undefined) snapshot.uiScale = layout.uiScale;
+
+  const sessionList = layout?.sessionList && definedEntries(layout.sessionList);
+  if (sessionList) {
+    const display = loadSessionListDisplay();
+    snapshot.sessionList = {
+      density: sessionList.density ?? display.density,
+      showModel: sessionList.showModel ?? display.showModel,
+      showBranch: sessionList.showBranch ?? display.showBranch,
+    };
+  }
+
+  const image =
+    background &&
+    definedEntries({
+      scope: background.scope,
+      emptyOpacity: background.emptyOpacity,
+      sessionOpacity: background.sessionOpacity,
+      blur: background.blur,
+      effect: background.effect,
+    });
+  if (image) {
+    snapshot.image = {
+      scope: image.scope ?? loadChatBackgroundScope(),
+      emptyOpacity: image.emptyOpacity ?? loadChatBackgroundEmptyOpacity(),
+      sessionOpacity: image.sessionOpacity ?? loadChatBackgroundSessionOpacity(),
+      blur: image.blur ?? loadChatBackgroundBlur(),
+      effect: image.effect ?? loadNewThreadBackgroundEffect(),
+    };
+  }
+
+  const motion = safe.motion && definedEntries(safe.motion);
+  if (motion) snapshot.motion = motion;
 
   return snapshot;
 }

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type {
-  AppearanceSort,
-  AppearanceVisibility,
-  SharedAppearanceSummary,
+import {
+  appearanceCategoriesOf,
+  type AppearanceSort,
+  type AppearanceVisibility,
+  type SharedAppearanceSummary,
 } from "@bycoda/account-contracts";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { copyText } from "../../../../../platform/tauri/clipboard";
@@ -45,18 +46,21 @@ import {
   startAccount,
   useAccount,
 } from "../../../../account";
+import { useSharedAppearanceImageUrl } from "../../../model/appearanceImageTransfer";
 import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
-import { addSavedTheme, loadSavedThemes, saveSavedThemes } from "../../../model/savedThemes";
 import {
   parseShareCodeInput,
-  sharedPayloadToSnapshot,
   subscribeCommunityAppearancesChanged,
   toSharedAppearancePayload,
 } from "../../../model/sharedAppearance";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { AppearanceCard } from "../controls/AppearanceCard";
-import { applyAppearanceSnapshot } from "../controls/savedThemeActions";
 import { AppearanceMiniature } from "../community/AppearanceMiniature";
+import {
+  applySharedAppearance,
+  importCategoriesFor,
+  saveSharedAppearanceLocally,
+} from "../community/ImportAppearanceDialog";
 import styles from "../community/CommunitySection.module.css";
 import { openImportAppearance, openShareAppearance } from "../community/shareBridge";
 import { AppearanceSection } from "./AppearanceSection";
@@ -68,20 +72,16 @@ type LoadFailure = { headline: string; detail?: string; retryable?: boolean };
 const GALLERY_PAGE_SIZE = 24;
 const SEARCH_DEBOUNCE_MS = 220;
 
-function saveCommunityThemeLocally(
-  item: SharedAppearanceSummary,
-  preferences: AppearanceSettings["preferences"],
-): "saved" | "full" | "failed" {
-  const snapshot = sharedPayloadToSnapshot(item.payload, preferences);
-  const before = loadSavedThemes();
-  const after = addSavedTheme(
-    before,
-    { name: item.name, look: snapshot },
-    Date.now(),
-    crypto.randomUUID(),
-  );
-  if (after.length === before.length) return "full";
-  return saveSavedThemes(after) ? "saved" : "failed";
+/** Card preview of a shared look with its background thumbnail. */
+function SharedAppearancePreview({
+  item,
+  scheme,
+}: {
+  item: SharedAppearanceSummary;
+  scheme?: "light" | "dark";
+}) {
+  const imageUrl = useSharedAppearanceImageUrl(item, "thumb");
+  return <AppearanceMiniature payload={item.payload} scheme={scheme} imageUrl={imageUrl} />;
 }
 
 function formatSaves(count: number): string {
@@ -350,10 +350,13 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
     }
   };
 
-  const applyShared = (item: SharedAppearanceSummary, setNotice: (next: Notice | null) => void) => {
+  // Quick actions take the same default categories as the Import dialog, image included.
+  const applyShared = async (
+    item: SharedAppearanceSummary,
+    setNotice: (next: Notice | null) => void,
+  ) => {
     try {
-      const snapshot = sharedPayloadToSnapshot(item.payload, appearance.preferences);
-      applyAppearanceSnapshot(appearance, snapshot);
+      await applySharedAppearance(appearance, item, importCategoriesFor(item, appearance));
       setNotice({ tone: "success", headline: t("Applied “{p0}”.", { p0: item.name }) });
     } catch (cause) {
       setNotice({
@@ -364,8 +367,25 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
     }
   };
 
-  const saveLocally = (item: SharedAppearanceSummary, setNotice: (next: Notice | null) => void) => {
-    const outcome = saveCommunityThemeLocally(item, appearance.preferences);
+  const saveLocally = async (
+    item: SharedAppearanceSummary,
+    setNotice: (next: Notice | null) => void,
+  ) => {
+    let outcome: Awaited<ReturnType<typeof saveSharedAppearanceLocally>>;
+    try {
+      outcome = await saveSharedAppearanceLocally(
+        item,
+        appearance.preferences,
+        importCategoriesFor(item, appearance),
+      );
+    } catch (cause) {
+      setNotice({
+        tone: "danger",
+        headline: t("Could not save to your local themes."),
+        detail: errorText(cause),
+      });
+      return;
+    }
     if (outcome === "full") {
       setNotice({ tone: "danger", headline: t("Your saved themes list is full.") });
       return;
@@ -745,8 +765,8 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                             key={item.id}
                             as="li"
                             preview={
-                              <AppearanceMiniature
-                                payload={item.payload}
+                              <SharedAppearancePreview
+                                item={item}
                                 scheme={
                                   schemeFilter === "dark" || schemeFilter === "light"
                                     ? schemeFilter
@@ -763,9 +783,14 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                                 disabled={mutatingId === item.id}
                                 disabledReason={t("Updating appearance…")}
                                 onPick={(actionId) => {
-                                  if (actionId === "apply") applyShared(item, setGalleryNotice);
+                                  if (actionId === "apply")
+                                    applyShared(item, setGalleryNotice).catch((cause: unknown) =>
+                                      console.error(cause),
+                                    );
                                   else if (actionId === "save-local")
-                                    saveLocally(item, setGalleryNotice);
+                                    saveLocally(item, setGalleryNotice).catch((cause: unknown) =>
+                                      console.error(cause),
+                                    );
                                   else if (actionId === "save-account")
                                     toggleSaveAccount(item).catch((cause: unknown) =>
                                       console.error(cause),
@@ -924,7 +949,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                         <AppearanceCard
                           key={item.id}
                           as="li"
-                          preview={<AppearanceMiniature payload={item.payload} />}
+                          preview={<SharedAppearancePreview item={item} />}
                           badge={
                             <Badge size="xs" tone={badge.tone}>
                               {badge.label}
@@ -968,8 +993,18 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                                 } else if (actionId === "update-current") {
                                   let freshPayload;
                                   try {
+                                    // Keeps the published categories; the uploaded image stays.
                                     freshPayload = toSharedAppearancePayload(
                                       captureAppearanceSnapshot(),
+                                      {
+                                        categories: appearanceCategoriesOf(
+                                          item.payload,
+                                          Boolean(item.backgroundImage),
+                                        ),
+                                        media: item.backgroundImage
+                                          ? "image"
+                                          : (item.payload.background?.media ?? "omitted"),
+                                      },
                                     );
                                   } catch (cause) {
                                     setMineNotice({
@@ -1073,20 +1108,25 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                         <AppearanceCard
                           key={item.id}
                           as="li"
-                          preview={<AppearanceMiniature payload={item.payload} />}
+                          preview={<SharedAppearancePreview item={item} />}
                           title={item.name}
                           subtitle={cardSubtitle(item)}
-                          onSelect={() => applyShared(item, setMineNotice)}
+                          onSelect={() => openImportAppearance(item.code)}
                           menu={
                             <CardMenuButton
                               items={menuItems}
                               disabled={mutatingId === item.id}
                               disabledReason={t("Updating appearance…")}
                               onPick={(actionId) => {
-                                if (actionId === "apply") applyShared(item, setMineNotice);
+                                if (actionId === "apply")
+                                  applyShared(item, setMineNotice).catch((cause: unknown) =>
+                                    console.error(cause),
+                                  );
                                 else if (actionId === "preview") openImportAppearance(item.code);
                                 else if (actionId === "save-local")
-                                  saveLocally(item, setMineNotice);
+                                  saveLocally(item, setMineNotice).catch((cause: unknown) =>
+                                    console.error(cause),
+                                  );
                                 else if (actionId === "copy-link")
                                   copyShareLink(item, setMineNotice).catch((cause: unknown) =>
                                     console.error(cause),

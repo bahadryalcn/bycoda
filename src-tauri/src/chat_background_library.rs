@@ -3,13 +3,18 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 
-use crate::chat_background::{backgrounds_dir, validate_background_file};
+use crate::chat_background::{
+    backgrounds_dir, read_background_bytes, store_background_bytes, validate_background_bytes,
+    validate_background_file,
+};
 use crate::file_access::durable_write;
 use crate::fs::expand_home;
 
@@ -19,14 +24,23 @@ const MAX_LIBRARY_IMAGES: usize = 60;
 const MAX_LIBRARY_BYTES: u64 = 400 * 1024 * 1024;
 const ID_HEX_LEN: usize = 24;
 const MAX_PROMPT_CHARS: usize = 400;
+const MAX_IMPORTED_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_IMPORTED_BASE64_BYTES: usize = MAX_IMPORTED_IMAGE_BYTES.div_ceil(3) * 4;
+const IMPORT_SIZE_ERROR: &str = "Background image exceeds the 8 MiB limit";
+static LIBRARY_WRITE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-pub struct LibraryImage {
+pub struct BackgroundLibraryImage {
     pub id: String,
     pub path: String,
     pub created_ms: u64,
     pub bytes: u64,
+    pub size: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// `generated` for AI-drawn images, `added` for anything the owner picked or dropped.
     pub source: String,
     pub prompt: Option<String>,
@@ -34,6 +48,8 @@ pub struct LibraryImage {
 
 #[derive(Serialize, Deserialize, Default)]
 struct Sidecar {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
     source: Option<String>,
     prompt: Option<String>,
     created_ms: Option<u64>,
@@ -77,6 +93,29 @@ fn normalize_source(source: &str) -> &'static str {
     }
 }
 
+fn decode_library_image(
+    bytes_base64: &str,
+    content_type: &str,
+) -> Result<(Vec<u8>, &'static str), String> {
+    if bytes_base64.len() > MAX_IMPORTED_BASE64_BYTES {
+        return Err(IMPORT_SIZE_ERROR.into());
+    }
+    let ext = match content_type {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        _ => return Err("Unsupported background image type. Use PNG, JPEG or WebP.".into()),
+    };
+    let bytes = STANDARD
+        .decode(bytes_base64)
+        .map_err(|_| "Invalid background image base64".to_string())?;
+    if bytes.len() > MAX_IMPORTED_IMAGE_BYTES {
+        return Err(IMPORT_SIZE_ERROR.into());
+    }
+    validate_background_bytes(&bytes, ext)?;
+    Ok((bytes, ext))
+}
+
 fn normalize_prompt(prompt: Option<String>) -> Option<String> {
     let text = prompt?.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() {
@@ -103,7 +142,7 @@ fn millis_since_epoch(time: std::time::SystemTime) -> u64 {
 }
 
 /// Image files in the library, newest first. Files that are not `<id>.<ext>` are ignored.
-fn read_library(dir: &Path) -> Result<Vec<LibraryImage>, String> {
+fn read_library(dir: &Path) -> Result<Vec<BackgroundLibraryImage>, String> {
     let mut images = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -120,11 +159,14 @@ fn read_library(dir: &Path) -> Result<Vec<LibraryImage>, String> {
         let Ok(meta) = entry.metadata() else { continue };
         let sidecar = read_sidecar(dir, stem);
         let modified = meta.modified().map_or(0, millis_since_epoch);
-        images.push(LibraryImage {
+        images.push(BackgroundLibraryImage {
             id: stem.to_string(),
             path: path.to_string_lossy().into_owned(),
             created_ms: sidecar.created_ms.unwrap_or(modified),
             bytes: meta.len(),
+            size: meta.len(),
+            kind: matches!(ext, "png" | "jpg" | "jpeg" | "gif" | "webp").then_some("image"),
+            name: sidecar.name,
             source: normalize_source(sidecar.source.as_deref().unwrap_or("added")).to_string(),
             prompt: sidecar.prompt,
         });
@@ -168,7 +210,7 @@ fn eviction_victims(
     victims
 }
 
-fn remove_image(dir: &Path, image: &LibraryImage) -> Result<(), String> {
+fn remove_image(dir: &Path, image: &BackgroundLibraryImage) -> Result<(), String> {
     for path in [PathBuf::from(&image.path), sidecar_path(dir, &image.id)] {
         match std::fs::remove_file(&path) {
             Ok(()) => {}
@@ -185,55 +227,88 @@ fn add_sync(
     source: &str,
     prompt: Option<String>,
     protected_ids: Vec<String>,
-) -> Result<LibraryImage, String> {
+) -> Result<BackgroundLibraryImage, String> {
     let source_file = expand_home(source_path);
     let ext = validate_background_file(&source_file)?;
-    let bytes = crate::chat_background::read_background_bytes(&source_file, &ext)?;
-    let id = content_id(&bytes);
-    let dir = library_dir(app)?;
-    let existing = read_library(&dir)?;
+    let bytes = read_background_bytes(&source_file, &ext)?;
+    add_library_bytes(
+        &library_dir(app)?,
+        &bytes,
+        &ext,
+        Sidecar {
+            source: Some(source.to_string()),
+            prompt,
+            ..Sidecar::default()
+        },
+        Some(protected_ids),
+        || Ok(()),
+    )
+}
+
+fn add_library_bytes(
+    dir: &Path,
+    bytes: &[u8],
+    ext: &str,
+    mut sidecar: Sidecar,
+    protected_ids: Option<Vec<String>>,
+    store_asset: impl FnOnce() -> Result<(), String>,
+) -> Result<BackgroundLibraryImage, String> {
+    let _guard = LIBRARY_WRITE_LOCK.lock().map_err(|e| e.to_string())?;
+    let id = content_id(bytes);
+    let existing = read_library(dir)?;
     if let Some(found) = existing.iter().find(|image| image.id == id) {
         return Ok(found.clone());
     }
-    durable_write(&dir.join(format!("{id}.{ext}")), &bytes)?;
-    let sidecar = Sidecar {
-        source: Some(normalize_source(source).to_string()),
-        prompt: normalize_prompt(prompt),
-        created_ms: Some(millis_since_epoch(std::time::SystemTime::now())),
-    };
-    let json = serde_json::to_vec(&sidecar).map_err(|e| e.to_string())?;
-    durable_write(&sidecar_path(&dir, &id), &json)?;
-
-    let mut all = read_library(&dir)?;
-    let candidates: Vec<Candidate> = all
-        .iter()
-        .map(|image| Candidate {
-            id: image.id.clone(),
-            created_ms: image.created_ms,
-            bytes: image.bytes,
-        })
-        .collect();
-    let mut protected: HashSet<String> = protected_ids.into_iter().collect();
-    protected.insert(id.clone());
-    let victims: HashSet<String> = eviction_victims(
-        &candidates,
-        &protected,
-        MAX_LIBRARY_IMAGES,
-        MAX_LIBRARY_BYTES,
-    )
-    .into_iter()
-    .collect();
-    for image in all.iter().filter(|image| victims.contains(&image.id)) {
-        remove_image(&dir, image)?;
+    // Byte imports have no saved-theme protection list. Preserve existing entries at capacity.
+    if protected_ids.is_none()
+        && (existing.len() >= MAX_LIBRARY_IMAGES
+            || existing.iter().map(|image| image.bytes).sum::<u64>() + bytes.len() as u64
+                > MAX_LIBRARY_BYTES)
+    {
+        return Err("Background library is full".into());
     }
-    all.retain(|image| !victims.contains(&image.id));
+    store_asset()?;
+    sidecar.source = Some(normalize_source(sidecar.source.as_deref().unwrap_or("added")).into());
+    sidecar.prompt = normalize_prompt(sidecar.prompt);
+    sidecar.created_ms = Some(millis_since_epoch(std::time::SystemTime::now()));
+    let json = serde_json::to_vec(&sidecar).map_err(|e| e.to_string())?;
+    durable_write(&sidecar_path(dir, &id), &json)?;
+    durable_write(&dir.join(format!("{id}.{ext}")), bytes)?;
+
+    let mut all = read_library(dir)?;
+    if let Some(protected_ids) = protected_ids {
+        let candidates: Vec<Candidate> = all
+            .iter()
+            .map(|image| Candidate {
+                id: image.id.clone(),
+                created_ms: image.created_ms,
+                bytes: image.bytes,
+            })
+            .collect();
+        let mut protected: HashSet<String> = protected_ids.into_iter().collect();
+        protected.insert(id.clone());
+        let victims: HashSet<String> = eviction_victims(
+            &candidates,
+            &protected,
+            MAX_LIBRARY_IMAGES,
+            MAX_LIBRARY_BYTES,
+        )
+        .into_iter()
+        .collect();
+        for image in all.iter().filter(|image| victims.contains(&image.id)) {
+            remove_image(dir, image)?;
+        }
+        all.retain(|image| !victims.contains(&image.id));
+    }
     all.into_iter()
         .find(|image| image.id == id)
         .ok_or_else(|| "Could not store the image.".to_string())
 }
 
 #[tauri::command]
-pub async fn list_background_library(app: AppHandle) -> Result<Vec<LibraryImage>, String> {
+pub async fn list_background_library(
+    app: AppHandle,
+) -> Result<Vec<BackgroundLibraryImage>, String> {
     tauri::async_runtime::spawn_blocking(move || read_library(&library_dir(&app)?))
         .await
         .map_err(|e| e.to_string())?
@@ -248,9 +323,39 @@ pub async fn add_background_library_image(
     source: String,
     prompt: Option<String>,
     protected_ids: Vec<String>,
-) -> Result<LibraryImage, String> {
+) -> Result<BackgroundLibraryImage, String> {
     tauri::async_runtime::spawn_blocking(move || {
         add_sync(&app, &source_path, &source, prompt, protected_ids)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn add_background_library_image_bytes(
+    app: AppHandle,
+    bytes_base64: String,
+    content_type: String,
+    name: Option<String>,
+    prompt: Option<String>,
+    source: Option<String>,
+) -> Result<BackgroundLibraryImage, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (bytes, ext) = decode_library_image(&bytes_base64, &content_type)?;
+        drop(bytes_base64);
+        add_library_bytes(
+            &library_dir(&app)?,
+            &bytes,
+            ext,
+            Sidecar {
+                name,
+                source,
+                prompt,
+                ..Sidecar::default()
+            },
+            None,
+            || store_background_bytes(&app, &bytes, ext).map(|_| ()),
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -262,6 +367,7 @@ pub async fn delete_background_library_image(app: AppHandle, id: String) -> Resu
         if !is_valid_id(&id) {
             return Err("Invalid image id".to_string());
         }
+        let _guard = LIBRARY_WRITE_LOCK.lock().map_err(|e| e.to_string())?;
         let dir = library_dir(&app)?;
         match read_library(&dir)?.iter().find(|image| image.id == id) {
             Some(image) => remove_image(&dir, image),
@@ -275,6 +381,123 @@ pub async fn delete_background_library_image(app: AppHandle, id: String) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+    const JPEG: &[u8] = b"\xff\xd8\xff";
+    const WEBP: &[u8] = b"RIFF\x04\0\0\0WEBP";
+
+    #[test]
+    fn raster_import_checks_the_type_and_records_the_extension_and_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let pixel = image::DynamicImage::new_rgb8(1, 1);
+        for (content_type, format, extension) in [
+            ("image/png", image::ImageFormat::Png, "png"),
+            ("image/jpeg", image::ImageFormat::Jpeg, "jpg"),
+            ("image/webp", image::ImageFormat::WebP, "webp"),
+        ] {
+            let mut encoded = std::io::Cursor::new(Vec::new());
+            pixel.write_to(&mut encoded, format).unwrap();
+            let raster = encoded.into_inner();
+            let (bytes, ext) =
+                decode_library_image(&STANDARD.encode(&raster), content_type).unwrap();
+            assert_eq!(bytes, raster);
+            assert_eq!(ext, extension);
+            let image =
+                add_library_bytes(dir.path(), &bytes, ext, Sidecar::default(), None, || Ok(()))
+                    .unwrap();
+            assert_eq!(Path::new(&image.path).extension().unwrap(), extension);
+            assert_eq!(image.size, raster.len() as u64);
+            assert_eq!(image.bytes, image.size);
+            assert_eq!(image.kind, Some("image"));
+        }
+    }
+
+    #[test]
+    fn raster_import_rejects_mismatched_unsupported_and_non_image_bytes() {
+        for (content_type, bytes) in [
+            ("image/png", JPEG),
+            ("image/jpeg", WEBP),
+            ("image/webp", PNG),
+            ("image/png", b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"),
+            ("image/png", b"<!doctype html><html>"),
+            ("image/png", b"GIF89a"),
+            ("image/png", b"\0\0\0\x18ftypmp42"),
+        ] {
+            assert_eq!(
+                decode_library_image(&STANDARD.encode(bytes), content_type).unwrap_err(),
+                "Background content does not match its file type"
+            );
+        }
+        for content_type in ["image/svg+xml", "text/html", "image/gif", "video/mp4"] {
+            assert!(decode_library_image(&STANDARD.encode(PNG), content_type)
+                .unwrap_err()
+                .contains("Unsupported background image type"));
+        }
+        assert_eq!(
+            decode_library_image("%%%=", "image/png").unwrap_err(),
+            "Invalid background image base64"
+        );
+    }
+
+    #[test]
+    fn raster_import_checks_encoded_and_decoded_size_limits() {
+        let mut bytes = vec![0; MAX_IMPORTED_IMAGE_BYTES];
+        bytes[..PNG.len()].copy_from_slice(PNG);
+        let (decoded, _) = decode_library_image(&STANDARD.encode(&bytes), "image/png").unwrap();
+        assert_eq!(decoded.len(), MAX_IMPORTED_IMAGE_BYTES);
+
+        bytes.push(0);
+        let encoded = STANDARD.encode(bytes);
+        assert_eq!(encoded.len(), MAX_IMPORTED_BASE64_BYTES);
+        assert_eq!(
+            decode_library_image(&encoded, "image/png").unwrap_err(),
+            IMPORT_SIZE_ERROR
+        );
+        assert_eq!(
+            decode_library_image(&"%".repeat(MAX_IMPORTED_BASE64_BYTES + 1), "image/png")
+                .unwrap_err(),
+            IMPORT_SIZE_ERROR
+        );
+    }
+
+    #[test]
+    fn identical_imports_reuse_the_library_entry_and_its_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let metadata = Sidecar {
+            name: Some("Lake".into()),
+            prompt: Some("A  quiet lake".into()),
+            source: Some("generated".into()),
+            ..Sidecar::default()
+        };
+        // File and byte imports share the same dedupe, including for the two JPEG extensions.
+        let first =
+            add_library_bytes(dir.path(), JPEG, "jpeg", metadata, Some(vec![]), || Ok(())).unwrap();
+        let (bytes, ext) = decode_library_image(&STANDARD.encode(JPEG), "image/jpeg").unwrap();
+        let second = add_library_bytes(dir.path(), &bytes, ext, Sidecar::default(), None, || {
+            panic!("duplicate images must reuse existing storage")
+        })
+        .unwrap();
+        assert_eq!(first, second);
+        assert_eq!(second.name.as_deref(), Some("Lake"));
+        assert_eq!(second.prompt.as_deref(), Some("A quiet lake"));
+        assert_eq!(second.source, "generated");
+        assert_eq!(read_library(dir.path()).unwrap(), vec![first]);
+    }
+
+    #[test]
+    fn import_without_saved_theme_ids_leaves_a_full_library_intact() {
+        let dir = tempfile::tempdir().unwrap();
+        for index in 0..MAX_LIBRARY_IMAGES {
+            std::fs::write(dir.path().join(format!("{index:024x}.png")), PNG).unwrap();
+        }
+        let existing = read_library(dir.path()).unwrap();
+        let error = add_library_bytes(dir.path(), JPEG, "jpg", Sidecar::default(), None, || {
+            panic!("a full library must reject the import before storing any bytes")
+        })
+        .unwrap_err();
+        assert_eq!(error, "Background library is full");
+        assert_eq!(read_library(dir.path()).unwrap(), existing);
+    }
 
     fn entry(id: &str, created_ms: u64, bytes: u64) -> Candidate {
         Candidate {

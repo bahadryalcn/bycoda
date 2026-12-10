@@ -31,6 +31,26 @@ const mocks = vi.hoisted(() => ({
   deleteMyAppearance: vi.fn(),
   saveAppearance: vi.fn(),
   unsaveAppearance: vi.fn(),
+  uploadAppearanceImage: vi.fn(),
+  deleteAppearanceImage: vi.fn(),
+  downloadAppearanceImage: vi.fn(),
+  addBackgroundLibraryImageBytes: vi.fn(),
+  prepareAppearanceImageRenditions: vi.fn(),
+}));
+
+vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
+  convertFileSrc: (path: string) => `http://asset.localhost${path}`,
+}));
+
+vi.mock("../../../model/backgroundLibrary", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../model/backgroundLibrary")>()),
+  addBackgroundLibraryImageBytes: mocks.addBackgroundLibraryImageBytes,
+}));
+
+vi.mock("../../../model/appearanceImageTransfer", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../model/appearanceImageTransfer")>()),
+  prepareAppearanceImageRenditions: mocks.prepareAppearanceImageRenditions,
 }));
 
 vi.mock("../../../../account/hooks/useAccount", () => ({
@@ -61,6 +81,9 @@ vi.mock("../../../../account/model/accountApi", () => ({
       deleteMyAppearance: mocks.deleteMyAppearance,
       saveAppearance: mocks.saveAppearance,
       unsaveAppearance: mocks.unsaveAppearance,
+      uploadAppearanceImage: mocks.uploadAppearanceImage,
+      deleteAppearanceImage: mocks.deleteAppearanceImage,
+      downloadAppearanceImage: mocks.downloadAppearanceImage,
     }) as unknown as AccountClient,
   reportAccountFailure: vi.fn(async () => undefined),
 }));
@@ -75,6 +98,7 @@ vi.mock("../../../../../platform/tauri/clipboard", () => ({
 
 import { CommunitySection } from "../sections/CommunitySection";
 import { AppearanceShareDialogs } from "./AppearanceShareDialogs";
+import { openImportAppearance, openShareAppearance } from "./shareBridge";
 
 const SAMPLE_PAYLOAD: SharedAppearancePayload = {
   schema: APPEARANCE_SCHEMA_VERSION,
@@ -101,6 +125,9 @@ function makeAppearance(overrides: Partial<SharedAppearanceSummary> = {}): Share
     createdAt: "2026-11-08T12:00:00.000Z",
     updatedAt: "2026-11-08T12:00:00.000Z",
     payload: overrides.payload ?? SAMPLE_PAYLOAD,
+    ...(overrides.backgroundImage !== undefined
+      ? { backgroundImage: overrides.backgroundImage }
+      : {}),
     ...(overrides.hiddenByStaff !== undefined ? { hiddenByStaff: overrides.hiddenByStaff } : {}),
     ...(overrides.hiddenReason !== undefined ? { hiddenReason: overrides.hiddenReason } : {}),
   };
@@ -312,6 +339,7 @@ describe("CommunitySection", () => {
       (button) => button.textContent?.trim() === "Apply now",
     )!;
     act(() => applyButton.click());
+    await flush();
     expect(appearance.onThemePreference).toHaveBeenCalledWith("dark");
     expect(appearance.onTint).toHaveBeenCalledWith(225, 38);
     expect(appearance.onAccentColor).toHaveBeenCalledWith("#a7bbff");
@@ -331,9 +359,11 @@ describe("CommunitySection", () => {
       (button) => button.textContent?.trim() === "Save to my themes",
     )!;
     act(() => saveLocalButton.click());
+    await flush();
     const saved = loadSavedThemes();
     expect(saved).toHaveLength(1);
     expect(saved[0]!.name).toBe("Blue Hour");
+    expect(saved[0]!.look.themeOnly).toBe(true);
   });
 
   it("renders published and saved account appearances when signed in and publishes a new look", async () => {
@@ -377,14 +407,36 @@ describe("CommunitySection", () => {
     expect(container.textContent).toContain("Saved to your account");
     expect(container.textContent).toContain("Portal Forest");
 
-    // One-click apply on a saved account appearance applies without clearing local wallpaper.
+    // A saved account appearance opens the Import dialog, so its categories are chosen before applying.
+    mocks.getSharedAppearance.mockResolvedValueOnce({
+      appearance: makeAppearance({
+        id: "saved-1",
+        code: "portal_saved_1",
+        name: "Portal Forest",
+        payload: { ...SAMPLE_PAYLOAD, scheme: "light", hue: 150, accent: "#10b981" },
+      }),
+    });
     const savedCardButton = Array.from(container.querySelectorAll("button")).find((button) =>
       button.textContent?.includes("Portal Forest"),
     )!;
     act(() => savedCardButton.click());
+    await flush();
+    expect(appearance.onThemePreference).not.toHaveBeenCalled();
+    expect(mocks.getSharedAppearance).toHaveBeenCalledWith({ params: { code: "portal_saved_1" } });
+    const importDialog = document.body.querySelector('[role="dialog"]')!;
+    expect(importDialog.textContent).toContain("What to apply");
+    const applySaved = Array.from(importDialog.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Apply now",
+    )!;
+    act(() => applySaved.click());
+    await flush();
     expect(appearance.onThemePreference).toHaveBeenCalledWith("light");
     expect(appearance.onAccentColor).toHaveBeenCalledWith("#10b981");
     expect(appearance.onClearChatBackground).not.toHaveBeenCalled();
+    const closeImport = Array.from(importDialog.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Close",
+    )!;
+    act(() => closeImport.click());
 
     // Open Share dialog and publish.
     const shareButton = Array.from(container.querySelectorAll("button")).find((button) =>
@@ -470,5 +522,220 @@ describe("CommunitySection", () => {
       button.textContent?.includes("Moderated Neon"),
     )!;
     expect(cardButton.getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
+const ABC_SHA256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+function imageLook(): SharedAppearanceSummary {
+  return makeAppearance({
+    id: "img-1",
+    code: "img_look_1",
+    name: "Harbor Glow",
+    payload: {
+      ...SAMPLE_PAYLOAD,
+      background: { media: "image", sessionOpacity: 0.3 },
+      layout: { uiScale: 1.1, controlDensity: "comfortable" },
+      transcript: { chatWidth: "full", wordWrap: false },
+    },
+    backgroundImage: {
+      version: ABC_SHA256,
+      width: 2560,
+      height: 1440,
+      bytes: 3,
+      contentType: "image/png",
+    },
+  });
+}
+
+function dialogEl(): HTMLElement {
+  return document.body.querySelector<HTMLElement>('[role="dialog"]')!;
+}
+
+function buttonIn(root: ParentNode, label: string): HTMLButtonElement {
+  return Array.from(root.querySelectorAll("button")).find(
+    (button) => button.textContent?.trim() === label,
+  )!;
+}
+
+function checkboxIn(root: ParentNode, label: string): HTMLInputElement {
+  return Array.from(root.querySelectorAll("label"))
+    .find((entry) => entry.textContent?.includes(label))!
+    .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+}
+
+describe("Community appearance images and categories", () => {
+  it("imports the verified shared image and keeps scale and density unless opted in", async () => {
+    mocks.getSharedAppearance.mockResolvedValue({ appearance: imageLook() });
+    mocks.downloadAppearanceImage.mockResolvedValue(new Blob([new TextEncoder().encode("abc")]));
+    mocks.addBackgroundLibraryImageBytes.mockResolvedValue({ id: "lib-9", path: "/lib/9.png" });
+    const appearance = createFakeAppearance();
+    vi.mocked(appearance.onChooseChatBackground).mockResolvedValue("/lib/9.png");
+    act(() => root.render(createElement(AppearanceShareDialogs, { appearance })));
+    act(() => openImportAppearance("img_look_1"));
+    await flush();
+
+    const dialog = dialogEl();
+    expect(dialog.textContent).toContain("What to apply");
+    expect(dialog.textContent).toContain("Scale 125% → 110%");
+    expect(dialog.textContent).toContain("Density Touch → Comfortable");
+    expect(checkboxIn(dialog, "Interface & layout").checked).toBe(false);
+    expect(checkboxIn(dialog, "Background").checked).toBe(true);
+
+    act(() => buttonIn(dialog, "Apply now").click());
+    await vi.waitFor(() => expect(appearance.onPreferences).toHaveBeenCalled());
+
+    expect(mocks.downloadAppearanceImage).toHaveBeenCalledWith(
+      { code: "img_look_1", version: ABC_SHA256, size: "full" },
+      { timeoutMs: 45_000 },
+    );
+    expect(mocks.addBackgroundLibraryImageBytes).toHaveBeenCalledWith(
+      expect.any(Uint8Array),
+      "image/png",
+      { name: "Harbor Glow" },
+    );
+    expect(appearance.onChooseChatBackground).toHaveBeenCalledWith("/lib/9.png", {
+      libraryId: "lib-9",
+    });
+    expect(appearance.onUiScale).not.toHaveBeenCalled();
+    expect(appearance.onPreferences).toHaveBeenLastCalledWith(
+      expect.objectContaining({ chatWidth: "full", wordWrap: false, controlDensity: "touch" }),
+    );
+  });
+
+  it("applies nothing when the image download fails and offers to apply without it", async () => {
+    mocks.getSharedAppearance.mockResolvedValue({ appearance: imageLook() });
+    mocks.downloadAppearanceImage.mockRejectedValue(new Error("offline"));
+    const appearance = createFakeAppearance();
+    act(() => root.render(createElement(AppearanceShareDialogs, { appearance })));
+    act(() => openImportAppearance("img_look_1"));
+    await flush();
+
+    const dialog = dialogEl();
+    act(() => buttonIn(dialog, "Apply now").click());
+    await vi.waitFor(() =>
+      expect(dialog.textContent).toContain(
+        "Could not download the background image. Nothing was changed.",
+      ),
+    );
+    expect(appearance.onThemePreference).not.toHaveBeenCalled();
+    expect(appearance.onChooseChatBackground).not.toHaveBeenCalled();
+
+    act(() => buttonIn(dialog, "Apply without image").click());
+    await flush();
+    expect(appearance.onThemePreference).toHaveBeenCalledWith("dark");
+    expect(appearance.onChooseChatBackground).not.toHaveBeenCalled();
+    expect(appearance.onClearChatBackground).not.toHaveBeenCalled();
+  });
+
+  it("disables applying and saving when no category is selected", async () => {
+    mocks.getSharedAppearance.mockResolvedValue({ appearance: imageLook() });
+    const appearance = createFakeAppearance();
+    act(() => root.render(createElement(AppearanceShareDialogs, { appearance })));
+    act(() => openImportAppearance("img_look_1"));
+    await flush();
+
+    const dialog = dialogEl();
+    const all = checkboxIn(dialog, "All");
+    act(() => all.click());
+    expect(all.indeterminate).toBe(false);
+    act(() => all.click());
+    expect(buttonIn(dialog, "Apply now").getAttribute("aria-disabled")).toBe("true");
+    expect(buttonIn(dialog, "Save to my themes").getAttribute("aria-disabled")).toBe("true");
+    act(() => buttonIn(dialog, "Apply now").click());
+    await flush();
+    expect(appearance.onThemePreference).not.toHaveBeenCalled();
+  });
+
+  it("publishes privately, uploads both renditions with rights, then releases the look", async () => {
+    mocks.accountState = signedInState;
+    localStorage.setItem("bycoda.chatBackgroundPath", "/local/my-wallpaper.png");
+    mocks.prepareAppearanceImageRenditions.mockResolvedValue({
+      full: new Uint8Array([1, 2, 3]),
+      thumb: new Uint8Array([4]),
+      contentType: "image/jpeg",
+      width: 2560,
+      height: 1440,
+    });
+    mocks.uploadAppearanceImage.mockResolvedValue(makeAppearance({ id: "pub-1" }));
+    mocks.updateMyAppearance.mockResolvedValue({
+      appearance: makeAppearance({ id: "pub-1", code: "my_pub_1", name: "Harbor Glow" }),
+    });
+    const appearance = createFakeAppearance();
+    act(() => root.render(createElement(AppearanceShareDialogs, { appearance })));
+    act(() => openShareAppearance());
+    await flush();
+
+    const dialog = dialogEl();
+    expect(dialog.textContent).toContain("What to include");
+    expect(checkboxIn(dialog, "Colors & theme").disabled).toBe(true);
+    expect(checkboxIn(dialog, "Include background image").checked).toBe(true);
+    act(() => setInputValue(dialog.querySelector<HTMLInputElement>("input")!, "Harbor Glow"));
+    expect(buttonIn(dialog, "Publish").getAttribute("aria-disabled")).toBe("true");
+
+    act(() => checkboxIn(dialog, "I have the right to share this image").click());
+    act(() => buttonIn(dialog, "Publish").click());
+    await vi.waitFor(() => expect(mocks.updateMyAppearance).toHaveBeenCalled());
+
+    expect(mocks.prepareAppearanceImageRenditions).toHaveBeenCalledWith(
+      expect.stringMatching(/^http:\/\/asset\.localhost\/local\/my-wallpaper\.png\?v=\d+$/),
+    );
+    const body = mocks.publishAppearance.mock.calls[0]![0].body;
+    expect(body.visibility).toBe("off");
+    expect(body.payload.background.media).toBe("image");
+    expect(mocks.uploadAppearanceImage).toHaveBeenCalledTimes(2);
+    expect(mocks.uploadAppearanceImage.mock.calls.map(([input]) => input.size)).toEqual([
+      "full",
+      "thumb",
+    ]);
+    for (const [input] of mocks.uploadAppearanceImage.mock.calls)
+      expect(input).toMatchObject({
+        id: "pub-1",
+        contentType: "image/jpeg",
+        rightsConfirmed: true,
+      });
+    expect(mocks.updateMyAppearance).toHaveBeenCalledWith({
+      params: { id: "pub-1" },
+      body: { visibility: "public" },
+    });
+    await vi.waitFor(() => expect(dialogEl().textContent).toContain("Appearance shared"));
+  });
+
+  it("keeps a failed image upload private and can publish without the image", async () => {
+    mocks.accountState = signedInState;
+    localStorage.setItem("bycoda.chatBackgroundPath", "/local/my-wallpaper.png");
+    mocks.prepareAppearanceImageRenditions.mockResolvedValue({
+      full: new Uint8Array([1, 2, 3]),
+      thumb: new Uint8Array([4]),
+      contentType: "image/jpeg",
+      width: 2560,
+      height: 1440,
+    });
+    mocks.uploadAppearanceImage
+      .mockResolvedValueOnce(makeAppearance({ id: "pub-1" }))
+      .mockRejectedValueOnce(new Error("upload failed"));
+    mocks.deleteAppearanceImage.mockResolvedValue(makeAppearance({ id: "pub-1" }));
+    const appearance = createFakeAppearance();
+    act(() => root.render(createElement(AppearanceShareDialogs, { appearance })));
+    act(() => openShareAppearance());
+    await flush();
+
+    const dialog = dialogEl();
+    act(() => setInputValue(dialog.querySelector<HTMLInputElement>("input")!, "Harbor Glow"));
+    act(() => checkboxIn(dialog, "I have the right to share this image").click());
+    act(() => buttonIn(dialog, "Publish").click());
+    await vi.waitFor(() =>
+      expect(dialog.textContent).toContain("Could not upload the background image."),
+    );
+    expect(mocks.updateMyAppearance).not.toHaveBeenCalled();
+    expect(buttonIn(dialog, "Publish").getAttribute("aria-disabled")).toBe("true");
+
+    act(() => buttonIn(dialog, "Publish without image").click());
+    await vi.waitFor(() => expect(mocks.updateMyAppearance).toHaveBeenCalled());
+    expect(mocks.deleteAppearanceImage).toHaveBeenCalledWith({ id: "pub-1" });
+    const update = mocks.updateMyAppearance.mock.calls[0]![0];
+    expect(update.params).toEqual({ id: "pub-1" });
+    expect(update.body.visibility).toBe("public");
+    expect(update.body.payload.background.media).toBe("omitted");
   });
 });

@@ -28,6 +28,7 @@ export type StaffHideReason = z.infer<typeof StaffHideReasonSchema>;
 // portable so portal and desktop consumers need only the account contracts package.
 const Hue = z.number().min(0).max(360);
 const Percent = z.number().min(0).max(100);
+const BackgroundOpacity = z.number().min(0.05).max(0.65);
 const HexColor = z.string().regex(/^#[0-9a-f]{6}$/i);
 const CustomColor = HexColor.nullable().optional();
 const FontFamily = z
@@ -87,6 +88,9 @@ function appearancePayload(strict: boolean) {
     codeLigatures: z.boolean().optional(),
     terminalFont: FontFamily.optional(),
     terminalSize: z.number().int().min(8).max(40).optional(),
+    terminalWeight: z.literal([300, 400, 500, 600, 700]).optional(),
+    terminalLineHeight: z.literal([1, 1.15, 1.35, 1.5]).optional(),
+    terminalFontSource: z.enum(["code", "custom"]).optional(),
     diffPalette: z.enum(["default", "colorblind", "high-contrast"]).optional(),
     scrollbar: appearanceObject(
       {
@@ -139,16 +143,72 @@ function appearancePayload(strict: boolean) {
       },
       strict,
     ).optional(),
+    background: appearanceObject(
+      {
+        media: z.enum(["none", "image", "omitted"]).optional(),
+        scope: z.enum(["empty", "all"]).optional(),
+        emptyOpacity: BackgroundOpacity.optional(),
+        sessionOpacity: BackgroundOpacity.optional(),
+        blur: z.number().min(0).max(40).optional(),
+        effect: z
+          .enum(["none", "dither", "ascii", "halftone", "scanlines", "gradient-blur"])
+          .optional(),
+        veil: z.boolean().optional(),
+      },
+      strict,
+    ).optional(),
+    layout: appearanceObject(
+      {
+        uiScale: z.number().min(0.5).max(2).optional(),
+        controlDensity: z.enum(["compact", "comfortable", "touch"]).optional(),
+        sessionList: appearanceObject(
+          {
+            density: z.enum(["compact", "standard", "detailed"]).optional(),
+            showModel: z.boolean().optional(),
+            showBranch: z.boolean().optional(),
+          },
+          strict,
+        ).optional(),
+        stripes: appearanceObject(
+          {
+            projects: z.boolean().optional(),
+            groups: z.boolean().optional(),
+            sessions: z.boolean().optional(),
+            sessionFolders: z.boolean().optional(),
+            tone: z.enum(["subtle", "medium", "accent"]).optional(),
+          },
+          strict,
+        ).optional(),
+      },
+      strict,
+    ).optional(),
+    motion: appearanceObject(
+      {
+        crewTheme: z.enum(["classic", "star-wars", "lotr", "matrix"]).optional(),
+        workingMascot: z
+          .enum(["follow-crew", "off", "classic", "star-wars", "lotr", "matrix"])
+          .optional(),
+        showCrew: z.boolean().optional(),
+        crewGrowth: z.boolean().optional(),
+        tabAnimations: z.boolean().optional(),
+      },
+      strict,
+    ).optional(),
     panelBlur: z.number().min(0).max(24).nullable().optional(),
     glass: appearanceObject(
       {
         sidebarOpacity: z.number().min(0.15).max(1).optional(),
         mainOpacity: z.number().min(0.15).max(1).optional(),
+        sidebarBlur: z.number().min(1).max(64).optional(),
+        bodyGlass: z.boolean().optional(),
+        windowGlass: z.boolean().optional(),
       },
       strict,
     ).optional(),
     transcript: appearanceObject(
       {
+        chatWidth: z.enum(["comfortable", "wide", "full"]).optional(),
+        wordWrap: z.boolean().optional(),
         transcriptSurface: z.enum(["reply", "column", "off"]).optional(),
         transcriptSurfaceOpacity: Percent.optional(),
         transcriptSurfaceBlur: z.number().min(0).max(24).optional(),
@@ -183,6 +243,89 @@ export const SharedAppearancePayloadSchema = appearancePayload(true);
 export const SharedAppearanceReadPayloadSchema = appearancePayload(false);
 export type SharedAppearancePayload = z.infer<typeof SharedAppearancePayloadSchema>;
 
+export const APPEARANCE_CATEGORIES = [
+  "colors",
+  "background",
+  "typography",
+  "chat",
+  "interface",
+  "motion",
+] as const;
+export type AppearanceCategory = (typeof APPEARANCE_CATEGORIES)[number];
+
+const categoryByField = {
+  schema: "colors",
+  scheme: "colors",
+  hue: "colors",
+  saturation: "colors",
+  darkLightness: "colors",
+  accent: "colors",
+  canvasBackground: "colors",
+  surfaceContrast: "colors",
+  contrast: "colors",
+  accentReadability: "colors",
+  interactionTint: "colors",
+  background: "background",
+  gradient: "background",
+  live: "background",
+  textColor: "typography",
+  interfaceFont: "typography",
+  interfaceTextSize: "typography",
+  codeFont: "typography",
+  codeSize: "typography",
+  codeTheme: "colors",
+  codeLigatures: "typography",
+  terminalFont: "typography",
+  terminalSize: "typography",
+  terminalWeight: "typography",
+  terminalLineHeight: "typography",
+  terminalFontSource: "typography",
+  diffPalette: "colors",
+  transcript: "chat",
+  layout: "interface",
+  scrollbar: "interface",
+  glass: "interface",
+  panelBlur: "interface",
+  working: "motion",
+  motion: "motion",
+} satisfies Record<keyof SharedAppearancePayload, AppearanceCategory>;
+
+const categoryFields = Object.keys(categoryByField) as (keyof SharedAppearancePayload)[];
+
+export function appearanceCategoriesOf(
+  payload: SharedAppearancePayload,
+  hasImage = false,
+): AppearanceCategory[] {
+  const categories = new Set<AppearanceCategory>(["colors"]);
+  if (hasImage) categories.add("background");
+  for (const field of categoryFields) {
+    if (payload[field] !== undefined) categories.add(categoryByField[field]);
+  }
+  return APPEARANCE_CATEGORIES.filter((category) => categories.has(category));
+}
+
+export function pickAppearanceCategories(
+  payload: SharedAppearancePayload,
+  categories: readonly AppearanceCategory[],
+): SharedAppearancePayload {
+  const { schema, scheme, hue, saturation, darkLightness, accent } = payload;
+  const picked: SharedAppearancePayload = {
+    schema,
+    scheme,
+    hue,
+    saturation,
+    darkLightness,
+    accent,
+  };
+  for (const field of categoryFields) {
+    const category = categoryByField[field];
+    if ((category === "colors" || categories.includes(category)) && payload[field] !== undefined) {
+      Object.assign(picked, { [field]: payload[field] });
+    }
+  }
+  return SharedAppearanceReadPayloadSchema.parse(picked);
+}
+
 export const SharedAppearanceAuthorSchema = z.object({ displayName: z.string().max(120) });
 export type SharedAppearanceAuthor = z.infer<typeof SharedAppearanceAuthorSchema>;
 
@@ -194,6 +337,34 @@ const AppearanceCode = z
   .min(1)
   .max(128)
   .regex(/^[A-Za-z0-9_-]+$/);
+
+const AppearanceImageVersion = z.string().regex(/^[a-f0-9]{64}$/);
+export const AppearanceImageContentTypeSchema = z.enum(["image/jpeg", "image/png", "image/webp"]);
+export const AppearanceImageSizeSchema = z.enum(["full", "thumb"]);
+export const AppearanceBackgroundImageSchema = z.object({
+  version: AppearanceImageVersion,
+  width: z.number().int().min(1).max(4096),
+  height: z.number().int().min(1).max(4096),
+  bytes: z.number().int().min(1),
+  contentType: AppearanceImageContentTypeSchema,
+});
+export type AppearanceImageContentType = z.infer<typeof AppearanceImageContentTypeSchema>;
+export type AppearanceImageSize = z.infer<typeof AppearanceImageSizeSchema>;
+export type AppearanceBackgroundImage = z.infer<typeof AppearanceBackgroundImageSchema>;
+
+export function appearanceImagePath(
+  code: string,
+  version: string,
+  size: AppearanceImageSize,
+): string | null {
+  if (
+    !AppearanceCode.safeParse(code).success ||
+    !AppearanceImageVersion.safeParse(version).success ||
+    !AppearanceImageSizeSchema.safeParse(size).success
+  )
+    return null;
+  return `/v1/appearances/${code}/image/${version}/${size}`;
+}
 
 export const SharedAppearanceSummarySchema = z
   .object({
@@ -209,6 +380,7 @@ export const SharedAppearanceSummarySchema = z
     createdAt: IsoDateTime,
     updatedAt: IsoDateTime,
     payload: SharedAppearanceReadPayloadSchema,
+    backgroundImage: AppearanceBackgroundImageSchema.nullable().optional(),
     hiddenByStaff: z.boolean().optional(),
     hiddenReason: StaffHideReasonSchema.nullable().optional(),
   })
@@ -231,14 +403,13 @@ export const PublishAppearanceRequestSchema = z.strictObject({
   name: AppearanceName,
   description: AppearanceDescription,
   tags: AppearanceTags,
-  visibility: AppearanceVisibilitySchema.exclude(["off"]),
+  visibility: AppearanceVisibilitySchema,
   showAuthor: z.boolean(),
   payload: SharedAppearancePayloadSchema,
 });
 export type PublishAppearanceRequest = z.infer<typeof PublishAppearanceRequestSchema>;
 
 export const UpdateMyAppearanceRequestSchema = PublishAppearanceRequestSchema.extend({
-  visibility: AppearanceVisibilitySchema,
   rotateCode: z.boolean(),
 }).partial();
 export type UpdateMyAppearanceRequest = z.infer<typeof UpdateMyAppearanceRequestSchema>;
