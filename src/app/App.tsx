@@ -1073,11 +1073,21 @@ function Workspace({
   });
 
   const onNew = useCallback(() => {
-    if (!lastSessionsOpen) return onNewInProject();
+    // A detached window never mounts WorkspaceSidebar, so Last Sessions cannot
+    // open a project picker there; create a new session in the window's project directly.
+    if (!lastSessionsOpen || isDetachedSessionWindow(windowTransfer, toolWindow))
+      return onNewInProject();
     setSessionSidebarOpen(true);
     setSidebarTab("sessions");
     setNewListedSessionRequest((request) => request + 1);
-  }, [lastSessionsOpen, onNewInProject, setSessionSidebarOpen, setSidebarTab]);
+  }, [
+    lastSessionsOpen,
+    onNewInProject,
+    setSessionSidebarOpen,
+    setSidebarTab,
+    toolWindow,
+    windowTransfer,
+  ]);
 
   const onOrganizeWithAi = (request: OrganizeWorkspaceRequest) => {
     const prompt = buildOrganizeWorkspacePrompt(request);
@@ -2938,9 +2948,9 @@ function Workspace({
     },
   });
 
-  // Every main window has one title bar across its full width, above the rail and the panes.
-  // A detached window has no rail and keeps the bar inside its single column.
-  const titleBarAbove = !detachedSessionWindow;
+  // Both main and detached session windows keep one title bar across the top of the window.
+  // Only standalone OS-decorated tool windows omit it.
+  const titleBarAbove = !toolWindow;
   const layoutControl = useLayoutControl({
     activeTab,
     activeTabId,
@@ -2984,6 +2994,8 @@ function Workspace({
     onKeepSession,
     windowTransfer,
     detachedSessionWindow,
+    detachedAgents: detachedSessionWindow ? liveAgents : undefined,
+    onSelectDetachedAgent: detachedSessionWindow ? onSelectLiveAgent : undefined,
     onMoveTabsToNewWindow,
     tabsRef,
     titleTabs,
@@ -2992,7 +3004,7 @@ function Workspace({
     projectRailOpen,
     sessionSidebarOpen,
     compactProjectRail,
-    spansWindow: titleBarAbove,
+    spansWindow: !detachedSessionWindow,
     searchActive: searchViewOpen,
     onSearch: onOpenSearch,
     tabVisitNav,
@@ -3318,7 +3330,7 @@ function Workspace({
                 onStop={onStop}
                 onStopResult={(sessionId) => onStopRef.current(sessionId, false, undefined, true)}
               />
-              {detachedSessionWindow && (!IS_MAC || liveAgents.length > 0) ? (
+              {toolWindow && liveAgents.length > 0 ? (
                 <DetachedWorkingBar agents={liveAgents} onSelectAgent={onSelectLiveAgent} />
               ) : null}
               <BelowWindowChrome titleBarAbove={titleBarAbove}>

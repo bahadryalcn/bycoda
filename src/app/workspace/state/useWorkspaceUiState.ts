@@ -30,7 +30,9 @@ export function useComposerRailState({ windowTransfer, resumed }: ComposerRailSt
   const projectOfTab = useCallback((id: string) => tabProjectsRef.current.get(id), []);
   const [projectRailOpen, setProjectRailOpen] = useState(loadProjectRailOpen);
   const [sessionSidebarOpen, setSessionSidebarOpen] = useState(loadSessionSidebarOpen);
-  const [lastSessionsOpen, setLastSessionsOpenState] = useState(loadLastSessionsOpen);
+  const [lastSessionsOpen, setLastSessionsOpenState] = useState(() =>
+    windowTransfer ? false : loadLastSessionsOpen(),
+  );
   const setLastSessionsOpen = useCallback((next: boolean) => {
     setLastSessionsOpenState(next);
     saveLastSessionsOpen(next);

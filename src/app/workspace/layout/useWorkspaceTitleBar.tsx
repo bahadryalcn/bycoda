@@ -11,6 +11,8 @@ type TitleBarProps = ComponentProps<typeof TitleBar>;
 export interface WorkspaceTitleBarDeps {
   windowTransfer: WindowTransferPayload | null;
   detachedSessionWindow: boolean;
+  detachedAgents?: TitleBarProps["detachedAgents"];
+  onSelectDetachedAgent?: TitleBarProps["onSelectDetachedAgent"];
   onMoveTabsToNewWindow: ReturnType<typeof useMoveTabsToNewWindow>["onMoveTabsToNewWindow"];
   tabsRef: MutableRefObject<WorkspaceTab[]>;
   titleTabs: TitleBarProps["tabs"];
@@ -55,6 +57,8 @@ export interface WorkspaceTitleBarDeps {
 export function useWorkspaceTitleBar({
   windowTransfer,
   detachedSessionWindow,
+  detachedAgents,
+  onSelectDetachedAgent,
   onMoveTabsToNewWindow,
   tabsRef,
   titleTabs,
@@ -98,6 +102,8 @@ export function useWorkspaceTitleBar({
   return (
     <TitleBar
       detached={detachedSessionWindow}
+      detachedAgents={detachedAgents}
+      onSelectDetachedAgent={onSelectDetachedAgent}
       onReturnTabToMain={
         windowTransfer
           ? (tabId) => void onMoveTabsToNewWindow([tabId], { targetWindowLabel: "main" })

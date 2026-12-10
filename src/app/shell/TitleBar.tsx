@@ -44,6 +44,8 @@ import {
 import { basename } from "../../platform/tauri/fs";
 import { ToolNavigationContext } from "./ToolNavigation";
 import { TitleBarActionsSlot, TitleBarControlsSlot } from "./TitleBarActionsSlot";
+import { DetachedWorkingTrigger } from "./DetachedWorkingBar";
+import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import { looksLikeProject } from "../../features/projects/model/recents";
 import type { HarnessId } from "../../features/sessions/model/session";
 import { CwdPicker } from "../../features/projects/ui/CwdPicker";
@@ -159,6 +161,8 @@ export type Tab = {
 
 type Props = {
   detached?: boolean;
+  detachedAgents?: LiveAgent[];
+  onSelectDetachedAgent?: (id: string) => void;
   onReturnToMain?: () => void;
   onReturnTabToMain?: (tabId: string) => void;
   tabs: Tab[];
@@ -798,6 +802,8 @@ function windowTitle(activeTab: Tab | undefined, cwd: string, appName: string): 
 
 function TitleBarComponent({
   detached = false,
+  detachedAgents,
+  onSelectDetachedAgent,
   onReturnToMain,
   onReturnTabToMain,
   tabs,
@@ -1199,16 +1205,17 @@ function TitleBarComponent({
       </Button>
     </div>
   ) : null;
-  // The bar that spans the window is on screen in every view, so it hosts the window-wide
-  // controls. A detached window's bar hides with its workspace; its footer keeps them.
+  // Both main and detached session windows host the window-wide controls in the title bar,
+  // collapsing the old bottom status band and keeping the chrome on one row.
+  const hasControlsSlot = spansWindow || detached;
   const trailingControls =
-    showCurrentProject || showTrailingActions || showLayoutControl || spansWindow || !IS_MAC ? (
+    showCurrentProject || showTrailingActions || showLayoutControl || hasControlsSlot || !IS_MAC ? (
       <div className="flex h-full shrink-0 items-stretch">
-        {!spansWindow && layoutControl ? (
+        {!hasControlsSlot && layoutControl ? (
           <div className="flex items-center px-1">{layoutControl}</div>
         ) : null}
         {showTrailingActions ? (
-          <div className="flex items-center gap-0.5 px-2">
+          <div className={`flex items-center gap-0.5 ${detached ? "px-1" : "px-2"}`}>
             {projectless && railHidden && onOpenInbox ? (
               <WorkspaceFeatureGate id="inbox">
                 <IconButton label={t("Inbox")} command="App: Open Inbox" onClick={onOpenInbox}>
@@ -1238,8 +1245,8 @@ function TitleBarComponent({
             ) : null}
           </div>
         ) : null}
-        {spansWindow ? <TitleBarControlsSlot layoutControl={layoutControl} /> : null}
-        {!IS_MAC && !detached ? <WindowControls /> : null}
+        {hasControlsSlot ? <TitleBarControlsSlot layoutControl={layoutControl} /> : null}
+        {!IS_MAC ? <WindowControls /> : null}
       </div>
     ) : null;
 
@@ -1287,8 +1294,13 @@ function TitleBarComponent({
         <AppMenuButton />
       ) : null}
       {/* A detached window mounts neither the rail nor the session sidebar, so its bar has no
-          toggle for them; it only keeps the traffic lights clear. */}
+          toggle for them; it keeps the traffic lights clear and shows live-agent count inline. */}
       {!spansWindow ? <WindowChromeInset /> : null}
+      {detached && detachedAgents && detachedAgents.length > 0 && onSelectDetachedAgent ? (
+        <div className="flex shrink-0 items-center ps-1">
+          <DetachedWorkingTrigger agents={detachedAgents} onSelectAgent={onSelectDetachedAgent} />
+        </div>
+      ) : null}
       {showProjectButton && onSelectProject ? (
         <CwdPicker
           cwd={cwd}

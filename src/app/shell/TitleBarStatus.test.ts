@@ -4,7 +4,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TitleBar, type Tab } from "./TitleBar";
 
-vi.mock("./WindowControls", () => ({ WindowControls: () => null }));
+vi.mock("./WindowControls", () => ({
+  WindowControls: () => createElement("div", { "data-window-controls": "" }),
+}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -196,3 +198,45 @@ it.each([true, false])(
     }
   },
 );
+
+it("mounts controls slot, window controls, and inline working trigger in a detached title bar", () => {
+  const onSelectDetachedAgent = vi.fn();
+  act(() =>
+    root.render(
+      createElement(TitleBar, {
+        detached: true,
+        detachedAgents: [
+          {
+            id: "live-1",
+            title: "Build fix",
+            cwd: "/project",
+            harness: "codex",
+            activity: "Working",
+            done: false,
+            needsApproval: false,
+          },
+        ],
+        onSelectDetachedAgent,
+        onReturnToMain: vi.fn(),
+        tabs: [tab("active")],
+        activeId: "active",
+        cwd: "/project",
+        projectRailOpen: false,
+        sessionSidebarOpen: false,
+        spansWindow: false,
+        onToggleSidebar: vi.fn(),
+        onNew: vi.fn(),
+        onSelect: vi.fn(),
+        onClose: vi.fn(),
+        onCloseMany: vi.fn(),
+        onReorder: vi.fn(),
+        layout: { current: null, canArrange: true, onArrange: vi.fn(), onSplit: vi.fn() },
+      }),
+    ),
+  );
+
+  expect(container.querySelector("[data-titlebar-controls] [data-layout-control]")).not.toBeNull();
+  expect(container.querySelector("[data-detached-working-trigger]")).not.toBeNull();
+  expect(container.querySelector("[data-window-controls]")).not.toBeNull();
+  expect(container.querySelector('button[aria-label="Return to main window"]')).not.toBeNull();
+});
