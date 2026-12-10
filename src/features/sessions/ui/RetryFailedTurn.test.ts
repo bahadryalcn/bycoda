@@ -55,11 +55,13 @@ it.each([
   expect(failedTurnRetry(session)).toBeNull();
   const onSubmit = vi.fn();
   view(session, onSubmit);
-  // The only control is the technical-details disclosure: nothing offers to resend the old prompt.
+  // Only non-resend controls (Copy or Details) appear: nothing offers to resend the old prompt.
   const labels = [...host.querySelectorAll("button")].map(
-    (b) => b.getAttribute("aria-label") ?? "",
+    (b) => b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "",
   );
-  expect(labels.every((label) => label.startsWith("Details"))).toBe(true);
+  expect(labels.every((label) => label.startsWith("Details") || label.startsWith("Copy"))).toBe(
+    true,
+  );
   expect(onSubmit).not.toHaveBeenCalled();
 });
 
