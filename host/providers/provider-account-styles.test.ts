@@ -154,3 +154,29 @@ it("applies custom owner names to default and borrows duplicated account labels 
   expect(accounts.claude?.[0]?.label).toBe("Personal");
   expect(accounts.claude?.[0]?.color).toBe(accounts.claude?.[1]?.color);
 });
+
+it("preserves default label and color on shared CLI providers when style omits them", () => {
+  const styles = parseProviderAccountStyles({
+    opencode: { default: { kind: "personal" } },
+    antigravity: { default: { label: "Custom Agy", kind: "work" } },
+  });
+  const accounts = applyProviderAccountStyles(
+    {
+      opencode: [{ id: "default", label: "OpenCode Go", color: "#6b7280" }],
+      antigravity: [{ id: "default", label: "Antigravity", color: "#4285f4" }],
+    },
+    styles,
+  );
+  expect(accounts.opencode?.[0]).toEqual({
+    id: "default",
+    label: "OpenCode Go",
+    color: "#6b7280",
+    kind: "personal",
+  });
+  expect(accounts.antigravity?.[0]).toEqual({
+    id: "default",
+    label: "Custom Agy",
+    color: "#4285f4",
+    kind: "work",
+  });
+});

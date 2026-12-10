@@ -217,7 +217,8 @@ export function parseAntigravityUsage(body: unknown, now = Date.now()): ParsedLi
   for (let index = 0; index < groups.length; index++) {
     const group = groups[index];
     const isPrimary = index === primaryIndex;
-    const model = isPrimary ? null : (group.name ?? group.id ?? `group_${index}`);
+    const rawModel = isPrimary ? null : (group.name ?? group.id ?? `group_${index}`);
+    const model = rawModel ? rawModel.trim().slice(0, 100) || null : null;
     const modelSlug = model ? slug(model) : null;
 
     for (const bucket of group.buckets) {

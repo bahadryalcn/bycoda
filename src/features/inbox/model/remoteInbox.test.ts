@@ -225,6 +225,70 @@ describe("pure remote provider inbox contract", () => {
       ),
     ).toThrow("Unsupported");
   });
+  it("allows comment-only PR reviews with empty body when inline comments exist, while rejecting empty REQUEST_CHANGES", () => {
+    const commentOnly = parseRemoteInboxOperation(
+      { ...review, event: "COMMENT", body: "   " },
+      projects,
+    );
+    expect(commentOnly).toMatchObject({ action: "review", event: "COMMENT", body: "   " });
+    expect(() =>
+      parseRemoteInboxOperation(
+        { ...review, event: "COMMENT", body: "   ", comments: [] },
+        projects,
+      ),
+    ).toThrow("review body");
+    expect(() =>
+      parseRemoteInboxOperation({ ...review, event: "REQUEST_CHANGES", body: "   " }, projects),
+    ).toThrow("review body");
+    const approveEmpty = parseRemoteInboxOperation(
+      { ...review, event: "APPROVE", body: "", comments: [] },
+      projects,
+    );
+    expect(approveEmpty).toMatchObject({ action: "review", event: "APPROVE", body: "" });
+  });
+  it("validates record-bundle as a scoped read without requiring a single native command", () => {
+    const pr = { ...item, kind: "pr" as const };
+    const bundle = parseRemoteInboxOperation(
+      { action: "record-bundle", item: pr, projectId: "project-1", includeChecks: true },
+      projects,
+    );
+    expect(bundle).toEqual({
+      action: "record-bundle",
+      item: pr,
+      cwd: "/project",
+      includeChecks: true,
+    });
+    expect(inboxOperationWrites(bundle)).toBe(false);
+    if (bundle.action === "providers" || bundle.action === "list") throw new Error("Wrong fixture");
+    expect(() => nativeInboxCommand(bundle)).toThrow("expand");
+    const linearBundle = parseRemoteInboxOperation(
+      {
+        action: "record-bundle",
+        item: {
+          provider: "linear",
+          kind: "linear",
+          number: 4,
+          repo: "",
+          projectPath: "",
+          id: "lin-4",
+        },
+      },
+      projects,
+    );
+    expect(linearBundle).toMatchObject({ action: "record-bundle", cwd: "/project" });
+    expect(() =>
+      parseRemoteInboxOperation(
+        { action: "record-bundle", item: pr, includeChecks: "yes" },
+        projects,
+      ),
+    ).toThrow("bundle checks");
+    expect(() =>
+      parseRemoteInboxOperation(
+        { action: "record-bundle", item: pr, projectId: "project-2" },
+        projects,
+      ),
+    ).toThrow("another project");
+  });
   it("redacts bearer, key-value, query and userinfo credentials in provider errors", () => {
     expect(
       safeInboxError(

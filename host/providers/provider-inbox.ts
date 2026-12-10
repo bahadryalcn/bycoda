@@ -145,7 +145,7 @@ export class ProviderInboxBridge {
         );
       // A phone re-asks for its list on every search or filter change and stops waiting for the
       // previous one. That earlier list, still queued, would otherwise take one of the desktop's
-      // two job slots (and minutes of provider reads) ahead of the request the phone now shows.
+      // job slots (and minutes of provider reads) ahead of the request the phone now shows.
       if (operation.action === "list" && !writes)
         await this.db
           .prepare(
@@ -314,7 +314,7 @@ export class ProviderInboxBridge {
       };
       const pending = (await this.db
         .prepare("SELECT * FROM remote_inbox_jobs WHERE state='queued' ORDER BY rowid LIMIT ?")
-        .all(Math.max(0, 2 - executing.total))) as JobRow[];
+        .all(Math.max(0, 6 - executing.total))) as JobRow[];
       const jobs: DeliveredInboxJob[] = [];
       for (const row of pending) {
         const deadline = this.now() + RUN_DEADLINE_MS;

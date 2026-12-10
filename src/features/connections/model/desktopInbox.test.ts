@@ -1,10 +1,19 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DESKTOP_INBOX_ACTIVE_MS,
+  DESKTOP_LIVE_MS,
   executeDesktopInboxOperation,
   runDesktopLiveTick,
   type DesktopInboxRunner,
+  type DesktopLivePayload,
 } from "./desktopLive";
-import { readRemoteInboxList, REMOTE_INBOX_LIST_FRESH_MS } from "./desktopInboxOperation";
+import {
+  clearRemoteInboxReadCache,
+  readRemoteInboxList,
+  REMOTE_INBOX_LIST_FRESH_MS,
+  REMOTE_INBOX_PROVIDERS_FRESH_MS,
+  REMOTE_INBOX_READ_FRESH_MS,
+} from "./desktopInboxOperation";
 import { saveExperimentalFeature } from "../../settings/public/experimentalFeatures";
 
 function withExperimentalInboxProviders<T>(run: () => Promise<T>): Promise<T> {
@@ -37,7 +46,13 @@ function withExperimentalInboxProviders<T>(run: () => Promise<T>): Promise<T> {
 }
 
 describe("native desktop inbox heartbeat runner", () => {
+  beforeEach(() => {
+    clearRemoteInboxReadCache();
+  });
+
   afterEach(() => {
+    vi.useRealTimers();
+    clearRemoteInboxReadCache();
     globalThis.localStorage?.clear();
   });
 
@@ -53,9 +68,9 @@ describe("native desktop inbox heartbeat runner", () => {
     ]);
     expect(result).toEqual([
       { provider: "github", connected: true },
-      { provider: "gitlab", connected: false },
-      { provider: "azuredevops", connected: false },
-      { provider: "linear", connected: false },
+      { provider: "gitlab", connected: false, experimental: true, experimentalDisabled: true },
+      { provider: "azuredevops", connected: false, experimental: true, experimentalDisabled: true },
+      { provider: "linear", connected: false, experimental: true, experimentalDisabled: true },
       { provider: "jira", connected: true },
     ]);
   });
@@ -103,6 +118,13 @@ describe("native desktop inbox heartbeat runner", () => {
         "azure_devops_status",
         "linear_status",
         "jira_status",
+      ]);
+      expect(result).toEqual([
+        { provider: "github", connected: true },
+        { provider: "gitlab", connected: true, experimental: true },
+        { provider: "azuredevops", connected: true, experimental: true },
+        { provider: "linear", connected: true, experimental: true },
+        { provider: "jira", connected: true },
       ]);
       expect(JSON.stringify(result)).not.toContain("never-forward");
     }));
@@ -253,5 +275,370 @@ describe("native desktop inbox heartbeat runner", () => {
     time += 6_000;
     await runDesktopLiveTick(deps);
     expect(onNotesChanged).toHaveBeenCalledTimes(2);
+  });
+
+  it("caches non-list reads with TTL, deduplicates in-flight reads, and bounds cache to 100 entries", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(1_000_000);
+    const pr = {
+      provider: "github" as const,
+      kind: "pr" as const,
+      number: 7,
+      repo: "Owner/Repo",
+      projectPath: "C:\\Project\\",
+    };
+    const prNormalized = {
+      provider: "github" as const,
+      kind: "pr" as const,
+      number: 7,
+      repo: "owner/repo",
+      projectPath: "c:/project",
+    };
+    let resolveDetails!: (value: unknown) => void;
+    const invoke = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveDetails = resolve;
+          }),
+      )
+      .mockResolvedValue({ fresh: true });
+    const runner = { invoke, list: vi.fn() };
+
+    const first = executeDesktopInboxOperation(
+      { action: "details", item: pr, cwd: "C:\\Project\\" },
+      runner,
+    );
+    const second = executeDesktopInboxOperation(
+      { action: "details", item: prNormalized, cwd: "c:/project" },
+      runner,
+    );
+    expect(invoke).toHaveBeenCalledTimes(1);
+    resolveDetails({ body: "Cached body" });
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      { body: "Cached body" },
+      { body: "Cached body" },
+    ]);
+
+    expect(
+      await executeDesktopInboxOperation(
+        { action: "details", item: prNormalized, cwd: "c:/project" },
+        runner,
+      ),
+    ).toEqual({ body: "Cached body" });
+    expect(invoke).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(REMOTE_INBOX_READ_FRESH_MS + 1);
+    expect(
+      await executeDesktopInboxOperation(
+        { action: "details", item: pr, cwd: "C:\\Project\\" },
+        runner,
+      ),
+    ).toEqual({ fresh: true });
+    expect(invoke).toHaveBeenCalledTimes(2);
+
+    invoke.mockClear();
+    await executeDesktopInboxOperation({ action: "providers" }, runner);
+    await executeDesktopInboxOperation({ action: "providers" }, runner);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(REMOTE_INBOX_PROVIDERS_FRESH_MS + 1);
+    await executeDesktopInboxOperation({ action: "providers" }, runner);
+    expect(invoke).toHaveBeenCalledTimes(4);
+
+    // Bounded to 100 entries (LRU): inserting 101 unique items evicts the first one.
+    clearRemoteInboxReadCache();
+    invoke.mockClear();
+    for (let n = 1; n <= 101; n++) {
+      await executeDesktopInboxOperation(
+        {
+          action: "details",
+          item: { ...prNormalized, number: n },
+          cwd: "/project",
+        },
+        runner,
+      );
+    }
+    expect(invoke).toHaveBeenCalledTimes(101);
+    await executeDesktopInboxOperation(
+      { action: "details", item: { ...prNormalized, number: 101 }, cwd: "/project" },
+      runner,
+    );
+    expect(invoke).toHaveBeenCalledTimes(101);
+    await executeDesktopInboxOperation(
+      { action: "details", item: { ...prNormalized, number: 1 }, cwd: "/project" },
+      runner,
+    );
+    expect(invoke).toHaveBeenCalledTimes(102);
+  });
+
+  it("invalidates cached and in-flight item reads on writes including Jira board mutations", async () => {
+    const pr = {
+      provider: "github" as const,
+      kind: "pr" as const,
+      number: 12,
+      repo: "owner/repo",
+      projectPath: "/project",
+    };
+    const otherPr = { ...pr, number: 13 };
+    let resolveSlow!: (value: unknown) => void;
+    const invoke = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSlow = resolve;
+          }),
+      )
+      .mockResolvedValue({ ok: true });
+    const runner = { invoke, list: vi.fn(), jira: vi.fn().mockResolvedValue({ moved: true }) };
+
+    // In-flight read started before a write must neither be joined afterward nor populate cache.
+    const staleInFlight = executeDesktopInboxOperation(
+      { action: "details", item: pr, cwd: "/project" },
+      runner,
+    );
+    await executeDesktopInboxOperation(
+      { action: "comment", item: pr, cwd: "/project", body: "New comment" },
+      runner,
+    );
+    resolveSlow({ body: "Stale" });
+    expect(await staleInFlight).toEqual({ body: "Stale" });
+    await executeDesktopInboxOperation({ action: "details", item: pr, cwd: "/project" }, runner);
+    expect(invoke).toHaveBeenCalledTimes(3);
+
+    const writeOps: Parameters<typeof executeDesktopInboxOperation>[0][] = [
+      { action: "comment", item: pr, cwd: "/project", body: "hi" },
+      { action: "pr-action", item: pr, cwd: "/project", prAction: "ready" },
+      {
+        action: "review",
+        item: pr,
+        cwd: "/project",
+        commitId: "a".repeat(40),
+        event: "APPROVE",
+        body: "",
+        comments: [],
+      },
+      {
+        action: "reaction",
+        item: pr,
+        cwd: "/project",
+        mode: "add",
+        subjectId: "IC_1",
+        content: "HEART",
+      },
+      { action: "labels", item: pr, cwd: "/project", mode: "add", names: ["bug"] },
+      { action: "reviewers", item: pr, cwd: "/project", mode: "request", logins: ["alice"] },
+    ];
+    await executeDesktopInboxOperation(
+      { action: "thread", item: otherPr, cwd: "/project" },
+      runner,
+    );
+    const otherCallsBefore = invoke.mock.calls.length;
+    for (const writeOp of writeOps) {
+      await executeDesktopInboxOperation(
+        { action: "labels", item: pr, cwd: "/project", mode: "list", names: [] },
+        runner,
+      );
+      const beforeWrite = invoke.mock.calls.length;
+      await executeDesktopInboxOperation(
+        { action: "labels", item: pr, cwd: "/project", mode: "list", names: [] },
+        runner,
+      );
+      expect(invoke).toHaveBeenCalledTimes(beforeWrite);
+      await executeDesktopInboxOperation(writeOp, runner, Date.now() + 30_000);
+      await executeDesktopInboxOperation(
+        { action: "labels", item: pr, cwd: "/project", mode: "list", names: [] },
+        runner,
+      );
+      expect(invoke).toHaveBeenCalledTimes(beforeWrite + 2);
+    }
+    // Unrelated PR stayed cached across all writes above.
+    const beforeOther = invoke.mock.calls.length;
+    await executeDesktopInboxOperation(
+      { action: "thread", item: otherPr, cwd: "/project" },
+      runner,
+    );
+    expect(invoke).toHaveBeenCalledTimes(beforeOther);
+    expect(otherCallsBefore).toBeGreaterThan(0);
+
+    // Jira reads invalidated by jira-comment-images, jira-board-transition, and jira-board-move.
+    const jiraItem = {
+      provider: "jira" as const,
+      kind: "jira" as const,
+      number: 7,
+      repo: "",
+      projectPath: "/project",
+      identifier: "ENG-7",
+    };
+    const countBeforeJira = invoke.mock.calls.length;
+    await executeDesktopInboxOperation(
+      { action: "details", item: jiraItem, cwd: "/project" },
+      runner,
+    );
+    await executeDesktopInboxOperation(
+      {
+        action: "jira-comment-images",
+        item: jiraItem,
+        cwd: "/project",
+        imageRoot: "/project",
+        body: "img",
+        images: [],
+        permit: "p",
+      },
+      runner,
+    );
+    await executeDesktopInboxOperation(
+      { action: "details", item: jiraItem, cwd: "/project" },
+      runner,
+    );
+    expect(invoke).toHaveBeenCalledTimes(countBeforeJira + 3);
+
+    await executeDesktopInboxOperation(
+      {
+        action: "jira-board-transition",
+        cwd: "/project",
+        snapshotId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        key: "ENG-7",
+        transitionId: "5",
+      },
+      runner,
+    );
+    await executeDesktopInboxOperation(
+      { action: "details", item: jiraItem, cwd: "/project" },
+      runner,
+    );
+    expect(invoke).toHaveBeenCalledTimes(countBeforeJira + 4);
+
+    await executeDesktopInboxOperation(
+      {
+        action: "jira-board-move",
+        cwd: "/project",
+        snapshotId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        key: "ENG-7",
+        target: "board",
+      },
+      runner,
+    );
+    await executeDesktopInboxOperation(
+      { action: "details", item: jiraItem, cwd: "/project" },
+      runner,
+    );
+    expect(invoke).toHaveBeenCalledTimes(countBeforeJira + 5);
+  });
+
+  it("executes record-bundle concurrently through the read cache and isolates partial errors safely", async () => {
+    const pr = {
+      provider: "github" as const,
+      kind: "pr" as const,
+      number: 42,
+      repo: "owner/repo",
+      projectPath: "/project",
+    };
+    const invoke = vi.fn(async (command: string): Promise<unknown> => {
+      if (command === "git_github_work_item_details") return { body: "PR body" };
+      if (command === "git_github_work_item_thread") return { comments: [], truncated: false };
+      if (command === "git_github_pr_checks") throw new Error("Bearer secret-value failed");
+      throw new Error(`unexpected ${command}`);
+    });
+    const runner = { invoke, list: vi.fn() };
+    const first = await executeDesktopInboxOperation(
+      { action: "record-bundle", item: pr, cwd: "/project", includeChecks: true },
+      runner,
+    );
+    expect(first).toEqual({
+      details: { body: "PR body" },
+      thread: { comments: [], truncated: false },
+      errors: { checks: "Error: Bearer … failed" },
+    });
+    expect(invoke).toHaveBeenCalledTimes(3);
+
+    // Cached details and thread are reused; only the failed checks call runs again.
+    invoke.mockImplementation(async (command: string) => {
+      if (command === "git_github_pr_checks") return [{ name: "ci", status: "success" }];
+      throw new Error(`should have hit cache for ${command}`);
+    });
+    const second = await executeDesktopInboxOperation(
+      { action: "record-bundle", item: pr, cwd: "/project", includeChecks: true },
+      runner,
+    );
+    expect(second).toEqual({
+      details: { body: "PR body" },
+      thread: { comments: [], truncated: false },
+      checks: [{ name: "ci", status: "success" }],
+    });
+    expect(invoke).toHaveBeenCalledTimes(4);
+
+    // Non-PR items omit checks even when includeChecks is true.
+    invoke.mockClear();
+    invoke.mockImplementation(async (command: string) => ({ command }));
+    const issueResult = await executeDesktopInboxOperation(
+      {
+        action: "record-bundle",
+        item: { ...pr, kind: "issue", number: 99 },
+        cwd: "/project",
+        includeChecks: true,
+      },
+      runner,
+    );
+    expect(issueResult).toEqual({
+      details: { command: "git_github_work_item_details" },
+      thread: { command: "git_github_work_item_thread" },
+    });
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("batches up to 6 inbox replies per heartbeat, uses 600ms/60s cadence, and signals finished replies", async () => {
+    expect(DESKTOP_LIVE_MS).toBe(600);
+    expect(DESKTOP_INBOX_ACTIVE_MS).toBe(60_000);
+    const inbox: DesktopInboxRunner = {
+      invoke: vi.fn().mockResolvedValue({ ok: true }),
+      list: vi.fn(),
+      running: new Set(),
+      results: new Map(
+        Array.from({ length: 8 }, (_, index) => [
+          `job-${index}`,
+          { id: `job-${index}`, result: { index } },
+        ]),
+      ),
+    };
+    const sentCounts: number[] = [];
+    let time = 10_000;
+    const beat: { inboxActiveUntil?: number; idleAt?: number } = {};
+    const onInboxResult = vi.fn();
+    const request = vi.fn(async (payload: DesktopLivePayload) => {
+      const ids = payload.inbox?.replies?.map((reply) => reply.id) ?? [];
+      sentCounts.push(ids.length);
+      return {
+        inbox: {
+          acked: ids,
+          jobs:
+            sentCounts.length === 2
+              ? [
+                  {
+                    id: "job-new",
+                    operation: { action: "providers" as const },
+                  },
+                ]
+              : [],
+        },
+      };
+    });
+
+    await runDesktopLiveTick({ request, inbox, beat, now: () => time, onInboxResult });
+    expect(sentCounts).toEqual([6]);
+    expect(inbox.results.size).toBe(2);
+    expect(beat.inboxActiveUntil).toBe(10_000 + 60_000);
+
+    time += 600;
+    await runDesktopLiveTick({ request, inbox, beat, now: () => time, onInboxResult });
+    expect(sentCounts).toEqual([6, 2]);
+    await vi.waitFor(() => expect(onInboxResult).toHaveBeenCalledTimes(1));
+    expect(inbox.results.has("job-new")).toBe(true);
+
+    // Remains active for 60s even when idle so follow-up requests do not stall on idle gap.
+    time += 45_000;
+    await runDesktopLiveTick({ request, inbox, beat, now: () => time, onInboxResult });
+    expect(request).toHaveBeenCalledTimes(3);
   });
 });

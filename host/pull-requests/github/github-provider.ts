@@ -475,22 +475,30 @@ export class GithubProvider implements PullRequestProvider {
     if (target.commit !== undefined) {
       if (!isSha(target.commit)) throw pullRequestError("FAILED", "Not a commit SHA");
       const sha = target.commit.toLowerCase();
-      const entries: unknown[] = [];
-      let parent = "";
-      for (let page = 1; page <= REST_FILE_PAGES; page += 1) {
-        const body = record(
-          await this.http.rest<unknown>(`${root}/commits/${sha}`, {
-            ...options,
-            query: { per_page: 100, page },
-          }),
-        );
-        if (page === 1)
-          parent = String(record((body.parents as unknown[] | undefined)?.[0]).sha ?? "");
-        const files = (body.files as unknown[] | undefined) ?? [];
-        entries.push(...files);
-        if (files.length < 100) break;
-      }
-      const patch = await this.patch(`${root}/commits/${sha}`, entries, options);
+      const commitPath = `${root}/commits/${sha}`;
+      const commitRead = (async () => {
+        const entries: unknown[] = [];
+        let parent = "";
+        for (let page = 1; page <= REST_FILE_PAGES; page += 1) {
+          const body = record(
+            await this.http.rest<unknown>(commitPath, {
+              ...options,
+              query: { per_page: 100, page },
+            }),
+          );
+          if (page === 1)
+            parent = String(record((body.parents as unknown[] | undefined)?.[0]).sha ?? "");
+          const files = (body.files as unknown[] | undefined) ?? [];
+          entries.push(...files);
+          if (files.length < 100) break;
+        }
+        return { entries, parent };
+      })();
+      const [{ entries, parent }, raw] = await Promise.all([
+        commitRead,
+        this.rawPatch(commitPath, options),
+      ]);
+      const patch = this.finishPatch(raw, entries);
       return {
         headSha: sha,
         baseSha: parent,
@@ -499,23 +507,20 @@ export class GithubProvider implements PullRequestProvider {
         ...patch,
       };
     }
-    const pull = record(await this.http.rest<unknown>(`${root}/pulls/${number}`, options));
-    const headSha = String(record(pull.head).sha ?? "");
-    const baseSha = String(record(pull.base).sha ?? "");
-    if (!isSha(headSha) || !isSha(baseSha))
-      throw pullRequestError("FAILED", "GitHub sent no head or base commit");
-    const entries: unknown[] = [];
-    for (let page = 1; page <= REST_FILE_PAGES; page += 1) {
-      const files = await this.http.rest<unknown[]>(`${root}/pulls/${number}/files`, {
-        ...options,
-        query: { per_page: 100, page },
-      });
-      const list = Array.isArray(files) ? files : [];
-      entries.push(...list);
-      if (list.length < 100) break;
-    }
-    // Pinned to the two SHAs, so the patch matches the files even if a push lands meanwhile.
-    const patch = await this.patch(`${root}/compare/${baseSha}...${headSha}`, entries, options);
+    const pullPromise = this.http.rest<unknown>(`${root}/pulls/${number}`, options);
+    const filesPromise = this.pullFiles(root, number, options);
+    const headAndCompare = pullPromise.then(async (rawPull) => {
+      const pull = record(rawPull);
+      const headSha = String(record(pull.head).sha ?? "");
+      const baseSha = String(record(pull.base).sha ?? "");
+      if (!isSha(headSha) || !isSha(baseSha))
+        throw pullRequestError("FAILED", "GitHub sent no head or base commit");
+      // Pinned to the two SHAs, so the patch matches the files even if a push lands meanwhile.
+      const raw = await this.rawPatch(`${root}/compare/${baseSha}...${headSha}`, options);
+      return { headSha, baseSha, raw };
+    });
+    const [{ headSha, baseSha, raw }, entries] = await Promise.all([headAndCompare, filesPromise]);
+    const patch = this.finishPatch(raw, entries);
     return { headSha, baseSha, files: parseRestFiles(entries), ...patch };
   }
 
@@ -528,31 +533,57 @@ export class GithubProvider implements PullRequestProvider {
     const { owner, name } = this.pr(ref);
     if (!isSha(base) || !isSha(head)) throw pullRequestError("FAILED", "Not a commit SHA");
     const path = `/repos/${owner}/${name}/compare/${base}...${head}`;
-    const body = record(await this.http.rest<unknown>(path, options));
-    const entries = (body.files as unknown[] | undefined) ?? [];
-    const patch = await this.patch(path, entries, options);
+    const [rawCompare, raw] = await Promise.all([
+      this.http.rest<unknown>(path, options),
+      this.rawPatch(path, options),
+    ]);
+    const entries = (record(rawCompare).files as unknown[] | undefined) ?? [];
+    const patch = this.finishPatch(raw, entries);
     return { headSha: head, baseSha: base, files: parseRestFiles(entries), ...patch };
   }
 
-  /** The diff text of `path`; a refused (too large) diff is rebuilt from the file patches. */
-  private async patch(
-    path: string,
-    entries: readonly unknown[],
+  private async pullFiles(
+    root: string,
+    number: number,
     options: ProviderCallOptions,
-  ): Promise<{ patch: string; truncated: boolean }> {
-    let text: string;
+  ): Promise<unknown[]> {
+    const entries: unknown[] = [];
+    for (let page = 1; page <= REST_FILE_PAGES; page += 1) {
+      const files = await this.http.rest<unknown[]>(`${root}/pulls/${number}/files`, {
+        ...options,
+        query: { per_page: 100, page },
+      });
+      const list = Array.isArray(files) ? files : [];
+      entries.push(...list);
+      if (list.length < 100) break;
+    }
+    return entries;
+  }
+
+  /** Fetches diff text of `path`; a refused (too large) diff marks fallback to file patches. */
+  private async rawPatch(
+    path: string,
+    options: ProviderCallOptions,
+  ): Promise<{ kind: "text"; text: string } | { kind: "fallback" }> {
     try {
-      text = await this.http.restText(path, {
+      const text = await this.http.restText(path, {
         ...options,
         accept: DIFF_MEDIA,
         deadlineMs: SLOW_DEADLINE_MS,
       });
+      return { kind: "text", text };
     } catch (error) {
       const reason = pullRequestErrorReason(errorText(error));
       if (reason !== "FAILED" && reason !== "NOT_FOUND") throw error;
-      text = patchFromFiles(entries);
+      return { kind: "fallback" };
     }
-    return capPatch(text);
+  }
+
+  private finishPatch(
+    raw: { kind: "text"; text: string } | { kind: "fallback" },
+    entries: readonly unknown[],
+  ): { patch: string; truncated: boolean } {
+    return capPatch(raw.kind === "text" ? raw.text : patchFromFiles(entries));
   }
 
   // --- Files viewed ------------------------------------------------------------------------
@@ -882,21 +913,30 @@ export class GithubProvider implements PullRequestProvider {
           body: { labels: values },
         }),
       );
-    let remaining: unknown[] | undefined;
-    for (const label of values) {
-      try {
-        remaining = await this.http.rest<unknown[]>(`${root}/${encodeURIComponent(label)}`, {
-          ...options,
-          method: "DELETE",
-        });
-      } catch (error) {
-        // The label is already gone.
-        if (pullRequestErrorReason(errorText(error)) !== "NOT_FOUND") throw error;
-      }
+    const removed = new Set(values.map((label) => label.toLowerCase()));
+    const responses = await Promise.all(
+      values.map(async (label) => {
+        try {
+          return await this.http.rest<unknown[]>(`${root}/${encodeURIComponent(label)}`, {
+            ...options,
+            method: "DELETE",
+          });
+        } catch (error) {
+          // The label is already gone.
+          if (pullRequestErrorReason(errorText(error)) !== "NOT_FOUND") throw error;
+          return undefined;
+        }
+      }),
+    );
+    const remaining = responses.filter((entry): entry is unknown[] => entry !== undefined).at(-1);
+    if (remaining !== undefined) {
+      const labels = labelsOf(remaining);
+      return values.length > 1
+        ? labels.filter((label) => !removed.has(label.name.toLowerCase()))
+        : labels;
     }
     return labelsOf(
-      remaining ??
-        (await this.http.rest<unknown[]>(root, { ...options, query: { per_page: 100 } })),
+      await this.http.rest<unknown[]>(root, { ...options, query: { per_page: 100 } }),
     );
   }
 

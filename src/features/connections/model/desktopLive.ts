@@ -16,13 +16,13 @@ import { executeDesktopInboxOperation, type DesktopInboxRunner } from "./desktop
 export { executeDesktopInboxOperation, type DesktopInboxRunner };
 
 export const DESKTOP_LIVE_CAPABILITY = "sessions.desktopLive";
-export const DESKTOP_LIVE_MS = 1_500;
+export const DESKTOP_LIVE_MS = 600;
 /** While nothing is waiting to be answered, an empty heartbeat is repeated this rarely. It must
  * stay well under the Host's stale threshold (DESKTOP_BEAT_STALE_MS). */
 export const DESKTOP_LIVE_IDLE_MS = 5_000;
 /** After inbox work from a phone arrives or is answered, a phone is browsing: its next request
  * (a filter, a detail, a board) is picked up within DESKTOP_LIVE_MS instead of the idle gap. */
-export const DESKTOP_INBOX_ACTIVE_MS = 30_000;
+export const DESKTOP_INBOX_ACTIVE_MS = 60_000;
 
 export function supportsDesktopLive(capabilities: string[] | undefined): boolean {
   return !!capabilities?.includes(DESKTOP_LIVE_CAPABILITY);
@@ -114,6 +114,8 @@ export async function runDesktopLiveTick(deps: {
   flushEditors?: (path: string) => Promise<void>;
   projectDirectory?: () => DesktopProjectDirectory;
   inbox?: DesktopInboxRunner;
+  /** Invoked when an inbox job finishes so callers can flush replies without waiting for an interval. */
+  onInboxResult?: () => void;
   /** Phones' unlock requests, run with this window's password check; absent on older hosts. */
   groupLock?: {
     results: Map<string, RemoteGroupLockReply>;
@@ -150,7 +152,7 @@ export async function runDesktopLiveTick(deps: {
   }
   const directoryChanged =
     directoryFingerprint !== deps.beat?.directoryFingerprint || deps.beat?.directoryResend === true;
-  const inboxReplies = [...(deps.inbox?.results.values() ?? [])].slice(0, 2);
+  const inboxReplies = [...(deps.inbox?.results.values() ?? [])].slice(0, 6);
   const voiceActiveAgeMs = deps.voiceActiveAge?.();
   const idle =
     voiceActiveAgeMs === undefined &&
@@ -263,6 +265,11 @@ export async function runDesktopLiveTick(deps: {
     if ((result?.inbox?.jobs?.length ?? 0) > 0 || inboxReplies.length > 0)
       if (deps.beat) deps.beat.inboxActiveUntil = now() + DESKTOP_INBOX_ACTIVE_MS;
     for (const id of result?.inbox?.acked ?? []) deps.inbox.results.delete(id);
+    if (deps.inbox.results.size > 0 && deps.beat)
+      deps.beat.inboxActiveUntil = Math.max(
+        deps.beat.inboxActiveUntil ?? 0,
+        now() + DESKTOP_INBOX_ACTIVE_MS,
+      );
     for (const job of result?.inbox?.jobs ?? []) {
       if (
         !job ||
@@ -287,6 +294,14 @@ export async function runDesktopLiveTick(deps: {
           runner.running.delete(job.id);
           while (runner.results.size > 64)
             runner.results.delete(runner.results.keys().next().value!);
+          if (runner.results.size > 0) {
+            if (deps.beat)
+              deps.beat.inboxActiveUntil = Math.max(
+                deps.beat.inboxActiveUntil ?? 0,
+                now() + DESKTOP_INBOX_ACTIVE_MS,
+              );
+            deps.onInboxResult?.();
+          }
         });
     }
     if (

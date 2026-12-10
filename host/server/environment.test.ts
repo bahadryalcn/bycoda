@@ -119,12 +119,14 @@ describe("createEnvironmentRuntime", () => {
     expect(described.mobileTlsTailnet).toBeUndefined();
   });
 
-  it("advertises decisionModels.v1 in environment.describe capabilities", async () => {
+  it("advertises decisionModels.v1 and inbox.bundle.v1 in environment.describe capabilities", async () => {
     const { environmentService } = runtime({
       lanStatus: async () => lanReady,
       tailnetStatus: async () => tailnetReady,
     });
     const described = await environmentService.describe();
     expect(described.capabilities).toContain("decisionModels.v1");
+    expect(described.capabilities).toContain("inbox.providers.desktop");
+    expect(described.capabilities).toContain("inbox.bundle.v1");
   });
 });

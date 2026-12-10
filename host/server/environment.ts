@@ -426,6 +426,7 @@ export function createEnvironmentRuntime(
         "dev.servers.reviewed-impact",
         "inbox.attention",
         "inbox.providers.desktop",
+        "inbox.bundle.v1",
         "inbox.review.v1",
         "inbox.jiraBoard.v1",
         "device.host",

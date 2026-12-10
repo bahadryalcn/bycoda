@@ -102,6 +102,8 @@ export type RemoteInboxProviderState = {
   provider: RemoteInboxProvider;
   connected: boolean;
   error?: string;
+  experimental?: boolean;
+  experimentalDisabled?: boolean;
 };
 export type RemoteInboxQuery = {
   assignedToMe: boolean;
@@ -129,6 +131,12 @@ export type RemoteInboxReview = {
   body: string;
   comments: RemoteInboxReviewComment[];
 };
+export type RemoteInboxRecordBundleResult = {
+  details?: unknown;
+  thread?: unknown;
+  checks?: unknown;
+  errors?: Partial<Record<"details" | "thread" | "checks", string>>;
+};
 export type RemoteInboxOperation =
   | RemoteJiraOperation
   | { action: "providers" }
@@ -139,6 +147,12 @@ export type RemoteInboxOperation =
       query: RemoteInboxQuery;
     }
   | { action: "details" | "thread" | "checks"; item: RemoteInboxTarget; cwd: string }
+  | {
+      action: "record-bundle";
+      item: RemoteInboxTarget;
+      cwd: string;
+      includeChecks?: boolean;
+    }
   | { action: "comment"; item: RemoteInboxTarget; cwd: string; body: string; inReplyTo?: string }
   | {
       action: "jira-comment-images";
@@ -304,6 +318,7 @@ export function parseRemoteInboxOperation(
       "details",
       "thread",
       "checks",
+      "record-bundle",
       "reviewers",
       "labels",
       "reaction",
@@ -425,6 +440,16 @@ export function parseRemoteInboxOperation(
       throw new Error("Only GitHub pull requests support checks.");
     return { action, item, cwd };
   }
+  if (action === "record-bundle") {
+    if (input.includeChecks !== undefined && typeof input.includeChecks !== "boolean")
+      throw new Error("Invalid inbox bundle checks flag.");
+    return {
+      action,
+      item,
+      cwd,
+      ...(input.includeChecks === undefined ? {} : { includeChecks: input.includeChecks }),
+    };
+  }
   if (action === "review" || action === "review-context") {
     if (provider !== "github" || kind !== "pr")
       throw new Error("Only GitHub pull requests support reviews.");
@@ -433,9 +458,14 @@ export function parseRemoteInboxOperation(
     if (!/^[a-f0-9]{40}$/.test(commitId)) throw new Error("Invalid inbox review commit SHA.");
     if (!["COMMENT", "APPROVE", "REQUEST_CHANGES"].includes(String(input.event)))
       throw new Error("Invalid inbox review event.");
-    const body = text(input.body, "review body", 30_000, input.event === "APPROVE");
     if (!Array.isArray(input.comments) || input.comments.length > 50)
       throw new Error("Invalid inbox review comments (maximum 50).");
+    const body = text(
+      input.body,
+      "review body",
+      30_000,
+      input.event === "APPROVE" || (input.event === "COMMENT" && input.comments.length > 0),
+    );
     const comments = input.comments.map((entry): RemoteInboxReviewComment => {
       const comment = record(entry);
       const path = text(comment.path, "review path", 1000);
@@ -527,6 +557,8 @@ export function nativeInboxCommand(
     throw new Error("Jira board operations require the scoped desktop board owner");
   if (operation.action === "jira-comment-images")
     throw new Error("Jira comment images require desktop owner approval.");
+  if (operation.action === "record-bundle")
+    throw new Error("Inbox record bundles expand into individual native reads.");
   const { item } = operation;
   if (
     operation.action === "reviewers" ||

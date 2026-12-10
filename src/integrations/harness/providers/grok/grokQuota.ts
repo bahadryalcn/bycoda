@@ -31,7 +31,7 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     : undefined;
 const timestamp = (value: unknown): number | null => {
   const parsed = typeof value === "string" ? Date.parse(value) : NaN;
-  return Number.isFinite(parsed) ? parsed : null;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 };
 
 /** Grok's authenticated ACP billing extension reports account credits, not tokens. */
