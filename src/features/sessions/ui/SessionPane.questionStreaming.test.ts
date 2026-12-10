@@ -8,7 +8,6 @@ import { SessionPane } from "./SessionPane";
 
 const ports = vi.hoisted(() => ({
   invoke: vi.fn(),
-  renders: 0,
   mounts: 0,
   unmounts: 0,
 }));
@@ -28,19 +27,21 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ onFocusChanged: async () => () => {} }),
 }));
-// The card itself is counted, not exercised: its own tests cover what it does.
-vi.mock("./QuestionForm", () => ({
-  QuestionForm: () => {
-    ports.renders++;
-    useEffect(() => {
-      ports.mounts++;
-      return () => {
-        ports.unmounts++;
-      };
-    }, []);
-    return createElement("div", { "data-question-form": "" }, "card");
-  },
-}));
+vi.mock("./ComposerQuestionDock", async (original) => {
+  const actual = await original<typeof import("./ComposerQuestionDock")>();
+  return {
+    ...actual,
+    ComposerQuestionDock: (props: Parameters<typeof actual.ComposerQuestionDock>[0]) => {
+      useEffect(() => {
+        ports.mounts++;
+        return () => {
+          ports.unmounts++;
+        };
+      }, []);
+      return actual.ComposerQuestionDock(props);
+    },
+  };
+});
 
 let root: Root;
 let container: HTMLDivElement;
@@ -116,17 +117,6 @@ async function mount(current: Session) {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-      takeRecords() {
-        return [];
-      }
-    },
-  );
-  vi.stubGlobal(
     "ResizeObserver",
     class {
       observe() {}
@@ -142,7 +132,6 @@ beforeEach(() => {
     removeListener() {},
   }));
   ports.invoke.mockReset().mockResolvedValue([]);
-  ports.renders = 0;
   ports.mounts = 0;
   ports.unmounts = 0;
   localStorage.clear();
@@ -166,27 +155,27 @@ const session = (over: Partial<Session>): Session => ({
   ...over,
 });
 
-it("neither remounts nor re-renders the open card while the agent streams", async () => {
+it("keeps the docked question mounted while the agent streams", async () => {
   await mount(session({ blocks: blocks("Working") }));
-  expect(container.querySelector(".agent-transcript [data-question-form]")).not.toBeNull();
+  expect(
+    container.querySelector("[data-composer-box] [data-composer-question-dock]"),
+  ).not.toBeNull();
   expect(ports.mounts).toBe(1);
-  const rendersAtRest = ports.renders;
 
   for (const text of ["Working on", "Working on it", "Working on it now, step by step"])
     await mount(session({ blocks: blocks(text) }));
 
   expect(ports.mounts).toBe(1);
   expect(ports.unmounts).toBe(0);
-  expect(ports.renders).toBe(rendersAtRest);
 });
 
-it("keeps the card mounted when an older page of history loads above it", async () => {
+it("keeps the docked question mounted when an older page of history loads above it", async () => {
   await mount(session({ blocks: blocks("Working") }));
-  const card = container.querySelector("[data-question-form]");
+  const dock = container.querySelector("[data-composer-question-dock]");
 
   await mount(session({ blocks: blocks("Working", 30) }));
 
-  expect(container.querySelector("[data-question-form]")).toBe(card);
+  expect(container.querySelector("[data-composer-question-dock]")).toBe(dock);
   expect(ports.mounts).toBe(1);
   expect(ports.unmounts).toBe(0);
 });

@@ -1015,6 +1015,7 @@ function parentInputHandle(
 export function useParentInputClosure(
   adapter: ParentInputAdapter,
   element?: RefObject<HTMLElement | null>,
+  enabled = true,
 ): ParentInputHandle {
   const latest = useRef(adapter);
   useLayoutEffect(() => {
@@ -1030,6 +1031,10 @@ export function useParentInputClosure(
     owner.observe(true);
   }, []);
   useLayoutEffect(() => {
+    if (!enabled) {
+      identity.current = null;
+      return;
+    }
     const owner = registerParentInput({
       kind: adapter.kind,
       sessionId: adapter.sessionId,
@@ -1055,7 +1060,7 @@ export function useParentInputClosure(
       // Old admitted callbacks keep this retired handle; a replacement mount
       // replaces it and cannot inherit its apply capability.
     };
-  }, [adapter.kind, adapter.sessionId, adapter.scope]);
+  }, [enabled, adapter.kind, adapter.sessionId, adapter.scope]);
   // Presentation clocks/streamed transcript renders are not input mutations.
   // Compare explicit producer fields; mutable-ref producers also call changed()
   // synchronously at acceptance/application. Capture/current make bounded copies.
@@ -1066,7 +1071,7 @@ export function useParentInputClosure(
   // so a cheap per-render check re-syncs without re-adding listeners.
   const attached = useRef<{ node: HTMLElement; detach: () => void } | null>(null);
   const syncListeners = useCallback(() => {
-    const node = element?.current ?? null;
+    const node = enabled ? (element?.current ?? null) : null;
     if (attached.current?.node === node) return;
     attached.current?.detach();
     attached.current = null;
@@ -1104,7 +1109,7 @@ export function useParentInputClosure(
         node.removeEventListener("compositionend", end, true);
       },
     };
-  }, [element, changed]);
+  }, [enabled, element, changed]);
   useLayoutEffect(() => {
     syncListeners();
     return () => {

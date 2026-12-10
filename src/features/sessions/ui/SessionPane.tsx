@@ -80,8 +80,6 @@ import { addLinkedActivity } from "./addLinkedActivity";
 import { orchestrationLocksUndo, useSessionReviewEligibility } from "./SessionReview";
 import { LatestTurnAccessory } from "./LatestTurnAccessory";
 import { latestTrailingChoices, sameLatestInlineChoices } from "../model/inlineChoiceOptions";
-import { TranscriptQuestionCard } from "./TranscriptQuestionCard";
-import { revealQuestion, sameQuestionCard } from "./transcriptQuestion";
 import { isProjectlessCwd } from "../model/recentSessions";
 import {
   modelCreditFailureId,
@@ -104,9 +102,7 @@ import {
 } from "../../projects/public/recents";
 import {
   HARNESS_TITLE,
-  harnessSupportsAttachments,
   hasPendingApproval,
-  questionAwaitsAnswer,
   sessionDisplayTitle,
   sessionDraftBlock,
   sessionWorkCwd,
@@ -1025,8 +1021,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
     receiveTargetedQuotes ? session.id : undefined,
   );
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
-  // False while the open question's card is scrolled out of the transcript's window.
-  const [questionInView, setQuestionInView] = useState(true);
   // The reader scrolled away from the end (from the transcript's follow owner).
   const [readingHistory, setReadingHistory] = useState(false);
   // One owner for "the earlier turn is being edited"; the Composer receives it.
@@ -1746,38 +1740,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onCommand={providerGoalCommand}
     />
   ) : undefined;
-  // The open question is the last item of the chat, in the transcript's own scroller. A surface
-  // without a transcript (an empty or still loading chat) keeps it in the composer instead.
-  const questionInTranscript =
-    !!session.pendingQuestion &&
-    dockComposer &&
-    showOwnerComposer &&
-    !remoteSessionLoading &&
-    !remoteSessionUnavailable &&
-    !isEmpty;
-  // Stable across streamed updates, so the card in the transcript neither remounts nor re-renders.
-  const transcriptQuestionReply = useStableCallback((requestId: number, reply: UserQuestionReply) =>
-    replyQuestion(requestId, reply),
-  );
-  const questionCardElement = questionInTranscript ? (
-    <TranscriptQuestionCard
-      checkpointNoticeOwned
-      question={session.pendingQuestion}
-      sessionId={session.id}
-      parentSessionId={session.id}
-      draftScope={questionDraftScope ?? session.id}
-      onReply={transcriptQuestionReply}
-      onInteraction={composerQuestionInteraction}
-      attachmentsSupported={
-        (!remoteSession || !!stableRemoteFeatures?.attachments) &&
-        harnessSupportsAttachments(session.harness)
-      }
-      remoteFeatures={stableRemoteFeatures}
-      remote={remoteSession}
-      onViewChange={setQuestionInView}
-    />
-  ) : undefined;
-  const questionCard = useStableValue(questionCardElement, sameQuestionCard);
   const [dismissedChoice, setDismissedChoice] = useState<{
     sessionId: string;
     blockId: string;
@@ -1820,9 +1782,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
       setDismissedChoice({ sessionId: session.id, blockId: activeInlineChoices.blockId });
     }
   });
-  // The jump pill leads to the open question while it is out of view and still awaits an answer.
-  const jumpToQuestion =
-    questionInTranscript && !questionInView && questionAwaitsAnswer(session.pendingQuestion);
   const queueVisible =
     showOwnerComposer &&
     (dockComposer || (isEmpty && !embedded && !session.inboxAsk && !remoteSessionLoading));
@@ -2075,7 +2034,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       handoffCard={session.handoffCard}
       inlineChoices={activeInlineChoices ?? undefined}
       onInlineChoicesDismiss={dismissInlineChoices}
-      question={questionInTranscript ? undefined : session.pendingQuestion}
+      question={session.pendingQuestion}
       questionOpen={!!session.pendingQuestion}
       questionDraftScope={questionDraftScope ?? session.id}
       onQuoteRequestConsumed={acknowledgeQuote}
@@ -2638,7 +2597,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       editingLastTurn={editingLastTurn}
                       onEditLastTurn={undefined}
                       latestTurnAccessory={latestTurnAccessory}
-                      questionCard={questionCard}
                       inlineChoiceBlockId={activeInlineChoices?.blockId}
                       latestTurnReviewsChanges={showReview}
                     />
@@ -2707,13 +2665,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     type="button"
                     startIcon={<ChevronDown className="icon-md" strokeWidth={2} />}
                     data-jump-to-bottom
-                    onClick={() =>
-                      jumpToQuestion && transcriptScroller && revealQuestion(transcriptScroller)
-                        ? undefined
-                        : jumpToBottomRef.current?.()
-                    }
+                    onClick={() => jumpToBottomRef.current?.()}
                   >
-                    {jumpToQuestion ? t("Go to question") : t("Jump to latest")}
+                    {t("Jump to latest")}
                   </Button>
                 </div>
               ) : null}

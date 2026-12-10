@@ -1,5 +1,6 @@
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { Badge } from "../../../shared/ui/Badge";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { TextareaField } from "../../../shared/ui/TextareaField";
@@ -20,12 +21,15 @@ export function updateCustomAnswer(
   return {
     ...current,
     custom: { ...current.custom, [question.id]: value },
-    answers: {
-      ...current.answers,
-      [question.id]: question.multiSelect
-        ? [...selected.filter((id) => !isCustomId(question, id)), customOptionId(question)]
-        : [customOptionId(question)],
-    },
+    answers:
+      question.options.length === 0
+        ? current.answers
+        : {
+            ...current.answers,
+            [question.id]: question.multiSelect
+              ? [...selected.filter((id) => !isCustomId(question, id)), customOptionId(question)]
+              : [customOptionId(question)],
+          },
   };
 }
 export function QuestionFields({
@@ -39,6 +43,11 @@ export function QuestionFields({
   onRejectedInput,
   locked = false,
   lockedReason,
+  externalTextInput = false,
+  compact = false,
+  recommendedOptionIds,
+  onPickOther,
+  onSubmitSelected,
 }: {
   question: UserQuestion;
   selected: string[];
@@ -51,6 +60,16 @@ export function QuestionFields({
   locked?: boolean;
   /** Why the fields are locked, shown on the disabled controls. */
   lockedReason?: string;
+  /** The host composer owns free-text and note entry, so omit duplicate internal textareas. */
+  externalTextInput?: boolean;
+  /** Use denser option spacing when docked above the composer. */
+  compact?: boolean;
+  /** Option ids highlighted with a Recommended badge without altering their submitted label. */
+  recommendedOptionIds?: ReadonlySet<string>;
+  /** Called when the user selects the custom/Other option in external-text mode. */
+  onPickOther?: () => void;
+  /** Called when pressing Enter on an already-selected single-choice option in external-text mode. */
+  onSubmitSelected?: () => void;
 }) {
   const t = useT();
   const options = displayOptions(question, t("Other"));
@@ -71,14 +90,14 @@ export function QuestionFields({
   const [noteOpen, setNoteOpen] = useState(() => note.trim() !== "");
   const focusNote = useRef(false);
   useEffect(() => {
-    if (!noteOpen || !focusNote.current) return;
+    if (externalTextInput || !noteOpen || !focusNote.current) return;
     focusNote.current = false;
     noteInput.current?.focus({ preventScroll: true });
     noteInput.current?.scrollIntoView({ block: "nearest" });
-  }, [noteOpen]);
+  }, [externalTextInput, noteOpen]);
 
   useEffect(() => {
-    if (!customSelected || locked) return;
+    if (externalTextInput || !customSelected || locked) return;
     // The reader picked Other here. Show the whole field: one cut off by the window makes the
     // browser move the question while they type. A restored draft leaves their place alone.
     const picked = !!fields.current?.contains(document.activeElement);
@@ -92,11 +111,16 @@ export function QuestionFields({
         customInput.current?.focus({ preventScroll: true });
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [customSelected, locked]);
+  }, [externalTextInput, customSelected, locked]);
 
   const highlight = (index: number) => {
     setHighlighted(index);
     optionInputs()[index]?.focus();
+  };
+
+  const selectOption = (optionId: string) => {
+    onSelect(optionId);
+    if (externalTextInput && isCustomId(question, optionId)) onPickOther?.();
   };
 
   const onOptionKeyDown = (event: ReactKeyboardEvent<HTMLFieldSetElement>, index: number) => {
@@ -108,19 +132,31 @@ export function QuestionFields({
       const offset = event.key === "ArrowDown" ? 1 : -1;
       const next = (index + offset + options.length) % options.length;
       highlight(next);
-      if (!question.multiSelect) onSelect(options[next].id);
+      if (!question.multiSelect) selectOption(options[next].id);
       return;
     }
     if (event.key === "Home" || event.key === "End") {
       event.preventDefault();
       const next = event.key === "Home" ? 0 : options.length - 1;
       highlight(next);
-      if (!question.multiSelect) onSelect(options[next].id);
+      if (!question.multiSelect) selectOption(options[next].id);
       return;
     }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      onSelect(options[index].id);
+      const option = options[index];
+      if (
+        event.key === "Enter" &&
+        externalTextInput &&
+        !question.multiSelect &&
+        selected.includes(option.id) &&
+        !isCustomId(question, option.id) &&
+        onSubmitSelected
+      ) {
+        onSubmitSelected();
+        return;
+      }
+      selectOption(option.id);
       return;
     }
 
@@ -129,9 +165,23 @@ export function QuestionFields({
       event.preventDefault();
       const shortcutIndex = shortcut - 1;
       highlight(shortcutIndex);
-      onSelect(options[shortcutIndex].id);
+      selectOption(options[shortcutIndex].id);
     }
   };
+
+  if (externalTextInput && options.length === 0) return null;
+
+  const optionLabel = (option: UserQuestion["options"][number]) =>
+    recommendedOptionIds?.has(option.id) ? (
+      <span className="inline-flex flex-wrap items-center gap-2">
+        <span>{option.label}</span>
+        <Badge tone="accent" size="xs">
+          {t("Recommended")}
+        </Badge>
+      </span>
+    ) : (
+      option.label
+    );
 
   return (
     <FieldGroup
@@ -165,6 +215,7 @@ export function QuestionFields({
         <div className={styles.options}>
           {!question.multiSelect ? (
             <RadioGroup
+              compact={compact}
               className={styles.radio}
               legendText={{
                 size: "body",
@@ -178,10 +229,10 @@ export function QuestionFields({
               disabled={locked}
               options={options.map((option) => ({
                 value: option.id,
-                label: option.label,
+                label: optionLabel(option),
                 description: option.description,
               }))}
-              onValueChange={onSelect}
+              onValueChange={selectOption}
             />
           ) : (
             options.map((option, optionIndex) => (
@@ -194,10 +245,10 @@ export function QuestionFields({
                 aria-keyshortcuts={optionIndex < 9 ? String(optionIndex + 1) : undefined}
                 tabIndex={highlighted === optionIndex ? 0 : -1}
                 onFocus={() => setHighlighted(optionIndex)}
-                onChange={() => onSelect(option.id)}
+                onChange={() => selectOption(option.id)}
                 label={
                   <Text size="secondary" tone="inherit" leading="normal" className={styles.copy}>
-                    <span>{option.label}</span>
+                    <span>{optionLabel(option)}</span>
                     {option.description ? (
                       <Text as="small" size="caption" leading="normal">
                         {option.description}
@@ -210,7 +261,7 @@ export function QuestionFields({
           )}
         </div>
       )}
-      {options.length > 0 && customSelected ? (
+      {!externalTextInput && options.length > 0 && customSelected ? (
         <TextareaField
           hideLabel
           label={t("Type your answer")}
@@ -228,7 +279,8 @@ export function QuestionFields({
           fieldClassName={styles.answer}
         />
       ) : null}
-      {options.length > 0 &&
+      {!externalTextInput &&
+      options.length > 0 &&
       selected.some((id) => !isCustomId(question, id)) &&
       question.allowCustom &&
       !question.preserveCustomWhitespace ? (
