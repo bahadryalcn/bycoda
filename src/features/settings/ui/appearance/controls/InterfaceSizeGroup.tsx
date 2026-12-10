@@ -2,12 +2,6 @@ import { Text } from "../../../../../shared/ui/Text";
 import { useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { Slider as ScaleSlider } from "../../../../../shared/ui/Slider";
-import {
-  DEFAULT_SESSION_LIST_DISPLAY,
-  updateSessionListDisplay,
-  useSessionListDisplay,
-  type SessionListDensity,
-} from "../../../../sessions/public/sessionListDisplay";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
 import {
   UI_SCALE_DEFAULT,
@@ -26,17 +20,16 @@ const SCALE_DEFAULT = Math.round(UI_SCALE_DEFAULT * 100);
 const SCALE_MARKS = [80, 100, 125, 150].map((value) => ({ value }));
 const percent = (value: number) => `${value}%`;
 
-/** Interface scale, control density and sidebar row density; the sidebar itself is the preview. */
+/** Interface scale, Ctrl+wheel zoom and control density; the settings page itself is the preview. */
 export function InterfaceSizeGroup({ appearance: a }: { appearance: AppearanceSettings }) {
   useLocale();
   const p = a.preferences;
-  const display = useSessionListDisplay();
   const scale = Math.round(a.uiScale * 100);
   // The slider previews while dragging; the preference is written on release.
   const [draft, setDraft] = useState<number | null>(null);
   const shownScale = draft ?? scale;
   return (
-    <Group title={t("Size and density")}>
+    <Group title={t("Size")}>
       <Row
         id="interface-scale"
         label={t("Interface scale")}
@@ -104,50 +97,6 @@ export function InterfaceSizeGroup({ appearance: a }: { appearance: AppearanceSe
             { value: "touch", label: t("Touch") },
           ]}
           onChange={(controlDensity) => a.onPreferences({ ...p, controlDensity })}
-        />
-      </Row>
-      <Row
-        id="session-list"
-        label={t("Row density")}
-        modified={display.density !== DEFAULT_SESSION_LIST_DISPLAY.density}
-        onReset={() => updateSessionListDisplay({ density: DEFAULT_SESSION_LIST_DISPLAY.density })}
-      >
-        <Segmented<SessionListDensity>
-          label={t("Row density")}
-          value={display.density}
-          options={[
-            { value: "compact", label: t("Compact") },
-            { value: "standard", label: t("Standard") },
-            { value: "detailed", label: t("Detailed") },
-          ]}
-          onChange={(density) => updateSessionListDisplay({ density })}
-        />
-      </Row>
-      <Row
-        label={t("Providers")}
-        modified={display.showModel !== DEFAULT_SESSION_LIST_DISPLAY.showModel}
-        onReset={() =>
-          updateSessionListDisplay({ showModel: DEFAULT_SESSION_LIST_DISPLAY.showModel })
-        }
-      >
-        <Toggle
-          label={t("Providers")}
-          on={display.showModel}
-          onChange={(showModel) => updateSessionListDisplay({ showModel })}
-        />
-      </Row>
-      <Row
-        label={t("Show branch")}
-        dependsOn={display.density !== "compact"}
-        modified={display.showBranch !== DEFAULT_SESSION_LIST_DISPLAY.showBranch}
-        onReset={() =>
-          updateSessionListDisplay({ showBranch: DEFAULT_SESSION_LIST_DISPLAY.showBranch })
-        }
-      >
-        <Toggle
-          label={t("Show branch")}
-          on={display.showBranch}
-          onChange={(showBranch) => updateSessionListDisplay({ showBranch })}
         />
       </Row>
     </Group>

@@ -10,3 +10,18 @@
   max-inline-size: 32rem;
   padding-block-end: 0;
 }
+
+/* Working animation samples: six even columns, three or two on narrower rows, never an orphan. */
+.working-animation-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@container settings-row (inline-size >= 24rem) {
+  .working-animation-tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container settings-row (inline-size >= 44rem) {
+  .working-animation-tiles {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}

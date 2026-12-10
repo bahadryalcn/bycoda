@@ -47,6 +47,24 @@ function layerRow(page: Page, layer: "Chat background" | "Color" | "Glass" | "Li
     .first();
 }
 
+/** Saved looks for the selected-controls test: enough cards to wrap the grid onto a second row. */
+const SAVED_LOOK_FIXTURES = [
+  "Fixture look",
+  "Harbor",
+  "Ember",
+  "Moss",
+  "Slate",
+  "Dune",
+  "Orchid",
+  "Glacier",
+].map((name, index) => ({
+  id: `fixture-look-${index}`,
+  name,
+  createdAt: index + 1,
+  updatedAt: index + 1,
+  look: {},
+}));
+
 test.describe("provider identity touch access", () => {
   test.use({ hasTouch: true });
   for (const { theme, width } of themeByWidth([1280, 800])) {
@@ -422,15 +440,10 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
   test(`appearance selected controls ${theme} ${width}`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.addInitScript(() => {
+    await page.addInitScript((looks) => {
       localStorage.setItem("bycoda.chatBackgroundLibraryId.v1", "fixture-image");
-      localStorage.setItem(
-        "bycoda.savedThemes.v1",
-        JSON.stringify([
-          { id: "fixture-look", name: "Fixture look", createdAt: 1, updatedAt: 1, look: {} },
-        ]),
-      );
-    });
+      localStorage.setItem("bycoda.savedThemes.v1", JSON.stringify(looks));
+    }, SAVED_LOOK_FIXTURES);
     await page.goto(
       `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en&libraryProbe`,
     );
@@ -447,19 +460,46 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     }));
     console.log(JSON.stringify({ theme, width, paletteStyle }));
     await palette.screenshot({ path: info.outputPath(`palette-${theme}-${width}.png`) });
+    // Saved themes wrap in a grid: every card is in view, none behind a horizontal scroll.
+    const savedList = page.getByRole("list", { name: "Saved themes", exact: true });
+    await expect(savedList.getByRole("listitem")).toHaveCount(SAVED_LOOK_FIXTURES.length);
+    expect(
+      await savedList.evaluate((list) => ({
+        overflowX: getComputedStyle(list).overflowX,
+        scrolls: list.scrollWidth > list.clientWidth + 1,
+      })),
+    ).toEqual({ overflowX: "visible", scrolls: false });
+    const savedRows = await savedList.getByRole("listitem").evaluateAll((cards) => {
+      const list = cards[0]!.parentElement!.getBoundingClientRect();
+      return {
+        rows: new Set(cards.map((card) => Math.round(card.getBoundingClientRect().top))).size,
+        inside: cards.every((card) => {
+          const box = card.getBoundingClientRect();
+          return box.left >= list.left - 1 && box.right <= list.right + 1;
+        }),
+      };
+    });
+    expect(savedRows.inside).toBe(true);
+    expect(savedRows.rows).toBeGreaterThan(1);
     const saved = page.locator(".theme-saved-card").filter({ hasText: "Fixture look" });
-    await expect(saved).toHaveCSS("border-top-left-radius", "9px");
     const savedActions = saved.locator(".theme-saved-actions");
+    const savedMenu = saved.getByRole("button", { name: "More actions", exact: true });
+    // The menu sits in its own reserved slot: visible without hover and never over the title.
     await page.mouse.move(0, 0);
-    await expect(savedActions).toHaveCSS("opacity", "0");
+    await expect(savedActions).toHaveCSS("opacity", "1");
+    await expect(savedMenu).toBeVisible();
     const savedBox = await savedActions.boundingBox();
+    const titleBox = await saved.getByText("Fixture look", { exact: true }).boundingBox();
+    expect(savedBox && titleBox).toBeTruthy();
+    expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(savedBox!.x + 0.5);
+    expect(savedBox!.width).toBeGreaterThanOrEqual(27);
     await saved
       .getByRole("button")
       .first()
       .click({ position: { x: 10, y: 10 } });
     await expect(savedActions).toHaveCSS("opacity", "1");
     expect(await savedActions.boundingBox()).toEqual(savedBox);
-    await saved.getByRole("button", { name: "More actions", exact: true }).focus();
+    await savedMenu.focus();
     await expect(savedActions).toHaveCSS("opacity", "1");
     await saved.screenshot({ path: info.outputPath(`saved-actions-${theme}-${width}.png`) });
     await selected.hover();
@@ -479,22 +519,29 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     }));
     console.log(JSON.stringify({ theme, width, tileStyle }));
     await tile.screenshot({ path: info.outputPath(`library-${theme}-${width}.png`) });
-    const remove = page.getByRole("button", { name: "Delete image" });
+    // A library card has one menu in its reserved slot instead of per-card text buttons.
+    const card = page.getByRole("list", { name: "Library", exact: true }).getByRole("listitem");
+    await expect(card).toHaveCount(1);
+    await expect(card.getByRole("button")).toHaveCount(2);
+    await expect(card.getByRole("button", { name: "Delete image" })).toHaveCount(0);
+    await expect(card.getByRole("button", { name: "Save background", exact: true })).toHaveCount(0);
+    const menu = card.getByRole("button", { name: "More actions · Image", exact: true });
     await page.mouse.move(0, 0);
     await page.getByRole("tab", { name: "Background", exact: true }).focus();
-    await expect(remove).toHaveCSS("opacity", "0");
+    await expect(menu).toBeVisible();
     await tile.hover();
     await expect(tile).toHaveCSS("box-shadow", tileStyle.shadow);
     await tile.focus();
-    await expect(remove).toHaveCSS("opacity", "1");
-    await tile
-      .locator("..")
-      .screenshot({ path: info.outputPath(`library-actions-${theme}-${width}.png`) });
-    // The tile's own actions follow it in order: save the media, then delete it.
+    await card.screenshot({ path: info.outputPath(`library-actions-${theme}-${width}.png`) });
+    // The menu follows the tile in tab order and offers naming and deletion.
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("button", { name: "Save background", exact: true })).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(remove).toBeFocused();
+    await expect(menu).toBeFocused();
+    await page.keyboard.press("Enter");
+    const actions = page.getByRole("menu", { name: "More actions", exact: true });
+    await expect(actions.getByRole("menuitem")).toHaveText(["Name", "Delete"]);
+    await page.keyboard.press("Escape");
+    await expect(actions).toHaveCount(0);
+    await expect(menu).toBeFocused();
   });
 }
 
@@ -531,11 +578,15 @@ test("appearance selection controls respond to touch", async ({ browser }) => {
   await page.getByRole("tab", { name: "Background", exact: true }).tap();
   await layerRow(page, "Chat background").tap();
   const image = page.getByRole("button", { name: "Image", exact: true });
-  const remove = page.getByRole("button", { name: "Delete image" });
-  await expect(remove).toHaveCSS("opacity", "0");
+  // Touch has no hover: the card menu is always shown in its own slot.
+  const menu = page.getByRole("button", { name: "More actions · Image", exact: true });
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveCSS("opacity", "1");
   await image.tap();
-  await expect(remove).toHaveCSS("opacity", "1");
-  await expect(image).toHaveCSS("box-shadow", /2px/);
+  // The applied card is marked current; ActionHost paints its selected fill on the card.
+  await expect(image).toHaveAttribute("aria-current", "true");
+  await menu.tap();
+  await expect(page.getByRole("menuitem", { name: "Delete", exact: true })).toBeVisible();
   await context.close();
 });
 
@@ -705,8 +756,19 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/tests/browser/settings/settings.html?dropzoneProbe&theme=${theme}&lang=en`);
-    const buttons = page.locator("main button");
-    await expect(buttons).toHaveCount(3);
+    // Empty and busy zones are the one chooser button; a set image is a plain framed preview
+    // (Replace and Remove sit beside it), so it is not a second "Choose background" button.
+    const zones = page.locator("main > div > :first-child");
+    await expect(zones).toHaveCount(3);
+    await expect(page.locator("main").getByRole("button")).toHaveCount(2);
+    // The busy zone announces its loading label instead of a second "Choose background".
+    await expect(
+      page.locator("main").getByRole("button", { name: "Choose background", exact: true }),
+    ).toHaveCount(1);
+    await expect(zones.nth(0)).toHaveAccessibleName("Choose background");
+    await expect(zones.nth(1)).not.toHaveAttribute("role", /.+/);
+    expect(await zones.nth(1).evaluate((el) => el.tagName)).toBe("DIV");
+    const buttons = zones;
     const read = (i: number) =>
       buttons.nth(i).evaluate((el) => {
         const s = getComputedStyle(el),
@@ -773,7 +835,9 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.getByRole("tab", { name: "Background", exact: true }).click();
     await layerRow(page, "Color").click();
     const button = page.getByRole("button", { name: "Color 1", exact: true });
-    const swatch = button.locator("span[aria-hidden]");
+    // The chip's color dot (the button also has an aria-hidden icon wrapper).
+    const swatch = button.locator('span[data-surface-variant="user-color"]');
+    await expect(button).toHaveText(/^#[0-9A-F]{6}$/);
     await expect(swatch).toHaveCSS("border-top-width", "2px");
     await expect(swatch).toHaveCSS("border-top-left-radius", "50%");
     const dial = page.getByRole("slider", { name: "Gradient angle", exact: true });
@@ -882,7 +946,18 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await search.fill("Interface font");
     await expect(page.getByRole("option").first()).toContainText("Interface font");
     await search.press("Enter");
-    const group = page.locator('[data-setting-id="interface-font"]');
+    // "Interface font" is now the Font row inside the Interface font group (with Text size and
+    // Text color), so the search lands on that row.
+    const fontRow = page.locator('[data-setting-id="interface-font"]');
+    await expect(fontRow).toHaveAttribute("data-revealed", "true");
+    await expect(fontRow).toBeVisible();
+    await expect(fontRow.getByRole("button", { name: /^Interface font:/ })).toBeVisible();
+    // A whole group still reveals as a group: the Code font group.
+    await page.getByRole("button", { name: "Search settings", exact: true }).click();
+    await search.fill("Monospace font");
+    await expect(page.getByRole("option").first()).toContainText("Monospace font");
+    await search.press("Enter");
+    const group = page.locator('[data-setting-id="monospace-font"]');
     await expect(group).toHaveAttribute("data-revealed", "true");
     // The reveal switches Appearance to the tab that holds the group; wait for it to be shown.
     await expect(group).toBeVisible();

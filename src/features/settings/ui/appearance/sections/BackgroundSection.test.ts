@@ -4,6 +4,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
+import { WORKSPACE_BACKGROUND_DEFAULT } from "../../../model/workspaceBackground";
+import { GradientStrip } from "../controls/GradientStrip";
 import { generatorSession } from "../controls/themeGeneratorSession";
 import { ChatBackgroundCard } from "./BackgroundSection";
 
@@ -17,6 +19,53 @@ const host = document.createElement("div");
 document.body.append(host);
 const root = createRoot(host);
 afterEach(() => act(() => root.render(null)));
+
+it("offers exactly one file chooser when no background is set", async () => {
+  const choose = vi.fn(async () => "/next.png");
+  const appearance = {
+    preferences: APPEARANCE_DEFAULTS,
+    chatBackgroundPath: null,
+    chatBackgroundBlur: 0,
+    chatBackgroundEmptyOpacity: 0.3,
+    chatBackgroundSessionOpacity: 0.1,
+    onChooseChatBackground: choose,
+  } as unknown as AppearanceSettings;
+  act(() => root.render(createElement(ChatBackgroundCard, { appearance })));
+  const buttons = [...host.querySelectorAll("button")].filter(
+    (button) =>
+      (button.getAttribute("aria-label") ?? button.textContent?.trim()) === "Choose background",
+  );
+  expect(buttons).toHaveLength(1);
+  await act(async () => buttons[0].click());
+  expect(choose).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["solid", 1],
+  ["linear", 3],
+  ["radial", 3],
+  ["mesh", 3],
+] as const)("shows the editable color stops for %s backgrounds", async (style, count) => {
+  await act(() =>
+    root.render(
+      createElement(GradientStrip, {
+        value: {
+          ...WORKSPACE_BACKGROUND_DEFAULT,
+          style,
+          colors: ["#1a2b3c", "#000000", "#12abef"],
+        },
+        onChange: vi.fn(),
+      }),
+    ),
+  );
+  const chips = [...host.querySelectorAll('button[data-button-variant="chip"]')];
+  expect(chips).toHaveLength(count);
+  expect(chips[0].getAttribute("aria-label")).toBe("Color 1");
+  expect(chips[0].textContent).toContain("#1A2B3C");
+  expect(Boolean(host.querySelector('[role="slider"][aria-valuetext="135°"]'))).toBe(
+    style === "linear",
+  );
+});
 
 it("previews image blur during a drag and saves only on release", async () => {
   const save = vi.fn();
@@ -51,7 +100,7 @@ it("previews image blur during a drag and saves only on release", async () => {
   }
 });
 
-it.each(["Choose background", "Remove", "Reset background settings"])(
+it.each(["Replace", "Remove", "Reset background settings"])(
   "revokes old generated-image intent on %s",
   async (label) => {
     const choose = vi.fn(async () => "/next.png");
@@ -82,7 +131,7 @@ it.each(["Choose background", "Remove", "Reset background settings"])(
     expect(button, label).toBeDefined();
     await act(async () => button!.click());
     expect(generatorSession.selected()).toBeNull();
-    if (label === "Choose background") expect(choose).toHaveBeenCalledOnce();
+    if (label === "Replace") expect(choose).toHaveBeenCalledOnce();
     if (label === "Remove") expect(remove).toHaveBeenCalledOnce();
   },
 );

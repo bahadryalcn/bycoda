@@ -22,6 +22,17 @@ import {
   type FileRefTone,
 } from "../../../shared/lib/fileReferenceKind";
 import { APPEARANCE_CHOICES, APPEARANCE_RANGES } from "./themeRanges";
+import {
+  TEXT_COLOR_CUSTOM_DEFAULT,
+  TEXT_COLOR_DEFAULT,
+  TEXT_COLOR_SOURCES,
+  deriveThemeTextSurfaces,
+  normalizeTextColorCustom,
+  resolveTextInk,
+  type TextColorSource,
+} from "./textInk";
+
+export { TEXT_COLOR_CUSTOM_DEFAULT, TEXT_COLOR_DEFAULT, TEXT_COLOR_SOURCES, type TextColorSource };
 
 export const APPEARANCE_PREFERENCES_EVENT = "bycoda.appearancePreferencesChanged";
 const KEY = "bycoda.appearancePreferences.v1";
@@ -79,6 +90,9 @@ export const APPEARANCE_DEFAULTS = {
   ...FILE_TONE_DEFAULTS,
   transcriptFileRefs: "plain" as FileRefStyle,
   interfaceFont: "System",
+  interfaceTextSize: APPEARANCE_RANGES.interfaceTextSize.default,
+  textColor: TEXT_COLOR_DEFAULT,
+  textColorCustom: TEXT_COLOR_CUSTOM_DEFAULT,
   codeFont: "System",
   codeSize: 13,
   codeTheme: "github",
@@ -114,6 +128,12 @@ export const APPEARANCE_DEFAULTS = {
 } as const;
 export type AppearancePreferences = Record<FileToneField, FileRefTone> & {
   interfaceFont: string;
+  /** Base interface body size in px (13-16, default 14); scales `--ui-font-*` via `--ui-type-scale`. */
+  interfaceTextSize: number;
+  /** Primary UI text ink source: follow the theme, force neutral ink, or tint from a custom hue. */
+  textColor: TextColorSource;
+  /** Saved `#rrggbb` seed for custom text ink; lightness and contrast stay scheme-owned. */
+  textColorCustom: string;
   codeFont: string;
   codeSize: number;
   codeTheme: "github" | "dracula";
@@ -201,6 +221,16 @@ export function normalizeAppearancePreferences(
   const value = { ...input, ...transcriptFieldsFromLegacy(input) };
   return {
     interfaceFont: normalizeFontPreference(value.interfaceFont),
+    interfaceTextSize: inRange(
+      "interfaceTextSize",
+      value.interfaceTextSize,
+      APPEARANCE_DEFAULTS.interfaceTextSize,
+    ),
+    textColor: oneOf(TEXT_COLOR_SOURCES, value.textColor, APPEARANCE_DEFAULTS.textColor),
+    textColorCustom: normalizeTextColorCustom(
+      value.textColorCustom,
+      APPEARANCE_DEFAULTS.textColorCustom,
+    ),
     codeFont: normalizeFontPreference(value.codeFont),
     codeSize: bounded(
       value.codeSize,
@@ -335,6 +365,97 @@ export function terminalFontFamily(
   return resolveFontFamily(value.terminalFont) ?? "";
 }
 
+const TEXT_INK_PROPERTIES = ["--ui-text-ink", "--ui-text-ink-dark", "--ui-text-ink-light"] as const;
+
+function readRootNumber(root: HTMLElement, property: string, fallback: number): number {
+  const raw = root.style.getPropertyValue(property);
+  if (!raw) return fallback;
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/**
+ * Resolves and publishes contrast-safe primary text ink variables (`--ui-text-ink`,
+ * `--ui-text-ink-dark`, `--ui-text-ink-light`) without touching `--color-content`.
+ */
+export function applyTextInk(
+  value: Pick<
+    AppearancePreferences,
+    "textColor" | "textColorCustom" | "canvasBackground" | "contrast" | "surfaceContrast"
+  >,
+) {
+  const root = document.documentElement;
+  root.dataset.textColor = value.textColor;
+  if (value.textColor === "custom") {
+    root.dataset.textColorCustom = value.textColorCustom;
+  } else {
+    delete root.dataset.textColorCustom;
+  }
+  if (value.textColor === "theme") {
+    for (const property of TEXT_INK_PROPERTIES) root.style.removeProperty(property);
+    return null;
+  }
+  const scheme: "dark" | "light" = root.classList.contains("theme-light") ? "light" : "dark";
+  const surfaces = deriveThemeTextSurfaces({
+    hue: readRootNumber(root, "--theme-hue", 216),
+    saturation: readRootNumber(root, "--theme-saturation", 24),
+    darkLightness: readRootNumber(root, "--theme-dark-lightness", 4),
+    canvasBackground: value.canvasBackground,
+    surfaceContrast: value.surfaceContrast,
+  });
+  const darkInk = resolveTextInk({
+    source: value.textColor,
+    customColor: value.textColorCustom,
+    scheme: "dark",
+    canvasHex: surfaces.dark.canvasHex,
+    cardHex: surfaces.dark.cardHex,
+    contrast: value.contrast,
+  });
+  const lightInk = resolveTextInk({
+    source: value.textColor,
+    customColor: value.textColorCustom,
+    scheme: "light",
+    canvasHex: surfaces.light.canvasHex,
+    cardHex: surfaces.light.cardHex,
+    contrast: value.contrast,
+  });
+  const active = scheme === "light" ? lightInk : darkInk;
+  if (!active || !darkInk || !lightInk) {
+    for (const property of TEXT_INK_PROPERTIES) root.style.removeProperty(property);
+    return null;
+  }
+  root.style.setProperty("--ui-text-ink", active.hex);
+  root.style.setProperty("--ui-text-ink-dark", darkInk.hex);
+  root.style.setProperty("--ui-text-ink-light", lightInk.hex);
+  return active;
+}
+
+/** Re-resolves the active text ink when theme scheme, tint, dark lightness, or canvas tone changes. */
+export function refreshTextInk() {
+  const root = document.documentElement;
+  const saved = loadAppearancePreferences();
+  const liveSource = root.dataset.textColor;
+  const textColor: TextColorSource =
+    liveSource === "theme" || liveSource === "neutral" || liveSource === "custom"
+      ? liveSource
+      : saved.textColor;
+  const liveCustom = root.dataset.textColorCustom;
+  const textColorCustom =
+    typeof liveCustom === "string"
+      ? normalizeTextColorCustom(liveCustom, saved.textColorCustom)
+      : saved.textColorCustom;
+  const liveCanvas = root.dataset.canvasBackgroundPreference;
+  const canvasBackground: CanvasBackground =
+    liveCanvas === "pure" || liveCanvas === "tinted" ? liveCanvas : saved.canvasBackground;
+  return applyTextInk({
+    textColor,
+    textColorCustom,
+    canvasBackground,
+    contrast: saved.contrast,
+    surfaceContrast: saved.surfaceContrast,
+  });
+}
+
 export function applyAppearancePreferences(value: AppearancePreferences) {
   const root = document.documentElement;
   root.classList.toggle("chat-background-layer-off", value.chatBackgroundLayer === false);
@@ -377,6 +498,14 @@ export function applyAppearancePreferences(value: AppearancePreferences) {
   preloadBundledFont(resolveFontFamily(value.interfaceFont));
   preloadBundledFont(resolveFontFamily(value.codeFont));
   preloadBundledFont(terminalFontFamily(value));
+  // Unitless multiplier the `--ui-font-*` tokens read; default 14px leaves the property unset.
+  if (value.interfaceTextSize === APPEARANCE_DEFAULTS.interfaceTextSize)
+    root.style.removeProperty("--ui-type-scale");
+  else
+    root.style.setProperty(
+      "--ui-type-scale",
+      String(value.interfaceTextSize / APPEARANCE_DEFAULTS.interfaceTextSize),
+    );
   root.dataset.codeLigatures = value.codeLigatures ? "on" : "off";
   root.style.setProperty("--appearance-code-size", `${value.codeSize}px`);
   root.style.setProperty("--appearance-stroke-strength", `${(7 * value.contrast) / 100}%`);
@@ -398,6 +527,7 @@ export function applyAppearancePreferences(value: AppearancePreferences) {
   root.toggleAttribute("data-stripe-sessions", value.stripedSessions);
   root.toggleAttribute("data-stripe-session-folders", value.stripedSessionFolders);
   root.dataset.rowStripeTone = value.rowStripeTone;
+  applyTextInk(value);
 }
 export function saveAppearancePreferences(
   value: AppearancePreferences,

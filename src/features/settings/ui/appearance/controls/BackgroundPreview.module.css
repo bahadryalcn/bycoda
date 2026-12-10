@@ -11,7 +11,7 @@
 }
 .stage {
   position: relative;
-  height: 10rem;
+  block-size: clamp(7rem, 18vw, 10rem);
   overflow: hidden;
   border-radius: var(--ui-radius-panel);
   border: 1px solid var(--ui-pane-border);

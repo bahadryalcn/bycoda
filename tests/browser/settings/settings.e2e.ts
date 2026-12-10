@@ -102,22 +102,36 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .click();
     const group = page.locator('[data-setting-id="chat-background"]');
     await expect(group).toBeVisible();
-    await expect(
-      group.getByRole("button", { name: "Choose background", exact: true }).last(),
-    ).toBeVisible();
-    await expect(group.locator("iframe")).toHaveCount(1);
+    // A set background offers Replace and Remove; the empty "Choose background" tile is gone.
+    await expect(group.getByRole("button", { name: "Replace", exact: true })).toBeVisible();
+    await expect(group.getByRole("button", { name: "Choose background", exact: true })).toHaveCount(
+      0,
+    );
+    // Library cards draw their own scene thumbnails, so count only the applied background's frame.
+    const appliedFrames = () =>
+      group
+        .locator("iframe")
+        .evaluateAll(
+          (frames) => frames.filter((frame) => !frame.closest('[aria-label="Library"]')).length,
+        );
+    await expect.poll(appliedFrames).toBe(1);
     await group.screenshot({
       path: `temp/verification/custom-backgrounds/appearance-${theme}-${width}.png`,
     });
     await group.getByRole("button", { name: "Remove", exact: true }).click();
-    await expect(group.locator("iframe")).toHaveCount(0);
+    await expect.poll(appliedFrames).toBe(0);
+    // The empty state has exactly one chooser: the drop tile, with no second button beside it.
+    await expect(group.getByRole("button", { name: "Choose background", exact: true })).toHaveCount(
+      1,
+    );
+    await expect(group.getByRole("button", { name: "Replace", exact: true })).toHaveCount(0);
     // The library keeps a removed background, so it can be applied again from there.
     await group
       .getByRole("list", { name: "Library", exact: true })
       .getByRole("button", { name: "Live scene", exact: true })
       .first()
       .click();
-    await expect(group.locator("iframe")).toHaveCount(1);
+    await expect.poll(appliedFrames).toBe(1);
     await page.goto(`${base}&backgroundProject`);
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(page.locator("iframe")).toHaveCount(1);
@@ -402,7 +416,16 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       library.getByRole("button", { name: "Original lake · Live scene", exact: true }),
     ).toBeVisible();
     const before = await page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath"));
-    await library.getByRole("button", { name: "Rename: Original lake", exact: true }).click();
+    // Each library card names or renames its media from its one menu, never a per-card button.
+    const libraryAction = async (card: string, action: "Name" | "Rename") => {
+      await library.getByRole("button", { name: `More actions · ${card}`, exact: true }).click();
+      await page.getByRole("menuitem", { name: action, exact: true }).click();
+    };
+    await expect(library.getByRole("button", { name: /^Rename: / })).toHaveCount(0);
+    await expect(library.getByRole("button", { name: "Save background", exact: true })).toHaveCount(
+      0,
+    );
+    await libraryAction("Original lake · Live scene", "Rename");
     let dialog = page.getByRole("dialog", { name: "Rename", exact: true });
     await dialog.getByLabel("Design name", { exact: true }).fill("Night lake");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -411,10 +434,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     ).toBeVisible();
     // The global card lists backgrounds in the library only; the history picker is gone.
     await expect(group.getByRole("button", { name: /^Backgrounds:/ })).toHaveCount(0);
-    const video = library
-      .getByRole("listitem")
-      .filter({ has: page.getByRole("button", { name: "Video", exact: true }) });
-    await video.getByRole("button", { name: "Save background", exact: true }).click();
+    await libraryAction("Video", "Name");
     dialog = page.getByRole("dialog", { name: "Save background", exact: true });
     await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
     await dialog.getByLabel("Design name", { exact: true }).fill("Quiet video");
@@ -422,7 +442,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(
       library.getByRole("button", { name: "Quiet video · Video", exact: true }),
     ).toBeVisible();
-    await library.getByRole("button", { name: "Rename: Night lake", exact: true }).click();
+    await libraryAction("Night lake · Live scene", "Rename");
     dialog = page.getByRole("dialog", { name: "Rename", exact: true });
     await dialog.getByLabel("Design name", { exact: true }).fill("Moon lake");
     await page.evaluate(() => {
@@ -647,9 +667,49 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.locator("html").evaluate((root) => {
       root.toggleAttribute("data-performance-no-blur", false);
     });
-    await page.getByRole("radio", { name: "Plain", exact: true }).first().click();
+    // "Plain" also names a File references choice, so the backdrop choice is scoped to the preview.
+    await page
+      .getByRole("radiogroup", { name: "Preview backdrop", exact: true })
+      .getByRole("radio", { name: "Plain", exact: true })
+      .click();
     await expect(column).toHaveCSS("backdrop-filter", "none");
     await expect(preview).toHaveCSS("--transcript-chrome-ink-floor", "0%");
+    // The backdrop choice leaves the File references choice alone.
+    const fileRefs = page
+      .locator('[data-setting-id="transcript-file-refs"]')
+      .getByRole("radiogroup", { name: "File references", exact: true });
+    await expect(fileRefs.getByRole("radio", { checked: true })).toHaveCount(1);
+    // The chat topic splits into four groups beside the sticky transcript preview.
+    const chat = page.locator('[data-appearance-topic="chat"]');
+    await expect(chat.locator(".settings-section-title")).toHaveText([
+      "Reading surface",
+      "Text and messages",
+      "File references",
+      "Layout",
+    ]);
+    // Eight file tones sit in a compact 4×2 grid (2×4 in a narrow pane), not one tall list.
+    const tones = chat.locator('[data-setting-id^="file-tone-"]');
+    await expect(tones).toHaveCount(8);
+    const toneGrid = await tones.evaluateAll((cells) => ({
+      columns: new Set(cells.map((cell) => Math.round(cell.getBoundingClientRect().left))).size,
+      rows: new Set(cells.map((cell) => Math.round(cell.getBoundingClientRect().top))).size,
+    }));
+    expect([
+      [4, 2],
+      [2, 4],
+    ]).toContainEqual([toneGrid.columns, toneGrid.rows]);
+    await expect(tones.locator('[aria-haspopup="listbox"]')).toHaveCount(8);
+    // No empty feedback strip trails the topic when nothing failed to save.
+    const emptyTrailing = await chat
+      .locator(".appearance-section-body")
+      .evaluate((body) =>
+        [...body.children]
+          .filter(
+            (child) => !child.textContent?.trim() && !child.querySelector("img, canvas, iframe"),
+          )
+          .map((child) => child.className),
+      );
+    expect(emptyTrailing).toEqual([]);
   });
 }
 
@@ -663,7 +723,15 @@ for (const { theme, width } of themeByWidth([1280])) {
     await openAppearanceTab(page, "Motion");
     const row = page.locator('[data-setting-id="working-indicator-style"]');
     const sweep = row.getByRole("radio", { name: "Sweep", exact: true });
-    await expect(row.getByRole("radio")).toHaveCount(7);
+    // Off is the switch, so the style row lists only the six animations.
+    const enabled = page
+      .locator('[data-setting-id="working-animation-enabled"]')
+      .getByRole("switch", { name: "Working animation", exact: true });
+    await expect(enabled).toBeChecked();
+    await expect(row.getByRole("radio")).toHaveCount(6);
+    await expect(row.getByRole("radio", { name: "Off", exact: true })).toHaveCount(0);
+    for (const name of ["Pulse", "Sweep", "Glow", "Ripple", "Beacon", "Steady"])
+      await expect(row.getByRole("radio", { name, exact: true })).toHaveCount(1);
     await sweep.click();
     await expect(sweep).toBeChecked();
     await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
@@ -679,9 +747,59 @@ for (const { theme, width } of themeByWidth([1280])) {
     }
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect.poll(animation).toBe("none");
+    // The switch turns the animation off and back on to the style in use before.
+    await enabled.click();
+    await expect(enabled).not.toBeChecked();
+    await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "off");
+    await expect(sweep).toBeDisabled();
+    await enabled.click();
+    await expect(enabled).toBeChecked();
+    await expect(sweep).toBeChecked();
     await page.reload();
     await openAppearanceTab(page, "Motion");
     await expect(sweep).toBeChecked();
+  });
+}
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`interface and motion topic layout ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en&appearanceGeneration`,
+    );
+    await openAppearanceTab(page, "Interface");
+    // Diff colors are three stacked palette cards on one line.
+    const diff = page
+      .locator('[data-setting-id="diff-colors"]')
+      .getByRole("radiogroup", { name: "Diff colors", exact: true });
+    await expect(diff.getByRole("radio")).toHaveCount(3);
+    const diffGrid = await diff.getByRole("radio").evaluateAll((cards) => ({
+      columns: new Set(cards.map((card) => Math.round(card.getBoundingClientRect().left))).size,
+      rows: new Set(cards.map((card) => Math.round(card.getBoundingClientRect().top))).size,
+    }));
+    expect(diffGrid).toEqual({ columns: 3, rows: 1 });
+    // The session list toggle names what it shows; the bare "Providers" label is gone.
+    const providers = page.locator('[data-setting-id="session-list-providers"]');
+    await expect(
+      providers.getByRole("switch", { name: "Show provider and model", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Providers", exact: true })).toHaveCount(0);
+    await openAppearanceTab(page, "Motion");
+    // Creating a motion preset is the Agent crew group's header action.
+    const crew = page
+      .locator(".settings-group")
+      .filter({ has: page.getByRole("heading", { name: "Agent crew", exact: true }) });
+    await expect(
+      crew
+        .locator(".settings-group-heading")
+        .getByRole("button", { name: "Create motion preset", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .locator('[data-appearance-topic="motion"]')
+        .getByRole("button", { name: "Create motion preset", exact: true }),
+    ).toHaveCount(1);
   });
 }
 
@@ -1012,7 +1130,18 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await group.getByRole("button", { name: "Ocean", exact: true }).click();
     await expect.poll(stored).toMatchObject({ enabled: true });
     const type = group.getByRole("radiogroup", { name: "Gradient type", exact: true });
+    // The bar is a pure preview; its colors are hex chips below it: one for Solid, three otherwise.
+    const chips = group.getByRole("button", { name: /^Color \d$/ });
+    await type.getByRole("radio", { name: "Solid", exact: true }).click();
+    await expect(chips).toHaveCount(1);
+    await expect(chips.first()).toHaveText(/^#[0-9A-F]{6}$/);
     await type.getByRole("radio", { name: "Linear", exact: true }).click();
+    await expect(chips).toHaveCount(3);
+    await expect(chips).toHaveText([/^#[0-9A-F]{6}$/, /^#[0-9A-F]{6}$/, /^#[0-9A-F]{6}$/]);
+    const chipBoxes = await chips.evaluateAll((nodes) =>
+      nodes.map((node) => Math.round(node.getBoundingClientRect().top)),
+    );
+    expect(new Set(chipBoxes).size).toBe(1);
     const dial = group.getByRole("slider", { name: "Gradient angle", exact: true });
     const initial = (await stored()).angle;
     await dial.press("ArrowRight");
@@ -1021,6 +1150,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const angle = (await stored()).angle;
     await type.getByRole("radio", { name: "Radial", exact: true }).click();
     await expect(dial).toHaveCount(0);
+    await expect(chips).toHaveCount(3);
     expect((await stored()).angle).toBe(angle);
     await type.getByRole("radio", { name: "Linear", exact: true }).click();
     await group.getByRole("button", { name: "Color 1", exact: true }).click();
@@ -1299,7 +1429,15 @@ test("appearance topics stay visible and support search into nested controls", a
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/settings/settings.html?section=appearance&theme=dark&lang=en");
   const topics = page.getByRole("tablist", { name: "Appearance", exact: true }).getByRole("tab");
-  await expect(topics).toHaveCount(6);
+  await expect(topics).toHaveText([
+    "Theme",
+    "Background",
+    "Interface",
+    "Chat",
+    "Typography",
+    "Motion",
+    "Community",
+  ]);
   await page.screenshot({ path: testInfo.outputPath("appearance-overview-dark.png") });
   await openAppearanceTab(page, "Typography");
   await expect(page.locator('[data-setting-id="code-font-size"]')).toBeVisible();
@@ -1341,7 +1479,7 @@ test("appearance topics stay visible and support search into nested controls", a
   await page.goto("/tests/browser/settings/settings.html?section=appearance&theme=light&lang=tr");
   await expect(
     page.getByRole("tablist", { name: "Görünüm", exact: true }).getByRole("tab"),
-  ).toHaveCount(6);
+  ).toHaveCount(7);
   await page.screenshot({ path: testInfo.outputPath("appearance-overview-light-tr.png") });
 });
 

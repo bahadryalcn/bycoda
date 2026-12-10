@@ -1,26 +1,44 @@
-import { t, useLocale } from "../../../../../shared/i18n";
+import { useT } from "../../../../../shared/i18n";
 import { NumberField } from "../../../../../shared/ui/NumberField";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
+import { APPEARANCE_RANGES } from "../../../model/themeRanges";
 import { Group, Row, Segmented, Toggle } from "../../../../../shared/ui/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { FontPicker } from "./FontPicker";
 import { useNumberDraft } from "./useNumberDraft";
 
-/** Code font picker, size, ligatures and code theme. The sample lives in the live preview. */
+/** Code font picker, size, ligatures and code theme; the sample lives in the sticky specimen dock. */
 export function CodeFontGroup({ appearance: a }: { appearance: AppearanceSettings }) {
-  useLocale();
+  const t = useT();
   const p = a.preferences;
   const d = APPEARANCE_DEFAULTS;
   const codeSize = useNumberDraft(p.codeSize, (size) => a.onPreferences({ ...p, codeSize: size }));
+  const modified =
+    p.codeFont !== d.codeFont ||
+    p.codeSize !== d.codeSize ||
+    p.codeLigatures !== d.codeLigatures ||
+    p.codeTheme !== d.codeTheme;
   return (
     <Group
       id="monospace-font"
       title={t("Code font")}
-      modified={p.codeFont !== d.codeFont || p.codeSize !== d.codeSize}
-      onReset={() => a.onPreferences({ ...p, codeFont: d.codeFont, codeSize: d.codeSize })}
+      modified={modified}
+      onReset={() =>
+        a.onPreferences({
+          ...p,
+          codeFont: d.codeFont,
+          codeSize: d.codeSize,
+          codeLigatures: d.codeLigatures,
+          codeTheme: d.codeTheme,
+        })
+      }
       resetLabel={t("Reset code font")}
     >
-      <Row label={t("Font")}>
+      <Row
+        label={t("Font")}
+        modified={p.codeFont !== d.codeFont}
+        onReset={() => a.onPreferences({ ...p, codeFont: d.codeFont })}
+      >
         <FontPicker
           label={t("Code font")}
           value={p.codeFont}
@@ -37,8 +55,8 @@ export function CodeFontGroup({ appearance: a }: { appearance: AppearanceSetting
         <NumberField
           label={t("Code font size")}
           hideLabel
-          min={11}
-          max={18}
+          min={APPEARANCE_RANGES.codeSize.min}
+          max={APPEARANCE_RANGES.codeSize.max}
           step={1}
           {...codeSize}
         />

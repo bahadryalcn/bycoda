@@ -1,11 +1,21 @@
-import type { CSSProperties } from "react";
+import { useContext, type CSSProperties } from "react";
 import { formatNumber, t, useLocale } from "../../../../../shared/i18n";
 import {
   FILE_REF_KINDS,
   FILE_REF_TONES,
   type FileRefTone,
 } from "../../../../../shared/lib/fileReferenceKind";
-import { Row, Segmented, Select } from "../../../../../shared/ui/settings";
+import { FieldLabel } from "../../../../../shared/ui/Field";
+import {
+  Group,
+  RevealedSetting,
+  Row,
+  Segmented,
+  Select,
+  SettingResetButton,
+  settingDomId,
+} from "../../../../../shared/ui/settings";
+import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { FILE_KIND_LABELS } from "../../../model/appearanceSettingsIndex";
 import {
   APPEARANCE_DEFAULTS,
@@ -16,6 +26,7 @@ import {
 import { APPEARANCE_RANGES } from "../../../model/themeRanges";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { DraftSlider } from "./DraftSlider";
+import styles from "./TranscriptPreview.module.css";
 
 export type SliderField =
   | "transcriptSurfaceOpacity"
@@ -38,30 +49,28 @@ const FILE_TONE_LABELS: Record<FileRefTone, () => string> = {
   neutral: () => t("Neutral"),
 };
 
-type PresetFields = Pick<
-  AppearancePreferences,
-  | "transcriptSurface"
-  | "transcriptSurfaceOpacity"
-  | "transcriptSurfaceBlur"
-  | "messageColor"
-  | "userMessageOpacity"
-  | "transcriptBodyInk"
-  | "transcriptChromeInk"
-  | "transcriptCards"
-  | "transcriptActions"
->;
-
-const PRESET_FIELDS = [
+const READING_SURFACE_FIELDS = [
   "transcriptSurface",
   "transcriptSurfaceOpacity",
   "transcriptSurfaceBlur",
   "messageColor",
+] as const;
+
+const TEXT_AND_MESSAGE_FIELDS = [
   "userMessageOpacity",
   "transcriptBodyInk",
   "transcriptChromeInk",
   "transcriptCards",
   "transcriptActions",
-] as const satisfies readonly (keyof AppearancePreferences)[];
+] as const;
+
+const FILE_REFERENCE_FIELDS = [
+  "transcriptFileRefs",
+  ...FILE_REF_KINDS.map((kind) => FILE_TONE_FIELDS[kind]),
+] as const;
+
+const PRESET_FIELDS = [...READING_SURFACE_FIELDS, ...TEXT_AND_MESSAGE_FIELDS] as const;
+type PresetFields = Pick<AppearancePreferences, (typeof PRESET_FIELDS)[number]>;
 
 const PRESET_BASE = Object.fromEntries(
   PRESET_FIELDS.map((field) => [field, APPEARANCE_DEFAULTS[field]]),
@@ -93,7 +102,7 @@ const PRESET_LABELS: Record<keyof typeof PRESETS | "custom", () => string> = {
 };
 
 /**
- * Reading presets, fine-tuning and file reference controls for the conversation view group.
+ * Reading surface, text and message, and file reference groups for Appearance > Chat.
  * Sliders preview through `onDraft` while dragging and save on release.
  */
 export function TranscriptViewGroup({
@@ -105,6 +114,7 @@ export function TranscriptViewGroup({
   onDraft: (change: Partial<Record<SliderField, number | undefined>>) => void;
 }) {
   useLocale();
+  const revealed = useContext(RevealedSetting);
   const { preferences, onPreferences, preferencesUnavailable } = appearance;
   const surfaceOff = preferences.transcriptSurface === "off";
   const set = (change: Partial<AppearancePreferences>) =>
@@ -113,6 +123,24 @@ export function TranscriptViewGroup({
     set({ [field]: APPEARANCE_DEFAULTS[field] });
   const modified = (field: keyof AppearancePreferences) =>
     preferences[field] !== APPEARANCE_DEFAULTS[field];
+  const groupReset = (fields: readonly (keyof AppearancePreferences)[]) => ({
+    modified: !preferencesUnavailable && fields.some(modified),
+    onReset: () =>
+      set(Object.fromEntries(fields.map((field) => [field, APPEARANCE_DEFAULTS[field]]))),
+  });
+  const fileReferencesPlain = preferences.transcriptFileRefs === "plain";
+  const fileTonesDisabled = preferencesUnavailable || fileReferencesPlain;
+  const toneOptions = FILE_REF_TONES.map((tone) => ({
+    value: tone,
+    label: FILE_TONE_LABELS[tone](),
+    icon: (
+      <span
+        aria-hidden="true"
+        className="file-ref-swatch"
+        style={{ "--file-ref-swatch": fileRefToneColor(tone) } as CSSProperties}
+      />
+    ),
+  }));
   const slider = (field: SliderField, label: string, format: (value: number) => string) => (
     <DraftSlider
       label={label}
@@ -142,192 +170,207 @@ export function TranscriptViewGroup({
     presetOptions.push({ value: "custom", label: PRESET_LABELS.custom() });
   return (
     <>
-      <Row id="transcript-preset" label={t("Reading look")}>
-        <Select
-          label={t("Reading look")}
-          hideLabel
-          value={activePreset}
-          options={presetOptions}
-          disabled={preferencesUnavailable}
-          onChange={(name) => {
-            const preset = PRESETS[name as keyof typeof PRESETS];
-            if (preset) set(preset);
-          }}
-        />
-      </Row>
-      <Row
-        id="transcript-surface"
-        label={t("Reading surface")}
-        info={t("Reply paints one surface per answer, Column one for the whole conversation.")}
-        modified={modified("transcriptSurface")}
-        onReset={reset("transcriptSurface")}
-      >
-        <Segmented
+      <Group title={t("Reading surface")} {...groupReset(READING_SURFACE_FIELDS)}>
+        <Row id="transcript-preset" label={t("Reading look")}>
+          <Select
+            label={t("Reading look")}
+            hideLabel
+            value={activePreset}
+            options={presetOptions}
+            disabled={preferencesUnavailable}
+            onChange={(name) => {
+              const preset = PRESETS[name as keyof typeof PRESETS];
+              if (preset) set(preset);
+            }}
+          />
+        </Row>
+        <Row
+          id="transcript-surface"
           label={t("Reading surface")}
-          value={preferences.transcriptSurface}
-          options={[
-            { value: "reply", label: t("Reply") },
-            { value: "column", label: t("Column") },
-            { value: "off", label: t("Off") },
-          ]}
-          disabled={preferencesUnavailable}
-          onChange={(transcriptSurface) => set({ transcriptSurface })}
-        />
-      </Row>
-      <Row
-        id="transcript-surface-opacity"
-        label={t("Surface opacity")}
-        dependsOn={!surfaceOff}
-        disabledReason={offReason}
-        modified={modified("transcriptSurfaceOpacity")}
-        onReset={reset("transcriptSurfaceOpacity")}
-      >
-        {slider("transcriptSurfaceOpacity", t("Surface opacity"), percent)}
-      </Row>
-      <Row
-        id="transcript-surface-blur"
-        label={t("Surface blur")}
-        info={t("Blur applies only over a background image.")}
-        dependsOn={!surfaceOff}
-        disabledReason={offReason}
-        modified={modified("transcriptSurfaceBlur")}
-        onReset={reset("transcriptSurfaceBlur")}
-      >
-        {slider("transcriptSurfaceBlur", t("Surface blur"), pixels)}
-      </Row>
-      <Row
-        id="chat-message-color"
-        label={t("Surface color")}
-        modified={modified("messageColor")}
-        onReset={reset("messageColor")}
-      >
-        <Segmented
+          info={t("Reply paints one surface per answer, Column one for the whole conversation.")}
+          modified={modified("transcriptSurface")}
+          onReset={reset("transcriptSurface")}
+        >
+          <Segmented
+            label={t("Reading surface")}
+            value={preferences.transcriptSurface}
+            options={[
+              { value: "reply", label: t("Reply") },
+              { value: "column", label: t("Column") },
+              { value: "off", label: t("Off") },
+            ]}
+            disabled={preferencesUnavailable}
+            onChange={(transcriptSurface) => set({ transcriptSurface })}
+          />
+        </Row>
+        <Row
+          id="transcript-surface-opacity"
+          label={t("Surface opacity")}
+          dependsOn={!surfaceOff}
+          disabledReason={offReason}
+          modified={modified("transcriptSurfaceOpacity")}
+          onReset={reset("transcriptSurfaceOpacity")}
+        >
+          {slider("transcriptSurfaceOpacity", t("Surface opacity"), percent)}
+        </Row>
+        <Row
+          id="transcript-surface-blur"
+          label={t("Surface blur")}
+          info={t("Blur applies only over a background image.")}
+          dependsOn={!surfaceOff}
+          disabledReason={offReason}
+          modified={modified("transcriptSurfaceBlur")}
+          onReset={reset("transcriptSurfaceBlur")}
+        >
+          {slider("transcriptSurfaceBlur", t("Surface blur"), pixels)}
+        </Row>
+        <Row
+          id="chat-message-color"
           label={t("Surface color")}
-          value={preferences.messageColor}
-          options={[
-            { value: "theme", label: t("Theme") },
-            { value: "neutral", label: t("Neutral") },
-          ]}
-          disabled={preferencesUnavailable}
-          onChange={(messageColor) => set({ messageColor })}
-        />
-      </Row>
-      <Row
-        id="user-message-opacity"
-        label={t("Your message opacity")}
-        modified={modified("userMessageOpacity")}
-        onReset={reset("userMessageOpacity")}
-      >
-        {slider("userMessageOpacity", t("Your message opacity"), percent)}
-      </Row>
-      <Row
-        id="transcript-body-ink"
-        label={t("Reply text")}
-        info={t("Scaled by Contrast in Interface.")}
-        modified={modified("transcriptBodyInk")}
-        onReset={reset("transcriptBodyInk")}
-      >
-        {slider("transcriptBodyInk", t("Reply text"), percent)}
-      </Row>
-      <Row
-        id="transcript-chrome-ink"
-        label={t("Tool and action text")}
-        info={t(
-          "A share of the reply text, so it is never brighter. Scaled by Contrast in Interface.",
-        )}
-        modified={modified("transcriptChromeInk")}
-        onReset={reset("transcriptChromeInk")}
-      >
-        {slider("transcriptChromeInk", t("Tool and action text"), percent)}
-      </Row>
-      <Row
-        id="transcript-cards"
-        label={t("Cards and code")}
-        modified={modified("transcriptCards")}
-        onReset={reset("transcriptCards")}
-      >
-        <Segmented
+          modified={modified("messageColor")}
+          onReset={reset("messageColor")}
+        >
+          <Segmented
+            label={t("Surface color")}
+            value={preferences.messageColor}
+            options={[
+              { value: "theme", label: t("Theme") },
+              { value: "neutral", label: t("Neutral") },
+            ]}
+            disabled={preferencesUnavailable}
+            onChange={(messageColor) => set({ messageColor })}
+          />
+        </Row>
+      </Group>
+      <Group title={t("Text and messages")} {...groupReset(TEXT_AND_MESSAGE_FIELDS)}>
+        <Row
+          id="user-message-opacity"
+          label={t("Your message opacity")}
+          modified={modified("userMessageOpacity")}
+          onReset={reset("userMessageOpacity")}
+        >
+          {slider("userMessageOpacity", t("Your message opacity"), percent)}
+        </Row>
+        <Row
+          id="transcript-body-ink"
+          label={t("Reply text")}
+          info={t("Scaled by Contrast in Interface.")}
+          modified={modified("transcriptBodyInk")}
+          onReset={reset("transcriptBodyInk")}
+        >
+          {slider("transcriptBodyInk", t("Reply text"), percent)}
+        </Row>
+        <Row
+          id="transcript-chrome-ink"
+          label={t("Tool and action text")}
+          info={t(
+            "A share of the reply text, so it is never brighter. Scaled by Contrast in Interface.",
+          )}
+          modified={modified("transcriptChromeInk")}
+          onReset={reset("transcriptChromeInk")}
+        >
+          {slider("transcriptChromeInk", t("Tool and action text"), percent)}
+        </Row>
+        <Row
+          id="transcript-cards"
           label={t("Cards and code")}
-          value={preferences.transcriptCards}
-          options={[
-            { value: "inset", label: t("Inset") },
-            { value: "outline", label: t("Outline") },
-            { value: "solid", label: t("Solid") },
-          ]}
-          disabled={preferencesUnavailable}
-          onChange={(transcriptCards) => set({ transcriptCards })}
-        />
-      </Row>
-      <Row
-        id="transcript-actions"
-        label={t("Message actions")}
-        info={t("The last reply and keyboard focus always show them.")}
-        modified={modified("transcriptActions")}
-        onReset={reset("transcriptActions")}
-      >
-        <Segmented
+          modified={modified("transcriptCards")}
+          onReset={reset("transcriptCards")}
+        >
+          <Segmented
+            label={t("Cards and code")}
+            value={preferences.transcriptCards}
+            options={[
+              { value: "inset", label: t("Inset") },
+              { value: "outline", label: t("Outline") },
+              { value: "solid", label: t("Solid") },
+            ]}
+            disabled={preferencesUnavailable}
+            onChange={(transcriptCards) => set({ transcriptCards })}
+          />
+        </Row>
+        <Row
+          id="transcript-actions"
           label={t("Message actions")}
-          value={preferences.transcriptActions}
-          options={[
-            { value: "always", label: t("Always") },
-            { value: "hover", label: t("On hover") },
-          ]}
-          disabled={preferencesUnavailable}
-          onChange={(transcriptActions) => set({ transcriptActions })}
-        />
-      </Row>
-      <Row
-        id="transcript-file-refs"
-        label={t("File references")}
-        info={t("File and folder names in replies get an icon. Colored tints them by kind.")}
-        modified={modified("transcriptFileRefs")}
-        onReset={reset("transcriptFileRefs")}
-      >
-        <Segmented
+          info={t("The last reply and keyboard focus always show them.")}
+          modified={modified("transcriptActions")}
+          onReset={reset("transcriptActions")}
+        >
+          <Segmented
+            label={t("Message actions")}
+            value={preferences.transcriptActions}
+            options={[
+              { value: "always", label: t("Always") },
+              { value: "hover", label: t("On hover") },
+            ]}
+            disabled={preferencesUnavailable}
+            onChange={(transcriptActions) => set({ transcriptActions })}
+          />
+        </Row>
+      </Group>
+      <Group title={t("File references")} {...groupReset(FILE_REFERENCE_FIELDS)}>
+        <Row
+          id="transcript-file-refs"
           label={t("File references")}
-          value={preferences.transcriptFileRefs}
-          options={[
-            { value: "colored", label: t("Colored") },
-            { value: "plain", label: t("Plain") },
-          ]}
-          disabled={preferencesUnavailable}
-          onChange={(transcriptFileRefs) => set({ transcriptFileRefs })}
-        />
-      </Row>
-      {FILE_REF_KINDS.map((kind) => {
-        const field = FILE_TONE_FIELDS[kind];
-        return (
-          <Row
-            key={kind}
-            id={`file-tone-${kind}`}
-            label={FILE_KIND_LABELS[kind]()}
-            dependsOn={preferences.transcriptFileRefs === "colored"}
-            disabledReason={t("Turn on colored file references first")}
-            modified={modified(field)}
-            onReset={reset(field)}
-          >
-            <Select
-              label={FILE_KIND_LABELS[kind]()}
-              hideLabel
-              controlWidth="compact"
-              value={preferences[field]}
-              disabled={preferencesUnavailable}
-              options={FILE_REF_TONES.map((tone) => ({
-                value: tone,
-                label: FILE_TONE_LABELS[tone](),
-                icon: (
-                  <span
-                    aria-hidden="true"
-                    className="file-ref-swatch"
-                    style={{ "--file-ref-swatch": fileRefToneColor(tone) } as CSSProperties}
-                  />
-                ),
-              }))}
-              onChange={(tone) => set({ [field]: tone as FileRefTone })}
-            />
-          </Row>
-        );
-      })}
+          info={t("File and folder names in replies get an icon. Colored tints them by kind.")}
+          modified={modified("transcriptFileRefs")}
+          onReset={reset("transcriptFileRefs")}
+        >
+          <Segmented
+            label={t("File references")}
+            value={preferences.transcriptFileRefs}
+            options={[
+              { value: "colored", label: t("Colored") },
+              { value: "plain", label: t("Plain") },
+            ]}
+            disabled={preferencesUnavailable}
+            onChange={(transcriptFileRefs) => set({ transcriptFileRefs })}
+          />
+        </Row>
+        <Row label={t("Colors")} stacked>
+          <div className={styles.fileToneGrid} data-disabled={fileTonesDisabled || undefined}>
+            {FILE_REF_KINDS.map((kind) => {
+              const field = FILE_TONE_FIELDS[kind];
+              const id = `file-tone-${kind}`;
+              const controlId = `${settingDomId(id)}-select`;
+              const label = FILE_KIND_LABELS[kind]();
+              return (
+                <div
+                  key={kind}
+                  id={settingDomId(id)}
+                  data-setting-id={id}
+                  data-revealed={revealed === id || undefined}
+                  tabIndex={-1}
+                  {...surfaceAttributes({ radius: "none", reveal: "row" }, styles.fileToneCell)}
+                >
+                  <FieldLabel htmlFor={controlId} size="caption" tone="primary">
+                    {label}
+                  </FieldLabel>
+                  <div className={styles.fileToneControl}>
+                    <Select
+                      id={controlId}
+                      label={label}
+                      hideLabel
+                      fieldSize="sm"
+                      controlWidth="fill"
+                      value={preferences[field]}
+                      disabled={fileTonesDisabled}
+                      disabledReason={
+                        fileReferencesPlain ? t("Turn on colored file references first") : undefined
+                      }
+                      options={toneOptions}
+                      onChange={(tone) => set({ [field]: tone as FileRefTone })}
+                    />
+                  </div>
+                  {modified(field) ? (
+                    <SettingResetButton onReset={reset(field)} disabled={fileTonesDisabled} />
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </Row>
+      </Group>
     </>
   );
 }

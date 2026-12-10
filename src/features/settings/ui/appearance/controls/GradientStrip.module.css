@@ -5,21 +5,16 @@
 }
 .gradient {
   background-image: var(--gradient-image);
-  position: relative;
-  width: 100%;
-  min-width: 0;
-  height: 2rem;
+  block-size: 2rem;
 }
-.stop {
-  left: var(--stop-position);
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
+.stops {
+  display: flex;
+  gap: var(--ui-space-1);
 }
-.stopDot {
+.stops .stopDot {
   display: block;
-  width: 0.8rem;
-  height: 0.8rem;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
 }
 .controlRow {
   display: flex;

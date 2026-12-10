@@ -33,6 +33,13 @@ vi.mock("./sections/ChatSection", () => ({
 vi.mock("./sections/MotionSection", () => ({
   MotionSection: () => createElement("div", { id: "setting-tab-animations" }, "Motion setting"),
 }));
+vi.mock("./sections/CommunitySection", () => ({
+  CommunitySection: () =>
+    createElement("div", { id: "setting-community-appearances" }, "Community setting"),
+}));
+vi.mock("./community/AppearanceShareDialogs", () => ({
+  AppearanceShareDialogs: () => null,
+}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -63,9 +70,9 @@ afterEach(() => {
   container.remove();
 });
 
-it("renders six sections and keeps hidden controls mounted across tab switches", () => {
+it("renders seven sections and keeps hidden controls mounted across tab switches", () => {
   render();
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(6);
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(7);
   act(() => tab("Typography").click());
   const input = container.querySelector<HTMLButtonElement>("#setting-terminal-font")!;
   act(() => input.click());

@@ -51,7 +51,7 @@ const PREVIEW_REFERENCES = [
  * `styles/transcript-surface.css` styles it exactly as it styles the transcript; this file draws
  * only the frame and the backdrop. Not interactive: the content is `inert`.
  * @group display
- * @use Settings > Chat, above the reading presets.
+ * @use Settings > Appearance > Chat, in the live preview dock.
  * @avoid A second copy of reading rules: add them to styles/transcript-surface.css.
  */
 export function TranscriptPreview({
@@ -84,7 +84,7 @@ export function TranscriptPreview({
       <div className={styles.art} />
     );
   return (
-    <div className={styles.dock}>
+    <div className={styles.preview}>
       <div className={styles.toolbar}>
         <Text size="caption" weight="medium">
           {t("Preview")}

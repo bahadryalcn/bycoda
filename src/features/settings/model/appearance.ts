@@ -15,6 +15,7 @@ import {
   CANVAS_BACKGROUND_DEFAULT,
   initAppearancePreferences,
   loadAppearancePreferences,
+  refreshTextInk,
   type CanvasBackground,
 } from "./appearancePreferences";
 import {
@@ -463,6 +464,7 @@ export function applyThemeDarkLightness(value: number) {
   appliedTint.darkLightness = next;
   refreshAccentRoles();
   applyCanvasBackground();
+  refreshTextInk();
   return next;
 }
 
@@ -497,6 +499,7 @@ export function applyCanvasBackground(preference: CanvasBackground = currentCanv
   const next = pure ? "pure" : "tinted";
   if (root.dataset.canvasBackground === next) return pure;
   root.dataset.canvasBackground = next;
+  refreshTextInk();
   // The opaque native window behind the page follows the canvas it shows through resize gaps.
   if (nativeGlassReady) syncNativeGlass(isLightScheme() ? "light" : "dark");
   return pure;
@@ -511,6 +514,7 @@ export function applyThemeTint(hue: number, saturation: number) {
   appliedTint.saturation = nextSaturation;
   refreshAccentRoles();
   applyCanvasBackground();
+  refreshTextInk();
   return { hue: nextHue, saturation: nextSaturation };
 }
 
@@ -667,6 +671,7 @@ export function applyThemePreference(
     return next;
   }
   document.documentElement.classList.toggle("theme-light", next === "light");
+  refreshTextInk();
   if (nativeGlassReady) syncNativeGlass(next);
   window.dispatchEvent(new CustomEvent<ColorScheme>(SCHEME_CHANGE_EVENT, { detail: next }));
   const backgroundPath = loadChatBackgroundPath();

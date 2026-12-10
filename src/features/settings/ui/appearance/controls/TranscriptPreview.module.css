@@ -1,19 +1,8 @@
-/* Frame and sticky placement only; every reading rule comes from styles/transcript-surface.css,
+/* Preview frame only; every reading rule comes from styles/transcript-surface.css,
    keyed on [data-transcript-preview], so the preview cannot drift from the transcript. */
-.layout,
-.readingControls,
-.dock {
+.preview {
   display: grid;
   min-inline-size: 0;
-}
-
-.layout,
-.readingControls {
-  gap: var(--settings-group-gap);
-}
-
-.dock {
-  align-self: start;
   gap: var(--space-2);
 }
 
@@ -25,31 +14,43 @@
   gap: var(--space-2);
 }
 
-@container settings (min-width: 62rem) {
-  .layout {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-    grid-template-areas: "settings preview";
-  }
+.fileToneGrid {
+  display: grid;
+  inline-size: 100%;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2) var(--space-3);
+}
 
-  .readingControls {
-    grid-area: settings;
-  }
+.fileToneGrid[data-disabled] {
+  opacity: var(--ui-disabled-opacity);
+}
 
-  .dock {
-    grid-area: preview;
+@container settings-row (inline-size >= 18rem) {
+  .fileToneGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (min-height: 46rem) {
-  @container settings (min-width: 62rem) {
-    .dock {
-      position: sticky;
-      inset-block-start: calc(
-        var(--settings-page-bar-height, 0px) + var(--appearance-generator-height, 0px) +
-          var(--space-3)
-      );
-    }
+@container settings-row (inline-size >= 34rem) {
+  .fileToneGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+}
+
+.fileToneCell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: end;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.fileToneControl {
+  grid-column: 1 / -1;
+}
+
+.fileToneCell > button {
+  grid-area: 1 / 2;
 }
 
 .stage {

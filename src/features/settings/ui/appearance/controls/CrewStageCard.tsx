@@ -36,6 +36,7 @@ import {
 } from "../../../model/decorativeMotion";
 import { Group, Row, Toggle } from "../../../../../shared/ui/settings";
 import { resetCrew, resetMotion } from "../appearanceResets";
+import { DesignStudioButton } from "./DesignStudioButton";
 import "./CrewStageCard.css";
 
 /** Real ambient scene with its preference controls and independent reset scopes. */
@@ -64,6 +65,7 @@ export function CrewStageCard() {
     <>
       <Group
         title={t("Agent crew")}
+        action={<DesignStudioButton kind="motion" label={t("Create motion preset")} />}
         modified={
           visible !== CREW_SCENE_ENABLED_DEFAULT ||
           growth !== CREW_GROWTH_ENABLED_DEFAULT ||

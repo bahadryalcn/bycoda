@@ -1,0 +1,59 @@
+/* Placement only: the preview and the controls own their look. One column with the preview first
+   in a narrow pane, two columns with a sticky dock from 62rem of settings width. */
+.layout,
+.controls,
+.dock {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.layout,
+.controls {
+  gap: var(--settings-group-gap);
+}
+
+.layout {
+  --appearance-preview-dock: minmax(18rem, 23rem);
+}
+
+.layout[data-preview-width="compact"] {
+  --appearance-preview-dock: minmax(16rem, 20rem);
+}
+
+.dock {
+  order: -1;
+  align-self: start;
+  gap: var(--space-2);
+}
+
+@container settings (min-width: 62rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) var(--appearance-preview-dock);
+    grid-template-areas: "controls preview";
+  }
+
+  .layout[data-preview-width="wide"] {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .controls {
+    grid-area: controls;
+  }
+
+  .dock {
+    grid-area: preview;
+  }
+}
+
+/* A dock taller than a short window would hide its own end, so it sticks only with room to spare. */
+@media (min-height: 46rem) {
+  @container settings (min-width: 62rem) {
+    .dock {
+      position: sticky;
+      inset-block-start: calc(
+        var(--settings-page-bar-height, 0px) + var(--appearance-generator-height, 0px) +
+          var(--space-3)
+      );
+    }
+  }
+}

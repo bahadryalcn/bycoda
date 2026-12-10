@@ -27,8 +27,9 @@
   min-inline-size: 0;
 }
 .appearance-tabs {
-  /* Tabs keep a readable run; in a narrow pane the launcher wraps below them. */
-  flex: 1 1 min(100%, 29rem);
+  /* The seven tabs keep one run where it fits: the launcher wraps below them first, and only a
+     pane narrower than the run wraps the tabs themselves (TabList scroll="wrap", never clipped). */
+  flex: 1 1 min(100%, 36rem);
   min-inline-size: 0;
 }
 .appearance-generation-launcher {

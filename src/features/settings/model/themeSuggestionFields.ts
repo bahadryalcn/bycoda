@@ -101,6 +101,9 @@ export const THEME_SUGGESTION_GUARDS = {
 
 export const THEME_FIELD_SPECS = {
   typography: {
+    interfaceTextSize: number(RANGES.interfaceTextSize.min, RANGES.interfaceTextSize.max),
+    textColor: choice(CHOICES.textColor),
+    textColorCustom: color,
     codeSize: number(RANGES.codeSize.min, RANGES.codeSize.max),
     ligatures: flag,
     terminalFont: font,

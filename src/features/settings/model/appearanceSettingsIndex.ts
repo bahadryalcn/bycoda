@@ -150,6 +150,22 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "typography typeface font family installed system Segoe Arial Verdana",
   },
   {
+    id: "interface-text-size",
+    section: "appearance",
+    get label() {
+      return t("Text size");
+    },
+    keywords: "typography font size px interface bigger smaller metin boyutu yazı boyutu",
+  },
+  {
+    id: "interface-text-color",
+    section: "appearance",
+    get label() {
+      return t("Text color");
+    },
+    keywords: "typography font color ink contrast theme neutral custom yazı rengi metin rengi",
+  },
+  {
     id: "code-ligatures",
     section: "appearance",
     get label() {
@@ -271,12 +287,21 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
       "working busy running agent project row pulse glow animation color çalışıyor proje animasyon renk",
   },
   {
-    id: "working-indicator-style",
+    id: "working-animation-enabled",
     section: "appearance",
     get label() {
       return t("Working animation");
     },
     keywords: "working busy running project row pulse steady off motion çalışıyor animasyon",
+  },
+  {
+    id: "working-indicator-style",
+    section: "appearance",
+    get label() {
+      return t("Animation style");
+    },
+    keywords:
+      "working busy running project row pulse sweep glow ripple beacon steady animasyon stil",
   },
   {
     id: "working-indicator-strength",
@@ -399,6 +424,30 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
       return t("Session list");
     },
     keywords: "sidebar sessions rows density compact detailed model branch",
+  },
+  {
+    id: "session-list-providers",
+    section: "appearance",
+    get label() {
+      return t("Show provider and model");
+    },
+    keywords: "sidebar sessions provider icon model claude codex gemini sağlayıcı",
+  },
+  {
+    id: "community-import",
+    section: "appearance",
+    get label() {
+      return t("Import from link or code");
+    },
+    keywords: "community import link code share theme appearance topluluk içe aktar bağlantı",
+  },
+  {
+    id: "community-gallery",
+    section: "appearance",
+    get label() {
+      return t("Community gallery");
+    },
+    keywords: "community store gallery share publish theme appearance topluluk galeri paylaş",
   },
   {
     id: "workspace-background",

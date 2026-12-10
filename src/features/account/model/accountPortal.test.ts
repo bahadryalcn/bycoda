@@ -1,16 +1,25 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { accountWebUrl, deleteAccountUrl, exportDataUrl, securityUrl } from "./accountPortal";
+import {
+  accountAppearancesUrl,
+  accountAppearanceUrl,
+  accountWebUrl,
+  deleteAccountUrl,
+  exportDataUrl,
+  securityUrl,
+} from "./accountPortal";
 
 afterEach(() => vi.unstubAllEnvs());
 
 it("has no links when the portal is not configured", () => {
   vi.stubEnv("VITE_BYCODA_ACCOUNT_PORTAL_URL", "");
-  expect([accountWebUrl(), securityUrl(), deleteAccountUrl(), exportDataUrl()]).toEqual([
-    null,
-    null,
-    null,
-    null,
-  ]);
+  expect([
+    accountWebUrl(),
+    securityUrl(),
+    deleteAccountUrl(),
+    exportDataUrl(),
+    accountAppearancesUrl(),
+    accountAppearanceUrl("abc123"),
+  ]).toEqual([null, null, null, null, null, null]);
 });
 
 it("builds the portal pages from the configured origin", () => {
@@ -19,6 +28,14 @@ it("builds the portal pages from the configured origin", () => {
   expect(deleteAccountUrl()).toBe("https://portal.example.test/delete?lang=en");
   expect(exportDataUrl()).toBe("https://portal.example.test/export?lang=en");
   expect(accountWebUrl()).toBe("https://portal.example.test/?lang=en");
+  expect(accountAppearancesUrl()).toBe("https://portal.example.test/appearances?lang=en");
+  expect(accountAppearanceUrl("abc_123-XYZ")).toBe(
+    "https://portal.example.test/appearances/abc_123-XYZ?lang=en",
+  );
+  expect(accountAppearanceUrl("a/b c")).toBe(
+    "https://portal.example.test/appearances/a%2Fb%20c?lang=en",
+  );
+  expect(accountAppearanceUrl("   ")).toBeNull();
 });
 
 it("rejects insecure or malformed portal origins", () => {

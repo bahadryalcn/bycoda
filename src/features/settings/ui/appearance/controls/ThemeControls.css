@@ -5,6 +5,8 @@
 .theme-preview {
   display: grid;
   grid-template-columns: minmax(7.5rem, 9rem) minmax(0, 1fr);
+  inline-size: 100%;
+  box-sizing: border-box;
   min-block-size: 11rem;
   margin: 0;
   overflow: hidden;
@@ -238,9 +240,6 @@
   --control-track-hover: var(--ui-hue-track);
   --control-fill: transparent;
 }
-.theme-canvas-tone {
-  min-inline-size: 0;
-}
 
 /* Accent: swatches, the AA toggle and the contrast readout share one wrapping row. */
 .accent-ring {
@@ -260,19 +259,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Interaction states: the source control needs the full row width (Rows use controlWidth="fill"). */
-.state-ladder-source {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-.state-custom-dot {
-  display: block;
-  inline-size: 0.875rem;
-  block-size: 0.875rem;
-}
 @media (width < 40rem) {
   .theme-preview {
     grid-template-columns: minmax(0, 1fr);
@@ -283,50 +269,56 @@
   }
 }
 
-/* Saved themes: palette-style cards in one horizontally scrolling strip, add card first. */
-.theme-saved {
+/* Saved themes: every card visible in one wrapping grid, never a hidden horizontal scroll. The
+   panel pads itself like a row, because the group frame has no padding. */
+.theme-saved-panel {
+  display: grid;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+  padding: var(--ui-row-inset-block) var(--ui-row-inset-inline);
+}
+.theme-saved-toolbar {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.theme-saved {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+  gap: 0.625rem;
   margin: 0;
-  padding: 0.125rem 0.125rem 0.375rem;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x proximity;
+  padding: 0;
   list-style: none;
 }
-.theme-saved-card {
-  flex: 0 0 7.5rem;
-  scroll-snap-align: start;
-  position: relative;
+/* Card art: the saved background, or the canvas colour, above the look's four swatches. */
+.theme-saved-art {
   display: grid;
+  grid-template-rows: minmax(0, 1fr) 28%;
+  inline-size: 100%;
+  block-size: 100%;
   min-inline-size: 0;
 }
-.theme-saved-apply.bycoda-arc {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-content: stretch;
-  justify-items: stretch;
-  gap: 0.375rem;
-  block-size: auto;
-  padding: 0.5rem;
-  text-align: start;
-}
-.theme-saved-apply .theme-palette-swatches > img {
-  flex: 0 0 35%;
-  inline-size: 35%;
+.theme-saved-art > img {
+  display: block;
+  inline-size: 100%;
   block-size: 100%;
+  min-block-size: 0;
   object-fit: cover;
 }
-/* Actions sit over the name line's end and appear on hover or keyboard focus only. */
-.theme-saved-actions {
-  position: absolute;
-  inset-block-end: 0.25rem;
-  inset-inline-end: 0.25rem;
-  display: flex;
-  padding-inline-start: 0.5rem;
+.theme-saved-canvas {
+  display: block;
+  min-block-size: 0;
 }
-.theme-saved-add.bycoda-arc {
-  justify-content: center;
-  block-size: 100%;
-  min-block-size: 3.5rem;
+.theme-saved-swatches {
+  display: flex;
+  min-inline-size: 0;
+}
+.theme-saved-swatches > span {
+  flex: 1;
+}
+/* The menu trigger fills the card's reserved slot beside the title. */
+.theme-saved-actions {
+  display: grid;
+  place-items: center;
 }

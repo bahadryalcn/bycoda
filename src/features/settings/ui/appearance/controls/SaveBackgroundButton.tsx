@@ -14,14 +14,7 @@ import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
 import { errorText } from "../../../../../shared/lib/errors";
 import { ThemeNameDialog } from "./ThemeNameDialog";
 
-/** Direct naming in the ordinary library/history; editing never changes the selected file. */
-export function SaveBackgroundButton({
-  path,
-  disabled = false,
-  image,
-  look,
-  designId,
-}: {
+type BackgroundNamingOptions = {
   path: string;
   disabled?: boolean;
   image?: BackgroundLibraryImage;
@@ -29,7 +22,16 @@ export function SaveBackgroundButton({
   look?: AppearanceSnapshot;
   /** Resolve this exact design when several share the media. */
   designId?: string;
-}) {
+};
+
+/** A naming dialog keeps the path and look captured when the user opens it. */
+export function useBackgroundNaming({
+  path,
+  disabled = false,
+  image,
+  look,
+  designId,
+}: BackgroundNamingOptions) {
   const themes = useSavedThemes();
   const design = backgroundDesign(path, themes, image?.id, designId);
   const [editing, setEditing] = useState<{
@@ -54,12 +56,42 @@ export function SaveBackgroundButton({
       setPreparing(false);
     }
   };
+  return {
+    design,
+    open,
+    preparing,
+    feedback: error ? (
+      <SettingsFeedback
+        state="error"
+        extra={<ErrorDetails title={t("Could not complete this action.")} detail={error} />}
+      >
+        {t("Could not complete this action.")}
+      </SettingsFeedback>
+    ) : null,
+    dialog: editing ? (
+      <ThemeNameDialog
+        title={editing.expected ? t("Rename") : t("Save background")}
+        inputLabel={t("Design name")}
+        confirmLabel={t("Save")}
+        initialName={editing.expected?.name ?? ""}
+        onClose={() => setEditing(null)}
+        onSubmit={async (name) => {
+          await saveBackgroundName({ ...editing, name, designId });
+        }}
+      />
+    ) : null,
+  };
+}
+
+/** Direct naming in history; editing never changes the selected file. */
+export function SaveBackgroundButton(options: BackgroundNamingOptions) {
+  const { design, open, preparing, feedback, dialog } = useBackgroundNaming(options);
   return (
     <>
       <Button
         size="sm"
         variant="ghost"
-        disabled={disabled || preparing}
+        disabled={options.disabled || preparing}
         disabledReason={t("Wait for the current action to finish.")}
         loading={preparing}
         loadingLabel={t("Preparing…")}
@@ -68,26 +100,8 @@ export function SaveBackgroundButton({
       >
         {design ? t("Rename") : t("Save background")}
       </Button>
-      {error ? (
-        <SettingsFeedback
-          state="error"
-          extra={<ErrorDetails title={t("Could not complete this action.")} detail={error} />}
-        >
-          {t("Could not complete this action.")}
-        </SettingsFeedback>
-      ) : null}
-      {editing ? (
-        <ThemeNameDialog
-          title={editing.expected ? t("Rename") : t("Save background")}
-          inputLabel={t("Design name")}
-          confirmLabel={t("Save")}
-          initialName={editing.expected?.name ?? ""}
-          onClose={() => setEditing(null)}
-          onSubmit={async (name) => {
-            await saveBackgroundName({ ...editing, name, designId });
-          }}
-        />
-      ) : null}
+      {feedback}
+      {dialog}
     </>
   );
 }

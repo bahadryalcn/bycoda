@@ -1,33 +1,58 @@
-/* Pane width decides whether each specimen appears beside its settings or underneath. */
-.typography-detail,
+/* Unified sticky specimen dock and live samples for Interface, Code and Terminal typography. */
+.typography-specimen-dock,
 .typography-specimen,
-.font-specimen {
+.font-specimen,
+.typography-surface-sample {
   display: grid;
   min-inline-size: 0;
 }
-.typography-detail {
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--ui-space-4);
-  align-items: start;
+.typography-specimen-dock {
+  gap: var(--ui-space-3);
 }
 .typography-specimen {
   margin: 0;
   gap: var(--ui-space-2);
 }
-@container settings (min-width: 48rem) {
-  .typography-detail {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  }
-  .typography-specimen {
-    margin-block-start: calc(1.25rem + var(--ui-space-2, 0.5rem));
-  }
+.typography-specimen-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+.typography-specimen-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--ui-space-1) var(--ui-space-2);
+  min-inline-size: 0;
 }
 .font-specimen {
-  gap: var(--ui-space-1);
+  gap: var(--ui-space-2);
   font-family: var(--font-sans);
 }
-.font-specimen > p {
+.typography-surface-sample {
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-3);
+  border-radius: var(--ui-radius-control);
+}
+.typography-surface-sample[data-surface="canvas"] {
+  background: var(--color-background-base);
+  border: 1px solid var(--color-stroke);
+}
+.typography-surface-sample[data-surface="card"] {
+  background: var(--ui-card-surface);
+  border: 1px solid var(--ui-card-border);
+}
+.typography-surface-sample > p {
   margin-block: 0;
+}
+.typography-specimen-tones {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-space-1) var(--ui-space-2);
+  min-inline-size: 0;
 }
 .code-sample,
 .terminal-sample {

@@ -6,10 +6,82 @@ import { AccentRing } from "./AccentRing";
 import { StateLadder } from "./StateLadder";
 import { ToneSliders } from "./ToneSliders";
 import { themeSuggestionFailureDetail } from "./themeSuggestionRequest";
+import { ThemeSection } from "../sections/ThemeSection";
 import { loadInteractionTint, saveInteractionTint } from "../../../model/interactionTint";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 
+const bridge = vi.hoisted(() => ({ importLook: vi.fn(), share: vi.fn() }));
+vi.mock("../community/shareBridge", () => ({
+  openImportAppearance: bridge.importLook,
+  openShareAppearance: bridge.share,
+}));
+vi.mock("../../../model/backgroundLibrary", () => ({
+  useBackgroundLibrary: () => ({ images: [] }),
+  libraryImageSrc: () => "",
+}));
+
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+it("docks the preview beside four groups and imports from the Saved themes header", async () => {
+  localStorage.clear();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const appearance = {
+    themePreference: "system",
+    themeHue: 216,
+    themeSaturation: 20,
+    themeDarkLightness: 8,
+    accentColor: null,
+    chatBackgroundScope: "empty",
+    chatBackgroundPath: null,
+    chatBackgroundBusy: false,
+    preferences: {
+      accentReadability: "auto",
+      surfaceContrast: 125,
+      canvasBackground: "tinted",
+    },
+    onThemePreference: vi.fn(),
+    onTint: vi.fn(),
+    onDarkLightness: vi.fn(),
+    onAccentColor: vi.fn(),
+    onPreferences: vi.fn(),
+  } as unknown as AppearanceSettings;
+  try {
+    await act(async () => root.render(createElement(ThemeSection, { appearance })));
+    const dock = host.querySelector("[data-appearance-preview-dock]")!;
+    expect(dock.querySelector(".theme-preview")).not.toBeNull();
+    // The palettes row holds only the cards; the preview lives in the dock alone.
+    expect(host.querySelector("#setting-theme-palettes .theme-preview")).toBeNull();
+    expect(
+      Array.from(host.querySelectorAll(".settings-section-title"), (title) => title.textContent),
+    ).toEqual(["Theme", "Saved themes", "Tone", "Interaction states"]);
+    for (const id of [
+      "theme",
+      "theme-palettes",
+      "accent-color",
+      "canvas-background",
+      "saved-themes",
+      "hue",
+      "saturation",
+      "surface-contrast",
+      "interaction-tint",
+      "interaction-strength",
+    ])
+      expect(host.querySelector(`[data-setting-id="${id}"]`), id).not.toBeNull();
+    const saved = host.querySelector('[data-setting-id="saved-themes"]')!;
+    expect(saved.querySelector(".settings-group-action .theme-saved-add")).not.toBeNull();
+    expect(saved.querySelector(".theme-saved-panel .theme-saved-add")).toBeNull();
+    const importButton = [
+      ...saved.querySelectorAll<HTMLButtonElement>(".settings-group-action button"),
+    ].find((button) => button.textContent?.trim() === "Import")!;
+    await act(async () => importButton.click());
+    expect(bridge.importLook).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
 
 describe("theme generation failure detail", () => {
   it("keeps the Host's reason as one short line and drops empty ones", () => {
@@ -50,6 +122,14 @@ it("labels tone sliders and shows depth in dark mode", async () => {
     expect(host.querySelector("#setting-hue")).not.toBeNull();
     expect(host.querySelector("#setting-saturation")).not.toBeNull();
     expect(host.querySelector("#setting-dark-lightness")).not.toBeNull();
+    // Background tone moved to the Theme group; Tone holds only the sliders, with one reset.
+    expect(host.querySelector("#setting-canvas-background")).toBeNull();
+    expect(host.querySelector(".settings-section-title")?.textContent).toBe("Tone");
+    const reset = host.querySelector<HTMLButtonElement>(".settings-group-heading .settings-reset")!;
+    await act(async () => reset.click());
+    expect(appearance.onTint).toHaveBeenCalledWith(216, 24);
+    expect(appearance.onDarkLightness).toHaveBeenCalledWith(4);
+    expect(appearance.onPreferences).toHaveBeenCalledWith({ surfaceContrast: 100 });
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -95,7 +175,9 @@ it("saves interaction source, clamps strength and opens the custom picker", asyn
     )!;
     await act(async () => custom.click());
     expect(loadInteractionTint().source).toBe("custom");
-    expect(host.querySelector(".settings-reset")).not.toBeNull();
+    // One reset on the Interaction states group heading, none on the rows.
+    expect(host.querySelectorAll(".settings-reset")).toHaveLength(1);
+    expect(host.querySelector(".settings-group-heading .settings-reset")).not.toBeNull();
     const color = document.querySelector<HTMLInputElement>('input[aria-label="Hex color"]')!;
     expect(color).not.toBeNull();
     await act(async () => {
