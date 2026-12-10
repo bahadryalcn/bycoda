@@ -4083,6 +4083,7 @@
   "Keep all session changes and dismiss this card": "모든 세션 변경 사항을 유지하고 이 카드 닫기",
   "Show fewer files": "파일 적게 보기",
   "Mixed changes": "혼합된 변경 사항",
+  "This file was also edited outside this session. Review all changes in Source Control.": "이 파일은 이 세션 밖에서도 편집되었습니다. 모든 변경 사항은 소스 제어에서 확인하세요.",
   "Scroll to this agent in the transcript": "대화 기록에서 이 에이전트 위치로 스크롤",
   "Show in transcript": "대화 기록에서 보기",
   "Close agent panel": "에이전트 패널 닫기",

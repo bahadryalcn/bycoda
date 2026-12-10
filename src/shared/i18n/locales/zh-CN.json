@@ -2524,6 +2524,7 @@
   "Review": "评论",
   "Show fewer files": "显示更少的文件",
   "Mixed changes": "混合变化",
+  "This file was also edited outside this session. Review all changes in Source Control.": "此文件也在此会话之外被编辑过。请在源代码管理中查看所有更改。",
   "Scroll to this agent in the transcript": "在记录中滚动到该代理",
   "Show in transcript": "在成绩单中显示",
   "Close agent panel": "关闭代理面板",

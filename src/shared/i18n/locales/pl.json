@@ -2913,6 +2913,7 @@
   "Review": "Przejrzyj",
   "Show fewer files": "Pokaż mniej plików",
   "Mixed changes": "Mieszane zmiany",
+  "This file was also edited outside this session. Review all changes in Source Control.": "Ten plik był edytowany także poza tą sesją. Przejrzyj wszystkie zmiany w Kontroli źródła.",
   "Scroll to this agent in the transcript": "Przewiń do tego agenta w transkrypcji",
   "Show in transcript": "Pokaż w transkrypcji",
   "Close agent panel": "Zamknij panel agenta",

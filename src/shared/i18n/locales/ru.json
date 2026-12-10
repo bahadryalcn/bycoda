@@ -2892,6 +2892,7 @@
   "Review": "Проверить",
   "Show fewer files": "Показать меньше файлов",
   "Mixed changes": "Смешанные изменения",
+  "This file was also edited outside this session. Review all changes in Source Control.": "Этот файл также изменялся вне этой сессии. Просмотрите все изменения в разделе «Система контроля версий».",
   "Scroll to this agent in the transcript": "Прокрутить к этому агенту в расшифровке",
   "Show in transcript": "Показать в расшифровке",
   "Close agent panel": "Закрыть панель агента",
