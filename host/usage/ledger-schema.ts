@@ -44,6 +44,9 @@ export async function initUsageLedgerTables(db: LedgerDb): Promise<void> {
     await db.exec(`
       CREATE INDEX IF NOT EXISTS idx_usage_events_provider_session
       ON usage_events(provider, account_id, provider_session_id);
+      CREATE INDEX IF NOT EXISTS idx_usage_events_cli_session
+      ON usage_events(provider, account_id, provider_session_id)
+      WHERE source = 'cli_log' AND provider_session_id IS NOT NULL;
       CREATE INDEX IF NOT EXISTS idx_usage_events_host_session
       ON usage_events(provider, account_id, provider_session_id, timestamp_ms DESC, event_key)
       WHERE source = 'host_turn' AND provider_session_id IS NOT NULL;

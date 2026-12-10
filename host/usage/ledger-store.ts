@@ -75,8 +75,9 @@ const TOKEN_SOURCE = `
   WHEN events.source = 'cli_log' THEN 1
   WHEN events.provider_session_id IS NOT NULL THEN NOT EXISTS (
     SELECT 1 FROM usage_events cli
-    WHERE cli.provider = events.provider AND cli.account_id = events.account_id
-      AND cli.provider_session_id = events.provider_session_id AND cli.source = 'cli_log'
+    WHERE cli.source = 'cli_log' AND cli.provider_session_id IS NOT NULL
+      AND cli.provider = events.provider AND cli.account_id = events.account_id
+      AND cli.provider_session_id = events.provider_session_id
   ) ELSE NOT EXISTS (
     SELECT 1 FROM usage_events cli
     WHERE cli.slot = events.slot AND cli.provider = events.provider
@@ -107,7 +108,8 @@ const ATTRIBUTED_EVENTS = `
   FROM usage_events events
   LEFT JOIN usage_events host ON host.event_key = (
     SELECT candidate.event_key FROM usage_events candidate
-    WHERE events.source = 'cli_log' AND candidate.source = 'host_turn'
+    WHERE events.source = 'cli_log' AND events.provider_session_id IS NOT NULL
+      AND candidate.source = 'host_turn' AND candidate.provider_session_id IS NOT NULL
       AND candidate.provider = events.provider AND candidate.account_id = events.account_id
       AND candidate.provider_session_id = events.provider_session_id
     ORDER BY candidate.timestamp_ms DESC, candidate.event_key LIMIT 1

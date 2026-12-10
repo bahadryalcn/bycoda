@@ -54,6 +54,7 @@ describe("usage ledger store", () => {
     await upsertUsageEvents(db, [event("legacy")], now);
     await db.exec(`
       DROP INDEX idx_usage_events_provider_session;
+      DROP INDEX idx_usage_events_cli_session;
       DROP INDEX idx_usage_events_host_session;
       ALTER TABLE usage_events DROP COLUMN provider_session_id;
     `);
