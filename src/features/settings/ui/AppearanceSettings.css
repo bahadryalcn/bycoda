@@ -1,18 +1,10 @@
-/* Appearance is one page: topics are landmark sections, each holding framed groups from the shared
-   settings frame (Group/Row own geometry, hairlines and corner radii). This file only sequences the
-   topics and styles the few Appearance-specific controls: mode and theme cards, the one-row accent
-   picker, font + size pairs and the background thumbnail slot. One content width, no side column. */
 .appearance-settings {
   position: relative;
   display: grid;
-  /* The same rhythm as the groups inside a topic, so topics do not read as separate pages. */
   gap: var(--settings-group-gap, 28px);
   min-inline-size: 0;
 }
-/* The tab list and the theme generation toolbar form one header that stays in view while the
-   tab panels scroll (generation edits every topic). It adds no box of its own: it uses the page background (opaque, so scrolling content never
-   shows through) and the page content edges, and shows a hairline only while stuck. The tab panels
-   form their own stacking context so a slider thumb or preview can never paint over it. */
+/* The topic stacking contexts keep each preview and control below the sticky toolbar. */
 .appearance-generator {
   position: sticky;
   inset-block-start: var(--settings-page-bar-height);
@@ -27,17 +19,15 @@
   min-inline-size: 0;
 }
 .appearance-tabs {
-  /* Tabs keep a readable run; in a narrow pane the launcher wraps below them. */
-  flex: 1 1 min(100%, 29rem);
+  /* Wrap the launcher before wrapping the tab list. */
+  flex: 1 1 min(100%, 36rem);
   min-inline-size: 0;
 }
 .appearance-generation-launcher {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
-}
-.appearance-generation-launcher {
-  flex: none;
 }
 .appearance-generation-short-label {
   display: none;
@@ -67,34 +57,6 @@
 .appearance-section-body {
   min-inline-size: 0;
 }
-/* Mode and theme cards: a sample of the option, its name and a selected frame in the accent
-   interaction role. Selection never relies on the sample's own colors. Both grids span the group
-   (V3-039) and share one column rhythm: three modes, and palettes in six, three or two columns as
-   the group narrows, so a mode card lines up with two palette cards. The sample art grows with the
-   group width (cqi of the settings-group container) between a compact and a capped height. */
-.appearance-modes,
-.appearance-palettes {
-  display: grid;
-  gap: 8px;
-  inline-size: 100%;
-  max-inline-size: 72rem;
-}
-.appearance-modes {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.appearance-palettes {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-@container (width >= 44rem) {
-  .appearance-palettes {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
-@container (width < 26rem) {
-  .appearance-palettes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
 .appearance-mode-preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -106,8 +68,7 @@
 .appearance-mode-preview[data-split] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-/* A tone shows one option's surface, a raised card and the accent; values come from the option.
-   Offsets are proportional so the sample scales with its card. */
+/* Proportional offsets keep tone samples in scale with their cards. */
 .appearance-tone {
   position: relative;
   display: block;
@@ -136,15 +97,12 @@
   position: absolute;
   inset-block-end: 14%;
   inset-inline-end: 14%;
-  /* Sized from the sample height so wide mode cards keep a small dot. */
   block-size: max(8px, 15%);
   aspect-ratio: 1;
   border-radius: 50%;
   background: var(--palette-accent);
 }
-/* Accent: every swatch, the palette default first and the custom picker last, on one row at every
-   density (the Row uses controlWidth="fill"), and a narrow group folds them into two even rows of four
-   instead of leaving one swatch alone on a second line. */
+/* Narrow groups wrap the swatches into two even rows. */
 .appearance-accent {
   max-inline-size: 100%;
 }

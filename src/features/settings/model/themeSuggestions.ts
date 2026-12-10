@@ -114,44 +114,175 @@ export const THEME_SUGGESTION_COUNT = 3;
 export const THEME_SUGGESTION_SATURATION_MAX = THEME_SATURATION_MAX;
 export const THEME_SUGGESTION_NAME_MAX = 40;
 const ACCENT_PATTERN = /^#[0-9a-f]{6}$/i;
-const RANDOM_NAMES = [
-  "Dusk",
-  "Ember",
-  "Tide",
-  "Fern",
-  "Slate",
-  "Bloom",
-  "Nocturne",
-  "Dune",
-  "Frost",
-  "Cinder",
-  "Harbor",
-  "Moss",
-  "Quartz",
-  "Saffron",
-  "Indigo",
-  "Lagoon",
-  "Ash",
-  "Orchid",
-  "Basalt",
-  "Aurora",
-  "Juniper",
-  "Copper",
-  "Mist",
-  "Sable",
-  "Lichen",
-  "Ochre",
-  "Glacier",
-  "Plum",
-  "Kelp",
-  "Ink",
-  "Rust",
-  "Heather",
-  "Tundra",
-  "Coral",
-  "Pewter",
-  "Marigold",
-];
+
+/** The colour family a shuffled look's name is drawn from, so the name matches its palette. */
+export type LookNameFamily = "cool" | "warm" | "violet" | "green" | "rose" | "neutral";
+
+/** Proper names (not translated), 25 per family; one roll never repeats a name. */
+export const RANDOM_LOOK_NAMES: Record<LookNameFamily, readonly string[]> = {
+  cool: [
+    "Tide",
+    "Harbor",
+    "Lagoon",
+    "Glacier",
+    "Fjord",
+    "Cove",
+    "Riptide",
+    "Undertow",
+    "Mariner",
+    "Seaglass",
+    "Cobalt Hour",
+    "Bluebell",
+    "Kingfisher",
+    "North Sea",
+    "Ice Shelf",
+    "Deepwater",
+    "Estuary",
+    "Monsoon",
+    "Rain Lantern",
+    "Tidepool",
+    "Azure Room",
+    "Blue Ledger",
+    "Coldwater",
+    "Breakwater",
+    "Polar Night",
+  ],
+  warm: [
+    "Ember",
+    "Saffron",
+    "Ochre",
+    "Copper",
+    "Kiln",
+    "Marigold",
+    "Amber Study",
+    "Terracotta",
+    "Rust",
+    "Cinder",
+    "Hearth",
+    "Brass Lamp",
+    "Clay Court",
+    "Sienna",
+    "Tobacco",
+    "Harvest",
+    "Caramel",
+    "Desert Bloom",
+    "Sunforge",
+    "Foundry",
+    "Honeycomb",
+    "Late Ember",
+    "Paprika",
+    "Tangerine Dusk",
+    "Lantern",
+  ],
+  violet: [
+    "Plum",
+    "Orchid",
+    "Heather",
+    "Nocturne",
+    "Aubergine",
+    "Amethyst",
+    "Lilac Ink",
+    "Wisteria",
+    "Iris",
+    "Mulberry",
+    "Twilight",
+    "Velvet",
+    "Nightshade",
+    "Lavender Smoke",
+    "Damson",
+    "Thistle",
+    "Ultraviolet",
+    "Opal Night",
+    "Grape Must",
+    "Starling",
+    "Mauve Study",
+    "Indigo Dream",
+    "Sloe",
+    "Dusk Choir",
+    "Violet Lamp",
+  ],
+  green: [
+    "Fern",
+    "Moss",
+    "Lichen",
+    "Juniper",
+    "Kelp",
+    "Pine",
+    "Cypress",
+    "Olive Grove",
+    "Verdigris",
+    "Eucalyptus",
+    "Basil",
+    "Bamboo",
+    "Clover",
+    "Laurel",
+    "Thicket",
+    "Hemlock",
+    "Greenhouse",
+    "Jade",
+    "Mint Leaf",
+    "Spruce",
+    "Fiddlehead",
+    "Meadow",
+    "Canopy",
+    "Rainforest",
+    "Sage Room",
+  ],
+  rose: [
+    "Coral",
+    "Bloom",
+    "Rosewood",
+    "Peony",
+    "Camellia",
+    "Flamingo",
+    "Blush",
+    "Ruby",
+    "Garnet",
+    "Hibiscus",
+    "Grapefruit",
+    "Rose Quartz",
+    "Cherry Ink",
+    "Petal",
+    "Sunset Pier",
+    "Salmon Run",
+    "Pomegranate",
+    "Carmine",
+    "Madder",
+    "Raspberry",
+    "Cinnabar",
+    "Dahlia",
+    "Fuchsia Night",
+    "Rouge",
+    "Strawberry Moon",
+  ],
+  neutral: [
+    "Slate",
+    "Ash",
+    "Basalt",
+    "Ink",
+    "Pewter",
+    "Quartz",
+    "Graphite",
+    "Inkwell",
+    "Newsprint",
+    "Chalk",
+    "Porcelain",
+    "Linen",
+    "Flint",
+    "Charcoal",
+    "Monograph",
+    "Vellum",
+    "Parchment",
+    "Smoke",
+    "Concrete",
+    "Pumice",
+    "Bone",
+    "Typeset",
+    "Granite",
+    "Driftwood",
+    "Silverpoint",
+  ],
+};
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -337,41 +468,304 @@ export function hasMotionSuggestion(suggestion: ThemeSuggestion): boolean {
 }
 
 export const RANDOM_LOOK_COUNT = 6;
-/**
- * Accent hue offsets from the tint: same hue, analogous, split complement and complement. Each
- * look picks one, so a roll mixes calm monochrome looks with contrasting ones.
- */
-const ACCENT_HARMONIES = [0, 30, -30, 150, 180, 210] as const;
+/** Every roll holds this many dark and this many light looks. */
+export const RANDOM_LOOKS_PER_SCHEME = RANDOM_LOOK_COUNT / 2;
 
 /**
- * Six looks with hues spread about the colour wheel (with jitter), muted saturation (8 to 45), a
- * random depth and an accent from a random harmony. `random` is injectable so the spread is
- * testable.
+ * Accent hue offsets from the tint: same hue, analogous, square, triad, split complement and
+ * complement. Each archetype draws from the subset that gives it its character.
  */
-export function randomThemeSuggestions(random: () => number = Math.random): ThemeSuggestion[] {
-  const base = Math.floor(random() * 360);
+export const ACCENT_HARMONIES = [
+  0, 30, -30, 60, -60, 90, -90, 120, -120, 150, 165, 180, 195, 210,
+] as const;
+
+type Range = readonly [number, number];
+type LookScheme = "light" | "dark";
+
+/**
+ * One family of shuffled looks: which schemes it suits, how strongly the canvas is tinted, how
+ * deep a dark canvas is, and how the accent relates to the tint.
+ */
+type LookArchetype = {
+  id: string;
+  schemes: readonly LookScheme[];
+  /** Tint saturation. */
+  tint: Range;
+  /** Dark canvas depth (darkLightness); light looks ignore it. */
+  depth: Range;
+  canvas: "pure" | "tinted" | "either";
+  /** A fixed window for the tint hue; otherwise the roll spreads hues about the wheel. */
+  hue?: Range;
+  harmonies: readonly (typeof ACCENT_HARMONIES)[number][];
+  accentSaturation: Range;
+  accentLightness: Range;
+  /** Names come from the ink and paper family whatever the hue. */
+  neutral?: boolean;
+};
+
+const BOTH: readonly LookScheme[] = ["dark", "light"];
+
+export const RANDOM_LOOK_ARCHETYPES: readonly LookArchetype[] = [
+  {
+    id: "mono-ink",
+    schemes: BOTH,
+    tint: [0, 8],
+    depth: [2, 6],
+    canvas: "pure",
+    harmonies: [0],
+    accentSaturation: [10, 24],
+    accentLightness: [55, 70],
+    neutral: true,
+  },
+  {
+    id: "muted-editorial",
+    schemes: BOTH,
+    tint: [6, 18],
+    depth: [4, 9],
+    canvas: "either",
+    harmonies: [0, 30, -30, 180],
+    accentSaturation: [35, 55],
+    accentLightness: [48, 60],
+  },
+  {
+    id: "jewel-tone",
+    schemes: BOTH,
+    tint: [25, 45],
+    depth: [3, 8],
+    canvas: "tinted",
+    harmonies: [0, 90, -90, 150, 180, 210],
+    accentSaturation: [65, 85],
+    accentLightness: [45, 58],
+  },
+  {
+    id: "neon-obsidian",
+    schemes: ["dark"],
+    tint: [10, 30],
+    depth: [0, 3],
+    canvas: "pure",
+    harmonies: [90, -90, 120, -120, 150, 180, 210],
+    accentSaturation: [85, 100],
+    accentLightness: [58, 68],
+  },
+  {
+    id: "soft-charcoal",
+    schemes: ["dark"],
+    tint: [3, 10],
+    depth: [10, 16],
+    canvas: "tinted",
+    harmonies: [0, 30, -30, 60, -60],
+    accentSaturation: [40, 60],
+    accentLightness: [58, 68],
+    neutral: true,
+  },
+  {
+    id: "warm-earth",
+    schemes: BOTH,
+    hue: [15, 45],
+    tint: [18, 38],
+    depth: [4, 10],
+    canvas: "tinted",
+    harmonies: [0, 30, -30, 165, 180, 195],
+    accentSaturation: [55, 75],
+    accentLightness: [46, 58],
+  },
+  {
+    id: "duotone-complement",
+    schemes: BOTH,
+    tint: [20, 40],
+    depth: [3, 9],
+    canvas: "either",
+    harmonies: [165, 180, 195],
+    accentSaturation: [65, 85],
+    accentLightness: [50, 60],
+  },
+  {
+    id: "analogous-calm",
+    schemes: BOTH,
+    tint: [12, 30],
+    depth: [3, 10],
+    canvas: "either",
+    harmonies: [30, -30, 60, -60],
+    accentSaturation: [45, 65],
+    accentLightness: [50, 62],
+  },
+  {
+    id: "triad-pop",
+    schemes: BOTH,
+    tint: [15, 35],
+    depth: [3, 8],
+    canvas: "either",
+    harmonies: [120, -120],
+    accentSaturation: [70, 90],
+    accentLightness: [50, 60],
+  },
+  {
+    id: "pastel-paper",
+    schemes: ["light"],
+    tint: [20, 40],
+    depth: [4, 4],
+    canvas: "tinted",
+    harmonies: [0, 30, -30, 60, -60, 180],
+    accentSaturation: [45, 65],
+    accentLightness: [40, 50],
+  },
+  {
+    id: "warm-linen-paper",
+    schemes: ["light"],
+    hue: [28, 45],
+    tint: [18, 35],
+    depth: [4, 4],
+    canvas: "tinted",
+    harmonies: [0, -30, 165, 180, 195],
+    accentSaturation: [55, 75],
+    accentLightness: [35, 45],
+  },
+  {
+    id: "porcelain-white",
+    schemes: ["light"],
+    tint: [0, 8],
+    depth: [4, 4],
+    canvas: "pure",
+    harmonies: [0, 90, -90, 120, -120, 150, 180, 210],
+    accentSaturation: [70, 90],
+    accentLightness: [40, 50],
+  },
+];
+
+/** The name family for an accent hue; ink-and-paper archetypes always use the neutral family. */
+export function lookNameFamily(accentHue: number, neutral = false): LookNameFamily {
+  if (neutral) return "neutral";
+  const hue = ((accentHue % 360) + 360) % 360;
+  if (hue >= 330 || hue < 15) return "rose";
+  if (hue < 60) return "warm";
+  if (hue < 170) return "green";
+  if (hue < 255) return "cool";
+  return "violet";
+}
+
+/** A shuffled look with the archetype it came from. */
+export type RandomLook = { archetype: string; suggestion: ThemeSuggestion };
+
+/** Chance that a shuffled look also carries a subtle gradient or a matching code theme. */
+const EXTRA_CHANCE = 0.2;
+
+/** Draws one item and removes it, so a roll never repeats it. */
+function draw<T>(items: T[], random: () => number): T | undefined {
+  return items.splice(Math.floor(random() * items.length), 1)[0];
+}
+
+/**
+ * Six looks from six distinct archetypes, three dark and three light; the `current` scheme's
+ * three come first (dark first when unknown). Hues spread about the wheel with jitter unless the
+ * archetype owns a hue window, names come from the family of the accent hue, and a fifth of the
+ * looks add a subtle gradient or a matching code theme. Fonts are left alone because they depend
+ * on what this device has installed. `random` is injectable so the spread is testable.
+ */
+export function randomThemeLooks(
+  random: () => number = Math.random,
+  current?: LookScheme,
+): RandomLook[] {
+  const between = ([min, max]: Range) => min + random() * (max - min);
+  const pool = [...RANDOM_LOOK_ARCHETYPES];
+  const pickFor = (scheme: LookScheme) => {
+    const fitting = pool.filter((entry) => entry.schemes.includes(scheme));
+    const chosen = fitting[Math.floor(random() * fitting.length)] ?? fitting[0]!;
+    pool.splice(pool.indexOf(chosen), 1);
+    return chosen;
+  };
+  const first: LookScheme = current ?? "dark";
+  const second: LookScheme = first === "dark" ? "light" : "dark";
+  // Nine archetypes suit dark and ten suit light, so light still finds three after dark took its.
+  const picks: { scheme: LookScheme; archetype: LookArchetype }[] = [];
+  for (const scheme of ["dark", "light"] as const)
+    for (let index = 0; index < RANDOM_LOOKS_PER_SCHEME; index++)
+      picks.push({ scheme, archetype: pickFor(scheme) });
+  const ordered = [
+    ...picks.filter((entry) => entry.scheme === first),
+    ...picks.filter((entry) => entry.scheme === second),
+  ];
+  const names = Object.fromEntries(
+    Object.entries(RANDOM_LOOK_NAMES).map(([family, list]) => [family, [...list]]),
+  ) as Record<LookNameFamily, string[]>;
+  const base = random() * 360;
   const step = 360 / RANDOM_LOOK_COUNT;
-  const names = [...RANDOM_NAMES];
-  return Array.from({ length: RANDOM_LOOK_COUNT }, (_, index) => {
-    const hue = Math.round(base + index * step + (random() - 0.5) * step * 0.5 + 360) % 360;
-    // Drawn without replacement, so one roll never shows the same name twice.
-    const [name] = names.splice(Math.floor(random() * names.length), 1);
-    const harmony = ACCENT_HARMONIES[Math.floor(random() * ACCENT_HARMONIES.length)] ?? 0;
+  return ordered.map(({ scheme, archetype }, index) => {
+    const spread = base + index * step + (random() - 0.5) * step * 0.5;
+    const hue = Math.round((archetype.hue ? between(archetype.hue) : spread) + 360) % 360;
+    const harmony = archetype.harmonies[Math.floor(random() * archetype.harmonies.length)] ?? 0;
     const accentHue = (hue + harmony + 360) % 360;
-    return {
-      name: name ?? RANDOM_NAMES[0]!,
-      canvas: random() < 0.5 ? "pure" : "tinted",
+    const saturation = Math.round(between(archetype.tint));
+    const accent = ensureAccentContrast(
+      hslToHex(accentHue, between(archetype.accentSaturation), between(archetype.accentLightness)),
+    );
+    const family = lookNameFamily(accentHue, archetype.neutral);
+    const name =
+      draw(names[family], random) ?? draw(names.neutral, random) ?? RANDOM_LOOK_NAMES.neutral[0]!;
+    const canvas =
+      archetype.canvas === "either" ? (random() < 0.5 ? "pure" : "tinted") : archetype.canvas;
+    const suggestion: ThemeSuggestion = {
+      name,
+      scheme,
+      canvas,
       hue,
-      saturation: 8 + Math.floor(random() * 38),
-      darkLightness: 2 + Math.floor(random() * 11),
-      accent: ensureAccentContrast(hslToHex(accentHue, 55 + random() * 25, 52 + random() * 10)),
+      saturation,
+      ...(scheme === "dark"
+        ? {
+            darkLightness: clamp(
+              Math.round(between(archetype.depth)),
+              APPEARANCE_RANGES.darkLightness.min,
+              THEME_SUGGESTION_DARK_LIGHTNESS_MAX,
+            ),
+          }
+        : {}),
+      accent,
     };
+    if (random() < EXTRA_CHANCE) {
+      const [ground] = suggestionSwatches(suggestion);
+      const glow =
+        scheme === "light"
+          ? hslToHex(accentHue, Math.max(saturation, 20) * 0.6, 92)
+          : hslToHex(
+              accentHue,
+              Math.max(saturation, 20) * 0.8,
+              (suggestion.darkLightness ?? 4) + 6,
+            );
+      const gradient = sanitizeBackgroundGradient({
+        name,
+        type: random() < 0.5 ? "linear" : "radial",
+        angle: Math.floor(random() * 360),
+        stops: [ground, glow, ground],
+      });
+      if (gradient) suggestion.gradient = gradient;
+    }
+    if (random() < EXTRA_CHANCE) suggestion.codeTheme = scheme === "light" ? "github" : "dracula";
+    return { archetype: archetype.id, suggestion };
   });
 }
 
-/** The four swatch colours a suggestion previews: canvas, surface, line and accent. */
+/** {@link randomThemeLooks} without the archetype names. */
+export function randomThemeSuggestions(
+  random: () => number = Math.random,
+  current?: LookScheme,
+): ThemeSuggestion[] {
+  return randomThemeLooks(random, current).map((entry) => entry.suggestion);
+}
+
+/**
+ * The four swatch colours a suggestion previews: canvas, surface, line and accent. A light look
+ * previews on light paper; every other look on a dark canvas of its own depth.
+ */
 export function suggestionSwatches(suggestion: ThemeSuggestion): [string, string, string, string] {
   const s = suggestion.saturation;
+  if (suggestion.scheme === "light") {
+    const paper = suggestion.canvas === "pure" ? 99 : 97;
+    return [
+      hslToHex(suggestion.hue, s * 0.5, paper),
+      hslToHex(suggestion.hue, s * 0.55, paper - 5),
+      hslToHex(suggestion.hue, s * 0.5, paper - 15),
+      suggestion.accent,
+    ];
+  }
   const depth = suggestion.darkLightness ?? 4;
   return [
     hslToHex(suggestion.hue, s * 0.6, depth),

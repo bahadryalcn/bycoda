@@ -46,7 +46,7 @@
   flex: 1 1 0;
   flex-direction: column;
   min-inline-size: 0;
-  max-inline-size: var(--settings-column, 54rem);
+  max-inline-size: var(--settings-column, 76rem);
   margin-inline: auto;
   padding: 16px 32px 24px;
   /* The dialog's close action sits at the top-right corner; keep the title row clear of it. */

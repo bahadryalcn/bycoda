@@ -283,7 +283,7 @@ export function DesignEditor({
   };
 
   return (
-    <div className="ai-studio">
+    <div className="design-studio-column">
       <div className="design-studio-grid">
         <div className="design-studio-column">
           <div className="design-studio-actions">
@@ -299,7 +299,7 @@ export function DesignEditor({
               </Badge>
             ) : null}
           </div>
-          <DesignPreview draft={draft} />
+          <DesignPreview kind={kind} draft={draft} />
           {draft ? <MotionNotice draft={draft} /> : null}
         </div>
         <div className="design-studio-column">

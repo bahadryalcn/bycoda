@@ -1,0 +1,39 @@
+.card {
+  --appearance-card-trailing-size: 28px;
+  grid-template-columns: minmax(0, 1fr) var(--appearance-card-trailing-size);
+  grid-template-rows: auto auto;
+}
+
+.preview {
+  aspect-ratio: 16 / 10;
+}
+
+.card[data-aspect="2/1"] .preview {
+  aspect-ratio: 2 / 1;
+}
+
+.art > :is(img, video) {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.badge {
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+}
+
+.badge[data-placement="start"] {
+  inset-inline-start: var(--space-1);
+  inset-inline-end: auto;
+}
+
+/* The title row is as tall as the menu slot, so both share one centre line. */
+.name {
+  min-block-size: var(--appearance-card-trailing-size);
+}
+
+.card[data-has-menu] .name {
+  margin-inline-end: calc(var(--appearance-card-trailing-size) + var(--space-1));
+}

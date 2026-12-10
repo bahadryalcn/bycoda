@@ -1,3 +1,9 @@
+.editor {
+  display: grid;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
 .stack {
   list-style: none;
   margin: 0;

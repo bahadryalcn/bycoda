@@ -1,11 +1,7 @@
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { IS_MAC } from "../../../../../platform/tauri/platform";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { themePalette } from "../../../../../shared/theme/palette";
-import { Button } from "../../../../../shared/ui/Button";
-import { ColorPickerPopover } from "../../../../../shared/ui/ColorPickerPopover";
-import { Popover } from "../../../../../shared/ui/Popover";
 import {
   SCROLLBAR_STRENGTH_MAX,
   SCROLLBAR_STRENGTH_MIN,
@@ -18,7 +14,7 @@ import {
   type ScrollbarVisibility,
 } from "../../../model/scrollbarStyle";
 import { Group, Row, Segmented, Select, Slider } from "../../../../../shared/ui/settings";
-import "./ThemeControls.css";
+import { ColorSourceControl } from "./ColorSourceControl";
 
 const snapshot = () => JSON.stringify(loadScrollbarStyle());
 const DEFAULT_SNAPSHOT = JSON.stringify(SCROLLBAR_STYLE_DEFAULT);
@@ -32,8 +28,6 @@ export function ScrollbarGroup() {
   useLocale();
   const raw = useSyncExternalStore(subscribeScrollbarStyle, snapshot, snapshot);
   const value = JSON.parse(raw) as ReturnType<typeof loadScrollbarStyle>;
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLDivElement>(null);
   const update = (change: Partial<typeof value>) => saveScrollbarStyle({ ...value, ...change });
   const customColor = value.customColor ?? themePalette.hexA3ACB8;
   return (
@@ -83,57 +77,25 @@ export function ScrollbarGroup() {
         label={t("Scrollbar color")}
         description={t("Automatic follows the accent color of your theme.")}
       >
-        <div ref={anchor} className="state-ladder-source">
-          <Segmented<ScrollbarColor>
-            label={t("Scrollbar color")}
-            value={value.color}
-            options={[
-              { value: "auto", label: t("Automatic") },
-              { value: "neutral", label: t("Neutral") },
-              { value: "theme", label: t("Theme") },
-              { value: "custom", label: t("Custom") },
-            ]}
-            onChange={(color) => {
-              update({
-                color,
-                customColor: color === "custom" ? customColor : value.customColor,
-              });
-              setOpen(color === "custom");
-            }}
-          />
-          {value.color === "custom" && (
-            <Button
-              variant="secondary"
-              size="sm"
-              inset="icon"
-              aria-label={t("Custom color")}
-              onClick={() => setOpen(true)}
-            >
-              <span
-                {...surfaceAttributes(
-                  { frame: "pane", edge: "all", radius: "circle", variant: "user-color" },
-                  "state-custom-dot",
-                )}
-                style={{ "--surface-user-color": customColor } as React.CSSProperties}
-              />
-            </Button>
-          )}
-          {open && (
-            <Popover
-              anchor={anchor}
-              side="bottom"
-              align="end"
-              width={248}
-              flow="scroll"
-              onDismiss={() => setOpen(false)}
-            >
-              <ColorPickerPopover
-                value={customColor}
-                onChange={(next) => update({ color: "custom", customColor: next })}
-              />
-            </Popover>
-          )}
-        </div>
+        <ColorSourceControl<ScrollbarColor>
+          label={t("Scrollbar color")}
+          value={value.color}
+          options={[
+            { value: "auto", label: t("Automatic") },
+            { value: "neutral", label: t("Neutral") },
+            { value: "theme", label: t("Theme") },
+            { value: "custom", label: t("Custom") },
+          ]}
+          onChange={(color) =>
+            update({
+              color,
+              customColor: color === "custom" ? customColor : value.customColor,
+            })
+          }
+          customColor={customColor}
+          customLabel={t("Custom color")}
+          onCustomColorChange={(next) => update({ color: "custom", customColor: next })}
+        />
       </Row>
       <Row id="scrollbar-strength" label={t("Scrollbar strength")}>
         <Slider

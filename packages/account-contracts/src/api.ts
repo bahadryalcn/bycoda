@@ -18,6 +18,16 @@ import {
   ActivitySummaryQuery,
   ActivityUploadResult,
 } from "./activity-schema.ts";
+import {
+  ListMyAppearancesResponseSchema,
+  ListPublicAppearancesQuerySchema,
+  ListPublicAppearancesResponseSchema,
+  PublishAppearanceRequestSchema,
+  ReportAppearanceRequestSchema,
+  ReportAppearanceResponseSchema,
+  SharedAppearanceResponseSchema,
+  UpdateMyAppearanceRequestSchema,
+} from "./appearances.ts";
 import { DiagnosticReportCreate, DiagnosticReportReceipt } from "./diagnostics.ts";
 import {
   AccountContext,
@@ -367,6 +377,64 @@ export const ACCOUNT_API = {
     path: "/v1/pair-requests/:id",
     auth: "user",
     response: PairRequestStatus,
+  }),
+  listPublicAppearances: route({
+    method: "GET",
+    path: "/v1/appearances",
+    auth: "none",
+    query: ListPublicAppearancesQuerySchema,
+    response: ListPublicAppearancesResponseSchema,
+  }),
+  getSharedAppearance: route({
+    method: "GET",
+    path: "/v1/appearances/:code",
+    auth: "none",
+    response: SharedAppearanceResponseSchema,
+  }),
+  reportAppearance: route({
+    method: "POST",
+    path: "/v1/appearances/:code/report",
+    auth: "user",
+    body: ReportAppearanceRequestSchema,
+    response: ReportAppearanceResponseSchema,
+  }),
+  listMyAppearances: route({
+    method: "GET",
+    path: "/v1/me/appearances",
+    auth: "user",
+    response: ListMyAppearancesResponseSchema,
+  }),
+  publishAppearance: route({
+    method: "POST",
+    path: "/v1/me/appearances",
+    auth: "user",
+    body: PublishAppearanceRequestSchema,
+    response: SharedAppearanceResponseSchema,
+  }),
+  updateMyAppearance: route({
+    method: "PATCH",
+    path: "/v1/me/appearances/:id",
+    auth: "user",
+    body: UpdateMyAppearanceRequestSchema,
+    response: SharedAppearanceResponseSchema,
+  }),
+  deleteMyAppearance: route({
+    method: "DELETE",
+    path: "/v1/me/appearances/:id",
+    auth: "user",
+    response: null,
+  }),
+  saveAppearance: route({
+    method: "PUT",
+    path: "/v1/me/appearances/saved/:code",
+    auth: "user",
+    response: SharedAppearanceResponseSchema,
+  }),
+  unsaveAppearance: route({
+    method: "DELETE",
+    path: "/v1/me/appearances/saved/:code",
+    auth: "user",
+    response: null,
   }),
   /** Opt-in, default off, no account. */
   anonymousPing: route({

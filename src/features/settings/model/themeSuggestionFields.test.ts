@@ -39,10 +39,28 @@ describe("sanitizeThemeGroup", () => {
   });
 
   it("clamps numbers to their range", () => {
-    expect(sanitizeThemeGroup("typography", { codeSize: 40, terminalSize: 2 })).toEqual({
+    expect(
+      sanitizeThemeGroup("typography", {
+        interfaceTextSize: 20,
+        codeSize: 40,
+        terminalSize: 2,
+        textColor: "custom",
+        textColorCustom: "#22C55E",
+      }),
+    ).toEqual({
+      interfaceTextSize: 16,
       codeSize: 18,
       terminalSize: 11,
+      textColor: "custom",
+      textColorCustom: "#22c55e",
     });
+    expect(
+      sanitizeThemeGroup("typography", {
+        interfaceTextSize: 8,
+        textColor: "neon",
+        textColorCustom: "bad",
+      }),
+    ).toEqual({ interfaceTextSize: 13 });
     expect(
       sanitizeThemeGroup("image", {
         emptyOpacity: 100,
@@ -247,11 +265,13 @@ describe("choice lists match the settings models", () => {
     expect(APPEARANCE_CHOICES.rowDensity).toContain(DEFAULT_SESSION_LIST_DISPLAY.density);
   });
 
-  it("chat width, message color and transcript layout", () => {
+  it("chat width, message color, text color and transcript layout", () => {
     for (const chatWidth of APPEARANCE_CHOICES.chatWidth)
       expect(normalizeAppearancePreferences({ chatWidth }).chatWidth).toBe(chatWidth);
     for (const messageColor of APPEARANCE_CHOICES.messageColor)
       expect(normalizeAppearancePreferences({ messageColor }).messageColor).toBe(messageColor);
+    for (const textColor of APPEARANCE_CHOICES.textColor)
+      expect(normalizeAppearancePreferences({ textColor }).textColor).toBe(textColor);
     for (const layout of APPEARANCE_CHOICES.transcriptLayout) {
       saveTranscriptLayout(layout);
       expect(loadTranscriptLayout()).toBe(layout);

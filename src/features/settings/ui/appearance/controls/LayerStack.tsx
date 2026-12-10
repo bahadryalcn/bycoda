@@ -2,6 +2,7 @@ import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
 import { useContext, useId, useState, type ReactNode } from "react";
 import { Button } from "../../../../../shared/ui/Button";
+import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import {
   LayerEditorHeadings,
   RevealedSetting,
@@ -32,11 +33,15 @@ export function LayerStack({
   layers,
   label,
   description,
+  action,
 }: {
   layers: readonly BackgroundLayer[];
   label: string;
   description: string;
+  action?: ReactNode;
 }) {
+  const headingId = useId();
+  const descriptionId = useId();
   const revealed = useContext(RevealedSetting);
   const target = layers.find(
     (layer) => layer.id === revealed || layer.settingIds?.includes(revealed ?? ""),
@@ -48,16 +53,30 @@ export function LayerStack({
     if (target) setOpen(target.id);
   }
   return (
-    <ul className={styles.stack} aria-label={`${label}. ${description}`}>
-      {[...layers].reverse().map((layer) => (
-        <LayerRow
-          key={layer.id}
-          layer={layer}
-          open={open === layer.id}
-          onOpen={() => setOpen(open === layer.id ? null : layer.id)}
-        />
-      ))}
-    </ul>
+    <div className={styles.editor}>
+      <SectionLabel labelId={headingId} actions={action}>
+        {label}
+      </SectionLabel>
+      {description ? (
+        <span id={descriptionId} className="sr-only">
+          {description}
+        </span>
+      ) : null}
+      <ul
+        className={styles.stack}
+        aria-labelledby={headingId}
+        aria-describedby={description ? descriptionId : undefined}
+      >
+        {[...layers].reverse().map((layer) => (
+          <LayerRow
+            key={layer.id}
+            layer={layer}
+            open={open === layer.id}
+            onOpen={() => setOpen(open === layer.id ? null : layer.id)}
+          />
+        ))}
+      </ul>
+    </div>
   );
 }
 

@@ -101,6 +101,25 @@ it("shows the submit shortcut on the create button", async () => {
   expect(create.hasAttribute("data-tooltip-owner")).toBe(true);
 });
 
+it("keeps a fixed height and scrolls each tab inside it, without card fills", async () => {
+  await render("themes");
+  // `tall` is one working height for every tab, so switching tabs never resizes the dialog.
+  expect(document.querySelector('[class*="h-[min(760px,85dvh)]"]')).toBeTruthy();
+  const panel = document.querySelector('[role="tabpanel"]')!;
+  expect(panel.classList.contains("studio-tab-panel")).toBe(true);
+  expect(panel.getAttribute("data-axis")).toBe("y");
+  expect(panel.getAttribute("data-gutter")).toBe("stable");
+  expect(panel.getAttribute("data-scrollbar")).toBe("always");
+  expect(document.querySelector('.ai-studio [data-surface-role="card"]')).toBeNull();
+  expect(document.querySelector(".studio-nav")?.getAttribute("data-surface-variant")).toBeNull();
+  expect(document.querySelector(".popover-solid")).toBeNull();
+  expect(document.querySelector(".popover-backdrop")).toBeTruthy();
+  await openSaved();
+  expect(document.querySelector('[role="tabpanel"]')?.classList.contains("studio-tab-panel")).toBe(
+    true,
+  );
+});
+
 it("opens Activity directly from the job toast", async () => {
   await render("image", undefined, "activity");
   expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(

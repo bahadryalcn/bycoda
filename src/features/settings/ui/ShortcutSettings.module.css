@@ -37,7 +37,7 @@
 .list {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--settings-group-gap, 28px);
   min-inline-size: 0;
 }
 

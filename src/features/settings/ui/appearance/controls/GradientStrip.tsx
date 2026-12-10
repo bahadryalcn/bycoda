@@ -40,28 +40,27 @@ function ColorStop({
   const anchor = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const label = t("Color {p0}", { p0: index + 1 });
+  const hex = color.toUpperCase();
   return (
-    <div
-      ref={anchor}
-      className={styles.stop}
-      style={{ "--stop-position": `${index * 46 + 4}%` } as React.CSSProperties}
-    >
+    <div ref={anchor}>
       <Button
-        variant="ghost"
-        size="sm"
-        iconOnly
-        label={label}
+        variant="chip"
+        aria-label={label}
+        aria-description={hex}
         aria-expanded={open}
+        startIcon={
+          <span
+            {...surfaceAttributes(
+              { frame: "content-strong", radius: "circle", variant: "user-color" },
+              styles.stopDot,
+            )}
+            style={{ "--surface-user-color": color } as React.CSSProperties}
+            aria-hidden
+          />
+        }
         onClick={() => setOpen(!open)}
       >
-        <span
-          {...surfaceAttributes(
-            { frame: "content-strong", radius: "circle", variant: "user-color" },
-            styles.stopDot,
-          )}
-          style={{ "--surface-user-color": color } as React.CSSProperties}
-          aria-hidden
-        />
+        {hex}
       </Button>
       {open && (
         <Popover
@@ -123,8 +122,10 @@ export function GradientStrip({
       <div
         {...surfaceAttributes({ radius: "card", frame: "pane", edge: "all" }, styles.gradient)}
         style={{ "--gradient-image": workspaceBackgroundImage(value) } as React.CSSProperties}
-      >
-        {value.colors.map((color, index) => (
+        aria-hidden
+      />
+      <div className={styles.stops}>
+        {(value.style === "solid" ? value.colors.slice(0, 1) : value.colors).map((color, index) => (
           <ColorStop
             key={index}
             index={index}

@@ -4,24 +4,22 @@
   max-inline-size: 100%;
 }
 
-/* The model/branch switches on one line under Row density. */
-.interface-row-details {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-}
-
-/* Diff color swatch cards: each option sets --swatch-add/--swatch-del (bycoda.css). */
+/* Diff color swatch cards: each option sets --swatch-add/--swatch-del (bycoda.css). Three fixed
+   columns so the palettes always share one line; a narrow row stacks them. */
 .diff-swatches {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
+}
+@container settings-row (inline-size < 26rem) {
+  .diff-swatches {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .diff-swatch-card {
   display: grid;
   align-content: start;
-  justify-items: start;
+  justify-items: stretch;
   gap: 2px;
   width: auto;
   height: auto;

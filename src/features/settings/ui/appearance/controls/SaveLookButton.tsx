@@ -9,7 +9,7 @@ import { ThemeNameDialog } from "./ThemeNameDialog";
 import { useGeneratorState } from "./themeGeneratorSession";
 
 /**
- * The one "Save current look" entry: a dashed card in the saved-themes grid. It saves the whole
+ * The one "Save current look" entry: a button in the saved-themes header. It saves the whole
  * current look (every Appearance setting and the chat background image) under a name the owner
  * types, the same after an AI suggestion or a hand-made change.
  */
@@ -35,9 +35,9 @@ export function SaveLookButton({
   return (
     <>
       <Button
-        variant="item"
+        variant="secondary"
+        size="sm"
         className="theme-saved-add"
-        textTone="muted"
         startIcon={<Plus />}
         disabled={full}
         disabledReason={blocked}

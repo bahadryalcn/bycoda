@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { InterfaceLayoutGroup } from "./InterfaceLayoutGroup";
 import { InterfaceSizeGroup } from "./InterfaceSizeGroup";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
@@ -22,14 +23,20 @@ vi.mock("../../../../sessions/public/sessionListDisplay", () => ({
     showBranch: true,
     groupDelayMs: 700,
   },
+  GROUP_DELAY_MIN_MS: 300,
+  GROUP_DELAY_MAX_MS: 1500,
   useSessionListDisplay: () => state.display,
   updateSessionListDisplay: state.update,
 }));
+vi.mock("../appearanceResets", () => ({ resetGroupDelay: vi.fn() }));
 vi.mock("../../../../../shared/ui/settings", () => ({
-  Group: ({ children }: { children: React.ReactNode }) => createElement("div", null, children),
+  Group: ({ children, title }: { children: React.ReactNode; title: string }) =>
+    createElement("section", { "data-group": title }, children),
+  Slider: ({ label }: { label: string }) => createElement("div", { "aria-label": label }),
   Row: ({
     children,
     feedback,
+    id,
     label,
     dependsOn,
     disabledReason,
@@ -37,6 +44,7 @@ vi.mock("../../../../../shared/ui/settings", () => ({
   }: {
     children: React.ReactNode;
     feedback?: React.ReactNode;
+    id?: string;
     label: string;
     dependsOn?: boolean;
     disabledReason?: string;
@@ -46,6 +54,7 @@ vi.mock("../../../../../shared/ui/settings", () => ({
       "div",
       {
         "data-row": label,
+        "data-setting-id": id,
         "data-disabled": dependsOn === false || undefined,
         "data-reason": disabledReason,
         "data-modified": modified || undefined,
@@ -129,18 +138,45 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const render = (overrides: Partial<AppearanceSettings> = {}) =>
+// Both groups of the Interface tab that split the old "Size and density" card.
+const render = (overrides: Partial<AppearanceSettings> = {}) => {
+  const appearance = {
+    uiScale: 1,
+    preferences: APPEARANCE_DEFAULTS,
+    collapsedProjectRailMode: "compact",
+    ...overrides,
+  } as unknown as AppearanceSettings;
   act(() =>
     root.render(
-      createElement(InterfaceSizeGroup, {
-        appearance: {
-          uiScale: 1,
-          preferences: APPEARANCE_DEFAULTS,
-          ...overrides,
-        } as unknown as AppearanceSettings,
-      }),
+      createElement(
+        "div",
+        null,
+        createElement(InterfaceSizeGroup, { appearance }),
+        createElement(InterfaceLayoutGroup, { appearance }),
+      ),
     ),
   );
+};
+
+const rowsOf = (group: string) =>
+  [...host.querySelectorAll(`[data-group="${group}"] [data-row]`)].map((row) =>
+    row.getAttribute("data-row"),
+  );
+
+it("keeps size controls in Size and sidebar rows in Sidebar", () => {
+  render();
+  expect(rowsOf("Size")).toEqual(["Interface scale", "Zoom with Ctrl+wheel", "Control density"]);
+  expect(rowsOf("Sidebar")).toEqual([
+    "Row density",
+    "Show provider and model",
+    "Show branch",
+    "Collapsed project rail",
+    "Group after holding",
+  ]);
+  expect(
+    host.querySelector('[data-row="Show provider and model"]')!.getAttribute("data-setting-id"),
+  ).toBe("session-list-providers");
+});
 
 it("previews scale while dragging and saves on release", () => {
   const onUiScale = vi.fn();
@@ -171,11 +207,13 @@ it("routes both density choices to their owners", () => {
   expect(state.update).toHaveBeenCalledWith({ density: "compact" });
 });
 
-it("renders Providers and Show branch as dedicated rows without a second preview", () => {
+it("renders Show provider and model and Show branch as dedicated rows without a second preview", () => {
   render();
   const densityRow = host.querySelector('[data-row="Row density"]')!;
   expect(densityRow.querySelector(".sidebar-row-preview")).toBeNull();
-  const model = host.querySelector('[role="switch"][aria-label="Providers"]') as HTMLButtonElement;
+  const model = host.querySelector(
+    '[role="switch"][aria-label="Show provider and model"]',
+  ) as HTMLButtonElement;
   act(() => model.click());
   expect(state.update).toHaveBeenCalledWith({ showModel: false });
   const branch = host.querySelector(
@@ -189,7 +227,7 @@ it("marks Show branch dependent while rows are compact, and marks changed rows",
   state.display = { ...state.display, density: "compact", showModel: false };
   render();
   const row = host.querySelector('[data-row="Row density"]')!;
-  const providersRow = host.querySelector('[data-row="Providers"]')!;
+  const providersRow = host.querySelector('[data-row="Show provider and model"]')!;
   const branchRow = host.querySelector('[data-row="Show branch"]')!;
   expect(row.getAttribute("data-modified")).toBe("true");
   expect(providersRow.getAttribute("data-modified")).toBe("true");

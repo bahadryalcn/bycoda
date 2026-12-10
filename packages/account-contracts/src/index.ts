@@ -5,6 +5,8 @@ export * from "./models.ts";
 export * from "./notifications.ts";
 export * from "./activity.ts";
 export * from "./diagnostics.ts";
+export * from "./appearances.ts";
+export * from "./appearancePreview.ts";
 export * from "./api.ts";
 export * from "./client.ts";
 export * from "./hostDeviceAccess.ts";

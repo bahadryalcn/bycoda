@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { t } from "../../../../../shared/i18n";
 import { useStableCallback } from "../../../../../shared/hooks/useStableCallback";
 import { Button } from "../../../../../shared/ui/Button";
+import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { ImagePlus } from "../../../../../shared/ui/icons";
 import { dragPointToClient } from "../../../../../shared/lib/dragPoint";
 import styles from "./BackgroundImage.module.css";
@@ -56,7 +57,7 @@ function useImageFileDrop(ref: RefObject<HTMLElement | null>, onDrop: (path: str
   return over;
 }
 
-/** Click, Enter or Space chooses an image; an image dropped from the OS is saved the same way. */
+/** The empty tile opens the chooser; both states accept a background dropped from the OS. */
 export function ImageDropZone({
   hasImage,
   busy,
@@ -74,27 +75,32 @@ export function ImageDropZone({
   });
   return (
     <div ref={zone} className={styles.dropWrap} data-over={over || undefined}>
-      <Button
-        variant="item"
-        frame="dropzone"
-        layout="media"
-        motion="none"
-        fullWidth
-        className={styles.drop}
-        data-has-image={hasImage || undefined}
-        aria-label={t("Choose background")}
-        disabled={busy}
-        onClick={() => onChoose()}
-      >
-        {children ?? (
-          <Text as="div" size="caption" tone="muted" leading="inherit">
-            <div className={styles.dropEmpty}>
+      {hasImage ? (
+        <div {...surfaceAttributes({ radius: "control", frame: "pane", edge: "all" }, styles.drop)}>
+          {children}
+        </div>
+      ) : (
+        <Button
+          variant="item"
+          frame="dropzone"
+          layout="media"
+          motion="none"
+          fullWidth
+          className={styles.drop}
+          aria-label={t("Choose background")}
+          disabled={busy}
+          loading={busy}
+          loadingLabel={t("Opening…")}
+          onClick={() => onChoose()}
+        >
+          <Text as="span" size="caption" tone="muted" leading="inherit">
+            <span className={styles.dropEmpty}>
               <ImagePlus className="icon-md" aria-hidden />
               <span>{t("Choose background")}</span>
-            </div>
+            </span>
           </Text>
-        )}
-      </Button>
+        </Button>
+      )}
     </div>
   );
 }

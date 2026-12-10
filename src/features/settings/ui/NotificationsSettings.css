@@ -2,7 +2,7 @@
 .notification-alert-settings {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--settings-group-gap, 28px);
   min-inline-size: 0;
 }
 .notification-permission-message {

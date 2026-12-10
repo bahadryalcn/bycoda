@@ -1,13 +1,47 @@
 /* Creation layout stays intrinsic; controls and type retain shared semantic roles. */
-.ai-studio,
+
+/*
+ * The studio fills its fixed-height modal: the tab row stays put, each tab scrolls on its own
+ * (ScrollArea attributes give it the visible bar and stable gutter) and errors stay pinned below.
+ * Panels sit on the modal canvas; only hairlines separate them.
+ */
+.ai-studio {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  block-size: 100%;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+.studio-nav {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2, 0.5rem);
+  padding: var(--space-2) var(--space-4);
+}
+.studio-kind {
+  flex: none;
+  max-inline-size: 100%;
+}
+.studio-tab-panel {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overscroll-behavior: contain;
+  padding: var(--space-4);
+  container-type: inline-size;
+}
+.studio-feedback {
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+}
 .ai-studio-composer,
 .design-studio-column {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-inline-size: 0;
-}
-.ai-studio {
-  gap: 1rem;
 }
 .ai-studio-composer {
   display: flex;
@@ -17,6 +51,7 @@
 }
 .studio-creation,
 .studio-inputs,
+.studio-results,
 .theme-review {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -24,30 +59,43 @@
   gap: var(--ui-space-3, 0.75rem);
   min-inline-size: 0;
 }
-.studio-tab-panel {
-  padding-block-start: var(--ui-space-4, 1rem);
+.studio-creation {
+  gap: var(--space-4);
 }
-.studio-nav {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 1;
+/* Stacked: the hairline sits under the composer. */
+.studio-inputs {
+  --surface-frame-stacked: 1;
+  padding-block-end: var(--space-4);
+}
+/* Side by side: the composer stays in view while the results scroll, one hairline between. */
+@container (width >= 48rem) {
+  .studio-creation {
+    grid-template-columns: minmax(18rem, 22rem) minmax(0, 1fr);
+    align-items: start;
+  }
+  .studio-inputs {
+    --surface-frame-stacked: 0;
+    position: sticky;
+    inset-block-start: 0;
+    align-self: start;
+    padding-block-end: 0;
+    padding-inline-end: var(--space-4);
+  }
+}
+/* Saved designs: one toolbar, then the card grids. Saved themes drop their settings-row inset. */
+.studio-saved {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+.studio-saved-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2, 0.5rem);
-  padding-block-end: var(--ui-space-2, 0.5rem);
+  justify-content: flex-end;
+  gap: var(--space-2);
 }
-.studio-kind {
-  flex: none;
-  max-inline-size: 100%;
-}
-@media (width >= 48rem) {
-  .studio-creation[data-kind="themes"] {
-    grid-template-columns: minmax(18rem, 2fr) minmax(0, 3fr);
-    align-items: stretch;
-    gap: var(--ui-space-4, 1rem);
-  }
+.studio-saved .theme-saved-panel {
+  padding: 0;
 }
 .theme-review-canvas {
   display: block;
@@ -98,6 +146,21 @@
   min-inline-size: 0;
   overflow: clip;
   isolation: isolate;
+}
+/* While the first draft is generating: the shared image shimmer in a 16:10 frame, then status. */
+.design-studio-generating {
+  display: grid;
+  justify-items: center;
+  align-self: stretch;
+  gap: var(--space-2);
+  inline-size: 100%;
+  padding: var(--space-3);
+}
+.design-studio-skeleton {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 16 / 10;
 }
 .design-studio-preview-image {
   inline-size: 100%;

@@ -1,7 +1,8 @@
-import { t, useLocale } from "../../../../../shared/i18n";
+import { useT } from "../../../../../shared/i18n";
 import { NumberField } from "../../../../../shared/ui/NumberField";
 import { SYSTEM_FONT, resolveFontFamily } from "../../../model/fontPreference";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
+import { APPEARANCE_RANGES } from "../../../model/themeRanges";
 import { Group, Row, Segmented } from "../../../../../shared/ui/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { FontPicker } from "./FontPicker";
@@ -16,9 +17,9 @@ function terminalWeightChoice(weight: number): "300" | "400" | "700" {
   return "700";
 }
 
-/** Terminal font picker (first choice: same as the code font), size, weight and line spacing. */
+/** Terminal font picker (first choice: same as the code font), size, weight and line spacing; the sample lives in the sticky specimen dock. */
 export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSettings }) {
-  useLocale();
+  const t = useT();
   const p = a.preferences;
   const d = APPEARANCE_DEFAULTS;
   const terminalSize = useNumberDraft(p.terminalSize, (size) =>
@@ -89,8 +90,8 @@ export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSet
         <NumberField
           label={t("Terminal font size")}
           hideLabel
-          min={8}
-          max={40}
+          min={APPEARANCE_RANGES.terminalSize.min}
+          max={APPEARANCE_RANGES.terminalSize.max}
           step={1}
           {...terminalSize}
         />

@@ -6,7 +6,8 @@ import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
 import { Select } from "../../../../../shared/ui/Select";
 import { SettingsFeedback } from "../../../../../shared/ui/settings";
-import { surfaceAttributes, Surface } from "../../../../../shared/ui/Surface";
+import { scrollAreaAttributes } from "../../../../../shared/ui/ScrollArea";
+import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { Modal } from "../../../../../shared/ui/Modal";
 import { Tab, TabList, TabPanel, Tabs } from "../../../../../shared/ui/Tabs";
 import { setStudioKind, type StudioKind, type StudioTarget } from "../../../model/aiStudio";
@@ -131,11 +132,19 @@ export function DesignStudio({
   };
   const latest = jobs.find((job) => job.kind === kind && !job.look);
 
+  // Each tab scrolls on its own inside the fixed-height studio, with a visible bar as the cue.
+  const panel = scrollAreaAttributes(
+    { axis: "y", scrollbar: "always", gutter: "stable" },
+    "studio-tab-panel",
+  );
+
   return (
     <Modal
       title={t("Generate with AI")}
       size="xl"
-      solid
+      height="tall"
+      scroll="none"
+      padding="none"
       initialFocus=".ai-studio-composer textarea"
       onClose={() => {
         // The large preview belongs to this visit; it must not cover the next one.
@@ -145,12 +154,7 @@ export function DesignStudio({
     >
       <div className="ai-studio">
         <Tabs value={tab} onValueChange={setTab}>
-          <div
-            {...surfaceAttributes(
-              { variant: "floating", edge: "block-end", frame: "pane" },
-              "studio-nav",
-            )}
-          >
+          <div {...surfaceAttributes({ edge: "block-end", frame: "pane" }, "studio-nav")}>
             <TabList label={t("Generate with AI")}>
               <Tab value="create" label={t("Create")}>
                 {t("Create")}
@@ -183,15 +187,17 @@ export function DesignStudio({
               </div>
             ) : null}
           </div>
-          <TabPanel value="create">
-            <div className="studio-tab-panel studio-inputs">
-              <div className="studio-creation" data-kind={kind}>
-                <Surface variant="card" className="studio-inputs">
-                  <GenerationComposer kind={kind} project={project} />
-                  {latest?.phase === "failed" ? (
-                    <ThemeGenerationActivity jobs={[latest]} {...activityHandlers} />
-                  ) : null}
-                </Surface>
+          <TabPanel value="create" {...panel}>
+            <div className="studio-creation" data-kind={kind}>
+              <div
+                {...surfaceAttributes({ frame: "pane", edge: "responsive-end" }, "studio-inputs")}
+              >
+                <GenerationComposer kind={kind} project={project} />
+                {latest?.phase === "failed" ? (
+                  <ThemeGenerationActivity jobs={[latest]} {...activityHandlers} />
+                ) : null}
+              </div>
+              <div className="studio-results">
                 {kind === "themes" ? (
                   <ThemeGenerator appearance={appearance} />
                 ) : (
@@ -209,14 +215,14 @@ export function DesignStudio({
               </div>
             </div>
           </TabPanel>
-          <TabPanel value="activity" className="studio-tab-panel">
+          <TabPanel value="activity" {...panel}>
             {jobs.length ? (
               <ThemeGenerationActivity jobs={jobs} {...activityHandlers} />
             ) : (
               <EmptyState context="panel" title={t("No recent activity")} />
             )}
           </TabPanel>
-          <TabPanel value="saved" className="studio-tab-panel">
+          <TabPanel value="saved" {...panel}>
             <SavedDesigns
               {...actions}
               project={applyTo === "project" ? project : undefined}
@@ -225,18 +231,20 @@ export function DesignStudio({
           </TabPanel>
         </Tabs>
         {error ? (
-          <SettingsFeedback
-            state="error"
-            onDismiss={() => setError(null)}
-            extra={
-              <ErrorDetails
-                title={t("Could not complete this action.")}
-                detail={errorText(error)}
-              />
-            }
-          >
-            {t("Could not complete this action.")}
-          </SettingsFeedback>
+          <div className="studio-feedback">
+            <SettingsFeedback
+              state="error"
+              onDismiss={() => setError(null)}
+              extra={
+                <ErrorDetails
+                  title={t("Could not complete this action.")}
+                  detail={errorText(error)}
+                />
+              }
+            >
+              {t("Could not complete this action.")}
+            </SettingsFeedback>
+          </div>
         ) : null}
       </div>
       {dialog}

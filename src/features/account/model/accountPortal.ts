@@ -24,3 +24,8 @@ export const accountWebUrl = () => portal("/");
 export const securityUrl = () => portal("/security");
 export const deleteAccountUrl = () => portal("/delete");
 export const exportDataUrl = () => portal("/export");
+export const accountAppearancesUrl = () => portal("/appearances");
+export const accountAppearanceUrl = (code: string) => {
+  const trimmed = code.trim();
+  return trimmed ? portal(`/appearances/${encodeURIComponent(trimmed)}`) : null;
+};

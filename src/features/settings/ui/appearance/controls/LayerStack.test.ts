@@ -122,7 +122,12 @@ it("shows thumbnails, summaries and muted off layers in front-to-back order", ()
     ),
   );
   const list = container.querySelector("ul")!;
-  expect(list.getAttribute("aria-label")).toBe("Backgrounds. Layers from back to front");
+  const labelId = list.getAttribute("aria-labelledby")!;
+  const descId = list.getAttribute("aria-describedby")!;
+  expect(container.querySelector(`#${CSS.escape(labelId)}`)?.textContent).toBe("Backgrounds");
+  expect(container.querySelector(`#${CSS.escape(descId)}`)?.textContent).toBe(
+    "Layers from back to front",
+  );
   const rows = [...list.querySelectorAll("li")];
   expect(rows.map((row) => row.querySelector("button")?.textContent)).toEqual([
     "LiveSoft Aurora · 43%",

@@ -8,6 +8,9 @@ import {
   saveAppearancePreferences,
   normalizeAppearancePreferences,
 } from "./appearancePreferences";
+import { applyThemeDarkLightness, applyThemePreference, applyThemeTint } from "./appearance";
+import { contrastRatio } from "./accentContrast";
+import { deriveThemeTextSurfaces, TEXT_INK_MIN_CONTRAST } from "./textInk";
 
 describe("appearance preferences", () => {
   it("defaults, bounds and applies chat message appearance independently", () => {
@@ -234,6 +237,10 @@ describe("appearance preferences", () => {
     localStorage.clear();
     document.documentElement.style.cssText = "";
     document.documentElement.className = "";
+    delete document.documentElement.dataset.textColor;
+    delete document.documentElement.dataset.textColorCustom;
+    delete document.documentElement.dataset.canvasBackground;
+    delete document.documentElement.dataset.canvasBackgroundPreference;
   });
   it("loads safe defaults from missing, malformed or invalid preferences", () => {
     expect(loadAppearancePreferences()).toEqual(APPEARANCE_DEFAULTS);
@@ -423,5 +430,99 @@ describe("appearance preferences", () => {
     expect(root.hasAttribute("data-stripe-sessions")).toBe(false);
     expect(root.hasAttribute("data-stripe-session-folders")).toBe(false);
     expect(root.dataset.rowStripeTone).toBe("subtle");
+  });
+
+  it("normalizes and applies interfaceTextSize as --ui-type-scale without touching default 14", () => {
+    expect(APPEARANCE_DEFAULTS.interfaceTextSize).toBe(14);
+    expect(normalizeAppearancePreferences({}).interfaceTextSize).toBe(14);
+    expect(normalizeAppearancePreferences({ interfaceTextSize: 10 }).interfaceTextSize).toBe(13);
+    expect(normalizeAppearancePreferences({ interfaceTextSize: 24 }).interfaceTextSize).toBe(16);
+    expect(
+      normalizeAppearancePreferences({ interfaceTextSize: "large" as never }).interfaceTextSize,
+    ).toBe(14);
+
+    const style = document.documentElement.style;
+    applyAppearancePreferences({ ...APPEARANCE_DEFAULTS, interfaceTextSize: 16 });
+    expect(style.getPropertyValue("--ui-type-scale")).toBe(String(16 / 14));
+
+    applyAppearancePreferences({ ...APPEARANCE_DEFAULTS, interfaceTextSize: 13 });
+    expect(style.getPropertyValue("--ui-type-scale")).toBe(String(13 / 14));
+
+    applyAppearancePreferences({ ...APPEARANCE_DEFAULTS, interfaceTextSize: 14 });
+    expect(style.getPropertyValue("--ui-type-scale")).toBe("");
+  });
+
+  it("normalizes and applies textColor without overriding --color-content and recomputes on scheme/tint changes", () => {
+    expect(APPEARANCE_DEFAULTS.textColor).toBe("theme");
+    expect(APPEARANCE_DEFAULTS.textColorCustom).toBe("#60a5fa");
+    expect(
+      normalizeAppearancePreferences({
+        textColor: "bogus" as never,
+        textColorCustom: "bad",
+      }),
+    ).toMatchObject({
+      textColor: "theme",
+      textColorCustom: "#60a5fa",
+    });
+    expect(
+      normalizeAppearancePreferences({
+        textColor: "custom",
+        textColorCustom: "#22C55E",
+      }),
+    ).toMatchObject({
+      textColor: "custom",
+      textColorCustom: "#22c55e",
+    });
+
+    const root = document.documentElement;
+    applyAppearancePreferences({ ...APPEARANCE_DEFAULTS });
+    expect(root.dataset.textColor).toBe("theme");
+    expect(root.style.getPropertyValue("--ui-text-ink")).toBe("");
+    expect(root.style.getPropertyValue("--color-content")).toBe("");
+
+    // Neutral mode publishes achromatic ink and never writes --color-content.
+    saveAppearancePreferences({ ...APPEARANCE_DEFAULTS, textColor: "neutral" });
+    expect(root.dataset.textColor).toBe("neutral");
+    const neutralDark = root.style.getPropertyValue("--ui-text-ink");
+    expect(neutralDark).toMatch(/^#[0-9a-f]{6}$/);
+    expect(root.style.getPropertyValue("--color-content")).toBe("");
+
+    // Switching Light <-> Dark immediately recomputes contrast-safe ink.
+    applyThemePreference("light");
+    const neutralLight = root.style.getPropertyValue("--ui-text-ink");
+    expect(neutralLight).toMatch(/^#[0-9a-f]{6}$/);
+    expect(neutralLight).not.toBe(neutralDark);
+    expect(contrastRatio(neutralLight, "#ffffff")).toBeGreaterThanOrEqual(TEXT_INK_MIN_CONTRAST);
+
+    // Custom ink stays contrast-safe even on bright dark canvases after tint/lightness changes.
+    applyThemePreference("dark");
+    saveAppearancePreferences({
+      ...APPEARANCE_DEFAULTS,
+      canvasBackground: "tinted",
+      textColor: "custom",
+      textColorCustom: "#0000ff",
+    });
+    applyThemeTint(220, 80);
+    applyThemeDarkLightness(30);
+    const customDark = root.style.getPropertyValue("--ui-text-ink");
+    const surfaces = deriveThemeTextSurfaces({
+      hue: 220,
+      saturation: 80,
+      darkLightness: 30,
+      canvasBackground: "tinted",
+    });
+    expect(contrastRatio(customDark, surfaces.dark.canvasHex)).toBeGreaterThanOrEqual(
+      TEXT_INK_MIN_CONTRAST,
+    );
+    expect(contrastRatio(customDark, surfaces.dark.cardHex)).toBeGreaterThanOrEqual(
+      TEXT_INK_MIN_CONTRAST,
+    );
+
+    // Resetting back to theme clears the overrides cleanly.
+    saveAppearancePreferences({ ...APPEARANCE_DEFAULTS });
+    expect(root.dataset.textColor).toBe("theme");
+    expect(root.style.getPropertyValue("--ui-text-ink")).toBe("");
+    expect(root.style.getPropertyValue("--ui-text-ink-dark")).toBe("");
+    expect(root.style.getPropertyValue("--ui-text-ink-light")).toBe("");
   });
 });

@@ -1,15 +1,12 @@
-import {
-  actionContentAttributes,
-  actionContentScopeAttributes,
-} from "../../../../../shared/ui/ActionHost";
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind";
-import { Text } from "../../../../../shared/ui/Text";
 import { useEffect, useRef, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
-import { Sparkles, Trash2 } from "../../../../../shared/ui/icons";
+import { DropdownMenu } from "../../../../../shared/ui/DropdownMenu";
+import { surfaceAttributes } from "../../../../../shared/ui/Surface";
+import { AppWindow, MoreHorizontal, Pencil, Play, Trash2 } from "../../../../../shared/ui/icons";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
+import { ChatBackgroundMedia } from "../../ChatBackgroundMedia";
 import {
   deleteBackgroundLibraryImage,
   ensureCurrentLibraryImage,
@@ -29,9 +26,133 @@ import type { AppearanceSettings } from "../../useAppearanceSettings";
 import styles from "./BackgroundLibrary.module.css";
 import { generatorSession } from "./themeGeneratorSession";
 import { reclaimUnreferencedBackgrounds } from "../../../runtime/reclaimBackgrounds";
-import { backgroundDisplayName, backgroundKindLabel } from "../../../model/backgroundNames";
-import { SaveBackgroundButton } from "./SaveBackgroundButton";
-import { OverflowTooltip } from "../../../../../shared/ui/Tooltip";
+import { backgroundKindLabel } from "../../../model/backgroundNames";
+import { AppearanceCard } from "./AppearanceCard";
+import { useBackgroundNaming } from "./SaveBackgroundButton";
+
+function LibraryCard({
+  image,
+  selected,
+  applying,
+  disabled,
+  referenced,
+  onApply,
+  onDelete,
+}: {
+  image: BackgroundLibraryImage;
+  selected: boolean;
+  applying: boolean;
+  disabled: boolean;
+  referenced: boolean;
+  onApply: () => void;
+  onDelete: () => void;
+}) {
+  const naming = useBackgroundNaming({ path: image.path, image, disabled });
+  const [menuOpen, setMenuOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const kind = chatBackgroundKind(image.path);
+  const kindLabel = backgroundKindLabel(image.path);
+  const name = naming.design?.name;
+  const label = name ? `${name} · ${kindLabel}` : kindLabel;
+  const KindIcon = kind === "html" ? AppWindow : Play;
+  const blocked = t("Wait for the current operation to finish");
+  return (
+    <>
+      <AppearanceCard
+        as="li"
+        title={name ?? ""}
+        label={label}
+        selected={selected}
+        disabled={disabled}
+        disabledReason={blocked}
+        loading={applying}
+        loadingLabel={t("Applying…")}
+        onSelect={onApply}
+        preview={
+          kind === "image" ? (
+            <img
+              src={libraryImageSrc(image)}
+              alt=""
+              draggable={false}
+              loading="lazy"
+              decoding="async"
+            />
+          ) : (
+            <span className={styles.media}>
+              <KindIcon className="icon-md" tone="muted" aria-hidden />
+              <ChatBackgroundMedia path={image.path} live={false} />
+            </span>
+          )
+        }
+        badge={
+          kind === "image" ? undefined : (
+            <span
+              {...surfaceAttributes({ variant: "floating", radius: "pill" }, styles.kindBadge)}
+              aria-hidden
+            >
+              <KindIcon className="icon-xs" />
+            </span>
+          )
+        }
+        menu={
+          <>
+            <Button
+              ref={trigger}
+              iconOnly
+              size="sm"
+              variant="ghost"
+              label={`${t("More actions")} · ${label}`}
+              disabled={disabled || naming.preparing}
+              disabledReason={blocked}
+              loading={naming.preparing}
+              loadingLabel={t("Preparing…")}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((current) => !current)}
+            >
+              <MoreHorizontal />
+            </Button>
+            {menuOpen ? (
+              <DropdownMenu
+                anchor={trigger}
+                returnFocusRef={trigger}
+                label={t("More actions")}
+                items={[
+                  {
+                    kind: "item",
+                    id: "name",
+                    label: naming.design ? t("Rename") : t("Name"),
+                    icon: <Pencil />,
+                    disabled: disabled || naming.preparing,
+                    disabledReason: blocked,
+                  },
+                  {
+                    kind: "item",
+                    id: "delete",
+                    label: t("Delete"),
+                    icon: <Trash2 />,
+                    danger: true,
+                    disabled: disabled || referenced,
+                    disabledReason: referenced
+                      ? t("This media is used by a saved design. Delete the design first.")
+                      : blocked,
+                  },
+                ]}
+                onClose={() => setMenuOpen(false)}
+                onPick={(id) => {
+                  if (id === "name") void naming.open();
+                  if (id === "delete") onDelete();
+                }}
+              />
+            ) : null}
+          </>
+        }
+        footer={naming.feedback}
+      />
+      {naming.dialog}
+    </>
+  );
+}
 
 /**
  * Every image applied before, generated or added, as thumbnails: click to apply it again, delete
@@ -46,6 +167,7 @@ export function BackgroundLibrary({ appearance }: { appearance: AppearanceSettin
   const { confirm, dialog } = useConfirm();
   const backfilled = useRef<string | null>(null);
   const path = appearance.chatBackgroundPath;
+  const disabled = appearance.chatBackgroundBusy || applyingId !== null || loading;
 
   // An image applied before the library existed joins it, so it can be picked and saved again.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs pre-library background image into the native background library once per path.
@@ -106,87 +228,18 @@ export function BackgroundLibrary({ appearance }: { appearance: AppearanceSettin
         <SettingsFeedback state="empty">{t("Images you use appear here.")}</SettingsFeedback>
       ) : images.length > 0 ? (
         <ul className={styles.grid} aria-label={t("Library")}>
-          {images.map((image) => {
-            const generated = image.source === "generated";
-            const name = backgroundDisplayName(image.path, themes, image.id);
-            const kind = backgroundKindLabel(image.path);
-            return (
-              <li key={image.id} {...actionContentScopeAttributes(styles.item)}>
-                <Button
-                  variant="item"
-                  {...surfaceAttributes({ variant: "selected", radius: "row" }, styles.tile)}
-                  selected={image.id === currentId}
-                  disabled={appearance.chatBackgroundBusy || applyingId !== null || loading}
-                  disabledReason={t("Wait for the current operation to finish")}
-                  loading={applyingId === image.id}
-                  loadingLabel={t("Applying…")}
-                  selectionIndicator="accent-ring"
-                  aria-label={name === kind ? name : `${name} · ${kind}`}
-                  tooltip={image.prompt ?? undefined}
-                  onClick={() => apply(image)}
-                >
-                  {chatBackgroundKind(image.path) === "image" ? (
-                    <img
-                      src={libraryImageSrc(image)}
-                      alt=""
-                      draggable={false}
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  ) : (
-                    <Text size="caption" tone="muted">
-                      {kind}
-                    </Text>
-                  )}
-                  {generated ? (
-                    <Text
-                      size="inherit"
-                      tone="secondary"
-                      leading="inherit"
-                      {...surfaceAttributes({ radius: "pill", variant: "card" }, styles.badge)}
-                      aria-hidden="true"
-                    >
-                      <Sparkles className="icon-xs" />
-                    </Text>
-                  ) : null}
-                </Button>
-                <OverflowTooltip label={name}>
-                  <Text as="div" size="caption" weight="medium" truncate className="max-w-full">
-                    {name}
-                  </Text>
-                </OverflowTooltip>
-                <SaveBackgroundButton
-                  path={image.path}
-                  image={image}
-                  disabled={appearance.chatBackgroundBusy || applyingId !== null || loading}
-                />
-                <Button
-                  iconOnly
-                  size="sm"
-                  variant="ghost"
-                  {...actionContentAttributes(
-                    { phase: "interaction", hide: "opacity", focus: "within", touch: "preserve" },
-                    styles.remove,
-                  )}
-                  label={t("Delete image")}
-                  disabled={
-                    appearance.chatBackgroundBusy ||
-                    applyingId !== null ||
-                    loading ||
-                    themes.some((theme) => theme.imageId === image.id)
-                  }
-                  disabledReason={
-                    themes.some((theme) => theme.imageId === image.id)
-                      ? t("This media is used by a saved design. Delete the design first.")
-                      : t("Wait for the current operation to finish")
-                  }
-                  onClick={() => remove(image)}
-                >
-                  <Trash2 />
-                </Button>
-              </li>
-            );
-          })}
+          {images.map((image) => (
+            <LibraryCard
+              key={image.id}
+              image={image}
+              selected={image.id === currentId}
+              applying={applyingId === image.id}
+              disabled={disabled}
+              referenced={themes.some((theme) => theme.imageId === image.id)}
+              onApply={() => apply(image)}
+              onDelete={() => remove(image)}
+            />
+          ))}
         </ul>
       ) : null}
       {dialog}

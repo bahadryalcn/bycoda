@@ -7,20 +7,67 @@ import {
   GROUP_DELAY_MIN_MS,
   updateSessionListDisplay,
   useSessionListDisplay,
+  type SessionListDensity,
 } from "../../../../sessions/public/sessionListDisplay";
-import { Group, Row, Segmented, Slider } from "../../../../../shared/ui/settings";
+import { Group, Row, Segmented, Slider, Toggle } from "../../../../../shared/ui/settings";
 import { resetGroupDelay } from "../appearanceResets";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 
-/** Drag grouping and project rail behavior. */
-export function InterfaceBehaviorGroup({ appearance: a }: { appearance: AppearanceSettings }) {
+/** Sidebar rows, the collapsed project rail and drag grouping; the sidebar itself is the preview. */
+export function InterfaceLayoutGroup({ appearance: a }: { appearance: AppearanceSettings }) {
   useLocale();
   const display = useSessionListDisplay();
   // The delay has no preview, so it is written on release rather than on every drag tick.
   const [delayDraft, setDelayDraft] = useState<number | null>(null);
   const delay = delayDraft ?? display.groupDelayMs;
   return (
-    <Group title={t("Behavior and layout")}>
+    <Group title={t("Sidebar")}>
+      <Row
+        id="session-list"
+        label={t("Row density")}
+        modified={display.density !== DEFAULT_SESSION_LIST_DISPLAY.density}
+        onReset={() => updateSessionListDisplay({ density: DEFAULT_SESSION_LIST_DISPLAY.density })}
+      >
+        <Segmented<SessionListDensity>
+          label={t("Row density")}
+          value={display.density}
+          options={[
+            { value: "compact", label: t("Compact") },
+            { value: "standard", label: t("Standard") },
+            { value: "detailed", label: t("Detailed") },
+          ]}
+          onChange={(density) => updateSessionListDisplay({ density })}
+        />
+      </Row>
+      <Row
+        id="session-list-providers"
+        label={t("Show provider and model")}
+        modified={display.showModel !== DEFAULT_SESSION_LIST_DISPLAY.showModel}
+        onReset={() =>
+          updateSessionListDisplay({ showModel: DEFAULT_SESSION_LIST_DISPLAY.showModel })
+        }
+      >
+        <Toggle
+          label={t("Show provider and model")}
+          on={display.showModel}
+          onChange={(showModel) => updateSessionListDisplay({ showModel })}
+        />
+      </Row>
+      {/* Compact rows never draw the branch line, whatever the provider marks show. */}
+      <Row
+        label={t("Show branch")}
+        dependsOn={display.density !== "compact"}
+        modified={display.showBranch !== DEFAULT_SESSION_LIST_DISPLAY.showBranch}
+        onReset={() =>
+          updateSessionListDisplay({ showBranch: DEFAULT_SESSION_LIST_DISPLAY.showBranch })
+        }
+      >
+        <Toggle
+          label={t("Show branch")}
+          on={display.showBranch}
+          onChange={(showBranch) => updateSessionListDisplay({ showBranch })}
+        />
+      </Row>
       <Row
         id="collapsed-project-rail"
         label={t("Collapsed project rail")}

@@ -1,0 +1,39 @@
+.layout {
+  --appearance-preview-dock: minmax(18rem, 23rem);
+}
+
+.layout[data-preview-width="compact"] {
+  --appearance-preview-dock: minmax(16rem, 20rem);
+}
+
+@container settings (min-width: 62rem) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) var(--appearance-preview-dock);
+    grid-template-areas: "controls preview";
+  }
+
+  .layout[data-preview-width="wide"] {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .controls {
+    grid-area: controls;
+  }
+
+  .dock {
+    grid-area: preview;
+  }
+}
+
+/* A dock taller than a short window would hide its own end, so it sticks only with room to spare. */
+@media (min-height: 46rem) {
+  @container settings (min-width: 62rem) {
+    .dock {
+      position: sticky;
+      inset-block-start: calc(
+        var(--settings-page-bar-height, 0px) + var(--appearance-generator-height, 0px) +
+          var(--space-3)
+      );
+    }
+  }
+}

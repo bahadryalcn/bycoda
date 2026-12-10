@@ -10,10 +10,12 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
     );
     const appearance = page.locator(".appearance-settings");
     await expect(appearance.locator("details, summary")).toHaveCount(0);
-    // One topic per inner tab (Theme, Background, Interface, Typography, Motion, Transcript); panels stay mounted.
-    await expect(appearance.locator(".appearance-section")).toHaveCount(6);
+    // One topic per inner tab (Theme, Background, Interface, Chat, Typography, Motion, Community);
+    // panels stay mounted.
+    await expect(appearance.locator(".appearance-section")).toHaveCount(7);
     const topics = appearance.getByRole("tablist", { name: "Görünüm", exact: true });
-    await expect(topics.getByRole("tab")).toHaveCount(6);
+    await expect(topics.getByRole("tab")).toHaveCount(7);
+    await expect(topics.getByRole("tab", { name: "Topluluk", exact: true })).toBeVisible();
     const openTopic = (name: string) => topics.getByRole("tab", { name, exact: true }).click();
     // The Theme tab shows hue and saturation; the depth slider exists only in the dark scheme.
     for (const id of ["hue", "saturation"]) {
@@ -24,6 +26,19 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
     );
     await openTopic("Tipografi");
     await expect(appearance.locator('[data-setting-id="code-font-size"]')).toBeVisible();
+    // Interface font holds the font, a 13–16 px text size and a Theme | Neutral | Custom ink.
+    const textSize = appearance
+      .locator('[data-setting-id="interface-text-size"]')
+      .getByRole("spinbutton", { name: "Metin boyutu", exact: true });
+    await expect(textSize).toBeVisible();
+    await expect(textSize).toHaveAttribute("min", "13");
+    await expect(textSize).toHaveAttribute("max", "16");
+    await expect(
+      appearance
+        .locator('[data-setting-id="interface-text-color"]')
+        .getByRole("radiogroup", { name: "Metin rengi" })
+        .getByRole("radio"),
+    ).toHaveText(["Tema", "Nötr", "Özel"]);
     // Sidebar opacity lives in the Glass background layer, whose editor opens from its row.
     await openTopic("Arka plan");
     const glass = appearance

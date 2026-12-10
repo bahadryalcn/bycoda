@@ -25,6 +25,7 @@ for (const [theme, width] of [
       "mcp",
       "keybindings",
       "worktrees",
+      "skills",
       "archive",
       "usage",
     ]) {
@@ -33,16 +34,8 @@ for (const [theme, width] of [
       );
       const form = page.locator(`[data-settings-section="${section}"]`);
       await expect(form).toBeVisible();
-      // Bounded preference pages use a readable 54rem column; wide collections/tables use 76rem.
-      const wideSections = new Set([
-        "connections",
-        "providers",
-        "keybindings",
-        "mcp",
-        "worktrees",
-        "usage",
-      ]);
-      const expectedCap = (wideSections.has(section) ? 76 : 54) * 16;
+      // Every section shares one unified 76rem column (92rem when maximized).
+      const expectedCap = 76 * 16;
       await expect
         .poll(() => form.evaluate((node) => Number.parseFloat(getComputedStyle(node).maxWidth)), {
           message: section,

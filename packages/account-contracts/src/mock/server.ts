@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import {
   summarize,
   countMinutes,
@@ -7,6 +8,13 @@ import {
 } from "../activity.ts";
 import type { ActivityDay } from "../activity-schema.ts";
 import { ACCOUNT_API, type RouteDefinition, type RouteName } from "../api.ts";
+import type {
+  ListPublicAppearancesQuerySchema,
+  PublishAppearanceRequest,
+  ReportAppearanceRequest,
+  SharedAppearanceSummary,
+  UpdateMyAppearanceRequest,
+} from "../appearances.ts";
 import type { ErrorCode } from "../errors.ts";
 import { DELETION_GRACE_DAYS, type AccountStatus, type Device } from "../models.ts";
 import { CONTRACT_HEADER, CONTRACT_VERSION } from "../version.ts";
@@ -86,7 +94,144 @@ function accountStatus(state: MockState): AccountStatus {
   };
 }
 
+function appearanceByCode(state: MockState, code: string | undefined) {
+  return [...state.appearances.values()].find((appearance) => appearance.code === code);
+}
+
+function isAppearanceVisible(appearance: SharedAppearanceSummary): boolean {
+  return appearance.visibility !== "off" && appearance.hiddenByStaff !== true;
+}
+
+function visibleAppearance(state: MockState, code: string | undefined): SharedAppearanceSummary {
+  const appearance = appearanceByCode(state, code);
+  if (!appearance || !isAppearanceVisible(appearance)) {
+    throw new MockHttpError(404, "not_found", "Appearance not found");
+  }
+  return appearance;
+}
+
+function ownedAppearance(state: MockState, id: string | undefined): SharedAppearanceSummary {
+  const appearance = state.appearances.get(id ?? "");
+  if (!appearance || !state.ownedAppearanceIds.has(appearance.id)) {
+    throw new MockHttpError(404, "not_found", "Appearance not found");
+  }
+  return appearance;
+}
+
+function appearanceAuthor(state: MockState, showAuthor: boolean) {
+  return showAuthor && state.user.displayName ? { displayName: state.user.displayName } : null;
+}
+
+function newestAppearance(a: SharedAppearanceSummary, b: SharedAppearanceSummary): number {
+  return b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
+}
+
 const handlers: Record<RouteName, Handler> = {
+  listPublicAppearances: ({ state, query }) => {
+    const {
+      q,
+      scheme = "all",
+      sort = "popular",
+      cursor,
+      limit = 20,
+    }: z.output<typeof ListPublicAppearancesQuerySchema> = query;
+    const search = q?.toLowerCase();
+    const results = [...state.appearances.values()].filter(
+      (appearance) =>
+        appearance.visibility === "public" &&
+        isAppearanceVisible(appearance) &&
+        (scheme === "all" ||
+          appearance.payload.scheme === scheme ||
+          appearance.payload.scheme === "system") &&
+        (!search ||
+          [appearance.name, appearance.description, ...appearance.tags].some((value) =>
+            value.toLowerCase().includes(search),
+          )),
+    );
+    results.sort(
+      (a, b) => (sort === "popular" ? b.saveCount - a.saveCount : 0) || newestAppearance(a, b),
+    );
+    const offset = cursor === undefined ? 0 : Number(/^page_(\d+)$/.exec(cursor)?.[1]);
+    if (!Number.isSafeInteger(offset)) {
+      throw new MockHttpError(400, "validation_failed", "Invalid appearance cursor");
+    }
+    const end = offset + limit;
+    return {
+      items: results.slice(offset, end),
+      nextCursor: end < results.length ? `page_${end}` : null,
+    };
+  },
+  getSharedAppearance: ({ state, params }) => ({
+    appearance: visibleAppearance(state, params.code),
+  }),
+  reportAppearance: ({ state, params, body }) => {
+    const appearance = visibleAppearance(state, params.code);
+    const report: ReportAppearanceRequest = body;
+    state.appearanceReports.push({ appearanceId: appearance.id, ...report });
+    return { reported: true };
+  },
+  listMyAppearances: ({ state }) => {
+    const appearances = [...state.appearances.values()];
+    return {
+      published: appearances
+        .filter((appearance) => state.ownedAppearanceIds.has(appearance.id))
+        .sort(newestAppearance)
+        .map((appearance) =>
+          appearance.hiddenByStaff === true
+            ? { ...appearance, hiddenReason: appearance.hiddenReason ?? null }
+            : appearance,
+        ),
+      saved: appearances.filter(
+        (appearance) =>
+          isAppearanceVisible(appearance) && state.savedAppearanceIds.has(appearance.id),
+      ),
+    };
+  },
+  publishAppearance: ({ state, now, body }) => {
+    const request: PublishAppearanceRequest = body;
+    const id = `appearance_${state.nextId++}`;
+    const appearance: SharedAppearanceSummary = {
+      ...request,
+      id,
+      code: crypto.randomUUID(),
+      author: appearanceAuthor(state, request.showAuthor),
+      saveCount: 0,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    state.appearances.set(id, appearance);
+    state.ownedAppearanceIds.add(id);
+    return { appearance };
+  },
+  updateMyAppearance: ({ state, now, params, body }) => {
+    const previous = ownedAppearance(state, params.id);
+    const { rotateCode, ...patch }: UpdateMyAppearanceRequest = body;
+    const appearance = { ...previous, ...patch, updatedAt: now.toISOString() };
+    if (rotateCode || (previous.visibility === "public" && appearance.visibility !== "public")) {
+      appearance.code = crypto.randomUUID();
+    }
+    appearance.author = appearanceAuthor(state, appearance.showAuthor);
+    state.appearances.set(appearance.id, appearance);
+    return { appearance };
+  },
+  deleteMyAppearance: ({ state, params }) => {
+    const { id } = ownedAppearance(state, params.id);
+    state.appearances.delete(id);
+    state.ownedAppearanceIds.delete(id);
+    state.savedAppearanceIds.delete(id);
+  },
+  saveAppearance: ({ state, params }) => {
+    const appearance = visibleAppearance(state, params.code);
+    if (!state.savedAppearanceIds.has(appearance.id)) {
+      state.savedAppearanceIds.add(appearance.id);
+      appearance.saveCount++;
+    }
+    return { appearance };
+  },
+  unsaveAppearance: ({ state, params }) => {
+    const appearance = appearanceByCode(state, params.code);
+    if (appearance && state.savedAppearanceIds.delete(appearance.id)) appearance.saveCount--;
+  },
   listHostDeviceAccess: ({ state }) => ({ items: state.hostDeviceAccess }),
   syncHostDeviceAccess: ({ state, now, body }) => {
     const { applied, ...snapshot } = body;

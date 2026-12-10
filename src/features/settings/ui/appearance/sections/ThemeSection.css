@@ -1,14 +1,31 @@
-/* Palettes fill the control column; saved themes scroll as one horizontal strip. */
+/* Palettes fill the control column: six in one line, three or two when the row is narrower. */
 [data-appearance-topic="colors"] .theme-palettes {
   inline-size: 100%;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.5rem), 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
-[data-appearance-topic="colors"] .theme-saved {
-  inline-size: 100%;
+@container settings-row (width < 40rem) {
+  [data-appearance-topic="colors"] .theme-palettes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container settings-row (width < 22rem) {
+  [data-appearance-topic="colors"] .theme-palettes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.theme-palettes-preview .theme-preview {
-  min-block-size: 10rem;
+/* Save and Import share the Saved themes header and wrap together when it is narrow. */
+.theme-saved-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The docked preview fills the dock's width. */
+[data-appearance-preview-dock] .theme-preview {
+  inline-size: 100%;
+  min-block-size: 14rem;
 }
 
 .theme-preview-main {

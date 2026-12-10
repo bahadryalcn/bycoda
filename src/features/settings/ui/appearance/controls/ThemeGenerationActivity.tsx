@@ -1,9 +1,10 @@
-import { useState } from "react";
 import { t } from "../../../../../shared/i18n";
+import { Badge } from "../../../../../shared/ui/Badge";
 import { Button } from "../../../../../shared/ui/Button";
 import { InlineMessage } from "../../../../../shared/ui/InlineError";
 import { Maximize2, X } from "../../../../../shared/ui/icons";
 import { Spinner } from "../../../../../shared/ui/Spinner";
+import { Surface } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
 import { OverflowTooltip } from "../../../../../shared/ui/Tooltip";
 import {
@@ -88,13 +89,16 @@ export function ThemeGenerationActivity({
   /** Fills the description again when a failed job's other settings were lost. */
   onReuse: (job: AppearanceJobView) => void;
 }) {
-  const [showRecent, setShowRecent] = useState(false);
   if (!jobs.length) return null;
   const active = jobs.filter(isActiveJob);
-  const recent = jobs.filter((job) => !isActiveJob(job));
-  const visible = [...active, ...(showRecent ? recent : recent.slice(0, 1))];
+  const visible = [...active, ...jobs.filter((job) => !isActiveJob(job))];
   return (
-    <div className="theme-generation-activity" role="group" aria-label={t("Generation")}>
+    <Surface
+      dividers="pane"
+      className="theme-generation-activity"
+      role="group"
+      aria-label={t("Generation")}
+    >
       {visible.map((job) => {
         const detail =
           job.phase === "failed"
@@ -120,12 +124,13 @@ export function ThemeGenerationActivity({
                 <OverflowTooltip label={job.name}>
                   <Text truncate>{job.name}</Text>
                 </OverflowTooltip>
-                <Text size="caption" tone="secondary">
-                  {kindLabel(job)}
-                </Text>
+                <Badge size="sm">{kindLabel(job)}</Badge>
               </div>
-              {/* While cancelling, the Cancel action itself says so beside its spinner. */}
-              {job.phase === "cancelling" ? null : (
+              {/* While cancelling, the Cancel action itself says so beside its spinner; the empty
+                  cell keeps the status column aligned. */}
+              {job.phase === "cancelling" ? (
+                <span />
+              ) : (
                 <InlineMessage
                   tone={
                     job.phase === "failed" ? "danger" : job.phase === "done" ? "success" : "neutral"
@@ -225,18 +230,6 @@ export function ThemeGenerationActivity({
           </div>
         );
       })}
-      {recent.length > 1 ? (
-        <div>
-          <Button
-            size="sm"
-            variant="ghost"
-            aria-expanded={showRecent}
-            onClick={() => setShowRecent(!showRecent)}
-          >
-            {t("Recent activity")}
-          </Button>
-        </div>
-      ) : null}
-    </div>
+    </Surface>
   );
 }

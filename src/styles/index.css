@@ -154,6 +154,7 @@ html.appearance-word-wrap .agent-markdown .markdown-code-numbered-line {
    --color-danger|warning|success|info|accent below stay the plain palette hues that the tone
    roles, editor themes and feature CSS derive from (no cycle). */
 @theme inline reference {
+  --text-color-content: var(--ui-text-primary);
   --color-danger: var(--ui-tone-danger-fg);
   --color-warning: var(--ui-tone-warning-fg);
   --color-success: var(--ui-tone-success-fg);
@@ -239,7 +240,7 @@ html.appearance-word-wrap .agent-markdown .markdown-code-numbered-line {
   --ui-control-disabled-fg: var(--ui-text-disabled);
   --ui-control-disabled-surface: var(--ui-surface-muted);
   --ui-control-disabled-border: var(--color-stroke);
-  --ui-tone-neutral-fg: var(--color-content);
+  --ui-tone-neutral-fg: var(--ui-text-primary);
   --ui-tone-neutral-solid: var(--color-content);
   --ui-tone-neutral-on-solid: var(--palette-scrim);
   /* Chips and badges: translucent tone fills (--ui-tone-subtle-strength: 16% dark, 8% light), never a
@@ -487,11 +488,11 @@ html.theme-light {
 
 :root {
   /* Chrome type is two steps, caption (12) and secondary (13); body (14) is reading text. */
-  --ui-font-caption: 0.75rem;
-  --ui-font-secondary: 0.8125rem;
-  --ui-font-body: 0.875rem;
-  --ui-font-title: 1rem;
-  --ui-font-heading: 1.25rem;
+  --ui-font-caption: calc(0.75rem * var(--ui-type-scale, 1));
+  --ui-font-secondary: calc(0.8125rem * var(--ui-type-scale, 1));
+  --ui-font-body: calc(0.875rem * var(--ui-type-scale, 1));
+  --ui-font-title: calc(1rem * var(--ui-type-scale, 1));
+  --ui-font-heading: calc(1.25rem * var(--ui-type-scale, 1));
   /* Illustration type scales with its container (cqi), not the density setting. */
   --ui-font-scene-label: clamp(8px, 1.4cqi, 11px);
   --ui-font-scene-label-small: clamp(7px, 1.2cqi, 9px);
@@ -516,13 +517,14 @@ html.theme-light {
     0 8px 24px color-mix(in oklab, var(--color-scrim) 32%, transparent),
     0 1px 3px color-mix(in oklab, var(--color-scrim) 24%, transparent);
   --ui-text-on-active: var(--palette-oklch_0_29_0_066_243);
+  --ui-text-primary: var(--ui-text-ink, var(--color-content));
   --ui-text-secondary: color-mix(
     in srgb,
-    var(--color-content)
+    var(--ui-text-primary)
       min(100%, calc(var(--appearance-secondary-strength, 85%) * var(--ui-secondary-boost, 1))),
     var(--ui-tint-base)
   );
-  --ui-text-disabled: color-mix(in srgb, var(--color-content) 60%, var(--ui-tint-base));
+  --ui-text-disabled: color-mix(in srgb, var(--ui-text-primary) 60%, var(--ui-tint-base));
   --ui-text-muted: color-mix(in oklab, var(--ui-text-secondary) 82%, var(--ui-tint-base));
   --ui-terminal-suggestion: color-mix(in oklab, var(--color-info) 55%, var(--ui-tint-base));
   /* Canvas = navigation panel < reading/form surface < floating surface.
@@ -674,9 +676,6 @@ html.theme-light {
   --ui-floating-glass: color-mix(in oklab, var(--color-background-base) 22%, transparent);
   --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(1.8) brightness(0.82);
   --ui-floating-glass-edge: inset 0 1px 0 color-mix(in oklab, var(--color-content) 10%, transparent);
-  --ui-frosted-glass: var(--ui-floating-glass);
-  --ui-frosted-filter: var(--ui-floating-glass-filter);
-  --ui-frosted-edge: var(--ui-floating-glass-edge);
   --ui-frosted-divider: var(--ui-pane-border);
   /* Large editable regions and boxed setting groups are identified by surface
      and caret; their edge is quieter than a 3:1 small-field border. */
@@ -735,7 +734,7 @@ html.theme-light {
   /* Editor chrome: gutters, the active line, search hits and unfocused
      selection. Status and diff hues stay with their semantic owners. */
   --ui-editor-gutter-text: var(--ui-text-muted);
-  --ui-editor-gutter-active-text: var(--color-content);
+  --ui-editor-gutter-active-text: var(--ui-text-primary);
   --ui-editor-active-line: color-mix(in srgb, var(--color-content) 4%, transparent);
   --ui-editor-search-match: color-mix(
     in srgb,
@@ -1215,10 +1214,11 @@ html.theme-light[data-canvas-background="pure"] {
   --color-content: hsl(
     var(--theme-hue) calc(var(--theme-saturation) * 0.35) var(--content-lightness)
   );
-  --ui-text-secondary: color-mix(in srgb, var(--color-content) 82%, var(--ui-tint-base));
-  --ui-text-disabled: color-mix(in srgb, var(--color-content) 55%, var(--ui-tint-base));
+  --ui-text-primary: var(--ui-text-ink-light, var(--color-content));
+  --ui-text-secondary: color-mix(in srgb, var(--ui-text-primary) 82%, var(--ui-tint-base));
+  --ui-text-disabled: color-mix(in srgb, var(--ui-text-primary) 55%, var(--ui-tint-base));
   --ui-text-muted: color-mix(in oklab, var(--ui-text-secondary) 78%, var(--ui-tint-base));
-  --md-emphasis-color: var(--color-content);
+  --md-emphasis-color: var(--ui-text-primary);
   --ui-fill-faint: color-mix(in srgb, var(--color-content) 4%, transparent);
   --ui-fill-subtle: color-mix(in srgb, var(--color-content) 7%, transparent);
   --ui-fill-muted: color-mix(in srgb, var(--color-content) 10%, transparent);
@@ -1231,9 +1231,6 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.6) brightness(1.05);
   --ui-floating-glass-edge: inset 0 1px 0
     color-mix(in oklab, var(--color-background-base) 85%, transparent);
-  --ui-frosted-glass: var(--ui-floating-glass);
-  --ui-frosted-filter: var(--ui-floating-glass-filter);
-  --ui-frosted-edge: var(--ui-floating-glass-edge);
   --ui-floating-shadow:
     0 8px 24px color-mix(in oklab, var(--color-scrim) 10%, transparent),
     0 1px 2px color-mix(in oklab, var(--color-scrim) 8%, transparent);
@@ -1277,7 +1274,7 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-field-border: color-mix(in oklab, var(--color-content) 18%, var(--ui-field-surface));
   --ui-field-border-hover: color-mix(in oklab, var(--color-content) 28%, var(--ui-field-surface));
   --color-stroke: color-mix(in srgb, var(--color-content) 12%, transparent);
-  --ui-tone-neutral-fg: var(--color-content);
+  --ui-tone-neutral-fg: var(--ui-text-primary);
   --ui-tone-neutral-solid: var(--color-content);
   --ui-tone-neutral-on-solid: var(--palette-solidInk);
   --ui-tone-neutral-subtle: color-mix(in srgb, var(--color-content) 8%, transparent);
@@ -1288,12 +1285,12 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-control-disabled-surface: var(--ui-surface-muted);
   --ui-control-disabled-border: var(--color-stroke);
   --ui-editor-gutter-text: var(--ui-text-muted);
-  --ui-editor-gutter-active-text: var(--color-content);
+  --ui-editor-gutter-active-text: var(--ui-text-primary);
   --ui-editor-active-line: color-mix(in srgb, var(--color-content) 4%, transparent);
   --ui-scrollbar-thumb: color-mix(in srgb, var(--color-content) 18%, transparent);
   --ui-scrollbar-thumb-hover: color-mix(in srgb, var(--color-content) 34%, transparent);
   --ui-scrollbar-thumb-active: color-mix(in srgb, var(--color-content) 44%, transparent);
-  --foreground: var(--color-content);
+  --foreground: var(--ui-text-primary);
   --background: var(--color-background-base);
   --muted: var(--ui-surface-muted);
   --muted-foreground: var(--ui-text-muted);
@@ -1302,7 +1299,7 @@ html.theme-light[data-canvas-background="pure"] {
   --color-markdown-heading: var(--palette-hexbe185d);
   color-scheme: light;
   background-color: var(--color-background-base);
-  color: var(--color-content);
+  color: var(--ui-text-primary);
 }
 
 [data-surface-theme="dark"] {
@@ -1313,10 +1310,11 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-layer-base: var(--ui-tint-base);
   --color-background-base: var(--palette-canvasPureDark);
   --color-content: hsl(var(--theme-hue) var(--theme-saturation) var(--content-lightness));
-  --ui-text-secondary: color-mix(in srgb, var(--color-content) 82%, var(--ui-tint-base));
-  --ui-text-disabled: color-mix(in srgb, var(--color-content) 55%, var(--ui-tint-base));
+  --ui-text-primary: var(--ui-text-ink-dark, var(--color-content));
+  --ui-text-secondary: color-mix(in srgb, var(--ui-text-primary) 82%, var(--ui-tint-base));
+  --ui-text-disabled: color-mix(in srgb, var(--ui-text-primary) 55%, var(--ui-tint-base));
   --ui-text-muted: color-mix(in oklab, var(--ui-text-secondary) 78%, var(--ui-tint-base));
-  --md-emphasis-color: var(--color-content);
+  --md-emphasis-color: var(--ui-text-primary);
   --ui-fill-faint: color-mix(in srgb, var(--color-content) 4%, transparent);
   --ui-fill-subtle: color-mix(in srgb, var(--color-content) 8%, transparent);
   --ui-fill-muted: color-mix(in srgb, var(--color-content) 10%, transparent);
@@ -1328,9 +1326,6 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-floating-glass: color-mix(in oklab, var(--color-background-base) 82%, transparent);
   --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(1.8) brightness(0.82);
   --ui-floating-glass-edge: inset 0 1px 0 color-mix(in oklab, var(--color-content) 10%, transparent);
-  --ui-frosted-glass: var(--ui-floating-glass);
-  --ui-frosted-filter: var(--ui-floating-glass-filter);
-  --ui-frosted-edge: var(--ui-floating-glass-edge);
   --ui-floating-shadow:
     0 8px 24px color-mix(in oklab, var(--color-scrim) 32%, transparent),
     0 1px 3px color-mix(in oklab, var(--color-scrim) 24%, transparent);
@@ -1370,7 +1365,7 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-field-border: color-mix(in oklab, var(--color-content) 20%, var(--ui-field-surface));
   --ui-field-border-hover: color-mix(in oklab, var(--color-content) 28%, var(--ui-field-surface));
   --color-stroke: color-mix(in srgb, var(--color-content) 12%, transparent);
-  --ui-tone-neutral-fg: var(--color-content);
+  --ui-tone-neutral-fg: var(--ui-text-primary);
   --ui-tone-neutral-solid: var(--color-content);
   --ui-tone-neutral-on-solid: var(--palette-scrim);
   --ui-tone-neutral-subtle: color-mix(in srgb, var(--color-content) 16%, transparent);
@@ -1381,12 +1376,12 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-control-disabled-surface: var(--ui-surface-muted);
   --ui-control-disabled-border: var(--color-stroke);
   --ui-editor-gutter-text: var(--ui-text-muted);
-  --ui-editor-gutter-active-text: var(--color-content);
+  --ui-editor-gutter-active-text: var(--ui-text-primary);
   --ui-editor-active-line: color-mix(in srgb, var(--color-content) 4%, transparent);
   --ui-scrollbar-thumb: color-mix(in srgb, var(--color-content) 18%, transparent);
   --ui-scrollbar-thumb-hover: color-mix(in srgb, var(--color-content) 34%, transparent);
   --ui-scrollbar-thumb-active: color-mix(in srgb, var(--color-content) 44%, transparent);
-  --foreground: var(--color-content);
+  --foreground: var(--ui-text-primary);
   --background: var(--color-background-base);
   --muted: var(--ui-surface-muted);
   --muted-foreground: var(--ui-text-muted);
@@ -1395,7 +1390,7 @@ html.theme-light[data-canvas-background="pure"] {
   --color-markdown-heading: var(--palette-hexf9a8c9);
   color-scheme: dark;
   background-color: var(--color-background-base);
-  color: var(--color-content);
+  color: var(--ui-text-primary);
 }
 
 /* Explicit dark reading mode on PDF pages inverts white paper for low-glare reading;
@@ -1435,6 +1430,11 @@ html.has-user-accent.theme-light {
 }
 
 @media (forced-colors: active) {
+  html:root,
+  [data-surface-theme] {
+    --ui-text-primary: CanvasText;
+  }
+
   html:root {
     --ui-surface-floating: Canvas;
     --ui-floating-edge: CanvasText;
@@ -1526,11 +1526,17 @@ body,
   height: 100%;
   margin: 0;
   background: var(--color-background-base);
-  color: var(--color-content);
+  color: var(--ui-text-primary);
   overflow: hidden;
   overscroll-behavior: none;
   user-select: none;
   transition: background-color var(--motion-feedback-duration) var(--motion-ease-out);
+}
+
+/* Primary text roles (Text and ActionHost tone="primary") adopt the contrast-safe text ink
+   when customized while keeping --color-content intact for borders, strokes and surfaces. */
+html[data-text-color]:not([data-text-color="theme"]) [data-tone="primary"] {
+  color: var(--ui-text-primary);
 }
 
 /* Linux/Windows: explicit sans + thin scrollbars. macOS keeps native overlay

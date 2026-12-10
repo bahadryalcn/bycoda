@@ -2,22 +2,28 @@ import type { CSSProperties } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { useColorScheme } from "../../../../../shared/hooks/useColorScheme";
 import {
+  THEME_DARK_LIGHTNESS_DEFAULT,
   THEME_DARK_LIGHTNESS_MAX,
   THEME_DARK_LIGHTNESS_MIN,
+  THEME_HUE_DEFAULT,
   THEME_HUE_MAX,
   THEME_HUE_MIN,
+  THEME_SATURATION_DEFAULT,
   THEME_SATURATION_MAX,
   THEME_SATURATION_MIN,
   applyThemeDarkLightness,
   applyThemeTint,
 } from "../../../model/appearance";
-import { applyAppearancePreferences } from "../../../model/appearancePreferences";
+import {
+  APPEARANCE_DEFAULTS,
+  applyAppearancePreferences,
+} from "../../../model/appearancePreferences";
 import { APPEARANCE_RANGES } from "../../../model/themeRanges";
-import { Row } from "../../../../../shared/ui/settings";
+import { Group, Row } from "../../../../../shared/ui/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { DraftSlider } from "./DraftSlider";
 import "./ThemeControls.css";
-import { CanvasBackgroundRow } from "./CanvasBackgroundRow";
+import { generatorSession } from "./themeGeneratorSession";
 
 /** The hue slider's rainbow: seven stops at one lightness, built from the wheel itself. */
 const HUE_TRACK = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360]
@@ -25,15 +31,28 @@ const HUE_TRACK = `linear-gradient(to right, ${[0, 60, 120, 180, 240, 300, 360]
   .join(", ")})`;
 const HUE_TRACK_STYLE = { "--ui-hue-track": HUE_TRACK } as CSSProperties;
 
-/** Background tone, hue, saturation, depth (dark only) and surface contrast as Advanced rows. */
+/** The Tone group: hue, saturation, depth (dark only) and surface contrast, with one reset. */
 export function ToneSliders({ appearance }: { appearance: AppearanceSettings }) {
   useLocale();
   const light = useColorScheme() === "light";
   const { themeHue: hue, themeSaturation: saturation, themeDarkLightness: depth } = appearance;
   const { surfaceContrast } = appearance.preferences;
+  const modified =
+    hue !== THEME_HUE_DEFAULT ||
+    saturation !== THEME_SATURATION_DEFAULT ||
+    depth !== THEME_DARK_LIGHTNESS_DEFAULT ||
+    surfaceContrast !== APPEARANCE_DEFAULTS.surfaceContrast;
+  const reset = () => {
+    generatorSession.invalidateImageIntent();
+    appearance.onTint(THEME_HUE_DEFAULT, THEME_SATURATION_DEFAULT);
+    appearance.onDarkLightness(THEME_DARK_LIGHTNESS_DEFAULT);
+    appearance.onPreferences({
+      ...appearance.preferences,
+      surfaceContrast: APPEARANCE_DEFAULTS.surfaceContrast,
+    });
+  };
   return (
-    <>
-      <CanvasBackgroundRow appearance={appearance} />
+    <Group title={t("Tone")} modified={modified} resetLabel={t("Reset tone")} onReset={reset}>
       <Row id="hue" label={t("Hue")}>
         <div className="theme-hue-field" style={HUE_TRACK_STYLE}>
           <DraftSlider
@@ -92,6 +111,6 @@ export function ToneSliders({ appearance }: { appearance: AppearanceSettings }) 
           }
         />
       </Row>
-    </>
+    </Group>
   );
 }

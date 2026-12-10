@@ -1,10 +1,7 @@
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { themePalette } from "../../../../../shared/theme/palette";
 import { t, useLocale } from "../../../../../shared/i18n";
-import { Button } from "../../../../../shared/ui/Button";
-import { ColorPickerPopover } from "../../../../../shared/ui/ColorPickerPopover";
-import { Popover } from "../../../../../shared/ui/Popover";
 import { RadioGroup } from "../../../../../shared/ui/RadioGroup";
 import { Select } from "../../../../../shared/ui/Select";
 import { Text } from "../../../../../shared/ui/Text";
@@ -28,11 +25,26 @@ import {
   subscribeWorkingMascot,
   type WorkingMascot,
 } from "../../../model/settings";
-import { Group, Row, Segmented, Slider } from "../../../../../shared/ui/settings";
-import "./ThemeControls.css";
+import { Group, Row, Slider, Toggle } from "../../../../../shared/ui/settings";
+import { ColorSourceControl } from "./ColorSourceControl";
+import "./CrewStageCard.css";
+
+type AnimatedStyle = Exclude<WorkingIndicatorStyle, "off">;
 
 const snapshot = () => JSON.stringify(loadWorkingIndicator());
 const DEFAULT_SNAPSHOT = JSON.stringify(WORKING_INDICATOR_DEFAULT);
+const ANIMATED_STYLES = APPEARANCE_CHOICES.workingStyle.filter(
+  (style): style is AnimatedStyle => style !== "off",
+);
+const FALLBACK_STYLE: AnimatedStyle = "pulse";
+
+/** The animation the switch turns back on: the stored one, or the one in use before it was turned off. */
+function restoredWorkingStyle(
+  current: WorkingIndicatorStyle,
+  remembered: AnimatedStyle | null,
+): AnimatedStyle {
+  return current !== "off" ? current : (remembered ?? FALLBACK_STYLE);
+}
 
 /** Working projects share their sample decoration, color and strength with the project rail. */
 export function WorkingIndicatorGroup() {
@@ -40,10 +52,11 @@ export function WorkingIndicatorGroup() {
   const raw = useSyncExternalStore(subscribeWorkingIndicator, snapshot, snapshot);
   const value = JSON.parse(raw) as ReturnType<typeof loadWorkingIndicator>;
   const mascot = useSyncExternalStore(subscribeWorkingMascot, loadWorkingMascot, loadWorkingMascot);
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLDivElement>(null);
+  // The animation in use when the switch went off, so turning it back on restores it this session.
+  const [remembered, setRemembered] = useState<AnimatedStyle | null>(null);
   const update = (change: Partial<typeof value>) => saveWorkingIndicator({ ...value, ...change });
   const customColor = value.customColor ?? themePalette.active;
+  const animated = value.style !== "off";
   const styleLabels = {
     pulse: t("Pulse"),
     sweep: t("Sweep"),
@@ -51,8 +64,7 @@ export function WorkingIndicatorGroup() {
     ripple: t("Ripple"),
     beacon: t("Beacon"),
     steady: t("Steady"),
-    off: t("Off"),
-  } satisfies Record<WorkingIndicatorStyle, string>;
+  } satisfies Record<AnimatedStyle, string>;
   return (
     <Group
       title={t("Working projects")}
@@ -64,21 +76,35 @@ export function WorkingIndicatorGroup() {
       }}
     >
       <Row
-        id="working-indicator-style"
+        id="working-animation-enabled"
         label={t("Working animation")}
         description={t(
           "Choose how active project rows move. Steady keeps the tint. Off shows only the working status.",
         )}
-        stacked
       >
+        <Toggle
+          label={t("Working animation")}
+          on={animated}
+          onChange={(on) => {
+            if (on) {
+              update({ style: restoredWorkingStyle(value.style, remembered) });
+              return;
+            }
+            if (value.style !== "off") setRemembered(value.style);
+            update({ style: "off" });
+          }}
+        />
+      </Row>
+      <Row id="working-indicator-style" label={t("Animation style")} stacked dependsOn={animated}>
         <RadioGroup
           variant="tiles"
           tileLayout="preview"
-          className="w-full"
+          className="working-animation-tiles w-full"
           tile={{ layout: "stacked" }}
-          label={t("Working animation")}
-          value={value.style}
-          options={APPEARANCE_CHOICES.workingStyle.map((style) => ({
+          label={t("Animation style")}
+          value={restoredWorkingStyle(value.style, remembered)}
+          disabled={!animated}
+          options={ANIMATED_STYLES.map((style) => ({
             value: style,
             content: (
               <span className="grid w-full gap-1.5">
@@ -108,56 +134,24 @@ export function WorkingIndicatorGroup() {
         label={t("Working color")}
         description={t("Automatic follows the accent color of your theme.")}
       >
-        <div ref={anchor} className="state-ladder-source">
-          <Segmented<WorkingIndicatorColor>
-            label={t("Working color")}
-            value={value.color}
-            options={[
-              { value: "auto", label: t("Automatic") },
-              { value: "theme", label: t("Theme") },
-              { value: "custom", label: t("Custom") },
-            ]}
-            onChange={(color) => {
-              update({
-                color,
-                customColor: color === "custom" ? customColor : value.customColor,
-              });
-              setOpen(color === "custom");
-            }}
-          />
-          {value.color === "custom" && (
-            <Button
-              variant="secondary"
-              size="sm"
-              inset="icon"
-              aria-label={t("Custom color")}
-              onClick={() => setOpen(true)}
-            >
-              <span
-                {...surfaceAttributes(
-                  { frame: "pane", edge: "all", radius: "circle", variant: "user-color" },
-                  "state-custom-dot",
-                )}
-                style={{ "--surface-user-color": customColor } as React.CSSProperties}
-              />
-            </Button>
-          )}
-          {open && (
-            <Popover
-              anchor={anchor}
-              side="bottom"
-              align="end"
-              width={248}
-              flow="scroll"
-              onDismiss={() => setOpen(false)}
-            >
-              <ColorPickerPopover
-                value={customColor}
-                onChange={(next) => update({ color: "custom", customColor: next })}
-              />
-            </Popover>
-          )}
-        </div>
+        <ColorSourceControl<WorkingIndicatorColor>
+          label={t("Working color")}
+          value={value.color}
+          options={[
+            { value: "auto", label: t("Automatic") },
+            { value: "theme", label: t("Theme") },
+            { value: "custom", label: t("Custom") },
+          ]}
+          onChange={(color) =>
+            update({
+              color,
+              customColor: color === "custom" ? customColor : value.customColor,
+            })
+          }
+          customColor={customColor}
+          customLabel={t("Custom color")}
+          onCustomColorChange={(next) => update({ color: "custom", customColor: next })}
+        />
       </Row>
       <Row id="working-indicator-strength" label={t("Working strength")}>
         <Slider
@@ -167,7 +161,7 @@ export function WorkingIndicatorGroup() {
           min={WORKING_INDICATOR_STRENGTH_MIN}
           max={WORKING_INDICATOR_STRENGTH_MAX}
           step={10}
-          disabled={value.style === "off"}
+          disabled={!animated}
           onChange={(strength) => update({ strength })}
         />
       </Row>

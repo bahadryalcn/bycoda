@@ -106,6 +106,9 @@ describe("applyThemeSuggestion", () => {
       suggest({
         codeFont: "JetBrains Mono",
         typography: {
+          interfaceTextSize: 15,
+          textColor: "custom",
+          textColorCustom: "#22c55e",
           codeSize: 15,
           ligatures: false,
           terminalFont: "JetBrains Mono",
@@ -118,6 +121,9 @@ describe("applyThemeSuggestion", () => {
     );
     expect(fns.onPreferences).toHaveBeenCalledOnce();
     expect(fns.onPreferences.mock.calls[0]![0]).toMatchObject({
+      interfaceTextSize: 15,
+      textColor: "custom",
+      textColorCustom: "#22c55e",
       codeFont: "JetBrains Mono",
       codeSize: 15,
       codeLigatures: false,
@@ -129,6 +135,21 @@ describe("applyThemeSuggestion", () => {
       contrast: 120,
       surfaceContrast: 130,
       accentReadability: "strong",
+    });
+  });
+
+  it("switches textColor to custom when a suggestion sets only textColorCustom", () => {
+    const { appearance, fns } = mockAppearance();
+    applyThemeSuggestion(
+      appearance,
+      suggest({
+        typography: { textColorCustom: "#38bdf8" },
+      }),
+    );
+    expect(fns.onPreferences).toHaveBeenCalledOnce();
+    expect(fns.onPreferences.mock.calls[0]![0]).toMatchObject({
+      textColor: "custom",
+      textColorCustom: "#38bdf8",
     });
   });
 

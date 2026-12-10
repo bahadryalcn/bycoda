@@ -65,7 +65,7 @@ export function InterfaceReadabilityGroup({ appearance: a }: { appearance: Appea
       </Row>
       <Row
         id="diff-colors"
-        controlWidth="fill"
+        stacked
         label={t("Diff colors")}
         info={t("Choose how added (+) and removed (−) lines are highlighted.")}
         modified={a.diffPalette !== DIFF_PALETTE_DEFAULT}

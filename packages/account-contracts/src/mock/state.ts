@@ -1,4 +1,11 @@
 import { emptyMinutes, setMinute } from "../activity.ts";
+import {
+  APPEARANCE_SCHEMA_VERSION,
+  type ReportAppearanceRequest,
+  type SharedAppearancePayload,
+  type SharedAppearanceSummary,
+  type StaffHideReason,
+} from "../appearances.ts";
 import type { HostDeviceAccessReport } from "../hostDeviceAccess.ts";
 import { defaultNotificationSettings } from "../notifications.ts";
 import type {
@@ -23,6 +30,11 @@ export interface MockPairRequest {
   expiresAt: string;
 }
 
+interface MockAppearance extends SharedAppearanceSummary {
+  hiddenByStaff?: boolean;
+  hiddenReason?: StaffHideReason | null;
+}
+
 export interface MockState {
   user: User;
   entitlements: EntitlementsSummary;
@@ -43,6 +55,10 @@ export interface MockState {
   tickets: { id: string; createdAt: string }[];
   feedback: { id: string; createdAt: string; signedIn: boolean }[];
   diagnostics: { id: string; createdAt: string; signedIn: boolean; trigger: string }[];
+  appearances: Map<string, MockAppearance>;
+  ownedAppearanceIds: Set<string>;
+  savedAppearanceIds: Set<string>;
+  appearanceReports: (ReportAppearanceRequest & { appearanceId: string })[];
   pings: unknown[];
   nextId: number;
 }
@@ -53,6 +69,142 @@ export type MockSeed = Partial<
   /** Fixed clock for deterministic tests. */
   now?: () => Date;
 };
+
+function communityAppearances(now: string): Map<string, MockAppearance> {
+  type Seed = Pick<
+    SharedAppearanceSummary,
+    "code" | "name" | "description" | "tags" | "saveCount"
+  > & {
+    displayName?: string;
+    payload: Omit<SharedAppearancePayload, "schema">;
+  };
+  const samples: Seed[] = [
+    {
+      code: "midnight-tide",
+      name: "Midnight Tide",
+      description: "Dark navy surfaces with a cool sea-glass accent.",
+      tags: ["blue", "calm"],
+      saveCount: 126,
+      displayName: "North Studio",
+      payload: {
+        scheme: "dark",
+        hue: 218,
+        saturation: 42,
+        darkLightness: 9,
+        accent: "#69c8df",
+        canvasBackground: "tinted",
+        gradient: {
+          style: "linear",
+          angle: 142,
+          strength: 32,
+          stops: [
+            { color: "#18375e", position: 0 },
+            { color: "#1c4765", position: 52 },
+            { color: "#102438", position: 100 },
+          ],
+        },
+      },
+    },
+    {
+      code: "warm-linen",
+      name: "Warm Linen",
+      description: "A warm paper canvas with terracotta accents.",
+      tags: ["warm", "paper"],
+      saveCount: 94,
+      payload: {
+        scheme: "light",
+        hue: 31,
+        saturation: 64,
+        darkLightness: 11,
+        accent: "#b95739",
+        canvasBackground: "tinted",
+        gradient: {
+          style: "solid",
+          angle: 0,
+          strength: 24,
+          stops: [{ color: "#ead7bf", position: 0 }],
+        },
+      },
+    },
+    {
+      code: "cedar-night",
+      name: "Cedar Night",
+      description: "Deep forest green with a muted brass accent.",
+      tags: ["green", "earthy"],
+      saveCount: 71,
+      displayName: "Cedar Works",
+      payload: {
+        scheme: "dark",
+        hue: 146,
+        saturation: 32,
+        darkLightness: 11,
+        accent: "#d4b871",
+        canvasBackground: "tinted",
+        interactionTint: { source: "theme", strength: 100 },
+      },
+    },
+    {
+      code: "lilac-mist",
+      name: "Lilac Mist",
+      description: "A lilac wash with slate ink and violet accents.",
+      tags: ["violet", "soft"],
+      saveCount: 58,
+      payload: {
+        scheme: "light",
+        hue: 274,
+        saturation: 51,
+        darkLightness: 12,
+        accent: "#7756ac",
+        canvasBackground: "tinted",
+        textColor: { source: "custom", customColor: "#342e49" },
+        gradient: {
+          style: "radial",
+          angle: 0,
+          strength: 28,
+          stops: [
+            { color: "#dac9f0", position: 0 },
+            { color: "#e9e4f7", position: 55 },
+            { color: "#fbf8fe", position: 100 },
+          ],
+        },
+      },
+    },
+    {
+      code: "graphite",
+      name: "Graphite",
+      description: "Neutral surfaces and crisp ink in either system scheme.",
+      tags: ["neutral", "minimal"],
+      saveCount: 35,
+      payload: {
+        scheme: "system",
+        hue: 0,
+        saturation: 0,
+        darkLightness: 8,
+        accent: null,
+        accentReadability: "strong",
+      },
+    },
+  ];
+  return new Map(
+    samples.map(({ displayName, payload, ...sample }, index) => {
+      const id = `community_${sample.code}`;
+      const time = new Date(Date.parse(now) - (samples.length - index) * 86_400_000).toISOString();
+      return [
+        id,
+        {
+          ...sample,
+          id,
+          visibility: "public",
+          showAuthor: displayName !== undefined,
+          author: displayName === undefined ? null : { displayName },
+          createdAt: time,
+          updatedAt: time,
+          payload: { ...payload, schema: APPEARANCE_SCHEMA_VERSION },
+        },
+      ];
+    }),
+  );
+}
 
 export function createMockState(seed: MockSeed = {}): MockState {
   const now = (seed.now ?? (() => new Date()))().toISOString();
@@ -128,6 +280,10 @@ export function createMockState(seed: MockSeed = {}): MockState {
     tickets: [],
     feedback: [],
     diagnostics: [],
+    appearances: communityAppearances(now),
+    ownedAppearanceIds: new Set(),
+    savedAppearanceIds: new Set(),
+    appearanceReports: [],
     pings: [],
     nextId: 1,
   };

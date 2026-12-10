@@ -22,6 +22,7 @@ export const APPEARANCE_RANGES = {
   uiScale: { min: 0.5, max: 2 },
   liveIntensity: { min: 0.05, max: 0.8 },
   codeSize: { min: 11, max: 18 },
+  interfaceTextSize: { min: 13, max: 16, default: 14 },
   terminalSize: { min: 8, max: 40 },
   contrast: { min: 75, max: 150 },
   surfaceContrast: { min: 50, max: 200 },
@@ -74,6 +75,7 @@ export const APPEARANCE_CHOICES = {
   transcriptCards: ["inset", "outline", "solid"],
   transcriptActions: ["always", "hover"],
   messageColor: ["theme", "neutral"],
+  textColor: ["theme", "neutral", "custom"],
   fileRefStyle: ["colored", "plain"],
   rowStripeTone: ["subtle", "medium", "accent"],
 } as const;

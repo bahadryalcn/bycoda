@@ -33,7 +33,6 @@ import {
   settingsSectionsByGroup,
   settingsSectionDescription,
   settingsSectionLabel,
-  settingsSectionPresentation,
   settingsSectionForAnchor,
   settingsAnchorForSection,
   settingsRevealAnchor,
@@ -172,7 +171,6 @@ export function SettingsView({
   const panelRef = useRef<HTMLDivElement>(null);
   const categoryGroups = settingsSectionsByGroup();
   const categories = categoryGroups.flatMap((group) => group.sections);
-  const presentation = settingsSectionPresentation(section);
   const [horizontalNavigation, setHorizontalNavigation] = useState(false);
   const navigationRef = useRef<HTMLDivElement>(null);
   // A reveal belongs to the section it targets; it is dropped when another section opens.
@@ -434,7 +432,6 @@ export function SettingsView({
       data-app-settings
       data-settings-embedded={embedded || undefined}
       data-settings-maximized={maximized || undefined}
-      data-settings-presentation={presentation}
       as="div"
       size="inherit"
       tone="primary"
@@ -539,18 +536,19 @@ export function SettingsView({
             id={panelId}
             labelledBy={section === "account" ? accountRowId(panelId) : undefined}
             tabIndex={undefined}
-            data-settings-full={section === "skills" || undefined}
             className="bycoda-settings-panel"
           >
             {section === "skills" ? (
               <RevealedSetting.Provider value={revealed}>
                 {pageBar}
-                <SkillsPage
-                  key={cwd}
-                  cwd={cwd}
-                  revealRequest={revealRequest}
-                  header={<span className="sr-only">{settingsSectionLabel(section)}</span>}
-                />
+                <div data-settings-section="skills" className="bycoda-settings-workspace">
+                  <SkillsPage
+                    key={cwd}
+                    cwd={cwd}
+                    revealRequest={revealRequest}
+                    header={<span className="sr-only">{settingsSectionLabel(section)}</span>}
+                  />
+                </div>
               </RevealedSetting.Provider>
             ) : (
               <RevealedSetting.Provider value={revealed}>

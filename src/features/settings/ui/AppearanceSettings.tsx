@@ -10,13 +10,22 @@ import { InterfaceSection } from "./appearance/sections/InterfaceSection";
 import { TypographySection } from "./appearance/sections/TypographySection";
 import { MotionSection } from "./appearance/sections/MotionSection";
 import { ChatSection } from "./appearance/sections/ChatSection";
+import { CommunitySection } from "./appearance/sections/CommunitySection";
+import { AppearanceShareDialogs } from "./appearance/community/AppearanceShareDialogs";
 import { AppearanceGenerationLauncher } from "./appearance/controls/AppearanceGenerationPanel";
 import { observeResize } from "../../../shared/lib/observeResize";
 import "./AppearanceSettings.css";
 
 export { ChatBackgroundCard } from "./appearance/sections/BackgroundSection";
 
-type Section = "theme" | "background" | "interface" | "chat" | "typography" | "motion";
+type Section =
+  | "theme"
+  | "background"
+  | "interface"
+  | "chat"
+  | "typography"
+  | "motion"
+  | "community";
 let selectedSection: Section = "theme";
 
 /** The appearance tab whose panel holds the revealed setting, once that row is in the DOM. */
@@ -117,6 +126,11 @@ export function AppearancePage({
       content: <TypographySection appearance={appearance} />,
     },
     { id: "motion", label: t("Motion"), content: <MotionSection /> },
+    {
+      id: "community",
+      label: t("Community"),
+      content: <CommunitySection appearance={appearance} />,
+    },
   ] as const;
   return (
     <div className="appearance-settings" ref={root}>
@@ -173,6 +187,7 @@ export function AppearancePage({
           </TabPanel>
         ))}
       </Tabs>
+      <AppearanceShareDialogs appearance={appearance} />
     </div>
   );
 }

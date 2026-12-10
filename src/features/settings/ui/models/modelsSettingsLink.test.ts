@@ -6,11 +6,7 @@ import {
   openModelsSettings,
   OPEN_MODELS_SETTINGS_EVENT,
 } from "./modelsSettingsLink";
-import {
-  settingsSectionForAnchor,
-  searchSettings,
-  settingsSectionPresentation,
-} from "../../model/settings";
+import { settingsSectionForAnchor, searchSettings } from "../../model/settings";
 import { providersTabForSetting } from "../../model/providerSettingsTabs";
 
 it("routes every Models anchor and retired section to the one Models page", () => {
@@ -28,7 +24,6 @@ it("routes every Models anchor and retired section to the one Models page", () =
   expect(providersTabForSetting("enabled-models")).toBe("providers");
   expect(settingsSectionForAnchor("providers", "decision-models")).toBe("decisionModels");
   expect(providersTabForSetting(null)).toBeUndefined();
-  expect(settingsSectionPresentation("models")).toBe("wide");
 });
 
 it.each([

@@ -1,11 +1,10 @@
-/* Library thumbnails: one even grid; the applied image gets an accent ring, no side stripe. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  align-items: start;
   gap: var(--ui-space-2);
   width: 100%;
-  /* A growing library scrolls inside about two and a half rows instead of stretching the page;
-     the padding keeps the selection ring and focus outline from being clipped. */
+  /* Leave room for the focus outline inside the scrolling library. */
   max-block-size: 26rem;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -13,43 +12,14 @@
   padding: var(--ui-space-1);
   list-style: none;
 }
-.item {
+.media {
   position: relative;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: start;
-  gap: 0.25rem;
-}
-.tile {
-  position: relative;
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  padding: 0;
-  overflow: hidden;
-}
-.tile img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.badge {
-  position: absolute;
-  inset-block-end: 0.25rem;
-  inset-inline-start: 0.25rem;
   display: grid;
   place-items: center;
-  width: 1.125rem;
-  height: 1.125rem;
-  pointer-events: none;
 }
-.remove {
-  position: absolute;
-  inset-block-start: 0.25rem;
-  inset-inline-end: 0.25rem;
-}
-.empty {
-  margin: 0;
+
+.kindBadge {
+  display: grid;
+  place-items: center;
+  padding: var(--ui-space-1);
 }

@@ -53,6 +53,8 @@ describe("route table", () => {
     expect(open.map((route) => route.path)).toEqual([
       "/v1/feedback/anonymous",
       "/v1/diagnostics/reports/anonymous",
+      "/v1/appearances",
+      "/v1/appearances/:code",
       "/v1/anonymous/ping",
       "/v1/anonymous/usage",
     ]);

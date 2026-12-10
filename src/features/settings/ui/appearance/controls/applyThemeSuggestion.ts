@@ -42,6 +42,12 @@ function preferenceChanges(
     ...(suggestion.codeTheme ? { codeTheme: suggestion.codeTheme } : {}),
     ...(suggestion.density ? { controlDensity: suggestion.density } : {}),
   };
+  if (type?.interfaceTextSize !== undefined) changes.interfaceTextSize = type.interfaceTextSize;
+  if (type?.textColorCustom !== undefined) {
+    changes.textColorCustom = type.textColorCustom;
+    changes.textColor = "custom";
+  }
+  if (type?.textColor) changes.textColor = type.textColor;
   if (type?.codeSize !== undefined) changes.codeSize = type.codeSize;
   if (type?.ligatures !== undefined) changes.codeLigatures = type.ligatures;
   if (type?.terminalFont !== undefined) {

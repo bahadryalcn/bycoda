@@ -1,28 +1,27 @@
-import { t, useLocale } from "../../../../../shared/i18n";
+import { useT } from "../../../../../shared/i18n";
 import { CodeFontGroup } from "../controls/CodeFontGroup";
 import { InterfaceFontGroup } from "../controls/InterfaceFontGroup";
 import { TerminalFontGroup } from "../controls/TerminalFontGroup";
-import { TypographyPreview } from "../controls/TypographyPreview";
+import { TypographySpecimenDock } from "../controls/TypographyPreview";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
+import { AppearancePreviewLayout } from "./AppearancePreviewLayout";
 import { AppearanceSection } from "./AppearanceSection";
 
-/** Each live specimen stays next to its controls as the pane widens or stacks. */
+/** All three typography groups share one sticky specimen dock as the pane widens or stacks. */
 export function TypographySection({ appearance }: { appearance: AppearanceSettings }) {
-  useLocale();
+  const t = useT();
   return (
     <AppearanceSection id="typography" title={t("Typography")}>
-      <div className="typography-detail">
-        <InterfaceFontGroup appearance={appearance} />
-        <TypographyPreview kind="interface" preferences={appearance.preferences} />
-      </div>
-      <div className="typography-detail">
-        <CodeFontGroup appearance={appearance} />
-        <TypographyPreview kind="code" preferences={appearance.preferences} />
-      </div>
-      <div className="typography-detail">
-        <TerminalFontGroup appearance={appearance} />
-        <TypographyPreview kind="terminal" preferences={appearance.preferences} />
-      </div>
+      <AppearancePreviewLayout
+        previewWidth="balanced"
+        preview={<TypographySpecimenDock appearance={appearance} />}
+      >
+        <div className="settings-topics">
+          <InterfaceFontGroup appearance={appearance} />
+          <CodeFontGroup appearance={appearance} />
+          <TerminalFontGroup appearance={appearance} />
+        </div>
+      </AppearancePreviewLayout>
     </AppearanceSection>
   );
 }

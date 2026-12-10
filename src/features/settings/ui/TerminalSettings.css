@@ -3,7 +3,7 @@
 .terminal-settings {
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: var(--settings-group-gap, 28px);
   min-inline-size: 0;
 }
 

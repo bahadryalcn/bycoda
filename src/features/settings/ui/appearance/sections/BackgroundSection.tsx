@@ -96,13 +96,10 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
         intensity={intensity}
         background={background}
       />
-      {/* The layer list is already framed; the roll action sits above it instead of a second card. */}
-      <div className="flex justify-end">
-        <RandomCombinationButton background={background} />
-      </div>
       <LayerStack
-        label={t("Backgrounds")}
+        label={t("Layers")}
         description={t("Layers from front to back")}
+        action={<RandomCombinationButton background={background} />}
         layers={[
           {
             id: "glass",
@@ -410,32 +407,32 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
           ) : undefined}
         </ImageDropZone>
         <div className={imageStyles.side}>
-          <BackgroundName path={appearance.chatBackgroundPath} />
-          <div className={imageStyles.actions}>
-            {hasImage ? (
-              <Button
-                className="shrink-0"
-                onClick={remove}
-                disabled={busy}
-                tone="danger"
-                loading={appearance.chatBackgroundOperation === "remove"}
-                loadingLabel={t("Removing…")}
-                stableWidth
-              >
-                {t("Remove")}
-              </Button>
-            ) : (
-              <Button
-                onClick={() => choose()}
-                loading={busy}
-                loadingLabel={t("Opening…")}
-                startIcon={<ImagePlus className="icon-sm" aria-hidden />}
-                stableWidth
-              >
-                {t("Choose background")}
-              </Button>
-            )}
-          </div>
+          {hasImage ? (
+            <>
+              <BackgroundName path={appearance.chatBackgroundPath} />
+              <div className={imageStyles.actions}>
+                <Button
+                  onClick={() => choose()}
+                  disabled={busy}
+                  loading={appearance.chatBackgroundOperation === "choose"}
+                  loadingLabel={t("Opening…")}
+                  stableWidth
+                >
+                  {t("Replace")}
+                </Button>
+                <Button
+                  onClick={remove}
+                  disabled={busy}
+                  tone="danger"
+                  loading={appearance.chatBackgroundOperation === "remove"}
+                  loadingLabel={t("Removing…")}
+                  stableWidth
+                >
+                  {t("Remove")}
+                </Button>
+              </div>
+            </>
+          ) : null}
           <Row label={t("Blur")} info={t("Applies to global and project images.")}>
             <DraftSlider
               label={t("Chat background blur")}
