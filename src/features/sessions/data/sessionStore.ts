@@ -222,9 +222,8 @@ function hostConversationRows(): LocalHostSessionRow[] {
 export async function listSessionsByProject(cwd: string): Promise<SessionSummary[]> {
   if (!cwd) return [];
   await whenLocalHostIndexed();
-  const normalized = normalizeProjectPath(cwd);
   return hostConversationRows()
-    .filter((row) => normalizeProjectPath(row.cwd) === normalized)
+    .filter((row) => sameProjectPath(row.cwd, cwd))
     .map(hostRowSummary)
     .sort(
       (a, b) =>
@@ -469,9 +468,8 @@ export async function deleteSession(sessionId: string): Promise<void> {
 
 /** Ids the Host lists for a local project. */
 function listedProjectSessionIds(cwd: string): string[] {
-  const normalized = normalizeProjectPath(cwd);
   return [...localHostSessionRows().values()]
-    .filter((row) => normalizeProjectPath(row.cwd) === normalized)
+    .filter((row) => sameProjectPath(row.cwd, cwd))
     .map((row) => row.summary.id);
 }
 

@@ -12,7 +12,7 @@ vi.mock("../../connections/public/localHost", () => ({
   refreshLocalHostSessions: async () => {},
   whenLocalHostIndexed: async () => {},
 }));
-import { getSession, listSessionsByProject } from "./sessionStore";
+import { countSessionsByProject, getSession, listSessionsByProject } from "./sessionStore";
 
 /** Like the Host's list: the row has the project folder, its summary the chat's own folder. */
 const add = (
@@ -82,4 +82,13 @@ it("finds a closed worktree chat in its project, and keeps its worktree", async 
   expect(listed.map(({ id, cwd }) => [id, cwd]).sort()).toEqual(
     ["main", "named", "old", "plain"].map((id) => [id, "/shop"]),
   );
+});
+
+it("matches Windows project paths case-insensitively without mixing same-name folders", async () => {
+  add("app-session", "C:\\Users\\kraba\\AppData\\Local\\bycoda", {});
+  add("bench-session", "C:\\Users\\kraba\\AppData\\Local\\Temp\\bench\\bycoda", {});
+
+  const listed = await listSessionsByProject("c:/users/kraba/appdata/local/bycoda");
+  expect(listed.map(({ id }) => id)).toEqual(["app-session"]);
+  expect(await countSessionsByProject("c:/users/kraba/appdata/local/bycoda")).toBe(1);
 });

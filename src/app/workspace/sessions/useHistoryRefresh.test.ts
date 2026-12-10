@@ -6,6 +6,8 @@ import type { SessionSummary } from "../../../features/sessions/data/sessionStor
 import { useHistoryRefresh } from "./useHistoryRefresh";
 
 const listSessionsByProject = vi.fn<(cwd: string) => Promise<SessionSummary[]>>();
+const stopFeed = vi.fn();
+const watchSessionListFeed = vi.fn(() => stopFeed);
 const localHost = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   return {
@@ -28,6 +30,10 @@ vi.mock("../../../features/sessions/data/sessionStore", () => ({
   listSessionsByProject: (cwd: string) => listSessionsByProject(cwd),
 }));
 
+vi.mock("../../../features/sessions/data/sessionListFeed", () => ({
+  watchSessionListFeed: () => watchSessionListFeed(),
+}));
+
 vi.mock("../../../features/connections/public/localHost", () => ({
   localHostIndexed: () => localHost.indexed,
   subscribeLocalHost: (listener: () => void) => localHost.subscribe(listener),
@@ -39,6 +45,8 @@ let root: Root;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   listSessionsByProject.mockReset();
+  watchSessionListFeed.mockClear();
+  stopFeed.mockClear();
   localHost.reset();
   container = document.createElement("div");
   document.body.append(container);
@@ -135,4 +143,19 @@ it("does not query the local Host session list for remote projects", async () =>
     localHost.emit();
   });
   expect(listSessionsByProject).not.toHaveBeenCalled();
+  expect(watchSessionListFeed).not.toHaveBeenCalled();
+});
+
+it("watches the local session list feed while a local project is open and stops on remote", async () => {
+  listSessionsByProject.mockResolvedValue([]);
+  const harness = mount("C:\\Users\\kraba\\AppData\\Local\\bycoda");
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(watchSessionListFeed).toHaveBeenCalledTimes(1);
+  expect(stopFeed).not.toHaveBeenCalled();
+
+  harness.setCwd("remote://office/repo");
+  await act(async () => {});
+  expect(stopFeed).toHaveBeenCalledTimes(1);
 });

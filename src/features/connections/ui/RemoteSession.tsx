@@ -34,6 +34,7 @@ import { applyStreamSync, providerSteerCapability } from "../model/protocol";
 import { RemoteSessionStream } from "../model/remoteSessionStream";
 import { useRemotePaneOverrides } from "./useRemotePaneOverrides";
 import { useHostSessionBinding } from "../model/useHostSessionBinding";
+import { refreshLocalHostSessions } from "../model/localHost";
 import { isLocalProjectCwd, localHostMachine } from "../model/localHostState";
 import { mergePreviewBlocks } from "../model/mergePreviewBlocks";
 import { resolveQuestionDraft } from "../../sessions/public/questionDrafts";
@@ -2711,6 +2712,7 @@ function ConnectedRemoteSession({
     };
     setCreatedWith(createdWithRef.current);
     openSession(id);
+    if (machine.localHost) void refreshLocalHostSessions().catch(() => undefined);
   };
 
   // Model, effort and permission changes apply directly, as locally. A
