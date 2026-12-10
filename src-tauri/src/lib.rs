@@ -384,9 +384,10 @@ async fn open_host_tools_window(
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-/// wry's own WebView2 browser arguments; replacing them must keep these.
+/// wry's own WebView2 browser arguments plus grayscale font antialiasing on Windows;
+/// replacing them must keep these.
 const WEBVIEW_DEFAULT_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-lcd-text";
 
 /// The browser arguments for an opt-in local DevTools port, or None. WebView2
 /// ignores `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` because wry always passes
@@ -404,13 +405,17 @@ fn webview_debug_args(port: Option<&str>) -> Option<String> {
 fn webview_debug_context(mut context: tauri::Context<tauri::Wry>) -> tauri::Context<tauri::Wry> {
     if cfg!(windows) {
         let port = std::env::var("BYCODA_WEBVIEW_DEBUG_PORT").ok();
-        if let Some(args) = webview_debug_args(port.as_deref()) {
-            log::info!(
-                "WebView DevTools protocol enabled on 127.0.0.1 (BYCODA_WEBVIEW_DEBUG_PORT)"
-            );
-            for window in &mut context.config_mut().app.windows {
-                window.additional_browser_args = Some(args.clone());
+        let args = match webview_debug_args(port.as_deref()) {
+            Some(debug_args) => {
+                log::info!(
+                    "WebView DevTools protocol enabled on 127.0.0.1 (BYCODA_WEBVIEW_DEBUG_PORT)"
+                );
+                debug_args
             }
+            None => WEBVIEW_DEFAULT_ARGS.to_owned(),
+        };
+        for window in &mut context.config_mut().app.windows {
+            window.additional_browser_args = Some(args.clone());
         }
     }
     context
