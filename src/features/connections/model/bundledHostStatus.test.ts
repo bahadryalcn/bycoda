@@ -5,19 +5,33 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const fake = vi.hoisted(() => ({
   value: null as unknown,
+  updateValue: null as unknown,
+  identity: undefined as { machineId: string; environmentId: string } | undefined,
   hidden: { current: false },
   polls: vi.fn(),
   renders: vi.fn(),
+  recovered: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (command: string) => {
+    if (command === "local_host_bundle_update") return fake.updateValue;
     if (command !== "local_host_bundle_status") return null;
     fake.polls();
     return fake.value;
   },
 }));
+vi.mock("./localHostState", () => ({
+  localHostIdentity: () => fake.identity,
+}));
+vi.mock("./remoteHealth", () => ({
+  notifyRemoteRecovered: (environmentId?: string) => fake.recovered(environmentId),
+}));
 
-import { bundledHostWaitsForSessions, useBundledHostStatus } from "./bundledHostStatus";
+import {
+  bundledHostWaitsForSessions,
+  updateBundledHostNow,
+  useBundledHostStatus,
+} from "./bundledHostStatus";
 
 function Consumer() {
   fake.renders();
@@ -30,6 +44,9 @@ afterEach(() => {
   cleanup?.();
   cleanup = undefined;
   fake.value = null;
+  fake.updateValue = null;
+  fake.identity = undefined;
+  fake.recovered.mockClear();
   fake.hidden.current = false;
   vi.useRealTimers();
   // Restores the browser's own `document.hidden` getter.
@@ -149,4 +166,34 @@ it("waits for sessions by the native reason, not by the display message", () => 
     }),
   ).toBe(false);
   expect(bundledHostWaitsForSessions(null)).toBe(false);
+});
+
+it("notifies recovery after a successful bundled Host update and skips failed or deferred updates", async () => {
+  fake.identity = { machineId: "local-1", environmentId: "env-local" };
+
+  fake.updateValue = { state: "updated" };
+  await expect(updateBundledHostNow()).resolves.toEqual({ state: "updated" });
+  expect(fake.recovered).toHaveBeenCalledTimes(1);
+  expect(fake.recovered).toHaveBeenCalledWith("env-local");
+
+  fake.recovered.mockClear();
+  fake.updateValue = null;
+  await expect(updateBundledHostNow()).resolves.toBeNull();
+  expect(fake.recovered).toHaveBeenCalledTimes(1);
+  expect(fake.recovered).toHaveBeenCalledWith("env-local");
+
+  fake.recovered.mockClear();
+  fake.updateValue = { state: "failed", message: "installer error" };
+  await expect(updateBundledHostNow()).resolves.toEqual({
+    state: "failed",
+    message: "installer error",
+  });
+  expect(fake.recovered).not.toHaveBeenCalled();
+
+  fake.updateValue = { state: "deferred", reason: "waiting-for-sessions" };
+  await expect(updateBundledHostNow()).resolves.toEqual({
+    state: "deferred",
+    reason: "waiting-for-sessions",
+  });
+  expect(fake.recovered).not.toHaveBeenCalled();
 });

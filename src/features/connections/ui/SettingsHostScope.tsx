@@ -7,6 +7,7 @@ import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import {
   chooseSettingsHost,
+  isSettingsHostSelectable,
   loadSettingsHosts,
   probeSettingsHost,
   settingsHostEntries,
@@ -24,9 +25,10 @@ const MACHINES_CHANGED = "bycoda:remote-machines";
 /**
  * Which Host a Settings page that stores its data on a Host applies to. Opens on this computer and
  * lists every saved machine with its live state, never waiting for one to answer. `selected` is
- * the chosen machine only while it is connected: a page edits and saves through it and nothing
- * else. A chosen machine that is offline, needs pairing or updating, or was removed is reported
- * by `SettingsHostNotice`; the scope never switches to another machine by itself.
+ * the chosen machine while it is connected or `update-needed` (an older Host still answers every
+ * RPC it supports): a page edits and saves through it and nothing else. A chosen machine that is
+ * offline, needs pairing, or was removed is reported by `SettingsHostNotice`; the scope never
+ * switches to another machine by itself.
  */
 export function useSettingsHostScope() {
   const [choice, setChoice] = useState<string>();
@@ -95,8 +97,8 @@ export function useSettingsHostScope() {
     entry,
     /** The chosen machine was removed: nothing is selected until the owner picks another. */
     missing: chosen.missing,
-    /** The chosen machine, only while it is connected. */
-    selected: entry?.status === "connected" ? entry.machine : undefined,
+    /** The chosen machine while it is connected or `update-needed`. */
+    selected: entry && isSettingsHostSelectable(entry.status) ? entry.machine : undefined,
     /** The saved machines could not be read. */
     error: hosts.error ? errorText(hosts.error) : undefined,
     options,

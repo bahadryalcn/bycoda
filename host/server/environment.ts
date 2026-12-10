@@ -202,7 +202,8 @@ export function createEnvironmentRuntime(
         "native.delivery.epochs.v2",
         "native.delivery.epochs.gaps.v1",
         "transport.ws.workspaces.cleanup.v1",
-        // Install start, progress and cancel for decision models (owner RPC; see the contract).
+        // Decision models CRUD and install control (owner RPC; see the contract).
+        "decisionModels.v1",
         DECISION_INSTALL_CAPABILITY,
         ...(dependencies.buildIdentity ? ["build.identity.v1"] : []),
         // Offered only while a desktop window that can verify the password is beating.
