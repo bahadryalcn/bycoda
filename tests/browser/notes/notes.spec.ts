@@ -807,10 +807,8 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await expect(editor).toContainText("Retain note draft.");
     const retry = page.getByRole("button", { name: "Retry", exact: true });
     await expect(retry).toBeVisible();
-    await page.mouse.move(0, 0);
-    await expect(retry).toHaveCSS("text-decoration-line", "underline");
     await retry.hover();
-    await expect(retry).toHaveCSS("text-decoration-line", "none");
+    await expect(retry).toHaveCSS("text-decoration-line", "underline");
     await page.screenshot({
       path: `temp/verification/search-skills-notes/notes-${theme}-${width}.png`,
     });
@@ -901,9 +899,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     await expect(failure).toBeVisible();
     await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
     await page.screenshot({ path: info.outputPath(`notes-error-${theme}-${width}.png`) });
-    // The Host's reason sits behind the failure's Details control.
-    await failure.getByRole("button", { name: /^Details/ }).click();
-    await expect(page.getByText(/Fixture notes unavailable/)).toBeVisible();
+    await expect(failure).toContainText("Fixture notes unavailable");
   });
 
 test("new session note saves explicitly and leaves no false title recovery when closed", async ({

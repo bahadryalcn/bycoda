@@ -81,15 +81,7 @@ for (const width of [390, 1000])
       (window as unknown as { rejectFixtureConfirmation: () => void }).rejectFixtureConfirmation(),
     );
     await expect(page.getByRole("alert")).toContainText("Could not start orchestration");
-    // The raw reason waits behind the shared Details control.
-    await page
-      .getByRole("alert")
-      .getByRole("button", { name: /^Details/ })
-      .click();
-    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
-      "Fixture approval unavailable",
-    );
-    await page.keyboard.press("Escape");
+    await expect(page.getByRole("alert")).toContainText("Fixture approval unavailable");
     await expect(instruction).toHaveValue(draft);
     await expect(group.getByRole("radio", { name: "3", exact: true })).toHaveAttribute(
       "aria-checked",

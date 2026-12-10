@@ -649,6 +649,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(activeProvider).toHaveCount(1);
     await expect(activeProvider).toHaveAttribute("data-session-provider", "claude");
     const pin = row.getByRole("button", { name: "Pin", exact: true });
+    await row.hover();
     await pin.click();
     await expect(page.getByRole("status", { name: "Pin operations" })).toHaveText("1");
     await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("");

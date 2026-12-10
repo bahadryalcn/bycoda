@@ -1760,10 +1760,10 @@ for (const theme of ["light"]) {
     await page.evaluate(() => (window as any).serversFixtureAgentMode("expired"));
     await page.evaluate(() => (window as any).serversFixtureAgentTarget("expired.example.invalid"));
     await expect(approve).toBeDisabled();
-    await expectErrorDetail(page, "unavailable", modal.getByRole("alert"));
+    await expect(modal.getByRole("alert")).toContainText("unavailable");
     await page.evaluate(() => (window as any).serversFixtureAgentMode("error"));
     await modal.getByRole("button", { name: "Retry", exact: true }).click();
-    await expectErrorDetail(page, "Synthetic agent unavailable", modal.getByRole("alert"));
+    await expect(modal.getByRole("alert")).toContainText("Synthetic agent unavailable");
     await page.evaluate(() => (window as any).serversFixtureAgentMode("ready"));
     await modal.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(approve).toBeEnabled();
@@ -1951,7 +1951,7 @@ for (const theme of ["light", "dark"]) {
     // Group revision changes after preview: native CAS refuses it; draft stays selected.
     await page.evaluate(() => (window as any).serversFixtureGroupRevision());
     await apply.click();
-    await expectErrorDetail(page, "Synthetic configuration changed", modal.getByRole("alert"));
+    await expect(modal.getByRole("alert")).toContainText("Synthetic configuration changed");
     await expect(modal.getByRole("checkbox", { name: "SSH user", exact: true })).toBeChecked();
     await modal.getByRole("checkbox", { name: "SSH port", exact: true }).check();
     await modal.getByRole("checkbox", { name: "SSH port", exact: true }).uncheck();

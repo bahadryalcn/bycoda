@@ -426,13 +426,7 @@ test.describe("Inbox audit", () => {
         const failure = page.getByRole("alert").filter({ hasText: "Could not load this item." });
         await expect(failure).toBeVisible();
         await expect(failure.getByRole("button", { name: "Try again" })).toBeVisible();
-        // The Host's reason sits behind the failure's Details control.
-        await failure.getByRole("button", { name: /^Details/ }).click();
-        await expect(
-          page
-            .getByText("Offline fixture: access temporarily unavailable", { exact: true })
-            .first(),
-        ).toBeVisible();
+        await expect(failure).toContainText("Offline fixture: access temporarily unavailable");
       }
       if (state === "empty")
         await expect(page.getByText("No description", { exact: true })).toBeVisible();

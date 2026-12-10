@@ -20,7 +20,8 @@ export async function scrollToAsReader(page: Page, target: Locator, center = fal
           const inset = Math.min(24, Math.max(4, rect.width / 4));
           return {
             x: preferLeftGutter ? rect.left + inset : rect.right - inset,
-            y: rect.top + rect.height / 2,
+            top: rect.top + current.clientTop,
+            bottom: rect.top + current.clientTop + current.clientHeight,
           };
         }
         current = current.parentElement;
@@ -28,20 +29,19 @@ export async function scrollToAsReader(page: Page, target: Locator, center = fal
       return null;
     }, center)
     .catch(() => null);
-  await page.mouse.move(
-    wheelPoint ? wheelPoint.x : center ? 24 : viewport.width - 24,
-    wheelPoint ? wheelPoint.y : viewport.height / 2,
-  );
+  const top = Math.max(0, wheelPoint?.top ?? 0);
+  const bottom = Math.min(viewport.height, wheelPoint?.bottom ?? viewport.height);
+  const middle = (top + bottom) / 2;
+  const height = bottom - top;
+  await page.mouse.move(wheelPoint ? wheelPoint.x : center ? 24 : viewport.width - 24, middle);
   let stalled = 0;
   let lastY: number | null = null;
   for (let attempt = 0; attempt < 40; attempt += 1) {
     const box = await target.boundingBox();
     if (box) {
       const midpoint = box.y + box.height / 2;
-      const inViewport = box.y >= 0 && box.y + box.height <= viewport.height;
-      if (
-        center ? midpoint >= viewport.height / 4 && midpoint <= viewport.height * 0.65 : inViewport
-      )
+      const inViewport = box.y >= top && box.y + box.height <= bottom;
+      if (center ? midpoint >= top + height / 4 && midpoint <= top + height * 0.65 : inViewport)
         return;
       if (lastY !== null && Math.abs(box.y - lastY) < 1) {
         stalled += 1;
@@ -52,7 +52,7 @@ export async function scrollToAsReader(page: Page, target: Locator, center = fal
       }
       lastY = box.y;
     }
-    const delta = box ? box.y + box.height / 2 - viewport.height / 2 : -viewport.height;
+    const delta = box ? box.y + box.height / 2 - middle : -height;
     await page.mouse.wheel(0, delta);
     await page.waitForTimeout(150);
   }

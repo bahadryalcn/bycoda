@@ -75,6 +75,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### Browser tests expect a disclosure for short errors
+
+- **What happened:** The shared error notice began rendering short reasons directly, but several browser tests still waited for a Details button.
+- **Rule:** Assert short reasons in the owning notice. Exercise the Details control with technical diagnostics that the notice actually discloses.
+
 ### Mobile theme generation differs across platforms
 
 - **What happened:** Windows and Linux emitted different final digits for

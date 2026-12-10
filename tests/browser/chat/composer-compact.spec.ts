@@ -1044,7 +1044,7 @@ for (const [light, width] of [
   [true, 800],
   [false, 1280],
 ] as const) {
-  test(`composer translucency with the question in the chat ${light ? "light" : "dark"} ${width}`, async ({
+  test(`composer translucency with a docked question ${light ? "light" : "dark"} ${width}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -1059,11 +1059,11 @@ for (const [light, width] of [
       root.style.setProperty("--chat-background-session-opacity", "0.65");
     });
     const box = page.locator("[data-composer-box]");
-    // The open question is the last item of the chat, in its scroller, never part of the composer.
-    const question = page.locator(".agent-transcript [data-question-form] > form");
+    const question = box.locator("[data-composer-question-dock]");
     await expect(question).toBeVisible();
-    await expect(page.locator("[data-composer] [data-question-form]")).toHaveCount(0);
-    await field(page).fill("Retained composer draft");
+    await expect(page.locator(".agent-transcript [data-question-form]")).toHaveCount(0);
+    const selection = question.getByRole("radio", { name: /First target/ });
+    await question.getByText("First target", { exact: true }).click();
     for (const mode of ["glass", "no-blur", "streaming", "forced-colors"] as const) {
       await page.emulateMedia({ forcedColors: mode === "forced-colors" ? "active" : "none" });
       await page.evaluate((state) => {
@@ -1072,7 +1072,7 @@ for (const [light, width] of [
         session?.removeAttribute("data-session-streaming");
         if (state === "streaming") session?.setAttribute("data-session-streaming", "true");
       }, mode);
-      // The card reads like transcript content: it lets no backdrop through in any mode.
+      // The outer composer owns the backdrop filter.
       expect(await question.evaluate((element) => getComputedStyle(element).backdropFilter)).toBe(
         "none",
       );
@@ -1091,7 +1091,7 @@ for (const [light, width] of [
         expect(actual.alpha).toBe(255);
         expect(actual.filter).toBe("none");
       }
-      await expect(field(page)).toHaveValue("Retained composer draft");
+      await expect(selection).toBeChecked();
     }
   });
 }

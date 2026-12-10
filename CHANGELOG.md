@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.58]
+
+### Added
+
+- Added a 365-day Host usage ledger with provider and account breakdowns, hourly usage, and subagent activity.
+- Added tool discovery improvements, per-action descriptions, and a pre-tool hook for runtime guidance.
+
+### Changed
+
+- Moved live questions and inline choices into the composer.
+- Standardized error notices so short reasons are readable in place and technical diagnostics remain available under Details.
+
+### Fixed
+
+- Improved Host connection recovery, database sleep handling, and checkpoint consistency.
+- Fixed project session refresh, Git repository discovery, and mixed session diffs.
+- Preserved the Servers catalog's scroll position when leaving and reopening it.
+
 ## [0.7.57]
 
 ### Added

@@ -384,11 +384,9 @@ test("opening an acknowledged run again after a navigation failure never starts 
   const management = await openWork(page);
   const work = management.locator('[data-crew-run="run"]');
   await work.getByRole("button", { name: "Open session", exact: true }).first().click();
-  // The failure names the action; the Host's reason sits behind its Details control.
   const failure = management.getByRole("alert").filter({ hasText: "Open session failed" });
   await expect(failure).toBeVisible();
-  await failure.getByRole("button", { name: /^Details/ }).click();
-  await expect(page.getByText("Conversation temporarily unavailable")).toBeVisible();
+  await expect(failure).toContainText("Conversation temporarily unavailable");
   await expect(management).toBeVisible();
   await expect(page.getByLabel("Opened session")).toHaveText("");
   await work.getByRole("button", { name: "Open session", exact: true }).first().click();
