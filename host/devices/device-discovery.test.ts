@@ -9,6 +9,8 @@ import type { DeviceSummary } from "../../src/features/devices/types";
 describe("independent discovery identities and sources", () => {
   it("retains same-model phones and only reconciles the matching stopped emulator", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bycoda-discovery-"));
+    await mkdir(join(directory, "platform-tools"), { recursive: true });
+    await writeFile(join(directory, "platform-tools", "adb.exe"), "");
     await mkdir(join(directory, "emulator"));
     await writeFile(join(directory, "emulator", "emulator.exe"), "");
     const host = new DeviceHost(directory, { platform: "win32", env: { ANDROID_HOME: directory } });

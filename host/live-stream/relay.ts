@@ -1,8 +1,13 @@
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { constants } from "node:fs";
+import { access, readdir, stat } from "node:fs/promises";
 import { createServer } from "node:net";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { findFfmpegOnPath } from "../browser/browser-recording-encode";
+import { BrowserRuntime } from "../browser/browser-runtime";
 
 export type RelayDestination = { accountId: string; server: string; key: string };
 export type RelayFailure = { accountId: string; detail: string };
@@ -13,7 +18,89 @@ export class LiveStreamRelayError extends Error {}
 const READY_DEADLINE_MS = 6_000;
 const STOP_GRACE_MS = 4_000;
 const REDACTED = "[redacted]";
+const FFMPEG_UNAVAILABLE_MESSAGE =
+  "ffmpeg was not found on PATH or in Playwright's browser cache. Install ffmpeg and add it to PATH, or run host browser setup, then try again.";
 type Spawn = (command: string, args: string[]) => ChildProcess;
+
+async function isRunnableFile(candidate: string, platform: NodeJS.Platform): Promise<boolean> {
+  const mode = platform === "win32" ? constants.F_OK : constants.X_OK;
+  return stat(candidate)
+    .then(
+      async (info) =>
+        info.isFile() &&
+        (await access(candidate, mode).then(
+          () => true,
+          () => false,
+        )),
+    )
+    .catch(() => false);
+}
+
+function playwrightBrowsersCacheDir(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  home: string,
+): string | undefined {
+  const configured = env.PLAYWRIGHT_BROWSERS_PATH?.trim();
+  if (configured && configured !== "0") return configured;
+  if (platform === "win32")
+    return join(env.LOCALAPPDATA ?? join(home, "AppData", "Local"), "ms-playwright");
+  if (platform === "darwin") return join(home, "Library", "Caches", "ms-playwright");
+  return join(env.XDG_CACHE_HOME ?? join(home, ".cache"), "ms-playwright");
+}
+
+function playwrightFfmpegNames(platform: NodeJS.Platform): readonly string[] {
+  if (platform === "win32") return ["ffmpeg-win64.exe", "ffmpeg-win32.exe", "ffmpeg.exe"];
+  if (platform === "darwin") return ["ffmpeg-mac", "ffmpeg"];
+  return ["ffmpeg-linux", "ffmpeg"];
+}
+
+/** Finds Playwright's downloaded ffmpeg binary via the pinned host runtime or ms-playwright cache. */
+export async function findPlaywrightFfmpeg(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  home: string = homedir(),
+): Promise<string | undefined> {
+  const runtimeHomes = new Set(
+    [env.BYCODA_HOST_HOME?.trim(), join(home, ".bycoda-host")].filter(Boolean) as string[],
+  );
+  for (const baseDir of runtimeHomes) {
+    const pinned = await new BrowserRuntime(baseDir, { env }).ffmpegPath().catch(() => undefined);
+    if (pinned && (await isRunnableFile(pinned, platform))) return pinned;
+  }
+  const cacheDir = playwrightBrowsersCacheDir(env, platform, home);
+  if (!cacheDir) return undefined;
+  const entries = await readdir(cacheDir).catch(() => []);
+  const ffmpegDirs = entries
+    .filter((entry) => /^ffmpeg-\d+$/i.test(entry))
+    .sort((a, b) => Number(b.slice(7)) - Number(a.slice(7)));
+  const names = playwrightFfmpegNames(platform);
+  for (const directory of ffmpegDirs) {
+    for (const name of names) {
+      const candidate = join(cacheDir, directory, name);
+      if (await isRunnableFile(candidate, platform)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+/** Resolves ffmpeg from PATH first, then falls back to Playwright's downloaded ffmpeg binary. */
+export async function findRelayFfmpeg(
+  options: {
+    env?: NodeJS.ProcessEnv;
+    platform?: NodeJS.Platform;
+    home?: string;
+    findOnPath?: typeof findFfmpegOnPath;
+    findPlaywright?: typeof findPlaywrightFfmpeg;
+  } = {},
+): Promise<string | undefined> {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const home = options.home ?? homedir();
+  const onPath = await (options.findOnPath ?? findFfmpegOnPath)(env, platform);
+  if (onPath) return onPath;
+  return (options.findPlaywright ?? findPlaywrightFfmpeg)(env, platform, home);
+}
 
 /** Full RTMP destination for one platform: the server with the key appended as the stream name. */
 export function destinationUrl(server: string, key: string) {
@@ -112,6 +199,7 @@ async function isListening(port: number) {
 type RelayOptions = {
   destinations: readonly RelayDestination[];
   ffmpeg?: string;
+  findFfmpeg?: () => Promise<string | undefined>;
   spawn?: Spawn;
   port?: number;
   token?: string;
@@ -159,8 +247,8 @@ export class LiveStreamRelay {
 
   /** Starts ffmpeg and resolves once its local ingest accepts a publisher. */
   static async start(options: RelayOptions) {
-    const ffmpeg = options.ffmpeg ?? (await findFfmpegOnPath());
-    if (!ffmpeg) throw new LiveStreamRelayError("ffmpeg was not found on PATH.");
+    const ffmpeg = options.ffmpeg ?? (await (options.findFfmpeg ?? findRelayFfmpeg)());
+    if (!ffmpeg) throw new LiveStreamRelayError(FFMPEG_UNAVAILABLE_MESSAGE);
     const port = options.port ?? (await freePort());
     const token = options.token ?? randomBytes(18).toString("base64url");
     const args = buildRelayArgs({ port, token, destinations: options.destinations });
@@ -252,6 +340,6 @@ export interface LiveStreamRelays {
 }
 
 export const processRelays: LiveStreamRelays = {
-  available: async () => Boolean(await findFfmpegOnPath()),
+  available: async () => Boolean(await findRelayFfmpeg()),
   start: (destinations) => LiveStreamRelay.start({ destinations }),
 };

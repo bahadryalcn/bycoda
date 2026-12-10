@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { LiveStreamObs, LiveStreamObsActionError } from "./obs";
+import { LiveStreamObs, LiveStreamObsActionError, resolveObsPath } from "./obs";
 
 const calls: { request: string; data?: unknown }[] = [];
 let settings: Record<string, unknown> = {};
@@ -289,4 +289,78 @@ it("rejects a vertical preflight while Aitum already streams", async () => {
   const { obs } = create();
   vertical.streaming = true;
   await expect(obs.socialPreflight("Studio", both)).rejects.toThrow("OBS_ALREADY_STREAMING");
+});
+
+it("resolves OBS on Windows via LOCALAPPDATA and PATH fallback, plus macOS and Linux paths", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bycoda-obs-paths-"));
+  try {
+    // Windows %LOCALAPPDATA%\Programs fallback
+    const localAppData = join(root, "localappdata");
+    const localObs = join(localAppData, "Programs", "obs-studio", "bin", "64bit", "obs64.exe");
+    await mkdir(join(localAppData, "Programs", "obs-studio", "bin", "64bit"), { recursive: true });
+    await writeFile(localObs, "");
+    await expect(
+      resolveObsPath({
+        platform: "win32",
+        env: {
+          APPDATA: directory,
+          ProgramFiles: join(root, "missing"),
+          LOCALAPPDATA: localAppData,
+          PATH: "",
+        },
+        home: root,
+      }),
+    ).resolves.toBe(localObs);
+
+    // Windows PATH fallback
+    const winBin = join(root, "win-bin");
+    const pathObs = join(winBin, "obs64.exe");
+    await mkdir(winBin, { recursive: true });
+    await writeFile(pathObs, "");
+    await expect(
+      resolveObsPath({
+        platform: "win32",
+        env: { APPDATA: directory, ProgramFiles: join(root, "missing"), PATH: winBin },
+        home: root,
+      }),
+    ).resolves.toBe(pathObs);
+
+    // macOS ~/Applications/OBS.app fallback
+    const macObs = join(root, "Applications", "OBS.app", "Contents", "MacOS", "OBS");
+    await mkdir(join(root, "Applications", "OBS.app", "Contents", "MacOS"), { recursive: true });
+    await writeFile(macObs, "");
+    await chmod(macObs, 0o755).catch(() => undefined);
+    await expect(
+      resolveObsPath({
+        platform: "darwin",
+        env: { PATH: "" },
+        home: root,
+      }),
+    ).resolves.toBe(macObs);
+
+    // Linux PATH fallback
+    const linuxBin = join(root, "linux-bin");
+    const linuxObs = join(linuxBin, "obs");
+    await mkdir(linuxBin, { recursive: true });
+    await writeFile(linuxObs, "");
+    await chmod(linuxObs, 0o755).catch(() => undefined);
+    await expect(
+      resolveObsPath({
+        platform: "linux",
+        env: { PATH: linuxBin },
+        home: root,
+      }),
+    ).resolves.toBe(linuxObs);
+
+    // Actionable error when absent
+    await expect(
+      resolveObsPath({
+        platform: "win32",
+        env: { APPDATA: directory, ProgramFiles: join(root, "missing"), PATH: "" },
+        home: root,
+      }),
+    ).rejects.toThrow("OBS Studio was not found");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

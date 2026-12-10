@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { Browser, BrowserType } from "@playwright/test";
 import type { BrowserLoader } from "../browser/shared-browser";
 import {
@@ -10,6 +11,72 @@ import {
 let active = false;
 /** Whole-preview bound: a script that keeps the page busy after load never answers `evaluate`. */
 const PREVIEW_DEADLINE_MS = 30_000;
+const INSTALL_POLL_INTERVAL_MS = 500;
+
+export type PreviewInlineVisualOptions = {
+  /** Optional host runtime setup hook; awaited within the preview deadline when cold. */
+  setup?: () => Promise<unknown>;
+  /** Poll interval while waiting for a cold/in-progress browser runtime install. */
+  pollIntervalMs?: number;
+  /** Maximum time to wait for a cold/in-progress browser install before refusing. */
+  installWaitMs?: number;
+};
+
+function isBrowserInstallingError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "BROWSER_INSTALLING"
+  );
+}
+
+async function loadBrowserWithBoundedSetup(
+  load: BrowserLoader,
+  authorized: () => boolean | Promise<boolean>,
+  signal: AbortSignal,
+  installDeadlineAt: number,
+  options?: PreviewInlineVisualOptions,
+): Promise<BrowserType> {
+  const pollIntervalMs = Math.max(5, options?.pollIntervalMs ?? INSTALL_POLL_INTERVAL_MS);
+  let setupAttempted = false;
+  for (;;) {
+    try {
+      return (await load()).chromium as unknown as BrowserType;
+    } catch (error) {
+      if (!isBrowserInstallingError(error)) throw error;
+      if (!(await authorized())) throw new Error("Session authority revoked.");
+      const remaining = installDeadlineAt - Date.now();
+      if (signal.aborted || remaining <= 0) throw error;
+      if (options?.setup && !setupAttempted) {
+        setupAttempted = true;
+        const setupTimeout = AbortSignal.any([signal, AbortSignal.timeout(remaining)]);
+        const waitAbort = new Promise<never>((_, reject) => {
+          if (setupTimeout.aborted) {
+            reject(error);
+            return;
+          }
+          setupTimeout.addEventListener("abort", () => reject(error), { once: true });
+        });
+        try {
+          await Promise.race([options.setup(), waitAbort]);
+        } catch (setupError) {
+          if (setupError === error || setupTimeout.aborted) throw error;
+          throw setupError;
+        }
+        if (!(await authorized())) throw new Error("Session authority revoked.");
+        continue;
+      }
+      const stepMs = Math.min(pollIntervalMs, Math.max(1, installDeadlineAt - Date.now()));
+      try {
+        await delay(stepMs, undefined, { signal });
+      } catch {
+        throw error;
+      }
+      if (!(await authorized())) throw new Error("Session authority revoked.");
+    }
+  }
+}
+
 /** Separate ephemeral browser: never touches a shared browser lease, profile or app bridge. */
 export async function previewInlineVisual(
   visual: InlineVisualSource,
@@ -17,22 +84,33 @@ export async function previewInlineVisual(
   authorized: () => boolean | Promise<boolean>,
   load: BrowserLoader,
   deadlineMs = PREVIEW_DEADLINE_MS,
+  options?: PreviewInlineVisualOptions,
 ) {
   if (active)
     throw new Error("A visual preview is already running on this Host. Retry after it completes.");
   active = true;
   let browser: Browser | undefined;
   let timedOut = false;
+  const deadlineController = new AbortController();
+  const startedAt = Date.now();
+  const installWaitMs = Math.min(deadlineMs, options?.installWaitMs ?? deadlineMs);
   // Closing the browser ends every pending call, including a stuck `evaluate`, so the `finally`
   // below runs and releases the Host-wide flag.
   const deadline = setTimeout(() => {
     timedOut = true;
+    deadlineController.abort();
     void browser?.close().catch(() => undefined);
   }, deadlineMs);
   try {
     // BrowserRuntime exposes a narrow shared-browser facade over the same
     // Playwright module. Only this dedicated renderer uses its context API.
-    const chromium = (await load()).chromium as unknown as BrowserType;
+    const chromium = await loadBrowserWithBoundedSetup(
+      load,
+      authorized,
+      deadlineController.signal,
+      startedAt + installWaitMs,
+      options,
+    );
     if (!(await authorized())) throw new Error("Session authority revoked.");
     browser = await chromium.launch({ headless: true, timeout: 10000 });
     if (timedOut) throw new Error("The visual preview timed out.");
@@ -105,10 +183,12 @@ export async function previewInlineVisual(
       next: `Call visuals.render with the same source and height ${contentHeight} to show the visual in this conversation.`,
     };
   } catch (error) {
+    if (isBrowserInstallingError(error)) throw error;
     if (timedOut) throw new Error("The visual preview timed out.");
     throw error;
   } finally {
     clearTimeout(deadline);
+    deadlineController.abort();
     try {
       await browser?.close();
     } finally {

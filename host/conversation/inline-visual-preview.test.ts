@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve, join } from "node:path";
+import { HostDomainRefusalError } from "../domains/context";
 import { previewInlineVisual } from "./inline-visual-preview";
 
 it("returns a real screenshot while keeping script interaction inside an opaque offline sandbox", async () => {
@@ -116,4 +117,117 @@ it("times out a page that keeps the frame busy and releases the Host-wide previe
       },
     ),
   ).rejects.toThrow("Runtime not configured");
+});
+
+function fakeBrowserLoader() {
+  const frame = {
+    parentFrame: () => ({}),
+    waitForLoadState: async () => undefined,
+    evaluate: async () => 180,
+    locator: () => ({ innerText: async () => "ready" }),
+  };
+  const page = {
+    on: () => undefined,
+    setContent: async () => undefined,
+    evaluate: async () => undefined,
+    frames: () => [frame],
+    waitForTimeout: async () => undefined,
+    setViewportSize: async () => undefined,
+    screenshot: async () => Buffer.from([0xff, 0xd8, 0xff, 0xd9]),
+  };
+  const browser = {
+    newContext: async () => ({
+      route: async () => undefined,
+      routeWebSocket: async () => undefined,
+      newPage: async () => page,
+    }),
+    close: async () => undefined,
+  };
+  return async () => ({ chromium: { launch: async () => browser } }) as never;
+}
+
+it("waits cleanly through cold-start BROWSER_INSTALLING and renders once ready", async () => {
+  const readyLoad = fakeBrowserLoader();
+  let ready = false;
+  const setup = vi.fn(async () => {
+    ready = true;
+  });
+  const load = vi.fn(async () => {
+    if (!ready) {
+      throw new HostDomainRefusalError(
+        "BROWSER_INSTALLING",
+        "conflict",
+        true,
+        "The host browser is installing automatically. Retry shortly.",
+      );
+    }
+    return readyLoad();
+  });
+
+  const result = await previewInlineVisual(
+    { title: "Cold setup", html: "<p>ok</p>", height: 180 },
+    { width: 728, dark: true },
+    () => true,
+    load,
+    5_000,
+    { setup, pollIntervalMs: 10 },
+  );
+  expect(setup).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(result.text).toBe("ready");
+
+  // Also polls cleanly without an explicit setup hook when load() triggers background install.
+  let attempts = 0;
+  const polledLoad = vi.fn(async () => {
+    attempts += 1;
+    if (attempts < 3) {
+      throw new HostDomainRefusalError(
+        "BROWSER_INSTALLING",
+        "conflict",
+        true,
+        "The host browser is installing automatically. Retry shortly.",
+      );
+    }
+    return readyLoad();
+  });
+  const polled = await previewInlineVisual(
+    { title: "Polled setup", html: "<p>ok</p>", height: 180 },
+    { width: 728, dark: true },
+    () => true,
+    polledLoad,
+    5_000,
+    { pollIntervalMs: 10 },
+  );
+  expect(polledLoad).toHaveBeenCalledTimes(3);
+  expect(polled.text).toBe("ready");
+});
+
+it("preserves BROWSER_INSTALLING and releases the Host-wide lock when bounded wait expires", async () => {
+  const installingError = new HostDomainRefusalError(
+    "BROWSER_INSTALLING",
+    "conflict",
+    true,
+    "The host browser is installing automatically. Retry shortly.",
+  );
+  await expect(
+    previewInlineVisual(
+      { title: "Still installing", html: "<p>x</p>", height: 160 },
+      { width: 728, dark: true },
+      () => true,
+      async () => {
+        throw installingError;
+      },
+      120,
+      { pollIntervalMs: 15, installWaitMs: 50 },
+    ),
+  ).rejects.toMatchObject({ code: "BROWSER_INSTALLING" });
+
+  // Lock must be released so the next preview runs cleanly.
+  const next = await previewInlineVisual(
+    { title: "Recovered", html: "<p>x</p>", height: 160 },
+    { width: 728, dark: true },
+    () => true,
+    fakeBrowserLoader(),
+  );
+  expect(next.text).toBe("ready");
 });

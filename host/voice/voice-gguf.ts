@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
-import { lstat, mkdtemp, readdir, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { pathToFileURL } from "node:url";
@@ -87,6 +87,30 @@ async function removeSupersededRuntimes(target: string) {
   );
 }
 
+/** Finds npm-cli.js beside Node, in a bundled host runtime, or on PATH. */
+export function findGgufNpmCli(
+  home: string,
+  env: NodeJS.ProcessEnv = process.env,
+  execPath: string = process.execPath,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  return [
+    dirname(execPath),
+    dirname(dirname(execPath)),
+    env.BYCODA_HOST_HOME ? join(env.BYCODA_HOST_HOME, "runtime") : "",
+    join(home, ".bycoda-host", "runtime"),
+    ...(env.PATH ?? env.Path ?? "").split(delimiter),
+    env.ProgramFiles ? join(env.ProgramFiles, "nodejs") : "",
+    ...(platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin"] : []),
+  ]
+    .filter(Boolean)
+    .flatMap((directory) => [
+      join(directory, "node_modules/npm/bin/npm-cli.js"),
+      join(directory, "../lib/node_modules/npm/bin/npm-cli.js"),
+    ])
+    .find(existsSync);
+}
+
 /** Resolves true when this call installed the runtime, false when it was already in place. */
 async function installRuntime(home: string, signal: AbortSignal): Promise<boolean> {
   const target = runtimeDirectory(home);
@@ -95,23 +119,14 @@ async function installRuntime(home: string, signal: AbortSignal): Promise<boolea
     throw error;
   });
   if (stat) {
-    if (!stat.isDirectory() || !existsSync(join(target, nodeEntry)))
-      throw new Error("The local dictation runtime folder is invalid.");
-    return false;
+    if (stat.isSymbolicLink()) throw new Error("The local dictation runtime folder is invalid.");
+    if (stat.isDirectory() && existsSync(join(target, nodeEntry))) return false;
+    // Partial or interrupted install left behind: clean up and reinstall cleanly.
+    await rm(target, { recursive: true, force: true });
   }
-  const npm = [
-    dirname(process.execPath),
-    ...(process.env.PATH ?? process.env.Path ?? "").split(delimiter),
-    process.env.ProgramFiles ? join(process.env.ProgramFiles, "nodejs") : "",
-    ...(process.platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin"] : []),
-  ]
-    .filter(Boolean)
-    .flatMap((directory) => [
-      join(directory, "node_modules/npm/bin/npm-cli.js"),
-      join(directory, "../lib/node_modules/npm/bin/npm-cli.js"),
-    ])
-    .find(existsSync);
+  const npm = findGgufNpmCli(home);
   if (!npm) throw new Error("Installing GGUF dictation models requires npm on this computer.");
+  await mkdir(dirname(target), { recursive: true });
   const stage = await mkdtemp(`${target}.stage-`);
   try {
     await runNode(
