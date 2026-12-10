@@ -15,12 +15,18 @@ const EMPTY: Modules = {};
 const NO_LIMITS: Limits = {};
 const pending = new Map<string, Promise<Discovery>>();
 const cached = new Map<string, Discovery>();
-/** A failed discovery waits this long, doubling per consecutive failure up to the cap. A scan
- * that times out on a loaded remote Host was restarted by every Git change, so agents that
+/** A first background discovery failure stays silent and auto-retries once after this delay so
+ * brief concurrent Git/index locks recover without flashing an error banner. */
+export const TRANSIENT_DISCOVERY_RETRY_MS = 2_000;
+/** A persistent failed discovery waits this long, doubling per consecutive failure up to the cap.
+ * A scan that times out on a loaded remote Host was restarted by every Git change, so agents that
  * commit continuously kept that Host spending its whole deadline on it about 100 times an hour. */
 export const FAILED_DISCOVERY_BACKOFF_MS = 30_000;
 const MAX_FAILED_DISCOVERY_BACKOFF_MS = 10 * 60_000;
-const failures = new Map<string, { until: number; delayMs: number; reason: unknown }>();
+const failures = new Map<
+  string,
+  { until: number; delayMs: number; reason: unknown; silent: boolean }
+>();
 
 const sameList = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((path, index) => path === b[index]);
@@ -74,11 +80,21 @@ function list(cwd: string, includeRepositories: boolean, force: boolean): Promis
       return found;
     },
     (reason: unknown) => {
-      const delayMs = Math.min(
-        Math.max((failures.get(key)?.delayMs ?? 0) * 2, FAILED_DISCOVERY_BACKOFF_MS),
-        MAX_FAILED_DISCOVERY_BACKOFF_MS,
-      );
-      failures.set(key, { until: monotonicNow() + delayMs, delayMs, reason });
+      const previous = failures.get(key);
+      if (!force && !previous) {
+        failures.set(key, {
+          until: monotonicNow() + TRANSIENT_DISCOVERY_RETRY_MS,
+          delayMs: 0,
+          reason,
+          silent: true,
+        });
+      } else {
+        const delayMs = Math.min(
+          Math.max((previous?.delayMs ?? 0) * 2, FAILED_DISCOVERY_BACKOFF_MS),
+          MAX_FAILED_DISCOVERY_BACKOFF_MS,
+        );
+        failures.set(key, { until: monotonicNow() + delayMs, delayMs, reason, silent: false });
+      }
       throw reason;
     },
   );
@@ -88,6 +104,14 @@ function list(cwd: string, includeRepositories: boolean, force: boolean): Promis
   };
   void request.then(clear, clear);
   return request;
+}
+
+function failureState(root: string, includeRepositories: boolean) {
+  if (!includeRepositories) return failures.get(cacheKey(root, false));
+  const inventoryKey = cacheKey(root, true);
+  return cached.has(inventoryKey)
+    ? failures.get(cacheKey(root, false))
+    : failures.get(inventoryKey);
 }
 
 /**
@@ -142,8 +166,10 @@ export function useGitSubmodules(
   // Set by an explicit refresh only: it alone reruns the repository scan and asks a remote Host
   // for a fresh one; Git changes and focus wait out a failure's backoff.
   const forced = useRef(false);
+  const silentRetryPending = useRef(false);
   const refreshNow = useCallback(() => {
     forced.current = true;
+    silentRetryPending.current = false;
     refresh();
   }, []);
 
@@ -152,15 +178,37 @@ export function useGitSubmodules(
     const roots: string[] = JSON.parse(rootsKey);
     if (!roots.length) return;
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     const force = forced.current;
     forced.current = false;
     void Promise.allSettled(roots.map((root) => discover(root, includeRepositories, force))).then(
       (results) => {
         if (cancelled) return;
+        let nextSilentRetryAt: number | undefined;
+        let error: string | undefined;
+        results.forEach((result, index) => {
+          if (result.status === "fulfilled") return;
+          const root = roots[index];
+          const failed = failureState(root, includeRepositories);
+          if (!force && failed?.silent) {
+            nextSilentRetryAt =
+              nextSilentRetryAt === undefined
+                ? failed.until
+                : Math.min(nextSilentRetryAt, failed.until);
+            console.warn(
+              "[source-control] repository discovery failed transiently; retrying",
+              root,
+              String(result.reason),
+            );
+          } else {
+            error = String(result.reason);
+            // The panel shows only a summary; the log keeps which checkout failed and why.
+            console.warn("[source-control] repository discovery failed", root, error);
+          }
+        });
         setSnapshot((previous) => {
           const modules: Record<string, readonly string[]> = {};
           const limits: Record<string, DiscoveryLimit> = {};
-          let error: string | undefined;
           results.forEach((result, index) => {
             const root = roots[index];
             if (result.status === "fulfilled") {
@@ -176,9 +224,6 @@ export function useGitSubmodules(
                 modules[root] = known.modules;
                 if (known.limit) limits[root] = known.limit;
               }
-              error = String(result.reason);
-              // The panel shows only a summary; the log keeps which checkout failed and why.
-              console.warn("[source-control] repository discovery failed", root, error);
             }
           });
           // A revalidation that found the same inventory keeps every consumer's references.
@@ -191,12 +236,25 @@ export function useGitSubmodules(
             return previous;
           return { key, modules, limits, error };
         });
+        if (nextSilentRetryAt !== undefined) {
+          silentRetryPending.current = true;
+          const waitMs = Math.max(0, Math.ceil(nextSilentRetryAt - monotonicNow()));
+          retryTimer = setTimeout(() => {
+            retryTimer = undefined;
+            if (cancelled || document.hidden) return;
+            silentRetryPending.current = false;
+            reload();
+          }, waitMs);
+        } else {
+          silentRetryPending.current = false;
+        }
       },
     );
     return () => {
       cancelled = true;
+      clearTimeout(retryTimer);
     };
-  }, [enabled, key, rootsKey, includeRepositories, revision]);
+  }, [enabled, key, rootsKey, includeRepositories, revision, reload]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -227,7 +285,8 @@ export function useGitSubmodules(
         if (timer !== undefined) schedule(0);
         return;
       }
-      if (!missed && roots.every(isGitWatched)) return;
+      if (!missed && !silentRetryPending.current && roots.every(isGitWatched)) return;
+      silentRetryPending.current = false;
       schedule(0);
     };
     const stops = roots.map((cwd) => subscribeGitChanged(changed, { cwd }));

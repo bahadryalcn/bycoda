@@ -1,10 +1,100 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::fs::{expand_home, git_stream_output, GIT_LOCAL_TIMEOUT};
 
 const MAX_INDEX_RECORD_BYTES: usize = 64 * 1024;
+const TRANSIENT_GIT_RETRY_DELAYS: [Duration; 2] =
+    [Duration::from_millis(100), Duration::from_millis(200)];
+
+fn is_fatal_discovery_error(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("timed out")
+        || lower.contains("retirement is unknown")
+        || lower.contains("owner unavailable")
+        || lower.contains("could not start git")
+        || lower.contains("too large")
+        || lower.contains("too many nested submodules")
+}
+
+fn is_transient_git_error(error: &str) -> bool {
+    if is_fatal_discovery_error(error) {
+        return false;
+    }
+    let lower = error.to_ascii_lowercase();
+    lower.contains("index.lock")
+        || lower.contains("permission denied")
+        || lower.contains("cannot open")
+        || lower.contains("unable to read")
+        || lower.contains("unable to create")
+        || lower.contains("file exists")
+        || lower.contains("short read")
+        || lower.contains("bad signature")
+        || lower.contains("index file smaller than expected")
+        || lower.contains("index file corrupt")
+        || lower.contains("resource temporarily unavailable")
+        || lower.contains("sharing violation")
+        || lower.contains("being used by another process")
+        || lower.starts_with("git command failed")
+}
+
+fn is_invalid_candidate_git_error(error: &str) -> bool {
+    let lower = error.to_ascii_lowercase();
+    lower.contains("not a git repository")
+        || lower.contains("not a valid repository")
+        || lower.contains("not point to a valid repository")
+        || lower.contains("dubious ownership")
+        || lower.contains("not a gitfile")
+        || lower.contains("invalid gitfile")
+        || lower.contains("bad gitdir")
+}
+
+fn resolve_git_toplevel(child: &Path, deadline: Instant) -> Result<Option<PathBuf>, String> {
+    let mut attempt = 0usize;
+    loop {
+        let mut top = Vec::new();
+        let checked = git_stream_output(
+            child,
+            &["rev-parse", "--show-toplevel"],
+            deadline,
+            true,
+            |chunk| {
+                if top.len().saturating_add(chunk.len()) > MAX_INDEX_RECORD_BYTES {
+                    return Err("Repository path is too large".into());
+                }
+                top.extend_from_slice(chunk);
+                Ok(())
+            },
+        );
+        match checked {
+            Ok(()) => {
+                let top = String::from_utf8_lossy(&top);
+                return Ok(PathBuf::from(top.trim()).canonicalize().ok());
+            }
+            Err(error) => {
+                if is_fatal_discovery_error(&error) {
+                    return Err(error);
+                }
+                if !child.exists()
+                    || !child.join(".git").exists()
+                    || is_invalid_candidate_git_error(&error)
+                {
+                    return Ok(None);
+                }
+                if is_transient_git_error(&error) && attempt < TRANSIENT_GIT_RETRY_DELAYS.len() {
+                    let delay = TRANSIENT_GIT_RETRY_DELAYS[attempt];
+                    attempt += 1;
+                    if Instant::now() + delay < deadline {
+                        std::thread::sleep(delay);
+                        continue;
+                    }
+                }
+                return Err(error);
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 struct IndexRecords {
@@ -125,81 +215,93 @@ fn list_scan(
     while index < queue.len() {
         let parent = queue[index].clone();
         index += 1;
-        let mut parser = IndexRecords::default();
-        let scanned = git_stream_output(
-            &parent,
-            &["ls-files", "--stage", "-z", "--", "."],
-            deadline,
-            false,
-            |chunk| {
-                parser.feed(chunk, |entry| {
-                    let entry = String::from_utf8_lossy(entry);
-                    let Some((metadata, path)) = entry.split_once('\t') else {
-                        return Err("Git index record is invalid".into());
-                    };
-                    let fields: Vec<_> = metadata.split(' ').collect();
-                    if fields.len() != 3 || !matches!(fields[2], "0" | "1" | "2" | "3") {
-                        return Err("Git index record is invalid".into());
+        let mut attempt = 0usize;
+        let scanned = loop {
+            let mut parser = IndexRecords::default();
+            let result = git_stream_output(
+                &parent,
+                &["ls-files", "--stage", "-z", "--", "."],
+                deadline,
+                false,
+                |chunk| {
+                    parser.feed(chunk, |entry| {
+                        let entry = String::from_utf8_lossy(entry);
+                        let Some((metadata, path)) = entry.split_once('\t') else {
+                            return Err("Git index record is invalid".into());
+                        };
+                        let fields: Vec<_> = metadata.split(' ').collect();
+                        if fields.len() != 3 || !matches!(fields[2], "0" | "1" | "2" | "3") {
+                            return Err("Git index record is invalid".into());
+                        }
+                        if fields[0] != "160000" {
+                            return Ok(());
+                        }
+                        let Ok(child) = parent.join(path).canonicalize() else {
+                            return Ok(());
+                        };
+                        if seen.contains(&child) || !child.join(".git").exists() {
+                            return Ok(());
+                        }
+                        let Ok(relative) = child.strip_prefix(&root) else {
+                            return Ok(());
+                        };
+                        let Some(top) = resolve_git_toplevel(&child, deadline)? else {
+                            return Ok(());
+                        };
+                        if top != child {
+                            return Ok(());
+                        }
+                        if paths.len() >= 256 {
+                            return Err("Too many nested submodules".to_string());
+                        }
+                        paths.push(
+                            relative
+                                .to_string_lossy()
+                                .replace(std::path::MAIN_SEPARATOR, "/"),
+                        );
+                        seen.insert(child.clone());
+                        queue.push(child);
+                        Ok(())
+                    })
+                },
+            );
+            match result {
+                Ok(()) => break parser.finish(),
+                Err(error) => {
+                    if is_transient_git_error(&error)
+                        && parent.exists()
+                        && attempt < TRANSIENT_GIT_RETRY_DELAYS.len()
+                    {
+                        let delay = TRANSIENT_GIT_RETRY_DELAYS[attempt];
+                        attempt += 1;
+                        if Instant::now() + delay < deadline {
+                            std::thread::sleep(delay);
+                            continue;
+                        }
                     }
-                    if fields[0] != "160000" {
-                        return Ok(());
-                    }
-                    let Ok(child) = parent.join(path).canonicalize() else {
-                        return Ok(());
-                    };
-                    if seen.contains(&child) || !child.join(".git").exists() {
-                        return Ok(());
-                    }
-                    let Ok(relative) = child.strip_prefix(&root) else {
-                        return Ok(());
-                    };
-                    let mut top = Vec::new();
-                    let checked = git_stream_output(
-                        &child,
-                        &["rev-parse", "--show-toplevel"],
-                        deadline,
-                        true,
-                        |chunk| {
-                            if top.len().saturating_add(chunk.len()) > MAX_INDEX_RECORD_BYTES {
-                                return Err("Submodule repository path is too large".into());
-                            }
-                            top.extend_from_slice(chunk);
-                            Ok(())
-                        },
-                    );
-                    if checked.is_err() && !child.exists() {
-                        return Ok(());
-                    }
-                    checked?;
-                    let top = String::from_utf8_lossy(&top);
-                    if PathBuf::from(top.trim()).canonicalize().ok().as_ref() != Some(&child) {
-                        return Ok(());
-                    }
-                    if paths.len() >= 256 {
-                        return Err("Too many nested submodules".to_string());
-                    }
-                    paths.push(
-                        relative
-                            .to_string_lossy()
-                            .replace(std::path::MAIN_SEPARATOR, "/"),
-                    );
-                    seen.insert(child.clone());
-                    queue.push(child);
-                    Ok(())
-                })
-            },
-        );
+                    break Err(error);
+                }
+            }
+        };
         if let Err(error) = scanned {
+            if parent == root && !root.exists() {
+                return Ok(Submodules {
+                    paths: Vec::new(),
+                    limit: None,
+                });
+            }
             // A plain folder has no gitlinks, but may still hold source repositories.
-            if parent == root && not_a_repository(&root) {
+            if parent == root
+                && (error.to_ascii_lowercase().contains("not a git repository")
+                    || not_a_repository(&root))
+            {
                 continue;
             }
-            if parent != root && !parent.exists() {
+            if parent != root && (!parent.exists() || !parent.join(".git").exists()) {
                 continue;
             }
             return Err(error);
         }
-        parser.finish()?;
     }
     let limit = if include_repositories {
         discover_repositories(&root, deadline, limits, &mut seen, &mut paths)?
@@ -407,39 +509,19 @@ fn discover_repositories(
             if git.is_some_and(|metadata| {
                 !linked(&metadata) && (metadata.is_file() || metadata.is_dir())
             }) && !seen.contains(&child)
+                && resolve_git_toplevel(&child, deadline)?.as_ref() == Some(&child)
             {
-                let mut top = Vec::new();
-                let checked = git_stream_output(
-                    &child,
-                    &["rev-parse", "--show-toplevel"],
-                    deadline,
-                    true,
-                    |chunk| {
-                        if top.len().saturating_add(chunk.len()) > MAX_INDEX_RECORD_BYTES {
-                            return Err("Repository path is too large".into());
-                        }
-                        top.extend_from_slice(chunk);
-                        Ok(())
-                    },
+                if paths.len() >= limits.repositories {
+                    return Ok(Some("repositories"));
+                }
+                paths.push(
+                    child
+                        .strip_prefix(root)
+                        .map_err(|error| error.to_string())?
+                        .to_string_lossy()
+                        .replace(std::path::MAIN_SEPARATOR, "/"),
                 );
-                if checked.is_err() && !child.exists() {
-                    continue;
-                }
-                checked?;
-                let top = String::from_utf8_lossy(&top);
-                if PathBuf::from(top.trim()).canonicalize().ok().as_ref() == Some(&child) {
-                    if paths.len() >= limits.repositories {
-                        return Ok(Some("repositories"));
-                    }
-                    paths.push(
-                        child
-                            .strip_prefix(root)
-                            .map_err(|error| error.to_string())?
-                            .to_string_lossy()
-                            .replace(std::path::MAIN_SEPARATOR, "/"),
-                    );
-                    seen.insert(child.clone());
-                }
+                seen.insert(child.clone());
             }
             queue.push((child, depth + 1));
         }
@@ -854,6 +936,35 @@ mod tests {
             vec![".artifacts/pinned", "mobile"]
         );
         assert_eq!(run(&parent, &["status", "--porcelain"]), before);
+    }
+
+    #[test]
+    fn opt_in_skips_invalid_or_dangling_nested_git_candidates() {
+        let fixture = Fixture::new();
+        let parent = fixture.repo("parent");
+        fixture.repo("parent/mobile");
+        let empty_git = parent.join("scratch-empty-git");
+        std::fs::create_dir_all(empty_git.join(".git")).unwrap();
+        let dangling = parent.join("dangling-gitfile");
+        std::fs::create_dir_all(&dangling).unwrap();
+        std::fs::write(dangling.join(".git"), "gitdir: ../does-not-exist\n").unwrap();
+        assert_eq!(list_options(&parent, true).unwrap(), vec!["mobile"]);
+    }
+
+    #[test]
+    fn error_classifiers_distinguish_transient_invalid_and_fatal() {
+        assert!(is_transient_git_error(
+            "fatal: Unable to create '/repo/.git/index.lock': File exists."
+        ));
+        assert!(is_transient_git_error("Git command failed (exit code 128)"));
+        assert!(!is_transient_git_error("Git output timed out"));
+        assert!(is_fatal_discovery_error("Git output timed out"));
+        assert!(is_invalid_candidate_git_error(
+            "fatal: not a git repository: ../missing"
+        ));
+        assert!(is_invalid_candidate_git_error(
+            "fatal: detected dubious ownership in repository at '/repo'"
+        ));
     }
 
     #[test]

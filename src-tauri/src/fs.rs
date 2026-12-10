@@ -6911,7 +6911,7 @@ pub(crate) fn git_stream_output(
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     let streams = if nested {
         &ACTIVE_NESTED_GIT_STREAMS
     } else {
@@ -6946,6 +6946,44 @@ fn git_stream_command(
             return Err("Git process retirement is unknown".into());
         }
         return Err("Could not read Git output".into());
+    };
+    const MAX_GIT_STREAM_STDERR_BYTES: usize = 4096;
+    let stderr_rx = if let Some(mut stderr) = child.stderr.take() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let stderr_lease = Arc::clone(&lease);
+        let spawned = thread::Builder::new()
+            .name("git-stream-stderr".into())
+            .spawn(move || {
+                let _lease = stderr_lease;
+                let mut captured = Vec::new();
+                let mut chunk = [0u8; 1024];
+                loop {
+                    match stderr.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(count) => {
+                            let remaining =
+                                MAX_GIT_STREAM_STDERR_BYTES.saturating_sub(captured.len());
+                            if remaining > 0 {
+                                captured.extend_from_slice(&chunk[..count.min(remaining)]);
+                            }
+                        }
+                    }
+                }
+                let _ = tx.send(captured);
+            });
+        match spawned {
+            Ok(_) => Some(rx),
+            Err(_) => {
+                let _ = child.kill();
+                if child.wait().is_err() {
+                    std::mem::forget(lease);
+                    return Err("Git process retirement is unknown".into());
+                }
+                return Err("Could not start Git stderr reader".into());
+            }
+        }
+    } else {
+        None
     };
     let (chunks_tx, chunks_rx) = mpsc::sync_channel(GIT_OUTPUT_QUEUE_CHUNKS);
     let reader_lease = Arc::clone(&lease);
@@ -7001,7 +7039,16 @@ fn git_stream_command(
                         break if status.success() {
                             Ok(())
                         } else {
-                            Err("Git command failed".to_string())
+                            let message = stderr_rx
+                                .as_ref()
+                                .and_then(|rx| rx.recv_timeout(Duration::from_millis(100)).ok())
+                                .map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string())
+                                .filter(|text| !text.is_empty())
+                                .unwrap_or_else(|| match status.code() {
+                                    Some(code) => format!("Git command failed (exit code {code})"),
+                                    None => "Git command failed".to_string(),
+                                });
+                            Err(message)
                         }
                     }
                     Err(_) => {
@@ -7142,6 +7189,44 @@ mod git_stream_process_tests {
         while !signal.exists() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[test]
+    #[ignore = "isolated child fixture"]
+    fn failing_stderr_child() {
+        eprintln!("fatal: index file corrupt");
+        std::process::exit(128);
+    }
+
+    #[test]
+    #[ignore = "isolated child fixture"]
+    fn failing_silent_child() {
+        std::process::exit(42);
+    }
+
+    #[test]
+    fn failed_command_reports_stderr_or_exit_code() {
+        let _test = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let mut with_stderr = child("fs::git_stream_process_tests::failing_stderr_child");
+        with_stderr.stderr(Stdio::piped());
+        let error = git_stream_command(
+            &TEST_STREAMS,
+            with_stderr,
+            Instant::now() + Duration::from_secs(5),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+        assert!(error.contains("fatal: index file corrupt"), "got: {error}");
+
+        let silent = child("fs::git_stream_process_tests::failing_silent_child");
+        let error = git_stream_command(
+            &TEST_STREAMS,
+            silent,
+            Instant::now() + Duration::from_secs(5),
+            |_| Ok(()),
+        )
+        .unwrap_err();
+        assert_eq!(error, "Git command failed (exit code 42)");
     }
 
     #[test]

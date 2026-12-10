@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   FAILED_DISCOVERY_BACKOFF_MS,
+  TRANSIENT_DISCOVERY_RETRY_MS,
   resetGitSubmoduleCache,
   useGitSubmodules,
 } from "./useGitSubmodules";
@@ -54,23 +55,64 @@ afterEach(async () => {
 const render = (cwd: string, enabled = true, includeRepositories = false) =>
   act(async () => root.render(createElement(Harness, { cwd, enabled, includeRepositories })));
 
-it("renders known submodules synchronously on remount while revalidating and survives failed revalidation", async () => {
-  bridge.invoke.mockResolvedValueOnce(["core-pack"]);
-  await render("/repo");
-  await act(async () => root.unmount());
-  root = createRoot(host);
-  let reject!: (reason: Error) => void;
-  bridge.invoke.mockImplementationOnce(
-    () =>
-      new Promise<string[]>((_resolve, no) => {
-        reject = no;
-      }),
-  );
-  await render("/repo");
-  expect(current!.modules["/repo"]).toEqual(["/repo/core-pack"]);
-  await act(async () => reject(new Error("offline")));
-  expect(current!.modules["/repo"]).toEqual(["/repo/core-pack"]);
-  expect(current!.error).toContain("offline");
+it("renders known submodules synchronously on remount while revalidating and stays silent until a retry fails", async () => {
+  vi.useFakeTimers();
+  try {
+    bridge.invoke.mockResolvedValueOnce(["core-pack"]);
+    await render("/repo");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    let reject!: (reason: Error) => void;
+    bridge.invoke.mockImplementationOnce(
+      () =>
+        new Promise<string[]>((_resolve, no) => {
+          reject = no;
+        }),
+    );
+    await render("/repo");
+    expect(current!.modules["/repo"]).toEqual(["/repo/core-pack"]);
+    await act(async () => reject(new Error("offline")));
+    expect(current!.modules["/repo"]).toEqual(["/repo/core-pack"]);
+    // First background failure stays silent while an automatic retry is scheduled.
+    expect(current!.error).toBeUndefined();
+    bridge.invoke.mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TRANSIENT_DISCOVERY_RETRY_MS);
+    });
+    expect(current!.modules["/repo"]).toEqual(["/repo/core-pack"]);
+    expect(current!.error).toContain("offline");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("recovers silently when a transient background failure succeeds on automatic retry", async () => {
+  vi.useFakeTimers();
+  try {
+    bridge.invoke.mockResolvedValueOnce(["core-pack"]);
+    let changed: () => void = () => {};
+    bridge.subscribe.mockImplementation(((listener: () => void) => {
+      changed = listener;
+      return () => {};
+    }) as never);
+    await render("/repo");
+    expect(current!.modules["/repo"]).toEqual(["/repo/core-pack"]);
+    bridge.invoke.mockRejectedValueOnce(new Error("index.lock: File exists"));
+    await act(async () => {
+      changed();
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(current!.error).toBeUndefined();
+    expect(current!.modules["/repo"]).toEqual(["/repo/core-pack"]);
+    bridge.invoke.mockResolvedValueOnce(["core-pack", "added"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TRANSIENT_DISCOVERY_RETRY_MS);
+    });
+    expect(current!.error).toBeUndefined();
+    expect(current!.modules["/repo"]).toEqual(["/repo/core-pack", "/repo/added"]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("keeps connected-machine identity and last good results on refresh failure or while disabled", async () => {
@@ -232,6 +274,10 @@ it("drops a removed gitlink on a Git change and keeps the inventory when the git
       changed();
       await vi.advanceTimersByTimeAsync(1_000);
     });
+    expect(current!.error).toBeUndefined();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TRANSIENT_DISCOVERY_RETRY_MS);
+    });
     expect(current!.error).toContain("RPC_TIMEOUT");
     expect(current!.modules["/repo"]).toEqual(["/repo/core", "/repo/standalone"]);
     expect(repositoryScans()).toHaveLength(1);
@@ -251,6 +297,13 @@ it("waits out a doubling backoff after a failed discovery unless the owner refre
     }) as never);
     await render("/repo");
     expect(bridge.invoke).toHaveBeenCalledTimes(1);
+    expect(current!.error).toBeUndefined();
+    // The silent automatic retry fires once; if it also fails, the error surfaces and backoff starts.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TRANSIENT_DISCOVERY_RETRY_MS);
+    });
+    expect(bridge.invoke).toHaveBeenCalledTimes(2);
+    expect(current!.error).toContain("RPC_TIMEOUT");
     // Agents keep committing; none of these restarts the scan that just timed out.
     for (let n = 0; n < 5; n++) {
       await act(async () => {
@@ -259,30 +312,31 @@ it("waits out a doubling backoff after a failed discovery unless the owner refre
       });
     }
     await act(async () => window.dispatchEvent(new Event("focus")));
-    expect(bridge.invoke).toHaveBeenCalledTimes(1);
+    expect(bridge.invoke).toHaveBeenCalledTimes(2);
     expect(current!.error).toContain("RPC_TIMEOUT");
     await act(async () => {
       await vi.advanceTimersByTimeAsync(FAILED_DISCOVERY_BACKOFF_MS);
       changed();
       await vi.advanceTimersByTimeAsync(1_000);
     });
-    expect(bridge.invoke).toHaveBeenCalledTimes(2);
-    // The second failure doubles the wait.
+    expect(bridge.invoke).toHaveBeenCalledTimes(3);
+    // The second persistent failure doubles the wait.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(FAILED_DISCOVERY_BACKOFF_MS);
       changed();
       await vi.advanceTimersByTimeAsync(1_000);
     });
-    expect(bridge.invoke).toHaveBeenCalledTimes(2);
+    expect(bridge.invoke).toHaveBeenCalledTimes(3);
     bridge.invoke.mockResolvedValueOnce(["core-pack"]);
     await act(async () => current!.refresh());
-    expect(bridge.invoke).toHaveBeenCalledTimes(3);
+    expect(bridge.invoke).toHaveBeenCalledTimes(4);
     // An explicit refresh also asks a remote Host to skip its shared recent scan.
     expect(bridge.invoke).toHaveBeenLastCalledWith(
       "git_submodules",
       expect.objectContaining({ fresh: true }),
     );
     expect(current!.modules["/repo"]).toEqual(["/repo/core-pack"]);
+    expect(current!.error).toBeUndefined();
   } finally {
     vi.useRealTimers();
   }
