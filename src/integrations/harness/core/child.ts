@@ -276,6 +276,8 @@ type GuardedSpawnGroup = {
 // fences work still awaiting its grant/bridges, without restoring a killed PID.
 const guardedSpawns = new Map<string, GuardedSpawnGroup>();
 
+const CHILD_PURPOSE = Symbol.for("bycoda.childProcessPurpose");
+
 export function createChildProcessHandle(
   sessionId: string,
   nativeControlTurn?: ControlTurnHandle,
@@ -284,7 +286,11 @@ export function createChildProcessHandle(
   if (typeof sessionId !== "string" || !sessionId || sessionId.length > 512)
     throw new Error("Invalid harness process locator");
   if (nativeControlTurn) nativeControlTurnReceipt(nativeControlTurn);
-  const handle = Object.freeze({ sessionId }) as ChildProcessHandle;
+  const raw = { sessionId };
+  if (purpose) {
+    Object.defineProperty(raw, CHILD_PURPOSE, { value: purpose, enumerable: false });
+  }
+  const handle = Object.freeze(raw) as ChildProcessHandle;
   let resolve!: ChildProcessState["resolve"];
   let reject!: ChildProcessState["reject"];
   const ready = new Promise<HarnessProcessReceipt>((yes, no) => {

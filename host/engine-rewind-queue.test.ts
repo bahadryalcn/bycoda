@@ -432,3 +432,97 @@ it.each<[string, (t: BoundChat) => Promise<unknown>]>([
   expect((await t.store.session(t.id)).session.providerSessionId).toBeUndefined();
   expect(await t.next()).toEqual([undefined]);
 });
+
+it("runs onParentStopped outside the settling owner database scope", async () => {
+  const t = await setup();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  let allowRead!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    allowRead = resolve;
+  });
+  let stoppedDone!: () => void;
+  const done = new Promise<void>((resolve) => {
+    stoppedDone = resolve;
+  });
+  let observedRunId: string | undefined;
+  t.engine.onParentStopped = async (sessionId) => {
+    await gate;
+    observedRunId = await t.store.sessionRunId(sessionId);
+    stoppedDone();
+  };
+  try {
+    const { runId } = await t.engine.command({
+      type: "send",
+      commandId: "stop-scope-send",
+      sessionId: t.id,
+      text: "run",
+    });
+    await t.waitForTurnStart();
+    await t.engine.command({
+      type: "cancel",
+      commandId: "stop-scope-cancel",
+      sessionId: t.id,
+      runId,
+    });
+    await t.engine.waitForRun(t.id, runId);
+    allowRead();
+    await done;
+    expect(observedRunId).toBe(runId);
+    expect(warn).not.toHaveBeenCalledWith("Subagent stop failed:", expect.anything());
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+it("skips outside-workspace edit paths during checkpoint attribution while keeping workspace paths", async () => {
+  const t = await setup();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const prepareSpy = vi.spyOn(t.engine.checkpoints, "prepareFilesTurn").mockResolvedValue();
+  const claimSpy = vi.spyOn(t.engine.checkpoints, "claim").mockResolvedValue();
+  const outsidePath = join(t.project.cwd, "..", "outside-plan.md");
+  const insidePath = join(t.project.cwd, "inside.txt");
+  try {
+    const { runId } = await t.engine.command({
+      type: "send",
+      commandId: "checkpoint-paths-send",
+      sessionId: t.id,
+      text: "edit files",
+    });
+    await t.waitForTurnStart();
+    t.turns[0].input.onEvent({
+      type: "tool.started",
+      callId: "c1",
+      title: "Edit",
+      kind: "edit",
+      paths: [outsidePath, ".git/HEAD", insidePath],
+    });
+    t.turns[0].input.onEvent({
+      type: "tool.updated",
+      callId: "c1",
+      title: "Edit",
+      kind: "edit",
+      status: "completed",
+      paths: [outsidePath, ".git/HEAD", insidePath],
+    });
+    t.turns[0].input.onEvent({
+      type: "tool.updated",
+      callId: "c2",
+      title: "Write",
+      kind: "edit",
+      status: "completed",
+      paths: [outsidePath],
+    });
+    await vi.waitFor(() => {
+      expect(prepareSpy).toHaveBeenCalledWith(t.id, t.project.cwd, runId, [insidePath]);
+      expect(claimSpy).toHaveBeenCalledWith(t.id, t.project.cwd, runId, [insidePath]);
+    });
+    expect(claimSpy).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalledWith("Checkpoint tool attribution failed", expect.anything());
+    t.turns[0].finish();
+    await t.engine.waitForRun(t.id, runId);
+  } finally {
+    prepareSpy.mockRestore();
+    claimSpy.mockRestore();
+    warn.mockRestore();
+  }
+});

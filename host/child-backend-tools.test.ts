@@ -4,6 +4,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostChildBackend } from "./child-backend";
+import { HostRunWriters } from "./execution/run-writers";
 import type { RuntimeLogAccess } from "./execution/runtime-log-tools";
 import type { SocialService } from "./social/social";
 import type { HarnessProcessReceipt } from "../src/shared/model/harnessProcess";
@@ -339,6 +340,37 @@ it("issues no session grants for management and utility children, which have no 
     await launch("bycoda-codex-probe-one", "management");
     expect(issueSessionGrant).not.toHaveBeenCalled();
     expect(refused()).toHaveLength(0);
+    // An auxiliary Host text run also has no stored session to grant against.
+    const writers = new HostRunWriters();
+    const auxiliaryBackend = new HostChildBackend({}, undefined, undefined, writers);
+    auxiliaryBackend.setConversationAccess(access, "http://127.0.0.1:1");
+    auxiliaryBackend.setRuntimeLogAccess(access, "http://127.0.0.1:1");
+    auxiliaryBackend.setSocialAccess(
+      { issueSessionGrant } as unknown as SocialService,
+      "http://127.0.0.1:1",
+    );
+    const auxRun = writers.reserve({
+      owner: {},
+      sessionId: "host.text.antigravity",
+      runId: "aux-1",
+      isCurrent: () => true,
+      auxiliary: true,
+    });
+    await writers.setExecutionCwd(auxRun, directory);
+    try {
+      await auxiliaryBackend.invoke<HarnessProcessReceipt>("harness_spawn", {
+        sessionId: "bycoda-antigravity-text-1",
+        command: script,
+        args: [],
+        cwd: directory,
+        hostRun: auxRun,
+      });
+      expect(issueSessionGrant).not.toHaveBeenCalled();
+      expect(refused()).toHaveLength(0);
+    } finally {
+      await writers.finish(auxRun);
+      await auxiliaryBackend.close();
+    }
     // A conversation child still asks, and its refusal stays visible.
     await launch("conversation");
     expect(issueSessionGrant).toHaveBeenCalledTimes(3);

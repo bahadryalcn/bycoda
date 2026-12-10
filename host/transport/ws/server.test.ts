@@ -1386,6 +1386,43 @@ describe("WS framing and orderly disposal", () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(await second.hello("hello-retry")).toHaveProperty("result");
   });
+  it("admits concurrent read dispatch authority checks past maxControlJobsPerDevice", async () => {
+    const allEntered = deferred<void>();
+    const release = deferred<boolean>();
+    const reached = deferred<void>();
+    let blockAuth = false;
+    let entered = 0;
+    let activeChecks = 0;
+    const host = await fixture({
+      authenticate: async () => ({
+        id: "device-burst",
+        authorized: async () => {
+          if (!blockAuth) return true;
+          if (++activeChecks === 12) reached.resolve();
+          return release.promise;
+        },
+      }),
+      dispatch: async (_method, _params, context) => {
+        if (++entered === 12) {
+          blockAuth = true;
+          allEntered.resolve();
+        }
+        await allEntered.promise;
+        expect(await context.authorized()).toBe(true);
+        return [];
+      },
+      limits: { maxControlJobsPerDevice: 8, maxReadJobsPerDevice: 16 },
+    });
+    const client = await host.ready();
+    const requests = Array.from({ length: 12 }, (_, i) =>
+      client.request(`read-burst-${i}`, "projects.list"),
+    );
+    await reached.promise;
+    blockAuth = false;
+    release.resolve(true);
+    const replies = await Promise.all(requests);
+    expect(replies.every((reply) => "result" in reply)).toBe(true);
+  });
   it("classifies per-socket control saturation without dispatching a ninth job", async () => {
     const release = deferred<unknown>();
     const started = deferred<void>();
