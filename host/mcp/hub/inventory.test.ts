@@ -527,4 +527,38 @@ describe("provider-account sources", () => {
     expect(published.disable.codex).toEqual(["dokploy"]);
     hub.shutdown();
   });
+
+  it("ignores global bykit mcp entries so Host per-session bykit wiring is never disabled or proxied", async () => {
+    const { home, files } = fixtureHome();
+    const claudePath = join(home, ".claude.json");
+    const claude = JSON.parse(readFileSync(claudePath, "utf8")) as {
+      mcpServers: Record<string, unknown>;
+    };
+    claude.mcpServers.bykit = {
+      command: "C:/Users/demo/.bycoda-host/bin/bykit.exe",
+      args: ["mcp"],
+    };
+    writeFileSync(claudePath, JSON.stringify(claude));
+    const codexPath = join(home, ".codex", "config.toml");
+    writeFileSync(
+      codexPath,
+      `${readFileSync(codexPath, "utf8")}\n[mcp_servers.bykit]\ncommand = "bykit"\nargs = ["mcp"]\n`,
+    );
+
+    const inventory = new McpInventory(files, Date.now, undefined, noAccounts);
+    const names = (await inventory.definitions()).map((def) => def.name);
+    expect(names).not.toContain("bykit");
+
+    const hub = new McpHub({
+      dataDir: join(home, "hub"),
+      files,
+      accountDirs: noAccounts,
+      policy: async () => ({ version: 1, mode: "always", direct: [] }),
+    });
+    const published = await hub.publication("http://127.0.0.1:4555");
+    expect(published.servers.map((server) => server.name)).not.toContain("bykit");
+    expect(published.disable.claude).not.toContain("bykit");
+    expect(published.disable.codex).not.toContain("bykit");
+    hub.shutdown();
+  });
 });

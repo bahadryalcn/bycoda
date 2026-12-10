@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +22,11 @@ const DEFAULT_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const API_TIMEOUT_MS = 20_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 const EXTRACT_TIMEOUT_MS = 60_000;
+const GLOBAL_SETUP_TIMEOUT_MS = 15_000;
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
+
+/** First bykit release that ships `--binary` + hook `--self` + `BYKIT_DISABLE_HOOK` + resilient global auto-setup. */
+export const MINIMUM_BYKIT_GLOBAL_SETUP_VERSION = "0.4.14";
 
 const RELEASE_TARGETS: Record<string, { triple: string; windows: boolean }> = {
   "darwin-arm64": { triple: "aarch64-apple-darwin", windows: false },
@@ -73,7 +77,30 @@ export interface BykitUpdaterOptions {
   enabled?: boolean;
   /** Reads whether scheduled checks should install automatically (`true`) or only notify (`false`). */
   readAutoUpdate?: () => Promise<boolean>;
+  /** Reads whether automatic global agent setup (`bykit setup --global --binary <path>`) is enabled. */
+  readGlobalSetupEnabled?: () => Promise<boolean>;
+  /** Master switch for automatic global agent setup (defaults off under Vitest or `BYCODA_BYKIT_GLOBAL_SETUP=0`). */
+  globalSetupEnabled?: boolean;
+  /** Override for running `bykit setup --global --binary <path>`, primarily for tests. Returns `false` if no agents were detected. */
+  runGlobalSetup?: (binaryPath: string) => Promise<boolean>;
+  /** Override for running `bykit setup --global --uninstall --all`, primarily for tests. */
+  runGlobalUninstall?: (binaryPath: string) => Promise<void>;
   onUpdated?: (info: { version: string; path: string }) => void;
+}
+
+export interface BykitGlobalSetupResult {
+  synced: boolean;
+  reason:
+    | "synced"
+    | "uninstalled"
+    | "not-installed"
+    | "already-synced"
+    | "disabled"
+    | "unsupported-version"
+    | "missing-binary"
+    | "no-agents"
+    | "closed"
+    | "failed";
 }
 
 /** Parses a SHA256SUMS file and returns the expected lowercase SHA-256 for `assetName`. */
@@ -138,6 +165,71 @@ async function writeVersionMetadata(
   );
 }
 
+interface GlobalSetupStamp {
+  version: string;
+  binaryPath: string;
+  updatedAt: string;
+}
+
+function readGlobalSetupStamp(binDir: string): GlobalSetupStamp | undefined {
+  try {
+    const parsed: unknown = JSON.parse(
+      readFileSync(join(binDir, "bykit-global-setup.json"), "utf8"),
+    );
+    const record = parsed as Partial<GlobalSetupStamp> | null;
+    if (typeof record?.version === "string" && typeof record?.binaryPath === "string") {
+      return {
+        version: record.version,
+        binaryPath: record.binaryPath,
+        updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : "",
+      };
+    }
+  } catch {
+    // Missing or unreadable stamp simply allows a fresh idempotent sync.
+  }
+  return undefined;
+}
+
+async function writeGlobalSetupStamp(
+  binDir: string,
+  version: string,
+  binaryPath: string,
+): Promise<void> {
+  const target = join(binDir, "bykit-global-setup.json");
+  await writeFileAtomic(
+    target,
+    `${JSON.stringify({ version, binaryPath, updatedAt: new Date().toISOString() }, null, 2)}\n`,
+  );
+}
+
+async function defaultRunGlobalSetup(binaryPath: string): Promise<boolean> {
+  try {
+    await execFileAsync(binaryPath, ["setup", "--global", "--binary", binaryPath], {
+      windowsHide: true,
+      timeout: GLOBAL_SETUP_TIMEOUT_MS,
+      maxBuffer: 256 * 1024,
+      encoding: "utf8",
+    });
+    return true;
+  } catch (error) {
+    const details = error as { code?: unknown; stderr?: unknown; message?: unknown };
+    const stderr = String(details?.stderr ?? details?.message ?? "");
+    if (details?.code === 2 && stderr.includes("no installed coding agents detected")) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function defaultRunGlobalUninstall(binaryPath: string): Promise<void> {
+  await execFileAsync(binaryPath, ["setup", "--global", "--uninstall", "--all"], {
+    windowsHide: true,
+    timeout: GLOBAL_SETUP_TIMEOUT_MS,
+    maxBuffer: 256 * 1024,
+    encoding: "utf8",
+  });
+}
+
 /**
  * Keeps bykit at one stable path (`<dataDir>/bin/bykit[.exe]`) and periodically updates it
  * from verified GitHub releases so Bycoda gets bykit improvements automatically and Windows
@@ -155,12 +247,17 @@ export class BykitUpdater {
   private readonly intervalMs: number;
   private readonly enabled: boolean;
   private readonly readAutoUpdate: () => Promise<boolean>;
+  private readonly globalSetupEnabled: boolean;
+  private readonly readGlobalSetupEnabled: () => Promise<boolean>;
+  private readonly runGlobalSetup: (binaryPath: string) => Promise<boolean>;
+  private readonly runGlobalUninstall: (binaryPath: string) => Promise<void>;
   private readonly onUpdated?: (info: { version: string; path: string }) => void;
 
   private initialTimer?: ReturnType<typeof setTimeout>;
   private periodicTimer?: ReturnType<typeof setInterval>;
   private inFlightCheck?: Promise<BykitAvailableCheck>;
   private inFlightInstall?: Promise<BykitUpdateResult>;
+  private globalSetupChain: Promise<unknown> = Promise.resolve();
   private latestVersion: string | null = null;
   private checkedAt: number | null = null;
   private updateError: string | null = null;
@@ -179,6 +276,12 @@ export class BykitUpdater {
     this.enabled =
       options.enabled ?? (!process.env.VITEST && process.env.BYCODA_BYKIT_AUTO_UPDATE !== "0");
     this.readAutoUpdate = options.readAutoUpdate ?? (async () => true);
+    this.globalSetupEnabled =
+      options.globalSetupEnabled ??
+      (!process.env.VITEST && process.env.BYCODA_BYKIT_GLOBAL_SETUP !== "0");
+    this.readGlobalSetupEnabled = options.readGlobalSetupEnabled ?? (async () => true);
+    this.runGlobalSetup = options.runGlobalSetup ?? defaultRunGlobalSetup;
+    this.runGlobalUninstall = options.runGlobalUninstall ?? defaultRunGlobalUninstall;
     this.onUpdated = options.onUpdated;
   }
 
@@ -263,6 +366,103 @@ export class BykitUpdater {
       return { seeded: true, version: bundledVersion, path: destination };
     } finally {
       await rm(staged, { force: true }).catch(() => undefined);
+    }
+  }
+
+  /**
+   * Best-effort, idempotent global registration of the managed fixed-path `bykit` binary
+   * (`<binary> setup --global --binary <binary>`) across detected coding agents. Serialized so
+   * a newer version or toggle-off never races or gets dropped, and never throws or blocks startup.
+   */
+  async syncGlobalSetup(info?: {
+    version?: string;
+    path?: string;
+  }): Promise<BykitGlobalSetupResult> {
+    if (this.closed) return { synced: false, reason: "closed" };
+    if (!this.globalSetupEnabled) return { synced: false, reason: "disabled" };
+    const next = this.globalSetupChain.then(() => this.runGlobalSetupSync(info));
+    this.globalSetupChain = next.catch(() => undefined);
+    return next;
+  }
+
+  /**
+   * Reverses Bycoda's managed global agent setup when the owner disables `bykitInstructions`.
+   * Only runs if Bycoda previously wrote a global setup stamp, so manual standalone `bykit`
+   * installations are never unexpectedly removed.
+   */
+  async uninstallGlobalSetup(): Promise<BykitGlobalSetupResult> {
+    if (this.closed) return { synced: false, reason: "closed" };
+    if (!this.globalSetupEnabled) return { synced: false, reason: "disabled" };
+    const next = this.globalSetupChain.then(() => this.runGlobalUninstallSync());
+    this.globalSetupChain = next.catch(() => undefined);
+    return next;
+  }
+
+  private async runGlobalUninstallSync(): Promise<BykitGlobalSetupResult> {
+    const binDir = managedBykitDirectory(this.dataDir);
+    const stampPath = join(binDir, "bykit-global-setup.json");
+    const stamp = readGlobalSetupStamp(binDir);
+    if (!stamp) return { synced: false, reason: "not-installed" };
+
+    const binaryPath = managedBykitPath(this.dataDir, this.platform) ?? stamp.binaryPath;
+    if (!binaryPath || !existsSync(binaryPath)) {
+      await rm(stampPath, { force: true }).catch(() => undefined);
+      return { synced: false, reason: "missing-binary" };
+    }
+    try {
+      await this.runGlobalUninstall(binaryPath);
+      await rm(stampPath, { force: true }).catch(() => undefined);
+      this.log.info("Removed global bykit setup after bykitInstructions was disabled.", {
+        path: binaryPath,
+      });
+      return { synced: true, reason: "uninstalled" };
+    } catch (error) {
+      this.log.warn("Best-effort global bykit uninstall failed.", {
+        path: binaryPath,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { synced: false, reason: "failed" };
+    }
+  }
+
+  private async runGlobalSetupSync(info?: {
+    version?: string;
+    path?: string;
+  }): Promise<BykitGlobalSetupResult> {
+    const settingEnabled = await this.readGlobalSetupEnabled().catch(() => true);
+    if (!settingEnabled) return { synced: false, reason: "disabled" };
+
+    const binaryPath = info?.path ?? managedBykitPath(this.dataDir, this.platform);
+    const version = info?.version ?? managedBykitVersion(this.dataDir, this.platform);
+    if (!binaryPath || !version || !VERSION_PATTERN.test(version)) {
+      return { synced: false, reason: "missing-binary" };
+    }
+    if (compareBykitVersions(version, MINIMUM_BYKIT_GLOBAL_SETUP_VERSION) < 0) {
+      return { synced: false, reason: "unsupported-version" };
+    }
+
+    const binDir = managedBykitDirectory(this.dataDir);
+    const stamp = readGlobalSetupStamp(binDir);
+    if (stamp && stamp.version === version && stamp.binaryPath === binaryPath) {
+      return { synced: false, reason: "already-synced" };
+    }
+
+    try {
+      const configured = await this.runGlobalSetup(binaryPath);
+      if (!configured) return { synced: false, reason: "no-agents" };
+      await writeGlobalSetupStamp(binDir, version, binaryPath);
+      this.log.info("Synced global bykit setup for installed coding agents.", {
+        version,
+        path: binaryPath,
+      });
+      return { synced: true, reason: "synced" };
+    } catch (error) {
+      this.log.warn("Best-effort global bykit setup failed.", {
+        version,
+        path: binaryPath,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { synced: false, reason: "failed" };
     }
   }
 
@@ -430,6 +630,11 @@ export class BykitUpdater {
         this.checkedAt = Date.now();
         this.updateError = null;
         this.onUpdated?.({ version: latest, path: destination });
+        void this.syncGlobalSetup({ version: latest, path: destination }).catch((error) => {
+          this.log.warn("Post-update global bykit setup failed.", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
         this.log.info("Updated managed bykit binary.", {
           previous: current ?? "none",
           version: latest,
@@ -448,11 +653,19 @@ export class BykitUpdater {
   /** Seeds the fixed path immediately and schedules periodic background update checks. */
   start(): void {
     if (this.closed) return;
-    void this.seedFromBundled().catch((error) => {
-      this.log.warn("Initial bykit seed failed.", {
-        error: error instanceof Error ? error.message : String(error),
+    void this.seedFromBundled()
+      .catch((error) => {
+        this.log.warn("Initial bykit seed failed.", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return { seeded: false, version: undefined, path: undefined };
+      })
+      .then((seeded) => this.syncGlobalSetup({ version: seeded.version, path: seeded.path }))
+      .catch((error) => {
+        this.log.warn("Initial global bykit setup failed.", {
+          error: error instanceof Error ? error.message : String(error),
+        });
       });
-    });
     if (!this.enabled) return;
     const run = () => {
       if (this.closed) return;

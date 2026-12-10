@@ -45,6 +45,7 @@ it("gives OpenCode an inline config environment and untouched arguments", async 
     undefined,
     2,
     undefined,
+    true,
   );
 });
 
@@ -74,7 +75,7 @@ it("combines Host-owned groups and allows only the core beside existing permissi
 
 it("passes the isolated OpenCode compaction override alongside bridge metadata", async () => {
   await bridgedLaunch("opencode", "session", ["serve"], "off");
-  expect(opencodeLaunchEnv).toHaveBeenLastCalledWith({ servers: [] }, "off", 1, undefined);
+  expect(opencodeLaunchEnv).toHaveBeenLastCalledWith({ servers: [] }, "off", 1, undefined, true);
 });
 
 it("starts a delegated Claude child with strict MCP and only the conversation bridge", async () => {
@@ -154,6 +155,7 @@ it("auto-allows all 8 read-only bykit MCP tools for interactive Claude sessions 
     undefined,
     2,
     bykitMcp,
+    false,
   );
   conversation.mockResolvedValueOnce({
     command: "node",
@@ -161,5 +163,5 @@ it("auto-allows all 8 read-only bykit MCP tools for interactive Claude sessions 
     bykitMcp,
   });
   await bridgedLaunch("opencode", "child", ["acp"], undefined, true);
-  expect(opencodeLaunchEnv).toHaveBeenLastCalledWith(undefined, undefined, 2, undefined);
+  expect(opencodeLaunchEnv).toHaveBeenLastCalledWith(undefined, undefined, 2, undefined, true);
 });

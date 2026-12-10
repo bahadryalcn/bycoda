@@ -98,13 +98,16 @@ export async function bridgedLaunch(
   }
   if (binaryProvider === "opencode") {
     const bridge = await conversationToolsBridge(sessionId);
+    const bykitMcp = bycodaMcpOnly ? undefined : bridge?.bykitMcp;
+    const suppressBykit = Boolean(bridge) && !bykitMcp;
     return {
       launchArgs: args,
       launchEnv: opencodeLaunchEnv(
         bridge?.externalMcp,
         autoCompact,
         args[0] === "acp" ? 2 : 1,
-        bycodaMcpOnly ? undefined : bridge?.bykitMcp,
+        bykitMcp,
+        suppressBykit,
       ),
     };
   }

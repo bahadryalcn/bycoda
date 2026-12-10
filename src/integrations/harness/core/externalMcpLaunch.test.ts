@@ -491,4 +491,33 @@ describe("Codex bycoda-only MCP config for delegated children", () => {
     expect(args).toContain("--strict-mcp-config");
     expect(args.indexOf("--strict-mcp-config")).toBeLessThan(args.indexOf("--mcp-config"));
   });
+
+  it("explicitly suppresses global bykit MCP in OpenCode and Codex when Bycoda does not wire it", () => {
+    const ocV1 = JSON.parse(
+      opencodeLaunchEnv(undefined, undefined, 1, undefined, true)!.OPENCODE_CONFIG_CONTENT,
+    );
+    expect(ocV1.mcp.bykit).toEqual({
+      type: "local",
+      command: ["bycoda-hub-hosted"],
+      enabled: false,
+    });
+    const ocV2 = JSON.parse(
+      opencodeLaunchEnv(undefined, undefined, 2, undefined, true)!.OPENCODE_CONFIG_CONTENT,
+    );
+    expect(ocV2.mcp.servers.bykit).toEqual({
+      type: "local",
+      command: ["bycoda-hub-hosted"],
+      disabled: true,
+    });
+
+    expect(
+      codexThreadMcpConfig(
+        undefined,
+        { mcp_servers: { bykit: { command: "bykit", args: ["mcp"] } } },
+        {},
+        true,
+      ),
+    ).toEqual({ "mcp_servers.bykit.enabled": false });
+    expect(codexThreadMcpConfig(undefined, { mcp_servers: {} }, {}, true)).toEqual({});
+  });
 });

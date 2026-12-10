@@ -111,4 +111,42 @@ describe("resolveBykitMcpLaunch", () => {
       }),
     ).toBeUndefined();
   });
+
+  it("binds --cwd for existing directories when bykit >= 0.4.11 and falls back cleanly otherwise", async () => {
+    const host = createStore();
+    const workspace = mkdtempSync(join(tmpdir(), "bykit-mcp-cwd-"));
+    cleanups.push(async () => rmSync(workspace, { recursive: true, force: true }));
+
+    const bound = await resolveBykitMcpLaunch(host, {
+      bundledPath: () => "/opt/bycoda/bin/bykit",
+      bundledVersion: () => "0.4.11",
+      cwd: workspace,
+    });
+    expect(bound).toEqual({
+      command: "/opt/bycoda/bin/bykit",
+      args: ["mcp", "--cwd", workspace],
+    });
+
+    // Older versions (< 0.4.11) omit --cwd so startup never fails on unknown flags.
+    const older = await resolveBykitMcpLaunch(host, {
+      bundledPath: () => "/opt/bycoda/bin/bykit",
+      bundledVersion: () => "0.4.10",
+      cwd: workspace,
+    });
+    expect(older).toEqual({
+      command: "/opt/bycoda/bin/bykit",
+      args: ["mcp"],
+    });
+
+    // Missing or invalid directories omit --cwd rather than breaking session startup.
+    const missing = await resolveBykitMcpLaunch(host, {
+      bundledPath: () => "/opt/bycoda/bin/bykit",
+      bundledVersion: () => "0.4.13",
+      cwd: join(workspace, "does-not-exist"),
+    });
+    expect(missing).toEqual({
+      command: "/opt/bycoda/bin/bykit",
+      args: ["mcp"],
+    });
+  });
 });
