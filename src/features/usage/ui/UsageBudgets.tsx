@@ -246,6 +246,11 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
                   "Percentage rules compare the account's weekly or 5-hour usage with your threshold. They do not reserve provider capacity.",
                 )}
               </li>
+              <li>
+                {t(
+                  "If usage cannot be verified, a blocking rule warns and still sends the message.",
+                )}
+              </li>
               <li>{t("Running turns can exceed a budget.")}</li>
             </ul>
           </InfoPopover>

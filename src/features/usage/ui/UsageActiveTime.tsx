@@ -18,7 +18,7 @@ export function UsageActiveTime() {
   );
   return (
     <section className="usage-active-time" aria-label={t("Active time")}>
-      <SectionLabel variant="inline" tone="muted" className="usage-active-label">
+      <SectionLabel as="h2" variant="inline" tone="muted" className="usage-active-label">
         {t("Active time")}
       </SectionLabel>
       <DescriptionList columns="auto" size="sm" className="usage-active-metrics">
