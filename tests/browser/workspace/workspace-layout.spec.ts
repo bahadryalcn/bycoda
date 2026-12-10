@@ -214,14 +214,15 @@ test("detached window chrome keeps layout, return and native controls reachable 
   await page.goto("/tests/browser/workspace/workspace-layout.html?chrome");
   await page.setViewportSize({ width: 320, height: 280 });
   const header = page.locator("header.bycoda-titlebar");
-  // Detached windows carry the native window controls in the working bar below the title bar.
-  const workingBar = page.locator("[data-detached-working-bar]");
+  // Detached windows host the native window controls and titlebar controls slot in one row.
   for (const name of ["Minimize window", "Maximize window", "Close window"])
-    await expect(workingBar.getByRole("button", { name, exact: true })).toBeInViewport();
+    await expect(header.getByRole("button", { name, exact: true })).toBeInViewport();
   await expect(
     header.getByRole("button", { name: "Return to main window", exact: true }),
   ).toBeInViewport();
-  await expect(header.locator("[data-layout-control] button")).toBeInViewport();
+  await expect(
+    header.locator("[data-titlebar-controls] [data-layout-control] button"),
+  ).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({
     path: testInfo.outputPath("detached-chrome-320x280.png"),

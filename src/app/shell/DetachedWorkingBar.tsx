@@ -89,14 +89,11 @@ function agentTone(agent: LiveAgent) {
   return agent.waiting ? barTone.waiting : barTone.working;
 }
 
-export function DetachedWorkingBar({ agents, onSelectAgent }: Props) {
+export function DetachedWorkingTrigger({ agents, onSelectAgent }: Props) {
   const t = useT();
   const { formatNumber } = useFormat();
   const [open, setOpen] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const [windowError, setWindowError] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const dragCleanup = useRef<(() => void) | undefined>(undefined);
   const count = agents.length;
   const status = detachedBarStatus(agents);
   const summary =
@@ -106,6 +103,67 @@ export function DetachedWorkingBar({ agents, onSelectAgent }: Props) {
   // The menu cannot stay open with nothing to list. Closed while rendering so it
   // does not reopen when agents return.
   if (!count && open) setOpen(false);
+  if (!count) return null;
+  const menuItems: DropdownMenuItem[] = agents.map((agent) => {
+    const title = detachedAgentTitle(agent.title, t("Untitled session"));
+    const state = detachedAgentStatus(agent, t);
+    return {
+      kind: "item",
+      id: agent.id,
+      label: [title, state, agent.ownerWindowLabel && t("Other window")]
+        .filter(Boolean)
+        .join(" · "),
+      content: title,
+      trailing: agent.ownerWindowLabel ? <Copy className="icon-sm" aria-hidden /> : undefined,
+      icon: <StatusDot tone={agentTone(agent)} />,
+    };
+  });
+  return (
+    <>
+      <Button
+        variant="ghost"
+        motion="none"
+        ref={trigger}
+        type="button"
+        data-detached-working-trigger
+        data-tauri-drag-region="false"
+        aria-label={`${summary} · ${detachedBarStatusLabel(status, t)}`}
+        aria-haspopup="menu"
+        expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <StatusDot tone={barTone[status]} />
+        <Text size="inherit" tone="inherit" truncate>
+          {formatNumber(count)}
+        </Text>
+      </Button>
+      {open ? (
+        <DropdownMenu
+          anchor={trigger}
+          align="start"
+          size="lg"
+          label={t("Working sessions")}
+          items={menuItems}
+          onPick={onSelectAgent}
+          onClose={() => setOpen(false)}
+          data-tauri-drag-region="false"
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function DetachedWorkingBar({ agents, onSelectAgent }: Props) {
+  const t = useT();
+  const [dragging, setDragging] = useState(false);
+  const [windowError, setWindowError] = useState<string | null>(null);
+  const dragCleanup = useRef<(() => void) | undefined>(undefined);
 
   useEffect(() => () => dragCleanup.current?.(), []);
   const beginDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -149,20 +207,6 @@ export function DetachedWorkingBar({ agents, onSelectAgent }: Props) {
     window.addEventListener("pointercancel", end);
     window.addEventListener("blur", cleanup);
   };
-  const menuItems: DropdownMenuItem[] = agents.map((agent) => {
-    const title = detachedAgentTitle(agent.title, t("Untitled session"));
-    const state = detachedAgentStatus(agent, t);
-    return {
-      kind: "item",
-      id: agent.id,
-      label: [title, state, agent.ownerWindowLabel && t("Other window")]
-        .filter(Boolean)
-        .join(" · "),
-      content: title,
-      trailing: agent.ownerWindowLabel ? <Copy className="icon-sm" aria-hidden /> : undefined,
-      icon: <StatusDot tone={agentTone(agent)} />,
-    };
-  });
 
   return (
     <div
@@ -180,30 +224,7 @@ export function DetachedWorkingBar({ agents, onSelectAgent }: Props) {
         `flex h-8 min-w-0 shrink-0 select-none items-center gap-2 ps-3 ${dragging ? "cursor-grabbing" : "cursor-grab"}`,
       )}
     >
-      {count > 0 ? (
-        <Button
-          variant="ghost"
-          motion="none"
-          ref={trigger}
-          type="button"
-          data-tauri-drag-region="false"
-          aria-label={`${summary} · ${detachedBarStatusLabel(status, t)}`}
-          aria-haspopup="menu"
-          expanded={open}
-          onClick={() => setOpen((value) => !value)}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-              event.preventDefault();
-              setOpen(true);
-            }
-          }}
-        >
-          <StatusDot tone={barTone[status]} />
-          <Text size="inherit" tone="inherit" truncate>
-            {formatNumber(count)}
-          </Text>
-        </Button>
-      ) : null}
+      <DetachedWorkingTrigger agents={agents} onSelectAgent={onSelectAgent} />
       <div className="min-w-4 flex-1 self-stretch" aria-hidden="true" />
       {!IS_MAC ? <WindowControls /> : null}
       {windowError ? (
@@ -213,18 +234,6 @@ export function DetachedWorkingBar({ agents, onSelectAgent }: Props) {
           message={t("Could not complete this action.")}
           detail={windowError}
           onDismiss={() => setWindowError(null)}
-        />
-      ) : null}
-      {open ? (
-        <DropdownMenu
-          anchor={trigger}
-          align="start"
-          size="lg"
-          label={t("Working sessions")}
-          items={menuItems}
-          onPick={onSelectAgent}
-          onClose={() => setOpen(false)}
-          data-tauri-drag-region="false"
         />
       ) : null}
     </div>

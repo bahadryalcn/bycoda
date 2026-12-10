@@ -37,8 +37,8 @@ const { subscribe: subscribeActions, get: getActions, set: setActions } = create
 /**
  * The title bar's slots for the window-wide controls (terminal, conversation tools) and
  * trailing overflow (the single merged `...` menu + dev badge), bracketing the Layout
- * split-panes button. Without a slot (a detached window, a test) the workspace keeps them
- * in its own footer.
+ * split-panes button. Without a slot (a test, or a tool window with no title bar) the
+ * workspace keeps them in its own footer.
  */
 const { subscribe: subscribeControls, get: getControls, set: setControls } = createSlot();
 const { subscribe: subscribeOverflow, get: getOverflow, set: setOverflow } = createSlot();

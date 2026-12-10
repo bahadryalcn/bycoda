@@ -19,7 +19,6 @@ import {
 } from "../../../src/features/workspace/model/layout";
 import { applyMoveFileBetweenPanes } from "../../../src/features/workspace/model/workspaceTabGroups";
 import { TitleBar } from "../../../src/app/shell/TitleBar";
-import { DetachedWorkingBar } from "../../../src/app/shell/DetachedWorkingBar";
 import { newSession } from "../../../src/features/sessions/model/session";
 import { languageReady } from "../../../src/shared/i18n";
 import "../support/w7-shell.css";
@@ -254,7 +253,6 @@ function Fixture() {
             onReturnToMain={noop}
             layout={{ current: null, canArrange: true, onArrange: noop, onSplit: noop }}
           />
-          <DetachedWorkingBar agents={[]} onSelectAgent={noop} />
         </>
       ) : (
         <div className="flex shrink-0 gap-2 text-xs">
