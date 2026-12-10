@@ -1124,7 +1124,6 @@
   "Return all sessions to the main window; running responses finish before moving": "すべてのセッションをメイン ウィンドウに戻します。実行中の応答は移動前に終了します",
   "Return to main window": "メインウィンドウに戻る",
   "What's new": "新機能",
-  "Dismiss update notification": "更新通知を閉じる",
   "Refresh usage": "リフレッシュの使用法",
   "{p0} sign-in required": "{p0} のサインインが必要です",
   "sign in": "サインイン",

@@ -145,9 +145,7 @@ import {
   useRemoteOpenTargets,
 } from "../../features/sync/model/syncRemoteProjects";
 import { LastSessionsSection, type RecentSessionsSource } from "./LastSessionsSection";
-import { SidebarUpdateFooter } from "./SidebarUpdate";
 import { SidebarAccountFooter } from "./SidebarAccountFooter";
-import type { InstalledUpdate } from "../model/updateNotice";
 import type { SettingsSectionId } from "../../features/settings/model/settings";
 import { InboxNotificationMenu } from "./sidebarSurfaces";
 import { useProjectNotificationPreferences } from "../../features/notifications/hooks/useProjectNotificationPreferences";
@@ -283,9 +281,6 @@ type Props = {
   onOpenNotificationSettings?: (projectPath?: string) => void;
   onSelectSettingsSection?: (section: SettingsSectionId) => void;
   onCloseSettings?: () => void;
-  updateNotice?: InstalledUpdate | null;
-  onOpenWhatsNew?: (version: string) => void;
-  onDismissUpdate?: () => void;
 };
 
 export function ProjectRail({
@@ -334,9 +329,6 @@ export function ProjectRail({
   onOpenNotificationSettings,
   onSelectSettingsSection,
   onCloseSettings,
-  updateNotice = null,
-  onOpenWhatsNew,
-  onDismissUpdate,
 }: Props) {
   const openAccountSettings =
     onOpenSettings && onSelectSettingsSection
@@ -1262,26 +1254,11 @@ export function ProjectRail({
             <SidebarAccountFooter
               notificationTriggerRef={compactFooter ? undefined : notificationTriggerRef}
               recoveryControl={recoveryControl}
-              updateNotice={
-                <SidebarUpdateFooter
-                  noticesOnly
-                  inlineNotice
-                  update={updateNotice}
-                  onOpenWhatsNew={onOpenWhatsNew}
-                  onDismissUpdate={onDismissUpdate}
-                />
-              }
               onOpenSettings={onOpenSettings}
               onOpenAccountSettings={openAccountSettings}
             />
           </div>
           <div className="hidden @max-[140px]/rail:block">
-            <SidebarUpdateFooter
-              noticesOnly
-              update={updateNotice}
-              onOpenWhatsNew={onOpenWhatsNew}
-              onDismissUpdate={onDismissUpdate}
-            />
             <SidebarAccountFooter
               compact
               notificationTriggerRef={compactFooter ? notificationTriggerRef : undefined}

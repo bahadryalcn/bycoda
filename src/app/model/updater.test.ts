@@ -10,8 +10,6 @@ const mocks = vi.hoisted(() => ({
   message: vi.fn(),
   toastShow: vi.fn(),
   relaunch: vi.fn(),
-  remember: vi.fn(),
-  dismiss: vi.fn(),
   download: vi.fn(),
   install: vi.fn(),
   listen: vi.fn(),
@@ -39,10 +37,6 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.relaunch }));
 vi.mock("../../features/settings/model/updateChannel", () => ({ checkForAppUpdate: mocks.check }));
 vi.mock("../../features/settings/model/sounds", () => ({
   announceUpdateAvailable: mocks.announce,
-}));
-vi.mock("./updateNotice", () => ({
-  rememberInstalledUpdate: mocks.remember,
-  dismissInstalledUpdate: mocks.dismiss,
 }));
 vi.mock("../shell/UpdateReleaseNotes", () => ({ AppUpdateConfirmBody: () => null }));
 vi.mock("../../shared/lib/productIdentity", async (importOriginal) => {
@@ -211,7 +205,6 @@ describe("installPendingUpdate", () => {
     expect(mocks.download).toHaveBeenCalledOnce();
     expect(mocks.downloadAndInstall).not.toHaveBeenCalled();
     expect(mocks.install).not.toHaveBeenCalled();
-    expect(mocks.remember).not.toHaveBeenCalled();
     expect(mocks.relaunch).toHaveBeenCalledOnce();
     expect(mocks.relaunch).toHaveBeenCalledWith("request_app_update_install");
     expect(mocks.listen.mock.invocationCallOrder[0]).toBeLessThan(
@@ -220,12 +213,10 @@ describe("installPendingUpdate", () => {
 
     mocks.install.mockRejectedValueOnce(new Error("installer blocked"));
     handOver();
-    expect(mocks.remember).toHaveBeenCalledWith("0.1.23");
     expect(mocks.install).toHaveBeenCalledOnce();
     await vi.waitFor(() =>
       expect(mocks.relaunch).toHaveBeenLastCalledWith("abandon_update_install"),
     );
-    expect(mocks.dismiss).toHaveBeenCalledWith("0.1.23");
 
     // A cancelled run asks again without a second download or listener.
     await updater.installPendingUpdate();
@@ -247,7 +238,6 @@ describe("installPendingUpdate", () => {
       }),
     );
     expect(result.availableVersion).toBeUndefined();
-    expect(mocks.remember).toHaveBeenCalledWith("0.1.23");
     expect(mocks.message).toHaveBeenCalledWith(
       expect.stringContaining("The update was installed"),
       expect.anything(),
@@ -257,37 +247,31 @@ describe("installPendingUpdate", () => {
     expect(mocks.downloadAndInstall).toHaveBeenCalledOnce();
     expect(mocks.relaunch).toHaveBeenCalledTimes(2);
   });
-  it("records a successful installation before relaunching", async () => {
+  it("relaunches after a successful installation", async () => {
     mocks.downloadAndInstall.mockResolvedValue(undefined);
     const updater = await updaterWithPendingUpdate();
 
     await updater.installPendingUpdate();
 
-    expect(mocks.remember).toHaveBeenCalledWith("0.1.23");
     expect(mocks.relaunch).toHaveBeenCalledOnce();
-    expect(mocks.remember.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.relaunch.mock.invocationCallOrder[0]!,
-    );
   });
 
-  it("does not record or relaunch after installation fails", async () => {
+  it("does not relaunch after installation fails", async () => {
     mocks.downloadAndInstall.mockRejectedValue(new Error("install failed"));
     const updater = await updaterWithPendingUpdate();
 
     const result = await updater.installPendingUpdate();
 
     expect(result.phase).toBe("error");
-    expect(mocks.remember).not.toHaveBeenCalled();
     expect(mocks.relaunch).not.toHaveBeenCalled();
   });
 
-  it("does not record when no update is pending", async () => {
+  it("does not relaunch when no update is pending", async () => {
     mocks.updaterEnabled = true;
     mocks.getIdentifier.mockResolvedValue("com.bycoda.desktop");
     const updater = await import("./updater");
 
     expect((await updater.installPendingUpdate()).phase).toBe("idle");
-    expect(mocks.remember).not.toHaveBeenCalled();
     expect(mocks.relaunch).not.toHaveBeenCalled();
   });
 });
@@ -356,7 +340,6 @@ describe("disabled updater", () => {
     });
     expect(mocks.check).not.toHaveBeenCalled();
     expect(mocks.downloadAndInstall).not.toHaveBeenCalled();
-    expect(mocks.remember).not.toHaveBeenCalled();
     expect(mocks.relaunch).not.toHaveBeenCalled();
   });
 });

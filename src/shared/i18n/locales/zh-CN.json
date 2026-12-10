@@ -1124,7 +1124,6 @@
   "Return all sessions to the main window; running responses finish before moving": "将所有会话返回到主窗口；运行响应在移动前完成",
   "Return to main window": "返回主窗口",
   "What's new": "最新消息",
-  "Dismiss update notification": "关闭更新通知",
   "Refresh usage": "刷新使用情况",
   "{p0} sign-in required": "{p0} 需要登录",
   "sign in": "登录",

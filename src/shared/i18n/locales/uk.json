@@ -1497,7 +1497,6 @@
   "Return all sessions to the main window; running responses finish before moving": "Повернути всі сесії в головне вікно; активні відповіді завершаться перед переміщенням",
   "Return to main window": "Повернути в головне вікно",
   "What's new": "Що нового",
-  "Dismiss update notification": "Закрити сповіщення про оновлення",
   "Refresh usage": "Оновити використання",
   "{p0} sign-in required": "Потрібен вхід у {p0}",
   "sign in": "увійти",

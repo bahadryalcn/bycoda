@@ -20,14 +20,12 @@ import styles from "./SidebarAccountFooter.module.css";
  */
 export function SidebarAccountFooter({
   compact = false,
-  updateNotice,
   recoveryControl,
   notificationTriggerRef,
   onOpenSettings,
   onOpenAccountSettings,
 }: {
   compact?: boolean;
-  updateNotice?: ReactNode;
   recoveryControl?: ReactNode;
   notificationTriggerRef?: (element: HTMLSpanElement | null) => void;
   onOpenSettings?: () => void;
@@ -78,7 +76,6 @@ export function SidebarAccountFooter({
         <VoiceLauncherSlot compact={compact} />
         <div className={styles.status}>
           {recoveryControl}
-          <div className={styles.updateNotice}>{updateNotice}</div>
           <div className={styles.updateAction}>
             <SidebarUpdateFooter icon compact={compact} />
           </div>

@@ -2772,7 +2772,6 @@
   "Return all sessions to the main window; running responses finish before moving": "Riporta tutte le sessioni nella finestra principale; le risposte in corso finiscono prima dello spostamento",
   "Return to main window": "Torna alla finestra principale",
   "What's new": "Novità",
-  "Dismiss update notification": "Chiudi notifica di aggiornamento",
   "Refresh usage": "Aggiorna utilizzo",
   "{p0} sign-in required": "Serve l'accesso a {p0}",
   "sign in": "accedi",

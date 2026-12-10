@@ -257,7 +257,6 @@ import {
 } from "../features/sessions/model/sessionsStore";
 import { loadNotesEnabled } from "../features/settings/model/settings";
 
-import type { InstalledUpdate } from "./model/updateNotice";
 import { type ResumedWorkspace } from "./model/appLifecycle";
 import type { Submit } from "./workspace/helpers/types";
 import {
@@ -355,7 +354,6 @@ type AppProps = {
   windowTransfer?: WindowTransferPayload | null;
   windowTransferPending?: boolean;
   resumed?: ResumedWorkspace | null;
-  installedUpdate?: InstalledUpdate | null;
   history?: SessionSummary[];
   historyCwd?: string | null;
 };
@@ -376,7 +374,6 @@ function Workspace({
   windowTransfer = null,
   windowTransferPending = false,
   resumed = null,
-  installedUpdate = null,
   history: bootHistory = [],
   historyCwd: bootHistoryCwd = null,
 }: AppProps) {
@@ -538,14 +535,8 @@ function Workspace({
     setSettingsAnchor,
     settingsOpenRef,
   } = useSettingsSurfaceState();
-  const {
-    updateNotice,
-    onDismissUpdate,
-    whatsNewVersion,
-    setWhatsNewVersion,
-    whatsNewVersionRef,
-    onOpenWhatsNew,
-  } = useUpdateNotices({ installedUpdate });
+  const { whatsNewVersion, setWhatsNewVersion, whatsNewVersionRef, onOpenWhatsNew } =
+    useUpdateNotices();
   const {
     notificationProjectPath,
     setNotificationProjectPath,
@@ -3217,8 +3208,6 @@ function Workspace({
     onOpenNotificationSettings: onOpenNotificationSettings,
     onSelectSettingsSection: onSelectSettingsSection,
     onCloseSettings: onCloseSettings,
-    onOpenWhatsNew: onOpenWhatsNew,
-    onDismissUpdate: onDismissUpdate,
   });
   const onboardingProjects = recents.length;
   const onboardingSessions = bootHistory.length;
@@ -3456,9 +3445,6 @@ function Workspace({
                       onOpenNotificationSettings={sidebarActions.onOpenNotificationSettings}
                       onSelectSettingsSection={sidebarActions.onSelectSettingsSection}
                       onCloseSettings={sidebarActions.onCloseSettings}
-                      updateNotice={updateNotice}
-                      onOpenWhatsNew={sidebarActions.onOpenWhatsNew}
-                      onDismissUpdate={sidebarActions.onDismissUpdate}
                     />
                   ) : null}
 

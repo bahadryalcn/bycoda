@@ -34,11 +34,3 @@ it("uses distinct icons for opening, returning, and pending window moves", () =>
   expect(titleBar).toMatch(/label=\{t\("Return to main window"\)\}[\s\S]*?<Undo2\b/);
   expect(titleBar).toMatch(/tab\.pendingWindowMove \|\| tab\.movingWindow[\s\S]*?<Clock\b/);
 });
-
-it("keeps the update notice wrapper visible in the compact project rail", () => {
-  const wrapper = source("./ProjectRail.tsx").match(
-    /<div className="([^"]+)"\s*>\s*<SidebarUpdateFooter\s+noticesOnly/,
-  );
-  expect(wrapper?.[1]).toBeDefined();
-  expect(wrapper?.[1]).toContain("@max-[140px]/rail:block");
-});

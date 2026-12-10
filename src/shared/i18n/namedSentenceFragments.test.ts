@@ -13,7 +13,6 @@ const localesDir = join(here, "locales");
 
 const SURFACES = [
   "app/shell/Sidebar.tsx",
-  "app/shell/UpdateRailCard.tsx",
   "app/shell/UsageProviderChip.tsx",
   "features/connections/ui/MachineForm.tsx",
   "features/connections/ui/RemoteLoadError.tsx",

@@ -10,9 +10,7 @@ import { StatusDot } from "../../shared/ui/StatusDot";
 import { useEffect, useRef, useState } from "react";
 import { claimStartupUpdatePrompt, installAppUpdate, useAppUpdater } from "../model/useAppUpdater";
 import { type UpdaterSnapshot } from "../model/updater";
-import type { InstalledUpdate } from "../model/updateNotice";
 import { snoozeUpdatePrompt } from "../model/updatePrompt";
-import { UpdateRailCard } from "./UpdateRailCard";
 import { GithubStarPrompt } from "./GithubStarPrompt";
 import { UpdateReleaseNotes } from "./UpdateReleaseNotes";
 
@@ -27,19 +25,9 @@ export function isSidebarUpdateActionable(snapshot: UpdaterSnapshot): boolean {
 }
 
 export function SidebarUpdateFooter({
-  update,
-  onOpenWhatsNew,
-  onDismissUpdate,
-  noticesOnly = false,
-  inlineNotice = false,
   icon = false,
   compact = false,
 }: {
-  update?: InstalledUpdate | null;
-  onOpenWhatsNew?: (version: string) => void;
-  onDismissUpdate?: () => void;
-  noticesOnly?: boolean;
-  inlineNotice?: boolean;
   /** Footer icon button: only the download icon (dot while an update waits) and its dialog. */
   icon?: boolean;
   compact?: boolean;
@@ -57,7 +45,7 @@ export function SidebarUpdateFooter({
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Claim the one-shot startup prompt flag once an available update mounts in the footer.
   useEffect(() => {
-    if (noticesOnly || snapshot.phase !== "available") return;
+    if (snapshot.phase !== "available") return;
     let active = true;
     queueMicrotask(() => {
       if (active && claimStartupUpdatePrompt()) setPromptOpen(true);
@@ -65,17 +53,8 @@ export function SidebarUpdateFooter({
     return () => {
       active = false;
     };
-  }, [noticesOnly, snapshot]);
+  }, [snapshot]);
 
-  const card =
-    update && onOpenWhatsNew && onDismissUpdate ? (
-      <UpdateRailCard
-        update={update}
-        onOpen={onOpenWhatsNew}
-        onDismiss={onDismissUpdate}
-        inline={inlineNotice}
-      />
-    ) : null;
   const actionable = isSidebarUpdateActionable(snapshot);
   const actionLabel =
     snapshot.phase === "downloading"
@@ -84,9 +63,7 @@ export function SidebarUpdateFooter({
         ? t("Update failed")
         : t("Update to {p0}", { p0: snapshot.availableVersion });
 
-  if (noticesOnly) return card;
-  if (!card && !actionable && !icon) return null;
-  if (icon && !actionable) return null;
+  if (!actionable) return null;
 
   const actionIcon =
     snapshot.phase === "downloading" ? (
@@ -173,7 +150,6 @@ export function SidebarUpdateFooter({
           </div>
         </Modal>
       ) : null}
-      {card}
       {updateAction}
     </div>
   );

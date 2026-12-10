@@ -1294,7 +1294,6 @@
   "Return all sessions to the main window; running responses finish before moving": "Tüm oturumları ana pencereye döndür; devam eden yanıtlar taşıma öncesinde tamamlanır",
   "Return to main window": "Ana pencereye dön",
   "What's new": "Yenilikler",
-  "Dismiss update notification": "Güncelleme bildirimini kapat",
   "Refresh usage": "Kullanımı yenile",
   "{p0} sign-in required": "{p0} oturum açması gerekiyor",
   "sign in": "oturum aç",

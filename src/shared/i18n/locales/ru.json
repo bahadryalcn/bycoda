@@ -1484,7 +1484,6 @@
   "Return all sessions to the main window; running responses finish before moving": "Вернуть все сессии в главное окно; запущенные ответы завершатся до переноса",
   "Return to main window": "Вернуть в главное окно",
   "What's new": "Что нового",
-  "Dismiss update notification": "Скрыть уведомление об обновлении",
   "Refresh usage": "Обновить использование",
   "{p0} sign-in required": "Нужен вход в {p0}",
   "sign in": "войти",

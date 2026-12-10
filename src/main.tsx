@@ -39,7 +39,6 @@ import { localHostRequest } from "./features/connections/public/localHost";
 import { homeDir, pathEnvironment } from "./platform/tauri/fs";
 import { setHomeDir, setPathEnvironment } from "./shared/lib/paths";
 import { setCanvasWorkerEnabled } from "./shared/lib/canvas-worker/host";
-import { consumeInstalledUpdate } from "./app/model/updateNotice";
 import { initializeProviderBinaryPaths } from "./features/providers/model/providerBinaryPaths";
 // Lets file commands reach a connected machine for `remote://` paths.
 import "./features/connections/model/remoteCommands";
@@ -226,8 +225,6 @@ void bootstrap(
     });
     // Only the main workspace window sweeps, so a tool window never races its siblings.
     if (!windowTransfer && !toolWindow && !hostToolsWindow) scheduleBackgroundReclaim();
-    const installedUpdate =
-      windowTransfer || toolWindow || hostToolsWindow ? null : consumeInstalledUpdate();
     if (windowTransfer) restoreTransferredDrafts(windowTransfer);
     appRoot.render(
       <React.StrictMode>
@@ -246,7 +243,6 @@ void bootstrap(
                           toolWindow={toolWindow}
                           windowTransferPending={!transferReady}
                           resumed={resumed}
-                          installedUpdate={installedUpdate}
                           history={history}
                           historyCwd={historyCwd}
                         />

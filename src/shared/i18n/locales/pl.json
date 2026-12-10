@@ -1493,7 +1493,6 @@
   "Return all sessions to the main window; running responses finish before moving": "Zwróć wszystkie sesje do głównego okna; działające odpowiedzi kończą się przed przeniesieniem",
   "Return to main window": "Wróć do głównego okna",
   "What's new": "Co nowego",
-  "Dismiss update notification": "Odrzuć powiadomienie o aktualizacji",
   "Refresh usage": "Odśwież zużycie",
   "{p0} sign-in required": "Wymagane logowanie: {p0}",
   "sign in": "zaloguj się",

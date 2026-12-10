@@ -333,7 +333,6 @@ import type { HarnessId, LinkedWorkItem } from "../../features/sessions/model/se
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import type { SettingsSectionId } from "../../features/settings/model/settings";
-import type { InstalledUpdate } from "../model/updateNotice";
 import { useDragResize } from "../../shared/hooks/useDragResize";
 import { sidePaneMaxWidth } from "./sidePaneWidth";
 import { useGitFileStatuses } from "../../features/source-control/hooks/useGitFileStatuses";
@@ -410,7 +409,6 @@ import {
   type SessionReminder,
 } from "../../features/sessions/model/sessionReminders";
 import { SessionsNoMatch } from "../../features/sessions/ui/SessionsNoMatch";
-import { SidebarUpdateFooter } from "./SidebarUpdate";
 import { useRemoteProject } from "../../features/connections/public/useRemoteProject";
 import {
   machineHidesView,
@@ -618,9 +616,6 @@ type Props = {
   onOpenNotificationSettings?: (projectPath?: string) => void;
   onSelectSettingsSection?: (section: SettingsSectionId) => void;
   onCloseSettings?: () => void;
-  updateNotice?: InstalledUpdate | null;
-  onOpenWhatsNew?: (version: string) => void;
-  onDismissUpdate?: () => void;
 };
 
 const recentPath = (project: RecentProject) => project.path;
@@ -750,9 +745,6 @@ function SidebarComponent({
   onOpenNotificationSettings,
   onSelectSettingsSection,
   onCloseSettings,
-  updateNotice = null,
-  onOpenWhatsNew,
-  onDismissUpdate,
 }: Props) {
   const t = useT();
   const format = useFormat();
@@ -4625,12 +4617,6 @@ function SidebarComponent({
             </div>
             {compactProjectRail ? (
               <>
-                <SidebarUpdateFooter
-                  noticesOnly
-                  update={updateNotice}
-                  onOpenWhatsNew={onOpenWhatsNew}
-                  onDismissUpdate={onDismissUpdate}
-                />
                 {/* Beside the compact rail the pane has the room for usage percentages. */}
                 {sidebarVisible ? (
                   <SidebarUsageSlot
@@ -4642,15 +4628,6 @@ function SidebarComponent({
             ) : (
               <SidebarAccountFooter
                 notificationTriggerRef={sidebarVisible ? notificationTriggerRef : undefined}
-                updateNotice={
-                  <SidebarUpdateFooter
-                    noticesOnly
-                    inlineNotice
-                    update={updateNotice}
-                    onOpenWhatsNew={onOpenWhatsNew}
-                    onDismissUpdate={onDismissUpdate}
-                  />
-                }
                 onOpenSettings={onOpenSettings}
                 onOpenAccountSettings={openAccountSettings}
               />
@@ -4940,9 +4917,6 @@ function SidebarComponent({
           onOpenNotificationSettings={onOpenNotificationSettings}
           onSelectSettingsSection={onSelectSettingsSection}
           onCloseSettings={onCloseSettings}
-          updateNotice={updateNotice}
-          onOpenWhatsNew={onOpenWhatsNew}
-          onDismissUpdate={onDismissUpdate}
         />
       ) : null}
       {compactRailVisible && projectNavigationAnchor && onSelectProject && onOpenProject ? (

@@ -37,10 +37,8 @@
   display: flex;
   min-inline-size: 0;
 }
-.status:has([data-recovery-control]) :is(.updateNotice, .updateAction),
-.status:has(.updateAction button) .updateNotice,
+.status:has([data-recovery-control]) .updateAction,
 .status:not(:has(button)),
-.updateNotice:empty,
 .updateAction:not(:has(button)) {
   display: none;
 }

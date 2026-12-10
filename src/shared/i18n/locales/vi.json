@@ -2758,7 +2758,6 @@
   "Return all sessions to the main window; running responses finish before moving": "Đưa mọi phiên về cửa sổ chính; phản hồi đang chạy sẽ xong rồi mới chuyển",
   "Return to main window": "Về cửa sổ chính",
   "What's new": "Có gì mới",
-  "Dismiss update notification": "Đóng thông báo cập nhật",
   "Refresh usage": "Làm mới mức dùng",
   "{p0} sign-in required": "Cần đăng nhập {p0}",
   "sign in": "đăng nhập",

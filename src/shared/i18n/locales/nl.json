@@ -1497,7 +1497,6 @@
   "Return all sessions to the main window; running responses finish before moving": "Alle sessies terugzetten naar het hoofdvenster; lopende antwoorden ronden eerst af",
   "Return to main window": "Terug naar hoofdvenster",
   "What's new": "Wat is er nieuw",
-  "Dismiss update notification": "Updatemelding sluiten",
   "Refresh usage": "Verbruik vernieuwen",
   "{p0} sign-in required": "{p0}-aanmelding vereist",
   "sign in": "inloggen",
