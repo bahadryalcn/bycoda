@@ -7300,7 +7300,6 @@ slow("redirects a running host turn when steering is supported", async () => {
   });
   expect(sends()).toHaveLength(0);
   expect(queueCard()).toBeNull();
-  expect(container.querySelector("[data-composer-tips]")).not.toBeNull();
 });
 
 /** The text of the transcript messages (a delivered steer shows here, never twice). */

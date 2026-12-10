@@ -79,7 +79,6 @@ import { useT } from "../../../shared/i18n";
 import { isVoiceSetupError, VoiceRecoveryAction } from "../../voice/ui/MicrophoneRecoveryAction";
 import type { QueueAction } from "../model/queueAction";
 import { useComposerSpelling } from "../../settings/public/composerSpelling";
-import { ComposerTips } from "./ComposerTips";
 import { useWorkspaceCreation } from "../../workspaces/model/workspaceCreation";
 import {
   bundledHostWaitsForSessions,
@@ -5084,9 +5083,6 @@ export const Composer = memo(function Composer({
                 {hideTopBar || hideBranchPicker ? sessionDirectoryPicker : null}
               </div>
             </div>
-            {/* Without the context row below, the tip sits with the trailing
-                actions instead of adding an extra row inside the writing surface. */}
-            {hideTopBar || hideBranchPicker ? <ComposerTips active={focused && !disabled} /> : null}
             <ComposerAddMenu
               className={compact ? "hidden" : undefined}
               usageGuide="composer-plus"
@@ -5503,7 +5499,6 @@ export const Composer = memo(function Composer({
                 </div>
               ) : null}
             </div>
-            <ComposerTips active={focused && !disabled} />
             {hasProject && draftWorkspace ? (
               <div className="basis-full pb-1">
                 <WorkspaceCreationStatus

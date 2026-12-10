@@ -1072,46 +1072,6 @@ async function initializeChatLayout(page: import("@playwright/test").Page) {
   });
 }
 
-test("hints reveal with one quiet fade and remain complete when motion is reduced", async ({
-  page,
-}, testInfo) => {
-  await initializeChatLayout(page);
-  await page.setViewportSize({ width: 640, height: 800 });
-  await page.goto("/tests/browser/chat/composer-extras.html?chat-layout&accounts&hint-motion");
-  const hint = page.locator(".composer-tips-text");
-  await expect(hint).toHaveCount(0);
-  await page.locator(".composer-tips-icon").click();
-  await expect(hint).toBeVisible();
-  const fullText = await hint.getAttribute("aria-label");
-  expect((await hint.innerText()).replaceAll(" ", " ")).toBe(fullText);
-  // The next tip replaces the text with a single fade, never per-character 3D pieces.
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.locator(".composer-tips-icon").click();
-  const revealing = await hint.evaluate((root) =>
-    root
-      .getAnimations({ subtree: true })
-      .map((animation) => (animation as CSSAnimation).animationName),
-  );
-  expect(revealing).toEqual(["composer-tip-reveal"]);
-  await expect(hint.locator(".composer-tip-fold-piece")).toHaveCount(0);
-  await expect(hint.locator("[data-tip-fold]")).toHaveCount(1);
-  expect(
-    await hint.evaluate((root) =>
-      getComputedStyle(root.querySelector("[data-tip-fold]")!).transform.startsWith("matrix3d("),
-    ),
-  ).toBe(false);
-  await page.screenshot({
-    path: testInfo.outputPath("hint-fade.png"),
-    animations: "allow",
-  });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const nextText = await hint.getAttribute("aria-label");
-  expect(nextText).not.toBe(fullText);
-  expect((await hint.innerText()).replaceAll(" ", " ")).toBe(nextText);
-  expect(await hint.evaluate((root) => root.getAnimations({ subtree: true }).length)).toBe(0);
-  await expect(page.locator(".composer-tips-cursor")).toHaveCount(0);
-});
-
 for (const variant of ["", "&remote", "&project-picker"]) {
   test(`chat context remains at the end of its row ${variant || "local"}`, async ({ page }) => {
     await initializeChatLayout(page);
@@ -1159,135 +1119,6 @@ for (const variant of ["", "&remote", "&project-picker"]) {
     await page.keyboard.press("Escape");
   });
 }
-
-test("chat tips open on demand and preserve controls in narrow and scaled panels", async ({
-  page,
-}, testInfo) => {
-  await initializeChatLayout(page);
-  await page.goto("/tests/browser/chat/composer-extras.html?chat-layout&accounts&workspace-footer");
-  const input = page.getByRole("textbox", { name: "Message", exact: true });
-  const hint = page.locator(".composer-tips-icon");
-  const tipPanel = page.getByRole("dialog", { name: "Chat tips", exact: true });
-  const folders = page.getByRole("button", {
-    name: "Folders for this session",
-    exact: true,
-  });
-  const footer = page.locator("[data-composer-workspace]");
-  const controls = footer.locator("[data-composer-workspace-controls]");
-  const checkout = controls.getByLabel("Workspace Current checkout", {
-    exact: true,
-  });
-  const branch = controls.getByRole("button", {
-    name: "Branch main",
-    exact: true,
-  });
-  await expect(hint).toHaveText("Tip");
-  await expect(hint).toHaveAccessibleName("Tip");
-  await expect(hint).toHaveAttribute("aria-expanded", "false");
-  await hint.hover();
-  await hint.focus();
-  await expect(tipPanel).toHaveCount(0);
-  await page.keyboard.press("Enter");
-  await expect(tipPanel).toBeVisible();
-  await expect(hint).toHaveText("Next tip");
-  await page.mouse.move(0, 0);
-  await input.focus();
-  await expect(tipPanel).toBeVisible();
-  await input.click();
-  await expect(tipPanel).toHaveCount(0);
-  await expect(hint).toHaveText("Tip");
-  await expect(footer.locator(":scope > [data-composer-tips]")).toHaveCount(1);
-  // In the context row the tip is the last, quietest item.
-  expect(
-    await footer.evaluate((element) =>
-      [...element.children]
-        .filter((child) => !child.classList.contains("basis-full"))
-        .at(-1)
-        ?.hasAttribute("data-composer-tips"),
-    ),
-  ).toBe(true);
-  await expect(checkout).toBeVisible();
-  await expect(branch).toBeVisible();
-  expect(
-    await controls.evaluate((element) => {
-      const checkout = element.querySelector('[aria-label="Workspace Current checkout"]')!;
-      const branch = element.querySelector('[aria-label="Branch main"]')!;
-      const directories = element.querySelector("[data-composer-directories]")!;
-      return (
-        !!(checkout.compareDocumentPosition(branch) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-        !!(branch.compareDocumentPosition(directories) & Node.DOCUMENT_POSITION_FOLLOWING)
-      );
-    }),
-  ).toBe(true);
-  for (const theme of ["dark", "light"]) {
-    await page.evaluate(
-      (light) => document.documentElement.classList.toggle("theme-light", light),
-      theme === "light",
-    );
-    for (const width of [320, 390, 768, 1024, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
-      await input.focus();
-      await page.mouse.move(0, 0);
-      await expect(tipPanel).toHaveCount(0);
-      await expect(input).toBeInViewport();
-      await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport();
-      await expect(folders).toBeInViewport();
-      await expect(checkout).toBeInViewport();
-      await expect(branch).toBeInViewport();
-      expect(
-        await folders.evaluate(
-          (button) => !!button.closest("[data-composer-workspace] [data-composer-directories]"),
-        ),
-      ).toBe(true);
-      await hint.hover();
-      await expect(tipPanel).toHaveCount(0);
-      await hint.click();
-      await expect(tipPanel).toBeInViewport();
-      await expect(hint).toHaveText("Next tip");
-      await expect(hint).toHaveAccessibleName("Next tip");
-      await expect(hint).toHaveAttribute("aria-expanded", "true");
-      // The control's name ("Next tip") carries the affordance; the tipPanel holds only the tip.
-      expect((await tipPanel.innerText()).trim().length).toBeGreaterThan(20);
-      const previous = await tipPanel.innerText();
-      await hint.click();
-      await expect(tipPanel).not.toHaveText(previous!);
-      const next = await tipPanel.innerText();
-      await hint.click();
-      await expect(tipPanel).not.toHaveText(next!);
-      if (theme === "dark" && width === 1024) {
-        await page.screenshot({
-          path: testInfo.outputPath("chat-tip-open.png"),
-          animations: "disabled",
-        });
-      }
-      await page.keyboard.press("Escape");
-      await expect(tipPanel).toHaveCount(0);
-      await expect(hint).toHaveText("Tip");
-      await expect(hint).toHaveAttribute("aria-expanded", "false");
-      await hint.hover();
-      await hint.focus();
-      await expect(tipPanel).toHaveCount(0);
-      await expect(input).toHaveValue("Keep this chat draft");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await page.screenshot({
-        path: testInfo.outputPath(`chat-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-    }
-  }
-  for (const zoom of [1.25, 1.5]) {
-    await page.locator("main").evaluate((main, scale) => {
-      main.style.inlineSize = "420px";
-      main.style.zoom = String(scale);
-    }, zoom);
-    await hint.click();
-    await expect(tipPanel).toBeInViewport();
-    await expect(folders).toBeInViewport();
-    await page.keyboard.press("Escape");
-  }
-});
 
 test("composer access keeps the icon button size when opened", async ({ page }) => {
   await initializeChatLayout(page);
@@ -1928,15 +1759,6 @@ test("model picker names and selects accounts and session shows its active agent
     "Claude Code · Claude Opus 5.5 work",
   );
   await page.getByRole("button", { name: "Toggle busy", exact: true }).click();
-  await expect(page.locator("[data-session-agent]")).toHaveAttribute(
-    "aria-label",
-    /^Running agent:/,
-  );
-  const tips = page.locator(".composer-tips-icon");
-  await tips.click();
-  await expect(page.getByRole("dialog", { name: "Chat tips", exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Chat tips", exact: true })).toHaveCount(0);
   await expect(page.locator("[data-session-agent]")).toHaveAttribute(
     "aria-label",
     /^Running agent:/,
