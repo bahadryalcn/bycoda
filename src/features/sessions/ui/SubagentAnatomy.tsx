@@ -8,8 +8,9 @@ import { createContext, useContext } from "react";
 import { Bot } from "../../../shared/ui/icons";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import { blockLifecycle, type DockAgentStatus } from "../model/activityDock";
-import { modelHarness, modelNameBesideIcon } from "../model/modelDisplayName";
+import { modelNameBesideIcon } from "../model/modelDisplayName";
 import { useModelIdentity } from "../model/modelHooks";
+import { useModelHarness } from "../model/reactiveReads";
 import { HARNESS_TITLE, type AgentStep, type Block, type HarnessId } from "../model/session";
 import {
   subagentReport,
@@ -148,7 +149,8 @@ export function SubagentStateLine({
   const visibleSummary = summary && !failed ? summary : undefined;
   const identityType = run?.agentType;
   const displayModel = model ? modelNameBesideIcon(model) : undefined;
-  const inferredHarness = run?.model ? modelHarness(run.model, harness) : undefined;
+  const rawInferredHarness = useModelHarness(run?.model ?? "", harness);
+  const inferredHarness = run?.model ? rawInferredHarness : undefined;
   const provider = harness ?? inferredHarness ?? (displayModel ? turnHarness : undefined);
   const accountLabel = account?.accountLabel;
   const showProvider = Boolean(provider && (displayModel || harness || accountLabel || effort));
