@@ -121,6 +121,8 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "browser.close"
             | "browser.frame"
             | "browser.input"
+            | "browser.dialog"
+            | "browser.appearance"
             | "browser.open"
             | "browser.resize"
             | "browser.release"
@@ -132,6 +134,8 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "browser.annotation.start"
             | "browser.annotation.hover"
             | "browser.annotation.select"
+            | "browser.annotation.parent"
+            | "browser.annotation.traverse"
             | "browser.annotation.clear"
             | "browser.annotation.read"
             | "browser.annotation.cancel"
@@ -179,6 +183,10 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "host.access.read"
             | "devices.boot"
             | "devices.capture"
+            | "devices.sources.list"
+            | "devices.sources.save"
+            | "devices.sources.remove"
+            | "devices.sources.connect"
             | "devices.stream"
             | "devices.touch"
             | "devices.control.status"
@@ -207,6 +215,35 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "projects.list"
             | "workItems.search"
             | "workItems.get"
+            | "pullRequests.snapshot"
+            | "pullRequests.forBranch"
+            | "pullRequests.detail"
+            | "pullRequests.activity"
+            | "pullRequests.threadComments"
+            | "pullRequests.diff"
+            | "pullRequests.checkLog"
+            | "pullRequests.checksRerun"
+            | "pullRequests.filesViewed"
+            | "pullRequests.setFilesViewed"
+            | "pullRequests.action"
+            | "pullRequests.comment"
+            | "pullRequests.resolveThread"
+            | "pullRequests.reaction"
+            | "pullRequests.reviewers"
+            | "pullRequests.labels"
+            | "pullRequests.review.draft.get"
+            | "pullRequests.review.draft.set"
+            | "pullRequests.review.draft.discard"
+            | "pullRequests.review.submit"
+            | "pullRequests.links"
+            | "pullRequests.linkSet"
+            | "pullRequests.linkRemove"
+            | "pullRequests.watchSet"
+            | "pullRequests.guide.get"
+            | "pullRequests.guide.write"
+            | "pullRequests.guide.settings.get"
+            | "pullRequests.guide.settings.set"
+            | "pullRequests.quota"
             | "mcp.hub.loading.get"
             | "mcp.hub.servers"
             | "mcp.hub.probe"
@@ -262,6 +299,9 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "sessions.sideThreads.read"
             | "sessions.sideThreads.change"
             | "sessions.subagentMessage"
+            | "sessions.approvalGrants.list"
+            | "sessions.approvalGrants.revoke"
+            | "sessions.contextual.preview"
             | "sessions.block"
             | "sessions.inlineVisual"
             | "sessions.mcpApp.callTool"
@@ -784,5 +824,46 @@ mod tests {
         assert!(!supported_remote_method(
             "social.browser.instagram.recipient.anything"
         ));
+    }
+
+    #[test]
+    fn every_manifest_pull_request_method_is_admitted() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../src/shared/model/host-contracts/generated/manifest.json"
+        ))
+        .unwrap();
+        let methods = manifest["methods"].as_object().unwrap();
+        let pull_requests: Vec<_> = methods
+            .keys()
+            .filter(|name| name.starts_with("pullRequests."))
+            .collect();
+        assert!(!pull_requests.is_empty());
+        for name in pull_requests {
+            assert!(supported_remote_method(name), "{name}");
+            assert!(local_host_method_allowed(name, false), "{name}");
+        }
+        assert!(!supported_remote_method("pullRequests.anything"));
+    }
+
+    #[test]
+    fn device_sources_browser_and_session_methods_use_exact_names() {
+        for method in [
+            "devices.sources.list",
+            "devices.sources.save",
+            "devices.sources.remove",
+            "devices.sources.connect",
+            "browser.dialog",
+            "browser.appearance",
+            "browser.annotation.parent",
+            "browser.annotation.traverse",
+            "sessions.approvalGrants.list",
+            "sessions.approvalGrants.revoke",
+            "sessions.contextual.preview",
+        ] {
+            assert!(supported_remote_method(method), "{method}");
+            assert!(local_host_method_allowed(method, false), "{method}");
+        }
+        assert!(!supported_remote_method("devices.sources.anything"));
+        assert!(!supported_remote_method("sessions.approvalGrants.anything"));
     }
 }

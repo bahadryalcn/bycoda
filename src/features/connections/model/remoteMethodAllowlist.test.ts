@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 import { getHostRpcMethod } from "../../../shared/model/host-contracts";
+import { PULL_REQUESTS_RPC } from "../../../shared/model/host-contracts/pull-requests";
 import {
   HOST_USAGE_QUOTA_HISTORY_IMPORT_METHOD,
   HOST_USAGE_QUOTA_HISTORY_METHOD,
@@ -393,12 +394,33 @@ describe("remote method allowlist", () => {
 
   it("recognizes visual and PR routes without authorizing adjacent operations", () => {
     const allowed = allowlist();
-    const served = hostMethods();
-    for (const method of []) {
-      expect(served.has(method), `${method} must be discovered in the host dispatcher`).toBe(true);
+    const pullRequests = Object.keys(PULL_REQUESTS_RPC);
+    expect(pullRequests.length).toBeGreaterThan(0);
+    for (const method of pullRequests) {
       expect(allowed.has(method), `${method} must pass the native bridge`).toBe(true);
     }
-    for (const method of ["removed.feature", "devices.exec", "removed.pr-feature"]) {
+    for (const method of [
+      "devices.sources.list",
+      "devices.sources.save",
+      "devices.sources.remove",
+      "devices.sources.connect",
+      "browser.dialog",
+      "browser.appearance",
+      "browser.annotation.parent",
+      "browser.annotation.traverse",
+      "sessions.approvalGrants.list",
+      "sessions.approvalGrants.revoke",
+      "sessions.contextual.preview",
+    ]) {
+      expect(allowed.has(method), `${method} must pass the native bridge`).toBe(true);
+    }
+    for (const method of [
+      "removed.feature",
+      "devices.exec",
+      "devices.sources.anything",
+      "pullRequests.anything",
+      "removed.pr-feature",
+    ]) {
       expect(allowed.has(method), `${method} must remain unsupported`).toBe(false);
     }
   });
