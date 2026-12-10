@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Text } from "../../../shared/ui/Text";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Settings, Sparkles } from "../../../shared/ui/icons";
@@ -115,12 +114,7 @@ export function AutoGroupDialog({ cwd, skills }: { cwd: string; skills: Grouping
       </Button>
       {error && !proposal ? (
         <div className="basis-full">
-          <Alert
-            tone="danger"
-            extra={<ErrorDetails detail={error} title={t("Could not group the skills.")} />}
-          >
-            {t("Could not group the skills.")}
-          </Alert>
+          <ErrorNotice variant="banner" title={t("Could not group the skills.")} detail={error} />
         </div>
       ) : null}
       {proposal ? (
@@ -144,12 +138,7 @@ export function AutoGroupDialog({ cwd, skills }: { cwd: string; skills: Grouping
           }
         >
           {error ? (
-            <Alert
-              tone="danger"
-              extra={<ErrorDetails detail={error} title={t("Could not group the skills.")} />}
-            >
-              {t("Could not group the skills.")}
-            </Alert>
+            <ErrorNotice variant="banner" title={t("Could not group the skills.")} detail={error} />
           ) : null}
           {proposal.map((group, index) => (
             <section key={index}>

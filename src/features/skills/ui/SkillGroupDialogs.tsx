@@ -4,8 +4,7 @@ import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { TextField } from "../../../shared/ui/TextField";
 import { Button } from "../../../shared/ui/Button";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import {
   createSkillGroup,
   renameSkillGroup,
@@ -127,12 +126,7 @@ export function SkillGroupDialogs({
         />
       ) : null}
       {error ? (
-        <Alert
-          tone="danger"
-          extra={<ErrorDetails detail={error} title={t("Could not save the group.")} />}
-        >
-          {t("Could not save the group.")}
-        </Alert>
+        <ErrorNotice variant="banner" title={t("Could not save the group.")} detail={error} />
       ) : null}
     </Modal>
   );

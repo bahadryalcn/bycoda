@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Text } from "../../../shared/ui/Text";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import { Button } from "../../../shared/ui/Button";
@@ -120,16 +119,16 @@ export function DeviceSetupPanel({
         ))}
       </ul>
       {showLastError && status.lastError ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
+          variant="banner"
           title={t("Device host reported an error")}
+          detail={status.lastError}
           action={{
             label: t("Retry"),
             pending: refresh.loading,
             disabled: refresh.disabled,
             onClick: refresh.onClick,
           }}
-          extra={<ErrorDetails detail={status.lastError} />}
         />
       ) : null}
       <div className="host-tool-actions device-panel-setup-actions">

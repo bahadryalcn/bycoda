@@ -19,8 +19,7 @@ import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Heading } from "../../../shared/ui/Heading";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
@@ -293,20 +292,14 @@ export function AssistantView(props: AssistantViewProps) {
           />
         )}
         {roomPrivacy.error && showsRoom && (
-          <Alert
+          <ErrorNotice
+            variant="banner"
             className={shell.notice}
-            tone="danger"
             title={t("Room privacy protection could not be confirmed.")}
+            message={hostBusy ? t("The Host is busy. Try again in a moment.") : undefined}
+            detail={roomPrivacy.error}
             action={retryPrivacy ? { label: t("Retry"), onClick: retryPrivacy } : undefined}
-            extra={
-              <ErrorDetails
-                title={t("Room privacy protection could not be confirmed.")}
-                detail={roomPrivacy.error}
-              />
-            }
-          >
-            {hostBusy ? t("The Host is busy. Try again in a moment.") : undefined}
-          </Alert>
+          />
         )}
         {roomPrivacy.error && showsRoom && canRebuildPrivacy && (
           <div className={`${shell.notice} ${shell.noticeBody}`}>

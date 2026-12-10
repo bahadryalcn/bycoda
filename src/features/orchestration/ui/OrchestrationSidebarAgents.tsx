@@ -1,8 +1,7 @@
 import { errorText } from "../../../shared/lib/errors";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Button } from "../../../shared/ui/Button";
 import { t, useLocale } from "../../../shared/i18n";
@@ -226,17 +225,9 @@ export function OrchestrationSidebarAgents({
         })}
       </div>
       {error ? (
-        <Alert
-          tone="danger"
-          title={error.title}
-          extra={<ErrorDetails title={error.title} detail={error.detail} />}
-        />
+        <ErrorNotice variant="banner" title={error.title} detail={error.detail} />
       ) : run?.error ? (
-        <Alert
-          tone="danger"
-          title={t("Orchestration failed")}
-          extra={<ErrorDetails title={t("Orchestration failed")} detail={run.error} />}
-        />
+        <ErrorNotice variant="banner" title={t("Orchestration failed")} detail={run.error} />
       ) : null}
       {/* Stopping a run belongs to the composer, which stops the lead and its
           agents together. Resume has no other home, so it stays. */}

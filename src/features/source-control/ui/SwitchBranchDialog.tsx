@@ -3,8 +3,7 @@ import { Button } from "../../../shared/ui/Button";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Text } from "../../../shared/ui/Text";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { WandSparkles, X } from "../../../shared/ui/icons";
@@ -228,18 +227,14 @@ export function SwitchBranchDialog({
         </div>
 
         {generateError ? (
-          <Alert
-            tone="danger"
+          <ErrorNotice
+            variant="banner"
             title={t("Couldn’t generate a commit message")}
-            extra={<ErrorDetails detail={generateError} />}
+            detail={generateError}
           />
         ) : null}
         {error ? (
-          <Alert
-            tone="danger"
-            title={t("Couldn’t switch branch")}
-            extra={<ErrorDetails detail={error} />}
-          />
+          <ErrorNotice variant="banner" title={t("Couldn’t switch branch")} detail={error} />
         ) : null}
       </div>
     </Modal>

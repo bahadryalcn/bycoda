@@ -1,8 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { errorText } from "../../../shared/lib/errors";
 import { t, useLocale } from "../../../shared/i18n";
@@ -311,16 +310,11 @@ function BykitUpdateRow({
         )}
       </div>
       {state.status === "failed" ? (
-        <Alert
-          tone="danger"
-          extra={
-            state.error ? (
-              <ErrorDetails title={t("Could not update bykit.")} detail={state.error} />
-            ) : undefined
-          }
-        >
-          {t("Could not update bykit.")}
-        </Alert>
+        <ErrorNotice
+          variant="banner"
+          message={t("Could not update bykit.")}
+          detail={state.error || undefined}
+        />
       ) : null}
     </article>
   );
@@ -396,12 +390,5 @@ function HarnessUpdateRow({
 function FailedUpdate({ harness, failure }: { harness: HarnessId; failure: HarnessUpdateFailure }) {
   useLocale();
   const { headline, detail } = describeHarnessUpdateFailure(harness, failure);
-  return (
-    <Alert
-      tone="danger"
-      extra={detail ? <ErrorDetails title={headline} detail={detail} /> : undefined}
-    >
-      {headline}
-    </Alert>
-  );
+  return <ErrorNotice variant="banner" message={headline} detail={detail || undefined} />;
 }

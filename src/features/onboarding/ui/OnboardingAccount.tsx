@@ -1,7 +1,7 @@
 import { t, useLocale } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { OnboardingHeading } from "./OnboardingHeading";
 import { OnboardingIllustratedStep } from "./OnboardingIllustratedStep";
 import { LoadingText } from "../../../shared/ui/LoadingText";
@@ -49,14 +49,10 @@ export function OnboardingAccount() {
               )}
             </Text>
             {failure ? (
-              <Alert
-                tone="danger"
+              <ErrorNotice
+                variant="banner"
                 title={failure.title}
-                extra={
-                  failure.detail ? (
-                    <ErrorDetails title={failure.title} detail={failure.detail} />
-                  ) : undefined
-                }
+                detail={failure.detail || undefined}
               />
             ) : null}
             <div className="onboarding-actions">

@@ -3,7 +3,8 @@ import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { errorText } from "../../../shared/lib/errors";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { LoadingText } from "../../../shared/ui/LoadingText";
@@ -170,22 +171,17 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
                     setLanguageError("");
                     void setLanguagePreference(value).catch((reason) => {
                       // Only the newest language change may report; an older reply is stale.
-                      if (attempt === languageAttempt.current) setLanguageError(String(reason));
+                      if (attempt === languageAttempt.current) setLanguageError(errorText(reason));
                     });
                   }}
                 />
               </div>
             </div>
             {languageError ? (
-              <Alert
-                tone="danger"
+              <ErrorNotice
+                variant="banner"
                 title={t("Could not change the language.")}
-                extra={
-                  <ErrorDetails
-                    title={t("Could not change the language.")}
-                    detail={languageError}
-                  />
-                }
+                detail={languageError}
               />
             ) : null}
           </div>
@@ -359,7 +355,7 @@ function Projects({
         setSelected(new Set(groupByFolder(next).map((folder) => folder.key)));
       })
       .catch((reason) => {
-        if (alive) setError({ action: "load", detail: String(reason) });
+        if (alive) setError({ action: "load", detail: errorText(reason) });
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -389,7 +385,7 @@ function Projects({
       });
       setSummary(result);
     } catch (reason) {
-      setError({ action: "import", detail: String(reason) });
+      setError({ action: "import", detail: errorText(reason) });
     } finally {
       running.current = false;
       setImporting(false);
@@ -409,7 +405,7 @@ function Projects({
       setAddedFolders((current) => [...new Set([...current, ...paths])]);
       onImported();
     } catch (reason) {
-      setError({ action: "add", detail: String(reason) });
+      setError({ action: "add", detail: errorText(reason) });
     } finally {
       running.current = false;
       setAdding(false);
@@ -446,12 +442,10 @@ function Projects({
         />
         <div className="onboarding-scroll">
           {error ? (
-            <Alert
-              tone="danger"
+            <ErrorNotice
+              variant="banner"
               title={projectsFailureTitle(error.action)}
-              extra={
-                <ErrorDetails title={projectsFailureTitle(error.action)} detail={error.detail} />
-              }
+              detail={error.detail}
             />
           ) : null}
           {loading ? (

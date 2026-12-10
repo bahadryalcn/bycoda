@@ -108,10 +108,8 @@ it("retains the form after a failed save and allows retry", async () => {
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not save the ACP agent.",
   );
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[aria-label^="Details:"]')!.click(),
-  );
-  expect(document.body.textContent).toContain("Host save failed");
+  // A short plain reason reads under the title instead of behind Details.
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Host save failed");
   expect(container.querySelector("#acp-agent-form-disclosure h3")?.textContent).toBe("Edit agent");
   expect(container.querySelector("input")?.value).toBe(config.id);
   expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
@@ -161,16 +159,13 @@ it("names the remote machine in the scope line instead of its environment id", a
   expect(container.textContent).not.toContain("host-one");
 });
 
-it("shows a load failure in details without a raw Error prefix", async () => {
+it("shows a load failure reason without a raw Error prefix", async () => {
   mock.local.mockRejectedValue(new Error("Host offline"));
   await render();
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not load the ACP agents.",
   );
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('[aria-label^="Details:"]')!.click(),
-  );
-  expect(document.body.textContent).toContain("Host offline");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Host offline");
   expect(document.body.textContent).not.toContain("Error: Host offline");
 });
 
@@ -213,16 +208,12 @@ it.each([false, true])(
         await act(async () => reject(new Error("Remove failed")));
         expect(container.querySelector('[data-state="error"]')).not.toBeNull();
         expect(container.querySelector('[data-state="done"]')).toBeNull();
-        await act(async () =>
-          container.querySelector<HTMLButtonElement>('[aria-label^="Details:"]')!.click(),
-        );
-        expect(document.body.textContent).toContain("Remove failed");
+        expect(container.querySelector('[role="alert"]')?.textContent).toContain("Remove failed");
       } else {
         expect(container.querySelector('[data-state="done"]')?.textContent).toContain("Removed");
-        await act(async () =>
-          container.querySelector<HTMLButtonElement>('[aria-label^="Details:"]')!.click(),
+        expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+          "List refresh failed",
         );
-        expect(document.body.textContent).toContain("List refresh failed");
       }
     } finally {
       clock.mockRestore();

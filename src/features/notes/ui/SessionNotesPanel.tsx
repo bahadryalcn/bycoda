@@ -3,7 +3,7 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { NoteSaveStatus } from "./NoteSaveStatus";
 import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { SessionNoteDocument, type SessionNoteSelection } from "./SessionNoteDocument";
 import { NoteTagsEditor, sameTags } from "./NoteTagsEditor";
@@ -482,18 +482,18 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
         </Popover>
       ) : null}
       {error ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
+          variant="banner"
           title={t("Could not load or update notes.")}
-          extra={<ErrorDetails title={t("Could not load or update notes.")} detail={error} />}
+          detail={error}
           action={{ label: t("Retry"), onClick: () => void refresh() }}
         />
       ) : null}
       {detailError ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
+          variant="banner"
           title={t("Could not load this note.")}
-          extra={<ErrorDetails title={t("Could not load this note.")} detail={detailError} />}
+          detail={detailError}
           action={{ label: t("Retry"), onClick: retryDetail, pending: detailRetrying }}
         />
       ) : null}
@@ -1071,11 +1071,11 @@ const PanelNoteEditor = memo(function PanelNoteEditor({
         </Alert>
       ) : null}
       {saveError ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
+          variant="banner"
           className="session-note-alert"
           title={t("Could not save note")}
-          extra={<ErrorDetails title={t("Could not save note")} detail={saveError} />}
+          detail={saveError}
           action={{
             label: t("Retry"),
             onClick: () => {

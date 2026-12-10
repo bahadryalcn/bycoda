@@ -240,6 +240,7 @@ function voiceJobsRejected(cause: unknown) {
   return {
     status: "rejected" as const,
     created: 0,
+    // ui-drift-ignore: manual-error-truncation -- Voice tool output keeps multiple validation issues within its response budget.
     error: truncateGraphemes(error, 600),
     next: "Nothing was saved, so there is no job status to read. Correct the named field or project and call give_jobs again.",
   };

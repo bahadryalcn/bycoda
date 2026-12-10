@@ -1,6 +1,5 @@
-import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import {
   finishOnboarding,
@@ -186,10 +185,10 @@ export function OnboardingHost({
         </ModalActions>
       }
     >
-      <Alert
-        tone="danger"
+      <ErrorNotice
+        variant="banner"
         title={t("Could not set up file access.")}
-        extra={<ErrorDetails title={t("Could not set up file access.")} detail={accessError} />}
+        detail={accessError}
       />
     </Modal>
   ) : guide?.view === "tour" ? (

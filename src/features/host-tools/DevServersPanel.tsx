@@ -8,7 +8,6 @@ import { Badge } from "../../shared/ui/Badge";
 import { BadgeList } from "../../shared/ui/BadgeList";
 import { InfoTooltip } from "../../shared/ui/InfoPopover";
 import { Alert } from "../../shared/ui/Alert";
-import { ErrorDetails } from "../../shared/ui/ErrorDetails";
 import { ErrorNotice } from "../../shared/ui/ErrorNotice";
 import { useConnectionErrorShownCentrally } from "../../shared/ui/connectionErrorGate";
 import { NumberField } from "../../shared/ui/NumberField";
@@ -1142,14 +1141,14 @@ function ProjectDevServersPanel({
         />
       ) : null}
       {error ? (
-        <Alert
-          tone="danger"
-          ref={actionError}
-          tabIndex={-1}
-          className="host-tool-error-payload"
-          title={t("The server action failed.")}
-          extra={<ErrorDetails title={t("The server action failed.")} detail={error} />}
-        />
+        <div ref={actionError} tabIndex={-1}>
+          <ErrorNotice
+            variant="banner"
+            className="host-tool-error-payload"
+            title={t("The server action failed.")}
+            detail={error}
+          />
+        </div>
       ) : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
       {showStart ? (

@@ -8,7 +8,7 @@ import { LoadingText } from "../../../shared/ui/LoadingText";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { IS_MAC, MOD } from "../../../platform/tauri/platform";
 import { Button } from "../../../shared/ui/Button";
 import { ListRow } from "../../../shared/ui/ListRow";
@@ -867,17 +867,15 @@ export function QuickComposer({
         />
       ) : null}
       {error ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
+          variant="banner"
           title={error.title}
+          detail={error.message || undefined}
           className="mx-3 mb-2 min-w-0 break-words"
           extra={
-            <>
-              {error.message ? <ErrorDetails title={error.title} detail={error.message} /> : null}
-              {error.recovery === "screen-recording" ? (
-                <PermissionRecoveryAction id="screen-recording" />
-              ) : null}
-            </>
+            error.recovery === "screen-recording" ? (
+              <PermissionRecoveryAction id="screen-recording" />
+            ) : undefined
           }
         />
       ) : null}

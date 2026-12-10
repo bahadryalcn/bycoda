@@ -385,9 +385,7 @@ it("shows a load error without creating an empty document on failed reads", asyn
   expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not load or update notes.",
   );
-  expect(container.querySelector('[role="alert"]')?.textContent).not.toContain("Disk unavailable");
-  await click("Details");
-  expect(document.body.textContent).toContain("Disk unavailable");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Disk unavailable");
   expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   await click("Retry");
   await click("New note");
@@ -562,11 +560,13 @@ it.each(["copy", "create"])(
     expect(stored.some((note) => note.id === own.id)).toBe(false);
     expect(body().value).toBe(draft);
     expect(container.textContent).toContain("Could not save note");
-    // The raw text sits behind Details; open it first so the failure shows as it arrives.
-    await click("Details: Could not save note");
     await click("Save as new note");
     expect(body().value).toBe(draft);
     expect(stored.some((note) => note.sourceSessionId === sessionId)).toBe(false);
+    expect(container.textContent).toContain("Could not save note");
+    act(() => {
+      button("Details: Could not save note").click();
+    });
     expect(document.body.textContent).toContain(
       failure === "copy" ? "Image copy failed" : "Recovery creation failed",
     );

@@ -12,8 +12,7 @@ import { Select } from "../../../shared/ui/Select";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { InlineAction } from "../../../shared/ui/ActionHost";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { LiveText } from "../../../shared/ui/LiveText";
@@ -1130,54 +1129,39 @@ export function NotesView({
         }}
       >
         {actionFailure ? (
-          <Alert
-            tone="danger"
+          <ErrorNotice
+            variant="banner"
             className=""
             title={t("Could not load or update notes.")}
-            extra={
-              <ErrorDetails
-                title={t("Could not load or update notes.")}
-                detail={actionFailure.message}
-              />
+            detail={actionFailure.message}
+            action={
+              actionFailure.retry
+                ? {
+                    label: t("Retry"),
+                    pending:
+                      actionFailure.kind === "create"
+                        ? creating
+                        : actionFailure.kind === "chat"
+                          ? addingToChat
+                          : bulkRunning,
+                    onClick: () => actionFailure.retry?.(),
+                  }
+                : undefined
             }
-          >
-            {actionFailure.retry ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                loading={
-                  actionFailure.kind === "create"
-                    ? creating
-                    : actionFailure.kind === "chat"
-                      ? addingToChat
-                      : bulkRunning
-                }
-                onClick={() => actionFailure.retry?.()}
-                className="underline"
-              >
-                {t("Retry")}
-              </Button>
-            ) : null}
-            <Button variant="ghost" size="sm" type="button" onClick={() => setActionFailure(null)}>
-              {t("Dismiss")}
-            </Button>
-          </Alert>
+            secondaryAction={{ label: t("Dismiss"), onClick: () => setActionFailure(null) }}
+          />
         ) : null}
         {[...drafts]
           .filter(([id, draft]) => id !== selectedId && draft.error)
           .map(([id, draft]) => (
-            <Alert
-              tone="danger"
+            <ErrorNotice
+              variant="banner"
               key={id}
               className=""
               title={t("Could not save note")}
-              extra={<ErrorDetails title={t("Could not save note")} detail={draft.error ?? ""} />}
-            >
-              <Button variant="ghost" size="sm" type="button" onClick={() => setSelectedId(id)}>
-                {t("Recover draft")}
-              </Button>
-            </Alert>
+              detail={draft.error ?? ""}
+              action={{ label: t("Recover draft"), onClick: () => setSelectedId(id) }}
+            />
           ))}
         {loading && notes.length === 0 ? (
           <SurfaceLoading className="min-h-0 flex-1" title={t("Loading notes…")} />
@@ -1396,24 +1380,13 @@ export function NotesView({
             </Text>
           ) : null}
           {detailError ? (
-            <Alert
-              tone="danger"
+            <ErrorNotice
+              variant="banner"
               className=""
               title={t("Could not load or update notes.")}
-              extra={
-                <ErrorDetails title={t("Could not load or update notes.")} detail={detailError} />
-              }
-            >
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                loading={detailRetrying}
-                onClick={retryDetail}
-              >
-                {t("Retry")}
-              </Button>
-            </Alert>
+              detail={detailError}
+              action={{ label: t("Retry"), pending: detailRetrying, onClick: retryDetail }}
+            />
           ) : null}
           {detailLoading && !selected ? (
             <SurfaceLoading className="flex-1" title={t("Loading note…")} />
@@ -2266,31 +2239,23 @@ function NoteEditor({
             </div>
           </Text>
           {saveError ? (
-            <Alert
-              tone="danger"
+            <ErrorNotice
+              variant="banner"
               className="note-detail-error"
               title={t("Could not save note")}
-              extra={<ErrorDetails title={t("Could not save note")} detail={saveError} />}
-            >
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                loading={saveAction === "retry"}
-                disabled={recovering || (saving && saveAction !== "retry")}
-                disabledReason={recovering ? t("Saving recovery copy…") : t("Saving…")}
-                onClick={() => void saveFromAction("retry")}
-                underline="rest"
-                className="shrink-0"
-              >
-                {t("Retry")}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                loading={recovering}
-                disabled={saving}
-                onClick={async () => {
+              detail={saveError}
+              action={{
+                label: t("Retry"),
+                pending: saveAction === "retry",
+                disabled: recovering || (saving && saveAction !== "retry"),
+                disabledReason: recovering ? t("Saving recovery copy…") : t("Saving…"),
+                onClick: () => void saveFromAction("retry"),
+              }}
+              secondaryAction={{
+                label: t("Save as new note"),
+                pending: recovering,
+                disabled: saving,
+                onClick: async () => {
                   if (recoveringRef.current) return;
                   const work = inputOwner.operation("recovery-copy");
                   if (!work) {
@@ -2323,11 +2288,9 @@ function NoteEditor({
                     setRecovering(false);
                     work();
                   }
-                }}
-              >
-                {t("Save as new note")}
-              </Button>
-            </Alert>
+                },
+              }}
+            />
           ) : null}
         </header>
         <Tabs

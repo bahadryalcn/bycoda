@@ -34,7 +34,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { sanitizeConnectionError } from "../model/remoteConnection";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Plus } from "../../../shared/ui/icons";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import {
   connectMachine,
   refreshRemoteMachines,
@@ -861,9 +861,11 @@ ${next.error}`
         />
       )}
       {error && !adding && !removing && !errorShownOnRow ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
+          variant="banner"
           title={!busy && retryMachine ? retryMachine.name : undefined}
+          message={errorParts.reason}
+          detail={errorParts.cause}
           action={
             !busy && retryMachine
               ? { label: t("Retry connection"), onClick: () => void begin(retryMachine) }
@@ -874,14 +876,7 @@ ${next.error}`
               ? { label: t("Edit name and address…"), onClick: () => startEdit(retryMachine) }
               : undefined
           }
-          extra={
-            errorParts.cause ? (
-              <ErrorDetails title={errorParts.reason} detail={errorParts.cause} />
-            ) : undefined
-          }
-        >
-          {errorParts.reason}
-        </Alert>
+        />
       ) : null}
       {notice && (
         <Alert tone="success" onDismiss={() => setNotice("")}>

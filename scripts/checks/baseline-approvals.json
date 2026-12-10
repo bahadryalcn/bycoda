@@ -1,20 +1,6 @@
 {
   "approvals": [
     {
-      "baseline": "ui-drift-baseline.json",
-      "rule": "manual-error-surface",
-      "from": 0,
-      "to": 58,
-      "reason": "New rule records existing error surfaces that wire ErrorDetails through their props before migration to ErrorNotice."
-    },
-    {
-      "baseline": "ui-drift-baseline.json",
-      "rule": "manual-error-truncation",
-      "from": 0,
-      "to": 3,
-      "reason": "New rule records existing call sites that truncate error text before applying the shared presentation policy."
-    },
-    {
       "baseline": "ui-vocabulary-baseline.json",
       "rule": "shared-components",
       "from": 408,

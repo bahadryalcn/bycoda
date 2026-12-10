@@ -160,9 +160,9 @@ describe("onboarding account step", () => {
   it("returns to the step with the error and keeps Continue on failure", async () => {
     account.state = { phase: "signed-out", notice: "sign-in-failed", message: "Network down" };
     await render();
-    // The translated title is visible; the raw host message stays behind Details.
+    // The translated title leads; a short plain host reason reads under it, not behind Details.
     expect(text()).toContain("Sign-in did not finish. Try again.");
-    expect(text()).not.toContain("Network down");
+    expect(text()).toContain("Network down");
     expect(text()).toContain("Continue");
     account.state = { phase: "signed-out", notice: "declined", message: null };
     await render();

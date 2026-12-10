@@ -37,8 +37,7 @@ import { DeviceNotices } from "./ui/DeviceNotices";
 import { DEVICE_STILL_MIN_GAP_MS } from "../../shared/model/host-contracts/native-devices";
 import { LoadingText } from "../../shared/ui/LoadingText";
 import { Button } from "../../shared/ui/Button";
-import { Alert } from "../../shared/ui/Alert";
-import { ErrorDetails } from "../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../shared/ui/ErrorNotice";
 import { FailureState } from "../../shared/ui/FailureState";
 import { useConnectionErrorShownCentrally } from "../../shared/ui/connectionErrorGate";
 import { Progress } from "../../shared/ui/Progress";
@@ -1452,8 +1451,9 @@ function DevicePanelSurface({
     >
       {shownError && !discoveryShownCentrally && status && (
         <div className="device-panel-error">
-          <Alert
-            tone="danger"
+          <ErrorNotice
+            variant="banner"
+            detail={shownError}
             title={
               readableDeviceError(shownError) ??
               (discoveryError
@@ -1464,7 +1464,6 @@ function DevicePanelSurface({
                     ? t("Device screen unavailable")
                     : t("Device action failed"))
             }
-            extra={<ErrorDetails detail={shownError} />}
           />
         </div>
       )}

@@ -268,14 +268,9 @@ async function typeQuery(query: string) {
     input.focus();
   });
 }
-/** The failure alert names the failure; the raw error sits behind its Details link. */
-async function openFailureDetails() {
-  await act(async () =>
-    [...host.querySelectorAll<HTMLButtonElement>('[role="alert"] button')]
-      .find((button) => button.textContent === "Details")!
-      .click(),
-  );
-  return document.body.textContent ?? "";
+/** The failure alert names the failure; a short plain reason reads under it, not behind Details. */
+function failureText() {
+  return host.querySelector('[role="alert"]')?.textContent ?? "";
 }
 
 it("searches remote filenames and enables the owning-host content route in Files", async () => {
@@ -299,7 +294,7 @@ it("shows remote filename-read failure and retries its listing", async () => {
   await render(cwd);
   await typeQuery("needle");
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("Search failed");
-  expect(await openFailureDetails()).toContain("Owning computer disconnected");
+  expect(failureText()).toContain("Owning computer disconnected");
   await act(async () =>
     [...host.querySelectorAll<HTMLButtonElement>('[role="alert"] button')]
       .find((button) => button.textContent === "Retry")!
@@ -460,7 +455,7 @@ it("keeps file index failures scoped to All and Files", async () => {
       expect(host.textContent).not.toContain("Search failed");
     else expect(host.textContent).toContain("Search failed");
   }
-  expect(await openFailureDetails()).toContain("File index offline");
+  expect(failureText()).toContain("File index offline");
 });
 
 it("opens contextual conversation search then broadens in the same surface without losing text", async () => {

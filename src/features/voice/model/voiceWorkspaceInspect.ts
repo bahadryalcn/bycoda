@@ -1,4 +1,5 @@
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
+import { errorHeadline } from "../../../shared/ui/errorPresentation";
 import { sameProjectPath } from "../../projects/public/recents";
 import type { TodayData } from "../../today";
 import type { VoiceWorkspaceProject, VoiceWorkspaceResult } from "./voiceWorkspaceActions";
@@ -280,7 +281,7 @@ export function createVoiceInspect(registry: {
         action,
         status: "completed",
         servers,
-        ...(loaded?.error ? { error: truncateGraphemes(loaded.error, 200) } : {}),
+        ...(loaded?.error ? { error: errorHeadline(loaded.error) } : {}),
         partial: loaded === undefined || loaded.partial === true,
       };
     }

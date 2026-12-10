@@ -562,11 +562,11 @@ describe("orchestration composer and card", () => {
     expect(start.getAttribute("aria-disabled")).toBe("true");
     expect(start.getAttribute("aria-busy")).toBe("true");
     await act(async () => fail(new Error("Approval unavailable")));
-    // A translated title leads; the raw Host text sits behind Details, not in the line.
+    // A translated title leads; a short plain Host reason reads under it, not behind Details.
     const alert = container.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain("Could not start orchestration");
-    expect(alert?.textContent).not.toContain("Approval unavailable");
-    expect(alert?.textContent).toContain("Details");
+    expect(alert?.textContent).toContain("Approval unavailable");
+    expect(alert?.textContent).not.toContain("Details");
     expect(container.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe(
       "Retained instructions\n".repeat(20),
     );

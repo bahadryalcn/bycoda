@@ -281,9 +281,10 @@ describe("onboarding workflow", () => {
   it("reports a failed discovery and still allows adding a folder", async () => {
     mock.discover.mockRejectedValue(new Error("Access denied"));
     await projects();
-    // The translated title is visible; the raw error stays behind Details.
+    // The translated title leads; a short plain reason reads under it without an Error prefix.
     expect(container.textContent).toContain("Could not read this computer’s conversation history.");
-    expect(container.textContent).not.toContain("Access denied");
+    expect(container.textContent).toContain("Access denied");
+    expect(container.textContent).not.toContain("Error:");
     await click("Choose project folders");
     expect(mock.remember).toHaveBeenCalledWith("G:/new-project");
     expect(onImported).toHaveBeenCalledOnce();
@@ -514,7 +515,8 @@ describe("onboarding workflow", () => {
     mock.language.mockRejectedValueOnce(new Error("Save failed"));
     await click("Switch language");
     expect(container.textContent).toContain("Could not change the language.");
-    expect(container.textContent).not.toContain("Save failed");
+    expect(container.textContent).toContain("Save failed");
+    expect(container.textContent).not.toContain("Error:");
     await click("Continue");
     expect(container.textContent).not.toContain("Could not change the language.");
   });
