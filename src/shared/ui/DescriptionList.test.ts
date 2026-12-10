@@ -119,3 +119,11 @@ it("keeps inline-size containment off auto-repeating grids for WebKit compatibil
   const nonAutoRule = /^\.root:not\(\.auto\)\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
   expect(nonAutoRule).toContain("container-type: inline-size");
 });
+
+it("uses muted ink for terms so labels visually recede behind values", () => {
+  const css = readFileSync("src/shared/ui/DescriptionList.module.css", "utf8");
+  const termRule = /^\.term\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+  const valueRule = /^\.value\s*\{([^}]*)\}/m.exec(css)?.[1] ?? "";
+  expect(termRule).toContain("var(--ui-text-muted)");
+  expect(valueRule).toContain("var(--foreground)");
+});

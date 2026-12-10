@@ -382,7 +382,7 @@ import { LiveAgentsPreview } from "../../features/sessions/ui/LiveAgentsPreview"
 import { ProjectRail } from "./ProjectRail";
 import { SidebarAccountFooter } from "./SidebarAccountFooter";
 import { SidebarUsageSlot } from "./SidebarUsageSlot";
-import { ActionHost, InlineAction } from "../../shared/ui/ActionHost";
+import { actionContentAttributes, ActionHost, InlineAction } from "../../shared/ui/ActionHost";
 import { detailTooltipFrame, Tooltip, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { LoadingText } from "../../shared/ui/LoadingText";
 import { PaneHeader } from "../../shared/ui/PaneHeader";
@@ -5793,15 +5793,6 @@ function SessionSearchText({ text }: { text: string }) {
 /** How long a still press takes to start selecting. */
 const LONG_PRESS_MS = 450;
 
-/** Hover actions overlay a compact row's time; the time keeps one 20px column per action. */
-const YIELD_WIDTH = [
-  "",
-  "pointer-fine:w-5",
-  "pointer-fine:w-10",
-  "pointer-fine:w-15",
-  "pointer-fine:w-20",
-];
-
 // Rows are built inside SessionListWindow's render callback, which the compiler does not memoize,
 // so without this every visible card re-runs whenever the row renderer changes.
 // oxlint-disable-next-line bycoda/compiler-owns-memo -- rows come from a render callback the compiler does not memoize
@@ -6645,8 +6636,11 @@ const SessionCard = memo(function SessionCard({
       {linkedUpdateDot}
       {timeYields ? (
         <span
-          data-action-yield=""
-          className={`flex shrink-0 justify-end ${YIELD_WIDTH[trailingActionCount]}`}
+          data-session-time-yield=""
+          {...actionContentAttributes(
+            { phase: "rest", hide: "screen-reader" },
+            "flex shrink-0 justify-end",
+          )}
         >
           {status}
         </span>
@@ -6658,7 +6652,7 @@ const SessionCard = memo(function SessionCard({
   const rowCommands = (
     <span
       data-session-row-actions
-      data-action-slot={timeYields || compact ? "collapse" : undefined}
+      data-action-slot="collapse"
       className={`relative flex shrink-0 items-center ${compact ? "" : "gap-0"}`}
     >
       {pinAction()}
@@ -6846,8 +6840,10 @@ const SessionCard = memo(function SessionCard({
               <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
                 <SessionSearchText text={projectLabel} />
               </Text>
-              {rowCommands}
-              {statusSlot}
+              <span className="flex shrink-0 items-center">
+                {rowCommands}
+                {statusSlot}
+              </span>
             </Text>
           ) : null}
           <span
@@ -6964,8 +6960,12 @@ const SessionCard = memo(function SessionCard({
               </Button>
             )}
             {compact ? actions : null}
-            {projectLine ? null : rowCommands}
-            {projectLine ? null : statusSlot}
+            {projectLine ? null : (
+              <span className="flex shrink-0 items-center">
+                {rowCommands}
+                {statusSlot}
+              </span>
+            )}
           </span>
           {!compact
             ? metaLine(
@@ -7052,7 +7052,13 @@ const SessionCard = memo(function SessionCard({
           id={detailId}
           restoreFocus={false}
         >
-          <Text as="p" size="secondary" weight="medium" className="min-w-0 break-words">
+          <Text
+            as="p"
+            size="secondary"
+            tone="primary"
+            weight="medium"
+            className="min-w-0 break-words"
+          >
             {title}
           </Text>
           <DescriptionList size="sm" className="mt-2">
