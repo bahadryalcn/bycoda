@@ -6545,14 +6545,18 @@ const SessionCard = memo(function SessionCard({
         role="img"
         aria-label={remoteLabel}
         size="caption"
-        tone="secondary"
+        tone="muted"
         className="flex shrink-0"
       >
         <MachineIcon className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
       </Text>
     ) : null;
   const providerMarks = showModel ? (
-    <span data-session-row-model className="flex shrink-0">
+    <span
+      data-session-row-model
+      data-provider-active={isSelected || isActive ? "true" : "false"}
+      className="flex shrink-0"
+    >
       {/* A one-line row leads with the current provider only; its details list the earlier ones. */}
       <SessionProviderMarks history={providerHistory} maximum={compact ? 1 : detailed ? 6 : 4} />
     </span>
@@ -6563,7 +6567,7 @@ const SessionCard = memo(function SessionCard({
       <Text
         data-session-row-branch
         size="caption"
-        tone="secondary"
+        tone="muted"
         // Beside the date of an "All sessions" row the branch gives way first, but keeps room
         // for a short name such as "main"; past that a "worked" duration truncates. The large
         // factor keeps the neighbour's share below a layout unit, so it gets no early ellipsis.
@@ -6805,7 +6809,7 @@ const SessionCard = memo(function SessionCard({
             <Text
               data-session-row-project
               size="caption"
-              tone="secondary"
+              tone="muted"
               className="relative flex min-h-5 min-w-0 items-center gap-1.5"
             >
               <span data-session-project-mark className="flex shrink-0">
@@ -6904,16 +6908,21 @@ const SessionCard = memo(function SessionCard({
                   lines={1}
                   expandable={false}
                   size="secondary"
-                  tone="primary"
-                  // A one-line row is plain text. The open row and a row that needs the user earn
-                  // the weight; a running row already shows its activity mark.
+                  tone={
+                    isActive ||
+                    isSelected ||
+                    (!idle && !working && statusKind !== "opening" && statusKind !== "draft")
+                      ? "primary"
+                      : "muted"
+                  }
+                  // Only the active/selected row or a row needing attention earns bold weight;
+                  // resting unselected rows stay calm so the list scans effortlessly.
                   weight={
-                    compact &&
-                    !isActive &&
-                    !isSelected &&
-                    (idle || working || statusKind === "opening" || statusKind === "draft")
-                      ? "regular"
-                      : "medium"
+                    isActive || isSelected
+                      ? "semibold"
+                      : !idle && !working && statusKind !== "opening" && statusKind !== "draft"
+                        ? "medium"
+                        : "regular"
                   }
                   leading="snug"
                   className="min-w-0 flex-1"
@@ -6962,7 +6971,7 @@ const SessionCard = memo(function SessionCard({
               data-session-row-worked
               className="flex min-h-5 min-w-0 items-center justify-between gap-1.5"
             >
-              <Text truncate size="caption" tone="secondary">
+              <Text truncate size="caption" tone="muted">
                 {activityText}
               </Text>
               {providerMarks}

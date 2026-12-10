@@ -65,7 +65,7 @@ export type TextRoles = {
   tone?: TextTone;
   /** Fixed-width text for technical identifiers and addresses. */
   family?: "mono";
-  weight?: "regular" | "medium";
+  weight?: "regular" | "medium" | "semibold";
   leading?: TextLeading;
   truncate?: boolean;
   /** Keep words intact, break long identifiers, or preserve input line breaks. */
@@ -119,7 +119,7 @@ export type TextProps = Omit<ComponentPropsWithRef<"span">, "ref"> & {
   /** Fixed-width text for technical identifiers and addresses. */
   family?: TextRoles["family"];
   /** Weight; unset keeps the surrounding weight. */
-  weight?: "regular" | "medium";
+  weight?: "regular" | "medium" | "semibold";
   /**
    * Line height; unset follows the size. `none` 1, `tight` 1.25, `snug` 1.375, `normal` 1.5,
    * `relaxed` 1.625, `inherit` the surrounding line height.
