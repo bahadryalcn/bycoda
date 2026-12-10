@@ -16729,5 +16729,15 @@
   "What to apply": "Yang akan diterapkan",
   "Apply without image": "Terapkan tanpa gambar",
   "Save without image": "Simpan tanpa gambar",
-  "Could not download the background image. Nothing was changed.": "Gambar latar belakang tidak dapat diunduh. Tidak ada yang berubah."
+  "Could not download the background image. Nothing was changed.": "Gambar latar belakang tidak dapat diunduh. Tidak ada yang berubah.",
+  "Main": "Utama",
+  "Provider subagent": "Subagen provider",
+  "Delegated": "Didelegasikan",
+  "Agent role": "Peran agen",
+  "1 subagent": "1 subagen",
+  "{p0} subagents": "{p0} subagen",
+  "own {p0}": "{p0} sendiri",
+  "Whole period": "Seluruh periode",
+  "Usage is limited to its newest records. Select a shorter interval.": "Penggunaan dibatasi pada catatan terbarunya. Pilih interval yang lebih pendek.",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sesi dan subagennya berasal dari buku besar penggunaan Host. Total sesi induk mencakup subagennya; waktu agen sendiri tidak menyertakannya."
 }

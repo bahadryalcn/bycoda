@@ -188,6 +188,8 @@ describe("voice usage tools", () => {
           filters: {
             provider: [],
             account: [],
+            accountKind: [],
+            actorKind: [],
             model: ["gpt-5"],
             project: [],
             group: [],

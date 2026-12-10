@@ -19,6 +19,7 @@ import { Checkbox } from "../../../shared/ui/Checkbox";
 import {
   bucketStart,
   effectiveResolution,
+  usageBreakdown,
   usageBuckets,
   usageTotals,
   type UsageBucket,
@@ -34,7 +35,12 @@ import { useUsageChartKind } from "../model/usageChartKinds";
 import { trendSeriesValues } from "../model/usageChartSeries";
 import { UsageChartKindControl } from "./UsageChartKindControl";
 import { hourCellState } from "../model/hourCell";
-import { UsageProviderIdentity, usageLabel, usageProviderLabel } from "./UsageProviderIdentity";
+import {
+  UsageProviderIdentity,
+  providerFromAccountKey,
+  usageLabel,
+  usageProviderLabel,
+} from "./UsageProviderIdentity";
 import { ModelLabel } from "../../sessions/public/ModelLabel";
 import "./UsageVisualizations.css";
 import {
@@ -47,6 +53,7 @@ import {
 } from "./UsageCharts";
 
 type Colors = ReadonlyMap<string, string>;
+const NO_COLORS: Colors = new Map();
 /** The bar chart adds a readout header above its plot; its plot is shorter by that much so switching chart type keeps the panel height. */
 const BAR_HEADER_HEIGHT = 92;
 const TREND_LINE_HEIGHT = 250;
@@ -112,8 +119,71 @@ function SeriesIdentity({ item, dimension }: { item: UsageBreakdown; dimension?:
   const label = usageProviderLabel(usageLabel(item.label));
   if (dimension === "model")
     return <ModelLabel model={item.key} harness={item.provider} name={label} />;
-  return <UsageProviderIdentity provider={item.key} label={label} />;
+  // Account series keep their provider's icon, so equal account names on two providers stay apart.
+  return (
+    <UsageProviderIdentity
+      provider={dimension === "account" ? providerFromAccountKey(item.key) : item.key}
+      label={label}
+    />
+  );
 }
+
+/** One provider account's share of an hour, interval or the whole period. */
+export type UsageContributor = { key: string; provider: string; label: string; value: number };
+
+/** Adds a sample to its account's contribution. */
+function addContributor(target: Map<string, UsageContributor>, sample: UsageSample, value: number) {
+  const entry = target.get(sample.account);
+  if (entry) entry.value += value;
+  else
+    target.set(sample.account, {
+      key: sample.account,
+      provider: sample.provider,
+      label: sample.accountLabel,
+      value,
+    });
+}
+
+/** Compact "provider · account value" list of the leading contributors, with the remainder counted. */
+export function ContributorBreakdown({
+  contributors,
+  metric,
+  limit = 4,
+}: {
+  contributors: Iterable<UsageContributor>;
+  metric: UsageMetric;
+  limit?: number;
+}) {
+  const sorted = [...contributors].filter((entry) => entry.value > 0);
+  sorted.sort((a, b) => b.value - a.value);
+  if (!sorted.length) return null;
+  return (
+    <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+      {sorted.slice(0, limit).map((entry) => (
+        <span key={entry.key} className="inline-flex min-w-0 items-center gap-1">
+          <UsageProviderIdentity
+            provider={entry.provider}
+            label={`${usageProviderLabel(entry.provider)} · ${usageLabel(entry.label)}`}
+          />
+          <Text as="strong" size="inherit" tone="primary" weight="medium">
+            {formatMetric(entry.value, metric)}
+          </Text>
+        </span>
+      ))}
+      {sorted.length > limit ? (
+        <span>{t("+{p0} records", { p0: formatNumber(sorted.length - limit) })}</span>
+      ) : null}
+    </span>
+  );
+}
+
+type TimeGroup = "none" | "provider" | "account" | "accountKind" | "actorKind";
+const timeGroupKey = (sample: UsageSample, group: Exclude<TimeGroup, "none">): string =>
+  group === "accountKind"
+    ? (sample.accountKind ?? "personal")
+    : group === "actorKind"
+      ? (sample.actorKind ?? "main")
+      : sample[group];
 
 export function UsageTrend({
   buckets,
@@ -606,11 +676,20 @@ export function HourDetails({
 }) {
   const sorted = [...(entries?.values() ?? [])].sort((a, b) => b.value - a.value);
   if (!sorted.length) return <>{t("No usage recorded in this period.")}</>;
+  const accounts = new Map<string, UsageContributor>();
+  for (const { sample, value } of sorted) addContributor(accounts, sample, value);
   return (
     <span className="usage-hour-details">
+      <ContributorBreakdown contributors={accounts.values()} metric={metric} />
       {sorted.slice(0, 6).map(({ sample, value }) => (
         <span
-          key={JSON.stringify([sample.provider, sample.model, sample.project, sample.priced])}
+          key={JSON.stringify([
+            sample.provider,
+            sample.account,
+            sample.model,
+            sample.project,
+            sample.priced,
+          ])}
           className="usage-hour-detail"
         >
           <ModelLabel model={sample.model} harness={sample.provider} />
@@ -632,11 +711,14 @@ export function TimeDistribution({
   metric,
   onSelect,
   window,
+  colors,
 }: {
   samples: UsageSample[];
   metric: UsageMetric;
   onSelect: (window: UsageWindow) => void;
   window: UsageWindow;
+  /** Provider and account colours; other groups take a stable derived colour. */
+  colors?: Colors;
 }) {
   const locale = useLocale();
   const [hourlyKind, setHourlyKind] = useUsageChartKind("hourly");
@@ -648,6 +730,9 @@ export function TimeDistribution({
     setWeekOffset(0);
   }
   const [intervalMode, setIntervalMode] = useState<"clock" | UsageResolution>("clock");
+  const [groupBy, setGroupBy] = useState<TimeGroup>("none");
+  // The hovered or focused bar; its provider and account breakdown shows under the chart.
+  const [activeBar, setActiveBar] = useState<string | null>(null);
   const hourGrid = useRef<HTMLDivElement>(null);
   const focusedHour = useRef("0:0");
   const startDay = bucketStart(window.start, "day");
@@ -666,6 +751,8 @@ export function TimeDistribution({
       label: `${String(hour).padStart(2, "0")}:00`,
       axisLabel: hour % 3 === 0 ? `${String(hour).padStart(2, "0")}:00` : undefined,
       value: 0,
+      groups: {} as Record<string, number>,
+      contributors: new Map<string, UsageContributor>(),
     }));
     const cells = new Map<string, number>();
     const daily = new Map<string, number>();
@@ -676,6 +763,11 @@ export function TimeDistribution({
       const hour = new Date(sample.at).getHours();
       const day = dayKey(sample.at);
       hours[hour].value += sample[metric];
+      if (groupBy !== "none") {
+        const group = timeGroupKey(sample, groupBy);
+        hours[hour].groups[group] = (hours[hour].groups[group] ?? 0) + sample[metric];
+      }
+      if (sample[metric] > 0) addContributor(hours[hour].contributors, sample, sample[metric]);
       cells.set(`${day}:${hour}`, (cells.get(`${day}:${hour}`) ?? 0) + sample[metric]);
       daily.set(day, (daily.get(day) ?? 0) + sample[metric]);
       if (metric === "cost" && !sample.priced && sample.tokens > 0)
@@ -685,6 +777,7 @@ export function TimeDistribution({
         const entries = details.get(key) ?? new Map();
         const identity = JSON.stringify([
           sample.provider,
+          sample.account,
           sample.model,
           sample.project,
           sample.priced,
@@ -695,33 +788,67 @@ export function TimeDistribution({
       }
     }
     return { hours, cells, daily, details, unpricedHours };
+  }, [samples, metric, groupBy]);
+  // Every group with a value, largest first; the stacked bars and the line series follow this order.
+  const groupSeries = useMemo(
+    () =>
+      groupBy === "none"
+        ? []
+        : usageBreakdown(samples, groupBy, metric).filter((row) => row[metric] > 0),
+    [samples, groupBy, metric],
+  );
+  const periodContributors = useMemo(() => {
+    const result = new Map<string, UsageContributor>();
+    for (const sample of samples)
+      if (sample[metric] > 0) addContributor(result, sample, sample[metric]);
+    return result;
   }, [samples, metric]);
   const maximum = Math.max(0, ...cells.values());
   const chronologicalResolution = effectiveResolution(
     window,
     intervalMode === "clock" ? "hour" : intervalMode,
   );
-  const intervalBars = useMemo(
-    () =>
-      usageBuckets(samples, window, chronologicalResolution, "provider", metric).buckets.map(
-        (bucket, index, all) => ({
-          key: bucket.key,
-          label: formatBucket(bucket.start, chronologicalResolution),
-          axisLabel:
-            index % Math.max(1, Math.ceil(all.length / 6)) === 0
-              ? dateTimeFormat(locale, {
-                  month: "short",
-                  day: "numeric",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hour12: false,
-                }).format(bucket.start)
-              : undefined,
-          value: bucket[metric],
-        }),
+  const intervalBars = useMemo(() => {
+    // Account buckets carry every account's share of each interval; the grouped buckets the stacks.
+    const byAccount = usageBuckets(samples, window, chronologicalResolution, "account", metric);
+    const accountLabels = new Map(byAccount.series.map((entry) => [entry.key, entry.label]));
+    const grouped =
+      groupBy === "none"
+        ? null
+        : usageBuckets(samples, window, chronologicalResolution, groupBy, metric).buckets;
+    return byAccount.buckets.map((bucket, index, all) => ({
+      key: bucket.key,
+      label: formatBucket(bucket.start, chronologicalResolution),
+      axisLabel:
+        index % Math.max(1, Math.ceil(all.length / 6)) === 0
+          ? dateTimeFormat(locale, {
+              month: "short",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: false,
+            }).format(bucket.start)
+          : undefined,
+      value: bucket[metric],
+      groups: Object.fromEntries(
+        Object.entries(grouped?.[index]?.series ?? {}).map(([key, values]) => [
+          key,
+          values[metric],
+        ]),
       ),
-    [samples, window, chronologicalResolution, metric, locale],
-  );
+      contributors: new Map(
+        Object.entries(bucket.series).map(([key, values]) => [
+          key,
+          {
+            key,
+            provider: providerFromAccountKey(key),
+            label: accountLabels.get(key) ?? key,
+            value: values[metric],
+          },
+        ]),
+      ),
+    }));
+  }, [samples, window, chronologicalResolution, metric, locale, groupBy]);
   const resolutionOptions = (["15m", "hour", "day", "week"] as const).map((value) => ({
     value,
     label: { "15m": t("15 minutes"), hour: t("Hourly"), day: t("Daily"), week: t("Weekly") }[value],
@@ -748,6 +875,10 @@ export function TimeDistribution({
   }, [defaultHour, from, dates.length, window.start, window.end]);
   const dateLabel = (at: number) => formatDate(at, { month: "short", day: "numeric" });
   const hourlyData = intervalMode === "clock" ? hours : intervalBars;
+  const grouped = groupBy !== "none" && groupSeries.length > 0;
+  const groupColor = (key: string) => usageChartColor(colors ?? NO_COLORS, key);
+  const groupName = (item: UsageBreakdown) => usageProviderLabel(usageLabel(item.label));
+  const activeDatum = hourlyData.find((datum) => datum.key === activeBar);
   const hourlyAverage = hourlyData.length
     ? hourlyData.reduce((sum, datum) => sum + datum.value, 0) / hourlyData.length
     : 0;
@@ -790,8 +921,44 @@ export function TimeDistribution({
                 onValueChange={(value) => setIntervalMode(value as "clock" | UsageResolution)}
                 options={[{ value: "clock", label: t("Hour of day") }, ...resolutionOptions]}
               />
+              <Select
+                hideLabel
+                label={t("Group by")}
+                value={groupBy}
+                onValueChange={(value) => setGroupBy(value as TimeGroup)}
+                options={[
+                  { value: "none", label: t("Total") },
+                  { value: "provider", label: t("Provider") },
+                  { value: "account", label: t("Account") },
+                  { value: "accountKind", label: t("Account type") },
+                  { value: "actorKind", label: t("Agent role") },
+                ]}
+              />
             </div>
           </div>
+          {grouped ? (
+            <div className="usage-provider-legend">
+              {groupSeries.map((item, index) => (
+                <span key={item.key} className="inline-flex min-w-0 items-center gap-1 px-1">
+                  {hourlyKind === "line" ? (
+                    <SeriesSwatch
+                      color={groupColor(item.key)}
+                      pattern={(["solid", "dash", "dot"] as const)[index % 3]}
+                    />
+                  ) : (
+                    <BarSwatch color={groupColor(item.key)} index={index} />
+                  )}
+                  {groupBy === "accountKind" || groupBy === "actorKind" ? (
+                    <Text as="span" size="caption" tone="inherit" leading="inherit">
+                      {usageLabel(item.label)}
+                    </Text>
+                  ) : (
+                    <SeriesIdentity item={item} dimension={groupBy} />
+                  )}
+                </span>
+              ))}
+            </div>
+          ) : null}
           {hourlyKind === "line" ? (
             <LineChart
               label={hourlyChartLabel}
@@ -799,29 +966,76 @@ export function TimeDistribution({
                 key: datum.key,
                 label: datum.label,
                 axisLabel: datum.axisLabel,
-                values: { value: datum.value },
+                values: grouped
+                  ? Object.fromEntries(
+                      groupSeries.map((item) => [item.key, datum.groups[item.key] ?? 0]),
+                    )
+                  : { value: datum.value },
               }))}
-              series={[
-                { key: "value", label: metricName(metric), color: "var(--accent)", area: true },
-              ]}
+              series={
+                grouped
+                  ? groupSeries.map((item, index) => ({
+                      key: item.key,
+                      label: groupName(item),
+                      color: groupColor(item.key),
+                      pattern: (["solid", "dash", "dot"] as const)[index % 3],
+                    }))
+                  : [
+                      {
+                        key: "value",
+                        label: metricName(metric),
+                        color: "var(--accent)",
+                        area: true,
+                      },
+                    ]
+              }
               height={HOURLY_LINE_HEIGHT}
               curve="linear"
               legend={false}
               formatValue={(value) => formatMetric(value, metric)}
               formatTick={(value) => formatMetricTick(value, metric)}
+              onActiveChange={(_, datum) => setActiveBar(datum?.key ?? null)}
             />
           ) : (
             <BarChart
               label={hourlyChartLabel}
               period={`${dateLabel(window.start)} – ${dateLabel(window.end - 1)}`}
-              data={hourlyData}
+              data={hourlyData.map((datum) => ({
+                key: datum.key,
+                label: datum.label,
+                axisLabel: datum.axisLabel,
+                value: datum.value,
+                ...(grouped
+                  ? { values: groupSeries.map((item) => datum.groups[item.key] ?? 0) }
+                  : {}),
+              }))}
+              {...(grouped
+                ? {
+                    stacked: true,
+                    legend: false,
+                    seriesLabels: groupSeries.map(groupName),
+                    seriesColors: groupSeries.map((item) => groupColor(item.key)),
+                  }
+                : {})}
               height={HOURLY_BAR_HEIGHT}
               formatValue={(value) => formatMetric(value, metric)}
               formatTick={(value) => formatMetricTick(value, metric)}
               averageLabel={hourlyAverageLabel}
               valueLabel={metricName(metric)}
+              onActiveChange={(datum) => setActiveBar(datum?.key ?? null)}
             />
           )}
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Text as="b" size="caption" tone="primary" weight="medium" leading="inherit">
+              {activeDatum ? activeDatum.label : t("Whole period")}
+            </Text>
+            <Text as="span" size="caption" tone="secondary" leading="inherit">
+              <ContributorBreakdown
+                contributors={(activeDatum?.contributors ?? periodContributors).values()}
+                metric={metric}
+              />
+            </Text>
+          </div>
         </section>
         {calendarDays.length >= 56 && (
           <section

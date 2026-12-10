@@ -53,11 +53,15 @@ import { modelDisplayName } from "../../sessions/public/modelDisplayName";
 import { searchRows, usageSampleStats } from "./usageOverviewStats";
 import { subscribeProjectPathsChanged } from "../../projects/model/recents";
 import {
+  accountKindLabel,
+  actorKindLabel,
+  buildSessionTree,
   durationSamples,
   effectiveResolution,
   emptyUsageFilters,
   LOCAL_USAGE_MACHINE,
   filterUsage,
+  ledgerRollupSamples,
   previousUsageWindow,
   sessionUsage,
   usageBreakdown,
@@ -69,9 +73,15 @@ import {
   type UsageFilters,
   type UsageMetric,
   type UsageResolution,
+  type UsageSample,
+  type UsageSessionTreeNode,
   type UsageTurnReport,
   type UsageWindow,
 } from "../model/usageAnalytics";
+import type {
+  UsageLedgerQueryResult,
+  UsageLedgerSessionRow,
+} from "../../../shared/model/host-contracts/usage-ledger";
 import {
   ContinuousUsageTable,
   formatMetric,
@@ -83,7 +93,12 @@ import { Contribution, TimeDistribution, UsageShare, UsageTrend } from "./UsageV
 import { usageColorMap } from "../model/usageColors";
 import { QuotaHistory } from "./UsageQuotaHistory";
 import { UsageRecordedSessions } from "./UsageRecordedSessions";
-import { usageLabel, usageProviderLabel, UsageProviderIdentity } from "./UsageProviderIdentity";
+import {
+  usageAccountLabel,
+  usageLabel,
+  usageProviderLabel,
+  UsageProviderIdentity,
+} from "./UsageProviderIdentity";
 import { useRateLimitHistory } from "../../providers/model/rateLimitHistory";
 import "./UsageAnalytics.css";
 
@@ -123,6 +138,9 @@ type Load = {
   prices?: ModelPrices | null;
   usage: AccountUsage[];
   turns: UsageTurnReport | null;
+  /** This machine's Host usage ledger; null when the Host has none, so the provider logs and turns stand in. */
+  ledger: UsageLedgerQueryResult | null;
+  ledgerKey: string;
   failed: number;
   turnsFailed: boolean;
   reportsStale: boolean;
@@ -136,6 +154,8 @@ const initialLoad: Load = {
   turnsKey: "",
   usage: [],
   turns: null,
+  ledger: null,
+  ledgerKey: "",
   failed: 0,
   turnsFailed: false,
   reportsStale: false,
@@ -143,6 +163,34 @@ const initialLoad: Load = {
   refreshedAt: 0,
   error: null,
 };
+/** A Host answer is used as a ledger only when it carries the ledger's lists. */
+function validLedger(ledger: UsageLedgerQueryResult | null | undefined) {
+  return ledger && Array.isArray(ledger.rollups) && Array.isArray(ledger.sessions) ? ledger : null;
+}
+/** The key a sample groups under; legacy samples have no account type or agent role yet. */
+function dimensionKey(sample: UsageSample, dimension: UsageDimension): string {
+  if (dimension === "accountKind") return sample.accountKind ?? "personal";
+  if (dimension === "actorKind") return sample.actorKind ?? "main";
+  return sample[dimension];
+}
+/** Sessions active inside the window; the ledger is read from the previous window's start for the comparison. */
+// shortcut: a session overlapping the window edge keeps its whole-window totals; upgrade with a per-window session query.
+const sessionsInWindow = (sessions: readonly UsageLedgerSessionRow[], window: UsageWindow) =>
+  sessions.filter((row) => row.lastActivityAt >= window.start && row.startedAt < window.end);
+/** Keeps the tree roots whose own session or any subagent matches the search. */
+function searchTree(
+  nodes: UsageSessionTreeNode[],
+  query: string,
+  locale: string,
+): UsageSessionTreeNode[] {
+  const needle = query.trim().toLocaleLowerCase(locale);
+  if (!needle) return nodes;
+  const matches = (node: UsageSessionTreeNode): boolean =>
+    `${node.title} ${node.subagentLabel ?? ""} ${node.project} ${node.accountLabel}`
+      .toLocaleLowerCase(locale)
+      .includes(needle) || node.children.some(matches);
+  return nodes.filter(matches);
+}
 // A custom range keeps its own window; relative presets share their calendar math with the voice report.
 const presetWindow = (preset: Preset, now: number): UsageWindow =>
   usagePresetWindow(preset === "custom" ? "today" : preset, now);
@@ -252,9 +300,12 @@ export function UsageOverview({
     since,
     `${interval.end}:${reload}:${refresh}`,
     !limitsOnly && view !== "limits",
+    interval.end,
   );
   const otherMachines = machineUsage.machines;
-  const localReady = load.reportsKey === queryKey && load.turnsKey === queryKey;
+  const localReady =
+    load.reportsKey === queryKey && load.turnsKey === queryKey && load.ledgerKey === queryKey;
+  const ledger = validLedger(load.ledger);
   const refreshing = !limitsOnly && (!localReady || machineUsage.loading);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- synchronizes external account reports with the selected interval and ignores superseded results
   useEffect(() => {
@@ -309,6 +360,14 @@ export function UsageOverview({
         refreshedAt: previous.reportsKey === queryKey ? Date.now() : previous.refreshedAt,
       }));
     });
+    void sources.ledger.then((nextLedger) => {
+      if (cancelled) return;
+      setLoad((previous) => ({
+        ...previous,
+        ledger: validLedger(nextLedger),
+        ledgerKey: queryKey,
+      }));
+    });
     return () => {
       cancelled = true;
     };
@@ -318,19 +377,36 @@ export function UsageOverview({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens for external project path changes to refresh usage grouping
   useEffect(() => subscribeProjectPathsChanged(() => setGroupRevision((value) => value + 1)), []);
   const groupFor = useMemo(() => railGroupLookup(), [load, lock, groupRevision]);
-  const samples = useMemo(
-    () =>
-      usageSamples(
-        [...load.usage, ...machineUsage.usage].map(({ account, rows, machine }) => ({
-          account,
-          machine,
-          rows: rows.filter((row) => !row.project || !isProjectLockedIn(lock, row.project)),
-        })),
+  // The Host ledger carries tokens, cost and agent time for every provider, account and role. Without
+  // it this machine falls back to the provider logs plus recorded turns; older remote Hosts send rows.
+  const samples = useMemo(() => {
+    const visible = (project: string) => !project || !isProjectLockedIn(lock, project);
+    const ledgers = [
+      ...(ledger ? [{ machine: LOCAL_USAGE_MACHINE, ledger }] : []),
+      ...machineUsage.ledgerResults,
+    ];
+    return [
+      ...usageSamples(
+        [...(ledger ? [] : load.usage), ...machineUsage.usage].map(
+          ({ account, rows, machine }) => ({
+            account,
+            machine,
+            rows: rows.filter((row) => visible(row.project)),
+          }),
+        ),
         pricing,
         groupFor,
       ),
-    [load.usage, machineUsage.usage, lock, pricing, groupFor],
-  );
+      ...ledgers.flatMap((entry) =>
+        ledgerRollupSamples(
+          entry.ledger.rollups.filter((row) => visible(row.project)),
+          pricing,
+          groupFor,
+          entry.machine,
+        ),
+      ),
+    ];
+  }, [ledger, load.usage, machineUsage.usage, machineUsage.ledgerResults, lock, pricing, groupFor]);
   const turns = useMemo(
     () =>
       load.turns?.turns.filter((turn) => !turn.project || !isProjectLockedIn(lock, turn.project)) ??
@@ -364,30 +440,81 @@ export function UsageOverview({
     () => filterUsage(samples, filters, previousUsageWindow(window)),
     [samples, filters, window],
   );
+  // Ledger rollups already carry agent time; recorded turns add it only without a ledger.
   const runtime = useMemo(
     () =>
-      durationSamples(turns, window, filters, groupFor).map((sample) => ({
+      (ledger ? [] : durationSamples(turns, window, filters, groupFor)).map((sample) => ({
         ...sample,
         accountLabel:
           accounts.find((account) => `${account.provider}:${account.id}` === sample.account)
             ?.label ?? sample.accountLabel,
       })),
-    [turns, window, filters, groupFor, accounts],
+    [ledger, turns, window, filters, groupFor, accounts],
   );
   const sessions = useMemo(
     () => sessionUsage(turns, window, filters, pricing, groupFor),
     [turns, window, filters, pricing, groupFor],
   );
+  // Parent -> subagent sessions of every machine whose Host has a ledger; null keeps the turn-based table.
+  // When only a remote machine has a ledger, local legacy turns are converted into top-level tree nodes so nothing disappears.
+  const ledgerSessionTree = useMemo(() => {
+    const ledgers = [
+      ...(ledger ? [{ machine: LOCAL_USAGE_MACHINE, ledger }] : []),
+      ...machineUsage.ledgerResults,
+    ];
+    if (!ledgers.length) return null;
+    const fromLedgers = ledgers.flatMap((entry) =>
+      buildSessionTree(
+        sessionsInWindow(entry.ledger.sessions, window).filter(
+          (row) => !row.project || !isProjectLockedIn(lock, row.project),
+        ),
+        filters,
+        pricing,
+        groupFor,
+        entry.machine,
+      ),
+    );
+    if (ledger || !sessions.length) return fromLedgers;
+    const localFallback = buildSessionTree(
+      sessions.map((row) => ({
+        sessionId: row.key,
+        parentSessionId: null,
+        title: row.title,
+        project: row.project,
+        provider: row.provider,
+        accountId: "default",
+        accountLabel: "Default account",
+        accountKind: "personal" as const,
+        actorKind: "main" as const,
+        subagentLabel: null,
+        model: "",
+        turns: row.turns,
+        timedTurns: row.timedTurns,
+        meteredTurns: row.meteredTurns,
+        durationMs: row.duration,
+        input: row.input,
+        output: row.output,
+        cacheRead: row.cacheRead,
+        cacheWrite5m: row.cacheWrite,
+        cacheWrite1h: 0,
+        startedAt: window.start,
+        lastActivityAt: window.end,
+      })),
+      filters,
+      pricing,
+      groupFor,
+      LOCAL_USAGE_MACHINE,
+    );
+    return [...localFallback, ...fromLedgers];
+  }, [ledger, machineUsage.ledgerResults, sessions, window, lock, filters, pricing, groupFor]);
   const chartSamples = useMemo(() => [...filtered, ...runtime], [filtered, runtime]);
   const actualResolution = effectiveResolution(window, resolution);
   const chart = useMemo(
     () => usageBuckets(chartSamples, window, actualResolution, dimension, metric),
     [chartSamples, window, actualResolution, dimension, metric],
   );
-  const totals = useMemo(
-    () => ({ ...usageTotals(filtered), duration: usageTotals(runtime).duration }),
-    [filtered, runtime],
-  );
+  // Provider-log samples carry no agent time, so the sum over both lists counts each figure once.
+  const totals = useMemo(() => usageTotals(chartSamples), [chartSamples]);
   const previousTotals = useMemo(() => usageTotals(previous), [previous]);
   const breakdown = useMemo(
     () => usageBreakdown(chartSamples, dimension, metric),
@@ -435,7 +562,14 @@ export function UsageOverview({
     const modelProviders = new Map<string, (typeof samples)[number]["provider"]>();
     for (const s of [...samples, ...runtime]) {
       result.provider.set(s.provider, usageProviderLabel(s.provider));
-      result.account.set(s.account, `${usageProviderLabel(s.provider)} · ${s.accountLabel}`);
+      result.account.set(
+        s.account,
+        `${usageProviderLabel(s.provider)} · ${usageAccountLabel(s.accountLabel)}`,
+      );
+      const accountKind = s.accountKind ?? "personal";
+      result.accountKind.set(accountKind, s.accountKindLabel ?? accountKindLabel(accountKind));
+      const actorKind = s.actorKind ?? "main";
+      result.actorKind.set(actorKind, s.actorKindLabel ?? actorKindLabel(actorKind));
       modelProviders.set(s.model, s.provider);
       result.project.set(s.project, s.projectLabel);
       result.group.set(s.group, s.groupLabel);
@@ -499,6 +633,8 @@ export function UsageOverview({
   const names: Record<keyof UsageFilters, string> = {
     provider: t("Provider"),
     account: t("Account"),
+    accountKind: t("Account type"),
+    actorKind: t("Agent role"),
     project: t("Project"),
     model: t("Model"),
     group: t("Workspace"),
@@ -523,7 +659,7 @@ export function UsageOverview({
   const matchedRows = useMemo(() => {
     const providersByRow = new Map<string, Set<string>>();
     for (const sample of chartSamples) {
-      const key = sample[dimension];
+      const key = dimensionKey(sample, dimension);
       const providers = providersByRow.get(key) ?? new Set<string>();
       providers.add(sample.provider);
       providersByRow.set(key, providers);
@@ -545,6 +681,10 @@ export function UsageOverview({
         (row) => !selectedSession || row.key === selectedSession,
       ),
     [sessions, deferredSearch, locale, selectedSession],
+  );
+  const sessionTree = useMemo(
+    () => (ledgerSessionTree ? searchTree(ledgerSessionTree, deferredSearch, locale) : undefined),
+    [ledgerSessionTree, deferredSearch, locale],
   );
   const turnRows = useMemo(
     () =>
@@ -576,19 +716,26 @@ export function UsageOverview({
         : [],
     [selectedSession, turns, window, filters, pricing, groupFor, locale],
   );
-  const hasCachedUsage = load.usage.some(({ rows }) => rows.length > 0);
+  const hasCachedUsage = load.usage.some(({ rows }) => rows.length > 0) || !!ledger?.rollups.length;
   const firstLoad = !load.refreshedAt && !hasCachedUsage && !load.turns?.turns.length;
+  // With a ledger the provider logs and recorded turns only back the legacy views, so their failures do not hide it.
   const unavailable =
     !firstLoad &&
+    !ledger &&
     ((!!load.error && !hasCachedUsage && !load.turns?.turns.length) ||
       (!accounts.length && load.turnsFailed && !load.turns));
-  const stale = load.reportsStale || load.turnsStale;
-  const partial = !unavailable && (load.failed > 0 || load.turnsFailed || !!load.turns?.truncated);
+  const stale = !ledger && (load.reportsStale || load.turnsStale);
+  const partial =
+    !unavailable &&
+    (ledger
+      ? ledger.coverage.truncatedRollups || ledger.coverage.truncatedSessions
+      : load.failed > 0 || load.turnsFailed || !!load.turns?.truncated);
   const hasFilteredData = filtered.length > 0 || runtime.length > 0;
   const showAnalytics = !firstLoad && !unavailable;
   // True zero usage or an empty filter result: one empty state stands in for every panel.
   const isEmptyPeriod = showAnalytics && !refreshing && !hasFilteredData && !partial;
-  const metricUnavailable = metric === "duration" && load.turns === null;
+  const durationUnavailable = !ledger && load.turns === null;
+  const metricUnavailable = metric === "duration" && durationUnavailable;
   const refreshData = () => {
     if (refreshing) return;
     if (preset !== "custom") setInterval(presetWindow(preset, Date.now()));
@@ -638,9 +785,9 @@ export function UsageOverview({
           {metricName(key)}
         </Text>
         <Text as="strong" size="heading" tone="primary" weight="medium" leading="inherit">
-          {!(key === "duration" ? load.turnsKey : load.reportsKey) ||
-          (key !== "duration" && !!load.error && !filtered.length) ||
-          (key === "duration" && load.turns === null) ||
+          {!(ledger ? load.ledgerKey : key === "duration" ? load.turnsKey : load.reportsKey) ||
+          (!ledger && key !== "duration" && !!load.error && !filtered.length) ||
+          (key === "duration" && durationUnavailable) ||
           (key === "cost" && unpriced.length > 0 && pricedTokens === 0)
             ? "—"
             : `${key === "cost" && unpriced.length ? "≥ " : ""}${formatMetric(totals[key], key)}`}
@@ -925,18 +1072,22 @@ export function UsageOverview({
         )}
       {view !== "limits" && partial && (
         <Alert tone="warning">
-          {(load.failed > 0 || stale) &&
+          {!ledger &&
+            (load.failed > 0 || stale) &&
             (stale
               ? t("Previous usage remains visible. Some sources could not be refreshed.")
               : t("Some account logs could not be read. Totals are partial."))}
-          {load.turnsFailed && (
+          {ledger && (ledger.coverage.truncatedRollups || ledger.coverage.truncatedSessions) && (
+            <p>{t("Usage is limited to its newest records. Select a shorter interval.")}</p>
+          )}
+          {!ledger && load.turnsFailed && (
             <p>
               {t(
                 "Recorded session logs could not be read. Duration and session totals may be incomplete.",
               )}
             </p>
           )}
-          {load.turns?.truncated ? (
+          {!ledger && load.turns?.truncated ? (
             <p>
               {t("Session data is limited to the latest 50,000 turns. Select a shorter interval.")}
             </p>
@@ -1067,6 +1218,8 @@ export function UsageOverview({
                     [
                       "provider",
                       "account",
+                      "accountKind",
+                      "actorKind",
                       "model",
                       "project",
                       ...(otherMachines.length ? (["machine"] as const) : []),
@@ -1141,6 +1294,7 @@ export function UsageOverview({
               metric={metric}
               window={window}
               onSelect={chooseInterval}
+              colors={providerColors}
             />
           )}
           {!isEmptyPeriod && view === "projects" && !metricUnavailable && (
@@ -1211,9 +1365,10 @@ export function UsageOverview({
                 />
               </Disclosure>
               <UsageRecordedSessions
-                unavailable={load.turns === null}
+                unavailable={!sessionTree && load.turns === null}
                 metric={metric}
                 stateKey={JSON.stringify(["usage-sessions", metric])}
+                sessionTree={sessionTree}
                 sessionRows={sessionRows}
                 turnRows={turnRows}
                 selectedSession={selectedSession}
@@ -1228,7 +1383,7 @@ export function UsageOverview({
                 totals.tokens ? formatUsagePercent((pricedTokens / totals.tokens) * 100) : "—"
               }
               pricesUnavailable={prices === null}
-              sessionDurationUnavailable={load.turns === null}
+              sessionDurationUnavailable={durationUnavailable}
               timedTurns={sessions.reduce((n, s) => n + s.timedTurns, 0)}
               turns={sessions.reduce((n, s) => n + s.turns, 0)}
               truncated={Boolean(load.turns?.truncated)}

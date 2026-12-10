@@ -1,4 +1,6 @@
+import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { costParams } from "../usage/cost-report";
 import { readUsageCost } from "../usage/cost-read";
 import {
@@ -9,8 +11,16 @@ import {
 } from "../usage/limits-report";
 import { readUsageRows } from "../usage/rows-read";
 import { readPlanShare } from "../usage/plan-share-read";
+import { queryUsageLedger } from "../usage/ledger-store";
+import { indexCliLogsIncremental } from "../usage/ledger-indexer";
+import { backfillSessionsToLedger } from "../usage/ledger-turn-sync";
 import { HOST_USAGE_PLAN_SHARE_METHOD } from "../../src/shared/model/host-contracts/usage-plan-share";
 import { HOST_USAGE_ROWS_METHOD } from "../../src/shared/model/host-contracts/usage-rows";
+import {
+  HOST_USAGE_LEDGER_QUERY_METHOD,
+  UsageLedgerQueryParamsSchema,
+  type UsageAccountKind,
+} from "../../src/shared/model/host-contracts/usage-ledger";
 import {
   HOST_USAGE_QUOTA_HISTORY_IMPORT_METHOD,
   HOST_USAGE_QUOTA_HISTORY_METHOD,
@@ -18,37 +28,181 @@ import {
   QuotaHistoryReadParamsSchema,
 } from "../../src/shared/model/host-contracts/usage-quota-history";
 import { hostQuotaHistory } from "../usage/quota-history";
+import { desktopDataDirs } from "../providers/desktop-data-dirs";
 import {
   applyProviderAccountStyles,
   readProviderAccountStyles,
 } from "../providers/provider-account-styles";
 import { hostProviderAccounts, providerAccountDir } from "../providers/provider-accounts";
 import { quotaBillingProvider, unavailableRateLimits } from "../../src/shared/model/provider-quota";
+import type { HostStore } from "../store";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { hostUsageLimitsDeps, providerAccountConfigDir as accountDir } from "./usage-limits-deps";
 
-/** Log roots of every provider account profile on this Host, with its display label. */
-async function providerAccountLogRoots(): Promise<
-  { provider: "claude" | "codex"; accountId: string; label: string; roots: string[] }[]
-> {
-  const catalog = await hostProviderAccounts();
-  const accounts = [];
-  for (const provider of ["claude", "codex"] as const)
+export type ProviderAccountLogRoot = {
+  provider: "claude" | "codex";
+  accountId: string;
+  label: string;
+  kind: UsageAccountKind;
+  roots: string[];
+};
+
+const ACCOUNT_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+const MAX_LOG_PROBE_DEPTH = 5;
+const USAGE_LEDGER_REFRESH_COOLDOWN_MS = 15_000;
+
+function isLogFileName(name: string): boolean {
+  return name.endsWith(".jsonl") || name.endsWith(".jsonl.zst") || name.endsWith(".jsonl.gz");
+}
+
+function logRootsForProfile(provider: "claude" | "codex", dir: string): string[] {
+  return provider === "claude"
+    ? [join(dir, "projects")]
+    : [join(dir, "sessions"), join(dir, "archived_sessions")];
+}
+
+async function dirHasLogFiles(dir: string, depth = 0): Promise<boolean> {
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (entry.isFile() && isLogFileName(entry.name)) return true;
+  }
+  if (depth >= MAX_LOG_PROBE_DEPTH) return false;
+  for (const entry of entries) {
+    if (entry.isDirectory() && (await dirHasLogFiles(join(dir, entry.name), depth + 1))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function anyRootHasLogFiles(roots: readonly string[]): Promise<boolean> {
+  for (const root of roots) {
+    if (await dirHasLogFiles(root)) return true;
+  }
+  return false;
+}
+
+/** Log roots of every provider account profile on this Host (including historical signed-out
+ * profiles that still hold log files on disk), with styled display labels and account kinds. */
+export async function providerAccountLogRoots(
+  store: Pick<HostStore, "ready" | "db">,
+  givenRoots?: string[],
+): Promise<ProviderAccountLogRoot[]> {
+  const [rawCatalog, styles] = await Promise.all([
+    hostProviderAccounts(givenRoots),
+    readProviderAccountStyles(store),
+  ]);
+  const catalog = applyProviderAccountStyles(rawCatalog, styles);
+  const dataDirs = givenRoots ?? (await desktopDataDirs());
+  const accounts: ProviderAccountLogRoot[] = [];
+  for (const provider of ["claude", "codex"] as const) {
+    const seenIds = new Set<string>();
     for (const account of catalog[provider] ?? []) {
-      const dir = await accountDir(provider, account.id);
+      const dir =
+        givenRoots && account.id !== "default"
+          ? await providerAccountDir(provider, account.id, givenRoots)
+          : await accountDir(provider, account.id);
       if (!dir) continue;
+      seenIds.add(account.id);
+      const aliasStyle =
+        account.id === "default" && account.duplicateOf
+          ? styles[provider]?.[account.duplicateOf]
+          : undefined;
+      const kind: UsageAccountKind =
+        account.kind ??
+        account.derivedKind ??
+        aliasStyle?.kind ??
+        aliasStyle?.derivedKind ??
+        "personal";
       accounts.push({
         provider,
         accountId: account.id,
         label: account.label,
-        roots:
-          provider === "claude"
-            ? [join(dir, "projects")]
-            : [join(dir, "sessions"), join(dir, "archived_sessions")],
+        kind,
+        roots: logRootsForProfile(provider, dir),
       });
     }
+    // Include historical/signed-out profile directories that still hold log files on disk.
+    for (const root of [...new Set(dataDirs)].slice(0, 16)) {
+      const providerDir = join(root, "provider-accounts", provider);
+      const entries = await readdir(providerDir, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+        if (
+          seenIds.has(entry.name) ||
+          entry.name === "default" ||
+          entry.name.startsWith("terminal-") ||
+          !ACCOUNT_ID_RE.test(entry.name)
+        ) {
+          continue;
+        }
+        const profileDir = join(providerDir, entry.name);
+        if (!entry.isDirectory() && !(await stat(profileDir).catch(() => null))?.isDirectory()) {
+          continue;
+        }
+        const roots = logRootsForProfile(provider, profileDir);
+        if (!(await anyRootHasLogFiles(roots))) continue;
+        seenIds.add(entry.name);
+        const style = styles[provider]?.[entry.name];
+        const kind: UsageAccountKind = style?.kind ?? style?.derivedKind ?? "personal";
+        accounts.push({
+          provider,
+          accountId: entry.name,
+          label: style?.label || entry.name,
+          kind,
+          roots,
+        });
+      }
+    }
+  }
   return accounts;
+}
+
+type LedgerRefreshState = {
+  backfilled: boolean;
+  lastRefreshedAt: number | null;
+  inFlight: Promise<void> | null;
+};
+
+const ledgerRefreshStates = new WeakMap<object, LedgerRefreshState>();
+
+function getLedgerRefreshState(store: object): LedgerRefreshState {
+  let state = ledgerRefreshStates.get(store);
+  if (!state) {
+    state = { backfilled: false, lastRefreshedAt: null, inFlight: null };
+    ledgerRefreshStates.set(store, state);
+  }
+  return state;
+}
+
+async function ensureUsageLedgerFresh(store: HostStore): Promise<void> {
+  const state = getLedgerRefreshState(store);
+  if (state.inFlight) {
+    await state.inFlight;
+    return;
+  }
+  if (
+    state.backfilled &&
+    state.lastRefreshedAt !== null &&
+    elapsedSince(state.lastRefreshedAt) < USAGE_LEDGER_REFRESH_COOLDOWN_MS
+  ) {
+    return;
+  }
+  const run = (async () => {
+    if (!state.backfilled) {
+      await backfillSessionsToLedger(store);
+      state.backfilled = true;
+    }
+    const roots = await providerAccountLogRoots(store);
+    await indexCliLogsIncremental(store.db, roots);
+    state.lastRefreshedAt = monotonicNow();
+  })();
+  state.inFlight = run;
+  try {
+    await run;
+  } finally {
+    if (state.inFlight === run) state.inFlight = null;
+  }
 }
 
 /** Host-wide provider quota and cost reads for the phone; read-only, no provider session is started. */
@@ -120,7 +274,7 @@ export async function handleUsageRpc(
           history: hostQuotaHistory(),
           accountRoots: async () => {
             const roots: Record<string, { provider: "claude" | "codex"; roots: string[] }> = {};
-            for (const account of await providerAccountLogRoots())
+            for (const account of await providerAccountLogRoots(dependencies.engine.store))
               roots[`${account.provider}:${account.accountId}`] = {
                 provider: account.provider,
                 roots: account.roots,
@@ -133,10 +287,19 @@ export async function handleUsageRpc(
       break;
     case HOST_USAGE_ROWS_METHOD:
       request.result = await readUsageRows(
-        { environmentId, accounts: providerAccountLogRoots },
+        {
+          environmentId,
+          accounts: () => providerAccountLogRoots(dependencies.engine.store),
+        },
         request.params,
       );
       break;
+    case HOST_USAGE_LEDGER_QUERY_METHOD: {
+      const params = UsageLedgerQueryParamsSchema.parse(request.params ?? {});
+      await ensureUsageLedgerFresh(dependencies.engine.store);
+      request.result = await queryUsageLedger(dependencies.engine.store.db, environmentId, params);
+      break;
+    }
     case "usage.cost.read":
       request.result = await readUsageCost(
         {

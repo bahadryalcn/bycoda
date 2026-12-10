@@ -4,6 +4,16 @@ Paths are repository-relative. Read the affected subsection only; reports and ru
 
 Quota history belongs to the Host that reads the quotas. `host/usage/quota-history.ts` records every new good reading from `readAccountQuota` and `observeCodexQuota` (never `pi-*`) into one atomic file with 90-day retention, a stored cap and five-minute unchanged-reading dedup; it never writes before its file was read, and recording never fails or delays a quota read. `usage.quotaHistory.read`/`.import` (`usage.quotaHistory.v1`) serve it; `usage.planShare.read` uses it when no observations are sent. `src/features/providers/model/rateLimitHistory.ts` reads it from this computer's Host, reports `unavailable`/`error`/`loading` apart from empty, and hands an older build's `bycoda.quotaHistory.v1` keys to the Host once, removing them only after the Host accepted them. Do not store quota history in localStorage again. See [decisions](decisions.md).
 
+## Host usage ledger (sessions and subagents)
+
+- Contract: `src/shared/model/host-contracts/usage-ledger.ts` defines `usage.ledger.query` (`usage.ledger.v1` capability, advertised by the Host environment), its strict params, rollup and session row types, retention and row caps. Change the contract there and in its Host and client callers together.
+- Schema: `host/usage/ledger-schema.ts` creates the ledger tables inside the Host store (`host/store.ts`). Tables are the only owner of ledger state; the desktop keeps none.
+- Store: `host/usage/ledger-store.ts` upserts events into 15-minute slots, prunes past retention and serves `queryUsageLedger` for `usage.ledger.query` (`host/server/rpc-usage.ts`). Totals come from the stored rollups, never recomputed in the client.
+- Indexer: `host/usage/ledger-indexer.ts` incrementally reads CLI logs per account root from saved checkpoints; a file that disappears is skipped, not failed.
+- Turn sync: `host/usage/ledger-turn-sync.ts` backfills recorded sessions and their subagents into the ledger once, then records new usage events from session records. Parent rows include subagent totals; own agent time excludes them.
+- Client: `src/features/usage/data/usageSources.ts` loads the ledger through the Host; `UsageSessionTree.tsx` shows sessions as an expandable Parent to Subagent tree with agent-role labels.
+- Preserve: parent totals include subagents, own time excludes them, roles stay Main/Provider subagent/Delegated, and a missing or unavailable Host shows an unavailable state rather than zero usage. Focused tests: `host/usage/ledger-*.test.ts`, `host/usage/rpc-usage-ledger.test.ts`, `src/features/usage/ui/UsageSessionTree.test.ts`.
+
 ## Analytics and visualization
 
 - UI: `src/features/usage/ui/UsageOverview.tsx`, `UsageCharts.tsx`, `UsageVisualizations.tsx`, `UsageAnalytics.css`, `UsagePage.tsx`; preserve Overview/Projects/Time analysis grouping and drilldown identity.

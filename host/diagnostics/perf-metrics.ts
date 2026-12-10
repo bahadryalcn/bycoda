@@ -413,6 +413,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "usage.quotaHistory.import",
   "usage.quotaHistory.read",
   "usage.rows.read",
+  "usage.ledger.query",
   "usage.turns.read",
   "orchestration.runs.load",
   "orchestration.runs.save",

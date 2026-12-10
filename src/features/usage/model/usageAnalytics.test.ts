@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
+import type {
+  UsageLedgerRollupRow,
+  UsageLedgerSessionRow,
+} from "../../../shared/model/host-contracts/usage-ledger";
 import {
+  buildSessionTree,
   durationSamples,
   bucketStart,
   nextBucket,
   effectiveResolution,
   emptyUsageFilters,
   filterUsage,
+  ledgerRollupSamples,
+  meteredTurnUsage,
   previousUsageWindow,
   sessionUsage,
   usageBreakdown,
@@ -137,13 +144,17 @@ describe("usage analysis contracts", () => {
     );
     const chart = usageBuckets(samples, window, "15m", "model", "tokens");
     expect(chart.buckets).toHaveLength(4);
-    expect(chart.series).toHaveLength(6);
+    expect(chart.series).toHaveLength(10);
     expect(usageTotals(chart.buckets)).toEqual(usageTotals(samples));
     for (const bucket of chart.buckets)
       expect(usageTotals(Object.values(bucket.series))).toMatchObject({
         tokens: bucket.tokens,
         cost: bucket.cost,
       });
+    const capped = usageBuckets(samples, window, "15m", "model", "tokens", 5);
+    expect(capped.series).toHaveLength(6);
+    expect(capped.series[5]?.key).toBe("__other");
+    expect(usageTotals(capped.buckets)).toEqual(usageTotals(samples));
   });
   it("clips runtime across quarter-hour boundaries without losing overlapping agent time", () => {
     const turns = [
@@ -333,5 +344,360 @@ describe("usage analysis contracts", () => {
     );
     expect(officeOnly.every((sample) => sample.account === "codex:office/work")).toBe(true);
     expect(usageTotals(officeOnly).tokens).toBe(165);
+  });
+
+  it("converts ledger rollups with tokens, cost, duration, and machine-scoped account labels", () => {
+    const rollups: UsageLedgerRollupRow[] = [
+      {
+        slot: start / 1000,
+        provider: "grok",
+        accountId: "work-prof",
+        accountLabel: "Work Grok",
+        accountKind: "work",
+        model: "known",
+        project: "/work/app",
+        actorKind: "delegated",
+        input: 100,
+        output: 20,
+        cacheRead: 10,
+        cacheWrite5m: 5,
+        cacheWrite1h: 0,
+        durationMs: 42_000,
+        turns: 2,
+        meteredTurns: 2,
+      },
+      {
+        slot: (start + 900_000) / 1000,
+        provider: "opencode",
+        accountId: "default",
+        accountLabel: "Shared OpenCode",
+        accountKind: "shared",
+        model: "unknown",
+        project: "/work/app",
+        actorKind: "crew",
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        durationMs: 18_000,
+        turns: 1,
+        meteredTurns: 0,
+      },
+    ];
+    const localSamples = ledgerRollupSamples([rollups[0]], pricing, groupFor);
+    expect(localSamples[0]).toMatchObject({
+      source: "logs",
+      provider: "grok",
+      account: "grok:work-prof",
+      accountLabel: "Work Grok",
+      accountKind: "work",
+      accountKindLabel: "Work",
+      actorKind: "delegated",
+      actorKindLabel: "Delegated",
+      tokens: 135,
+      cacheWrite: 5,
+      duration: 42_000,
+      machine: "local",
+      priced: true,
+    });
+    const remoteSamples = ledgerRollupSamples(rollups, pricing, groupFor, {
+      id: "lab",
+      label: "Lab",
+    });
+    expect(remoteSamples[0]).toMatchObject({
+      account: "grok:lab/work-prof",
+      accountLabel: "Lab · Work Grok",
+      machine: "lab",
+      machineLabel: "Lab",
+    });
+    expect(remoteSamples[1]).toMatchObject({
+      source: "duration",
+      account: "opencode:lab/default",
+      accountLabel: "Lab · Shared OpenCode",
+      accountKind: "shared",
+      accountKindLabel: "Shared",
+      actorKind: "crew",
+      actorKindLabel: "Crew",
+      tokens: 0,
+      duration: 18_000,
+      priced: true,
+    });
+    const byProvider = usageBreakdown(remoteSamples, "provider", "duration");
+    expect(byProvider.find((r) => r.key === "grok")).toMatchObject({
+      logSamples: 1,
+      timedSamples: 1,
+      duration: 42_000,
+      tokens: 135,
+    });
+    expect(byProvider.find((r) => r.key === "opencode")).toMatchObject({
+      logSamples: 0,
+      timedSamples: 1,
+      duration: 18_000,
+      tokens: 0,
+    });
+  });
+
+  it("filters and groups by accountKind and actorKind", () => {
+    const rollups: UsageLedgerRollupRow[] = [
+      {
+        slot: start / 1000,
+        provider: "claude",
+        accountId: "personal",
+        accountLabel: "Personal",
+        accountKind: "personal",
+        model: "known",
+        project: "/work/app",
+        actorKind: "main",
+        input: 100,
+        output: 10,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        durationMs: 5_000,
+        turns: 1,
+        meteredTurns: 1,
+      },
+      {
+        slot: start / 1000,
+        provider: "claude",
+        accountId: "corp",
+        accountLabel: "Corp",
+        accountKind: "work",
+        model: "known",
+        project: "/work/app",
+        actorKind: "provider_subagent",
+        input: 200,
+        output: 20,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        durationMs: 12_000,
+        turns: 2,
+        meteredTurns: 2,
+      },
+      {
+        slot: start / 1000,
+        provider: "antigravity",
+        accountId: "default",
+        accountLabel: "Team",
+        accountKind: "shared",
+        model: "known",
+        project: "/work/app",
+        actorKind: "automation",
+        input: 50,
+        output: 5,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        durationMs: 3_000,
+        turns: 1,
+        meteredTurns: 1,
+      },
+    ];
+    const samples = ledgerRollupSamples(rollups, pricing, groupFor);
+    expect(
+      usageTotals(filterUsage(samples, { ...emptyUsageFilters(), accountKind: ["work"] }, window))
+        .tokens,
+    ).toBe(220);
+    expect(
+      usageTotals(
+        filterUsage(samples, { ...emptyUsageFilters(), actorKind: ["automation"] }, window),
+      ).tokens,
+    ).toBe(55);
+    expect(
+      usageBreakdown(samples, "accountKind", "tokens").map((row) => [
+        row.key,
+        row.label,
+        row.tokens,
+      ]),
+    ).toEqual([
+      ["work", "Work", 220],
+      ["personal", "Personal", 110],
+      ["shared", "Shared", 55],
+    ]);
+    expect(
+      usageBreakdown(samples, "actorKind", "tokens").map((row) => [row.key, row.label, row.tokens]),
+    ).toEqual([
+      ["provider_subagent", "Provider subagent", 220],
+      ["main", "Main", 110],
+      ["automation", "Automation", 55],
+    ]);
+  });
+
+  it("meters turns for all providers including grok, antigravity, and opencode", () => {
+    for (const provider of ["grok", "antigravity", "opencode", "pi"]) {
+      const metered = meteredTurnUsage(
+        {
+          ...turn,
+          provider,
+          inputTokens: 100,
+          outputTokens: 20,
+          cacheReadTokens: 30,
+          cacheWriteTokens: 10,
+        },
+        pricing,
+      );
+      expect(metered).not.toBeNull();
+      // Only codex subtracts cacheRead from inputTokens; other providers report disjoint inputTokens.
+      expect(metered).toMatchObject({ input: 100, output: 20, cacheRead: 30, cacheWrite: 10 });
+    }
+    expect(
+      meteredTurnUsage(
+        {
+          ...turn,
+          provider: "codex",
+          inputTokens: 100,
+          outputTokens: 20,
+          cacheReadTokens: 30,
+          cacheWriteTokens: 0,
+        },
+        pricing,
+      ),
+    ).toMatchObject({ input: 70, output: 20, cacheRead: 30, cacheWrite: 0 });
+  });
+
+  it("shows more than 5 accounts separately without forcing an Other bucket", () => {
+    const sevenAccounts: AccountUsage[] = Array.from({ length: 7 }, (_, index) => ({
+      account: {
+        id: `acct-${index}`,
+        provider: index % 2 === 0 ? "codex" : "claude",
+        label: `Account ${index}`,
+        color: "blue",
+        isDefault: index === 0,
+      },
+      rows: [
+        {
+          slot: start / 1000,
+          model: "known",
+          project: "/work/app",
+          input: (index + 1) * 10,
+          output: 5,
+          cacheRead: 0,
+          cacheWrite5m: 0,
+          cacheWrite1h: 0,
+        },
+      ],
+    }));
+    const samples = usageSamples(sevenAccounts, pricing, groupFor);
+    const chart = usageBuckets(samples, window, "15m", "account", "tokens");
+    expect(chart.series).toHaveLength(7);
+    expect(chart.series.some((s) => s.key === "__other")).toBe(false);
+    expect(usageTotals(chart.buckets)).toEqual(usageTotals(samples));
+  });
+
+  it("builds a Parent -> Subagent session tree with own and total descendant metrics", () => {
+    const baseSession: UsageLedgerSessionRow = {
+      sessionId: "root",
+      parentSessionId: null,
+      title: "claude · Main session",
+      project: "/work/app",
+      provider: "claude",
+      accountId: "work",
+      accountLabel: "Work",
+      accountKind: "work",
+      actorKind: "main",
+      subagentLabel: null,
+      model: "known",
+      turns: 2,
+      timedTurns: 2,
+      meteredTurns: 2,
+      durationMs: 10_000,
+      input: 100,
+      output: 20,
+      cacheRead: 0,
+      cacheWrite5m: 0,
+      cacheWrite1h: 0,
+      startedAt: start,
+      lastActivityAt: start + 10_000,
+    };
+    const child: UsageLedgerSessionRow = {
+      ...baseSession,
+      sessionId: "child-1",
+      parentSessionId: "root",
+      title: "claude · Subagent",
+      actorKind: "delegated",
+      subagentLabel: "Review: L1 diffs",
+      turns: 1,
+      timedTurns: 1,
+      meteredTurns: 1,
+      durationMs: 25_000,
+      input: 200,
+      output: 40,
+      startedAt: start + 2_000,
+      lastActivityAt: start + 27_000,
+    };
+    const grandchild: UsageLedgerSessionRow = {
+      ...baseSession,
+      sessionId: "grandchild-1",
+      parentSessionId: "child-1",
+      title: "grok · Nested check",
+      provider: "grok",
+      actorKind: "provider_subagent",
+      subagentLabel: "Verify types",
+      turns: 1,
+      timedTurns: 1,
+      meteredTurns: 1,
+      durationMs: 5_000,
+      input: 50,
+      output: 10,
+      startedAt: start + 5_000,
+      lastActivityAt: start + 10_000,
+    };
+    const orphan: UsageLedgerSessionRow = {
+      ...baseSession,
+      sessionId: "orphan-1",
+      parentSessionId: "missing-parent-outside-window",
+      title: "codex · Orphaned task",
+      provider: "codex",
+      actorKind: "task",
+      subagentLabel: "Task #42",
+      turns: 1,
+      timedTurns: 1,
+      meteredTurns: 1,
+      durationMs: 8_000,
+      input: 80,
+      output: 20,
+      startedAt: start + 1_000,
+      lastActivityAt: start + 9_000,
+    };
+
+    const tree = buildSessionTree(
+      [baseSession, child, grandchild, orphan],
+      emptyUsageFilters(),
+      pricing,
+      groupFor,
+    );
+    expect(tree).toHaveLength(2);
+    expect(tree[0].sessionId).toBe("root");
+    expect(tree[0].orphaned).toBe(false);
+    expect(tree[0].own).toMatchObject({ tokens: 120, duration: 10_000, turns: 2 });
+    expect(tree[0].total).toMatchObject({ tokens: 120 + 240 + 60, duration: 40_000, turns: 4 });
+    expect(tree[0].children).toHaveLength(1);
+    expect(tree[0].children[0].sessionId).toBe("child-1");
+    expect(tree[0].children[0].total).toMatchObject({ tokens: 300, duration: 30_000, turns: 2 });
+    expect(tree[0].children[0].children[0].sessionId).toBe("grandchild-1");
+
+    expect(tree[1]).toMatchObject({
+      sessionId: "orphan-1",
+      orphaned: true,
+      actorKind: "task",
+      actorKindLabel: "Task",
+    });
+
+    // Filtering by actorKind promotes matching child sessions whose parent is filtered out.
+    const delegatedOnly = buildSessionTree(
+      [baseSession, child, grandchild, orphan],
+      { ...emptyUsageFilters(), actorKind: ["delegated"] },
+      pricing,
+      groupFor,
+    );
+    expect(delegatedOnly).toHaveLength(1);
+    expect(delegatedOnly[0]).toMatchObject({
+      sessionId: "child-1",
+      orphaned: true,
+      own: { tokens: 240, duration: 25_000 },
+      total: { tokens: 240, duration: 25_000 },
+    });
   });
 });

@@ -12,7 +12,13 @@ export type UsageRowsDeps = {
   environmentId: string;
   /** One entry per provider account profile on this Host. */
   accounts: () => Promise<
-    { provider: Provider; accountId: string; label: string; roots: string[] }[]
+    {
+      provider: Provider;
+      accountId: string;
+      label: string;
+      kind?: "personal" | "work" | "shared";
+      roots: string[];
+    }[]
   >;
   now?: () => number;
 };
@@ -67,6 +73,7 @@ export async function readUsageRows(deps: UsageRowsDeps, value: unknown): Promis
         provider: account.provider,
         accountId: account.accountId,
         label: account.label,
+        ...(account.kind ? { kind: account.kind } : {}),
         rows: [...rows.values()].sort((a, b) => a.slot - b.slot),
       });
     }

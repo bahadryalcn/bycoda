@@ -16729,5 +16729,15 @@
   "What to apply": "要应用的内容",
   "Apply without image": "不带图片应用",
   "Save without image": "不带图片保存",
-  "Could not download the background image. Nothing was changed.": "无法下载背景图片。未做任何更改。"
+  "Could not download the background image. Nothing was changed.": "无法下载背景图片。未做任何更改。",
+  "Main": "主代理",
+  "Provider subagent": "提供方子代理",
+  "Delegated": "委派",
+  "Agent role": "代理角色",
+  "1 subagent": "1 个子代理",
+  "{p0} subagents": "{p0} 个子代理",
+  "own {p0}": "自身 {p0}",
+  "Whole period": "整个时段",
+  "Usage is limited to its newest records. Select a shorter interval.": "用量仅限于最新记录。请选择更短的时间范围。",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "会话及其子代理来自 Host 用量账本。父会话的总计包含其子代理；自身代理时间不含子代理。"
 }

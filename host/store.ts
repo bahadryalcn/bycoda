@@ -93,6 +93,8 @@ import { snapshotWeight } from "../src/features/connections/model/snapshotWeight
 import { blockRevisions, materializeBlockRevisions } from "./sessions/block-revisions";
 import type { BlockChanges } from "../src/features/sessions/model/blockChanges";
 import type { UsageMetadataPage, UsageTurnMetadata } from "./usage/usage-report";
+import { initUsageLedgerTables } from "./usage/ledger-schema";
+import { syncSessionUsageToLedger } from "./usage/ledger-turn-sync";
 import type {
   ManagedWorkspace,
   WorkspaceFeatureClaim,
@@ -840,6 +842,7 @@ export class HostStore {
       CREATE TABLE IF NOT EXISTS device_recovery_receipts (id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS sync_records (table_name TEXT NOT NULL, id TEXT NOT NULL, value TEXT, rev INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (table_name, id));`);
     await initializeNativeDeliveryStore(this.db);
+    await initUsageLedgerTables(this.db);
     // Additive, host-local records: deleting a conversation or project must not
     // cascade into loss of branch ownership, recovery journals or receipts.
     await this.db.exec(`
@@ -2950,9 +2953,17 @@ export class HostStore {
         },
         false,
       );
-    return this.db.storeScope(() =>
+    const saved = await this.db.storeScope(() =>
       buffered && !options.journal ? save() : this.transaction(save, durability),
     );
+    this.mirrorUsageToLedger(saved);
+    return saved;
+  }
+  /** Settled turns reach the usage ledger after the save; a running session is mirrored when it settles. */
+  private mirrorUsageToLedger(value: HostSession): void {
+    if (value.status === "running" || this.closePromise) return;
+    // Outside the save's scope: the ledger write must never join or delay the chat transaction.
+    this.db.outsideScope(() => void syncSessionUsageToLedger(this, value).catch(() => undefined));
   }
   /** Writes every session whose latest state is still only in memory. A session that
    * cannot be written never keeps the others from being written; every failure is reported. */

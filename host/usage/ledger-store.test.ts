@@ -1,0 +1,288 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { USAGE_LEDGER_RETENTION_DAYS } from "../../src/shared/model/host-contracts/usage-ledger";
+import { StoreDatabase } from "../store-db";
+import { initUsageLedgerTables } from "./ledger-schema";
+import {
+  pruneUsageLedger,
+  queryUsageLedger,
+  upsertUsageEvents,
+  type UsageEventInput,
+} from "./ledger-store";
+
+const slot = 1_800_000_000;
+const timestampMs = slot * 1000 + 5000;
+const now = timestampMs + 10_000;
+const window = { sinceMs: timestampMs - 5, untilMs: now };
+
+function event(eventKey: string, fields: Partial<UsageEventInput> = {}): UsageEventInput {
+  return {
+    eventKey,
+    source: "host_turn",
+    slot,
+    timestampMs,
+    provider: "claude",
+    accountId: "default",
+    accountLabel: "Default",
+    accountKind: "personal",
+    model: "opus",
+    project: "/project",
+    sessionId: "main",
+    parentSessionId: null,
+    actorKind: "main",
+    subagentId: null,
+    subagentLabel: null,
+    title: "Main session",
+    durationMs: 420,
+    input: 100,
+    output: 50,
+    cacheRead: null,
+    cacheWrite5m: null,
+    cacheWrite1h: null,
+    ...fields,
+  };
+}
+
+describe("usage ledger store", () => {
+  let db: StoreDatabase;
+  beforeEach(async () => {
+    db = new StoreDatabase(":memory:");
+    await initUsageLedgerTables(db);
+  });
+  afterEach(async () => db.close());
+
+  it("adds the provider session column to an existing ledger without losing events", async () => {
+    await upsertUsageEvents(db, [event("legacy")], now);
+    await db.exec(`
+      DROP INDEX idx_usage_events_provider_session;
+      DROP INDEX idx_usage_events_cli_session;
+      DROP INDEX idx_usage_events_host_session;
+      ALTER TABLE usage_events DROP COLUMN provider_session_id;
+    `);
+    await initUsageLedgerTables(db);
+    await initUsageLedgerTables(db);
+    expect(
+      await db.prepare("SELECT event_key, provider_session_id FROM usage_events").get(),
+    ).toEqual({ event_key: "legacy", provider_session_id: null });
+  });
+
+  it.each(["claude", "codex"])(
+    "unifies %s sessions across slots and projects",
+    async (provider) => {
+      const identity = { provider, providerSessionId: "external" };
+      const later = { slot: slot + 900, timestampMs: timestampMs + 900_000 };
+      const host = event("host", {
+        ...identity,
+        sessionId: "delegated",
+        parentSessionId: "lead",
+        actorKind: "delegated",
+        title: "Review",
+        subagentLabel: "Reviewer",
+        accountLabel: "Team",
+        accountKind: "work",
+      });
+      const cli = event("cli", {
+        ...identity,
+        ...later,
+        source: "cli_log",
+        project: "/project/worktree",
+        sessionId: "external",
+        input: 25,
+      });
+      await upsertUsageEvents(db, [host], now);
+      await upsertUsageEvents(
+        db,
+        [
+          cli,
+          {
+            ...cli,
+            eventKey: "agent",
+            sessionId: "agent",
+            actorKind: "provider_subagent",
+            parentSessionId: "external",
+            input: 10,
+          },
+          event("untied", {
+            ...identity,
+            ...later,
+            providerSessionId: "unrelated",
+            sessionId: "unrelated",
+            project: cli.project,
+          }),
+        ],
+        now,
+      );
+      const range = { sinceMs: slot * 1000, untilMs: (slot + 1800) * 1000 };
+      const result = await queryUsageLedger(db, "host", range, now);
+      expect(result.rollups.reduce((sum, row) => sum + row.input, 0)).toBe(135);
+      expect(result.rollups).toContainEqual(
+        expect.objectContaining({
+          slot: slot + 900,
+          input: 25,
+          actorKind: "delegated",
+          accountKind: "work",
+        }),
+      );
+      const filtered = await queryUsageLedger(
+        db,
+        "host",
+        { ...range, sessionId: "delegated" },
+        now,
+      );
+      expect(filtered.sessions).toHaveLength(2);
+      expect(filtered.sessions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            sessionId: "delegated",
+            title: "Review",
+            actorKind: "delegated",
+            parentSessionId: "lead",
+            subagentLabel: "Reviewer",
+            accountLabel: "Team",
+            accountKind: "work",
+            input: 25,
+            durationMs: 420,
+            timedTurns: 1,
+          }),
+          expect.objectContaining({ sessionId: "agent", parentSessionId: "delegated", input: 10 }),
+        ]),
+      );
+    },
+  );
+
+  it("uses CLI tokens per covered provider and account, retaining Host duration", async () => {
+    const events = [
+      event("host"),
+      event("other-account", { accountId: "work", accountKind: "work" }),
+      event("other-provider", { provider: "grok" }),
+      event("unsupported-cli", {
+        provider: "grok",
+        source: "cli_log",
+        durationMs: 999,
+        input: 900,
+      }),
+      event("cli", {
+        source: "cli_log",
+        durationMs: null,
+        input: 18,
+        cacheWrite5m: 7,
+        cacheWrite1h: 12,
+      }),
+    ];
+    await upsertUsageEvents(db, events, now);
+    await upsertUsageEvents(db, events, now);
+    const result = await queryUsageLedger(
+      db,
+      "host",
+      { sinceMs: slot * 1000, untilMs: (slot + 900) * 1000 },
+      now,
+    );
+    expect(result.rollups).toEqual([
+      expect.objectContaining({
+        provider: "claude",
+        accountId: "default",
+        input: 18,
+        cacheWrite5m: 7,
+        cacheWrite1h: 12,
+        durationMs: 420,
+        turns: 1,
+        meteredTurns: 1,
+      }),
+      expect.objectContaining({
+        provider: "claude",
+        accountId: "work",
+        input: 100,
+        durationMs: 420,
+      }),
+      expect.objectContaining({ provider: "grok", input: 100, durationMs: 420 }),
+    ]);
+    expect(
+      result.sessions.find(
+        (session) => session.provider === "claude" && session.accountId === "default",
+      ),
+    ).toMatchObject({ input: 18, durationMs: 420, timedTurns: 1, meteredTurns: 1 });
+  });
+
+  it("replaces event dimensions and recomputes both previous and new slots", async () => {
+    await upsertUsageEvents(
+      db,
+      [event("host"), event("move", { source: "cli_log", input: 30 })],
+      now,
+    );
+    await upsertUsageEvents(
+      db,
+      [
+        event("move", {
+          slot: slot + 900,
+          timestampMs: timestampMs + 900_000,
+          source: "cli_log",
+          provider: "codex",
+          input: 40,
+        }),
+      ],
+      now,
+    );
+    const result = await queryUsageLedger(db, "host", { ...window, untilMs: now + 900_000 }, now);
+    expect(result.rollups).toEqual([
+      expect.objectContaining({ slot: slot + 900, provider: "codex", input: 40, durationMs: 0 }),
+      expect.objectContaining({ slot, provider: "claude", input: 100, durationMs: 420 }),
+    ]);
+  });
+
+  it("filters partial slots and includes matching child sessions", async () => {
+    await upsertUsageEvents(
+      db,
+      [
+        event("old", { timestampMs: timestampMs - 10 }),
+        event("host"),
+        event("child", {
+          source: "cli_log",
+          sessionId: "main/subagent/agent",
+          parentSessionId: "main",
+          subagentId: "agent",
+          subagentLabel: "agent",
+          actorKind: "provider_subagent",
+          durationMs: null,
+          input: 23,
+          timestampMs: timestampMs + 1,
+        }),
+        event("other", { provider: "grok", sessionId: "other", input: 900 }),
+        event("future", { timestampMs: now, durationMs: 10_000 }),
+      ],
+      now,
+    );
+    const result = await queryUsageLedger(db, "host", { ...window, sessionId: "main" }, now);
+    expect(result.sessions).toEqual([
+      expect.objectContaining({
+        sessionId: "main/subagent/agent",
+        parentSessionId: "main",
+        actorKind: "provider_subagent",
+        subagentLabel: "agent",
+        input: 23,
+        timedTurns: 0,
+      }),
+      expect.objectContaining({ sessionId: "main", input: 0, durationMs: 420, timedTurns: 1 }),
+    ]);
+    expect(result.rollups.reduce((sum, row) => sum + row.durationMs, 0)).toBe(420);
+    expect(
+      (await queryUsageLedger(db, "host", { ...window, includeSessions: false }, now)).sessions,
+    ).toEqual([]);
+  });
+
+  it("drops expired inputs and preserves the retained portion of the boundary slot", async () => {
+    const cutoff = timestampMs;
+    const pruneAt = cutoff + USAGE_LEDGER_RETENTION_DAYS * 86_400_000;
+    const oldSlot = event("old-slot", { slot: slot - 900, timestampMs: timestampMs - 900_000 });
+    const boundary = event("old-boundary", { timestampMs: cutoff - 1 });
+    await upsertUsageEvents(db, [oldSlot, boundary, event("retained", { input: 12 })], now);
+    expect(
+      await upsertUsageEvents(db, [event("expired", { timestampMs: cutoff - 1 })], pruneAt),
+    ).toBe(0);
+    expect(await pruneUsageLedger(db, pruneAt)).toEqual({ deletedEvents: 2, deletedRollups: 1 });
+    const result = await queryUsageLedger(db, "host", { sinceMs: 0 }, pruneAt);
+    expect(result.sinceMs).toBe(cutoff);
+    expect(result.rollups).toEqual([expect.objectContaining({ slot, input: 12, turns: 1 })]);
+    expect(await db.prepare("SELECT input_tokens FROM usage_rollups_15m").get()).toEqual({
+      input_tokens: 12,
+    });
+  });
+});

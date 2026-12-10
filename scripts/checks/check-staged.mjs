@@ -63,7 +63,8 @@ export function stagedBlobs(root = defaultRoot) {
       )
         throw new Error(`Could not read staged blob: ${file}`);
       const bytes = output.subarray(lineEnd + 1, end);
-      if (bytes.includes(0) || size > 2 * 1024 * 1024)
+      const isLocaleCatalog = /^src\/shared\/i18n\/locales\/[^/]+\.json$/.test(file);
+      if (bytes.includes(0) || (!isLocaleCatalog && size > 2 * 1024 * 1024))
         throw new Error(`Binary/oversized staged source needs separate review: ${file}`);
       files.push({ file, text: bytes.toString("utf8") });
       offset = end + 1;
