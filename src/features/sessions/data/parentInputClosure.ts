@@ -1032,7 +1032,6 @@ export function useParentInputClosure(
   }, []);
   useLayoutEffect(() => {
     if (!enabled) {
-      binding.current = null;
       identity.current = null;
       return;
     }
@@ -1058,7 +1057,6 @@ export function useParentInputClosure(
     identity.current = {};
     return () => {
       owner.release();
-      binding.current = null;
       // Old admitted callbacks keep this retired handle; a replacement mount
       // replaces it and cannot inherit its apply capability.
     };
