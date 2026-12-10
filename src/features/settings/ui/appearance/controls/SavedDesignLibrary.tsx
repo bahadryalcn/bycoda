@@ -1,15 +1,23 @@
 import { useRef, useState } from "react";
 import { t } from "../../../../../shared/i18n";
+import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind";
+import { Badge } from "../../../../../shared/ui/Badge";
 import { Button } from "../../../../../shared/ui/Button";
 import { DropdownMenu } from "../../../../../shared/ui/DropdownMenu";
-import { MoreHorizontal, Trash2 } from "../../../../../shared/ui/icons";
-import { Text } from "../../../../../shared/ui/Text";
-import { Heading } from "../../../../../shared/ui/Heading";
-import { EmptyState } from "../../../../../shared/ui/EmptyState";
+import {
+  ImagePlus,
+  MoreHorizontal,
+  Play,
+  Trash2,
+  WandSparkles,
+} from "../../../../../shared/ui/icons";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
-import { useSavedThemes, loadSavedThemes, type SavedTheme } from "../../../model/savedThemes";
+import { libraryImageSrc, useBackgroundLibrary } from "../../../model/backgroundLibrary";
+import { loadSavedThemes, type SavedTheme } from "../../../model/savedThemes";
 import type { DesignDraft, DesignKind } from "../../../model/designs";
-import { exportDesign, importDesign } from "../../../runtime/savedDesigns";
+import { exportDesign } from "../../../runtime/savedDesigns";
+import { AppearanceCard } from "./AppearanceCard";
+import { LookArt } from "./LookArt";
 import { renameTheme, deleteTheme } from "./savedThemeActions";
 import { ThemeNameDialog } from "./ThemeNameDialog";
 
@@ -22,7 +30,7 @@ function DesignMenu({
   name: string;
   disabled: boolean;
   disabledReason?: string;
-  onPick: (action: "rename" | "export" | "delete") => void;
+  onPick: (action: "open" | "rename" | "export" | "delete") => void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -48,13 +56,14 @@ function DesignMenu({
           returnFocusRef={trigger}
           label={t("More actions")}
           items={[
+            { kind: "item", id: "open", label: t("Open") },
             { kind: "item", id: "rename", label: t("Rename") },
             { kind: "item", id: "export", label: t("Export") },
             { kind: "item", id: "delete", label: t("Delete"), icon: <Trash2 />, danger: true },
           ]}
           onClose={() => setOpen(false)}
           onPick={(id) => {
-            if (id === "rename" || id === "export" || id === "delete") onPick(id);
+            if (id === "open" || id === "rename" || id === "export" || id === "delete") onPick(id);
           }}
         />
       ) : null}
@@ -62,9 +71,34 @@ function DesignMenu({
   );
 }
 
-/** Every saved design of every kind, with its actions. */
+function kindLabel(kind: DesignKind) {
+  switch (kind) {
+    case "image":
+      return t("Image");
+    case "scene":
+      return t("Live scene");
+    case "motion":
+      return t("Motion preset");
+  }
+}
+
+function kindIcon(kind: DesignKind) {
+  switch (kind) {
+    case "image":
+      return <ImagePlus className="icon-lg" />;
+    case "scene":
+      return <Play className="icon-lg" />;
+    case "motion":
+      return <WandSparkles className="icon-lg" />;
+  }
+}
+
+/**
+ * Saved images, live scenes and motion presets as one wrapping card grid: a click applies the
+ * design, and its menu opens, renames, exports or deletes it.
+ */
 export function SavedDesignLibrary({
-  filter,
+  designs,
   disabled,
   disabledReason,
   onOpen,
@@ -73,7 +107,8 @@ export function SavedDesignLibrary({
   onRemove,
   onError,
 }: {
-  filter: "all" | "theme" | DesignKind;
+  /** Saved entries that carry a `creation`. */
+  designs: readonly SavedTheme[];
   disabled: boolean;
   /** Why the parent disabled the library; shown on each disabled action. */
   disabledReason?: string;
@@ -85,9 +120,7 @@ export function SavedDesignLibrary({
   onRemove: (applied: DesignDraft) => Promise<void>;
   onError: (error: unknown) => void;
 }) {
-  const themes = useSavedThemes().filter(
-    (theme) => theme.creation && (filter === "all" || theme.creation.kind === filter),
-  );
+  const { images } = useBackgroundLibrary();
   const [renaming, setRenaming] = useState<SavedTheme | null>(null);
   const [pending, setPending] = useState(false);
   const { confirm, dialog } = useConfirm();
@@ -132,70 +165,51 @@ export function SavedDesignLibrary({
     });
   };
   return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Heading size="section">{t("Saved designs")}</Heading>
-        <Button
-          disabled={disabled || pending}
-          disabledReason={blockedReason}
-          onClick={() =>
-            void run(async () => {
-              const theme = await importDesign();
-              if (theme?.creation) await onOpen(theme);
-            })
-          }
-        >
-          {t("Import design")}
-        </Button>
-      </div>
-      {filter === "theme" ? null : themes.length === 0 ? (
-        <EmptyState size="inline" context="list" title={t("No saved designs")} />
-      ) : (
-        <ul className="grid min-w-0 gap-2">
-          {themes.map((theme) => (
-            <li key={theme.id} className="flex min-w-0 flex-wrap items-center gap-2">
-              <div className="min-w-0 flex-1">
-                <Text as="div" weight="medium" truncate>
-                  {theme.name}
-                </Text>
-                <Text as="div" size="caption" tone="muted">
-                  {theme.creation?.kind === "motion"
-                    ? t("Motion preset")
-                    : theme.creation?.kind === "scene"
-                      ? t("Live scene")
-                      : t("Background")}
-                </Text>
-              </div>
-              <Button
-                size="sm"
-                disabled={disabled || pending}
-                disabledReason={blockedReason}
-                onClick={() => void run(() => onOpen(theme))}
-              >
-                {t("Open")}
-              </Button>
-              <Button
-                size="sm"
-                disabled={disabled || pending}
-                disabledReason={blockedReason}
-                onClick={() => void run(() => onApply(theme))}
-              >
-                {t("Apply")}
-              </Button>
-              <DesignMenu
-                name={theme.name}
-                disabled={disabled || pending}
-                disabledReason={blockedReason}
-                onPick={(action) => {
-                  if (action === "rename") setRenaming(theme);
-                  else if (action === "export") void run(() => exportDesign(theme));
-                  else void remove(theme).catch(onError);
-                }}
-              />
-            </li>
-          ))}
-        </ul>
-      )}
+    <>
+      <ul className="theme-saved" aria-label={t("Saved designs")}>
+        {designs.map((theme) => {
+          const kind = theme.creation?.kind ?? "image";
+          const image = images.find((entry) => entry.id === theme.imageId);
+          return (
+            <AppearanceCard
+              key={theme.id}
+              as="li"
+              className="theme-saved-card"
+              title={theme.name}
+              label={t("Apply {p1}", { p1: theme.name })}
+              disabled={disabled || pending}
+              disabledReason={blockedReason}
+              onSelect={() => void run(() => onApply(theme))}
+              badge={<Badge size="sm">{kindLabel(kind)}</Badge>}
+              badgePlacement="start"
+              preview={
+                <LookArt
+                  swatches={[]}
+                  image={
+                    image && chatBackgroundKind(image.path) === "image"
+                      ? libraryImageSrc(image)
+                      : null
+                  }
+                  icon={kindIcon(kind)}
+                />
+              }
+              menu={
+                <DesignMenu
+                  name={theme.name}
+                  disabled={disabled || pending}
+                  disabledReason={blockedReason}
+                  onPick={(action) => {
+                    if (action === "open") void run(() => onOpen(theme));
+                    else if (action === "rename") setRenaming(theme);
+                    else if (action === "export") void run(() => exportDesign(theme));
+                    else void remove(theme).catch(onError);
+                  }}
+                />
+              }
+            />
+          );
+        })}
+      </ul>
       {renaming ? (
         <ThemeNameDialog
           title={t("Rename")}
@@ -209,6 +223,6 @@ export function SavedDesignLibrary({
         />
       ) : null}
       {dialog}
-    </div>
+    </>
   );
 }

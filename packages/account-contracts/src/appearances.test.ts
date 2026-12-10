@@ -156,6 +156,28 @@ describe("shared appearance payload", () => {
     expect(summary.payload).toEqual({ ...payload, glass: { mainOpacity: 1 } });
     expect(SharedAppearanceSummarySchema.parse({ ...raw, showAuthor: false }).author).toBeNull();
   });
+
+  it("accepts summaries with or without staff moderation metadata", () => {
+    const summary = {
+      ...publish,
+      id: "appearance-1",
+      code: "sample-1",
+      saveCount: 0,
+      author: null,
+      showAuthor: false,
+      createdAt: now.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    expect(SharedAppearanceSummarySchema.parse(summary)).toStrictEqual(summary);
+
+    const hidden = { ...summary, hiddenByStaff: true, hiddenReason: "copyright" };
+    expect(SharedAppearanceSummarySchema.parse(hidden)).toStrictEqual(hidden);
+    const withoutReason = { ...hidden, hiddenReason: null };
+    expect(SharedAppearanceSummarySchema.parse(withoutReason)).toStrictEqual(withoutReason);
+    expect(
+      SharedAppearanceSummarySchema.safeParse({ ...hidden, hiddenReason: "invalid" }).success,
+    ).toBe(false);
+  });
 });
 
 describe("appearance miniature", () => {
@@ -238,6 +260,48 @@ describe("mock shared appearance routes", () => {
       appearance: sample,
     });
   });
+
+  it.each(["dark", "light"] as const)(
+    "includes system appearances in the %s filter",
+    async (scheme) => {
+      const { guest } = setup();
+      const { items: all } = await guest.listPublicAppearances({ query: { scheme: "all" } });
+      expect(all.map((item) => item.payload.scheme)).toEqual(
+        expect.arrayContaining(["dark", "light", "system"]),
+      );
+      const { items } = await guest.listPublicAppearances({ query: { scheme } });
+      expect(items).toEqual(
+        all.filter((item) => item.payload.scheme === scheme || item.payload.scheme === "system"),
+      );
+    },
+  );
+
+  it.each(["spam", undefined] as const)(
+    "keeps staff-hidden appearances in published only (reason: %s)",
+    async (hiddenReason) => {
+      const { server, signedIn, guest } = setup();
+      const { appearance } = await signedIn.publishAppearance({ body: publish });
+      const params = { code: appearance.code };
+      const { appearance: saved } = await signedIn.saveAppearance({ params });
+      expect((await signedIn.listMyAppearances()).saved).toEqual([saved]);
+
+      const hidden = { ...saved, hiddenByStaff: true, hiddenReason };
+      server.state.appearances.set(hidden.id, hidden);
+
+      expect(await signedIn.listMyAppearances()).toEqual({
+        published: [{ ...hidden, hiddenReason: hiddenReason ?? null }],
+        saved: [],
+      });
+      await expect(guest.getSharedAppearance({ params })).rejects.toMatchObject({
+        status: 404,
+        code: "not_found",
+      });
+      expect(await guest.listPublicAppearances({ query: { q: hidden.name } })).toEqual({
+        items: [],
+        nextCursor: null,
+      });
+    },
+  );
 
   it("publishes, edits, rotates codes, lists owned items and deletes", async () => {
     const { signedIn, guest } = setup();

@@ -1,4 +1,3 @@
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind";
 import { useRef, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
@@ -14,6 +13,7 @@ import { SettingsFeedback } from "../../../../../shared/ui/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { openShareAppearance } from "../community/shareBridge";
 import { AppearanceCard } from "./AppearanceCard";
+import { LookArt } from "./LookArt";
 import { SaveLookButton } from "./SaveLookButton";
 import { paletteSwatches } from "./PaletteCards";
 import {
@@ -73,31 +73,6 @@ function SavedThemeMenu({ onPick }: { onPick: (action: SavedThemeAction) => void
   );
 }
 
-/** The card art: the saved background (or the canvas colour) above the look's four swatches. */
-function SavedThemeArt({ swatches, image }: { swatches: string[]; image: string | null }) {
-  return (
-    <span className="theme-saved-art">
-      {image ? (
-        <img src={image} alt="" loading="lazy" decoding="async" draggable={false} />
-      ) : (
-        <span
-          {...surfaceAttributes({ variant: "user-color" }, "theme-saved-canvas")}
-          style={{ "--surface-user-color": swatches[0] } as React.CSSProperties}
-        />
-      )}
-      <span className="theme-saved-swatches">
-        {swatches.map((color, index) => (
-          <span
-            key={index}
-            {...surfaceAttributes({ variant: "user-color" })}
-            style={{ "--surface-user-color": color } as React.CSSProperties}
-          />
-        ))}
-      </span>
-    </span>
-  );
-}
-
 /**
  * Every saved look as a wrapping grid of cards, so none hides behind a scroll: a click applies the
  * whole look including its background image. Each card's menu shares, renames, updates it with
@@ -108,10 +83,12 @@ export function SavedThemes({
   appearance,
   themeOnly = false,
   showSave = true,
+  hideEmpty = false,
 }: {
   appearance: AppearanceSettings;
   themeOnly?: boolean;
   showSave?: boolean;
+  hideEmpty?: boolean;
 }) {
   useLocale();
   const themes = useSavedThemes().filter((theme) => !theme.creation);
@@ -174,11 +151,13 @@ export function SavedThemes({
         </div>
       ) : null}
       {themes.length === 0 ? (
-        <EmptyState
-          size="inline"
-          context="list"
-          description={t("Save your current look, or import one shared from the community.")}
-        />
+        hideEmpty ? null : (
+          <EmptyState
+            size="inline"
+            context="list"
+            description={t("Save your current look, or import one shared from the community.")}
+          />
+        )
       ) : (
         <ul className="theme-saved" aria-label={t("Saved themes")}>
           {themes.map((theme) => {
@@ -202,7 +181,7 @@ export function SavedThemes({
                   apply(theme).catch((error: unknown) => console.error(error));
                 }}
                 preview={
-                  <SavedThemeArt
+                  <LookArt
                     swatches={swatches}
                     image={
                       image && chatBackgroundKind(image.path) === "image"

@@ -1,12 +1,18 @@
-import { useState } from "react";
 import { t } from "../../../../../shared/i18n";
-import { Select } from "../../../../../shared/ui/settings";
-import { designIsCurrent, type DesignDraft, type DesignKind } from "../../../model/designs";
+import { Button } from "../../../../../shared/ui/Button";
+import { EmptyState } from "../../../../../shared/ui/EmptyState";
+import { designIsCurrent, type DesignDraft } from "../../../model/designs";
 import { authoredSceneSource } from "../../../model/designSource";
-import type { SavedTheme } from "../../../model/savedThemes";
-import { applyDesign, canRemoveApplied, openSavedDesign } from "../../../runtime/savedDesigns";
+import { useSavedThemes, type SavedTheme } from "../../../model/savedThemes";
+import {
+  applyDesign,
+  canRemoveApplied,
+  importDesign,
+  openSavedDesign,
+} from "../../../runtime/savedDesigns";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { readSelection, removeCurrentDesign } from "./designSelection";
+import { SaveLookButton } from "./SaveLookButton";
 import { SavedDesignLibrary } from "./SavedDesignLibrary";
 import { SavedThemes } from "./SavedThemes";
 
@@ -27,7 +33,11 @@ async function appliedTheme(theme: SavedTheme): Promise<DesignDraft | null> {
     : null;
 }
 
-/** The studio's saved designs. Every tab shows them, whatever kind it creates. */
+/**
+ * The studio's saved looks and designs: one toolbar (save the current look, import a design),
+ * then the saved themes and the saved images, scenes and motion presets as card grids. One empty
+ * state stands in only when both are empty.
+ */
 export function SavedDesigns({
   appearance,
   project,
@@ -46,43 +56,55 @@ export function SavedDesigns({
   onApplied?: () => void;
   openDesign: (draft: DesignDraft) => Promise<void>;
 }) {
-  const [filter, setFilter] = useState<"all" | "theme" | DesignKind>("all");
+  const saved = useSavedThemes();
+  const themes = saved.filter((theme) => !theme.creation);
+  const designs = saved.filter((theme) => theme.creation);
+  const waitReason = working ? t("Wait for the current action to finish.") : undefined;
   return (
-    <div className="grid min-w-0 gap-4">
-      <Select
-        hideLabel
-        label={t("Type")}
-        value={filter}
-        onChange={(value) => setFilter(value as typeof filter)}
-        options={[
-          { value: "all", label: t("All") },
-          { value: "theme", label: t("Theme") },
-          { value: "image", label: t("Image") },
-          { value: "scene", label: t("Live scene") },
-          { value: "motion", label: t("Motion preset") },
-        ]}
-      />
-      <SavedDesignLibrary
-        filter={filter}
-        disabled={working}
-        disabledReason={working ? t("Wait for the current action to finish.") : undefined}
-        onError={onError}
-        onOpen={(theme) => perform(async () => openDesign(await openTheme(theme)))}
-        onApply={(theme) =>
-          perform(async () => {
-            const design = await openSavedDesign(theme);
-            await applyDesign(appearance, design, design.kind === "motion" ? undefined : project);
+    <div className="studio-saved">
+      <div className="studio-saved-toolbar">
+        <SaveLookButton appearance={appearance} themeOnly />
+        <Button
+          disabled={working}
+          disabledReason={waitReason}
+          onClick={() =>
+            void perform(async () => {
+              const theme = await importDesign();
+              if (theme?.creation) await openDesign(await openTheme(theme));
+            })
+          }
+        >
+          {t("Import design")}
+        </Button>
+      </div>
+      {themes.length === 0 && designs.length === 0 ? (
+        <EmptyState
+          context="panel"
+          title={t("No saved designs")}
+          description={t("Save your current look, or import one shared from the community.")}
+        />
+      ) : null}
+      <SavedThemes appearance={appearance} themeOnly showSave={false} hideEmpty />
+      {designs.length ? (
+        <SavedDesignLibrary
+          designs={designs}
+          disabled={working}
+          disabledReason={waitReason}
+          onError={onError}
+          onOpen={(theme) => perform(async () => openDesign(await openTheme(theme)))}
+          onApply={(theme) =>
+            perform(async () => {
+              const design = await openSavedDesign(theme);
+              await applyDesign(appearance, design, design.kind === "motion" ? undefined : project);
+              onApplied?.();
+            })
+          }
+          appliedTheme={appliedTheme}
+          onRemove={async (applied) => {
+            await removeCurrentDesign(appearance, applied);
             onApplied?.();
-          })
-        }
-        appliedTheme={appliedTheme}
-        onRemove={async (applied) => {
-          await removeCurrentDesign(appearance, applied);
-          onApplied?.();
-        }}
-      />
-      {filter === "theme" || filter === "all" ? (
-        <SavedThemes appearance={appearance} themeOnly />
+          }}
+        />
       ) : null}
     </div>
   );

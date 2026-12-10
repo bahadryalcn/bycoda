@@ -17,10 +17,12 @@ export function sharedAppearancePayloadBytes(payload: unknown): number {
 export const AppearanceVisibilitySchema = z.enum(["off", "link", "public"]);
 export const AppearanceSortSchema = z.enum(["popular", "recent"]);
 export const AppearanceSchemeSchema = z.enum(["system", "light", "dark"]);
+export const StaffHideReasonSchema = z.enum(["spam", "inappropriate", "copyright", "other"]);
 
 export type AppearanceVisibility = z.infer<typeof AppearanceVisibilitySchema>;
 export type AppearanceSort = z.infer<typeof AppearanceSortSchema>;
 export type AppearanceScheme = z.infer<typeof AppearanceSchemeSchema>;
+export type StaffHideReason = z.infer<typeof StaffHideReasonSchema>;
 
 // Version 1 uses the desktop's theme ranges and normalized choices. Keep this wire contract
 // portable so portal and desktop consumers need only the account contracts package.
@@ -207,6 +209,8 @@ export const SharedAppearanceSummarySchema = z
     createdAt: IsoDateTime,
     updatedAt: IsoDateTime,
     payload: SharedAppearanceReadPayloadSchema,
+    hiddenByStaff: z.boolean().optional(),
+    hiddenReason: StaffHideReasonSchema.nullable().optional(),
   })
   .transform((summary) => (summary.showAuthor ? summary : { ...summary, author: null }));
 export type SharedAppearanceSummary = z.infer<typeof SharedAppearanceSummarySchema>;

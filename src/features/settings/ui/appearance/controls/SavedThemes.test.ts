@@ -43,6 +43,15 @@ vi.mock("../../../../../shared/ui/ConfirmDialog", () => ({
 vi.mock("./SaveLookButton", () => ({
   SaveLookButton: () => createElement("button", { className: "theme-saved-add" }, "Save"),
 }));
+vi.mock("../../../runtime/savedDesigns", () => ({
+  applyDesign: vi.fn(),
+  canRemoveApplied: () => false,
+  exportDesign: vi.fn(),
+  importDesign: vi.fn(),
+  openSavedDesign: vi.fn(),
+}));
+vi.mock("./designSelection", () => ({ readSelection: () => "null", removeCurrentDesign: vi.fn() }));
+const { SavedDesigns } = await import("./SavedDesigns");
 
 const container = document.createElement("div");
 document.body.append(container);
@@ -131,6 +140,53 @@ it("shows a quiet empty state and the save button only when asked", () => {
   expect(container.querySelector(".theme-saved-add")).toBeNull();
   act(() => root.render(createElement(SavedThemes, { appearance })));
   expect(container.querySelector(".theme-saved-add")).not.toBeNull();
+});
+
+it("shows one studio toolbar and one empty state only when nothing is saved", () => {
+  const studio = () =>
+    createElement(SavedDesigns, {
+      appearance,
+      working: false,
+      perform: async (action: () => Promise<unknown>) => void (await action()),
+      onError: () => {},
+      openDesign: async () => {},
+    });
+  const text = () => container.textContent ?? "";
+  state.themes = [];
+  act(() => root.render(studio()));
+  expect(container.querySelectorAll(".studio-saved-toolbar")).toHaveLength(1);
+  expect(container.querySelectorAll(".theme-saved-add")).toHaveLength(1);
+  expect(text()).toContain("Import design");
+  expect(text().match(/No saved designs/g)).toHaveLength(1);
+  expect(container.querySelector("select, [role=combobox]")).toBeNull();
+
+  // Saved themes alone: their grid, no empty state and no second Save button.
+  state.themes = [{ id: "night", name: "Siyah Ufuk", createdAt: 1, updatedAt: 1, look: {} }];
+  act(() => root.render(studio()));
+  expect(text()).not.toContain("No saved designs");
+  expect(container.querySelectorAll(".theme-saved-card")).toHaveLength(1);
+  expect(container.querySelectorAll(".theme-saved-add")).toHaveLength(1);
+
+  // A saved design gets its own card with its kind and an Open item in its menu.
+  state.themes = [
+    {
+      id: "lake",
+      name: "Lake",
+      createdAt: 1,
+      updatedAt: 1,
+      look: {},
+      creation: { kind: "scene", prompt: "waves" },
+    } as (typeof state.themes)[number],
+  ];
+  act(() => root.render(studio()));
+  expect(text()).not.toContain("No saved designs");
+  const card = container.querySelector(".theme-saved-card")!;
+  expect(card.textContent).toContain("Live scene");
+  expect(card.querySelector('[aria-label="Apply Lake"]')).toBeTruthy();
+  act(() => card.querySelector<HTMLButtonElement>('[aria-label="More actions Lake"]')!.click());
+  expect(
+    [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim()),
+  ).toEqual(["Open", "Rename", "Export", "Delete"]);
 });
 
 it("shares a saved theme from its menu", () => {

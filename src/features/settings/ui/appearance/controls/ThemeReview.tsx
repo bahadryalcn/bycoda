@@ -6,7 +6,9 @@ import {
 import { t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { Sparkles } from "../../../../../shared/ui/icons";
+import { ModalFooter } from "../../../../../shared/ui/Modal";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
+import { Text } from "../../../../../shared/ui/Text";
 import { TextareaField } from "../../../../../shared/ui/TextareaField";
 import { InfoTooltip } from "../../../../../shared/ui/InfoPopover";
 import { StatusText } from "../../../../../shared/ui/StatusText";
@@ -111,6 +113,8 @@ export function ThemeReview({
           <>
             {polishing ? (
               <StatusText tone="running">{t("Polishing look…")}</StatusText>
+            ) : imageDrawing ? (
+              <StatusText tone="running">{t("Drawing a background image…")}</StatusText>
             ) : calibration?.autoRefined ? (
               <StatusText tone="done">{t("Verified for this background")}</StatusText>
             ) : calibration?.adjustments.length ? (
@@ -158,6 +162,12 @@ export function ThemeReview({
         <Button size="sm" variant="ghost" onClick={onChangeLiveBackground}>
           {t("Change live background")}
         </Button>
+      </div>
+      {/* Pinned below the scrolling studio, so Apply never hides below the fold. */}
+      <ModalFooter>
+        <Text truncate tone="secondary" className="min-w-0 flex-1">
+          {look.name}
+        </Text>
         <Button
           size="sm"
           startIcon={<Sparkles />}
@@ -185,7 +195,7 @@ export function ThemeReview({
             {t("Apply")}
           </Button>
         )}
-      </div>
+      </ModalFooter>
     </div>
   );
 }

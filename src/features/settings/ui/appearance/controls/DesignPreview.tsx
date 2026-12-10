@@ -14,7 +14,11 @@ import {
   usePrefersReducedMotion,
   useMotionWindowVisible,
 } from "../../../model/decorativeMotion";
-import type { DesignDraft } from "../../../model/designs";
+import type { DesignDraft, DesignKind } from "../../../model/designs";
+import { isActiveJob, useAppearanceJobs } from "../../../runtime/appearanceJobs";
+import { Skeleton, SkeletonBar } from "../../../../../shared/ui/Skeleton";
+import { StatusText } from "../../../../../shared/ui/StatusText";
+import { generationRunningLabel } from "./ThemeGenerationActivity";
 import { workingIndicatorColor } from "../../../model/workingIndicator";
 import {
   loadCrewGrowthEnabled,
@@ -23,8 +27,14 @@ import {
 } from "../../../model/settings";
 import { LiveBackgroundCanvas } from "../../LiveBackgroundCanvas";
 
-/** The real renderer previews a draft while active preferences remain untouched. */
-export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
+/**
+ * The real renderer previews a draft while active preferences remain untouched. Before the first
+ * draft of a running generation arrives, the shared image shimmer holds its place.
+ */
+export function DesignPreview({ kind, draft }: { kind: DesignKind; draft: DesignDraft | null }) {
+  const generating = useAppearanceJobs().find(
+    (job) => job.kind === kind && !job.look && isActiveJob(job),
+  );
   const reduced = usePrefersReducedMotion();
   const visible = useMotionWindowVisible();
   useBackgroundPlaybackEnabled(); // Re-renders when the choice below changes.
@@ -40,7 +50,19 @@ export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
       {...surfaceAttributes({ frame: "pane", radius: "preview" }, "design-studio-preview")}
       data-creation-preview
     >
-      {!draft ? (
+      {!draft && generating ? (
+        <div className="design-studio-generating">
+          <span className="design-studio-skeleton">
+            <Skeleton
+              delay={false}
+              label={generationRunningLabel(generating)}
+              className="absolute inset-0"
+              placeholder={<SkeletonBar height="100%" className="absolute inset-0" />}
+            />
+          </span>
+          <StatusText tone="running">{generationRunningLabel(generating)}</StatusText>
+        </div>
+      ) : !draft ? (
         <EmptyState
           context="panel"
           illustration="preview-waiting"

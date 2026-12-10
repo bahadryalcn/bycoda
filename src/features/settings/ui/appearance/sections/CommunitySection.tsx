@@ -743,7 +743,16 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                           <AppearanceCard
                             key={item.id}
                             as="li"
-                            preview={<AppearanceMiniature payload={item.payload} />}
+                            preview={
+                              <AppearanceMiniature
+                                payload={item.payload}
+                                scheme={
+                                  schemeFilter === "dark" || schemeFilter === "light"
+                                    ? schemeFilter
+                                    : undefined
+                                }
+                              />
+                            }
                             title={item.name}
                             subtitle={cardSubtitle(item)}
                             onSelect={() => openImportAppearance(item.code)}
@@ -826,21 +835,30 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                 ) : (
                   <ul className={styles.grid} aria-label={t("Shared by you")}>
                     {publishedItems.map((item) => {
-                      const badge = visibilityBadge(item.visibility);
+                      const hidden = Boolean(item.hiddenByStaff);
+                      const badge = hidden
+                        ? { label: t("Hidden by staff"), tone: "danger" as BadgeTone }
+                        : visibilityBadge(item.visibility);
+                      const unavailable = hidden || item.visibility === "off";
+                      const hiddenReasonText = t("Hidden by staff and not visible in Community.");
                       const menuItems: DropdownMenuItem[] = [
                         {
                           kind: "item",
                           id: "copy-link",
                           label: t("Copy link"),
                           icon: <Copy />,
-                          disabled: item.visibility === "off",
-                          disabledReason: t("Turn sharing on to copy a link."),
+                          disabled: unavailable,
+                          disabledReason: hidden
+                            ? hiddenReasonText
+                            : t("Turn sharing on to copy a link."),
                         },
                         {
                           kind: "item",
                           id: "visibility",
                           label: t("Change visibility"),
                           icon: <Eye />,
+                          disabled: hidden,
+                          disabledReason: hidden ? hiddenReasonText : undefined,
                           submenu: [
                             {
                               kind: "item",
@@ -871,18 +889,26 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                           label: t("Show my display name"),
                           selectionRole: "checkbox",
                           checked: item.showAuthor,
+                          disabled: hidden,
+                          disabledReason: hidden ? hiddenReasonText : undefined,
                         },
                         {
                           kind: "item",
                           id: "update-current",
                           label: t("Update from current look"),
                           icon: <RefreshCw />,
+                          disabled: hidden,
+                          disabledReason: hidden ? hiddenReasonText : undefined,
                         },
                         {
                           kind: "item",
                           id: "rotate-link",
                           label: t("Rotate link"),
                           icon: <RotateCcw />,
+                          disabled: unavailable,
+                          disabledReason: hidden
+                            ? hiddenReasonText
+                            : t("Turn sharing on to copy a link."),
                         },
                         { kind: "sep" },
                         {
@@ -906,10 +932,14 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                           title={item.name}
                           subtitle={formatSaves(item.saveCount)}
                           onSelect={() => {
-                            if (item.visibility !== "off") openImportAppearance(item.code);
+                            if (!unavailable) openImportAppearance(item.code);
                           }}
-                          disabled={item.visibility === "off"}
-                          disabledReason={t("Sharing is turned off for this appearance.")}
+                          disabled={unavailable}
+                          disabledReason={
+                            hidden
+                              ? hiddenReasonText
+                              : t("Sharing is turned off for this appearance.")
+                          }
                           menu={
                             <CardMenuButton
                               items={menuItems}

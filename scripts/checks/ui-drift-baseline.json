@@ -36,9 +36,6 @@
     "src/features/connections/ui/SshJumpChainEditor.tsx": {
       "aria-label-without-role": 1
     },
-    "src/features/connections/ui/connections-settings.css": {
-      "shared-internal-selector": 1
-    },
     "src/features/connections/ui/external-tunnels.css": {
       "shared-internal-selector": 1
     },
@@ -182,7 +179,7 @@
       "surface-style": 1
     },
     "src/features/sessions/ui/chat-controls.css": {
-      "shared-internal-selector": 8
+      "shared-internal-selector": 7
     },
     "src/features/sessions/ui/crewCodeArt.ts": {
       "theme-palette-literal": 2
@@ -236,12 +233,6 @@
     "src/features/settings/ui/BycodaSettings.css": {
       "shared-internal-selector": 4
     },
-    "src/features/settings/ui/ChatSettings.css": {
-      "feature-typography": 1
-    },
-    "src/features/settings/ui/GeneralSettings.css": {
-      "shared-internal-selector": 1
-    },
     "src/features/settings/ui/InboxSettings.css": {
       "shared-internal-selector": 1
     },
@@ -251,9 +242,6 @@
     "src/features/settings/ui/SettingsCollection.css": {
       "shared-internal-selector": 3
     },
-    "src/features/settings/ui/TerminalSettings.tsx": {
-      "nested-surface": 1
-    },
     "src/features/settings/ui/appearance/controls/GradientStrip.tsx": {
       "aria-label-without-role": 1
     },
@@ -261,10 +249,10 @@
       "shared-internal-selector": 1
     },
     "src/features/settings/ui/appearance/controls/StateLadder.tsx": {
-      "theme-palette-literal": 2
+      "theme-palette-literal": 1
     },
     "src/features/settings/ui/appearance/controls/ThemeControls.css": {
-      "shared-internal-selector": 11
+      "shared-internal-selector": 6
     },
     "src/features/settings/ui/appearance/controls/TranscriptPreview.module.css": {
       "feature-typography": 3,
@@ -329,7 +317,7 @@
     },
     "src/features/source-control/ui/conflict-layout.css": {
       "feature-typography": 1,
-      "shared-internal-selector": 7,
+      "shared-internal-selector": 6,
       "specificity-doubling": 1
     },
     "src/features/tasks/ui/sprints.css": {
@@ -339,7 +327,7 @@
       "shared-internal-selector": 2
     },
     "src/features/tasks/ui/task-detail.css": {
-      "shared-internal-selector": 5
+      "shared-internal-selector": 3
     },
     "src/features/tasks/ui/task-epics.css": {
       "feature-typography": 1,

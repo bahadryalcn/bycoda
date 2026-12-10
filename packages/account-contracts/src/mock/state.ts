@@ -4,6 +4,7 @@ import {
   type ReportAppearanceRequest,
   type SharedAppearancePayload,
   type SharedAppearanceSummary,
+  type StaffHideReason,
 } from "../appearances.ts";
 import type { HostDeviceAccessReport } from "../hostDeviceAccess.ts";
 import { defaultNotificationSettings } from "../notifications.ts";
@@ -29,6 +30,11 @@ export interface MockPairRequest {
   expiresAt: string;
 }
 
+interface MockAppearance extends SharedAppearanceSummary {
+  hiddenByStaff?: boolean;
+  hiddenReason?: StaffHideReason | null;
+}
+
 export interface MockState {
   user: User;
   entitlements: EntitlementsSummary;
@@ -49,7 +55,7 @@ export interface MockState {
   tickets: { id: string; createdAt: string }[];
   feedback: { id: string; createdAt: string; signedIn: boolean }[];
   diagnostics: { id: string; createdAt: string; signedIn: boolean; trigger: string }[];
-  appearances: Map<string, SharedAppearanceSummary>;
+  appearances: Map<string, MockAppearance>;
   ownedAppearanceIds: Set<string>;
   savedAppearanceIds: Set<string>;
   appearanceReports: (ReportAppearanceRequest & { appearanceId: string })[];
@@ -64,7 +70,7 @@ export type MockSeed = Partial<
   now?: () => Date;
 };
 
-function communityAppearances(now: string): Map<string, SharedAppearanceSummary> {
+function communityAppearances(now: string): Map<string, MockAppearance> {
   type Seed = Pick<
     SharedAppearanceSummary,
     "code" | "name" | "description" | "tags" | "saveCount"

@@ -932,10 +932,10 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     );
     await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
     const suggestion = page
-      .getByRole("group", { name: "Suggested themes" })
-      .getByRole("button", { name: /Fixture meadow/ });
+      .getByRole("list", { name: "Suggested themes" })
+      .getByRole("button", { name: "Preview theme Fixture meadow", exact: true });
     await expect(suggestion).toBeVisible();
-    await expect(suggestion.locator(".theme-swatch-strip > span")).toHaveCount(4);
+    await expect(suggestion.locator(".look-art-swatches > span")).toHaveCount(4);
     await suggestion.screenshot({ path: info.outputPath(`suggestion-${theme}-${width}.png`) });
     await page
       .getByRole("dialog", { name: "Generate with AI", exact: true })

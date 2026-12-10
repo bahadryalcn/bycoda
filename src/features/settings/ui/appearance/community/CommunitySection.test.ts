@@ -101,6 +101,8 @@ function makeAppearance(overrides: Partial<SharedAppearanceSummary> = {}): Share
     createdAt: "2026-11-08T12:00:00.000Z",
     updatedAt: "2026-11-08T12:00:00.000Z",
     payload: overrides.payload ?? SAMPLE_PAYLOAD,
+    ...(overrides.hiddenByStaff !== undefined ? { hiddenByStaff: overrides.hiddenByStaff } : {}),
+    ...(overrides.hiddenReason !== undefined ? { hiddenReason: overrides.hiddenReason } : {}),
   };
 }
 
@@ -438,5 +440,35 @@ describe("CommunitySection", () => {
 
     expect(mocks.listPublicAppearances).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain("Recovered Look");
+  });
+
+  it("shows a Hidden by staff badge and disables opening when a published look is hidden by staff", async () => {
+    mocks.accountState = signedInState;
+    mocks.listMyAppearances.mockResolvedValue({
+      published: [
+        makeAppearance({
+          id: "hidden-1",
+          code: "hidden_code_1",
+          name: "Moderated Neon",
+          visibility: "public",
+          hiddenByStaff: true,
+          hiddenReason: "spam",
+        }),
+      ],
+      saved: [],
+    });
+
+    const appearance = createFakeAppearance();
+    act(() => {
+      root.render(createElement(CommunitySection, { appearance }));
+    });
+    await flush();
+
+    expect(container.textContent).toContain("Moderated Neon");
+    expect(container.textContent).toContain("Hidden by staff");
+    const cardButton = Array.from(container.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("Moderated Neon"),
+    )!;
+    expect(cardButton.getAttribute("aria-disabled")).toBe("true");
   });
 });

@@ -269,8 +269,14 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     ).toBeVisible();
     // Each kind keeps its own draft, so the scene is not shown as a motion preset.
     await expect(studio.getByLabel("Design name", { exact: true })).toHaveCount(0);
+    const openSavedScene = async () => {
+      await studio
+        .getByRole("button", { name: "More actions My Lantern Relay", exact: true })
+        .click();
+      await page.getByRole("menuitem", { name: "Open", exact: true }).click();
+    };
     await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
-    await studio.getByRole("button", { name: "Open", exact: true }).click();
+    await openSavedScene();
     await expect(studio.getByLabel("Design name", { exact: true })).toHaveValue("My Lantern Relay");
     await expect(studio.getByText("Current", { exact: true })).toBeVisible();
     await page.screenshot({ path: `${output}/studio-current-${theme}-${width}.png` });
@@ -285,14 +291,17 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     // The saved design is still there and can be applied again.
     await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
     await expect(studio.getByText("My Lantern Relay", { exact: true })).toBeVisible();
-    await studio.getByRole("button", { name: "Open", exact: true }).click();
+    await openSavedScene();
     await page.screenshot({ path: `${output}/studio-removed-${theme}-${width}.png` });
-    // By keyboard: software rendering of the scene can keep a click waiting for a still frame.
-    await studio.getByRole("button", { name: "Apply", exact: true }).first().press("Enter");
+    await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
+    await studio
+      .getByRole("button", { name: "Apply My Lantern Relay", exact: true })
+      .press("Enter");
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath")))
+      .toBe(active);
+    await openSavedScene();
     await expect(studio.getByText("Current", { exact: true })).toBeVisible();
-    expect(await page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath"))).toBe(
-      active,
-    );
     await page.keyboard.press("Escape");
     await page.goto(
       `/tests/browser/settings/settings.html?backgroundProbe&backgroundProject&theme=${theme}&lang=en`,
@@ -328,22 +337,14 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       path: `temp/verification/appearance-motion-game/preset-${theme}-${width}.png`,
     });
     await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
-    const savedType = studio.getByRole("button", { name: /^Type:/ });
-    await savedType.click();
-    await page.getByRole("option", { name: "Theme", exact: true }).click();
     const saved = studio.getByRole("button", { name: "Save theme only", exact: true });
     await saved.click();
     const saveTheme = page.getByRole("dialog", { name: "Save theme only", exact: true });
     await saveTheme.getByRole("textbox").fill("Standalone palette");
     await saveTheme.getByRole("button", { name: "Save", exact: true }).click();
     await expect(saveTheme).toHaveCount(0);
-    await savedType.click();
-    await page.getByRole("option", { name: "Motion preset", exact: true }).click();
-    const motion = studio.getByRole("listitem").filter({ hasText: "Amber Sweep" });
-    await motion.getByRole("button", { name: "Apply", exact: true }).click();
+    await studio.getByRole("button", { name: "Apply Amber Sweep", exact: true }).click();
     await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
-    await savedType.click();
-    await page.getByRole("option", { name: "Theme", exact: true }).click();
     await studio.getByRole("button", { name: /Standalone palette/ }).click();
     await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
   });
@@ -847,7 +848,11 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       });
     }
     await studio.getByRole("button", { name: "Apply Alpine refined", exact: true }).click();
-    await expect(studio.getByText("In use", { exact: true })).toBeVisible();
+    await expect(
+      studio
+        .getByRole("button", { name: "Preview theme Alpine refined", exact: true })
+        .getByText("In use", { exact: true }),
+    ).toBeVisible();
   });
 }
 
@@ -860,7 +865,7 @@ for (const { theme, width } of themeByWidth([1280])) {
     );
     await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
     const card = page
-      .locator(".theme-suggestion-card")
+      .locator(".theme-look-card")
       .filter({ has: page.getByRole("button", { name: "Preview theme Meadow" }) });
     const activeImage = () =>
       page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundLibraryId.v1"));
@@ -877,7 +882,9 @@ for (const { theme, width } of themeByWidth([1280])) {
     await expect(preview).toHaveCount(0);
     await page.getByRole("tab", { name: /^Recent activity/ }).click();
     const activity = page.getByRole("group", { name: "Generation", exact: true });
-    await activity.getByRole("button", { name: "Recent activity", exact: true }).click();
+    await expect(
+      activity.getByRole("button", { name: "Recent activity", exact: true }),
+    ).toHaveCount(0);
     await expect(activity.getByRole("button", { name: "Preview Meadow" })).toHaveCount(2);
     await page.getByRole("tab", { name: "Create", exact: true }).click();
     expect(await activeImage()).toBeNull();
@@ -911,7 +918,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     // Inspecting a theme keeps the active appearance. Generate image starts a drawing.
     const themeCard = (name: string) =>
       dialog
-        .locator(".theme-suggestion-card")
+        .locator(".theme-look-card")
         .filter({ has: page.getByRole("button", { name: `Preview theme ${name}` }) });
     await themeCard("Meadow").getByRole("button", { name: "Generate image" }).click();
     await page
@@ -977,7 +984,6 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       "aria-selected",
       "true",
     );
-    await activity.getByRole("button", { name: "Recent activity", exact: true }).click();
     await activity.getByRole("button", { name: "Preview Alpine", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Image preview: Alpine" })).toBeVisible();
     await expect(notice).toHaveCount(0);

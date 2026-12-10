@@ -57,9 +57,14 @@ function button(label: string) {
   if (!found) throw new Error(`Missing button ${label}: ${host.textContent}`);
   return found;
 }
+/** Every look card whose primary button previews `look`. */
+const cards = (look: string) =>
+  [...host.querySelectorAll(".theme-look-card")].filter((card) =>
+    card.querySelector(`[aria-label="Preview theme ${look}"]`),
+  );
 /** The card's own Generate image action; choosing a look never draws. */
 function draw(look: string) {
-  const card = host.querySelector(`[role="group"][aria-label="${look}"]`);
+  const [card] = cards(look);
   const found = [...(card?.querySelectorAll("button") ?? [])].find((item) =>
     item.textContent?.includes("Generate image"),
   );
@@ -139,7 +144,7 @@ it("adds a recovered revision beside existing themes and opens it idempotently",
   const refined = [{ ...suggestions[0]!, name: "Ocean refined" }];
   await act(async () => presentReviewedThemes("review-id", refined, "Ocean brief"));
   await act(async () => presentReviewedThemes("review-id", refined, "Ocean brief"));
-  expect(host.querySelectorAll('[role="group"][aria-label="Ocean refined"]')).toHaveLength(1);
+  expect(cards("Ocean refined")).toHaveLength(1);
   expect(button("Preview theme Forest")).toBeTruthy();
   expect(button("Preview theme Ocean")).toBeTruthy();
   expect(mocks.apply).not.toHaveBeenCalled();
@@ -299,6 +304,40 @@ it("auto-starts image generation when delivered theme suggestions include an ima
   );
 });
 
+it("shimmers a look's art while its image draws, then shows the image", async () => {
+  const shimmer = () => cards("Ocean")[0]?.querySelector('[role="status"]');
+  expect(shimmer()).toBeNull();
+  await act(async () => draw("Ocean"));
+  expect(shimmer()?.getAttribute("aria-label")).toBe("Generating image…");
+  await finishDrawing("/ocean.png");
+  expect(shimmer()).toBeNull();
+  expect(cards("Ocean")[0]?.querySelector("img")?.getAttribute("src")).toBe("/ocean.png");
+});
+
+it("holds three card shimmers with one running status while the first looks generate", async () => {
+  await act(async () => {
+    writeGeneratorValue("suggestions", [], []);
+    writeGeneratorValue(
+      "generationJobs",
+      [{ jobId: "t", kind: "themes", name: "Dusk", prompt: "dusk", phase: "running" }],
+      [],
+    );
+  });
+  const placeholders = host.querySelectorAll("[data-look-placeholder]");
+  expect(placeholders).toHaveLength(3);
+  expect([...placeholders].map((entry) => entry.getAttribute("aria-hidden"))).toEqual([
+    null,
+    "true",
+    "true",
+  ]);
+  expect(host.querySelectorAll('[role="status"][aria-label="Generating themes…"]')).toHaveLength(1);
+  expect(host.textContent).toContain("Generating themes…");
+  expect(host.textContent).not.toContain("Your preview appears here");
+  await act(async () => writeGeneratorValue("generationJobs", [], []));
+  expect(host.querySelectorAll("[data-look-placeholder]")).toHaveLength(0);
+  expect(host.textContent).toContain("Your preview appears here");
+});
+
 it("swaps the reviewed look between live background and image cleanly", async () => {
   chatBackgroundPath = "/installed.png";
   await render();
@@ -350,5 +389,5 @@ it("applies both theme and ready image in one Apply click and replaces look in p
     ),
   );
   expect(button("Preview theme Ocean Polished")).toBeTruthy();
-  expect(host.querySelectorAll('[role="group"][aria-label="Ocean"]')).toHaveLength(0);
+  expect(cards("Ocean")).toHaveLength(0);
 });

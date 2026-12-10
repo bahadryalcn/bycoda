@@ -98,9 +98,13 @@ function appearanceByCode(state: MockState, code: string | undefined) {
   return [...state.appearances.values()].find((appearance) => appearance.code === code);
 }
 
+function isAppearanceVisible(appearance: SharedAppearanceSummary): boolean {
+  return appearance.visibility !== "off" && appearance.hiddenByStaff !== true;
+}
+
 function visibleAppearance(state: MockState, code: string | undefined): SharedAppearanceSummary {
   const appearance = appearanceByCode(state, code);
-  if (!appearance || appearance.visibility === "off") {
+  if (!appearance || !isAppearanceVisible(appearance)) {
     throw new MockHttpError(404, "not_found", "Appearance not found");
   }
   return appearance;
@@ -135,7 +139,10 @@ const handlers: Record<RouteName, Handler> = {
     const results = [...state.appearances.values()].filter(
       (appearance) =>
         appearance.visibility === "public" &&
-        (scheme === "all" || appearance.payload.scheme === scheme) &&
+        isAppearanceVisible(appearance) &&
+        (scheme === "all" ||
+          appearance.payload.scheme === scheme ||
+          appearance.payload.scheme === "system") &&
         (!search ||
           [appearance.name, appearance.description, ...appearance.tags].some((value) =>
             value.toLowerCase().includes(search),
@@ -168,10 +175,15 @@ const handlers: Record<RouteName, Handler> = {
     return {
       published: appearances
         .filter((appearance) => state.ownedAppearanceIds.has(appearance.id))
-        .sort(newestAppearance),
+        .sort(newestAppearance)
+        .map((appearance) =>
+          appearance.hiddenByStaff === true
+            ? { ...appearance, hiddenReason: appearance.hiddenReason ?? null }
+            : appearance,
+        ),
       saved: appearances.filter(
         (appearance) =>
-          appearance.visibility !== "off" && state.savedAppearanceIds.has(appearance.id),
+          isAppearanceVisible(appearance) && state.savedAppearanceIds.has(appearance.id),
       ),
     };
   },
