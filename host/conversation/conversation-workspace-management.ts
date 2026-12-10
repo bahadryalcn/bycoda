@@ -13,7 +13,14 @@ const text = z
   .min(1)
   .max(300)
   .regex(/^\S(?:[\s\S]*\S)?$/);
-const revision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const revision = z
+  .number()
+  .int()
+  .min(0)
+  .max(Number.MAX_SAFE_INTEGER)
+  .describe(
+    "Current integer workspace revision from workspaces.get; rejects stale concurrent writes.",
+  );
 const target = { workspaceId: text };
 const reviewed = { ...target, expectedRevision: revision };
 const mutation = { ...reviewed, requestId: text };
@@ -60,8 +67,10 @@ export const isWorkspaceManagementAction = (action: string): action is Workspace
 export function describeWorkspaceManagementTool(action: string) {
   if (action === "workspaces.prepare")
     return "Prepare an explicitly requested managed worktree for an existing session or task in this project after in-app owner approval. mode must be worktree; source checkout/default policy remains unchanged. Reuse requestId after uncertainty. Does not start, move or retarget the owner.";
-  if (action.startsWith("workspaces.featureClaims."))
-    return "Acquire or release a feature scope for the exact managed workspace after in-app owner approval and revision validation. Conflicts stay visible; acquisition is not another session's acknowledgment. No automatic worktree switch or takeover.";
+  if (action === "workspaces.featureClaims.acquire")
+    return "Acquire a feature scope claim on an exact managed workspace after in-app owner approval and expectedRevision validation. Existing conflicts stay visible; acquisition does not switch worktrees or take over another session.";
+  if (action === "workspaces.featureClaims.release")
+    return "Release an existing feature scope claim by claimId on a managed workspace after in-app owner approval and expectedRevision validation. Never releases another workspace's claims or switches checkouts.";
   if (action === "workspaces.cleanup.plan")
     return "Inspect a revision-bound workspace directory cleanup plan, including active/dirty/unknown blockers. Never applies cleanup or removes branches. Lists may be truncated; unknown state is not safe.";
   if (action === "workspaces.cleanup.status")

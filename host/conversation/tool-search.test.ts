@@ -94,4 +94,29 @@ describe("tool-search", () => {
       rankConnectionName("postgres-readonly", "postgres"),
     );
   });
+
+  it("ranks direct identity matches above alias hits, and alias hits above parameters and prose", () => {
+    const direct = scoreSearchDocument("browser", {
+      identity: "conversation:browser.preview browser",
+      aliases: "open url webpage",
+      prose: "Open and verify a browser preview",
+    });
+    const aliasOnly = scoreSearchDocument("browser", {
+      identity: "conversation:logs.read logs",
+      aliases: "console errors server logs browser logs",
+      prose: "Read logs",
+    });
+    const paramOnly = scoreSearchDocument("browser", {
+      identity: "conversation:other.read other",
+      parameters: ["browser"],
+      prose: "Other tool",
+    });
+    const proseOnly = scoreSearchDocument("browser", {
+      identity: "conversation:other.read other",
+      prose: "Mentions browser in prose",
+    });
+    expect(direct.score).toBeGreaterThan(aliasOnly.score);
+    expect(aliasOnly.score).toBeGreaterThan(paramOnly.score);
+    expect(paramOnly.score).toBeGreaterThan(proseOnly.score);
+  });
 });

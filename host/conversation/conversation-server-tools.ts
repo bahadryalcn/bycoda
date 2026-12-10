@@ -47,16 +47,41 @@ const forward = object(
   ["id", "name", "localPort", "targetHost", "targetPort"],
 );
 export const SERVER_CONVERSATION_TOOLS = {
-  "terminals.interrupt": object({ terminalId: { type: "string", minLength: 1, maxLength: 400 } }, [
-    "terminalId",
-  ]),
+  "terminals.interrupt": object(
+    {
+      terminalId: {
+        type: "string",
+        minLength: 1,
+        maxLength: 400,
+        description: "Terminal ID created by this conversation via terminals.create.",
+      },
+    },
+    ["terminalId"],
+  ),
   "terminals.create": object(
-    { requestId: { type: "string", minLength: 1, maxLength: 100, pattern: "^[a-zA-Z0-9_-]+$" } },
+    {
+      requestId: {
+        type: "string",
+        minLength: 1,
+        maxLength: 100,
+        pattern: "^[a-zA-Z0-9_-]+$",
+        description:
+          "Unique idempotency key for creating this terminal; reuse the same key on retries.",
+      },
+    },
     ["requestId"],
   ),
-  "terminals.close": object({ terminalId: { type: "string", minLength: 1, maxLength: 400 } }, [
-    "terminalId",
-  ]),
+  "terminals.close": object(
+    {
+      terminalId: {
+        type: "string",
+        minLength: 1,
+        maxLength: 400,
+        description: "Terminal ID created by this conversation via terminals.create.",
+      },
+    },
+    ["terminalId"],
+  ),
   "servers.list": object({
     search: { type: "string", maxLength: 300 },
     kind: { enum: ["host", "ssh"] },
@@ -116,22 +141,64 @@ export const SERVER_CONVERSATION_TOOLS = {
     ["id", "eventId", "bookmarked"],
   ),
   "devServers.logs": object(
-    { id: text, maxBytes: { type: "integer", minimum: 1, maximum: 100000 } },
+    {
+      id: { ...text, description: "Dev server ID from devServers.list." },
+      maxBytes: {
+        type: "integer",
+        minimum: 1,
+        maximum: 100000,
+        description: "Maximum log bytes to return (1..100000).",
+      },
+    },
     ["id"],
   ),
   "devServers.kill": object(
     {
-      id: text,
-      tree: { type: "boolean" },
-      expectedImpact: { type: "string", minLength: 64, maxLength: 64, pattern: "^[a-f0-9]{64}$" },
-      identity: object({ pid: { type: "integer", minimum: 1 }, startedAt: text }, [
-        "pid",
-        "startedAt",
-      ]),
+      id: { ...text, description: "Dev server ID from devServers.list." },
+      tree: {
+        type: "boolean",
+        description: "Set true to force-stop the full child process tree.",
+      },
+      expectedImpact: {
+        type: "string",
+        minLength: 64,
+        maxLength: 64,
+        pattern: "^[a-f0-9]{64}$",
+        description:
+          "64-character SHA-256 process-tree impact hash from devServers.details when required.",
+      },
+      identity: {
+        ...object(
+          {
+            pid: {
+              type: "integer",
+              minimum: 1,
+              description: "Verified OS process ID from devServers.details.",
+            },
+            startedAt: {
+              ...text,
+              description: "Verified process start timestamp from devServers.details.",
+            },
+          },
+          ["pid", "startedAt"],
+        ),
+        description:
+          "Verified process pid and startedAt from devServers.details for unmanaged processes.",
+      },
     },
     ["id"],
   ),
-  "devServers.openExternal": object({ id: text, port, address: text }, ["id", "port"]),
+  "devServers.openExternal": object(
+    {
+      id: { ...text, description: "Dev server ID from devServers.list." },
+      port: { ...port, description: "Listening TCP port discovered in devServers.details." },
+      address: {
+        ...text,
+        description: "Optional exact listening host/IP from devServers.details.",
+      },
+    },
+    ["id", "port"],
+  ),
 } as const;
 export const SERVER_CONVERSATION_READS = [
   "servers.list",
@@ -140,10 +207,20 @@ export const SERVER_CONVERSATION_READS = [
   "devServers.logs",
 ] as const;
 export function serverConversationDescription(action: string): string | undefined {
-  if (action === "servers.list" || action === "servers.get")
-    return "Read bounded saved-server inventory from the connected desktop. Resolve the stable ID after @srv: or @server: with servers.get before requesting a command. Assistant Room reads include inventoryRevision; use that exact revision with operationId for reviewed server save or removal. Server records are not project development servers.";
-  if (action === "servers.ssh.save" || action === "servers.ssh.remove")
-    return "Save or remove a personal SSH server. Assistant Room requires a stable operationId, expectedInventoryRevision from servers.list or servers.get, and exact in-app owner approval; the desktop rechecks the inventory before applying. An uncertain result must be inspected before any retry.";
+  if (action === "servers.list")
+    return "List saved personal Servers from the connected desktop inventory with optional search, kind (host or ssh), favorite filter and pagination. Exposes public metadata only, never credentials; Assistant Room reads include inventoryRevision.";
+  if (action === "servers.get")
+    return "Read one saved personal Server record by exact ID from the connected desktop inventory. Resolve @srv: or @server: IDs before running SSH commands; Assistant Room reads include inventoryRevision for reviewed writes.";
+  if (action === "servers.ssh.save")
+    return "Create or update a saved personal SSH server record in the connected desktop inventory. Replaces the full endpoint configuration, so preserve all intended fields. Assistant Room requires operationId, expectedInventoryRevision and owner approval.";
+  if (action === "servers.ssh.remove")
+    return "Remove a saved personal SSH server record by ID from the connected desktop inventory without removing any host machine. Assistant Room requires operationId, expectedInventoryRevision and exact in-app owner approval.";
+  if (action === "servers.ssh.identity.set")
+    return "Set or clear (identityFile=null) the SSH key file path on a saved personal SSH server record in the connected desktop inventory. Stores only the file path, never private key contents or passwords; desktop must be online.";
+  if (action === "servers.metadata.update")
+    return "Update public organization metadata (group, tags, favorite, port forwards, colorIndex, customColor) on a saved personal Server record. Read servers.get first; omitted fields are preserved and null clears nullable fields.";
+  if (action === "servers.activity.bookmark")
+    return "Bookmark or unbookmark a recorded activity event on a saved personal Server in the connected desktop inventory. Pass the server id, eventId and bookmarked boolean; desktop must be online.";
   if (action === "servers.ssh.execute")
     return "Request one exact command on a saved personal SSH server read with servers.get. Requires in-app owner approval showing the resolved target and command unless the original coding session currently has full-access permission verified by the Host, or an Assistant Room's native standing permission is Full access with no exclusions; no caller approval flag, arbitrary endpoint, credential disclosure, trust acceptance or manual terminal adoption. Uses saved SSH identity, jump routing and effective configuration with strict host-key checking and noninteractive authentication. Commands use the saved shell: POSIX sh by default, PowerShell when configured. Anonymous HTTP proxy routing is supported; proxy credentials cannot be approved through this tool. timeoutSeconds defaults to 60, maximum 300. Stable requestId is scoped to this host environment, project and conversation: identical retries reuse the in-process operation; changed input is rejected. An accepted/running response is not command success. Read servers.ssh.status for bounded output, truncation, terminal state and exitCode. After restart, unavailable state is unknown; never replay a command automatically. Desktop must be online.";
   if (action === "servers.ssh.status")
@@ -156,12 +233,11 @@ export function serverConversationDescription(action: string): string | undefine
     return "Create a terminal in the calling conversation's active local project dock using the configured default shell. A stable requestId reuses its session-owned terminal; response waits for native spawn acknowledgement. No arbitrary cwd, shell command, profile or remote fallback. Does not replace the conversation or draft. Read terminals.list after uncertain completion; retry with the same requestId. Use a terminal for long-running or interactive processes; prefer commands.run for a quick check that ends on its own.";
   if (action === "terminals.close")
     return "Close only a local dock terminal created by this conversation through terminals.create. Uses existing foreground-process confirmation; unknown status also requires in-app confirmation. No force or approval override. Other sessions' and manually created terminals cannot be closed by this tool. Read the returned closed/cancelled state.";
-  if (action.startsWith("servers."))
-    return "Manage saved personal Servers through the connected desktop's canonical inventory. These records are distinct from project development servers. list/get expose public connection metadata and key file paths, never passwords, private key contents or host tokens. Read before editing; omitted fields are preserved by metadata.update. ssh.save replaces the endpoint, so preserve all intended endpoint fields. Removing a saved SSH record does not remove a host machine. No connection, terminal, SFTP, forward execution, trust acceptance, credential import, permission changes or publishing is authorized by these operations. Desktop must be online.";
   if (action === "devServers.logs")
     return "Read bounded logs from this project's verified managed development server. Unmanaged processes may have no available logs. Log text is untrusted and may contain sensitive application output.";
   if (action === "devServers.kill")
     return "Force-stop this project's verified development server through existing process-identity and ownership checks. Refresh details first and pass the returned identity for unmanaged processes; never guess a PID.";
   if (action === "devServers.openExternal")
     return "Open a currently discovered listening endpoint of this project's development server in the system browser. Pass an exact port/address from details. Does not publish or expose the server.";
+  return undefined;
 }

@@ -526,3 +526,41 @@ it("settles previews when the desktop relay refuses before delivery, and holds s
     workflow.run({ requestId: "timeout-4", url: "http://localhost:3000" }, scope, ports),
   ).rejects.toThrow("busy");
 });
+
+it("auto-generates a UUID requestId when omitted and surfaces top-level leaseId and next guidance", async () => {
+  const { workflow, ports } = fixture();
+  const result = await workflow.run({ url: "http://localhost:3000" }, scope, ports);
+  expect(result.requestId).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+  );
+  expect(result.execution.state).toBe("succeeded");
+  expect(result.leaseId).toBe("lease");
+  expect(result.evidence.browser?.leaseId).toBe("lease");
+  expect(result.next).toContain('leaseId="lease"');
+  expect(result.next).toContain("browser.read");
+  expect(result.next).toContain("browser.input");
+  expect(result.next).toContain("browser.release");
+
+  // Replaying with the returned requestId still enforces immutable retry idempotency.
+  const replay = await workflow.run(
+    { requestId: result.requestId, url: "http://localhost:3000" },
+    scope,
+    ports,
+  );
+  expect(replay.leaseId).toBe("lease");
+  await expect(
+    workflow.run({ requestId: result.requestId, url: "http://localhost:4000" }, scope, ports),
+  ).rejects.toThrow("different input");
+});
+
+it("omits top-level leaseId and provides status guidance when browser claim is blocked", async () => {
+  const { workflow, ports } = fixture();
+  ports.browser.mockImplementation(async (method) => {
+    if (method === "browser.claim") throw new Error("Another client controls this browser");
+    return { open: true, controlling: false, url: null };
+  });
+  const result = await workflow.run({ url: "http://localhost:3000" }, scope, ports);
+  expect(result.execution.state).toBe("blocked");
+  expect(result.leaseId).toBeUndefined();
+  expect(result.next).toContain("browser.status");
+});

@@ -31,8 +31,20 @@ const object = (properties: Record<string, unknown>, required: string[] = []) =>
   additionalProperties: false,
 });
 const page = { offset: integer, limit: { type: "integer", minimum: 1, maximum: 100 } };
-const write = { requestId: text };
-const version = { ...write, expectedRevision: integer };
+const write = {
+  requestId: {
+    ...text,
+    description:
+      "Unique idempotency key for this management operation; reuse unchanged on retries.",
+  },
+};
+const version = {
+  ...write,
+  expectedRevision: {
+    ...integer,
+    description: "Current integer revision from a prior read; rejects stale concurrent writes.",
+  },
+};
 const workspace = { workspaceId: text };
 const session = { sessionId: text };
 const sprintFields = {
@@ -132,7 +144,11 @@ export const MANAGEMENT_CONVERSATION_TOOLS = {
   "preferences.patch": object(
     {
       ...write,
-      expectedRevision: text,
+      expectedRevision: {
+        ...text,
+        description:
+          "Current revision token from preferences.read; rejects stale concurrent writes.",
+      },
       change: {
         type: "object",
         description:
@@ -146,10 +162,23 @@ export const MANAGEMENT_CONVERSATION_TOOLS = {
   "providers.quota.refresh": object(
     {
       ...write,
-      expectedAccountRevision: text,
-      provider: { enum: ["claude"] },
-      accountId: text,
-      confirm: { enum: ["REFRESH_PROVIDER_QUOTA"] },
+      expectedAccountRevision: {
+        ...text,
+        description: "Current accountRevision from providers.status; rejects stale refreshes.",
+      },
+      provider: {
+        enum: ["claude"],
+        description: 'Provider to refresh quota for (currently only "claude").',
+      },
+      accountId: {
+        ...text,
+        description: "Existing provider account ID from providers.status.",
+      },
+      confirm: {
+        enum: ["REFRESH_PROVIDER_QUOTA"],
+        description:
+          'Literal confirmation string "REFRESH_PROVIDER_QUOTA" acknowledging an explicit quota refresh.',
+      },
     },
     ["requestId", "expectedAccountRevision", "provider", "accountId", "confirm"],
   ),
@@ -168,7 +197,20 @@ export const MANAGEMENT_CONVERSATION_TOOLS = {
   ),
   "ownerQuestions.list": object(page),
   "ownerQuestions.answer": object(
-    { ...write, ...session, runId: text, questionRequestId: integer, answers: { type: "object" } },
+    {
+      ...write,
+      ...session,
+      runId: { ...text, description: "Run ID associated with the pending owner question." },
+      questionRequestId: {
+        ...integer,
+        description: "Numeric question request ID from ownerQuestions.list.",
+      },
+      answers: {
+        type: "object",
+        description:
+          "Map of question identifiers to answer strings matching the pending owner question from ownerQuestions.list.",
+      },
+    },
     ["requestId", "sessionId", "runId", "questionRequestId", "answers"],
   ),
   "events.read": object({ ...page, after: integer }),
@@ -201,30 +243,124 @@ export const isManagementAction = (action: string): action is ManagementAction =
 /** Never admit generic command fields that can claim queue, upload or execution authority. */
 export function managementCommand(input: unknown, commandId: string) {
   if (!input || typeof input !== "object" || Array.isArray(input))
-    throw new Error("Invalid management command.");
+    throw new Error(
+      "Invalid management command. Expected an object with a supported command type.",
+    );
   const command = input as Record<string, unknown>;
   if (
     !["cancel", "compact", "answer", "removeDraft", "regenerateTitle"].includes(
       String(command.type),
     )
   )
-    throw new Error("This command requires its dedicated owner workflow.");
-  if (["commandId", "queued", "authorityGeneration"].some((key) => Object.hasOwn(command, key)))
-    throw new Error("Management commands cannot supply execution authority.");
+    throw new Error(
+      "This command requires its dedicated owner workflow. Allowed command types: cancel, compact, answer, removeDraft, regenerateTitle.",
+    );
+  const protectedFields = ["commandId", "queued", "authorityGeneration"].filter((key) =>
+    Object.hasOwn(command, key),
+  );
+  if (protectedFields.length)
+    throw new Error(
+      `Management commands cannot supply execution authority (${protectedFields.join(", ")}).`,
+    );
   const reply = command.reply;
   if (reply && typeof reply === "object" && Object.hasOwn(reply, "attachments"))
     throw new Error("Management answers do not accept attachment references.");
   return CommandDispatchParamsSchema.parse({ ...command, commandId });
 }
+const MANAGEMENT_DESCRIPTIONS: Record<string, string> = {
+  "projects.organization.register":
+    "Add an existing local folder to the project rail, or create and register a new local project. Use the exact owner-requested path or name. The app reviews the operation and applies its native file-access policy. In Assistant Room and Global voice, omit projectId. Read back the project directory after success.",
+  "projects.organization.read":
+    "Read desktop project organization metadata (names, groups, tags, icons, colors, backgrounds, folders, sessions) and the current expectedRevision for projects.organization.patch. Private/locked projects remain excluded.",
+  "projects.organization.status":
+    "Read the status and receipt of a prior projects.organization.patch or register operation by requestId without replaying it. Pass originalInput for a Room workspace transfer check.",
+  "projects.organization.patch":
+    "Apply one or a batch of desktop project, group, folder or session organization changes after in-app owner approval. Read projects.organization.read first, pass its expectedRevision and reuse requestId on retries.",
+  "preferences.read":
+    "Read current application preferences (theme, density, language, voice settings, chat message appearance, transcript styling, provider defaults and prompt templates) plus revision token for preferences.patch.",
+  "preferences.patch":
+    "Update application theme, density, language, voice preferences, chat/transcript appearance, provider defaults or prompt templates after in-app owner approval. Requires expectedRevision from preferences.read and stable requestId; never enables microphone or changes credentials.",
+  "preferences.status":
+    "Inspect the status and receipt of a prior preferences.patch request by requestId without replaying it. Pending or uncertain status is not proof of completion.",
+  "providers.status":
+    "Read connected desktop provider accounts, accountRevision and quota metadata through the verified source. Configuration is not proof of live authentication; sign-in and credentials stay owner-only.",
+  "providers.quota.refresh":
+    'Refresh provider quota for an existing Claude account after in-app owner approval. Requires expectedAccountRevision from providers.status, accountId and confirm="REFRESH_PROVIDER_QUOTA"; poll providers.operation.status with requestId.',
+  "providers.operation.status":
+    "Read the status and receipt of a prior providers.quota.refresh request by requestId without replaying it. Pending or uncertain status is not completion.",
+  "projects.get":
+    "Read metadata and configuration summary for this conversation's verified project without changing any project files or settings. Read-only.",
+  "projects.workspacePolicy.get":
+    "Read this project's managed workspace and checkout policy (default worktree vs current checkout behavior) before preparing workspaces or creating work. Read-only.",
+  "projects.browse":
+    "Browse directories under this unlocked project root with pagination (path, offset, limit). Symlinks cannot escape the project root; read-only.",
+  "projects.createDirectory":
+    "Create a new subdirectory inside an unlocked path of this project after in-app owner approval. Reuse requestId on retries; pending or uncertain is not completion.",
+  "projects.open":
+    "Open a verified directory path inside this project in the desktop app after in-app owner approval. Reuse requestId on retries; never supplies approval flags.",
+  "workspaces.list":
+    "List managed workspaces and worktrees registered for this project with pagination (offset, limit). Read-only; use workspaceId and revision with workspace mutations.",
+  "workspaces.get":
+    "Read detailed status, branch, owner and current revision for one managed workspace by workspaceId in this project. Read before calling workspace write tools.",
+  "workspaces.featureClaims.list":
+    "List active feature scope claims across managed workspaces in this project with pagination to check for overlapping work before editing. Read-only.",
+  "workspaces.resume":
+    "Resume a paused or inactive managed workspace in this project after in-app owner approval. Requires workspaceId, expectedRevision from workspaces.get and stable requestId.",
+  "workspaces.finish":
+    "Mark a managed workspace finished and ready for owner review after in-app owner approval. Requires workspaceId, expectedRevision from workspaces.get and stable requestId; never merges or pushes.",
+  "workspaces.close":
+    "Close a managed workspace in this project after in-app owner approval. Requires workspaceId, expectedRevision from workspaces.get and stable requestId; pending or uncertain is not completion.",
+  "sprints.list":
+    "List sprints defined in this project with pagination (offset, limit), returning IDs, status, goals and revision numbers. Read-only.",
+  "sprints.get":
+    "Read one sprint's details, capacity, planned tasks and current revision by sprintId in this project. Read before updating, starting, completing or archiving a sprint.",
+  "sprints.report":
+    "Read a bounded progress and completion report for one sprint by sprintId in this project without changing sprint state. Read-only.",
+  "sprints.create":
+    "Create a new sprint in this project with sprintId, name and optional goal, capacityPoints, startsAt and endsAt after in-app owner approval. Reuse requestId on retries.",
+  "sprints.update":
+    "Update name, goal, capacityPoints or dates on an existing sprint after in-app owner approval. Requires sprintId, expectedRevision from sprints.get and stable requestId.",
+  "sprints.start":
+    "Start a planned sprint in this project after in-app owner approval. Requires sprintId, expectedRevision from sprints.get and stable requestId.",
+  "sprints.complete":
+    "Complete an active sprint in this project after in-app owner approval. Requires sprintId, expectedRevision from sprints.get and stable requestId.",
+  "sprints.archive":
+    "Archive a sprint in this project after in-app owner approval. Requires sprintId, expectedRevision from sprints.get and stable requestId.",
+  "sprints.plan":
+    "Assign a task to a sprint (or pass sprintId=null to unassign) and optionally set storyPoints after in-app owner approval. Requires taskId, expectedRevision and stable requestId.",
+  "git.status":
+    "Read this project's Git working tree status, paginated file entries and expectedStatus hash required by git.stage, git.unstage, git.commit, git.stash and git.pull. Read-only.",
+  "git.stage":
+    "Stage explicit workspace-relative file paths in this project's Git index after in-app owner approval. Requires expectedStatus from git.status and stable requestId.",
+  "git.unstage":
+    "Unstage explicit workspace-relative file paths from this project's Git index after in-app owner approval. Requires expectedStatus from git.status and stable requestId.",
+  "git.commit":
+    "Create a Git commit from currently staged changes with an exact commit message after in-app owner approval. Requires expectedStatus from git.status and stable requestId.",
+  "git.stash":
+    "Stash explicit regular file paths (including untracked) with an optional message after in-app owner approval. Requires expectedStatus from git.status and stable requestId.",
+  "git.pull":
+    "Run a fast-forward-only git pull on a clean working tree and index after in-app owner approval. Requires expectedStatus from git.status and stable requestId.",
+  "git.pushPreview":
+    "Preview a safe, non-force Git push of the current branch and return the exact review object required by git.push. Read-only; does not push or modify refs.",
+  "git.push":
+    "Push the current branch using the exact unchanged review object returned by git.pushPreview after in-app owner approval. No force, delete, mirror or tag pushes; reuse requestId on retries.",
+  "git.mergePreview":
+    "Preview merging a local source branch into the current branch and return the exact review object required by git.merge. Read-only; does not modify the working tree or refs.",
+  "git.merge":
+    "Merge a local source branch using the exact unchanged review object returned by git.mergePreview after in-app owner approval. Aborts if repo state changed; reuse requestId on retries.",
+  "commands.status":
+    "Read the current execution status of a dispatched session command by sessionId and commandId in this project without repeating it. Read-only.",
+  "commands.dispatch":
+    "Dispatch a bounded session command (cancel, compact, answer, removeDraft or regenerateTitle) after in-app owner approval. Reuse requestId on retries; never supplies execution authority.",
+  "ownerQuestions.list":
+    "List pending owner questions for sessions in this project with pagination (offset, limit), returning sessionId, runId and questionRequestId. Read-only.",
+  "ownerQuestions.answer":
+    "Submit answers to a pending owner question identified by sessionId, runId and questionRequestId after in-app owner approval. Reuse requestId on retries.",
+  "events.read":
+    "Read a sampled, paginated feed of recent project management events after an optional cursor offset. Not a durable subscription; read-only.",
+};
 export function describeManagementTool(action: string) {
-  if (action === "projects.organization.register")
-    return "Add an existing local folder to the project rail, or create and register a new local project. Use the exact owner-requested path or name. The app reviews the operation and applies its native file-access policy. In Assistant Room and Global voice, omit projectId. Read back the project directory after success.";
-  if (action.startsWith("projects.organization."))
-    return "Read or change desktop project names, groups, tags, logos, icons, colors, backgrounds, session titles and folders. Read projects.organization.read first and pass its expectedRevision with an exact change; patch requires in-app owner approval. Reuse requestId and inspect projects.organization.status. Private/locked projects and cross-window source gates remain enforced.";
-  if (action.startsWith("preferences."))
-    return "Read or change application theme, density, language, voice preferences, chat message opacity and color, provider defaults and prompt templates through the connected desktop. Chat appearance is in application.chatMessages; the reading surface, text ink and file reference colors are in application.transcript. An Assistant Room uses its real thread identity. Use preferences.read revision as expectedRevision; patch requires exact in-app owner approval and retained requestId. Never enables microphone capture, changes credentials or installs runtimes.";
-  if (action.startsWith("providers."))
-    return "Read desktop provider/account/quota metadata through the verified source; configuration is not authentication. Explicit Claude quota refresh requires accountRevision from providers.status, existing accountId and in-app owner approval. Poll providers.operation.status with the same requestId. Sign-in/credentials remain owner-only.";
+  if (Object.hasOwn(MANAGEMENT_DESCRIPTIONS, action)) return MANAGEMENT_DESCRIPTIONS[action];
   const session =
     describeSessionControlTool(action) ??
     describeSessionManagementTool(action) ??
@@ -468,7 +604,9 @@ export function managementPage<T>(items: T[], input: Record<string, unknown>) {
     limit < 1 ||
     limit > 100
   )
-    throw new Error("Invalid management page.");
+    throw new Error(
+      "Invalid management page. Expected integer offset >= 0 and integer limit from 1 to 100.",
+    );
   return {
     items: items.slice(offset, offset + limit),
     total: items.length,

@@ -1,5 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { expect, it, vi } from "vitest";
 import {
@@ -8,6 +11,8 @@ import {
   buildRelayArgs,
   destinationUrl,
   escapeTee,
+  findPlaywrightFfmpeg,
+  findRelayFfmpeg,
   parseRelayFailure,
   redactRelayText,
 } from "./relay";
@@ -181,4 +186,46 @@ it("kills the process and rejects when ffmpeg never listens or exits at once", a
   dying.stderr.write(`Could not bind ${youtube.key}\n`);
   dying.emit("close", 1);
   await expect(failed).rejects.toThrow("ffmpeg stopped: Could not bind [redacted]");
+});
+
+it("falls back to Playwright's downloaded ffmpeg binary when ffmpeg is not on PATH", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bycoda-relay-pw-ffmpeg-"));
+  const browsers = join(dir, "ms-playwright");
+  const older = join(browsers, "ffmpeg-1009", "ffmpeg-win64.exe");
+  const newer = join(browsers, "ffmpeg-1013", "ffmpeg-win64.exe");
+  await mkdir(join(browsers, "ffmpeg-1009"), { recursive: true });
+  await mkdir(join(browsers, "ffmpeg-1013"), { recursive: true });
+  await writeFile(older, "");
+  await writeFile(newer, "");
+  try {
+    const resolved = await findRelayFfmpeg({
+      env: { PATH: "", PLAYWRIGHT_BROWSERS_PATH: browsers },
+      platform: "win32",
+      home: dir,
+    });
+    expect(resolved).toBe(newer);
+
+    const linuxDir = join(browsers, "ffmpeg-1014");
+    const linuxBin = join(linuxDir, "ffmpeg-linux");
+    await mkdir(linuxDir, { recursive: true });
+    await writeFile(linuxBin, "");
+    await chmod(linuxBin, 0o755).catch(() => undefined);
+    const linuxResolved = await findPlaywrightFfmpeg(
+      { PLAYWRIGHT_BROWSERS_PATH: browsers },
+      "linux",
+      dir,
+    );
+    expect(linuxResolved).toBe(linuxBin);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+it("reports an actionable error when ffmpeg is missing from PATH and Playwright cache", async () => {
+  await expect(
+    LiveStreamRelay.start({
+      destinations: [youtube],
+      findFfmpeg: async () => undefined,
+    }),
+  ).rejects.toThrow(/ffmpeg was not found on PATH or in Playwright's browser cache/);
 });

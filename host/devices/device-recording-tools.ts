@@ -1,9 +1,24 @@
 /** Capability the Host advertises when it can record device screens to MP4. */
 export const DEVICES_RECORDING_CAPABILITY = "devices.recording.v1";
 
-const deviceId = { type: "string", minLength: 1, maxLength: 200 };
-const requestId = { type: "string", minLength: 1, maxLength: 200 };
-const recordingId = { type: "string", minLength: 1, maxLength: 100 };
+const deviceId = {
+  type: "string",
+  minLength: 1,
+  maxLength: 200,
+  description: "Booted device ID from devices.list on this Host.",
+};
+const requestId = {
+  type: "string",
+  minLength: 1,
+  maxLength: 200,
+  description: "Unique idempotency key for starting this recording; reuse on retries.",
+};
+const recordingId = {
+  type: "string",
+  minLength: 1,
+  maxLength: 100,
+  description: "Recording ID returned by devices.recording.start.",
+};
 
 export const DEVICE_RECORDING_TOOLS = {
   "devices.recording.start": {
@@ -11,7 +26,12 @@ export const DEVICE_RECORDING_TOOLS = {
     properties: {
       deviceId,
       requestId,
-      maxSeconds: { type: "integer", minimum: 1, maximum: 180 },
+      maxSeconds: {
+        type: "integer",
+        minimum: 1,
+        maximum: 180,
+        description: "Maximum recording duration in seconds (1..180, default 60).",
+      },
     },
     required: ["deviceId", "requestId"],
     additionalProperties: false,
@@ -24,7 +44,13 @@ export const DEVICE_RECORDING_TOOLS = {
   },
   "devices.recording.status": {
     type: "object",
-    properties: { recordingId },
+    properties: {
+      recordingId: {
+        ...recordingId,
+        description:
+          "Optional recording ID from devices.recording.start; omit for this conversation's latest recording.",
+      },
+    },
     additionalProperties: false,
   },
 } as const;

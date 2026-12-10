@@ -21,7 +21,14 @@ import type { WorkspaceCommands } from "../workspaces/workspace-commands";
 const path = { type: "string", minLength: 1, maxLength: 4096 };
 /** Global Assistant Room only: an owner-chosen folder id from files.roots. Never a path. */
 const root = { type: "string", minLength: 1, maxLength: 64 };
-const expectedHash = { type: "string", minLength: 64, maxLength: 64, pattern: "^[a-f0-9]{64}$" };
+const expectedHash = {
+  type: "string",
+  minLength: 64,
+  maxLength: 64,
+  pattern: "^[a-f0-9]{64}$",
+  description:
+    "64-character SHA-256 tree or content hash from files.inspect; prevents overwriting concurrent changes.",
+};
 const pagination = {
   offset: { type: "integer", minimum: 0 },
   limit: { type: "integer", minimum: 1, maximum: 100 },
@@ -60,7 +67,14 @@ export const CONVERSATION_FILE_TOOLS = {
   "files.write": fileObject(
     {
       path,
-      expectedHash: { type: "string", minLength: 64, maxLength: 64, pattern: "^[a-f0-9]{64}$" },
+      expectedHash: {
+        type: "string",
+        minLength: 64,
+        maxLength: 64,
+        pattern: "^[a-f0-9]{64}$",
+        description:
+          "64-character SHA-256 file content hash from files.read; prevents overwriting concurrent changes.",
+      },
       content: { type: "string", maxLength: 1000000 },
     },
     ["path", "expectedHash", "content"],
@@ -104,13 +118,39 @@ export const isFileConversationTool = (action: string) =>
   Object.hasOwn(CONVERSATION_FILE_TOOLS, action);
 export function describeFileConversationTool(action: string) {
   if (!isFileConversationTool(action)) return undefined;
-  if (
-    ["files.inspect", "files.rename", "files.move", "files.copy", "files.delete"].includes(action)
-  )
-    return "Inspect or mutate a file/directory in this conversation's verified working copy. Read files.inspect first and pass its exact expectedHash; the shared host editor queue rechecks it before commit and rejects observed changes. Arbitrary external filesystem writes are not an atomic tree transaction. Inspection is bounded to 2000 entries/32 MiB and rejects Git internals, links and special files. rename takes one name; move/copy take an existing destinationParent in the same checkout and refuse collisions. delete removes the inspected tree. No root deletion, arbitrary paths, Git actions or cross-project operations. Mutations reuse the editor filesystem service. The global Room has no working copy: it passes root (a folder id from files.roots) and each write needs exact in-app owner approval with a stable requestId.";
-  if (action === "files.create" || action === "files.write")
-    return "Create or save a file in the calling session's verified working copy through the existing editor service. Read before write and pass files.read's hash as expectedHash; concurrent changes reject the save. No cwd/project override, deletion, Git operation or publishing. Creation refuses an existing target. File content is bounded; writes do not execute it. The global Room passes root (a folder id from files.roots), approves each write exactly and keeps one requestId per operation.";
-  return "Read files, search or inspect Git in the calling session's verified project working copy. Paths are workspace-relative (global Room: relative to the root folder id from files.roots, no approval needed for reads); no cwd/project override or Git writes. Results are bounded with pagination; search truncation is explicit. File/diff text uses character offsets after credential redaction. A read does not authorize edits, commits or publication.";
+  if (action === "files.inspect")
+    return "Inspect a workspace-relative file or directory and compute its SHA-256 expectedHash before rename, move, copy or delete. Bounded to 2000 entries and 32 MiB; rejects Git internals, symlinks and special files. Read-only.";
+  if (action === "files.rename")
+    return "Rename a single file or directory in place within this conversation's verified working copy. Read files.inspect first and pass its exact expectedHash; refuses collisions, Git internals and root changes. Global Room requires root and owner approval.";
+  if (action === "files.move")
+    return "Move a file or directory into an existing destinationParent within this conversation's verified working copy. Read files.inspect first and pass its exact expectedHash; refuses collisions and Git internals. Global Room requires root and owner approval.";
+  if (action === "files.copy")
+    return "Copy a file or directory into an existing destinationParent within this conversation's verified working copy. Read files.inspect first and pass its exact expectedHash; refuses collisions and Git internals. Global Room requires root and owner approval.";
+  if (action === "files.delete")
+    return "Delete an inspected file or directory tree from this conversation's verified working copy. Read files.inspect first and pass its exact expectedHash; refuses root deletion and Git internals. Global Room requires root and owner approval.";
+  if (action === "files.create")
+    return "Create a new empty file or directory (isDir=true) inside parent in this conversation's verified working copy. Refuses existing targets and Git internals. Global Room requires root (folder ID from files.roots) and exact owner approval.";
+  if (action === "files.write")
+    return "Save replacement text content to an existing file in this conversation's verified working copy. Read files.read first and pass its SHA-256 hash as expectedHash; concurrent changes or newly introduced [REDACTED] markers reject the save.";
+  if (action === "files.list")
+    return "List immediate directory entries at a workspace-relative path (defaults to root) with pagination. Read-only; in global Room pass root from files.roots. Does not authorize edits, commits or publication.";
+  if (action === "files.index")
+    return "List indexed workspace-relative file paths across this working copy with pagination and explicit truncation reporting. Read-only; in global Room pass root from files.roots. Does not authorize edits or commits.";
+  if (action === "files.search")
+    return "Search workspace-relative file and directory paths matching a query substring with pagination and explicit truncation. Read-only; in global Room pass root from files.roots. Does not authorize edits or commits.";
+  if (action === "files.searchContent")
+    return "Search file contents across this working copy with optional caseSensitive, wholeWord, regex, include and exclude filters. Returns paginated, credential-redacted previews with explicit truncation. Read-only.";
+  if (action === "files.read")
+    return "Read bounded, credential-redacted text from a workspace-relative file using character offset and maxChars, returning its SHA-256 hash for files.write. Read-only; in global Room pass root from files.roots.";
+  if (action === "git.index")
+    return "Read this working copy's Git status summary, paginated changed files and conflict list without modifying the repository. Read-only; does not stage, commit, checkout or publish.";
+  if (action === "git.fileDiff")
+    return "Read bounded, credential-redacted original and current text for one workspace-relative file's unstaged or staged (staged=true) Git diff using offset and maxChars. Read-only; does not modify Git state.";
+  if (action === "git.branches")
+    return "List local and tracked Git branches for this conversation's verified project working copy. Read-only; does not switch, create, delete, merge or push branches.";
+  if (action === "git.worktrees")
+    return "List Git worktrees attached to this conversation's verified project repository. Read-only; does not create, switch, prune or remove worktrees.";
+  return undefined;
 }
 const page = <T>(items: T[], input: Record<string, unknown>) => {
   const offset = Number(input.offset ?? 0),

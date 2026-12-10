@@ -77,34 +77,72 @@ const object = (value: unknown): value is Input =>
 const identity = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 300 && value.trim() === value;
 
+const SAFE_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+const VOICE_LIST_FIELDS = ["projectId", "sessionId", "threadId"] as const;
+const VOICE_CALL_FIELDS = [
+  "projectId",
+  "accountId",
+  "sessionId",
+  "threadId",
+  "family",
+  "action",
+  "input",
+  "requestId",
+  "causalContextId",
+] as const;
+const SOCIAL_PROTECTED_FIELDS = [
+  "provider",
+  "actorId",
+  "sessionId",
+  "socialAccountId",
+  "operationId",
+] as const;
+
+function formatUnexpectedVoiceFields(unexpected: string[], allowed: readonly string[]): string {
+  const safeNames = unexpected.filter((key) => SAFE_FIELD_NAME.test(key));
+  const named = safeNames.length
+    ? ` Unexpected field(s): ${safeNames.slice(0, 5).join(", ")}${safeNames.length > 5 ? ", ..." : ""}.`
+    : " Unexpected field supplied.";
+  return `${named} Allowed fields: ${allowed.join(", ")}.`;
+}
+
 export function validateVoiceToolList(params: Input) {
+  const unexpected = Object.keys(params).filter(
+    (key) => !(VOICE_LIST_FIELDS as readonly string[]).includes(key),
+  );
+  if (unexpected.length)
+    throw new Error(
+      `Choose a verified project before discovering voice tools.${formatUnexpectedVoiceFields(unexpected, VOICE_LIST_FIELDS)}`,
+    );
   if (
-    Object.keys(params).some((key) => !["projectId", "sessionId", "threadId"].includes(key)) ||
     (params.projectId !== undefined && !identity(params.projectId)) ||
     (params.projectId === undefined && !identity(params.threadId)) ||
     (params.sessionId !== undefined && !identity(params.sessionId)) ||
     (params.threadId !== undefined && !identity(params.threadId))
   )
-    throw new Error("Choose a verified project before discovering voice tools.");
+    throw new Error(
+      "Choose a verified project before discovering voice tools. Expected non-empty trimmed identifiers (1 to 300 characters) for projectId or threadId.",
+    );
 }
 
 /** The owner connection supplies context. Tool arguments cannot supply a principal or grant. */
 export function parseVoiceToolCall(params: Input) {
+  const unexpected = Object.keys(params).filter(
+    (key) => !(VOICE_CALL_FIELDS as readonly string[]).includes(key),
+  );
+  if (unexpected.length)
+    throw new VoiceToolError(
+      "VOICE_TOOL_INVALID_PARAMS",
+      `Voice tools require an explicit verified project and session.${formatUnexpectedVoiceFields(unexpected, VOICE_CALL_FIELDS)}`,
+      true,
+    );
+  if (!object(params.input))
+    throw new VoiceToolError(
+      "VOICE_TOOL_INVALID_PARAMS",
+      "Voice tools require an explicit verified project and session. Expected input to be a JSON object.",
+      true,
+    );
   if (
-    Object.keys(params).some(
-      (key) =>
-        ![
-          "projectId",
-          "accountId",
-          "sessionId",
-          "threadId",
-          "family",
-          "action",
-          "input",
-          "requestId",
-          "causalContextId",
-        ].includes(key),
-    ) ||
     (params.projectId !== undefined && !identity(params.projectId)) ||
     (params.accountId !== undefined &&
       (!identity(params.accountId) ||
@@ -123,7 +161,6 @@ export function parseVoiceToolCall(params: Input) {
     (!identity(params.sessionId) && !identity(params.threadId)) ||
     (params.sessionId !== undefined && !identity(params.sessionId)) ||
     (params.threadId !== undefined && !identity(params.threadId)) ||
-    !object(params.input) ||
     (params.requestId !== undefined && !identity(params.requestId)) ||
     (params.causalContextId !== undefined &&
       (!identity(params.causalContextId) ||
@@ -150,15 +187,14 @@ export function parseVoiceToolCall(params: Input) {
       validateAssistantObservationInput(tool.action, input);
     else validateConversationTool(tool.action, input);
   }
-  if (
-    tool.family === "social" &&
-    ["provider", "actorId", "sessionId", "socialAccountId", "operationId"].some((key) =>
-      Object.hasOwn(input, key),
-    )
-  )
+  const socialProtected =
+    tool.family === "social"
+      ? SOCIAL_PROTECTED_FIELDS.filter((key) => Object.hasOwn(input, key))
+      : [];
+  if (socialProtected.length)
     throw new VoiceToolError(
       "VOICE_TOOL_INVALID_PARAMS",
-      "Social identity fields are assigned by the host.",
+      `Social identity fields are assigned by the host. Remove protected field(s): ${socialProtected.join(", ")}.`,
       true,
     );
   const normalized =

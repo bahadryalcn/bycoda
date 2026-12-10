@@ -6,17 +6,73 @@ import { scrubRuntimeLogText } from "../execution/runtime-logs";
 import type { HostAutomationRun } from "../../src/features/automations/model/hostAutomations";
 import type { HostTasks } from "../tasks/tasks";
 
+const SAFE_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+const PROTECTED_IDENTITY_FIELDS = new Set([
+  "projectId",
+  "sessionId",
+  "session",
+  "environmentId",
+  "hostId",
+  "machineId",
+  "principal",
+  "caller",
+  "token",
+  "authorization",
+  "endpoint",
+  "cwd",
+  "worktreeCwd",
+]);
 const text = { type: "string", minLength: 1, maxLength: 300 };
 const schedule = {
-  scheduleKind: { enum: ["hourly", "daily", "weekdays", "weekly"] },
-  minute: { type: "integer", minimum: 0, maximum: 59 },
-  time: { type: "string", minLength: 5, maxLength: 5 },
-  dayOfWeek: { type: "integer", minimum: 0, maximum: 6 },
-  focus: { type: "string", maxLength: 4000 },
-  maxProposals: { type: "integer", minimum: 1, maximum: 10 },
-  maxOpen: { type: "integer", minimum: 1, maximum: 30 },
+  scheduleKind: {
+    enum: ["hourly", "daily", "weekdays", "weekly"],
+    description: "Cadence for scheduled steward runs.",
+  },
+  minute: {
+    type: "integer",
+    minimum: 0,
+    maximum: 59,
+    description: "Minute of the hour (0..59) for hourly schedules.",
+  },
+  time: {
+    type: "string",
+    minLength: 5,
+    maxLength: 5,
+    description: "24-hour local time in HH:mm format.",
+  },
+  dayOfWeek: {
+    type: "integer",
+    minimum: 0,
+    maximum: 6,
+    description: "Day of week (0 = Sunday .. 6 = Saturday) for weekly schedules.",
+  },
+  focus: {
+    type: "string",
+    maxLength: 4000,
+    description: "Optional guidance describing what areas the steward should inspect.",
+  },
+  maxProposals: {
+    type: "integer",
+    minimum: 1,
+    maximum: 10,
+    description: "Maximum proposals created per run (1..10).",
+  },
+  maxOpen: {
+    type: "integer",
+    minimum: 1,
+    maximum: 30,
+    description: "Maximum open steward proposals allowed at once (1..30).",
+  },
 };
-const target = { stewardId: text, expectedUpdatedAt: { type: "integer", minimum: 0 } };
+const target = {
+  stewardId: { ...text, description: "Steward ID from stewards.list or stewards.get." },
+  expectedUpdatedAt: {
+    type: "integer",
+    minimum: 0,
+    description:
+      "Last updatedAt epoch timestamp from stewards.get; prevents overwriting concurrent changes.",
+  },
+};
 const object = (properties: Record<string, unknown>, required: string[]) => ({
   type: "object",
   properties,
@@ -26,7 +82,16 @@ const object = (properties: Record<string, unknown>, required: string[]) => ({
 export const STEWARD_CONVERSATION_TOOLS = {
   "stewards.delete": object(target, ["stewardId", "expectedUpdatedAt"]),
   "stewards.decline": object(
-    { ...target, taskId: text, expectedTaskUpdatedAt: { type: "integer", minimum: 0 } },
+    {
+      ...target,
+      taskId: { ...text, description: "Proposed task ID created by this steward." },
+      expectedTaskUpdatedAt: {
+        type: "integer",
+        minimum: 0,
+        description:
+          "Last updatedAt epoch timestamp of the proposed task from tasks.get; prevents stale declines.",
+      },
+    },
     ["stewardId", "expectedUpdatedAt", "taskId", "expectedTaskUpdatedAt"],
   ),
   "stewards.create": object({ stewardId: text, ...schedule, enabled: { type: "boolean" } }, [
@@ -42,10 +107,25 @@ export const STEWARD_CONVERSATION_TOOLS = {
 export type StewardConversationTool = keyof typeof STEWARD_CONVERSATION_TOOLS;
 export const isStewardConversationTool = (action: string): action is StewardConversationTool =>
   Object.hasOwn(STEWARD_CONVERSATION_TOOLS, action);
-export const describeStewardConversationTool = (action: string) =>
-  isStewardConversationTool(action)
-    ? "Manage this project's scheduled steward with revision checks. Creation inherits this session's provider/model/permission mode and never auto-starts or auto-merges proposed tasks. Updates only schedule/focus/proposal limits. A steward agent cannot manage its own steward. Pause stops future schedules; stopRun requests cancellation of the active run; poll stewards.get for settlement. Delete requires a settled run and preserves proposals. Decline requires both steward and proposal revisions, deletes only that steward's unstarted to-do proposal in this project and remembers its title; it cannot discard branches or active work. Broader execution configurations cannot be resumed or run by an agent."
-    : undefined;
+export function describeStewardConversationTool(action: string): string | undefined {
+  if (action === "stewards.create")
+    return "Create a scheduled steward in this project with a unique stewardId, scheduleKind and optional focus or proposal limits. Inherits this session's provider, model and permission mode; never auto-starts or auto-merges proposed tasks.";
+  if (action === "stewards.update")
+    return "Update schedule, focus or proposal limits (maxProposals, maxOpen) on an existing project steward. Requires expectedUpdatedAt from stewards.get; a steward agent cannot modify its own steward or broader execution settings.";
+  if (action === "stewards.pause")
+    return "Pause a project steward so future scheduled runs do not launch while keeping any active run running. Requires expectedUpdatedAt from stewards.get; a steward agent cannot pause its own steward.";
+  if (action === "stewards.resume")
+    return "Resume a paused project steward so scheduled runs launch again using its saved schedule. Requires expectedUpdatedAt from stewards.get; stewards with broader owner-only execution settings cannot be resumed by an agent.";
+  if (action === "stewards.runNow")
+    return "Trigger an immediate run of a project steward outside its regular schedule. Requires expectedUpdatedAt from stewards.get; poll stewards.get for settlement. Stewards with broader owner-only settings cannot be run by an agent.";
+  if (action === "stewards.stopRun")
+    return "Request cancellation of a project steward's currently active run. Requires expectedUpdatedAt from stewards.get; poll stewards.get to confirm settlement before deleting the steward.";
+  if (action === "stewards.delete")
+    return "Delete a project steward once any active run has settled while preserving its existing task proposals. Requires expectedUpdatedAt from stewards.get; stop an active run first and verify settlement via stewards.get.";
+  if (action === "stewards.decline")
+    return "Decline and remove one unstarted to-do proposal task created by this project's steward and remember its title to avoid repeating it. Requires both steward expectedUpdatedAt and task expectedTaskUpdatedAt; never discards branches or active work.";
+  return undefined;
+}
 const runReceipt = (run: HostAutomationRun) => ({
   runId: run.id,
   sessionId: run.sessionId,
@@ -74,8 +154,20 @@ export class ConversationStewardTools {
     if (!isStewardConversationTool(action))
       throw new Error("Unsupported steward conversation tool.");
     const schema = STEWARD_CONVERSATION_TOOLS[action];
-    if (Object.keys(input).some((key) => !Object.hasOwn(schema.properties, key)))
-      throw new Error("Unknown or protected steward field.");
+    const allowed = Object.keys(schema.properties);
+    const unexpected = Object.keys(input).filter((key) => !Object.hasOwn(schema.properties, key));
+    if (unexpected.length) {
+      const safeNames = unexpected.filter((key) => SAFE_FIELD_NAME.test(key));
+      const named = safeNames.length
+        ? ` Unexpected: ${safeNames.slice(0, 5).join(", ")}${safeNames.length > 5 ? ", ..." : ""}.`
+        : "";
+      const identityNote = unexpected.some((key) => PROTECTED_IDENTITY_FIELDS.has(key))
+        ? " Identity is assigned by the host."
+        : "";
+      throw new Error(
+        `Unknown or protected steward field.${named}${identityNote} Allowed fields: ${allowed.join(", ")}.`,
+      );
+    }
     await this.store.project(principal.projectId);
     const id = String(input.stewardId);
     const current = async () => {
@@ -182,7 +274,10 @@ export class ConversationStewardTools {
         };
       }
       const { stewardId: _id, expectedUpdatedAt: _version, ...patch } = input;
-      if (!Object.keys(patch).length) throw new Error("Supply steward fields to update.");
+      if (!Object.keys(patch).length)
+        throw new Error(
+          "Supply steward fields to update. Allowed fields: scheduleKind, minute, time, dayOfWeek, focus, maxProposals, maxOpen.",
+        );
       const saved = await this.stewards.save({
         ...latest,
         ...patch,

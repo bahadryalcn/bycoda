@@ -18,6 +18,28 @@ describe("evaluatePreToolUse", () => {
     ["npx expo start &", false],
     ["nohup pnpm dev > dev.log 2>&1 &", false],
     ["cd mobile && npx expo start", true],
+    ["python -m http.server 8000", true],
+    ["python3 -m http.server 8080", true],
+    ["uvicorn main:app --reload", true],
+    ["flask run --port 5000", true],
+    ["flask --app app.py run", true],
+    ["rails s", true],
+    ["rails server -p 3000", true],
+    ["bundle exec rails s", true],
+    ["cargo watch -x run", true],
+    ["air", true],
+    ["dotnet watch run", true],
+    ["flutter run -d emulator-5554", true],
+    ["Start-Process pnpm -ArgumentList 'dev'", false],
+    ['Start-Process -FilePath npx -ArgumentList "expo start" -NoNewWindow', false],
+    ['Start-Process -FilePath npm -ArgumentList "run","dev"', false],
+    ["cmd /c start /b npx vite", false],
+    ['cmd /c start "" npm run dev', false],
+    ['cmd /c start "Dev Server" pnpm dev', false],
+    ['pwsh -NoProfile -Command "pnpm dev &"', false],
+    ["powershell -Command \"Start-Process npx -ArgumentList 'vite'\"", false],
+    ['bash -c "pnpm dev &"', false],
+    ['sh -c "uvicorn main:app"', true],
   ])("denies background dev server / watcher: %s (bg=%s)", (command, runInBackground) => {
     const decision = evaluatePreToolUse({ toolName: "Bash", command, runInBackground });
     expect(decision.action).toBe("deny");
@@ -28,17 +50,30 @@ describe("evaluatePreToolUse", () => {
     }
   });
 
-  it.each(["npx expo start", "pnpm dev", "npx vite", "npx tsc -w"])(
-    "warns (non-blocking) for foreground dev server / watcher: %s",
-    (command) => {
-      const decision = evaluatePreToolUse({ toolName: "Bash", command, runInBackground: false });
-      expect(decision.action).toBe("warn");
-      if (decision.action === "warn") {
-        expect(decision.rule).toBe("dev-server");
-        expect(decision.context).toContain("conversation:devServers.start");
-      }
-    },
-  );
+  it.each([
+    "npx expo start",
+    "pnpm dev",
+    "npx vite",
+    "npx tsc -w",
+    "python -m http.server 8000",
+    "uvicorn main:app --reload",
+    "flask run",
+    "rails server",
+    "cargo watch -x run",
+    "air",
+    "dotnet watch",
+    "flutter run",
+    'bash -c "pnpm dev"',
+    'pwsh -Command "npx vite"',
+    "Start-Process -FilePath pnpm -ArgumentList dev -Wait",
+  ])("warns (non-blocking) for foreground dev server / watcher: %s", (command) => {
+    const decision = evaluatePreToolUse({ toolName: "Bash", command, runInBackground: false });
+    expect(decision.action).toBe("warn");
+    if (decision.action === "warn") {
+      expect(decision.rule).toBe("dev-server");
+      expect(decision.context).toContain("conversation:devServers.start");
+    }
+  });
 
   it.each([
     'git commit -m "npx expo start"',
@@ -70,6 +105,21 @@ describe("evaluatePreToolUse", () => {
     "google-chrome --version",
     "npx playwright test tests/browser/",
     "npm run test:e2e 2>&1",
+    'bash -c "echo pnpm dev"',
+    'sh -c "git status"',
+    'pwsh -NoProfile -Command "git status"',
+    "Start-Process notepad.exe README.md",
+    "cmd /c dir",
+    "bykit port 3000",
+    "bykit find Stop-Process host/",
+    "gh repo view",
+    "gh issue list",
+    "gh pr --help",
+    "flutter test",
+    "flutter build apk",
+    "cargo test",
+    "dotnet build",
+    "maestro --version",
   ])("allows ordinary coding, build, test, and non-UI device commands: %s", (command) => {
     expect(evaluatePreToolUse({ toolName: "Bash", command, runInBackground: true })).toEqual({
       action: "allow",
@@ -96,8 +146,22 @@ describe("evaluatePreToolUse", () => {
     "xcrun simctl io booted recordVideo /tmp/out.mov",
     "adb -s emulator-5554 shell input tap 100 200",
     "adb shell screencap -p /sdcard/screen.png",
+    "adb exec-out screencap -p",
+    "adb -s emulator-5554 exec-out screencap -p",
+    "adb shell uiautomator dump /sdcard/ui.xml",
+    "adb shell screenrecord /sdcard/rec.mp4",
+    "adb shell am start -n com.example.app/.MainActivity",
+    "adb shell cmd uimode night yes",
+    "xcrun simctl appearance booted dark",
+    "xcrun simctl privacy booted grant photos com.example.app",
+    "xcrun simctl shutdown booted",
+    "scrcpy",
+    "scrcpy -s emulator-5554",
+    "maestro test flow.yaml",
     "adb shell monkey -p com.example.app 1",
     "idb ui tap 50 50",
+    'Start-Process -FilePath emulator -ArgumentList "-avd Pixel_8"',
+    'pwsh -Command "adb shell screencap -p /sdcard/s.png"',
   ])("denies raw simulator/emulator launch or UI command with Devices guidance: %s", (command) => {
     const decision = evaluatePreToolUse({ toolName: "Bash", command });
     expect(decision.action).toBe("deny");
@@ -141,6 +205,43 @@ describe("evaluatePreToolUse", () => {
     expect(decision.action).toBe("deny");
     if (decision.action === "deny") {
       expect(decision.rule).toBe("device-ui");
+    }
+  });
+
+  it.each([
+    "Stop-Process -Id 1234 -Force",
+    "taskkill /PID 1234 /F",
+    "Get-NetTCPConnection -LocalPort 3000 | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }",
+    "fuser -k 3000/tcp",
+    "lsof -ti :3000 | xargs kill -9",
+    "kill -9 $(lsof -ti :3000)",
+    "bykit port 3000 --kill",
+  ])("warns (non-blocking) for raw port/process killer: %s", (command) => {
+    const decision = evaluatePreToolUse({ toolName: "Bash", command });
+    expect(decision.action).toBe("warn");
+    if (decision.action === "warn") {
+      expect(decision.rule).toBe("port-kill");
+      expect(decision.context).toContain("conversation:devServers.list");
+      expect(decision.context).toContain("conversation:devServers.stop");
+      expect(decision.context).toContain("conversation:devServers.kill");
+    }
+  });
+
+  it.each([
+    "gh pr create --title test",
+    "gh pr view 42",
+    "gh pr list",
+    "gh pr review 42 --approve",
+    "gh pr merge 42",
+    "gh pr checks 42",
+    "gh pr comment 42 --body hi",
+  ])("warns (non-blocking) for raw GitHub PR CLI: %s", (command) => {
+    const decision = evaluatePreToolUse({ toolName: "Bash", command });
+    expect(decision.action).toBe("warn");
+    if (decision.action === "warn") {
+      expect(decision.rule).toBe("github-pr");
+      expect(decision.context).toContain("pullRequests.*");
+      expect(decision.context).toContain("inbox.*");
     }
   });
 
@@ -204,6 +305,33 @@ describe("formatPreToolHookOutput & runPreToolHookCli", () => {
 
     const genericWarn = JSON.parse(formatPreToolHookOutput("generic", warnPayload)!);
     expect(genericWarn).toMatchObject({ decision: "warn", rule: "dev-server" });
+  });
+
+  it("supports Antigravity protojson PreToolUse stdin/stdout contract", () => {
+    const denyPayload = JSON.stringify({
+      toolCall: {
+        id: "toolu_01",
+        name: "run_command",
+        args: { CommandLine: "adb exec-out screencap -p" },
+      },
+      hookEventName: "PreToolUse",
+    });
+    const out = formatPreToolHookOutput("antigravity", denyPayload);
+    expect(out).toBeDefined();
+    expect(JSON.parse(out!)).toEqual({
+      decision: "deny",
+      reason: expect.stringContaining("conversation:devices.open"),
+    });
+
+    const warnPayload = JSON.stringify({
+      toolCall: {
+        id: "toolu_02",
+        name: "run_command",
+        args: { CommandLine: "gh pr list" },
+      },
+      hookEventName: "PreToolUse",
+    });
+    expect(formatPreToolHookOutput("antigravity", warnPayload)).toBeUndefined();
   });
 
   it("fails open on malformed or empty stdin in CLI mode", async () => {
