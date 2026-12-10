@@ -3,6 +3,7 @@ import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
+import { isSettingsHostSelectable } from "../../connections/public/settingsHosts";
 import { ProviderDecisionModels } from "./ProviderDecisionModels";
 
 type Machine = { id: string; name: string };
@@ -88,10 +89,10 @@ const remote = (status: Entry["status"]): Entry => ({
   machine: { id: "remote-1", name: "Remote" },
 });
 
-/** The scope's view when `entry` is the chosen machine: selected only while it is connected. */
+/** The scope's view when `entry` is the chosen machine: selected while connected or update-needed. */
 function choose(entry: Entry | undefined) {
   state.entry = entry;
-  state.selected = entry?.status === "connected" ? entry.machine : undefined;
+  state.selected = entry && isSettingsHostSelectable(entry.status) ? entry.machine : undefined;
 }
 
 const render = () => act(() => root.render(createElement(ProviderDecisionModels)));
@@ -143,6 +144,15 @@ it("runs on this computer's Host once it is connected", () => {
   void render();
   expect(rendered()).toBe("local-1");
   expect(element.querySelector("[data-host]")?.textContent).toBe("This computer:false");
+  expect(state.clientFor).toEqual(["local-1"]);
+});
+
+it("runs on this computer's Host when status is update-needed instead of blocking with an update notice", () => {
+  choose(local("update-needed"));
+  void render();
+  expect(rendered()).toBe("local-1");
+  expect(element.querySelector("[data-host]")?.textContent).toBe("This computer:false");
+  expect(element.textContent).not.toContain("This computer needs a Host update.");
   expect(state.clientFor).toEqual(["local-1"]);
 });
 

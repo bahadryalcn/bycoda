@@ -76,6 +76,16 @@ export type SettingsHostStatus =
   | "pair-again"
   | "update-needed";
 
+/**
+ * Whether Settings pages may open and send RPCs to a Host with this status.
+ * An `outdated-host` (`update-needed`) still answers every RPC it supports (consistent with
+ * `blocksSending("outdated-host") === false`), so Settings pages stay open and report
+ * feature-specific errors if a method is missing.
+ */
+export function isSettingsHostSelectable(status: SettingsHostStatus): boolean {
+  return status === "connected" || status === "update-needed";
+}
+
 export type SettingsHostEntry = {
   /** The machine's saved id; also the picker value. */
   id: string;

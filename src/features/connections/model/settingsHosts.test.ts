@@ -4,6 +4,7 @@ import { machineCapabilities } from "../../automations/public/hostMachines";
 import {
   chooseSettingsHost,
   enabledRemotes,
+  isSettingsHostSelectable,
   loadSettingsHosts,
   probeSettingsHost,
   settingsHostEntries,
@@ -142,4 +143,12 @@ it("learns a machine's state in the background without rejecting", async () => {
     new Error("Host rejected request [RPC_TIMEOUT] (environment.describe)"),
   );
   await expect(probeSettingsHost(machine("slow"))).resolves.toBe(false);
+});
+
+it("selects connected and update-needed Hosts, and blocks checking, offline and pair-again", () => {
+  expect(isSettingsHostSelectable("connected")).toBe(true);
+  expect(isSettingsHostSelectable("update-needed")).toBe(true);
+  expect(isSettingsHostSelectable("checking")).toBe(false);
+  expect(isSettingsHostSelectable("offline")).toBe(false);
+  expect(isSettingsHostSelectable("pair-again")).toBe(false);
 });
