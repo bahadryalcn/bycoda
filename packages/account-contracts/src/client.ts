@@ -10,6 +10,11 @@ import {
   type RouteQuery,
   type RouteResponse,
 } from "./api.ts";
+import type {
+  AppearanceImageContentType,
+  AppearanceImageSize,
+  SharedAppearanceSummary,
+} from "./appearances.ts";
 import {
   AccountApiError,
   AccountRequestTimeoutError,
@@ -20,6 +25,7 @@ import { CONTRACT_HEADER, CONTRACT_VERSION } from "./version.ts";
 
 /** Default deadline for one call, covering the request and the response body read. */
 export const DEFAULT_ACCOUNT_TIMEOUT_MS = 15_000;
+const APPEARANCE_IMAGE_TIMEOUT_MS = 45_000;
 /** Largest delay `setTimeout` accepts; longer values would fire immediately. */
 const MAX_TIMER_MS = 2_147_483_647;
 const MAX_REPORTED_ISSUES = 5;
@@ -60,17 +66,46 @@ type CallArgs<R extends RouteDefinition> = keyof CallInput<R> extends never
   ? [options?: AccountCallOptions]
   : [input: CallInput<R>, options?: AccountCallOptions];
 
+interface UploadAppearanceImageInput {
+  id: string;
+  size: AppearanceImageSize;
+  bytes: Uint8Array;
+  contentType: AppearanceImageContentType;
+  rightsConfirmed?: boolean;
+}
+
+interface DownloadAppearanceImageInput {
+  code: string;
+  version: string;
+  size: AppearanceImageSize;
+}
+
 export type AccountClient = {
-  [K in JsonRouteName]: (...args: CallArgs<AccountApi[K]>) => Promise<RouteResponse<AccountApi[K]>>;
+  [K in Exclude<JsonRouteName, "uploadAppearanceImage" | "deleteAppearanceImage">]: (
+    ...args: CallArgs<AccountApi[K]>
+  ) => Promise<RouteResponse<AccountApi[K]>>;
 } & {
   /** Downloads the finished data export file (`GET /v1/me/export/:id/download`). */
   downloadExport: (id: string, options?: AccountCallOptions) => Promise<Blob>;
+  uploadAppearanceImage: (
+    input: UploadAppearanceImageInput,
+    options?: AccountCallOptions,
+  ) => Promise<SharedAppearanceSummary>;
+  deleteAppearanceImage: (
+    input: { id: string },
+    options?: AccountCallOptions,
+  ) => Promise<SharedAppearanceSummary>;
+  downloadAppearanceImage: (
+    input: DownloadAppearanceImageInput,
+    options?: AccountCallOptions,
+  ) => Promise<Blob>;
 };
 
 interface UntypedInput {
   params?: Record<string, string>;
   body?: unknown;
   query?: Record<string, unknown>;
+  file?: { bytes: BodyInit; headers: Record<string, string> };
 }
 
 interface IssueSummary {
@@ -218,6 +253,10 @@ export function createAccountClient(options: AccountClientOptions): AccountClien
       init.body = JSON.stringify(parseOrThrow(definition.body, input.body, "request body"));
       headers["Content-Type"] = "application/json";
     }
+    if (input.file) {
+      init.body = input.file.bytes;
+      Object.assign(headers, input.file.headers);
+    }
 
     const doFetch = options.fetch ?? globalThis.fetch.bind(globalThis);
     const response = await doFetch(url, init);
@@ -258,9 +297,10 @@ export function createAccountClient(options: AccountClientOptions): AccountClien
     input: UntypedInput,
     call: AccountCallOptions | undefined,
     read: (response: Response) => Promise<T>,
+    defaultTimeoutMs = DEFAULT_ACCOUNT_TIMEOUT_MS,
   ): Promise<T> {
     const deadline = startDeadline(
-      call?.timeoutMs ?? options.timeoutMs ?? DEFAULT_ACCOUNT_TIMEOUT_MS,
+      call?.timeoutMs ?? options.timeoutMs ?? defaultTimeoutMs,
       call?.signal,
     );
     try {
@@ -299,7 +339,12 @@ export function createAccountClient(options: AccountClientOptions): AccountClien
   const client: Record<string, unknown> = {};
   for (const name of Object.keys(ACCOUNT_API) as RouteName[]) {
     const definition: RouteDefinition = ACCOUNT_API[name];
-    if (definition.kind === "file") continue;
+    if (
+      definition.kind === "file" ||
+      name === "uploadAppearanceImage" ||
+      name === "deleteAppearanceImage"
+    )
+      continue;
     const hasInput = takesInput(definition);
     client[name] = (...args: unknown[]) => {
       const input = (hasInput ? args[0] : undefined) as UntypedInput | undefined;
@@ -311,5 +356,35 @@ export function createAccountClient(options: AccountClientOptions): AccountClien
   }
   client.downloadExport = (id: string, call?: AccountCallOptions) =>
     execute(ACCOUNT_API.exportDownload, { params: { id } }, call, (response) => response.blob());
+  client.uploadAppearanceImage = (
+    { id, size, bytes, contentType, rightsConfirmed }: UploadAppearanceImageInput,
+    call?: AccountCallOptions,
+  ) => {
+    const route = ACCOUNT_API.uploadAppearanceImage;
+    const headers: Record<string, string> = { "Content-Type": contentType };
+    if (rightsConfirmed) headers["X-Bycoda-Image-Rights-Confirmed"] = "true";
+    return execute(
+      route,
+      { params: { id, size }, file: { bytes: new Uint8Array(bytes), headers } },
+      call,
+      (response) => readContract(route, response),
+      APPEARANCE_IMAGE_TIMEOUT_MS,
+    );
+  };
+  client.deleteAppearanceImage = ({ id }: { id: string }, call?: AccountCallOptions) => {
+    const route = ACCOUNT_API.deleteAppearanceImage;
+    return execute(route, { params: { id } }, call, (response) => readContract(route, response));
+  };
+  client.downloadAppearanceImage = (
+    params: DownloadAppearanceImageInput,
+    call?: AccountCallOptions,
+  ) =>
+    execute(
+      ACCOUNT_API.downloadAppearanceImage,
+      { params: { ...params } },
+      call,
+      (response) => response.blob(),
+      APPEARANCE_IMAGE_TIMEOUT_MS,
+    );
   return client as AccountClient;
 }

@@ -1,6 +1,9 @@
 import { emptyMinutes, setMinute } from "../activity.ts";
 import {
   APPEARANCE_SCHEMA_VERSION,
+  type AppearanceBackgroundImage,
+  type AppearanceImageContentType,
+  type AppearanceImageSize,
   type ReportAppearanceRequest,
   type SharedAppearancePayload,
   type SharedAppearanceSummary,
@@ -35,6 +38,13 @@ interface MockAppearance extends SharedAppearanceSummary {
   hiddenReason?: StaffHideReason | null;
 }
 
+export interface MockAppearanceImageRendition {
+  bytes: Uint8Array<ArrayBuffer>;
+  contentType: AppearanceImageContentType;
+  width: number;
+  height: number;
+}
+
 export interface MockState {
   user: User;
   entitlements: EntitlementsSummary;
@@ -56,6 +66,7 @@ export interface MockState {
   feedback: { id: string; createdAt: string; signedIn: boolean }[];
   diagnostics: { id: string; createdAt: string; signedIn: boolean; trigger: string }[];
   appearances: Map<string, MockAppearance>;
+  appearanceImages: Map<string, Partial<Record<AppearanceImageSize, MockAppearanceImageRendition>>>;
   ownedAppearanceIds: Set<string>;
   savedAppearanceIds: Set<string>;
   appearanceReports: (ReportAppearanceRequest & { appearanceId: string })[];
@@ -70,10 +81,40 @@ export type MockSeed = Partial<
   now?: () => Date;
 };
 
-function communityAppearances(now: string): Map<string, MockAppearance> {
+// Two renditions of a generated navy and sea-glass gradient, encoded as PNG.
+const midnightPng = {
+  full:
+    "iVBORw0KGgoAAAANSUhEUgAAABAAAAAJCAIAAAC0SDtlAAABe0lEQVR4nF3K20/aUACA8fMI9nIOp+fQ0xak" +
+    "qAViK5dWSwFbqJXGMRgy1k1G2AMzKvGSSIzJlv3xCz6oMfm9fMkHONXi8w1Bd8XdtmgEsNSDpRAaIdzriTuB" +
+    "WDgWch7PnA3Z5uQGgOUAWX1cH0rORHIT0rwgzRlxf5KjmWR/x7UpNseoNIDFSMgdC1obYHtIvIQGC/nkkvVX" +
+    "LL5j8QPr37OTW7m7ynauaHNJnF+SlSDjs7gdAsmb0u6Cxdfq6FH7+if37Z82+auOnpWzNYvu5eAm21oSZ44P" +
+    "pqg8EPUQYHdM/YtstGSDW/XLWh0/qaO18umBna6y3d+0vSCHP3D1HFXO4E5P0DyQqcXYGUrNc9JJqD+jwZz6" +
+    "c9KZES+RDieZ2hDtx9DoCXqLV+0tsg9EowUrPjRDZEXo4HTDiqAZwoovGm2h6PL5BqdYaVJKIT0FdcApJqdV" +
+    "+XydL9h8wXlh8/k6p1U5xdyi5TTeTcHCK/AWqJjObKRQ8f3xwX/X5EfM8qZ5rgAAAABJRU5ErkJggg==",
+  thumb:
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAFCAIAAAD38zoCAAAAfElEQVR4nGPgltLhVTTnV7XjV3PkV7bnlbXk" +
+    "kTDmFjdkEDLyEbOLk3DLknDLFXfIErNIFtYN45NzZBAy8xd3SZbyL5b0LhB3TBMxixTU9OKVtmDgU7Xk13YU" +
+    "0HMR0HHiU7PhkTPmElXn4Fdg4OCX5xBQ4BRU4hBQALFhCAAKdhKcEDVciQAAAABJRU5ErkJggg==",
+};
+
+function midnightRendition(size: AppearanceImageSize): MockAppearanceImageRendition {
+  const bytes = Uint8Array.from(atob(midnightPng[size]), (char) => char.charCodeAt(0));
+  const header = new DataView(bytes.buffer);
+  return {
+    bytes,
+    contentType: "image/png",
+    width: header.getUint32(16),
+    height: header.getUint32(20),
+  };
+}
+
+function communityAppearances(
+  now: string,
+  midnightImage: AppearanceBackgroundImage,
+): Map<string, MockAppearance> {
   type Seed = Pick<
     SharedAppearanceSummary,
-    "code" | "name" | "description" | "tags" | "saveCount"
+    "code" | "name" | "description" | "tags" | "saveCount" | "backgroundImage"
   > & {
     displayName?: string;
     payload: Omit<SharedAppearancePayload, "schema">;
@@ -86,6 +127,7 @@ function communityAppearances(now: string): Map<string, MockAppearance> {
       tags: ["blue", "calm"],
       saveCount: 126,
       displayName: "North Studio",
+      backgroundImage: midnightImage,
       payload: {
         scheme: "dark",
         hue: 218,
@@ -93,6 +135,46 @@ function communityAppearances(now: string): Map<string, MockAppearance> {
         darkLightness: 9,
         accent: "#69c8df",
         canvasBackground: "tinted",
+        background: {
+          media: "image",
+          scope: "all",
+          emptyOpacity: 0.5,
+          sessionOpacity: 0.42,
+          blur: 0,
+          effect: "none",
+          veil: true,
+        },
+        layout: {
+          uiScale: 1,
+          controlDensity: "comfortable",
+          sessionList: { density: "detailed", showModel: true, showBranch: true },
+          stripes: {
+            projects: false,
+            groups: false,
+            sessions: true,
+            sessionFolders: false,
+            tone: "accent",
+          },
+        },
+        motion: {
+          crewTheme: "classic",
+          workingMascot: "follow-crew",
+          showCrew: true,
+          crewGrowth: false,
+          tabAnimations: true,
+        },
+        transcript: {
+          chatWidth: "wide",
+          wordWrap: true,
+          transcriptSurface: "reply",
+          transcriptSurfaceOpacity: 68,
+          transcriptSurfaceBlur: 8,
+          transcriptBodyInk: 96,
+          transcriptFileRefs: "colored",
+          fileToneCode: "teal",
+          messageColor: "theme",
+          userMessageOpacity: 42,
+        },
         gradient: {
           style: "linear",
           angle: 142,
@@ -224,6 +306,16 @@ export function createMockState(seed: MockSeed = {}): MockState {
   const day = emptyMinutes();
   for (let minute = 9 * 60; minute < 10 * 60; minute++) setMinute(day, minute);
   const date = now.slice(0, 10);
+  const full = midnightRendition("full");
+  const thumb = midnightRendition("thumb");
+  const midnightImage: AppearanceBackgroundImage = {
+    // SHA-256 of the big-endian full length followed by the full and thumb PNGs.
+    version: "93ab05c53dc5e2fbe4c642948e97125bd984b474d74571a45ab88cfea1c1aadc",
+    width: full.width,
+    height: full.height,
+    bytes: full.bytes.byteLength,
+    contentType: full.contentType,
+  };
 
   return {
     user: seed.user ?? {
@@ -280,7 +372,8 @@ export function createMockState(seed: MockSeed = {}): MockState {
     tickets: [],
     feedback: [],
     diagnostics: [],
-    appearances: communityAppearances(now),
+    appearances: communityAppearances(now, midnightImage),
+    appearanceImages: new Map([["community_midnight-tide", { full, thumb }]]),
     ownedAppearanceIds: new Set(),
     savedAppearanceIds: new Set(),
     appearanceReports: [],

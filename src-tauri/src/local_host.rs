@@ -345,7 +345,8 @@ pub struct LocalHostStatus {
 
 fn local_host_state(installed: bool, responding: bool, updating: bool) -> &'static str {
     match (installed, responding, updating) {
-        (false, _, _) => "absent",
+        (false, _, true) => "updating",
+        (false, _, false) => "absent",
         (true, true, _) => "running",
         (true, false, true) => "updating",
         (true, false, false) => "stopped",
@@ -381,19 +382,20 @@ fn local_host_status_blocking() -> LocalHostStatus {
     let Some(data_dir) = host_data_dir() else {
         return LocalHostStatus { state: "absent" };
     };
-    let installed = launcher_command(&data_dir).is_some();
+    local_host_status_for(&data_dir, crate::debug_profile::profile_id().is_some())
+}
+
+fn local_host_status_for(data_dir: &Path, debug_isolated: bool) -> LocalHostStatus {
+    let installed = launcher_command(data_dir).is_some();
     if !installed {
-        return LocalHostStatus { state: "absent" };
+        return LocalHostStatus {
+            state: local_host_state(false, false, updating(data_dir)),
+        };
     }
-    let probe = probe_with_retry(&data_dir);
+    let probe = probe_with_retry(data_dir);
     let responding = probe.is_ok();
-    let updating = !responding && updating(&data_dir);
-    if !responding
-        && !updating
-        && crate::debug_profile::profile_id().is_none()
-        && crate::host_lifecycle::mode(&data_dir).ok() == Some(crate::host_lifecycle::Mode::App)
-        && owner_state(&data_dir).starting()
-    {
+    let updating = !responding && updating(data_dir);
+    if !responding && !updating && !debug_isolated && owner_state(data_dir).starting() {
         return LocalHostStatus { state: "starting" };
     }
     if matches!(probe, Err(LifecycleProbeError::Unconfirmed)) && !updating {
@@ -633,9 +635,49 @@ mod tests {
     #[test]
     fn reports_a_stopped_host_only_when_installed_idle_and_silent() {
         assert_eq!(local_host_state(false, false, false), "absent");
+        assert_eq!(local_host_state(false, false, true), "updating");
         assert_eq!(local_host_state(true, true, true), "running");
         assert_eq!(local_host_state(true, false, true), "updating");
         assert_eq!(local_host_state(true, false, false), "stopped");
+    }
+
+    #[test]
+    fn status_reports_first_install_as_updating_and_service_boot_as_starting() {
+        let directory =
+            std::env::temp_dir().join(format!("bycoda-local-status-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&directory).unwrap();
+        assert_eq!(local_host_status_for(&directory, false).state, "absent");
+
+        let lock = crate::bundled_host::InstallLock::acquire(&directory).expect("install lock");
+        assert_eq!(local_host_status_for(&directory, false).state, "updating");
+        drop(lock);
+
+        fs::create_dir_all(directory.join("bin")).unwrap();
+        #[cfg(windows)]
+        let launcher = directory.join("bin").join("bycoda-host.cmd");
+        #[cfg(not(windows))]
+        let launcher = directory.join("bin").join("bycoda-host");
+        fs::write(launcher, b"").unwrap();
+        fs::write(
+            directory.join("lifecycle.json"),
+            r#"{"version":1,"mode":"service"}"#,
+        )
+        .unwrap();
+
+        let lease = rusqlite::Connection::open(directory.join("owner.db")).unwrap();
+        lease.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        fs::write(
+            directory.join("owner.lock"),
+            format!(r#"{{"version":2,"pid":123,"nonce":"n","startedAt":{now}}}"#),
+        )
+        .unwrap();
+        assert_eq!(local_host_status_for(&directory, false).state, "starting");
+        drop(lease);
+        let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]

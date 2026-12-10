@@ -8,17 +8,29 @@ import {
 } from "../activity.ts";
 import type { ActivityDay } from "../activity-schema.ts";
 import { ACCOUNT_API, type RouteDefinition, type RouteName } from "../api.ts";
-import type {
-  ListPublicAppearancesQuerySchema,
-  PublishAppearanceRequest,
-  ReportAppearanceRequest,
-  SharedAppearanceSummary,
-  UpdateMyAppearanceRequest,
+import {
+  AppearanceBackgroundImageSchema,
+  AppearanceImageContentTypeSchema,
+  AppearanceImageSizeSchema,
+  appearanceImagePath,
+  type AppearanceBackgroundImage,
+  type AppearanceImageContentType,
+  type ListPublicAppearancesQuerySchema,
+  type PublishAppearanceRequest,
+  type ReportAppearanceRequest,
+  type SharedAppearanceSummary,
+  type UpdateMyAppearanceRequest,
 } from "../appearances.ts";
 import type { ErrorCode } from "../errors.ts";
 import { DELETION_GRACE_DAYS, type AccountStatus, type Device } from "../models.ts";
 import { CONTRACT_HEADER, CONTRACT_VERSION } from "../version.ts";
-import { createMockState, type MockPairRequest, type MockSeed, type MockState } from "./state.ts";
+import {
+  createMockState,
+  type MockAppearanceImageRendition,
+  type MockPairRequest,
+  type MockSeed,
+  type MockState,
+} from "./state.ts";
 
 const ORIGIN = "https://mock.bycoda.invalid";
 const DAY_MS = 86_400_000;
@@ -35,6 +47,7 @@ class MockHttpError extends Error {
 }
 
 interface Context {
+  request: Request;
   state: MockState;
   now: Date;
   params: Record<string, string>;
@@ -126,6 +139,99 @@ function newestAppearance(a: SharedAppearanceSummary, b: SharedAppearanceSummary
   return b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
 }
 
+const imageDimensionsSchema = AppearanceBackgroundImageSchema.pick({ width: true, height: true });
+
+function jpegDimensions(data: DataView) {
+  if (data.byteLength < 4 || data.getUint16(0) !== 0xffd8) return null;
+  for (let offset = 2; offset + 4 <= data.byteLength;) {
+    if (data.getUint8(offset++) !== 0xff) return null;
+    while (offset + 3 < data.byteLength && data.getUint8(offset) === 0xff) offset++;
+    if (offset + 3 > data.byteLength) return null;
+    const marker = data.getUint8(offset++);
+    if (marker === 0xda || marker === 0xd9) return null;
+    const length = data.getUint16(offset);
+    if (length < 2 || offset + length > data.byteLength) return null;
+    // Start-of-frame markers excluding Huffman table, JPG extension and arithmetic table.
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) {
+      return length >= 8
+        ? { width: data.getUint16(offset + 5), height: data.getUint16(offset + 3) }
+        : null;
+    }
+    offset += length;
+  }
+  return null;
+}
+
+function webpDimensions(data: DataView) {
+  if (
+    data.byteLength < 25 ||
+    data.getUint32(0) !== 0x52494646 || // RIFF
+    data.getUint32(8) !== 0x57454250 // WEBP
+  )
+    return null;
+  const size = data.getUint32(16, true);
+  if (20 + size > data.byteLength) return null;
+  switch (data.getUint32(12)) {
+    case 0x56503858: // VP8X
+      return size >= 10
+        ? {
+            width: 1 + (data.getUint32(23, true) >>> 8),
+            height: 1 + (data.getUint32(26, true) >>> 8),
+          }
+        : null;
+    case 0x5650384c: {
+      // VP8L
+      if (size < 5 || data.getUint8(20) !== 0x2f) return null;
+      const dimensions = data.getUint32(21, true);
+      return { width: 1 + (dimensions & 0x3fff), height: 1 + ((dimensions >>> 14) & 0x3fff) };
+    }
+    case 0x56503820: // VP8 with a trailing space
+      return size >= 10 && data.getUint8(23) === 0x9d && data.getUint16(24) === 0x012a
+        ? { width: data.getUint16(26, true) & 0x3fff, height: data.getUint16(28, true) & 0x3fff }
+        : null;
+    default:
+      return null;
+  }
+}
+
+function imageDimensions(bytes: ArrayBuffer, contentType: AppearanceImageContentType) {
+  const data = new DataView(bytes);
+  switch (contentType) {
+    case "image/jpeg":
+      return jpegDimensions(data);
+    case "image/webp":
+      return webpDimensions(data);
+    case "image/png":
+      return data.byteLength >= 33 &&
+        data.getUint32(0) === 0x89504e47 &&
+        data.getUint32(4) === 0x0d0a1a0a &&
+        data.getUint32(8) === 13 &&
+        data.getUint32(12) === 0x49484452 // IHDR
+        ? { width: data.getUint32(16), height: data.getUint32(20) }
+        : null;
+  }
+}
+
+async function backgroundImageMetadata(
+  full: MockAppearanceImageRendition,
+  thumb: MockAppearanceImageRendition,
+): Promise<AppearanceBackgroundImage> {
+  // Frame the full length so different pairs cannot have the same concatenated input.
+  const input = new Uint8Array(4 + full.bytes.length + thumb.bytes.length);
+  new DataView(input.buffer).setUint32(0, full.bytes.length);
+  input.set(full.bytes, 4);
+  input.set(thumb.bytes, 4 + full.bytes.length);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", input));
+  const version = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return {
+    version,
+    width: full.width,
+    height: full.height,
+    bytes: full.bytes.length,
+    contentType: full.contentType,
+  };
+}
+
 const handlers: Record<RouteName, Handler> = {
   listPublicAppearances: ({ state, query }) => {
     const {
@@ -164,6 +270,19 @@ const handlers: Record<RouteName, Handler> = {
   getSharedAppearance: ({ state, params }) => ({
     appearance: visibleAppearance(state, params.code),
   }),
+  downloadAppearanceImage: ({ state, params }) => {
+    const { code, version } = params;
+    const size = AppearanceImageSizeSchema.safeParse(params.size);
+    if (!size.success || !appearanceImagePath(code, version, size.data)) {
+      throw new MockHttpError(404, "not_found", "Appearance image not found");
+    }
+    const appearance = visibleAppearance(state, code);
+    const rendition = state.appearanceImages.get(appearance.id)?.[size.data];
+    if (!rendition || appearance.backgroundImage?.version !== version) {
+      throw new MockHttpError(404, "not_found", "Appearance image not found");
+    }
+    return new Response(rendition.bytes, { headers: { "Content-Type": rendition.contentType } });
+  },
   reportAppearance: ({ state, params, body }) => {
     const appearance = visibleAppearance(state, params.code);
     const report: ReportAppearanceRequest = body;
@@ -214,9 +333,56 @@ const handlers: Record<RouteName, Handler> = {
     state.appearances.set(appearance.id, appearance);
     return { appearance };
   },
+  uploadAppearanceImage: async ({ state, now, params, request }) => {
+    const { id } = ownedAppearance(state, params.id);
+    const size = AppearanceImageSizeSchema.safeParse(params.size);
+    const contentType = AppearanceImageContentTypeSchema.safeParse(
+      request.headers.get("Content-Type"),
+    );
+    if (!size.success || !contentType.success) {
+      throw new MockHttpError(
+        400,
+        "validation_failed",
+        "Invalid appearance image size or content type",
+      );
+    }
+    const bytes = await request.arrayBuffer();
+    const dimensions = imageDimensionsSchema.safeParse(imageDimensions(bytes, contentType.data));
+    if (!dimensions.success) {
+      throw new MockHttpError(400, "validation_failed", "Invalid appearance image");
+    }
+    const rendition = {
+      bytes: new Uint8Array(bytes),
+      contentType: contentType.data,
+      ...dimensions.data,
+    };
+    let previous;
+    let renditions;
+    let backgroundImage;
+    do {
+      previous = state.appearanceImages.get(id);
+      renditions = { ...previous, [size.data]: rendition };
+      const { full, thumb } = renditions;
+      backgroundImage = full && thumb ? await backgroundImageMetadata(full, thumb) : null;
+      // A parallel upload or delete may have changed the pair while SHA-256 was pending.
+    } while (previous !== state.appearanceImages.get(id));
+    const current = ownedAppearance(state, id);
+    const appearance = { ...current, backgroundImage, updatedAt: now.toISOString() };
+    state.appearanceImages.set(id, renditions);
+    state.appearances.set(id, appearance);
+    return appearance;
+  },
+  deleteAppearanceImage: ({ state, now, params }) => {
+    const current = ownedAppearance(state, params.id);
+    state.appearanceImages.delete(current.id);
+    const appearance = { ...current, backgroundImage: null, updatedAt: now.toISOString() };
+    state.appearances.set(current.id, appearance);
+    return appearance;
+  },
   deleteMyAppearance: ({ state, params }) => {
     const { id } = ownedAppearance(state, params.id);
     state.appearances.delete(id);
+    state.appearanceImages.delete(id);
     state.ownedAppearanceIds.delete(id);
     state.savedAppearanceIds.delete(id);
   },
@@ -418,7 +584,12 @@ const handlers: Record<RouteName, Handler> = {
     const found = state.exports.get(params.id ?? "");
     if (!found || found.status !== "ready")
       throw new MockHttpError(404, "not_found", "Export not found");
-    return JSON.stringify({ exportId: found.id, mock: true });
+    return new Response(JSON.stringify({ exportId: found.id, mock: true }), {
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Disposition": 'attachment; filename="bycoda-export.json"',
+      },
+    });
   },
   requestDeletion: ({ state, now }) => {
     if (state.user.deletion) throw new MockHttpError(409, "conflict", "Deletion already scheduled");
@@ -693,22 +864,15 @@ export function createMockAccountServer(seed: MockSeed = {}): MockAccountServer 
       body = parsed.data;
     }
 
-    const result = handlers[entry.name]({
+    const result = await handlers[entry.name]({
+      request,
       state,
       now: clock(),
       params,
       query: query as Context["query"],
       body,
     });
-    if (definition.kind === "file") {
-      return new Response(result as string, {
-        status: 200,
-        headers: {
-          "Content-Type": "application/json",
-          "Content-Disposition": 'attachment; filename="bycoda-export.json"',
-        },
-      });
-    }
+    if (result instanceof Response) return result;
     return definition.response ? json(200, result) : new Response(null, { status: 204 });
   }
 

@@ -62,6 +62,7 @@ configureHostCommand((command, args) =>
 );
 configureHostRequest((method, params) => localHostRequest(method, params ?? {}, true));
 import { bootstrap } from "./app/model/bootstrap";
+import { ensureBootLocalHost } from "./app/model/bootLocalHost";
 import { BootFailure } from "./app/shell/BootFailure";
 import { RecoveryBoundary } from "./shared/ui/RecoveryBoundary";
 import { BootGate } from "./app/shell/BootGate";
@@ -184,12 +185,19 @@ appRoot.render(
 performance.mark("bycoda:shell-ready");
 recordPerformanceEvent("startup", { items: 1 });
 
+const bootToolWindow = readToolWindow();
 void bootstrap(
-  () =>
-    Promise.all([
+  async () => {
+    const shellPrerequisites = Promise.all([
       bootStep<unknown>(homeDirPrimed, undefined, "home directory"),
-      // Provider discovery is best-effort and may finish after UI hydration.
-      Promise.resolve(),
+      surfaceLoaded,
+      bootStep(languageReady, undefined, "language load"),
+    ]);
+    if (!hostToolsWindow && !bootToolWindow) {
+      await ensureBootLocalHost();
+    }
+    const [[homeResult, surface, languageResult], workspace, drafts] = await Promise.all([
+      shellPrerequisites,
       hostToolsWindow
         ? Promise.resolve({ windowTransfer: null, resumed: null, history: [], historyCwd: null })
         : // Data-bearing read: never replaced by an empty fallback, because the
@@ -198,10 +206,10 @@ void bootstrap(
           loadBootWorkspace(),
       // Saved drafts are in the cache before the first composer mounts. An empty
       // fallback here would let a blank draft write replace the saved draft.
-      hydrateComposerDrafts(),
-      surfaceLoaded,
-      bootStep(languageReady, undefined, "language load"),
-    ]),
+      hostToolsWindow ? Promise.resolve() : hydrateComposerDrafts(),
+    ]);
+    return [homeResult, undefined, workspace, drafts, surface, languageResult] as const;
+  },
   ([, , { windowTransfer, resumed, history, historyCwd }, , surface]) => {
     performance.mark("bycoda:workspace-ready");
     performance.mark("bycoda:input-ready");

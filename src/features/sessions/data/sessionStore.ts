@@ -412,7 +412,7 @@ export async function listDeletedSessionIds(sessionIds: string[]): Promise<strin
       "sessions.deletedIds",
       { sessionIds: batch },
       false,
-      false,
+      true,
       host.environmentId,
     );
     if (

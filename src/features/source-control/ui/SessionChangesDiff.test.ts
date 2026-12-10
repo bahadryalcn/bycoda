@@ -160,3 +160,78 @@ it("reuses parsed models per content while refreshing files in the eager window"
     vi.unstubAllGlobals();
   }
 });
+
+it("shows a calm mixed-changes notice without requesting diff for non-exact files and strips host refusal prefixes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"],
+  });
+  let files = [
+    { relative: "mixed.java", path: "mixed.java", additions: 0, deletions: 0, exact: false },
+    { relative: "clean.java", path: "clean.java", additions: 1, deletions: 0, exact: true },
+  ];
+  api.status.mockReset();
+  api.diff.mockReset();
+  api.status.mockImplementation(async () => ({ files: files.map((file) => ({ ...file })) }));
+  api.diff.mockImplementation(async () => ({
+    original: "old\n",
+    current: "new\n",
+    binary: false,
+    tooLarge: false,
+  }));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const refresh = async () => {
+    await act(async () => {
+      api.changed("s");
+      await vi.advanceTimersByTimeAsync(500);
+      await vi.advanceTimersToNextFrame();
+    });
+  };
+  try {
+    await act(async () =>
+      root.render(createElement(SessionChangesDiff, { cwd: "/repo", sessionId: "s" })),
+    );
+    await act(async () => vi.advanceTimersToNextFrame());
+    expect(api.diff).toHaveBeenCalledTimes(1);
+    expect(api.diff).toHaveBeenCalledWith("s", "/repo", "clean.java");
+    expect(api.models[0].emptyMessage).toBe(
+      "This file was also edited outside this session. Review all changes in Source Control.",
+    );
+    expect(api.models[0].blocks).toEqual([]);
+    expect(api.models[1].emptyMessage).toBeUndefined();
+
+    // If a file becomes mixed between status and fileDiff, map the Host refusal cleanly.
+    api.diff.mockRejectedValueOnce(
+      new Error(
+        "Host rejected request: Exact lines are unavailable because the file changed between this session's edits",
+      ),
+    );
+    await refresh();
+    expect(api.models[1].emptyMessage).toBe(
+      "This file was also edited outside this session. Review all changes in Source Control.",
+    );
+    expect(api.models[1].emptyMessage).not.toContain("Host rejected request");
+
+    // Other Host refusals strip the transport prefix.
+    api.diff.mockRejectedValueOnce(
+      new Error("Host rejected request: File has no session checkpoint"),
+    );
+    await refresh();
+    expect(api.models[1].emptyMessage).toBe("File has no session checkpoint");
+
+    // Transitioning an already-loaded file to exact: false drops its diff without calling fileDiff.
+    api.diff.mockClear();
+    files = files.map((file) => ({ ...file, exact: false }));
+    await refresh();
+    expect(api.diff).not.toHaveBeenCalled();
+    expect(api.models[1].emptyMessage).toBe(
+      "This file was also edited outside this session. Review all changes in Source Control.",
+    );
+    expect(api.models[1].blocks).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
