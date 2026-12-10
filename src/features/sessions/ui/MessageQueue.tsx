@@ -751,7 +751,7 @@ export function MessageQueue({
               supportsProviderAccounts(target.harness) &&
               source.accountsKnown?.(target.harness) !== false
                 ? account
-                  ? accounts.length > 1
+                  ? accounts.length > 1 || account.id !== DEFAULT_PROVIDER_ACCOUNT_ID
                     ? accountDisplayLabel(accounts, account)
                     : undefined
                   : accountId && accountId !== DEFAULT_PROVIDER_ACCOUNT_ID

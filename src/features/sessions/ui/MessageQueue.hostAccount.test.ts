@@ -85,3 +85,33 @@ it("marks an account the Host no longer lists as unavailable there", async () =>
 it("keeps the removed-account label for a local row whose account is gone", async () => {
   expect(await targetLabel(LOCAL_MODEL_SOURCE)).toContain("Removed account");
 });
+
+it("omits Default account when a provider only has its default account", async () => {
+  await act(async () =>
+    root.render(
+      createElement(
+        ModelSourceContext.Provider,
+        {
+          value: {
+            ...LOCAL_MODEL_SOURCE,
+            accounts: { claude: [{ id: "default", label: "Default account" }] },
+            accountsKnown: () => true,
+          },
+        },
+        createElement(MessageQueue, {
+          messages: [
+            {
+              ...queued,
+              modelTarget: { ...queued.modelTarget!, providerAccountId: "default" },
+            },
+          ],
+          canAttach: true,
+          account: { harness: "codex" },
+        }),
+      ),
+    ),
+  );
+  const label = container.querySelector("[data-queue-target]")?.textContent ?? "";
+  expect(label).toContain("Claude Opus");
+  expect(label).not.toContain("Default account");
+});
