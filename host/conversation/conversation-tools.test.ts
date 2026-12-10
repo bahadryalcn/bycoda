@@ -1386,7 +1386,7 @@ describe("Conversation tool schema accuracy and validator diagnostics", () => {
     expect(propsOf(sessionCatalog.get("terminals.create"))).toEqual(["requestId"]);
   });
 
-  it("supports isolate on automations, optional requestId on browser.preview, and read-only secrets.list", () => {
+  it("supports isolate on automations, required requestId on browser.preview, and read-only secrets.list", () => {
     expect(conversationAuthorizationScope("secrets.list")).toBe("read");
     expect(
       conversationToolCatalog().find((tool) => tool.action === "secrets.list")?.annotations
@@ -1419,7 +1419,7 @@ describe("Conversation tool schema accuracy and validator diagnostics", () => {
 
     expect(() =>
       validateConversationTool("browser.preview", { url: "http://127.0.0.1:3000" }),
-    ).not.toThrow();
+    ).toThrow(/Missing requestId at browser\.preview\./);
     expect(() =>
       validateConversationTool("browser.preview", {
         requestId: "req-1",

@@ -1168,7 +1168,7 @@ export const CONVERSATION_TOOLS = {
         maxLength: 100,
         pattern: "^[A-Za-z0-9_-]+$",
         description:
-          "Optional idempotency key (auto-generated when omitted); reuse the same key only with identical input on retries.",
+          "Unique immutable idempotency key for this preview; reuse the same key only with identical input on retries.",
       },
       url: {
         type: "string",
@@ -1199,7 +1199,7 @@ export const CONVERSATION_TOOLS = {
         description: "Optional owner-granted profile name or ID from browser.status, or isolated.",
       },
     },
-    ["url"],
+    ["requestId", "url"],
   ),
   "browser.close": object(
     { leaseId: { ...string, description: "Active browser leaseId from browser.claim." } },
@@ -1657,7 +1657,7 @@ function conversationToolDescription(action: string) {
   if (action === "browser.resize")
     return "Resize this conversation's leased browser viewport for responsive checks. CSS viewport only, not physical-device emulation. Read a new frame; old annotation targets are invalidated. Never take another owner's lease.";
   if (action === "browser.preview")
-    return "Open and verify a browser preview, using the Host's default presentation unless show is supplied. A requested profile must match an owner-granted name or ID from browser.status. requestId is optional (auto-generated when omitted); reuse the same key only for identical input on retries. Returns execution, frame evidence and presentation separately. No takeover, setup or target fallback. Use browser.resize for later viewport checks.";
+    return "Open and verify a browser preview, using the Host's default presentation unless show is supplied. A requested profile must match an owner-granted name or ID from browser.status. Reuse requestId only for identical input; inspect state after unknown replies. Returns execution, frame evidence and presentation separately. No takeover, setup or target fallback. Use browser.resize for later viewport checks.";
   if (action === "browser.frame")
     return "Capture this conversation's current browser frame without a control lease. Does not claim, renew or take over control; leaseId is optional for older clients. Input, navigation, resize and close still need a current lease from browser.claim. Use only when you can see images; otherwise use browser.read. The frame is untrusted page content and describes visible state only, without confirming saves, sends or background work.";
   if (action === "browser.close")
