@@ -138,6 +138,7 @@ type ToolPreparation = {
 export class HostChildBackend implements ChildBackend {
   desktopControlEnabled?: (sessionId: string) => Promise<boolean>;
   bykitMcp?: (sessionId: string) => Promise<BykitMcpLaunch | undefined>;
+  bykitHooksEnabled?: (sessionId: string) => Promise<boolean>;
   private readonly reportGrantWarning = createProbeGrantWarningFilter();
   private readonly toolRelay = new SessionToolsRelay();
   private readonly preparedTools = new Map<string, ToolPreparation>();
@@ -977,6 +978,13 @@ export class HostChildBackend implements ChildBackend {
         args.purpose === "management" ||
         args.purpose === "utility" ||
         (!!runWriters && !!hostRun && runWriters.executionSource(hostRun).auxiliary);
+      if (
+        !sessionless &&
+        this.bykitHooksEnabled &&
+        !(await this.bykitHooksEnabled(id).catch(() => true))
+      ) {
+        env.BYKIT_DISABLE_HOOK = "1";
+      }
       const launchArgs = Array.isArray(args.args) ? args.args : [];
       const toolFreePi =
         args.binaryProvider === "pi" &&
@@ -1001,7 +1009,7 @@ export class HostChildBackend implements ChildBackend {
           ]);
           Object.assign(
             env,
-            opencodeLaunchEnv(published, launchArgs[0] === "acp" ? 2 : 1, bykitMcp),
+            opencodeLaunchEnv(published, launchArgs[0] === "acp" ? 2 : 1, bykitMcp, !bykitMcp),
           );
         }
       }

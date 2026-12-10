@@ -21,7 +21,7 @@ import {
   type RawDefinition,
 } from "./inventory-sources";
 import { discoverAccountDirs } from "./accounts";
-import type { McpSharing } from "./policy";
+import { isManagedBykitServer, type McpSharing } from "./policy";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -400,6 +400,7 @@ export class McpInventory {
     const conflicts = new Set<string>();
     const raw = (await Promise.all(sources))
       .flat()
+      .filter((def) => !isManagedBykitServer(def))
       .map((def) =>
         def.kind === "stdio" && (cwd || def.cwd)
           ? { ...def, cwd: resolve(cwd ?? home, def.cwd ?? ".") }

@@ -340,4 +340,85 @@ describe("BykitUpdater", () => {
     const autoResult = await updater.runScheduledCheck();
     expect(autoResult).toEqual({ updated: false, version: "0.4.0", reason: "up-to-date" });
   });
+
+  it("syncs global agent setup once per managed version >= 0.4.14, uninstalls on disable, and respects failures", async () => {
+    const dataDir = tempDir("bykit-global-setup-");
+    const olderHost = makeHostBundle("0.4.13", "bundled-0.4.13");
+    const runGlobalSetup = vi.fn(async () => true);
+    const runGlobalUninstall = vi.fn(async () => undefined);
+
+    const olderUpdater = new BykitUpdater({
+      dataDir,
+      hostFolder: olderHost,
+      enabled: false,
+      globalSetupEnabled: true,
+      runGlobalSetup,
+      runGlobalUninstall,
+    });
+    await olderUpdater.seedFromBundled();
+    expect(await olderUpdater.syncGlobalSetup()).toEqual({
+      synced: false,
+      reason: "unsupported-version",
+    });
+    expect(runGlobalSetup).not.toHaveBeenCalled();
+
+    // Upgrading to >= 0.4.14 syncs once and records a stamp so subsequent restarts are no-ops.
+    const newerHost = makeHostBundle("0.4.14", "bundled-0.4.14");
+    let settingEnabled = false;
+    const updater = new BykitUpdater({
+      dataDir,
+      hostFolder: newerHost,
+      enabled: false,
+      globalSetupEnabled: true,
+      readGlobalSetupEnabled: async () => settingEnabled,
+      runGlobalSetup,
+      runGlobalUninstall,
+    });
+    await updater.seedFromBundled();
+    expect(await updater.syncGlobalSetup()).toEqual({ synced: false, reason: "disabled" });
+    expect(await updater.uninstallGlobalSetup()).toEqual({
+      synced: false,
+      reason: "not-installed",
+    });
+    expect(runGlobalSetup).not.toHaveBeenCalled();
+    expect(runGlobalUninstall).not.toHaveBeenCalled();
+
+    settingEnabled = true;
+    const first = await updater.syncGlobalSetup();
+    expect(first).toEqual({ synced: true, reason: "synced" });
+    expect(runGlobalSetup).toHaveBeenCalledTimes(1);
+    expect(runGlobalSetup).toHaveBeenCalledWith(managedBykitPath(dataDir));
+
+    const second = await updater.syncGlobalSetup();
+    expect(second).toEqual({ synced: false, reason: "already-synced" });
+    expect(runGlobalSetup).toHaveBeenCalledTimes(1);
+
+    // Disabling bykitInstructions uninstalls global setup and removes the stamp.
+    const uninstalled = await updater.uninstallGlobalSetup();
+    expect(uninstalled).toEqual({ synced: true, reason: "uninstalled" });
+    expect(runGlobalUninstall).toHaveBeenCalledTimes(1);
+    expect(runGlobalUninstall).toHaveBeenCalledWith(managedBykitPath(dataDir));
+    expect(await updater.uninstallGlobalSetup()).toEqual({
+      synced: false,
+      reason: "not-installed",
+    });
+
+    // Re-enabling after uninstall syncs again cleanly.
+    expect(await updater.syncGlobalSetup()).toEqual({ synced: true, reason: "synced" });
+    expect(runGlobalSetup).toHaveBeenCalledTimes(2);
+
+    // Errors never throw or block Host startup/updates.
+    const failingDataDir = tempDir("bykit-global-setup-fail-");
+    const failingUpdater = new BykitUpdater({
+      dataDir: failingDataDir,
+      hostFolder: newerHost,
+      enabled: false,
+      globalSetupEnabled: true,
+      runGlobalSetup: async () => {
+        throw new Error("permission denied");
+      },
+    });
+    await failingUpdater.seedFromBundled();
+    expect(await failingUpdater.syncGlobalSetup()).toEqual({ synced: false, reason: "failed" });
+  });
 });

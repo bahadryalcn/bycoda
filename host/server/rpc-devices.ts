@@ -171,8 +171,16 @@ export async function handleDevicesRpc(
       )
         dependencies.invalidateModelCatalog();
       if (request.params.bykitInstructions !== undefined) {
-        await saveBykitEnabled(dependencies.engine.store, request.params.bykitInstructions);
+        const enabled = await saveBykitEnabled(
+          dependencies.engine.store,
+          request.params.bykitInstructions,
+        );
         clearConversationToolsBridgeCache();
+        void (
+          enabled
+            ? dependencies.bykitUpdater.syncGlobalSetup()
+            : dependencies.bykitUpdater.uninstallGlobalSetup()
+        ).catch((error) => console.warn("Global bykit setup sync failed", error));
       }
       if (request.params.bykitAutoUpdate !== undefined)
         await saveBykitAutoUpdate(dependencies.engine.store, request.params.bykitAutoUpdate);
