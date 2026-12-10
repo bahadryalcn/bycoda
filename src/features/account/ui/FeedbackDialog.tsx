@@ -5,8 +5,10 @@ import { t, useLocale } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
+import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { AiIdea, CircleAlert, MoreHorizontal, Star } from "../../../shared/ui/icons";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { diagnosticResultText, getDiagnosticsMode, sendDiagnosticLogs } from "../../diagnostics";
@@ -16,7 +18,6 @@ import { accountApi, reportAccountFailure } from "../model/accountApi";
 import { accountDeviceInfo } from "../model/accountService";
 import {
   EMPTY_FEEDBACK_DRAFT,
-  FEEDBACK_KINDS,
   FEEDBACK_MESSAGE_MAX,
   submitFeedback,
   validateFeedbackDraft,
@@ -43,13 +44,13 @@ function kindLabel(kind: FeedbackKind): string {
 function kindIcon(kind: FeedbackKind) {
   switch (kind) {
     case "idea":
-      return <AiIdea className="icon-lg" />;
+      return <AiIdea className="icon-sm" />;
     case "problem":
-      return <CircleAlert className="icon-lg" />;
+      return <CircleAlert className="icon-sm" />;
     case "praise":
-      return <Star className="icon-lg" />;
+      return <Star className="icon-sm" />;
     case "other":
-      return <MoreHorizontal className="icon-lg" />;
+      return <MoreHorizontal className="icon-sm" />;
   }
 }
 
@@ -117,7 +118,6 @@ function FeedbackForm({ signedIn, open }: { signedIn: boolean; open: boolean }) 
     <Modal
       title={t("Send feedback")}
       size="sm"
-      minimalHeader
       onClose={close}
       footer={
         <ModalActions>
@@ -145,21 +145,16 @@ function FeedbackForm({ signedIn, open }: { signedIn: boolean; open: boolean }) 
           if (!busy) send().catch(() => undefined);
         }}
       >
-        <RadioGroup
-          variant="tiles"
+        <SegmentedControl
+          compact
           label={t("Kind of feedback")}
-          tileLayout="portrait"
-          tile={{ selectionIndicator: "subtle-ring" }}
           value={draft.kind}
-          options={FEEDBACK_KINDS.map((value) => ({
-            value,
-            content: (
-              <span className="flex flex-col items-center gap-1">
-                {kindIcon(value)}
-                <span>{kindLabel(value)}</span>
-              </span>
-            ),
-          }))}
+          options={[
+            { value: "idea", label: kindLabel("idea"), icon: kindIcon("idea") },
+            { value: "problem", label: kindLabel("problem"), icon: kindIcon("problem") },
+            { value: "praise", label: kindLabel("praise"), icon: kindIcon("praise") },
+            { value: "other", label: kindLabel("other"), icon: kindIcon("other") },
+          ]}
           onValueChange={(value) => edit({ ...draft, kind: value as FeedbackKind })}
         />
         <TextareaField
@@ -167,8 +162,8 @@ function FeedbackForm({ signedIn, open }: { signedIn: boolean; open: boolean }) 
           hideLabel
           placeholder={kindPlaceholder(draft.kind)}
           value={draft.message}
-          minRows={5}
-          maxRows={12}
+          minRows={4}
+          maxRows={10}
           autosize
           description={
             length > FEEDBACK_MESSAGE_MAX * 0.8 ? `${length}/${FEEDBACK_MESSAGE_MAX}` : undefined
@@ -184,9 +179,9 @@ function FeedbackForm({ signedIn, open }: { signedIn: boolean; open: boolean }) 
           }
           onChange={(event) => edit({ ...draft, message: event.target.value })}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <Text size="caption" tone="secondary" leading="inherit">
-            {t("How is your experience? (optional)")}
+        <div className="flex items-center justify-between gap-2">
+          <Text size="caption" tone="muted">
+            {t("Rating")}
           </Text>
           <RadioGroup
             variant="tiles"
@@ -199,8 +194,8 @@ function FeedbackForm({ signedIn, open }: { signedIn: boolean; open: boolean }) 
               ariaLabel: t("{p0} of 5", { p0: n }),
               content: (
                 <Star
-                  className="icon-lg"
-                  tone={draft.rating !== null && n <= draft.rating ? "warning" : "secondary"}
+                  className="icon-md"
+                  tone={draft.rating !== null && n <= draft.rating ? "warning" : "muted"}
                 />
               ),
             }))}
@@ -212,23 +207,27 @@ function FeedbackForm({ signedIn, open }: { signedIn: boolean; open: boolean }) 
             }
           />
         </div>
-        <Checkbox
-          size="secondary"
-          label={t("Include app version and system")}
-          checked={draft.includeContext}
-          onChange={(event) => edit({ ...draft, includeContext: event.target.checked })}
-        />
-        <Checkbox
-          size="secondary"
-          label={t("Attach diagnostic logs")}
-          checked={draft.attachLogs}
-          onChange={(event) => edit({ ...draft, attachLogs: event.target.checked })}
-        />
-        <Text as="p" size="caption" tone="secondary" leading="inherit">
-          {t(
-            "Only what you write and the options ticked above are sent; logs never include your conversations. Do not paste secrets.",
-          )}
-        </Text>
+        <div className="flex flex-col gap-1.5">
+          <Checkbox
+            size="secondary"
+            label={t("Include app version and system")}
+            checked={draft.includeContext}
+            onChange={(event) => edit({ ...draft, includeContext: event.target.checked })}
+          />
+          <div className="flex items-center gap-1.5">
+            <Checkbox
+              size="secondary"
+              label={t("Attach diagnostic logs")}
+              checked={draft.attachLogs}
+              onChange={(event) => edit({ ...draft, attachLogs: event.target.checked })}
+            />
+            <InfoTooltip>
+              {t(
+                "Only what you write and the options ticked above are sent; logs never include your conversations. Do not paste secrets.",
+              )}
+            </InfoTooltip>
+          </div>
+        </div>
         {result?.status === "sent" ? (
           <>
             <InlineMessage tone="success">
