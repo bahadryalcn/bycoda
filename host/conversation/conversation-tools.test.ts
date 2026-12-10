@@ -11,8 +11,11 @@ import {
   callConversationTool,
   conversationAuthorizationScope,
   conversationToolCatalog,
+  isRoomOnlyConversationAction,
   runConversationMcp,
+  sessionConversationToolCatalog,
   validateConversationTool,
+  validateSessionConversationTool,
 } from "./conversation-tools";
 import { HUB_CALL } from "./tool-management";
 
@@ -1339,4 +1342,196 @@ it("validates coding-session hub calls with the session schema so sessions.proje
   const rejected = await invoke("sessions.list", { projectId: "project-b" }, false);
   expect(rejected.reply.result.isError).toBe(true);
   expect(rejected.called).not.toHaveBeenCalled();
+});
+
+describe("Conversation tool schema accuracy and validator diagnostics", () => {
+  it("strips Room-only fields from coding-session schemas while keeping Room schemas intact", () => {
+    const roomCatalog = new Map(conversationToolCatalog(false).map((t) => [t.action, t]));
+    const sessionCatalog = new Map(sessionConversationToolCatalog().map((t) => [t.action, t]));
+
+    const propsOf = (tool: { inputSchema: unknown } | undefined) =>
+      Object.keys(
+        (tool?.inputSchema as { properties?: Record<string, unknown> })?.properties ?? {},
+      );
+
+    expect(propsOf(roomCatalog.get("files.read"))).toContain("root");
+    expect(propsOf(sessionCatalog.get("files.read"))).not.toContain("root");
+    expect(() =>
+      validateSessionConversationTool("files.read", { path: "README.md", root: "folder-1" }),
+    ).toThrow(/unknown or protected field \(root\)/);
+    expect(() =>
+      validateConversationTool("files.read", { path: "README.md", root: "folder-1" }),
+    ).not.toThrow();
+
+    for (const action of ["tasks.create", "epics.create", "automations.create"] as const) {
+      expect(propsOf(roomCatalog.get(action)), action).toContain("execution");
+      expect(propsOf(sessionCatalog.get(action)), action).not.toContain("execution");
+    }
+
+    for (const action of ["crews.start", "crews.save", "servers.ssh.save", "servers.ssh.remove"]) {
+      const roomProps = propsOf(roomCatalog.get(action));
+      const sessionProps = propsOf(sessionCatalog.get(action));
+      expect(roomProps, action).toContain("operationId");
+      expect(sessionProps, action).not.toContain("operationId");
+      expect(sessionProps, action).not.toContain("expectedRevision");
+      expect(sessionProps, action).not.toContain("expectedInventoryRevision");
+    }
+
+    expect(isRoomOnlyConversationAction("terminals.operation.status")).toBe(true);
+    for (const action of ["terminals.create", "terminals.interrupt", "terminals.close"]) {
+      expect(isRoomOnlyConversationAction(action), action).toBe(false);
+      expect(sessionCatalog.has(action), action).toBe(true);
+    }
+    expect(propsOf(roomCatalog.get("terminals.create"))).toEqual(["name", "profileId"]);
+    expect(propsOf(sessionCatalog.get("terminals.create"))).toEqual(["requestId"]);
+  });
+
+  it("supports isolate on automations, optional requestId on browser.preview, and read-only secrets.list", () => {
+    expect(conversationAuthorizationScope("secrets.list")).toBe("read");
+    expect(
+      conversationToolCatalog().find((tool) => tool.action === "secrets.list")?.annotations
+        .readOnlyHint,
+    ).toBe(true);
+
+    expect(() =>
+      validateConversationTool("automations.create", {
+        automationId: "auto-1",
+        name: "Nightly",
+        prompt: "Check builds",
+        scheduleKind: "daily",
+        isolate: true,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateConversationTool("automations.update", {
+        automationId: "auto-1",
+        expectedUpdatedAt: 1,
+        isolate: false,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateConversationTool("automations.update", {
+        automationId: "auto-1",
+        expectedUpdatedAt: 1,
+        isolate: "yes",
+      }),
+    ).toThrow(/expected a boolean/);
+
+    expect(() =>
+      validateConversationTool("browser.preview", { url: "http://127.0.0.1:3000" }),
+    ).not.toThrow();
+    expect(() =>
+      validateConversationTool("browser.preview", {
+        requestId: "req-1",
+        url: "http://127.0.0.1:3000",
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateConversationTool("browser.preview", {
+        requestId: "bad id!",
+        url: "http://127.0.0.1:3000",
+      }),
+    ).toThrow(/invalid text format/);
+  });
+
+  it("reports actionable diagnostics for nullable fields, discriminated oneOf, fixed lengths and free-form objects", () => {
+    expect(() =>
+      validateConversationTool("sprints.create", {
+        requestId: "req-1",
+        sprintId: "sp-1",
+        name: "Sprint 1",
+        capacityPoints: null,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      validateConversationTool("sprints.create", {
+        requestId: "req-1",
+        sprintId: "sp-1",
+        name: "Sprint 1",
+        capacityPoints: "many",
+      }),
+    ).toThrow("sprints.create.capacityPoints: expected number or null.");
+    expect(() =>
+      validateConversationTool("sprints.create", {
+        requestId: "req-1",
+        sprintId: "sp-1",
+        name: "Sprint 1",
+        capacityPoints: -5,
+      }),
+    ).toThrow(
+      "Invalid numeric field sprints.create.capacityPoints. Expected a finite number >= 0.",
+    );
+
+    // Discriminated oneOf surfaces the exact inner field error or invalid action type.
+    expect(() =>
+      validateConversationTool("devices.action", {
+        deviceId: "sim",
+        leaseId: "lease",
+        requestId: "req",
+        action: { type: "press", x: 10 },
+      }),
+    ).toThrow("Missing y at devices.action.action.");
+    expect(() =>
+      validateConversationTool("devices.action", {
+        deviceId: "sim",
+        leaseId: "lease",
+        requestId: "req",
+        action: { type: "invented" },
+      }),
+    ).toThrow(/devices\.action\.action: invalid action type\. Expected one of:/);
+
+    // Fixed length renders singular exact count instead of "64 to 64".
+    expect(() =>
+      validateConversationTool("files.write", {
+        path: "a.txt",
+        expectedHash: "abc",
+        content: "hi",
+      }),
+    ).toThrow(/files\.write\.expectedHash: invalid text length\. Expected 64 characters\./);
+
+    // Free-form object constraints enforce minProperties, maxProperties, propertyNames and additionalProperties.
+    expect(() => validateConversationTool("secrets.run", { command: "echo hi", env: {} })).toThrow(
+      /secrets\.run\.env: invalid object size\. Expected 1 to 8 properties\./,
+    );
+    expect(() =>
+      validateConversationTool("secrets.run", {
+        command: "echo hi",
+        env: { lowercase_var: "ref_1" },
+      }),
+    ).toThrow(/secrets\.run\.env: invalid property name \(lowercase_var\)\. Expected pattern/);
+    expect(() =>
+      validateConversationTool("secrets.run", {
+        command: "echo hi",
+        env: { API_KEY: "bad ref!" },
+      }),
+    ).toThrow(/secrets\.run\.env\.API_KEY: invalid text format/);
+  });
+
+  it("gives every major tool family unique per-action descriptions", () => {
+    const catalog = conversationToolCatalog();
+    const body = (tool: { action: string; description: string }) =>
+      tool.description.slice(tool.action.length + 2);
+    for (const prefix of [
+      "tasks.",
+      "crews.",
+      "automations.",
+      "notes.",
+      "secrets.",
+      "ui.workspace.",
+      "ui.tools.",
+      "inbox.",
+      "browser.annotation.",
+      "files.",
+      "git.",
+      "stewards.",
+      "epics.",
+      "desktop.",
+      "sprints.",
+      "workspaces.",
+    ]) {
+      const group = catalog.filter((tool) => tool.action.startsWith(prefix));
+      expect(group.length, prefix).toBeGreaterThan(0);
+      expect(new Set(group.map(body)).size, prefix).toBe(group.length);
+    }
+  });
 });

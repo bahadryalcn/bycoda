@@ -51,8 +51,10 @@ export function describeRuntimeReadConversationTool(action: string): string | un
     return "List the owner's assistant model pool: rows with id, harness, model, effort setting, account and roles. Pass a row id as execution.poolRowId when creating tasks, epics or automations; models outside the pool are rejected. Voice and Room only; read-only.";
   if (action === "shell.profiles")
     return "Discover the host's installed command-shell profiles and default/chosen IDs. Returns shell metadata, not environment variables or profile contents; does not select a shell or execute a command.";
-  if (action.startsWith("attachments."))
-    return "List or read only attachments already accepted into the calling host or desktop session's transcript, including managed generated images. No sessionId/path/owner override. Metadata excludes paths and inline payloads; readable=false means the file is unavailable or unsupported by host chunk reads, including desktop-local files not present in host storage. Read returns exact base64 bytes in bounded chunks (default 12 KiB, max 48 KiB); continue from nextOffset. This never claims, uploads or grants access to drafts/other sessions.";
+  if (action === "attachments.list")
+    return "List attachments already accepted into this session's transcript (including managed generated images) with pagination. Returns metadata (id, name, mimeType, size, readable) without paths or inline payloads; read-only.";
+  if (action === "attachments.read")
+    return "Read exact base64 bytes of an accepted transcript attachment by id in bounded chunks (default 12 KiB, max 48 KiB) using offset and maxBytes; continue with nextOffset. Read-only; no arbitrary paths or other sessions.";
   return undefined;
 }
 
@@ -105,6 +107,36 @@ async function forEachBounded<T>(
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
+const SAFE_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+const PROTECTED_IDENTITY_FIELDS = new Set([
+  "projectId",
+  "sessionId",
+  "session",
+  "environmentId",
+  "hostId",
+  "machineId",
+  "principal",
+  "caller",
+  "token",
+  "authorization",
+  "endpoint",
+  "cwd",
+  "worktreeCwd",
+]);
+function formatUnexpectedRuntimeReadFields(unexpected: string[], allowed: string[]): string {
+  const safeNames = unexpected.filter((key) => SAFE_FIELD_NAME.test(key));
+  const named = safeNames.length
+    ? ` Unexpected: ${safeNames.slice(0, 5).join(", ")}${safeNames.length > 5 ? ", ..." : ""}.`
+    : "";
+  const identityNote = unexpected.some((key) => PROTECTED_IDENTITY_FIELDS.has(key))
+    ? " Identity is assigned by the host."
+    : "";
+  const allowedHint = allowed.length
+    ? ` Allowed fields: ${allowed.join(", ")}.`
+    : " This action takes no fields.";
+  return `Unknown or protected runtime read field.${named}${identityNote}${allowedHint}`;
+}
+
 export class ConversationRuntimeReadTools {
   constructor(
     private readonly store: HostStore,
@@ -125,7 +157,8 @@ export class ConversationRuntimeReadTools {
     };
     await check();
     if (!isHostWideRuntimeRead(action)) throw new Error("Unsupported runtime read tool.");
-    if (Object.keys(input).length) throw new Error("Unknown or protected runtime read field.");
+    const unexpected = Object.keys(input);
+    if (unexpected.length) throw new Error(formatUnexpectedRuntimeReadFields(unexpected, []));
     const result = action === "shell.profiles" ? this.shellProfiles() : await this.hostLimits();
     await check();
     return result;
@@ -167,12 +200,11 @@ export class ConversationRuntimeReadTools {
     };
     await check();
     if (!isRuntimeReadConversationTool(action)) throw new Error("Unsupported runtime read tool.");
-    if (
-      Object.keys(input).some(
-        (key) => !Object.hasOwn(RUNTIME_READ_CONVERSATION_TOOLS[action].properties, key),
-      )
-    )
-      throw new Error("Unknown or protected runtime read field.");
+    const allowed = Object.keys(RUNTIME_READ_CONVERSATION_TOOLS[action].properties);
+    const unexpected = Object.keys(input).filter(
+      (key) => !Object.hasOwn(RUNTIME_READ_CONVERSATION_TOOLS[action].properties, key),
+    );
+    if (unexpected.length) throw new Error(formatUnexpectedRuntimeReadFields(unexpected, allowed));
     if (action === "models.pool.list")
       throw new Error("The model pool is read through the voice assistant or Room.");
     await this.store.project(principal.projectId);

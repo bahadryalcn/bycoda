@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createWork } from "../tasks/work-request";
 import { agentToolAllowed } from "../delegation/tools";
 import { isPassiveManagedTool } from "../conversation/tool-management";
@@ -790,7 +790,9 @@ export async function dispatchConversationTools(
         );
       else if (action === "browser.preview")
         request.result = await dependencies.conversationPreviews.run(
-          args as unknown as ConversationPreviewInput,
+          (typeof args.requestId === "string"
+            ? args
+            : { ...args, requestId: randomUUID() }) as unknown as ConversationPreviewInput,
           { projectId, sessionId: boundPrincipal.sessionId, principalId: request.tokenHash },
           {
             authorize: async () => {
@@ -1019,9 +1021,12 @@ export async function dispatchConversationTools(
               args.title === undefined &&
               args.prompt === undefined &&
               args.dependsOn === undefined &&
-              args.verifyCommand === undefined
+              args.verifyCommand === undefined &&
+              args.isolate === undefined
             )
-              throw new Error("Supply a title, prompt, dependencies or check command.");
+              throw new Error(
+                "Supply a title, prompt, dependencies, check command or isolate setting.",
+              );
             const { status: _status, ...input } = task;
             request.result = await dependencies.tasks.save({
               ...input,

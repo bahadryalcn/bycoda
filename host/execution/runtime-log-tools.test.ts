@@ -204,7 +204,21 @@ describe("Read-only session runtime log tools", () => {
       { levels: ["fatal"] },
     ])
       expect(() => runtimeLogToolQuery("read", input, principal)).toThrow();
-    expect(() => runtimeLogToolQuery("sources", { search: "secret" }, principal)).toThrow();
+    expect(() => runtimeLogToolQuery("sources", { search: "secret" }, principal)).toThrow(
+      /Unexpected: search\. Allowed fields: source, sourceId\./,
+    );
+    expect(() => runtimeLogToolQuery("sources", { search: "secret" }, principal)).not.toThrow(
+      /assigned by the host/,
+    );
+    expect(() => runtimeLogToolQuery("read", { projectId: "other" }, principal)).toThrow(
+      /Unexpected: projectId\. Identity is assigned by the host\. Allowed fields:/,
+    );
+    expect(() => runtimeLogToolQuery("read", { source: "host" }, principal)).toThrow(
+      'Invalid log source. Expected one of: "browser", "server".',
+    );
+    expect(() => runtimeLogToolQuery("read", { levels: ["fatal"] }, principal)).toThrow(
+      'Invalid log levels. Expected an array of 1 to 4 values from: "debug", "info", "warn", "error".',
+    );
     expect(() => runtimeLogToolQuery("clear", {}, principal)).toThrow("Unsupported");
   });
 

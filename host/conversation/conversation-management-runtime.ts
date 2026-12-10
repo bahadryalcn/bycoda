@@ -31,12 +31,23 @@ export const isGlobalRuntimeRead = (action: string) =>
 type RuntimeReadPrincipal = RuntimeLogSubjectPrincipal | GlobalManagementPrincipal;
 export const isRuntimeManagementAction = (action: string): action is RuntimeManagementAction =>
   Object.hasOwn(RUNTIME_MANAGEMENT_TOOLS, action);
-export const describeRuntimeManagementTool = (action: string) =>
-  isRuntimeManagementAction(action)
-    ? action === "events.subscribe"
-      ? "Subscribe to committed project work changes using bounded long polling. Reuse the returned cursor; response is a current bounded metadata snapshot, not durable event replay. Timeout is a heartbeat. No operation or microphone starts."
-      : "Read bounded application runtime status. Credentials, pairing secrets and private content are excluded; unknown state is not readiness."
-    : undefined;
+export function describeRuntimeManagementTool(action: string): string | undefined {
+  if (action === "environment.describe")
+    return "Read this Host environment's protocol version, environmentId, name, platform, configured providers and advertised capabilities without exposing secrets. Read-only.";
+  if (action === "environment.persistence.status")
+    return "Read the Host database persistence mode, durability, health and whether recovery is required. Unknown state is not proof of readiness; read-only.";
+  if (action === "history.import.status")
+    return "Read bounded progress and summary counts for a session history import operation by operationId. Excludes private content and credentials; read-only.";
+  if (action === "sync.status")
+    return "Read the Host's current synchronization availability, state and revision without exposing tokens or pairing secrets. Unknown state is not readiness; read-only.";
+  if (action === "tunnels.status")
+    return "Read paginated active tunnel summaries and installed tunnel providers on this Host without exposing credentials or pairing secrets. Unknown state is not readiness; read-only.";
+  if (action === "mobile.access.status")
+    return "Read mobile remote-access state and machine name for lan or tailscale mode without exposing pairing secrets or tokens. Unknown state is not readiness; read-only.";
+  if (action === "events.subscribe")
+    return "Subscribe to committed project work changes using bounded long polling. Reuse the returned cursor; response is a current bounded metadata snapshot, not durable event replay. Timeout is a heartbeat. No operation or microphone starts.";
+  return undefined;
+}
 type Input = Record<string, unknown>;
 export type RuntimeManagementPorts = {
   read(
@@ -112,7 +123,9 @@ export function runtimeStatusProjection(action: string, value: unknown, input: I
       limit < 1 ||
       limit > 100
     )
-      throw new Error("Invalid tunnel pagination.");
+      throw new Error(
+        "Invalid tunnel pagination. Expected integer offset >= 0 and integer limit from 1 to 100.",
+      );
     return {
       environmentId: raw?.environmentId,
       providers: (raw?.providers ?? [])
@@ -127,7 +140,9 @@ export function runtimeStatusProjection(action: string, value: unknown, input: I
       nextOffset: offset + limit < rows.length ? offset + limit : null,
     };
   }
-  throw new Error("Unsupported runtime status.");
+  throw new Error(
+    "Unsupported runtime status. Expected one of: environment.describe, environment.persistence.status, history.import.status, sync.status, tunnels.status, mobile.access.status.",
+  );
 }
 export class ConversationManagementRuntime {
   constructor(private readonly ports: RuntimeManagementPorts) {}
@@ -156,14 +171,17 @@ export class ConversationManagementRuntime {
     const wait = input.waitMs ?? 20_000;
     const projectId = principal.projectId;
     if (!projectId) throw new Error("Choose an explicit project for event subscription.");
+    if (!Number.isSafeInteger(wait) || Number(wait) < 0 || Number(wait) > 20_000)
+      throw new Error(
+        "Invalid event subscription. Expected waitMs to be an integer from 0 to 20000.",
+      );
     if (
-      !Number.isSafeInteger(wait) ||
-      Number(wait) < 0 ||
-      Number(wait) > 20_000 ||
-      (input.cursor !== undefined &&
-        (typeof input.cursor !== "string" || !/^[a-f0-9]{64}$/.test(input.cursor)))
+      input.cursor !== undefined &&
+      (typeof input.cursor !== "string" || !/^[a-f0-9]{64}$/.test(input.cursor))
     )
-      throw new Error("Invalid event subscription.");
+      throw new Error(
+        "Invalid event subscription. Expected cursor to be a 64-character lowercase hex string (^[a-f0-9]{64}$).",
+      );
     return new Promise<unknown>((resolve, reject) => {
       let stopped = false,
         reading = false,

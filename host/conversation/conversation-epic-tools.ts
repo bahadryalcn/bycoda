@@ -9,7 +9,11 @@ import {
 } from "./conversation-task-tools";
 
 const id = { type: "string", minLength: 1, maxLength: 64, pattern: "^[A-Za-z0-9_-]+$" };
-const expected = { type: "integer", minimum: 0 };
+const expected = {
+  type: "integer",
+  minimum: 0,
+  description: "Last updatedAt epoch timestamp from epics.get; prevents stale concurrent updates.",
+};
 const object = (properties: Record<string, unknown>, required: string[]) => ({
   type: "object",
   properties,
@@ -21,47 +25,83 @@ export const EPIC_WRITE_TOOLS = {
   "epics.create": object(
     {
       execution: THREAD_WORK_EXECUTION_SCHEMA,
-      epicId: id,
-      crewDefinitionId: id,
+      epicId: { ...id, description: "Unique epic identifier (1..64 letters, digits, _ or -)." },
+      crewDefinitionId: {
+        ...id,
+        description: "Optional crew definition ID from crews.definitions.list.",
+      },
       isolate: TASK_CONFIGURATION_FIELDS.isolate,
-      title: { type: "string", minLength: 1, maxLength: 200 },
-      prompt: { type: "string", minLength: 1, maxLength: 12000 },
+      title: { type: "string", minLength: 1, maxLength: 200, description: "Short epic title." },
+      prompt: {
+        type: "string",
+        minLength: 1,
+        maxLength: 12000,
+        description: "Planning prompt describing the epic goals, scope and acceptance criteria.",
+      },
     },
     ["epicId", "title", "prompt"],
   ),
   "epics.replan": object(
     {
-      epicId: id,
+      epicId: { ...id, description: "Epic ID from epics.list or epics.get." },
       expectedUpdatedAt: expected,
-      feedback: { type: "string", maxLength: 8000 },
+      feedback: {
+        type: "string",
+        maxLength: 8000,
+        description: "Optional owner feedback to guide the new epic plan.",
+      },
     },
     ["epicId", "expectedUpdatedAt"],
   ),
-  "epics.cancel": object({ epicId: id, expectedUpdatedAt: expected }, [
-    "epicId",
-    "expectedUpdatedAt",
-  ]),
+  "epics.cancel": object(
+    {
+      epicId: { ...id, description: "Epic ID from epics.list or epics.get." },
+      expectedUpdatedAt: expected,
+    },
+    ["epicId", "expectedUpdatedAt"],
+  ),
   "epics.update": object(
     {
-      epicId: id,
+      epicId: { ...id, description: "Epic ID from epics.list or epics.get." },
       expectedUpdatedAt: expected,
-      maxRunningTasks: { type: "integer", minimum: 0 },
-      maxRunMinutes: { type: "integer", minimum: 0, maximum: 10080 },
+      maxRunningTasks: {
+        type: "integer",
+        minimum: 0,
+        description: "Maximum tasks allowed to run concurrently for this epic (0 for default).",
+      },
+      maxRunMinutes: {
+        type: "integer",
+        minimum: 0,
+        maximum: 10080,
+        description: "Maximum run duration in minutes (0..10080; 0 for no cap).",
+      },
     },
     ["epicId", "expectedUpdatedAt"],
   ),
-  "epics.delete": object({ epicId: id, expectedUpdatedAt: expected }, [
-    "epicId",
-    "expectedUpdatedAt",
-  ]),
+  "epics.delete": object(
+    {
+      epicId: { ...id, description: "Epic ID from epics.list or epics.get." },
+      expectedUpdatedAt: expected,
+    },
+    ["epicId", "expectedUpdatedAt"],
+  ),
 };
 export type EpicWriteTool = keyof typeof EPIC_WRITE_TOOLS;
 export const isEpicWriteTool = (action: string): action is EpicWriteTool =>
   Object.hasOwn(EPIC_WRITE_TOOLS, action);
-export const describeEpicWriteTool = (action: string): string | undefined =>
-  isEpicWriteTool(action)
-    ? "epics.* manage bycoda Epics: a planned parent split into board tasks that the owner approves. Call epics.create only when the owner explicitly asks for an Epic, planned board tasks or /epic. The word goal or /goal means the provider-native goal, never this tool; if /goal appears anywhere but the start of the message, create no task, Epic or plan, do the work in this session and tell the owner native /goal only works as the first word. Create an Epic plan in this project using the calling conversation's provider, model and runtime permissions; the owner must approve its plan and start its tasks. Writers follow project workspace policy and use the current checkout by default; no automatic integration, push, PR or continuous execution. Mutations require singleton-project scope and expectedUpdatedAt; an epic's planner, workers and reviewers cannot change their own epic. Replan starts a new planner; update changes only concurrency/run limits on an epic whose safe execution identity matches the caller. Cancel stops its planner/tasks while retaining branches. Delete removes only a terminal epic or a never-executed awaiting/blocked plan, with no active planner; tasks, branches and artifacts stay. Creation rejects reused epic IDs: read epics.get before retrying. This never approves, merges or discards work."
-    : undefined;
+export function describeEpicWriteTool(action: string): string | undefined {
+  if (action === "epics.create")
+    return "Create a planned Epic split into board tasks for owner approval in this project. Call only when the owner explicitly asks for an Epic, planned board tasks or /epic; never use for /goal. Uses this session's provider, model and permissions; rejects reused epic IDs and never auto-approves, merges or pushes.";
+  if (action === "epics.replan")
+    return "Start a new planner run for an existing singleton-project Epic with optional feedback. Requires expectedUpdatedAt from epics.get and matching safe execution settings. An epic's own planner, workers or reviewers cannot replan it; never approves or starts tasks automatically.";
+  if (action === "epics.cancel")
+    return "Cancel an active or pending singleton-project Epic, stopping its planner and running tasks while retaining branches and artifacts. Requires expectedUpdatedAt from epics.get; an epic's own planner, workers or reviewers cannot cancel it.";
+  if (action === "epics.update")
+    return "Update concurrency (maxRunningTasks) or run-time (maxRunMinutes) limits on a singleton-project Epic. Requires expectedUpdatedAt from epics.get and matching safe execution settings; an epic's own planner, workers or reviewers cannot update it.";
+  if (action === "epics.delete")
+    return "Delete a terminal (done or cancelled) or never-executed singleton-project Epic with no active planner. Requires expectedUpdatedAt from epics.get; cancel active epics first. Preserves existing tasks, branches and artifacts.";
+  return undefined;
+}
 
 export class ConversationEpicTools {
   constructor(

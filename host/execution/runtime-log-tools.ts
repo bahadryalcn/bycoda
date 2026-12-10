@@ -282,24 +282,54 @@ export class RuntimeLogAccess {
 }
 
 const sourceProperties = {
-  source: { type: "string", enum: ["browser", "server"] },
-  sourceId: { type: "string", minLength: 1, maxLength: 300 },
+  source: {
+    type: "string",
+    enum: ["browser", "server"],
+    description: "Optional log source kind filter: browser or server.",
+  },
+  sourceId: {
+    type: "string",
+    minLength: 1,
+    maxLength: 300,
+    description: "Optional exact source ID from runtime_logs_sources.",
+  },
 };
 export const RUNTIME_LOG_TOOL_SCHEMAS: Record<RuntimeLogTool, Record<string, unknown>> = {
   read: {
     type: "object",
     properties: {
       ...sourceProperties,
-      after: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-      streamId: { type: "string", minLength: 1, maxLength: 128 },
-      limit: { type: "integer", minimum: 1, maximum: 500, default: 100 },
+      after: {
+        type: "integer",
+        minimum: 0,
+        maximum: Number.MAX_SAFE_INTEGER,
+        description: "Cursor offset from a prior read to fetch newer entries.",
+      },
+      streamId: {
+        type: "string",
+        minLength: 1,
+        maxLength: 128,
+        description: "Stream generation ID returned by a prior read.",
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 500,
+        default: 100,
+        description: "Maximum number of log entries to return (1..500, default 100).",
+      },
       levels: {
         type: "array",
         minItems: 1,
         maxItems: 4,
         items: { enum: ["debug", "info", "warn", "error"] },
+        description: "Optional severity filter (debug, info, warn, error).",
       },
-      search: { type: "string", maxLength: 500 },
+      search: {
+        type: "string",
+        maxLength: 500,
+        description: "Optional case-insensitive substring filter (max 500 characters).",
+      },
     },
     additionalProperties: false,
   },
@@ -317,6 +347,24 @@ function normalizeAction(action: string): RuntimeLogTool {
   return tool as RuntimeLogTool;
 }
 
+const SAFE_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+const PROTECTED_IDENTITY_FIELDS = new Set([
+  "projectId",
+  "sessionId",
+  "session",
+  "environmentId",
+  "hostId",
+  "machineId",
+  "principal",
+  "caller",
+  "actorId",
+  "token",
+  "authorization",
+  "endpoint",
+  "cwd",
+  "worktreeCwd",
+]);
+
 function validateInput(action: string, input: Record<string, unknown>): RuntimeLogQuery {
   const tool = normalizeAction(action);
   if (!input || typeof input !== "object" || Array.isArray(input))
@@ -325,12 +373,23 @@ function validateInput(action: string, input: Record<string, unknown>): RuntimeL
     tool === "read"
       ? ["source", "sourceId", "after", "streamId", "limit", "levels", "search"]
       : ["source", "sourceId"];
-  if (Object.keys(input).some((key) => !allowed.includes(key)))
-    throw new Error("Unknown or protected runtime log field. Identity is assigned by the host.");
+  const unexpected = Object.keys(input).filter((key) => !allowed.includes(key));
+  if (unexpected.length) {
+    const safeNames = unexpected.filter((key) => SAFE_FIELD_NAME.test(key));
+    const named = safeNames.length
+      ? ` Unexpected: ${safeNames.slice(0, 5).join(", ")}${safeNames.length > 5 ? ", ..." : ""}.`
+      : "";
+    const identityNote = unexpected.some((key) => PROTECTED_IDENTITY_FIELDS.has(key))
+      ? " Identity is assigned by the host."
+      : "";
+    throw new Error(
+      `Unknown or protected runtime log field.${named}${identityNote} Allowed fields: ${allowed.join(", ")}.`,
+    );
+  }
   const query: RuntimeLogQuery = {};
   if (input.source !== undefined) {
     if (input.source !== "browser" && input.source !== "server")
-      throw new Error("Invalid log source.");
+      throw new Error('Invalid log source. Expected one of: "browser", "server".');
     query.source = input.source;
   }
   if (input.sourceId !== undefined) {
@@ -340,13 +399,17 @@ function validateInput(action: string, input: Record<string, unknown>): RuntimeL
       input.sourceId.length > 300 ||
       input.sourceId.includes("\0")
     )
-      throw new Error("Invalid log source ID.");
+      throw new Error(
+        "Invalid log source ID. Expected a non-blank string of 1 to 300 characters without NUL bytes.",
+      );
     query.sourceId = input.sourceId;
   }
   if (tool === "read") {
     if (input.streamId !== undefined) {
       if (typeof input.streamId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(input.streamId))
-        throw new Error("Invalid log stream ID.");
+        throw new Error(
+          "Invalid log stream ID. Expected 1 to 128 letters, digits, underscores or hyphens (^[a-zA-Z0-9_-]{1,128}$).",
+        );
       query.streamId = input.streamId;
     }
     query.limit = input.limit === undefined ? 100 : (input.limit as number);
@@ -354,7 +417,7 @@ function validateInput(action: string, input: Record<string, unknown>): RuntimeL
       throw new Error("Log limit must be an integer from 1 to 500.");
     if (input.after !== undefined) {
       if (!Number.isSafeInteger(input.after) || (input.after as number) < 0)
-        throw new Error("Invalid log cursor.");
+        throw new Error("Invalid log cursor. Expected a safe integer >= 0.");
       query.after = input.after as number;
     }
     if (input.levels !== undefined) {
@@ -364,7 +427,9 @@ function validateInput(action: string, input: Record<string, unknown>): RuntimeL
         input.levels.length > 4 ||
         input.levels.some((value) => !["debug", "info", "warn", "error"].includes(value))
       )
-        throw new Error("Invalid log levels.");
+        throw new Error(
+          'Invalid log levels. Expected an array of 1 to 4 values from: "debug", "info", "warn", "error".',
+        );
       query.levels = [...new Set(input.levels)] as RuntimeLogQuery["levels"];
     }
     if (input.search !== undefined) {
@@ -373,7 +438,9 @@ function validateInput(action: string, input: Record<string, unknown>): RuntimeL
         input.search.length > 500 ||
         input.search.includes("\0")
       )
-        throw new Error("Invalid log search.");
+        throw new Error(
+          "Invalid log search. Expected a string of at most 500 characters without NUL bytes.",
+        );
       query.search = input.search;
     }
   }
