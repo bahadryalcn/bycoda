@@ -5,8 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { Alert } from "../../../shared/ui/Alert";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { t } from "../../../shared/i18n";
 import {
   listSshGroupDefaults,
@@ -157,15 +156,11 @@ export function SshConfigurationConnectReview({
             ) : null}
           </>
         ) : error ? (
-          <Alert
-            tone="danger"
+          <ErrorNotice
+            title={t("Could not review the SSH configuration.")}
+            detail={error}
             action={{ label: t("Retry"), onClick: () => setRevision((value) => value + 1) }}
-            extra={
-              <ErrorDetails title={t("Could not review the SSH configuration.")} detail={error} />
-            }
-          >
-            {t("Could not review the SSH configuration.")}
-          </Alert>
+          />
         ) : (
           <LoadingText />
         )}

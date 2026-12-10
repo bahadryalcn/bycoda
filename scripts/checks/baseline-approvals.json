@@ -1,6 +1,20 @@
 {
   "approvals": [
     {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "shared-components",
+      "from": 408,
+      "to": 409,
+      "reason": "Owner-requested unified ErrorNotice component consolidating error presentation variants (inline, banner, card, state, toast) and replacing feature-local error wrappers."
+    },
+    {
+      "baseline": "ui-vocabulary-baseline.json",
+      "rule": "shared-props",
+      "from": 969,
+      "to": 995,
+      "reason": "Owner-requested unified ErrorNotice component props covering its five surface variants (inline, banner, card, state, toast)."
+    },
+    {
       "baseline": "ui-drift-baseline.json",
       "rule": "spacing-step",
       "from": 6,

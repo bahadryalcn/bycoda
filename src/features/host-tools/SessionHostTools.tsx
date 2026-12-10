@@ -1,7 +1,7 @@
 import { errorText } from "../../shared/lib/errors";
 import { Tooltip } from "../../shared/ui/Tooltip";
 import { Alert } from "../../shared/ui/Alert";
-import { ErrorDetails } from "../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../shared/ui/ErrorNotice";
 import { useConnectionErrorShownCentrally } from "../../shared/ui/connectionErrorGate";
 import { Text } from "../../shared/ui/Text";
 import { DropdownMenu } from "../../shared/ui/DropdownMenu";
@@ -641,20 +641,10 @@ function ConversationHostTools({
           ) : null}
         </div>
         {presentationError ? (
-          <Alert
-            tone="danger"
-            title={t("Could not open the tools.")}
-            extra={
-              <ErrorDetails title={t("Could not open the tools.")} detail={presentationError} />
-            }
-          />
+          <ErrorNotice title={t("Could not open the tools.")} detail={presentationError} />
         ) : null}
         {hostScoped && machinesError && !machinesShownCentrally ? (
-          <Alert
-            tone="danger"
-            title={t("Could not load machines.")}
-            extra={<ErrorDetails title={t("Could not load machines.")} detail={machinesError} />}
-          />
+          <ErrorNotice title={t("Could not load machines.")} detail={machinesError} />
         ) : null}
         {hostScoped && target.kind === "machine" && !selectedMachine && !machinesLoading ? (
           <Alert tone="danger" title={t("Selected machine unavailable")}>

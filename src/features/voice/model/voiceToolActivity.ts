@@ -1,5 +1,5 @@
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
-import { truncateGraphemes } from "../../../shared/lib/text/truncate";
+import { errorHeadline } from "../../../shared/ui/errorPresentation";
 import { getVoiceApprovalPort, VOICE_TOOL_TIMEOUT_MS } from "./voiceRuntimeDeadline";
 
 export type VoiceToolActivityEntry = {
@@ -146,7 +146,7 @@ export class VoiceToolActivity {
             state: uncertain ? "uncertain" : failed ? "failed" : "returned",
             elapsedMs: elapsedSince(entry.startedAt),
             outcome: typeof receiptState === "string" ? receiptState : undefined,
-            reason: !uncertain && reason ? truncateGraphemes(reason.trim(), 300) : undefined,
+            reason: !uncertain && reason ? errorHeadline(reason.trim()) : undefined,
           });
           this.publish();
           return result;

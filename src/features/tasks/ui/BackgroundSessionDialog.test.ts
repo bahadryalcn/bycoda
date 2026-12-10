@@ -56,12 +56,8 @@ it("retries a failed read without closing the dialog", async () => {
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not open this session.",
   );
-  await act(async () =>
-    Array.from(document.querySelectorAll("button"))
-      .find((button) => button.textContent === "Details")!
-      .click(),
-  );
-  expect(document.body.textContent).toContain("offline");
+  // A short readable reason is shown under the title as written, not behind Details.
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("offline");
   const retry = Array.from(document.querySelectorAll("button")).find(
     (button) => button.textContent === "Retry",
   )!;

@@ -277,6 +277,86 @@ function rulesOf(file, text, extra = []) {
     .filter(notAppearance);
 }
 
+test("redundant error details reuse the same text as the headline", () => {
+  const rule = "redundant-error-details";
+  const rejected = [
+    "<ErrorDetails detail={(failure.reason)} title={failure.reason} />",
+    "<ErrorDetails detail={getBrief(failure, options)} title={getBrief(failure,options)} />",
+    "<><Text>{errorHeadline(failure.detail)}</Text><ErrorDetails detail={failure.detail} /></>",
+    "function View({ error }) { const title = errorHeadline(error); return <Text title={title}><ErrorDetails detail={error} /></Text>; }",
+    'import { ErrorDetails as Details, errorHeadline as headline } from "@/shared/ui/ErrorDetails"; const view = <Details title={headline(error)} detail={error} />;',
+  ];
+  const accepted = [
+    '<ErrorNotice variant="inline" detail={error} />',
+    '<ErrorDetails title={t("Save failed")} detail={error} />',
+    '<ErrorDetails title={t("a b")} detail={t("ab")} />',
+    "<><Text>{errorHeadline(saveError)}</Text><ErrorDetails detail={loadError} /></>",
+    "const preview = <Text>{errorHeadline(error)}</Text>; const details = <ErrorDetails detail={error} />;",
+    "function Summary({ error }) { return <Text>{errorHeadline(error)}</Text>; } function Detail({ error }) { return <ErrorDetails detail={error} />; }",
+    'const example = "<ErrorDetails title={error} detail={error} />";',
+  ];
+  for (const source of rejected) {
+    assert.ok(rulesOf("src/app/View.tsx", source).includes(rule), source);
+    assert.ok(rulesOf("src/features/demo/View.tsx", source).includes(rule), source);
+    assert.ok(!rulesOf("src/shared/ui/View.tsx", source).includes(rule), source);
+    assert.ok(!rulesOf("src/features/demo/View.test.tsx", source).includes(rule), source);
+  }
+  for (const source of accepted)
+    assert.ok(!rulesOf("src/features/demo/View.tsx", source).includes(rule), source);
+});
+
+test("manual error surfaces wire ErrorDetails through JSX props", () => {
+  const rule = "manual-error-surface";
+  const rejected = [
+    '<Alert tone="danger" extra={<ErrorDetails detail={error} />}>{title}</Alert>',
+    "<NoticeCard kind = {'error'} extra={hasDetail ? <ErrorDetails detail={error} /> : undefined} />",
+    '<TranscriptNotice kind="error" footer={<><ErrorDetails detail={error} /></>} />',
+    'import { Alert as Banner } from "@/shared/ui/Alert"; import { ErrorDetails as Details } from "@/shared/ui/ErrorDetails"; const view = <Banner tone="danger" extra={<Details detail={error} />} />;',
+  ];
+  const accepted = [
+    '<ErrorNotice variant="banner" detail={error} />',
+    '<ErrorNotice variant="card" detail={error} />',
+    '<Alert tone="danger" extra={action}>{title}</Alert>',
+    '<Alert tone="warning" extra={<ErrorDetails detail={error} />} />',
+    '<NoticeCard kind="info" extra={<ErrorDetails detail={error} />} />',
+    '<Alert tone="danger" extra={"<ErrorDetails />"} />',
+  ];
+  for (const source of rejected) {
+    assert.ok(rulesOf("src/app/View.tsx", source).includes(rule), source);
+    assert.ok(rulesOf("src/features/demo/View.tsx", source).includes(rule), source);
+    assert.ok(!rulesOf("src/shared/ui/View.tsx", source).includes(rule), source);
+  }
+  for (const source of accepted)
+    assert.ok(!rulesOf("src/app/View.tsx", source).includes(rule), source);
+});
+
+test("manual error truncation checks only the first argument for error-like identifiers", () => {
+  const rule = "manual-error-truncation";
+  const rejected = [
+    "truncateGraphemes(err, 100)",
+    "truncateGraphemes(\n  result?.error ?? t('Unknown'),\n  100)",
+    "truncateGraphemes(String(failure.reason), 100)",
+    "truncateGraphemes(loadError, 100)",
+    'import { truncateGraphemes as shorten } from "@/shared/lib/text/truncate"; shorten(detail.failure, 100);',
+  ];
+  const accepted = [
+    "truncateGraphemes(title, error ? 100 : 200)",
+    "truncateGraphemes(terror.title, 100)",
+    'truncateGraphemes(t("Unknown error"), 100)',
+    'const sample = "truncateGraphemes(error, 100)";',
+    "// truncateGraphemes(error, 100)",
+    "resolveErrorPresentation({ detail: error })",
+  ];
+  for (const source of rejected) {
+    assert.ok(rulesOf("src/app/model/view.ts", source).includes(rule), source);
+    assert.ok(rulesOf("src/features/demo/View.tsx", source).includes(rule), source);
+    assert.ok(!rulesOf("src/shared/ui/view.ts", source).includes(rule), source);
+    assert.ok(!rulesOf("src/features/demo/view.spec.ts", source).includes(rule), source);
+  }
+  for (const source of accepted)
+    assert.ok(!rulesOf("src/app/model/view.ts", source).includes(rule), source);
+});
+
 test("native date rule also rejects native picker types on shared field components", () => {
   for (const type of ["date", "time", "datetime-local"]) {
     for (const tag of ["input", "TextField", "Input", "Form.TextField"]) {

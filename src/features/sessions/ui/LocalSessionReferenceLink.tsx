@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Link } from "../../../shared/ui/Link";
@@ -237,7 +237,9 @@ export function LocalSessionReferenceLink({
               {reading && !error ? (
                 <LoadingText delay={false}>{t("Loading session details…")}</LoadingText>
               ) : null}
-              {error ? <InlineError details={error.detail}>{error.title}</InlineError> : null}
+              {error ? (
+                <ErrorNotice variant="inline" message={error.title} detail={error.detail} />
+              ) : null}
               {metadata ? (
                 <div className="grid min-w-0 gap-1">
                   <strong className="wrap-anywhere">{metadata.title}</strong>

@@ -1,7 +1,6 @@
 import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { errorText } from "../../../shared/lib/errors";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import type { UsageLimit } from "../model/session";
@@ -148,15 +147,6 @@ function ComposerErrorNotice({
   if (typeof feedback === "string")
     return <TranscriptNotice kind="error" title={feedback} actions={action} />;
   return (
-    <Alert
-      tone="danger"
-      title={feedback.title}
-      extra={
-        <>
-          <ErrorDetails title={feedback.title} detail={feedback.detail} />
-          {action}
-        </>
-      }
-    />
+    <ErrorNotice variant="banner" title={feedback.title} detail={feedback.detail} extra={action} />
   );
 }

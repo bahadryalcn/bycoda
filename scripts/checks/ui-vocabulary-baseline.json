@@ -293,7 +293,7 @@
       "feature-css-lines": 164
     },
     "src/features/sessions/ui/SubagentRow.module.css": {
-      "feature-css-lines": 396
+      "feature-css-lines": 403
     },
     "src/features/sessions/ui/SubagentSheet.module.css": {
       "feature-css-lines": 27
@@ -320,7 +320,7 @@
       "feature-css-lines": 36
     },
     "src/features/sessions/ui/chat-controls.css": {
-      "feature-css-lines": 421
+      "feature-css-lines": 423
     },
     "src/features/sessions/ui/crewClassicColor.css": {
       "feature-css-lines": 19
@@ -335,13 +335,13 @@
       "feature-css-lines": 63
     },
     "src/features/settings/ui/AppearanceSettings.css": {
-      "feature-css-lines": 168
+      "feature-css-lines": 126
     },
     "src/features/settings/ui/ArchiveSettings.css": {
       "feature-css-lines": 13
     },
     "src/features/settings/ui/BycodaSettings.css": {
-      "feature-css-lines": 206
+      "feature-css-lines": 191
     },
     "src/features/settings/ui/ChatSettings.css": {
       "feature-css-lines": 52
@@ -385,44 +385,53 @@
     "src/features/settings/ui/WorkspaceSettings.css": {
       "feature-css-lines": 5
     },
+    "src/features/settings/ui/appearance/community/CommunitySection.module.css": {
+      "feature-css-lines": 63
+    },
+    "src/features/settings/ui/appearance/controls/AppearanceCard.module.css": {
+      "feature-css-lines": 39
+    },
     "src/features/settings/ui/appearance/controls/BackgroundImage.module.css": {
       "feature-css-lines": 37
     },
     "src/features/settings/ui/appearance/controls/BackgroundLibrary.module.css": {
-      "feature-css-lines": 55
+      "feature-css-lines": 25
     },
     "src/features/settings/ui/appearance/controls/BackgroundPreview.module.css": {
       "feature-css-lines": 72
     },
     "src/features/settings/ui/appearance/controls/CrewStageCard.css": {
-      "feature-css-lines": 12
+      "feature-css-lines": 27
     },
     "src/features/settings/ui/appearance/controls/FontPicker.css": {
       "feature-css-lines": 13
     },
     "src/features/settings/ui/appearance/controls/GradientStrip.module.css": {
-      "feature-css-lines": 62
+      "feature-css-lines": 57
     },
     "src/features/settings/ui/appearance/controls/InterfaceSections.css": {
-      "feature-css-lines": 44
+      "feature-css-lines": 42
     },
     "src/features/settings/ui/appearance/controls/LayerStack.module.css": {
-      "feature-css-lines": 97
+      "feature-css-lines": 103
     },
     "src/features/settings/ui/appearance/controls/SceneStrip.module.css": {
       "feature-css-lines": 36
     },
     "src/features/settings/ui/appearance/controls/ThemeControls.css": {
-      "feature-css-lines": 332
+      "feature-css-lines": 218
     },
     "src/features/settings/ui/appearance/controls/TranscriptPreview.module.css": {
-      "feature-css-lines": 151
+      "feature-css-lines": 152
     },
     "src/features/settings/ui/appearance/controls/TypographySamples.css": {
-      "feature-css-lines": 75
+      "feature-css-lines": 100
+    },
+    "src/features/settings/ui/appearance/sections/AppearancePreviewLayout.module.css": {
+      "feature-css-lines": 39
     },
     "src/features/settings/ui/appearance/sections/ThemeSection.css": {
-      "feature-css-lines": 37
+      "feature-css-lines": 54
     },
     "src/features/settings/ui/integrations/IntegrationsSettings.css": {
       "feature-css-lines": 114
@@ -499,14 +508,11 @@
     "src/features/source-control/ui/UnifiedDiffView.css": {
       "feature-css-lines": 7
     },
-    "src/features/source-control/ui/WorkspaceSourceControl.module.css": {
-      "feature-css-lines": 6
-    },
     "src/features/source-control/ui/WorktreesPage.module.css": {
       "feature-css-lines": 94
     },
     "src/features/source-control/ui/conflict-layout.css": {
-      "feature-css-lines": 255
+      "feature-css-lines": 250
     },
     "src/features/tasks/ui/sprints.css": {
       "feature-css-lines": 199
@@ -724,6 +730,10 @@
     },
     "src/shared/ui/ErrorDetails.tsx": {
       "shared-components": 1
+    },
+    "src/shared/ui/ErrorNotice.tsx": {
+      "shared-components": 1,
+      "shared-props": 26
     },
     "src/shared/ui/ExpandingSearch.tsx": {
       "shared-components": 1
@@ -1281,6 +1291,9 @@
     "src/shared/ui/settings/settingsInputs.tsx": {
       "shared-components": 4
     },
+    "src/styles/appearance-creation.css": {
+      "style-tokens": 1
+    },
     "src/styles/arc.css": {
       "font-size-roles": 7,
       "radius-roles": 2,
@@ -1298,7 +1311,7 @@
     "src/styles/index.css": {
       "font-size-roles": 14,
       "radius-roles": 12,
-      "style-tokens": 432
+      "style-tokens": 431
     },
     "src/styles/palette.css": {
       "style-tokens": 649

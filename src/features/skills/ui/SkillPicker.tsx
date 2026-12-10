@@ -3,8 +3,7 @@ import { isSkillGroupPickerItem } from "../model/skillGroupPicker";
 import { Text } from "../../../shared/ui/Text";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ClampText } from "../../../shared/ui/ClampText";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { TextField } from "../../../shared/ui/TextField";
@@ -426,12 +425,7 @@ export function CreateSkillForm({
         />
       ) : null}
       {error ? (
-        <Alert
-          tone="danger"
-          extra={<ErrorDetails detail={error} title={t("Could not create the skill.")} />}
-        >
-          {t("Could not create the skill.")}
-        </Alert>
+        <ErrorNotice variant="banner" title={t("Could not create the skill.")} detail={error} />
       ) : null}
       <div className="flex items-center justify-end gap-1">
         <Button

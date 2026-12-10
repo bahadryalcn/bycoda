@@ -3,7 +3,7 @@ import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { TextField } from "../../../shared/ui/TextField";
 import { Button } from "../../../shared/ui/Button";
 import { StatusDot } from "../../../shared/ui/StatusDot";
@@ -295,12 +295,10 @@ export function TabGroupMenu({
         </div>
       ) : null}
       {logoError ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
+          variant="banner"
           title={t("Could not update the project logo.")}
-          extra={
-            <ErrorDetails title={t("Could not update the project logo.")} detail={logoError} />
-          }
+          detail={logoError}
         />
       ) : null}
 

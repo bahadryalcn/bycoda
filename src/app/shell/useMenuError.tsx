@@ -1,8 +1,7 @@
 import { errorText } from "../../shared/lib/errors";
 import { useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../../shared/i18n";
-import { Alert } from "../../shared/ui/Alert";
-import { ErrorDetails } from "../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../shared/ui/ErrorNotice";
 import { toast } from "../../shared/ui/ToastRegion";
 
 /**
@@ -35,14 +34,7 @@ export function useMenuError(menuPath: string | undefined, menuOpen: boolean) {
     handleMenuError(t("Could not complete this action."), errorText(error));
   return {
     menuFooter: state ? (
-      <Alert
-        tone="danger"
-        extra={
-          state.details ? <ErrorDetails title={state.message} detail={state.details} /> : undefined
-        }
-      >
-        {state.message}
-      </Alert>
+      <ErrorNotice variant="banner" message={state.message} detail={state.details} />
     ) : null,
     setMenuError: handleMenuError,
     failMenuError: handleFailMenuError,

@@ -1,11 +1,10 @@
 import { Text } from "../../../shared/ui/Text";
 import { setSessions } from "../../sessions/public/sessionsStore";
 import { modelDisplayName } from "../../sessions/public/modelDisplayName";
-import { Alert } from "../../../shared/ui/Alert";
 import { Toast } from "../../../shared/ui/ToastRegion";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { Button } from "../../../shared/ui/Button";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { RemoteSessionFrame, RemoteSessionContent } from "./RemoteSessionFrame";
 import { FailureState } from "../../../shared/ui/FailureState";
@@ -546,13 +545,12 @@ function DurableRemoteSessionGate(props: Parameters<typeof ConnectedRemoteSessio
             {issues.length ? (
               <RemoteOutboxNotice project={project.key} environment={machine.environmentId} />
             ) : (
-              <Alert
+              <ErrorNotice
                 tone="warning"
+                title={review}
+                detail={state.error}
                 action={{ label: t("Retry"), onClick: retry }}
-                extra={<ErrorDetails title={review} detail={state.error} />}
-              >
-                {review}
-              </Alert>
+              />
             )}
             {issues.length ? (
               <div>

@@ -1,6 +1,6 @@
 import { Text } from "../../../shared/ui/Text";
 import { InboxReviewBadge } from "./InboxReviewBadge";
-import { InboxLoadError } from "./InboxLoadError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
@@ -161,7 +161,7 @@ export function InboxComments({
   }
   if (!thread) {
     if (error) {
-      return <InboxLoadError title={t("Could not load the comments.")} error={error} />;
+      return <ErrorNotice title={t("Could not load the comments.")} detail={error} />;
     }
     if (loading) return <CommentsPending framed={header} />;
     return null;
@@ -219,7 +219,7 @@ export function InboxComments({
           {status}
         </Text>
       ) : null}
-      {error ? <InboxLoadError title={t("Could not load the comments.")} error={error} /> : null}
+      {error ? <ErrorNotice title={t("Could not load the comments.")} detail={error} /> : null}
       {thread.commits ? (
         <ol className="flex flex-col">
           {rail.map((item, index, items) =>

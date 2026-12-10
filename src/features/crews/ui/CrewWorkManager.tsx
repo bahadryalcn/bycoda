@@ -19,7 +19,7 @@ import {
 import { CrewWorkDetail } from "./CrewWorkDetail";
 import { CrewWorkList, type CrewWorkView } from "./CrewWorkList";
 import { useCrewMachineScope } from "./CrewMachineScope";
-import { FailureAlert } from "./FailureAlert";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 
 type CrewState = ReturnType<typeof useProjectCrews>;
 
@@ -229,7 +229,7 @@ export function CrewWorkManager({
             ) : null}
             {actionError ? (
               <div className="pb-3">
-                <FailureAlert title={actionError.title} detail={actionError.detail} />
+                <ErrorNotice title={actionError.title} detail={actionError.detail} />
               </div>
             ) : null}
             <EmptyState
@@ -386,7 +386,7 @@ export function CrewWorkManager({
                     }
                   />
                 ) : actionError ? (
-                  <FailureAlert title={actionError.title} detail={actionError.detail} />
+                  <ErrorNotice title={actionError.title} detail={actionError.detail} />
                 ) : null}
               </div>
             ) : null}

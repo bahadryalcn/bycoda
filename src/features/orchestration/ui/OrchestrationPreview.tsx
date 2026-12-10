@@ -7,8 +7,7 @@ import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { ActionHost } from "../../../shared/ui/ActionHost";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Surface } from "../../../shared/ui/Surface";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Button } from "../../../shared/ui/Button";
 import { TextareaField } from "../../../shared/ui/TextareaField";
@@ -487,15 +486,10 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
         </Button>
       )}
       {error || proposal.error ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
+          variant="banner"
           title={error?.title ?? t("Orchestration failed")}
-          extra={
-            <ErrorDetails
-              title={error?.title ?? t("Orchestration failed")}
-              detail={error?.detail ?? proposal.error ?? ""}
-            />
-          }
+          detail={error?.detail ?? proposal.error ?? undefined}
         />
       ) : null}
       {!planning && (

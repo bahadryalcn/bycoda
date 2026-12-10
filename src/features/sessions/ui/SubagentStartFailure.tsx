@@ -1,6 +1,5 @@
 import { useT } from "../../../shared/i18n";
-import { fitsOneLine } from "../../../shared/ui/ErrorDetails";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import type { Block } from "../model/session";
 import { subagentReport } from "../model/transcriptActivity";
 
@@ -21,7 +20,7 @@ function groupFailures(blocks: readonly Block[]) {
 /**
  * Delegated asks the Host refused before any child session existed. Nothing ran, so there is
  * no card, status or trail: one line per reason says what could not start and why, and the
- * raw text moves behind Details only when it does not fit that line.
+ * shared error presentation moves the text behind Details only when it does not fit that line.
  */
 export function SubagentStartFailures({
   blocks,
@@ -41,17 +40,14 @@ export function SubagentStartFailures({
           : count > 1
             ? t("{p0} subagents could not start", { p0: count })
             : t("Subagent could not start");
-        const inline = !reason || fitsOneLine(reason);
         return (
-          <InlineError
+          <ErrorNotice
             key={`${advisor}\n${reason}`}
+            variant="inline"
             live="off"
             data-subagent-start-failure
-            details={inline ? undefined : reason}
-          >
-            {/* oxlint-disable-next-line bycoda/no-raw-error-text -- a short Host refusal is the whole explanation; a Details click to read one line is what this line replaces. */}
-            {inline && reason ? `${summary}: ${reason}` : summary}
-          </InlineError>
+            detail={reason ? `${summary}: ${reason}` : summary}
+          />
         );
       })}
     </div>

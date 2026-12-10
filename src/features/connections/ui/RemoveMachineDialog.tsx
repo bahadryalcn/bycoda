@@ -1,6 +1,5 @@
 import { Text } from "../../../shared/ui/Text";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
@@ -109,11 +108,7 @@ export function RemoveMachineDialog({
             },
           ]}
         />
-        {error ? (
-          <Alert tone="danger" extra={cause ? <ErrorDetails detail={cause} /> : undefined}>
-            {reason}
-          </Alert>
-        ) : null}
+        {error ? <ErrorNotice variant="banner" message={reason} detail={cause} /> : null}
       </div>
     </Modal>
   );

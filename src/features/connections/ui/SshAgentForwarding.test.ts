@@ -68,11 +68,15 @@ it("reviews the explicit current target and approves exactly once without saving
   expect(close).toHaveBeenCalledOnce();
   expect(native.invoke).toHaveBeenCalledTimes(1);
 });
-/** The raw text behind the alert's Details link: opens it, reads the page, closes it again. */
+/**
+ * The raw failure text: a short readable reason is shown in the alert as written; longer text
+ * sits behind the Details link, which is opened, read and closed again.
+ */
 const detailsText = async () => {
   const trigger = [...document.querySelectorAll("button")].find(
     (entry) => entry.textContent === "Details",
-  )!;
+  );
+  if (!trigger) return document.querySelector('[role="alert"]')?.textContent ?? "";
   await act(async () => trigger.click());
   const text = document.body.textContent ?? "";
   await act(async () => trigger.click());

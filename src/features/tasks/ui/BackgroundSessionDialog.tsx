@@ -1,10 +1,8 @@
 import { errorText } from "../../../shared/lib/errors";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { Button } from "../../../shared/ui/Button";
 import { t, useLocale } from "../../../shared/i18n";
 import { useEffect, useRef, useState } from "react";
 import { LoadingText } from "../../../shared/ui/LoadingText";
@@ -78,25 +76,19 @@ export function BackgroundSessionDialog({
     <Modal title={summary?.title ?? t("Background session")} onClose={onClose} size="md">
       <div className="flex min-h-0 flex-col gap-3">
         {error ? (
-          <Alert
-            tone="danger"
-            className="flex-wrap"
+          <ErrorNotice
             title={t("Could not open this session.")}
-            extra={<ErrorDetails title={t("Could not open this session.")} detail={error} />}
-          >
-            <Button
-              variant="ghost"
-              type="button"
-              loading={loading}
-              onClick={() => {
+            detail={error}
+            retry={{
+              label: t("Retry"),
+              pending: loading,
+              onRetry: () => {
                 if (pending.current) return;
                 pending.current = true;
                 setRevision((value) => value + 1);
-              }}
-            >
-              {t("Retry")}
-            </Button>
-          </Alert>
+              },
+            }}
+          />
         ) : !summary ? (
           <LoadingText delay={false} className="h-20 justify-center" />
         ) : (

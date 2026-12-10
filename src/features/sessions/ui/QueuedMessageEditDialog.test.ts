@@ -178,8 +178,13 @@ describe("QueuedMessageEditDialog", () => {
     expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
       "Could not save changes.",
     );
-    await act(async () => button("Details").click());
-    expect(document.body.textContent).toContain("Remote queue is full");
+    // A short plain reason reads as the alert body; Details is only for long or technical text.
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(
+      "Remote queue is full",
+    );
+    expect(
+      [...document.body.querySelectorAll("button")].some((b) => b.textContent === "Details"),
+    ).toBe(false);
     expect(field.value).toBe("oversized draft [image1]");
     await typeInto(field, "smaller draft [image1]");
     await act(async () => button("Save").click());

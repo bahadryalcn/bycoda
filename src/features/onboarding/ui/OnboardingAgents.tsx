@@ -3,8 +3,8 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Text } from "../../../shared/ui/Text";
 import { Code } from "../../../shared/ui/Code";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { errorText } from "../../../shared/lib/errors";
 import { Button } from "../../../shared/ui/Button";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Heading } from "../../../shared/ui/Heading";
@@ -135,7 +135,7 @@ export function OnboardingAgents({
               if (current()) setAuth((previous) => ({ ...previous, [provider]: status }));
             })
             .catch((reason) => {
-              if (current()) setError({ kind: "status", detail: String(reason) });
+              if (current()) setError({ kind: "status", detail: errorText(reason) });
             })
             .finally(() => {
               if (!current()) return;
@@ -150,7 +150,7 @@ export function OnboardingAgents({
       .catch((reason) => {
         if (!current()) return;
         setReading(new Set());
-        setError({ kind: "status", detail: String(reason) });
+        setError({ kind: "status", detail: errorText(reason) });
       })
       .finally(() => {
         if (!current()) return;
@@ -271,7 +271,7 @@ export function OnboardingAgents({
                 <Button
                   onClick={() =>
                     void openExternal(guide).catch((reason) => {
-                      if (alive.current) setError({ kind: "guide", detail: String(reason) });
+                      if (alive.current) setError({ kind: "guide", detail: errorText(reason) });
                     })
                   }
                   variant="secondary"
@@ -410,23 +410,14 @@ export function OnboardingAgents({
           </div>
         ) : null}
         {error ? (
-          <Alert
-            tone="danger"
+          <ErrorNotice
+            variant="banner"
             title={
               error.kind === "guide"
                 ? t("Could not open the install guide.")
                 : t("Could not read the provider status.")
             }
-            extra={
-              <ErrorDetails
-                title={
-                  error.kind === "guide"
-                    ? t("Could not open the install guide.")
-                    : t("Could not read the provider status.")
-                }
-                detail={error.detail}
-              />
-            }
+            detail={error.detail}
           />
         ) : null}
       </div>
@@ -464,7 +455,7 @@ export function OnboardingAgents({
                     variant="link"
                     onClick={() =>
                       void openExternal(INSTALL_GUIDES[candidate]!).catch((reason) =>
-                        setError({ kind: "guide", detail: String(reason) }),
+                        setError({ kind: "guide", detail: errorText(reason) }),
                       )
                     }
                   >

@@ -2,9 +2,8 @@ import { useRef, useState } from "react";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { t, useLocale } from "../../../shared/i18n";
 import { HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
-import { Alert } from "../../../shared/ui/Alert";
 import { BrandMark } from "../../../shared/ui/BrandMark";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { ClampText } from "../../../shared/ui/ClampText";
@@ -196,12 +195,7 @@ export function SkillGroupEditor({
       </div>
       {error ? (
         <div className={styles.groupEditorNote}>
-          <Alert
-            tone="danger"
-            extra={<ErrorDetails detail={error} title={t("Could not update the group.")} />}
-          >
-            {t("Could not update the group.")}
-          </Alert>
+          <ErrorNotice variant="banner" title={t("Could not update the group.")} detail={error} />
         </div>
       ) : null}
       {missing.length ? (

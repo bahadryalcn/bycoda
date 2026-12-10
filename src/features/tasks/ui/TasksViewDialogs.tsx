@@ -2,7 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { useRef, useState } from "react";
 import { useFormat, useT } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -103,13 +103,7 @@ export function TaskBoardProblem({
             ) : null}
           </div>
           {startError ? (
-            <Alert
-              tone="danger"
-              title={t("Could not start the local Host.")}
-              extra={
-                <ErrorDetails title={t("Could not start the local Host.")} detail={startError} />
-              }
-            />
+            <ErrorNotice title={t("Could not start the local Host.")} detail={startError} />
           ) : null}
           {details ? (
             <Disclosure variant="compact" summary={t("Technical details")}>

@@ -11,8 +11,7 @@ import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Text } from "../../../shared/ui/Text";
 import { terminalText } from "../../../shared/lib/terminalText";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { Alert } from "../../../shared/ui/Alert";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Button } from "../../../shared/ui/Button";
@@ -630,35 +629,23 @@ export function SearchView({
       </div>
 
       {!empty && (showFileError || showConversationError) ? (
-        <Alert
-          tone="danger"
+        <ErrorNotice
+          variant="banner"
           title={t("Search failed")}
           className="mx-2 mt-2 shrink-0 break-words"
-          extra={
-            <>
-              <ErrorDetails
-                detail={[
-                  showFileError ? error : null,
-                  showConversationError ? conversationError : null,
-                ]
-                  .filter(Boolean)
-                  .join("\n")}
-              />
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  if (showFileError) {
-                    projectSearch.retry();
-                    setFileRetry((value) => value + 1);
-                  }
-                  if (showConversationError) conversation.retry();
-                }}
-              >
-                {t("Retry")}
-              </Button>
-            </>
-          }
+          detail={[showFileError ? error : null, showConversationError ? conversationError : null]
+            .filter(Boolean)
+            .join("\n")}
+          retry={{
+            label: t("Retry"),
+            onRetry: () => {
+              if (showFileError) {
+                projectSearch.retry();
+                setFileRetry((value) => value + 1);
+              }
+              if (showConversationError) conversation.retry();
+            },
+          }}
         />
       ) : null}
 

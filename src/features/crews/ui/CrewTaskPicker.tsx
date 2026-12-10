@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Alert } from "../../../shared/ui/Alert";
-import { FailureAlert } from "./FailureAlert";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { useProjectCrews } from "../model/crewClient";
 
@@ -51,7 +51,7 @@ export function CrewTaskPicker({
       />
       {loading && <LoadingText>{t("Loading crews…")}</LoadingText>}
       {crews.error && !centrally && (
-        <FailureAlert
+        <ErrorNotice
           tone="warning"
           title={t("Could not load the crews for this project.")}
           detail={crews.error.message}

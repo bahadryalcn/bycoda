@@ -1495,18 +1495,113 @@ function invalidSegmentOptions(node, resolve, seen = new Set()) {
   );
 }
 
-export function scanViewGuards(file, source, add) {
-  if (!file.endsWith(".tsx") || !/^src\/(?:app|features|shared)\//.test(file)) return;
-  // Avoid parsing most source files; comments and string examples are rejected by the AST.
+function errorViewOf(node) {
+  let jsxRoot;
+  for (let parent = node; parent; parent = parent.parent) {
+    if (ts.isFunctionLike(parent)) return parent;
+    if (openingOf(parent) || ts.isJsxFragment(parent)) jsxRoot = parent;
+  }
+  return jsxRoot;
+}
+
+function errorWord(name) {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2")
+    .replace(/[_$]/g, " ");
+  return /\b(?:err|error|failure|reason)\b/i.test(words);
+}
+
+function containsErrorReference(node) {
+  if (ts.isIdentifier(node) && errorWord(node.text)) return true;
   if (
-    !/card|opacity-0|invisible|Group|(?:t|T)ooltip|description|muted|secondary|className|aria-label|role|disabled|Badge|caption|title|ModalActions|InlineMessage|InlineError|Alert|FailureState|Toast|Segmented|loading|(?:focus|outline)[-:]/.test(
-      source,
-    )
+    ts.isElementAccessExpression(node) &&
+    ts.isStringLiteralLike(node.argumentExpression) &&
+    errorWord(node.argumentExpression.text)
   )
-    return;
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    return true;
+  return Boolean(ts.forEachChild(node, containsErrorReference));
+}
+
+const errorExpressionPrinter = ts.createPrinter({ removeComments: true });
+
+function auditErrorPresentation(tree, imports, resolve, add) {
+  const nameOf = (node) => {
+    if (!ts.isIdentifier(node) || resolve(node)) return null;
+    const entry = imports.get(node.text);
+    if (!entry) return node.text;
+    return inSharedUi(entry) || /\/(?:TranscriptNotice|lib\/text\/truncate)$/.test(entry.source)
+      ? entry.name
+      : null;
+  };
+  const expressionKey = (node) => {
+    const expression = expressionOf(node);
+    return expression && errorExpressionPrinter.printNode(ts.EmitHint.Expression, expression, tree);
+  };
+  const headlines = new Map();
+  const details = [];
+  const hasDetails = (node) => {
+    const opening = openingOf(node);
+    if (opening && nameOf(opening.tagName) === "ErrorDetails") return true;
+    return Boolean(ts.forEachChild(node, hasDetails));
+  };
+  const visit = (node) => {
+    if (ts.isCallExpression(node) && node.arguments.length) {
+      const name = nameOf(node.expression);
+      const argument = node.arguments[0];
+      if (name === "truncateGraphemes" && containsErrorReference(argument))
+        add("manual-error-truncation", node.getStart(tree));
+      if (name === "errorHeadline") {
+        const view = errorViewOf(node);
+        if (view) {
+          if (!headlines.has(view)) headlines.set(view, new Set());
+          headlines.get(view).add(expressionKey(argument));
+        }
+      }
+    }
+    const opening = openingOf(node);
+    if (opening) {
+      const name = nameOf(opening.tagName);
+      if (name === "ErrorDetails") details.push(opening);
+      const isErrorSurface =
+        (name === "Alert" && literal(attribute(opening, "tone")?.initializer) === "danger") ||
+        ((name === "NoticeCard" || name === "TranscriptNotice") &&
+          literal(attribute(opening, "kind")?.initializer) === "error");
+      if (isErrorSurface && opening.attributes.properties.some(hasDetails))
+        add("manual-error-surface", opening.getStart(tree));
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  for (const opening of details) {
+    const detail = expressionKey(attribute(opening, "detail")?.initializer);
+    if (
+      detail &&
+      (detail === expressionKey(attribute(opening, "title")?.initializer) ||
+        headlines.get(errorViewOf(opening))?.has(detail))
+    )
+      add("redundant-error-details", opening.getStart(tree));
+  }
+}
+
+export function scanViewGuards(file, source, add) {
+  const product = /^src\/(?:app|features)\//.test(file);
+  const jsx = file.endsWith(".tsx");
+  // Avoid parsing files without candidates. The AST excludes comments and string examples.
+  const errorPresentation = product && /\b(?:ErrorDetails|truncateGraphemes)\b/.test(source);
+  const viewGuard =
+    jsx &&
+    (product || file.startsWith("src/shared/")) &&
+    /card|opacity-0|invisible|Group|(?:t|T)ooltip|description|muted|secondary|className|aria-label|role|disabled|Badge|caption|title|ModalActions|InlineMessage|InlineError|Alert|FailureState|Toast|Segmented|loading|(?:focus|outline)[-:]/.test(
+      source,
+    );
+  if (!errorPresentation && !viewGuard) return;
+  const kind = jsx ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const imports = importBindings(file, tree);
   const resolve = lexicalBindings(tree);
+  if (errorPresentation) auditErrorPresentation(tree, imports, resolve, add);
+  if (!viewGuard) return;
   duplicateFeedbackGuard(tree, imports, resolve, add);
   const visit = (node, cards = 0, groups = 0) => {
     if (ts.isFunctionLike(node)) cards = groups = 0;

@@ -2,7 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useT } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -227,11 +227,7 @@ export function WorkspaceRewindPreview({
           </Alert>
         ) : null}
         {error ? (
-          <Alert
-            tone="danger"
-            title={t("Couldn’t rewind")}
-            extra={<ErrorDetails title={t("Couldn’t rewind")} detail={error} />}
-          />
+          <ErrorNotice variant="banner" title={t("Couldn’t rewind")} detail={error} />
         ) : null}
       </Text>
     </Modal>

@@ -2,8 +2,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { InboxStatusBadge } from "./InboxStatusBadge";
-import { Alert } from "../../../shared/ui/Alert";
-import { InboxLoadError } from "./InboxLoadError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Heading } from "../../../shared/ui/Heading";
 import { Badge } from "../../../shared/ui/Badge";
 import { BadgeList } from "../../../shared/ui/BadgeList";
@@ -16,7 +15,6 @@ import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { t, useT, useFormat } from "../../../shared/i18n";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { useGithubPrChecks } from "../hooks/useGithubPrChecks";
 import { useJiraWorkingProject } from "../hooks/useJiraWorkingProject";
 import { summarizePrChecks } from "../model/githubPrChecks";
@@ -480,12 +478,12 @@ export function InboxDetail({
     diffLoading && !prDiff ? (
       <LoadingText inset="panel" className="justify-center" />
     ) : diffError && !prDiff ? (
-      <InboxLoadError title={t("Could not load the code changes.")} error={diffError} />
+      <ErrorNotice title={t("Could not load the code changes.")} detail={diffError} />
     ) : prDiff ? (
       <>
         {diffLoading ? <LoadingText /> : null}
         {diffError ? (
-          <InboxLoadError title={t("Could not load the code changes.")} error={diffError} />
+          <ErrorNotice title={t("Could not load the code changes.")} detail={diffError} />
         ) : null}
         <InboxPrDiff
           key={inboxItemKey(item)}
@@ -528,11 +526,10 @@ export function InboxDetail({
   );
 
   const refreshNotice = error ? (
-    <InboxLoadError
+    <ErrorNotice
       title={t("Could not refresh this item.")}
-      error={error}
-      retrying={retrying}
-      onRetry={() => void retry()}
+      detail={error}
+      retry={{ onRetry: () => void retry(), pending: retrying }}
     />
   ) : null;
   const replyMode = linear ? "parent" : jira || gitlab || azuredevops ? undefined : "thread";
@@ -542,17 +539,16 @@ export function InboxDetail({
   const commentTail = (
     <>
       {postRefreshError ? (
-        <Alert
+        <ErrorNotice
           tone="warning"
+          message={t("Comment sent. Could not refresh the conversation.")}
+          detail={postRefreshError}
           action={{
             label: t("Retry refresh"),
             pending: threadRefreshing,
             onClick: () => void refreshPostedThread(),
           }}
-        >
-          <p>{t("Comment sent. Could not refresh the conversation.")}</p>
-          <ErrorDetails detail={postRefreshError} />
-        </Alert>
+        />
       ) : null}
       <InboxCommentForm
         draftKey={`${commentScope}:${replyTo?.threadId || replyTo?.id || "comment"}`}
@@ -706,11 +702,10 @@ export function InboxDetail({
               ) : loading && !details ? (
                 <LoadingText inset="panel" className="justify-center" />
               ) : error && !details ? (
-                <InboxLoadError
+                <ErrorNotice
                   title={t("Could not load this item.")}
-                  error={error}
-                  retrying={retrying}
-                  onRetry={() => void retry()}
+                  detail={error}
+                  retry={{ onRetry: () => void retry(), pending: retrying }}
                 />
               ) : (
                 <PrSummaryTab
@@ -1024,11 +1019,10 @@ export function InboxDetail({
               ) : loading && !details ? (
                 <LoadingText inset="panel" className="justify-center" />
               ) : error && !details ? (
-                <InboxLoadError
+                <ErrorNotice
                   title={t("Could not load this item.")}
-                  error={error}
-                  retrying={retrying}
-                  onRetry={() => void retry()}
+                  detail={error}
+                  retry={{ onRetry: () => void retry(), pending: retrying }}
                 />
               ) : (
                 <>

@@ -8,7 +8,6 @@ import { quickNativeReply } from "../model/nativeQuickLaunch.fixture";
 import { createQuickComposerClosureRuntime } from "../model/quickComposerClosure";
 import { createMountedComposerRegistry } from "../../sessions/data/composerClosure";
 import { PersistenceDrainRegistry } from "../../sessions/data/persistenceDrain";
-import { openErrorDetails } from "../../sessions/ui/errorDetails.fixture";
 
 const native = vi.hoisted(() => ({
   shown: () => {},
@@ -288,8 +287,7 @@ it("keeps a failed launch draft and exposes the complete error for recovery", as
   expect(prompt.value).toBe("Keep this request");
   const alert = container.querySelector('[role="alert"]')!;
   expect(alert.textContent).toContain("Could not start the session.");
-  await act(async () => alert.querySelector("button")!.click());
-  expect(document.body.textContent).toContain(
+  expect(alert.textContent).toContain(
     "Reconnect the owning computer before retrying this unchanged draft.",
   );
 });
@@ -313,7 +311,7 @@ it.each(["Enter", "Tab"])(
     await key("Enter");
     expect(invoke).not.toHaveBeenCalledWith("quick_composer_submit_intent", expect.anything());
     expect(prompt.value).toBe("/operator list my notes");
-    expect(openErrorDetails(container)).toContain(
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "Operator and Orchestrator are not available here.",
     );
   },
@@ -399,7 +397,7 @@ it("lists the modes it can start, keeps a refused /orchestrator and launches Dra
   await key("Enter");
   expect(invoke).not.toHaveBeenCalledWith("quick_composer_submit_intent", expect.anything());
   expect(prompt.value).toBe("/orchestrator ship it");
-  expect(openErrorDetails(container)).toContain(
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
     "Operator and Orchestrator are not available here.",
   );
 

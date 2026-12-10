@@ -405,7 +405,7 @@ it("explains an unavailable website while retaining technical details and the en
       .querySelector("form")!
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
-  expect(container.querySelector('[role="alert"] p')?.textContent).toBe(
+  expect(container.querySelector('[role="alert"] .select-text')?.textContent).toBe(
     "Website is not running. Start it in Development servers, then try again.",
   );
   expect(container.querySelector('[role="alert"] pre')).toBeNull();

@@ -79,7 +79,9 @@ afterEach(async () => {
 const detailsText = async () => {
   const trigger = [...document.querySelectorAll("button")].find(
     (entry) => entry.textContent === "Details",
-  )!;
+  );
+  // A short readable reason is shown in the alert as written, not behind Details.
+  if (!trigger) return document.querySelector('[role="alert"]')?.textContent ?? "";
   await act(async () => trigger.click());
   return document.body.textContent ?? "";
 };

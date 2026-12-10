@@ -1,6 +1,6 @@
 import { DiffStat } from "../../../shared/ui/DiffStat";
 import { Text } from "../../../shared/ui/Text";
-import { InboxLoadError } from "./InboxLoadError";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { EmptyState } from "../../../shared/ui/EmptyState";
@@ -184,9 +184,7 @@ export function InboxPrChangesGlance({
           </Button>
         ) : null}
       </Text>
-      {error ? (
-        <InboxLoadError title={t("Could not load the code changes.")} error={error} />
-      ) : null}
+      {error ? <ErrorNotice title={t("Could not load the code changes.")} detail={error} /> : null}
       {diff && files.length === 0 ? (
         <EmptyState size="inline" kind="empty" description={t("No file changes")} />
       ) : shown.length > 0 ? (

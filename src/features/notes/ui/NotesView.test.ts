@@ -1146,13 +1146,12 @@ it("keeps a completed move after returning to the note while it saves", async ()
   expect(stored.sourceCwd).toBe("/work/portognjeeen");
 });
 
-it("keeps the raw save error behind the error details", async () => {
+it("shows a short raw save error directly in the notice", async () => {
   await render();
   invoke.mockRejectedValueOnce(new Error("Disk full"));
   await chooseProject();
-  expect(container.textContent).not.toContain("Disk full");
-  await act(async () => button("Details").click());
-  expect(document.body.textContent).toContain("Disk full");
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Disk full");
+  expect(button("Details")).toBeUndefined();
 });
 
 it("clears a failed move error when the saved project is selected again", async () => {

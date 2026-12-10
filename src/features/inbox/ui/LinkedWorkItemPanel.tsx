@@ -4,8 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { t, useLocale } from "../../../shared/i18n";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
 import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Sash } from "../../../shared/ui/Sash";
@@ -134,12 +133,7 @@ export function WorkItemDocument({
             </Text>
           ) : null}
           <CircleX tone="danger" className="icon-lg" strokeWidth={1.75} />
-          <Alert
-            tone="danger"
-            className="max-w-sm"
-            title={t("Could not load this item.")}
-            extra={<ErrorDetails title={t("Could not load this item.")} detail={error} />}
-          />
+          <ErrorNotice className="max-w-sm" title={t("Could not load this item.")} detail={error} />
           {openProblem ? <InlineError>{openProblem}</InlineError> : null}
           <div className="flex flex-wrap justify-center gap-2">
             {chatTarget ? (

@@ -21,8 +21,7 @@ import { AutoGroupDialog } from "./AutoGroupDialog";
 import { useSkillGroupView } from "./useSkillGroupView";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Heading } from "../../../shared/ui/Heading";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { SkillList } from "./SkillList";
 import { SearchInput } from "../../../shared/ui/SearchInput";
@@ -933,15 +932,12 @@ export function SkillsPage({
         </header>
         {groupError ? (
           <div className={styles.feedback}>
-            <Alert
-              tone="danger"
+            <ErrorNotice
+              variant="banner"
+              title={t("Could not change the skill group.")}
+              detail={groupError}
               onDismiss={() => setGroupError(null)}
-              extra={
-                <ErrorDetails detail={groupError} title={t("Could not change the skill group.")} />
-              }
-            >
-              {t("Could not change the skill group.")}
-            </Alert>
+            />
           </div>
         ) : null}
         <SkillList

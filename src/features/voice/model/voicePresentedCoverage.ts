@@ -95,6 +95,7 @@ export const presentedOmitted = {
     "MiddleTruncate",
     "AnsiText",
     "ErrorDetails",
+    "ErrorNotice",
     "SubTabs",
     "TabStrip",
     "TabLabel",

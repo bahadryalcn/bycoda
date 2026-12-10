@@ -7,7 +7,7 @@ import type {
 } from "../../../shared/model/host-contracts/pull-requests";
 import { Alert } from "../../../shared/ui/Alert";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
@@ -188,11 +188,11 @@ function GuideBannerAlert({
     );
   if (banner.kind === "failed")
     return (
-      <Alert
-        tone="danger"
+      <ErrorNotice
+        variant="banner"
         title={t("Could not rewrite the review guide")}
         action={{ ...rewrite, label: t("Try again") }}
-        extra={<ErrorDetails detail={banner.detail} />}
+        detail={banner.detail}
       />
     );
   return (

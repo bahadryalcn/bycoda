@@ -1,9 +1,8 @@
 import { Code } from "../../../shared/ui/Code";
-import { Alert } from "../../../shared/ui/Alert";
 import { useId } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { ModalActions, ModalFooter } from "../../../shared/ui/Modal";
 import { NumberField } from "../../../shared/ui/NumberField";
@@ -340,14 +339,7 @@ export function MachineForm({
           />
         </>
       )}
-      {error && (
-        <Alert
-          tone="danger"
-          extra={errorCause ? <ErrorDetails title={errorReason} detail={errorCause} /> : undefined}
-        >
-          {errorReason}
-        </Alert>
-      )}
+      {error && <ErrorNotice variant="banner" message={errorReason} detail={errorCause} />}
       {editing ? <ModalFooter>{actions}</ModalFooter> : actions}
     </form>
   );

@@ -387,9 +387,8 @@ test("failed moves preserve the original card and remain visible", async ({ page
     .click();
   const failure = page.getByRole("alert");
   await expect(failure).toContainText("The Jira request failed.");
-  // The Host's reason sits behind the failure's Details control.
-  await failure.getByRole("button", { name: /^Details/ }).click();
-  await expect(page.getByText("Jira permission denied")).toBeVisible();
+  // Short plain Host reasons show directly in the failure banner without a redundant Details toggle.
+  await expect(failure).toContainText("Jira permission denied");
   await expect(
     page
       .getByRole("region", { name: "To Do", exact: true })

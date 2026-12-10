@@ -64,6 +64,7 @@ test("no-raw-error-text flags raw error expressions that reach JSX content", (t)
     "const f = <Alert label={ready ? t('Ready') : ERROR?.message} />;",
     "const g = <Alert children={failed && String(reason)} />;",
     "const h = <div>{(saveError.message as string) ?? t('Failed')}</div>;",
+    "const p = <ErrorNotice variant='banner' title={error} />;",
   ];
   const accepted = [
     "const i = <ErrorDetails title={t('Failed')} detail={String(error)} />;",
@@ -73,6 +74,7 @@ test("no-raw-error-text flags raw error expressions that reach JSX content", (t)
     "const m = <Alert onClick={() => console.warn(String(error))} />;",
     "const n = <div>{/* empty JSX expression */}{`Message: ${item}`}</div>;",
     "const o = <div>{`Genre: ${terror}`}</div>;",
+    "const q = <ErrorNotice variant='banner' title={t('Save failed')} detail={String(error)} />;",
     "console.error(error.message, String(err));",
   ];
   assert.deepEqual(

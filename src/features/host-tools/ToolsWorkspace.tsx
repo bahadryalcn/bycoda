@@ -11,8 +11,7 @@ import {
   type ToolsWorkspaceTransfer,
 } from "./toolsTransferLedger";
 import { restoreBrowserDraftTransfer } from "./browserDraftTransfer";
-import { Alert } from "../../shared/ui/Alert";
-import { ErrorDetails } from "../../shared/ui/ErrorDetails";
+import { ErrorNotice } from "../../shared/ui/ErrorNotice";
 import { Text } from "../../shared/ui/Text";
 import { Button } from "../../shared/ui/Button";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -1027,11 +1026,7 @@ export function ToolsWorkspace({
                 embedded={embedded}
               >
                 {error ? (
-                  <Alert
-                    tone="danger"
-                    title={t("Could not move the tools.")}
-                    extra={<ErrorDetails title={t("Could not move the tools.")} detail={error} />}
-                  />
+                  <ErrorNotice title={t("Could not move the tools.")} detail={error} />
                 ) : null}
                 <div className="tools-workspace-panes">
                   {roomPane && (

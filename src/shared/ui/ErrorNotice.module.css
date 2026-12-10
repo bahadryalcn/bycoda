@@ -1,0 +1,15 @@
+@layer properties, theme, base, components, utilities;
+
+/* ErrorNotice card body: a readable failure sentence, not a heavy wall of text. */
+@layer components {
+  .prose {
+    margin: 0;
+    overflow-wrap: anywhere;
+    /* Two or three wrapped lines end evenly instead of leaving one orphaned word. */
+    text-wrap: pretty;
+  }
+  /* Under a title the reason keeps a small gap so heading and body read as two steps. */
+  .titled {
+    margin-block-start: var(--ui-space-1);
+  }
+}

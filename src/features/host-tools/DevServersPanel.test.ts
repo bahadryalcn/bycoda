@@ -250,9 +250,9 @@ it("reveals a failed process request and restores the row after a failed stop", 
   await act(async () => (await menuItem("Process details")).click());
   expect(document.activeElement?.textContent).toContain("The server action failed.");
   expect(document.activeElement?.tagName).toBe("DIV");
-  expect(document.activeElement?.getAttribute("role")).toBe("alert");
-  expect(document.activeElement?.classList.contains("bycoda-arc")).toBe(true);
-  expect(document.activeElement?.classList.contains("host-tool-error-payload")).toBe(true);
+  const alert = document.activeElement?.querySelector('[role="alert"]');
+  expect(alert?.classList.contains("bycoda-arc")).toBe(true);
+  expect(alert?.classList.contains("host-tool-error-payload")).toBe(true);
   await act(async () => (await menuItem("Stop")).click());
   vi.mocked(hostFeatureRequest).mockRejectedValueOnce(new Error("Host disconnected"));
   await act(async () => button("Confirm graceful stop").click());

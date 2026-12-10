@@ -13,7 +13,8 @@ import { observeResize } from "../lib/observeResize";
 import { elapsedSince, monotonicNow } from "../lib/time/timestamps";
 import { ToastStackCard, useToastStackItem } from "./arc/toast-stack/toast-stack";
 import { Button } from "./Button";
-import { ErrorDetails, fitsOneLine } from "./ErrorDetails";
+import { ErrorDetails } from "./ErrorDetails";
+import { resolveErrorPresentation, sameErrorText } from "./errorPresentation";
 import { X } from "./icons";
 import { NoticeButton, type NoticeAction } from "./Notice";
 import { Progress } from "./Progress";
@@ -177,9 +178,9 @@ export type ToastContentProps = {
   /** Additional structured actions under the message, such as "Update all" or Yes / Later / No. */
   actions?: NoticeAction[];
   /**
-   * Raw technical text behind the failure. Up to three lines it shows in the card; longer or
-   * multi-line text goes behind "Details" at the bottom end. Hidden when empty or a repeat of the
-   * title or message.
+   * Raw text behind the failure. A plain reason within the prose budget shows in the card (up to
+   * three lines); technical, longer or clipped text goes behind "Details" at the bottom end.
+   * Hidden when empty or a repeat of the title or message.
    */
   detail?: string;
   /** Escape for one non-button control beside `actions`. */
@@ -210,12 +211,6 @@ const WIDTH = {
   lg: "w-[min(360px,calc(100vw-24px))]",
 } as const;
 
-const sameText = (text: string) =>
-  text
-    .trim()
-    .replace(/[\s.…:!]+$/u, "")
-    .toLocaleLowerCase();
-
 /** The technical text worth showing: none when empty or when it repeats the title or message. */
 export function toastDetail(
   detail: string | undefined,
@@ -224,10 +219,20 @@ export function toastDetail(
 ): string | null {
   const text = detail?.trim();
   if (!text) return null;
-  const key = sameText(text);
-  if (title && sameText(title) === key) return null;
-  if (typeof message === "string" && sameText(message) === key) return null;
+  if (sameErrorText(text, title)) return null;
+  if (typeof message === "string" && sameErrorText(text, message)) return null;
   return text;
+}
+
+/**
+ * Whether the shown detail belongs behind Details: technical, longer than the prose budget or past
+ * its lines. The heading (title, else message) is the one line above it, so a plain reason stays
+ * readable in the card; a clamp overflow measured in the card moves it behind Details as well.
+ */
+function detailNeedsDisclosure(detail: string, heading: ReactNode): boolean {
+  return (
+    resolveErrorPresentation({ title: heading, detail, surface: "toast" }).disclosure !== undefined
+  );
 }
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
@@ -282,7 +287,8 @@ export function ToastCard({
   // The text measured past three lines in this card; a new text is measured again.
   const [overflowed, setOverflowed] = useState<string | null>(null);
   const detailBehind =
-    shownDetail !== null && (!fitsOneLine(shownDetail) || overflowed === shownDetail);
+    shownDetail !== null &&
+    (detailNeedsDisclosure(shownDetail, title || message) || overflowed === shownDetail);
   const detailRef = useRef<HTMLSpanElement>(null);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- measures the clamped inline text before paint and on resize; an overflow moves it behind Details
   useLayoutEffect(() => {
