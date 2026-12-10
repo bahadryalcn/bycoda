@@ -21,6 +21,7 @@ vi.mock("../../source-control/hooks/useProjectBranches", () => ({
 import { Composer } from "./Composer";
 import type { ComposerInlineChoices } from "./ComposerChoiceDock";
 import { clearComposerDraft } from "../model/draftCache";
+import type { Attachment, ComposerTurnOptions } from "../model/session";
 
 const CHOICES: ComposerInlineChoices = {
   blockId: "a1",
@@ -61,8 +62,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+type SubmitSpy = (
+  text: string,
+  attachments: Attachment[],
+  options?: ComposerTurnOptions,
+) => boolean | void;
+
 function renderComposer({
-  onSubmit = vi.fn(() => true as boolean | void),
+  onSubmit = vi.fn<SubmitSpy>(() => true),
   onInlineChoicesDismiss = vi.fn(),
   inlineChoices = CHOICES as ComposerInlineChoices | undefined,
 } = {}) {
@@ -73,6 +80,8 @@ function renderComposer({
         { client: queryClient },
         createElement(Composer, {
           sessionId: "choice-session",
+          focused: true,
+          focusToken: 0,
           cwd: "/repo",
           executionCwd: "/repo",
           harness: "antigravity",
@@ -81,6 +90,7 @@ function renderComposer({
           inlineChoices,
           onInlineChoicesDismiss,
           onFocus: vi.fn(),
+          onCwdChange: vi.fn(),
           onModelChange: vi.fn(),
           onRuntimeModeChange: vi.fn(),
           onSubmit,
@@ -110,7 +120,7 @@ function typeInComposer(text: string) {
 
 describe("Composer unified inline choices dock", () => {
   it("submits a selected choice directly even when the composer textarea is empty", () => {
-    const onSubmit = vi.fn(() => true);
+    const onSubmit = vi.fn<SubmitSpy>(() => true);
     renderComposer({ onSubmit });
 
     expect(container.querySelector("[data-composer-choices]")).not.toBeNull();
@@ -136,7 +146,7 @@ describe("Composer unified inline choices dock", () => {
   });
 
   it("appends text typed in the composer as an optional note to the selected choice", () => {
-    const onSubmit = vi.fn(() => true);
+    const onSubmit = vi.fn<SubmitSpy>(() => true);
     renderComposer({ onSubmit });
 
     const radios = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
@@ -156,7 +166,7 @@ describe("Composer unified inline choices dock", () => {
   });
 
   it("uses the composer directly when Other is picked or the choice chip is cleared", () => {
-    const onSubmit = vi.fn(() => true);
+    const onSubmit = vi.fn<SubmitSpy>(() => true);
     renderComposer({ onSubmit });
 
     const radios = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'));
@@ -176,7 +186,7 @@ describe("Composer unified inline choices dock", () => {
   });
 
   it("keeps the choice and restores only the typed note when submission is rejected", () => {
-    const onSubmit = vi.fn(() => false);
+    const onSubmit = vi.fn<SubmitSpy>(() => false);
     renderComposer({ onSubmit });
 
     const radios = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="radio"]'));

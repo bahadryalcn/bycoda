@@ -655,6 +655,7 @@ describe("ActivityDock", () => {
             harness: "codex",
             providerAccountId: "default",
             model: "GPT-6.2-Sol",
+            detail: "",
             status: "done",
           },
         ],
