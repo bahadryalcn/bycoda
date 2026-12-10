@@ -31,7 +31,22 @@
   @apply flex min-inline-0 flex-col gap-(--space-3);
 }
 .dialogPreview {
-  @apply aspect-[16/10] inline-full max-block-[12rem] min-inline-0 overflow-hidden;
+  @apply aspect-[16/10] inline-full max-block-[15rem] min-inline-0 overflow-hidden;
+}
+/* Workbench preview: the shared look's fonts and its background image tuning. */
+.workbench {
+  font-family: var(--wb-font, inherit);
+  forced-color-adjust: none;
+}
+.workbenchCode {
+  font-family: var(--wb-code-font, var(--font-mono));
+}
+.workbenchImage {
+  opacity: var(--wb-image-opacity, 0.28);
+  filter: blur(var(--wb-image-blur, 0));
+}
+.categoryNested {
+  @apply flex min-inline-0 flex-col gap-(--space-1) ps-(--space-6);
 }
 .dialogMeta,
 .fieldRow {
@@ -39,12 +54,6 @@
 }
 .dialogTitleRow {
   @apply flex min-inline-0 flex-wrap items-center gap-(--space-2);
-}
-.swatchRow {
-  @apply flex flex-wrap items-center gap-(--space-1);
-}
-.swatchChip {
-  @apply inline-[16px] block-[16px];
 }
 .inlineActionRow {
   @apply flex min-inline-0 flex-wrap items-end gap-(--space-2);

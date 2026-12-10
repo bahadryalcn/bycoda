@@ -2,6 +2,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createStore } from "../../../shared/lib/store";
+import { bytesToBase64 } from "../../../shared/lib/base64";
 import { loadSavedThemes, referencedImageIds } from "./savedThemes";
 
 /** One stored background image. `generated` images were AI-drawn; `added` ones were picked or dropped. */
@@ -10,12 +11,16 @@ export type BackgroundLibraryImage = {
   path: string;
   createdMs: number;
   bytes: number;
+  size?: number;
+  kind?: "image";
+  name?: string;
   source: "generated" | "added";
   prompt: string | null;
 };
 
 /** What an applied image is recorded as in the library. */
 export type BackgroundLibraryMeta = {
+  name?: string;
   source?: "generated" | "added";
   prompt?: string;
 };
@@ -44,6 +49,23 @@ export async function addBackgroundLibraryImage(
     source: meta.source ?? "added",
     prompt: meta.prompt ?? null,
     protectedIds: [...referencedImageIds(loadSavedThemes())],
+  });
+  changes.notify();
+  return image;
+}
+
+/** Imports verified raster bytes through the native background library. */
+export async function addBackgroundLibraryImageBytes(
+  bytes: Uint8Array,
+  contentType: "image/png" | "image/jpeg" | "image/webp",
+  meta: BackgroundLibraryMeta = {},
+): Promise<BackgroundLibraryImage> {
+  const image = await invoke<BackgroundLibraryImage>("add_background_library_image_bytes", {
+    bytesBase64: bytesToBase64(bytes),
+    contentType,
+    name: meta.name ?? null,
+    prompt: meta.prompt ?? null,
+    source: meta.source ?? "added",
   });
   changes.notify();
   return image;

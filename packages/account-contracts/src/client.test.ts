@@ -55,6 +55,7 @@ describe("route table", () => {
       "/v1/diagnostics/reports/anonymous",
       "/v1/appearances",
       "/v1/appearances/:code",
+      "/v1/appearances/:code/image/:version/:size",
       "/v1/anonymous/ping",
       "/v1/anonymous/usage",
     ]);

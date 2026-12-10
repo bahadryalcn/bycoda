@@ -87,7 +87,7 @@ pub(crate) fn read_background_bytes(source: &Path, ext: &str) -> Result<Vec<u8>,
     Ok(bytes)
 }
 
-fn validate_background_bytes(bytes: &[u8], ext: &str) -> Result<(), String> {
+pub(crate) fn validate_background_bytes(bytes: &[u8], ext: &str) -> Result<(), String> {
     let valid = match ext {
         "html" | "htm" => std::str::from_utf8(bytes).is_ok_and(|text| !text.trim().is_empty()),
         "mp4" => bytes.len() >= 12 && &bytes[4..8] == b"ftyp",
@@ -111,7 +111,11 @@ pub(crate) fn store_lock() -> &'static std::sync::Mutex<()> {
     STORE.get_or_init(|| std::sync::Mutex::new(()))
 }
 
-fn store_background_bytes(app: &AppHandle, bytes: &[u8], ext: &str) -> Result<String, String> {
+pub(crate) fn store_background_bytes(
+    app: &AppHandle,
+    bytes: &[u8],
+    ext: &str,
+) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let _guard = store_lock().lock().map_err(|e| e.to_string())?;
     let id = format!("{:x}", Sha256::digest(bytes));
