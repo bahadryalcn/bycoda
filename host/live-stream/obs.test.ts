@@ -80,7 +80,10 @@ const owner = {
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), "bycoda-live-obs-"));
   vi.stubEnv("APPDATA", directory);
-  const path = join(directory, "obs-studio", "plugin_config", "obs-websocket");
+  vi.stubEnv("XDG_CONFIG_HOME", directory);
+  const configBase =
+    process.platform === "darwin" ? join(directory, "Library", "Application Support") : directory;
+  const path = join(configBase, "obs-studio", "plugin_config", "obs-websocket");
   await mkdir(path, { recursive: true });
   await writeFile(
     join(path, "config.json"),
@@ -121,7 +124,7 @@ function create() {
         store.delete(key);
       },
     },
-    { delay: async (ms) => void waits.push(ms) },
+    { home: directory, delay: async (ms) => void waits.push(ms) },
   );
   obs.configureView(true);
   return { obs, store, waits };
@@ -360,6 +363,54 @@ it("resolves OBS on Windows via LOCALAPPDATA and PATH fallback, plus macOS and L
         home: root,
       }),
     ).rejects.toThrow("OBS Studio was not found");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("reads obs-websocket config from platform-native directories on Windows, macOS, and Linux", async () => {
+  const root = await mkdtemp(join(tmpdir(), "bycoda-obs-config-"));
+  try {
+    const platforms = [
+      {
+        platform: "win32" as const,
+        base: join(root, "win-appdata"),
+        env: { APPDATA: join(root, "win-appdata") },
+        home: root,
+      },
+      {
+        platform: "darwin" as const,
+        base: join(root, "mac-home", "Library", "Application Support"),
+        env: {},
+        home: join(root, "mac-home"),
+      },
+      {
+        platform: "linux" as const,
+        base: join(root, "linux-xdg"),
+        env: { XDG_CONFIG_HOME: join(root, "linux-xdg") },
+        home: root,
+      },
+    ];
+    for (const entry of platforms) {
+      const dir = join(entry.base, "obs-studio", "plugin_config", "obs-websocket");
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        join(dir, "config.json"),
+        JSON.stringify({ server_enabled: true, auth_required: true, server_port: 4455 }),
+      );
+      const obs = new LiveStreamObs(
+        {
+          get: async (key) => (key === "live-stream-obs-websocket" ? "password" : undefined),
+          set: async () => {},
+          delete: async () => {},
+        },
+        { platform: entry.platform, env: entry.env, home: entry.home, delay: async () => {} },
+      );
+      obs.configureView(true);
+      await expect(
+        obs.socialPreflight("Studio", { horizontal: true, vertical: false }),
+      ).resolves.toBeUndefined();
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }
