@@ -16729,5 +16729,15 @@
   "What to apply": "क्या लागू करें",
   "Apply without image": "बिना छवि लागू करें",
   "Save without image": "बिना छवि सहेजें",
-  "Could not download the background image. Nothing was changed.": "पृष्ठभूमि छवि डाउनलोड नहीं हुई। कुछ नहीं बदला।"
+  "Could not download the background image. Nothing was changed.": "पृष्ठभूमि छवि डाउनलोड नहीं हुई। कुछ नहीं बदला।",
+  "Main": "मुख्य",
+  "Provider subagent": "प्रदाता उप-एजेंट",
+  "Delegated": "सौंपा गया",
+  "Agent role": "एजेंट भूमिका",
+  "1 subagent": "1 उप-एजेंट",
+  "{p0} subagents": "{p0} उप-एजेंट",
+  "own {p0}": "अपना {p0}",
+  "Whole period": "पूरी अवधि",
+  "Usage is limited to its newest records. Select a shorter interval.": "उपयोग केवल इसके सबसे नए रिकॉर्ड तक सीमित है। कोई छोटी अवधि चुनें।",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "सत्र और उनके उप-एजेंट Host उपयोग लेजर से आते हैं। मूल सत्र के कुल आंकड़ों में उसके उप-एजेंट शामिल हैं; अपना एजेंट समय उन्हें छोड़ देता है।"
 }

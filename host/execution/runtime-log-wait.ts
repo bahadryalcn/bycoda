@@ -27,16 +27,44 @@ export const LOG_WAIT_TOOL = "logs.wait";
 export const LOG_WAIT_TOOL_SCHEMA = {
   type: "object",
   properties: {
-    sourceId: { type: "string", minLength: 1, maxLength: 300 },
-    terminalId: { type: "string", pattern: "^[a-zA-Z0-9_-]{1,128}$" },
-    after: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-    contains: { type: "string", minLength: 1, maxLength: 200 },
-    idleSeconds: { type: "integer", minimum: 1, maximum: 120 },
+    sourceId: {
+      type: "string",
+      minLength: 1,
+      maxLength: 300,
+      description:
+        "Exact log source ID from logs.sources (pass exactly one of sourceId or terminalId).",
+    },
+    terminalId: {
+      type: "string",
+      pattern: "^[a-zA-Z0-9_-]{1,128}$",
+      description:
+        "Terminal ID from terminals.list or terminals.create (pass exactly one of sourceId or terminalId).",
+    },
+    after: {
+      type: "integer",
+      minimum: 0,
+      maximum: Number.MAX_SAFE_INTEGER,
+      description: "Optional cursor from a prior logs.read or logs.wait; defaults to current end.",
+    },
+    contains: {
+      type: "string",
+      minLength: 1,
+      maxLength: 200,
+      description: "Optional case-insensitive plain substring (not regex) to match in new output.",
+    },
+    idleSeconds: {
+      type: "integer",
+      minimum: 1,
+      maximum: 120,
+      description: "Optional quiet period in seconds (1..120) before returning reason=idle.",
+    },
     timeoutSeconds: {
       type: "integer",
       minimum: 1,
       maximum: LOG_WAIT_MAX_TIMEOUT_SECONDS,
       default: 30,
+      description:
+        "Maximum wait duration in seconds (default 30; up to 240 in Claude/Codex/Grok, 50 elsewhere).",
     },
   },
   additionalProperties: false,
@@ -72,6 +100,24 @@ function integerField(value: unknown, min: number, max: number, name: string): n
   return value;
 }
 
+const SAFE_FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+const PROTECTED_IDENTITY_FIELDS = new Set([
+  "projectId",
+  "sessionId",
+  "session",
+  "environmentId",
+  "hostId",
+  "machineId",
+  "principal",
+  "caller",
+  "actorId",
+  "token",
+  "authorization",
+  "endpoint",
+  "cwd",
+  "worktreeCwd",
+]);
+
 /** Enforces the input contract; the JSON schema above is advisory only. `maxTimeoutSeconds`
  * is the calling provider's cap (logWaitMaxTimeoutSeconds); the unmanaged cap is the default. */
 export function parseLogWaitInput(
@@ -81,8 +127,19 @@ export function parseLogWaitInput(
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("logs.wait input must be an object.");
   const record = input as Record<string, unknown>;
-  if (Object.keys(record).some((key) => !FIELDS.includes(key)))
-    throw new Error("Unknown or protected logs.wait field.");
+  const unexpected = Object.keys(record).filter((key) => !FIELDS.includes(key));
+  if (unexpected.length) {
+    const safeNames = unexpected.filter((key) => SAFE_FIELD_NAME.test(key));
+    const named = safeNames.length
+      ? ` Unexpected: ${safeNames.slice(0, 5).join(", ")}${safeNames.length > 5 ? ", ..." : ""}.`
+      : "";
+    const identityNote = unexpected.some((key) => PROTECTED_IDENTITY_FIELDS.has(key))
+      ? " Identity is assigned by the host."
+      : "";
+    throw new Error(
+      `Unknown or protected logs.wait field.${named}${identityNote} Allowed fields: ${FIELDS.join(", ")}.`,
+    );
+  }
   const hasSource = record.sourceId !== undefined;
   const hasTerminal = record.terminalId !== undefined;
   if (hasSource === hasTerminal) throw new Error("Pass exactly one of sourceId or terminalId.");
@@ -90,25 +147,29 @@ export function parseLogWaitInput(
   if (hasSource) {
     const value = record.sourceId;
     if (typeof value !== "string" || !value.trim() || value.length > 300 || value.includes("\0"))
-      throw new Error("Invalid log source ID.");
+      throw new Error(
+        "Invalid log source ID. Expected a non-blank string of 1 to 300 characters without NUL bytes.",
+      );
     sourceId = value;
   } else {
     const value = record.terminalId;
     if (typeof value !== "string" || !TERMINAL_ID.test(value))
-      throw new Error("Invalid terminal ID.");
+      throw new Error(
+        "Invalid terminal ID. Expected 1 to 128 letters, digits, underscores or hyphens (^[a-zA-Z0-9_-]{1,128}$).",
+      );
     sourceId = `server:terminal:${value}`;
   }
   let after: number | undefined;
   if (record.after !== undefined) {
     if (!Number.isSafeInteger(record.after) || (record.after as number) < 0)
-      throw new Error("Invalid log cursor.");
+      throw new Error("Invalid log cursor. Expected a safe integer >= 0.");
     after = record.after as number;
   }
   let contains: string | undefined;
   if (record.contains !== undefined) {
     const value = record.contains;
     if (typeof value !== "string" || value.length < 1 || value.length > 200 || value.includes("\0"))
-      throw new Error("contains must be a string of 1 to 200 characters.");
+      throw new Error("contains must be a string of 1 to 200 characters without NUL bytes.");
     contains = value;
   }
   const idleMs =

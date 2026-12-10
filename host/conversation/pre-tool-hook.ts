@@ -1,7 +1,12 @@
 import type { Readable, Writable } from "node:stream";
 
-export type PreToolHookProvider = "claude" | "codex" | "generic";
-export type PreToolHookRule = "dev-server" | "device-ui" | "browser-adhoc";
+export type PreToolHookProvider = "claude" | "codex" | "antigravity" | "generic";
+export type PreToolHookRule =
+  | "dev-server"
+  | "device-ui"
+  | "browser-adhoc"
+  | "port-kill"
+  | "github-pr";
 
 export type PreToolUseInput = {
   toolName: string;
@@ -59,6 +64,48 @@ const HEADLESS_BROWSER_BINARIES = new Set([
   "chromium-browser",
   "msedge",
 ]);
+const START_PROCESS_VALUE_FLAGS = new Set([
+  "-workingdirectory",
+  "-windowstyle",
+  "-verb",
+  "-credential",
+  "-redirectstandardoutput",
+  "-redirectstandarderror",
+  "-redirectstandardinput",
+  "-environment",
+]);
+const START_PROCESS_SWITCH_FLAGS = new Set([
+  "-nonewwindow",
+  "-passthru",
+  "-usenewenvironment",
+  "-loaduserprofile",
+]);
+const PWSH_VALUE_FLAGS = new Set([
+  "-executionpolicy",
+  "-ep",
+  "-windowstyle",
+  "-w",
+  "-workingdirectory",
+  "-wd",
+  "-inputformat",
+  "-if",
+  "-outputformat",
+  "-of",
+  "-settingsfile",
+  "-configurationname",
+  "-custompipename",
+]);
+const FLASK_VALUE_FLAGS = new Set(["-a", "--app", "-e", "--env-file"]);
+const GITHUB_PR_ACTIONS = new Set([
+  "create",
+  "view",
+  "list",
+  "review",
+  "merge",
+  "checks",
+  "comment",
+]);
+const MAX_WRAPPER_DEPTH = 4;
 
 type ParsedSegment = {
   tokens: string[];
@@ -185,7 +232,7 @@ function tokenizeSegment(segment: string): string[] {
   return tokens;
 }
 
-/** Strips leading env vars, wrapper builtins, and `npx`/`pnpx`/`bunx`/`yarn dlx`/`npm exec`. */
+/** Strips leading env vars, wrapper builtins, and `npx`/`pnpx`/`bunx`/`yarn dlx`/`npm exec`/`bundle exec`. */
 function unwrapCommandTokens(tokens: readonly string[]): {
   tokens: string[];
   nohup: boolean;
@@ -234,10 +281,222 @@ function unwrapCommandTokens(tokens: readonly string[]): {
       }
       continue;
     }
+    if (bin === "bundle" && tokens[index + 1]?.toLowerCase() === "exec") {
+      index += 2;
+      while (index < tokens.length && tokens[index].startsWith("-")) index++;
+      continue;
+    }
     break;
   }
 
   return { tokens: tokens.slice(index), nohup };
+}
+
+function tokenizeStartProcessArgs(raw: string): string[] {
+  const cleaned = raw.replace(/^@\((.*)\)$/s, "$1").trim();
+  if (!cleaned) return [];
+  // PowerShell -ArgumentList often passes comma-separated items (`"run","dev"`) or a single string (`"expo start"`).
+  return cleaned
+    .split(",")
+    .flatMap((part) => tokenizeSegment(part.trim()))
+    .filter(Boolean);
+}
+
+type ExpandedSegment = {
+  tokens: string[];
+  background: boolean;
+  raw: string;
+};
+
+function unwrapStartProcess(
+  tokens: readonly string[],
+  inheritedBackground: boolean,
+): { tokens: string[]; background: boolean } | undefined {
+  let hasWait = false;
+  let filePath: string | undefined;
+  const argList: string[] = [];
+  const positional: string[] = [];
+
+  let i = 1;
+  while (i < tokens.length) {
+    const token = tokens[i];
+    const lower = token.toLowerCase();
+    if (lower === "-wait") {
+      hasWait = true;
+      i++;
+      continue;
+    }
+    if (START_PROCESS_SWITCH_FLAGS.has(lower)) {
+      i++;
+      continue;
+    }
+    if (lower === "-filepath" || lower === "-file") {
+      filePath = tokens[i + 1];
+      i += 2;
+      continue;
+    }
+    if (lower === "-argumentlist" || lower === "-args") {
+      i++;
+      let collected = false;
+      while (i < tokens.length) {
+        const nextLower = tokens[i].toLowerCase();
+        if (
+          collected &&
+          (nextLower === "-wait" ||
+            nextLower === "-filepath" ||
+            nextLower === "-file" ||
+            START_PROCESS_SWITCH_FLAGS.has(nextLower) ||
+            START_PROCESS_VALUE_FLAGS.has(nextLower))
+        )
+          break;
+        argList.push(...tokenizeStartProcessArgs(tokens[i]));
+        collected = true;
+        i++;
+      }
+      continue;
+    }
+    if (START_PROCESS_VALUE_FLAGS.has(lower)) {
+      i += 2;
+      continue;
+    }
+    if (lower.startsWith("-")) {
+      i++;
+      continue;
+    }
+    positional.push(token);
+    i++;
+  }
+
+  if (!filePath && positional.length > 0) filePath = positional.shift();
+  if (argList.length === 0 && positional.length > 0) {
+    for (const value of positional) argList.push(...tokenizeStartProcessArgs(value));
+  }
+  if (!filePath) return undefined;
+  return {
+    tokens: [filePath, ...argList],
+    background: !hasWait || inheritedBackground,
+  };
+}
+
+function unwrapCmdStart(
+  rest: readonly string[],
+  inheritedBackground: boolean,
+): { tokens: string[]; background: boolean } | undefined {
+  let hasWait = false;
+  let i = 1;
+  while (i < rest.length) {
+    const lower = rest[i].toLowerCase();
+    if (lower === "/wait" || lower === "/w") {
+      hasWait = true;
+      i++;
+      continue;
+    }
+    if (lower === "/d" || lower === "/node" || lower === "/affinity") {
+      i += 2;
+      continue;
+    }
+    if (lower.startsWith("/")) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  // Skip an optional window title with spaces (e.g. `cmd /c start "Dev Server" npm run dev`).
+  if (i + 1 < rest.length && /\s/.test(rest[i]) && !/[\\/]/.test(rest[i])) i++;
+  const inner = rest.slice(i);
+  if (inner.length === 0) return undefined;
+  return { tokens: inner, background: !hasWait || inheritedBackground };
+}
+
+function expandSegment(
+  segment: ParsedSegment,
+  inheritedBackground: boolean,
+  depth: number,
+): ExpandedSegment[] {
+  const { tokens, nohup } = unwrapCommandTokens(segment.tokens);
+  const background = inheritedBackground || segment.background || nohup;
+  if (tokens.length === 0) return [];
+  if (depth >= MAX_WRAPPER_DEPTH) return [{ tokens, background, raw: segment.raw }];
+
+  const bin = baseBinary(tokens[0]);
+
+  if (bin === "bash" || bin === "sh" || bin === "zsh") {
+    let i = 1;
+    while (i < tokens.length && tokens[i].startsWith("-")) {
+      const flag = tokens[i];
+      if (flag === "--") break;
+      if (/^-[A-Za-z]*c[A-Za-z]*$/.test(flag)) {
+        const inner = tokens[i + 1];
+        return inner ? expandCommand(inner, background, depth + 1) : [];
+      }
+      i++;
+    }
+  }
+
+  if (bin === "pwsh" || bin === "powershell") {
+    let i = 1;
+    while (i < tokens.length && tokens[i].startsWith("-")) {
+      const lower = tokens[i].toLowerCase();
+      if (lower === "-command" || lower === "-c") {
+        const rest = tokens.slice(i + 1);
+        if (rest.length === 0) return [];
+        const inner = rest.length === 1 ? rest[0] : rest.join(" ");
+        return expandCommand(inner, background, depth + 1);
+      }
+      if (lower === "-file" || lower === "-f") break;
+      i += PWSH_VALUE_FLAGS.has(lower) ? 2 : 1;
+    }
+  }
+
+  if (bin === "cmd") {
+    let i = 1;
+    while (i < tokens.length && tokens[i].startsWith("/")) {
+      const lower = tokens[i].toLowerCase();
+      if (lower === "/c" || lower === "/k") {
+        const rest = tokens.slice(i + 1);
+        if (rest.length === 0) return [];
+        if (rest[0].toLowerCase() === "start") {
+          const started = unwrapCmdStart(rest, background);
+          if (!started) return [];
+          return expandSegment(
+            {
+              tokens: started.tokens,
+              background: started.background,
+              raw: started.tokens.join(" "),
+            },
+            started.background,
+            depth + 1,
+          );
+        }
+        if (rest.length === 1) return expandCommand(rest[0], background, depth + 1);
+        return expandSegment(
+          { tokens: rest, background, raw: rest.join(" ") },
+          background,
+          depth + 1,
+        );
+      }
+      i++;
+    }
+  }
+
+  if (bin === "start-process" || bin === "saps") {
+    const started = unwrapStartProcess(tokens, background);
+    if (started) {
+      return expandSegment(
+        { tokens: started.tokens, background: started.background, raw: started.tokens.join(" ") },
+        started.background,
+        depth + 1,
+      );
+    }
+  }
+
+  return [{ tokens, background, raw: segment.raw }];
+}
+
+function expandCommand(command: string, inheritedBackground = false, depth = 0): ExpandedSegment[] {
+  return splitShellSegments(command).flatMap((segment) =>
+    expandSegment(segment, inheritedBackground, depth),
+  );
 }
 
 function hasHelpOrVersion(tokens: readonly string[]): boolean {
@@ -261,8 +520,48 @@ function matchesDevServerOrWatcher(tokens: readonly string[]): boolean {
   }
   if (DEV_SUBCOMMAND_FRAMEWORKS.has(bin)) return firstArg === "dev";
   if (bin === "webpack") return firstArg === "serve";
-  if (bin === "webpack-dev-server" || bin === "nodemon") return true;
+  if (bin === "webpack-dev-server" || bin === "nodemon" || bin === "uvicorn" || bin === "air")
+    return true;
   if (bin === "tsx") return firstArg === "watch";
+  if (bin === "dotnet") return firstArg === "watch";
+  if (bin === "flutter") return firstArg === "run";
+  if (bin === "rails") return firstArg === "s" || firstArg === "server";
+  if (bin === "cargo") {
+    const cargoSub = rest
+      .find((token) => !token.startsWith("-") && !token.startsWith("+"))
+      ?.toLowerCase();
+    return cargoSub === "watch";
+  }
+  if (bin === "flask") {
+    let i = 1;
+    while (i < tokens.length && tokens[i].startsWith("-")) {
+      const lower = tokens[i].toLowerCase();
+      i += FLASK_VALUE_FLAGS.has(lower) ? 2 : 1;
+    }
+    return tokens[i]?.toLowerCase() === "run";
+  }
+  if (bin === "python" || bin === "python3" || bin === "py") {
+    let i = 1;
+    while (i < tokens.length && tokens[i].startsWith("-")) {
+      const flag = tokens[i];
+      if (flag === "-m") {
+        const mod = tokens[i + 1]?.toLowerCase();
+        if (mod === "http.server" || mod === "uvicorn") return true;
+        if (mod === "flask") {
+          let j = i + 2;
+          while (j < tokens.length && tokens[j].startsWith("-")) {
+            const lower = tokens[j].toLowerCase();
+            j += FLASK_VALUE_FLAGS.has(lower) ? 2 : 1;
+          }
+          return tokens[j]?.toLowerCase() === "run";
+        }
+        return false;
+      }
+      if (flag === "-c") return false;
+      i++;
+    }
+    return false;
+  }
 
   if (bin === "tsc") {
     return rest.some((token) => token === "--watch" || token === "-w");
@@ -298,8 +597,10 @@ function matchesDevServerOrWatcher(tokens: readonly string[]): boolean {
 }
 
 function matchesDeviceUiCommand(tokens: readonly string[]): boolean {
-  if (tokens.length < 2 || hasHelpOrVersion(tokens)) return false;
+  if (tokens.length === 0 || hasHelpOrVersion(tokens)) return false;
   const bin = baseBinary(tokens[0]);
+  if (bin === "scrcpy" || bin === "maestro") return true;
+  if (tokens.length < 2) return false;
   if (bin === "emulator") {
     const isInfoOnly = tokens.slice(1).some((token) => {
       const lower = token.toLowerCase();
@@ -333,7 +634,20 @@ function matchesDeviceUiCommand(tokens: readonly string[]): boolean {
   }
   if (bin === "xcrun" && tokens[1]?.toLowerCase() === "simctl") {
     const sub = tokens[2]?.toLowerCase();
-    if (sub && ["boot", "launch", "terminate", "openurl", "ui"].includes(sub)) return true;
+    if (
+      sub &&
+      [
+        "boot",
+        "launch",
+        "terminate",
+        "openurl",
+        "ui",
+        "appearance",
+        "privacy",
+        "shutdown",
+      ].includes(sub)
+    )
+      return true;
     if (sub === "io") {
       const ioAction = tokens[4]?.toLowerCase();
       return ioAction === "screenshot" || ioAction === "recordvideo";
@@ -350,12 +664,36 @@ function matchesDeviceUiCommand(tokens: readonly string[]): boolean {
     }
     const sub = tokens[i]?.toLowerCase();
     if (sub === "emu") return true;
+    if (sub === "exec-out") {
+      const execTokens =
+        tokens.length === i + 2 && /\s/.test(tokens[i + 1])
+          ? tokenizeSegment(tokens[i + 1])
+          : tokens.slice(i + 1);
+      return execTokens[0]?.toLowerCase() === "screencap";
+    }
     if (sub !== "shell") return false;
-    const shellCmd = tokens[i + 1]?.toLowerCase();
-    if (shellCmd === "screencap" || shellCmd === "monkey") return true;
+    const shellTokens =
+      tokens.length === i + 2 && /\s/.test(tokens[i + 1])
+        ? tokenizeSegment(tokens[i + 1])
+        : tokens.slice(i + 1);
+    const shellCmd = shellTokens[0]?.toLowerCase();
+    if (
+      shellCmd === "screencap" ||
+      shellCmd === "monkey" ||
+      shellCmd === "uiautomator" ||
+      shellCmd === "screenrecord"
+    )
+      return true;
     if (shellCmd === "input") {
-      const inputAction = tokens[i + 2]?.toLowerCase();
+      const inputAction = shellTokens[1]?.toLowerCase();
       return !!inputAction && ["tap", "text", "swipe", "keyevent"].includes(inputAction);
+    }
+    if (shellCmd === "am") {
+      const amAction = shellTokens[1]?.toLowerCase();
+      return amAction === "start" || amAction === "start-activity";
+    }
+    if (shellCmd === "cmd") {
+      return shellTokens[1]?.toLowerCase() === "uimode";
     }
     return false;
   }
@@ -364,6 +702,43 @@ function matchesDeviceUiCommand(tokens: readonly string[]): boolean {
     return !!uiAction && ["tap", "text", "swipe", "button", "key"].includes(uiAction);
   }
   return false;
+}
+
+function matchesPortOrProcessKill(segment: ExpandedSegment): boolean {
+  const { tokens, raw } = segment;
+  if (tokens.length === 0 || hasHelpOrVersion(tokens)) return false;
+  const bin = baseBinary(tokens[0]);
+  if (bin === "bykit") {
+    return (
+      tokens[1]?.toLowerCase() === "port" &&
+      tokens.slice(2).some((token) => token === "--kill" || token === "-k")
+    );
+  }
+  if (IGNORED_BINARIES.has(bin)) return false;
+  if (bin === "stop-process" || bin === "taskkill") return true;
+  if (bin === "fuser") {
+    return tokens
+      .slice(1)
+      .some((token) => /^-[A-Za-z]*k[A-Za-z]*$/.test(token) || token.toLowerCase() === "--kill");
+  }
+  if (bin === "kill" && /\blsof\b/i.test(raw)) return true;
+  if (
+    (bin === "foreach-object" || bin === "%" || bin === "where-object") &&
+    /\bstop-process\b/i.test(raw)
+  )
+    return true;
+  return false;
+}
+
+function matchesGithubPrCli(tokens: readonly string[]): boolean {
+  if (tokens.length < 3 || hasHelpOrVersion(tokens)) return false;
+  if (baseBinary(tokens[0]) !== "gh") return false;
+  if (tokens[1]?.toLowerCase() !== "pr") return false;
+  const action = tokens
+    .slice(2)
+    .find((token) => !token.startsWith("-"))
+    ?.toLowerCase();
+  return !!action && GITHUB_PR_ACTIONS.has(action);
 }
 
 function matchesAdhocBrowserCommand(tokens: readonly string[]): boolean {
@@ -404,18 +779,21 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
   const command = input.command.trim();
   if (!command) return { action: "allow" };
 
-  const segments = splitShellSegments(command);
+  const segments = expandCommand(command, input.runInBackground === true);
   let foregroundDevServer = false;
   let deviceUi = false;
   let adhocBrowser = false;
+  let portKill = false;
+  let githubPr = false;
+  let sawLsof = false;
 
   for (const segment of segments) {
-    const { tokens, nohup } = unwrapCommandTokens(segment.tokens);
+    const { tokens } = segment;
     if (tokens.length === 0) continue;
+    const bin = baseBinary(tokens[0]);
 
     if (matchesDevServerOrWatcher(tokens)) {
-      const isBackground = input.runInBackground === true || segment.background || nohup;
-      if (isBackground) {
+      if (segment.background) {
         return {
           action: "deny",
           rule: "dev-server",
@@ -428,6 +806,14 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
 
     if (matchesDeviceUiCommand(tokens)) deviceUi = true;
     if (matchesAdhocBrowserCommand(tokens)) adhocBrowser = true;
+    if (matchesPortOrProcessKill(segment)) portKill = true;
+    if (bin === "lsof") sawLsof = true;
+    if (
+      sawLsof &&
+      (bin === "kill" || (bin === "xargs" && tokens.slice(1).some((t) => baseBinary(t) === "kill")))
+    )
+      portKill = true;
+    if (matchesGithubPrCli(tokens)) githubPr = true;
   }
 
   if (deviceUi) {
@@ -454,6 +840,22 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
         'For persistent dev servers or watchers, prefer conversation_tools_call id "conversation:devServers.start" (check conversation:devServers.list first) instead of a shell command so it runs without a provider timeout and shows logs and controls in Servers.',
     };
   }
+  if (portKill) {
+    return {
+      action: "warn",
+      rule: "port-kill",
+      context:
+        'To inspect or stop a managed dev server or listener, prefer conversation_tools_call with "conversation:devServers.list", "conversation:devServers.stop", or "conversation:devServers.kill" instead of raw process or port kill commands.',
+    };
+  }
+  if (githubPr) {
+    return {
+      action: "warn",
+      rule: "github-pr",
+      context:
+        'Bycoda provides managed pull request and inbox tools. Prefer conversation_tools_search / conversation_tools_call for "pullRequests.*" or "inbox.*" instead of raw "gh pr" CLI commands so PR links, reviews, and checks stay tracked in the workspace.',
+    };
+  }
   return { action: "allow" };
 }
 
@@ -473,6 +875,7 @@ function parseProviderPayload(raw: string): PreToolUseInput | undefined {
   const root = asRecord(parsed);
   if (!root) return undefined;
 
+  const toolCall = asRecord(root.toolCall);
   const toolName =
     typeof root.tool_name === "string"
       ? root.tool_name
@@ -480,16 +883,24 @@ function parseProviderPayload(raw: string): PreToolUseInput | undefined {
         ? root.toolName
         : typeof root.tool === "string"
           ? root.tool
-          : "";
-  const toolInput = asRecord(root.tool_input) ?? asRecord(root.toolInput) ?? asRecord(root.input);
+          : typeof toolCall?.name === "string"
+            ? toolCall.name
+            : "";
+  const toolInput =
+    asRecord(root.tool_input) ??
+    asRecord(root.toolInput) ??
+    asRecord(root.input) ??
+    asRecord(toolCall?.args);
   const command =
     typeof toolInput?.command === "string"
       ? toolInput.command
       : typeof toolInput?.cmd === "string"
         ? toolInput.cmd
-        : typeof root.command === "string"
-          ? root.command
-          : "";
+        : typeof toolInput?.CommandLine === "string"
+          ? toolInput.CommandLine
+          : typeof root.command === "string"
+            ? root.command
+            : "";
   const runInBackground =
     toolInput?.run_in_background === true ||
     toolInput?.runInBackground === true ||
@@ -518,6 +929,11 @@ export function formatPreToolHookOutput(
     );
   }
 
+  if (provider === "antigravity") {
+    if (decision.action !== "deny") return undefined;
+    return JSON.stringify({ decision: "deny", reason: decision.reason });
+  }
+
   // Claude Code and Codex both accept the PreToolUse hookSpecificOutput envelope.
   return JSON.stringify({
     hookSpecificOutput:
@@ -536,6 +952,7 @@ export function formatPreToolHookOutput(
 
 function normalizeProvider(value: string | undefined): PreToolHookProvider {
   if (value === "codex") return "codex";
+  if (value === "antigravity") return "antigravity";
   if (value === "generic") return "generic";
   return "claude";
 }

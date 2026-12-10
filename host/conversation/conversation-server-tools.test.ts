@@ -1,31 +1,58 @@
 import { describe, expect, it } from "vitest";
-import { conversationToolCatalog, validateConversationTool } from "./conversation-tools";
+import {
+  conversationToolCatalog,
+  isRoomOnlyConversationAction,
+  sessionConversationToolCatalog,
+  validateConversationTool,
+  validateSessionConversationTool,
+} from "./conversation-tools";
 
 describe("saved Servers MCP boundary", () => {
   it("exposes session-owned terminal creation and close without route or confirmation overrides", () => {
     expect(() =>
+      validateSessionConversationTool("terminals.create", { requestId: "request-1" }),
+    ).not.toThrow();
+    expect(() =>
+      validateSessionConversationTool("terminals.create", { requestId: "bad/id" }),
+    ).toThrow();
+    expect(() =>
+      validateSessionConversationTool("terminals.create", { requestId: "request", cwd: "/other" }),
+    ).toThrow();
+    expect(() =>
+      validateSessionConversationTool("terminals.create", { name: "Room shell" }),
+    ).toThrow();
+    expect(() =>
+      validateConversationTool("terminals.create", { name: "Room shell", profileId: "sh" }),
+    ).not.toThrow();
+    expect(() => validateConversationTool("terminals.create", {})).not.toThrow();
+    expect(() =>
       validateConversationTool("terminals.create", { requestId: "request-1" }),
-    ).not.toThrow();
-    expect(() => validateConversationTool("terminals.create", { requestId: "bad/id" })).toThrow();
-    expect(() =>
-      validateConversationTool("terminals.create", { requestId: "request", cwd: "/other" }),
     ).toThrow();
     expect(() =>
-      validateConversationTool("terminals.close", { terminalId: "own", force: true }),
+      validateSessionConversationTool("terminals.close", { terminalId: "own", force: true }),
     ).toThrow();
     expect(() =>
-      validateConversationTool("terminals.interrupt", { terminalId: "own" }),
+      validateSessionConversationTool("terminals.interrupt", { terminalId: "own" }),
     ).not.toThrow();
     expect(() =>
-      validateConversationTool("terminals.interrupt", { terminalId: "own", data: "arbitrary" }),
+      validateSessionConversationTool("terminals.interrupt", {
+        terminalId: "own",
+        data: "arbitrary",
+      }),
     ).toThrow();
     expect(() =>
-      validateConversationTool("terminals.interrupt", { terminalId: "own", force: true }),
+      validateSessionConversationTool("terminals.interrupt", { terminalId: "own", force: true }),
     ).toThrow();
-    for (const action of ["terminals.create", "terminals.close", "terminals.interrupt"])
+    const sessionActions = new Set(sessionConversationToolCatalog().map((tool) => tool.action));
+    for (const action of ["terminals.create", "terminals.close", "terminals.interrupt"]) {
       expect(
         conversationToolCatalog().find((tool) => tool.action === action)?.annotations.readOnlyHint,
       ).toBe(false);
+      expect(sessionActions.has(action), action).toBe(true);
+      expect(isRoomOnlyConversationAction(action), action).toBe(false);
+    }
+    expect(sessionActions.has("terminals.operation.status")).toBe(false);
+    expect(isRoomOnlyConversationAction("terminals.operation.status")).toBe(true);
   });
   it("distinguishes saved inventory from dev servers and advertises only reads as read-only", () => {
     for (const action of ["servers.list", "servers.get", "servers.ssh.status", "devServers.logs"])

@@ -3,6 +3,7 @@ import { CONVERSATION_READ_ACTIONS } from "./conversation-read-actions";
 import {
   createManagedToolCatalog,
   describeManagedTools,
+  hubCallArguments,
   managedToolStatus,
   managedExternalTool,
   pageHubConnections,
@@ -208,21 +209,84 @@ describe("managed tool discovery", () => {
   it("enforces query and paging bounds with explicit errors and caps oversized page limits", () => {
     const many = createManagedToolCatalog(
       "conversation",
-      Array.from({ length: 25 }, (_, index) => tool(`notes.item${index}`)),
+      Array.from({ length: 30 }, (_, index) => tool(`notes.item${index}`)),
     );
-    // Larger page-size requests are capped at 20 instead of rejecting the call.
+    // Larger page-size requests are capped at 25 instead of rejecting the call.
     const cappedSearch = searchManagedTools(many, { limit: 50 });
-    expect(cappedSearch.tools).toHaveLength(20);
+    expect(cappedSearch.tools).toHaveLength(25);
     expect(cappedSearch.nextCursor).toBeTruthy();
     const cappedStatus = managedToolStatus(many, { limit: 50 });
-    expect(cappedStatus.tools).toHaveLength(20);
+    expect(cappedStatus.tools).toHaveLength(25);
     expect(cappedStatus.nextCursor).toBeTruthy();
+    // Family browse defaults to 25 and still paginates cleanly with smaller explicit limits.
+    const familyBrowse = searchHubTools(many, { family: "notes" });
+    expect(familyBrowse.tools).toHaveLength(25);
+    expect(familyBrowse.nextCursor).toBeTruthy();
+    const smallPage1 = searchHubTools(many, { family: "notes", limit: 10 });
+    expect(smallPage1.tools).toHaveLength(10);
+    expect(smallPage1.nextCursor).toBeTruthy();
+    const smallPage2 = searchHubTools(many, {
+      family: "notes",
+      limit: 10,
+      cursor: smallPage1.nextCursor!,
+    });
+    expect(smallPage2.tools).toHaveLength(10);
     expect(() => searchManagedTools([], { limit: 0 })).toThrow();
     expect(() => searchManagedTools([], { limit: 1.2 })).toThrow();
-    expect(() => searchManagedTools([], { query: "x".repeat(201) })).toThrow();
+    expect(() => searchManagedTools([], { query: "x".repeat(201) })).toThrow(
+      /query: must be at most 200 characters/,
+    );
+    expect(() => searchManagedTools([], { family: 123 as never })).toThrow(
+      /family: expected a non-empty string/,
+    );
+    expect(() => searchManagedTools([], { query: "bad\0text" })).toThrow(/query:.*null bytes/);
     expect(() => searchManagedTools([], { cursor: "0" })).toThrow("cursor");
     expect(() => searchManagedTools([], { group: "unknown" as never })).toThrow(
       "Unsupported tool group.",
+    );
+    expect(() =>
+      hubCallArguments({
+        id: "conversation:notes.list",
+        input: {},
+        extraField: 1,
+        anotherBad: 2,
+      }),
+    ).toThrow(
+      /Unexpected call fields: extraField, anotherBad\. Allowed fields: id, input, requestId, timeoutSeconds\./,
+    );
+  });
+
+  it("keeps first matched large schema inline up to 10,000 chars in searchHubTools", () => {
+    const bigSchema = {
+      type: "object",
+      properties: { payload: { type: "string", description: "x".repeat(6_400) } },
+      additionalProperties: false,
+    };
+    const [entry] = createManagedToolCatalog("conversation", [
+      { ...tool("devices.action", false), inputSchema: bigSchema },
+    ]);
+    const result = searchHubTools([entry], { query: "conversation:devices.action", limit: 1 });
+    expect(result.tools[0]).toHaveProperty("inputSchema");
+    expect(result.tools[0]).not.toHaveProperty("describe");
+  });
+
+  it("keeps desktop tools ranked below direct APIs on generic UI queries, and top-ranked on desktop queries", () => {
+    const entries = createManagedToolCatalog("conversation", [
+      tool("browser.input", false, {}, "Send click or keyboard input to the browser"),
+      tool("devices.action", false, {}, "Tap, click, or type on a device"),
+      tool("desktop.click", false, {}, "Click a desktop window element"),
+    ]);
+    const genericClick = searchManagedTools(entries, { query: "click" }).tools.map(
+      (entry) => entry.action,
+    );
+    expect(genericClick.indexOf("desktop.click")).toBeGreaterThan(
+      genericClick.indexOf("devices.action"),
+    );
+    expect(genericClick.indexOf("desktop.click")).toBeGreaterThan(
+      genericClick.indexOf("browser.input"),
+    );
+    expect(searchManagedTools(entries, { query: "window click" }).tools[0]?.action).toBe(
+      "desktop.click",
     );
   });
 
@@ -586,6 +650,7 @@ describe("TypeScript describe format and parameter-aware search", () => {
       tool("devices.boot", false, { machineId: text, deviceId: text }),
       tool("devices.capture", true, { machineId: text, deviceId: text }),
       tool("devices.control.claim", false, { machineId: text, deviceId: text, requestId: text }),
+      tool("devices.control.release", false, { machineId: text, deviceId: text, leaseId: text }),
       tool("devices.action", false, {
         machineId: text,
         deviceId: text,
@@ -598,8 +663,12 @@ describe("TypeScript describe format and parameter-aware search", () => {
       effects: ["execution", "local-state"],
       presentation: "native-panel",
       readback: ["conversation:devices.status", "conversation:devices.list"],
+      cancellation: ["conversation:devices.control.release"],
       retry: { mode: "same-request", identityFields: ["requestId"] },
     });
+    expect(entries.find((entry) => entry.action === "devices.control.claim")?.cancellation).toEqual(
+      ["conversation:devices.control.release"],
+    );
     for (const action of ["devices.boot", "devices.start", "devices.action"]) {
       expect(entries.find((entry) => entry.action === action)?.readback).toEqual([
         "conversation:devices.status",
@@ -612,5 +681,141 @@ describe("TypeScript describe format and parameter-aware search", () => {
         identityFields: ["requestId"],
       });
     }
+  });
+
+  it("populates readbacks and same-request retry contracts for management, git, sprint, workspace, and session writes", () => {
+    const entries = createManagedToolCatalog("conversation", [
+      tool("sessions.start", false, { requestId: text }),
+      tool("sessions.message", false, { requestId: text }),
+      tool("sessions.cancel", false, { requestId: text }),
+      tool("sessions.configure", false, { requestId: text }),
+      tool("sessions.contextual.create", false, { requestId: text }),
+      tool("sessions.draft", false, { requestId: text }),
+      tool("sessions.read", true),
+      tool("workspaces.prepare", false, { requestId: text }),
+      tool("workspaces.resume", false, { requestId: text }),
+      tool("workspaces.finish", false, { requestId: text }),
+      tool("workspaces.close", false, { requestId: text }),
+      tool("workspaces.featureClaims.acquire", false, { requestId: text }),
+      tool("workspaces.featureClaims.release", false, { requestId: text }),
+      tool("workspaces.get", true),
+      tool("workspaces.list", true),
+      tool("sprints.create", false, { requestId: text }),
+      tool("sprints.update", false, { requestId: text }),
+      tool("sprints.start", false, { requestId: text }),
+      tool("sprints.complete", false, { requestId: text }),
+      tool("sprints.archive", false, { requestId: text }),
+      tool("sprints.plan", false, { requestId: text }),
+      tool("sprints.get", true),
+      tool("sprints.list", true),
+      tool("git.stage", false, { requestId: text }),
+      tool("git.unstage", false, { requestId: text }),
+      tool("git.commit", false, { requestId: text }),
+      tool("git.stash", false, { requestId: text }),
+      tool("git.pull", false, { requestId: text }),
+      tool("git.push", false, { requestId: text }),
+      tool("git.merge", false, { requestId: text }),
+      tool("projects.organization.patch", false, { requestId: text }),
+      tool("preferences.patch", false, { requestId: text }),
+      tool("preferences.read", true),
+      tool("preferences.status", true),
+      tool("providers.quota.refresh", false, { requestId: text }),
+      tool("commands.dispatch", false, { requestId: text }),
+      tool("commands.status", true),
+      tool("ownerQuestions.answer", false, { requestId: text }),
+      tool("ownerQuestions.list", true),
+      tool("pullRequests.watches", true),
+      tool("pullRequests.read", true),
+      tool("pullRequests.linked", true),
+      tool("secrets.list", true),
+      tool("mcp.list", true),
+      tool("mcp.servers.list", true),
+      tool("notebook.create", false, { requestId: text }),
+      tool("notebook.get", true),
+      tool("notebook.list", true),
+      tool("remote.call", false, { requestId: text }),
+      tool("remote.result", true),
+      tool("remote.grants.list", true),
+      tool("work.compose", false, { requestId: text }),
+      tool("tasks.list", true),
+      tool("epics.list", true),
+      tool("automations.list", true),
+    ]);
+    const byAction = new Map(entries.map((entry) => [entry.action, entry]));
+    for (const action of [
+      "sessions.start",
+      "sessions.message",
+      "sessions.cancel",
+      "sessions.configure",
+      "sessions.contextual.create",
+      "sessions.draft",
+      "workspaces.prepare",
+      "workspaces.resume",
+      "workspaces.finish",
+      "workspaces.close",
+      "workspaces.featureClaims.acquire",
+      "workspaces.featureClaims.release",
+      "sprints.create",
+      "sprints.update",
+      "sprints.start",
+      "sprints.complete",
+      "sprints.archive",
+      "sprints.plan",
+      "git.stage",
+      "git.unstage",
+      "git.commit",
+      "git.stash",
+      "git.pull",
+      "git.push",
+      "git.merge",
+      "projects.organization.patch",
+      "preferences.patch",
+      "providers.quota.refresh",
+      "commands.dispatch",
+      "ownerQuestions.answer",
+    ]) {
+      expect(byAction.get(action)?.retry, action).toMatchObject({
+        mode: "same-request",
+        identityFields: ["requestId"],
+      });
+    }
+    expect(byAction.get("pullRequests.watches")?.readback).toEqual([
+      "conversation:pullRequests.read",
+      "conversation:pullRequests.linked",
+    ]);
+    expect(byAction.get("secrets.list")?.readback).toEqual(["conversation:secrets.list"]);
+    expect(byAction.get("sprints.create")?.readback).toEqual([
+      "conversation:sprints.get",
+      "conversation:sprints.list",
+    ]);
+    expect(byAction.get("workspaces.prepare")?.readback).toEqual([
+      "conversation:workspaces.get",
+      "conversation:workspaces.list",
+    ]);
+    expect(byAction.get("preferences.patch")?.readback).toEqual([
+      "conversation:preferences.read",
+      "conversation:preferences.status",
+    ]);
+    expect(byAction.get("commands.dispatch")?.readback).toEqual(["conversation:commands.status"]);
+    expect(byAction.get("ownerQuestions.answer")?.readback).toEqual([
+      "conversation:ownerQuestions.list",
+    ]);
+    expect(byAction.get("mcp.servers.list")?.readback).toEqual([
+      "conversation:mcp.list",
+      "conversation:mcp.servers.list",
+    ]);
+    expect(byAction.get("notebook.create")?.readback).toEqual([
+      "conversation:notebook.get",
+      "conversation:notebook.list",
+    ]);
+    expect(byAction.get("remote.call")?.readback).toEqual([
+      "conversation:remote.result",
+      "conversation:remote.grants.list",
+    ]);
+    expect(byAction.get("work.compose")?.readback).toEqual([
+      "conversation:tasks.list",
+      "conversation:epics.list",
+      "conversation:automations.list",
+    ]);
   });
 });

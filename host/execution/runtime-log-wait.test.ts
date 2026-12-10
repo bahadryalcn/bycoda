@@ -110,7 +110,10 @@ describe("logs.wait input contract", () => {
     expect(() => parseLogWaitInput({ sourceId: "   " })).toThrow("Invalid log source ID.");
     expect(() => parseLogWaitInput({ sourceId: "a\0b" })).toThrow("Invalid log source ID.");
     expect(() => parseLogWaitInput({ terminalId: "t1", regex: "x" })).toThrow(
-      "Unknown or protected logs.wait field.",
+      /Unknown or protected logs\.wait field\. Unexpected: regex\. Allowed fields: sourceId, terminalId, after, contains, idleSeconds, timeoutSeconds\./,
+    );
+    expect(() => parseLogWaitInput({ terminalId: "t1", projectId: "other" })).toThrow(
+      /Unexpected: projectId\. Identity is assigned by the host\. Allowed fields:/,
     );
     expect(() => parseLogWaitInput(["t1"])).toThrow("logs.wait input must be an object.");
   });

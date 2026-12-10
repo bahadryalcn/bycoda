@@ -12,6 +12,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "usage.planShare.read"
             | "usage.quota.read"
             | "usage.rows.read"
+            | "usage.ledger.query"
             | "assistant.request"
             | "assistant.ownerActive"
             | "approvals.mirror"

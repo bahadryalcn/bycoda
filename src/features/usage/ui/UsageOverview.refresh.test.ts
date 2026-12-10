@@ -36,6 +36,7 @@ vi.mock("../model/railGroups", () => ({ railGroupLookup: () => () => null }));
 const noMachineUsage = {
   machines: [],
   usage: [],
+  ledgerResults: [],
   unavailable: [],
   coveredSince: null,
   truncated: false,

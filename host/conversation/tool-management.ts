@@ -29,7 +29,7 @@ import {
   BYCODA_HUB_CALL as HUB_CALL,
 } from "../../src/shared/model/bycoda-tool-guidance";
 import { extractSchemaPropertyNames, formatToolSignature } from "./tool-schema-signature";
-import { rankConnectionName, scoreSearchDocument } from "./tool-search";
+import { rankConnectionName, scoreSearchDocument, tokenizeSearchText } from "./tool-search";
 
 export { HUB_SEARCH, HUB_DESCRIBE, HUB_CALL };
 
@@ -114,7 +114,7 @@ const HUB_CORE = [
       group: { enum: ["conversation", "social", "runtime-logs", "external"] },
       family: { type: "string", maxLength: 80 },
       cursor: cursorSchema,
-      limit: { type: "integer", minimum: 1, description: "Capped at 20." },
+      limit: { type: "integer", minimum: 1, description: "Capped at 25." },
       connectionsCursor: cursorSchema,
     },
   ),
@@ -163,8 +163,17 @@ export function hubCallArguments(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Tool arguments must be an object.");
   const { id, input, requestId, timeoutSeconds, ...other } = value as Record<string, unknown>;
-  if (Object.keys(other).length)
-    throw new Error("Unexpected call field. Read the Hub call contract.");
+  const unexpected = Object.keys(other);
+  if (unexpected.length) {
+    const safe = unexpected
+      .slice(0, 5)
+      .map((key) => boundedText(key.replace(/[\p{Cc}\p{Cf}]+/gu, " "), 40) || "(empty)")
+      .join(", ");
+    const more = unexpected.length > 5 ? ` (+${unexpected.length - 5} more)` : "";
+    throw new Error(
+      `Unexpected call field${unexpected.length === 1 ? "" : "s"}: ${safe}${more}. Allowed fields: id, input, requestId, timeoutSeconds.`,
+    );
+  }
   if (typeof id !== "string" || !id || id.length > 1024)
     throw new Error("id: expected a tool ID from search.");
   if (!input || typeof input !== "object" || Array.isArray(input))
@@ -334,6 +343,17 @@ const READBACKS: Record<string, string[]> = {
   resources: ["resources.read"],
   // A call without url reads the session's current page again without reload.
   headless: ["headless.page"],
+  pullRequests: ["pullRequests.read", "pullRequests.linked"],
+  secrets: ["secrets.list"],
+  sprints: ["sprints.get", "sprints.list"],
+  workspaces: ["workspaces.get", "workspaces.list"],
+  preferences: ["preferences.read", "preferences.status"],
+  commands: ["commands.status"],
+  ownerQuestions: ["ownerQuestions.list"],
+  mcp: ["mcp.list", "mcp.servers.list"],
+  notebook: ["notebook.get", "notebook.list"],
+  remote: ["remote.result", "remote.grants.list"],
+  work: ["tasks.list", "epics.list", "automations.list"],
 };
 const CANCELLATIONS: Record<string, string[]> = {
   "crews.start": ["crews.stop"],
@@ -360,6 +380,8 @@ const CANCELLATIONS: Record<string, string[]> = {
   "agents.reply": ["agents.cancel"],
   "browser.claim": ["browser.release"],
   "browser.recording.start": ["browser.recording.stop"],
+  "devices.open": ["devices.control.release"],
+  "devices.control.claim": ["devices.control.release"],
   "devices.recording.start": ["devices.recording.stop"],
   "browser.open": ["browser.release"],
   "browser.input": ["browser.release"],
@@ -579,7 +601,18 @@ function buildManagedToolCatalog(
           action === "terminals.create" ||
           action === "servers.ssh.execute" ||
           action === "commands.run" ||
+          /^sessions\.(start|message|cancel|configure|contextual\.create|draft)$/.test(action) ||
+          /^workspaces\.(prepare|resume|finish|close|featureClaims\.(acquire|release))$/.test(
+            action,
+          ) ||
+          /^sprints\.(create|update|start|complete|archive|plan)$/.test(action) ||
+          /^git\.(stage|unstage|commit|stash|pull|push|merge)$/.test(action) ||
           [
+            "projects.organization.patch",
+            "preferences.patch",
+            "providers.quota.refresh",
+            "commands.dispatch",
+            "ownerQuestions.answer",
             "desktop.act",
             "desktop.click",
             "desktop.setValue",
@@ -797,10 +830,14 @@ function integer(value: unknown, fallback: number, min: number, max: number) {
     );
   return value;
 }
-function textInput(value: unknown, max: number) {
+function textInput(value: unknown, max: number, field: string) {
   if (value === undefined) return "";
-  if (typeof value !== "string" || value.length > max || value.includes("\0"))
-    throw new Error("Invalid discovery text.");
+  if (typeof value !== "string")
+    throw new Error(`${field}: expected a non-empty string (at most ${max} characters).`);
+  if (value.includes("\0"))
+    throw new Error(`${field}: must not contain null bytes (at most ${max} characters).`);
+  if (value.length > max)
+    throw new Error(`${field}: must be at most ${max} characters (received ${value.length}).`);
   return value.trim();
 }
 function cursorOffset(cursor: string | undefined, key: string) {
@@ -814,6 +851,194 @@ function cursorOffset(cursor: string | undefined, key: string) {
 function nextCursor(key: string, offset: number, total: number) {
   return offset < total ? `v1:${key}:${offset}` : null;
 }
+const MAX_SEARCH_LIMIT = 25;
+
+const DESKTOP_INTENT_TOKENS = new Set([
+  "desktop",
+  "computer",
+  "gui",
+  "window",
+  "os",
+  "clipboard",
+  "native",
+  "macos",
+  "linux",
+]);
+
+const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
+  browser: [
+    "browser.preview",
+    "browser.open",
+    "browser.status",
+    "browser.frame",
+    "browser.read",
+    "browser.input",
+    "browser.release",
+    "browser.claim",
+    "browser.wait",
+    "browser.resize",
+    "browser.close",
+  ],
+  devices: [
+    "devices.open",
+    "devices.list",
+    "devices.status",
+    "devices.capture",
+    "devices.action",
+    "devices.inspect",
+    "devices.boot",
+    "devices.start",
+    "devices.preview",
+  ],
+  inbox: [
+    "inbox.list",
+    "inbox.details",
+    "inbox.result",
+    "inbox.thread",
+    "inbox.comment",
+    "inbox.review",
+    "inbox.prAction",
+  ],
+  tasks: ["tasks.list", "tasks.create", "tasks.update", "tasks.get", "tasks.start", "tasks.stop"],
+  pullRequests: [
+    "pullRequests.read",
+    "pullRequests.list",
+    "pullRequests.create",
+    "pullRequests.review",
+    "pullRequests.watch",
+    "pullRequests.checks.logs",
+    "pullRequests.merge",
+    "pullRequests.update",
+    "pullRequests.respond",
+  ],
+  git: [
+    "git.status",
+    "git.commit",
+    "git.fileDiff",
+    "git.index",
+    "git.branches",
+    "git.stage",
+    "git.unstage",
+    "git.stash",
+    "git.worktrees",
+  ],
+  sessions: [
+    "sessions.list",
+    "sessions.read",
+    "sessions.start",
+    "sessions.message",
+    "sessions.cancel",
+  ],
+  files: [
+    "files.read",
+    "files.search",
+    "files.searchContent",
+    "files.list",
+    "files.write",
+    "files.create",
+    "files.inspect",
+  ],
+  secrets: [
+    "secrets.list",
+    "secrets.request",
+    "secrets.materialize",
+    "secrets.run",
+    "secrets.revoke",
+  ],
+  automations: [
+    "automations.list",
+    "automations.get",
+    "automations.create",
+    "automations.update",
+    "automations.runNow",
+    "automations.runs",
+  ],
+  servers: [
+    "servers.list",
+    "servers.get",
+    "servers.ssh.execute",
+    "servers.ssh.status",
+    "servers.ssh.cancel",
+  ],
+  terminals: [
+    "terminals.list",
+    "terminals.create",
+    "terminals.read",
+    "terminals.write",
+    "terminals.interrupt",
+    "terminals.close",
+  ],
+  notes: ["notes.list", "notes.read", "notes.create", "notes.update", "notes.delete"],
+  crews: [
+    "crews.list",
+    "crews.start",
+    "crews.get",
+    "crews.active.list",
+    "crews.assign",
+    "crews.member.ask",
+    "crews.stop",
+  ],
+  epics: ["epics.list", "epics.get", "epics.create", "epics.update"],
+  sprints: [
+    "sprints.list",
+    "sprints.get",
+    "sprints.create",
+    "sprints.update",
+    "sprints.start",
+    "sprints.plan",
+  ],
+  devServers: [
+    "devServers.list",
+    "devServers.start",
+    "devServers.details",
+    "devServers.logs",
+    "devServers.stop",
+  ],
+  agents: [
+    "agents.options",
+    "agents.delegate",
+    "agents.consult",
+    "agents.wait",
+    "agents.reply",
+    "agents.send",
+    "agents.list",
+    "agents.cancel",
+  ],
+  desktop: [
+    "desktop.status",
+    "desktop.snapshot",
+    "desktop.windows.list",
+    "desktop.find",
+    "desktop.screenshot",
+    "desktop.click",
+    "desktop.setValue",
+    "desktop.press",
+    "desktop.act",
+    "desktop.launch",
+  ],
+  liveStream: [
+    "liveStream.status",
+    "liveStream.start",
+    "liveStream.goLive",
+    "liveStream.liveStatus",
+    "liveStream.stop",
+  ],
+  visuals: ["visuals.render", "visuals.preview"],
+  images: ["images.generate", "images.status"],
+};
+
+const CORE_ACTION_PRIORITY: ReadonlyMap<string, number> = new Map(
+  Object.values(CORE_ACTIONS_BY_FAMILY).flatMap((actions) =>
+    actions.map((action, index) => [`conversation:${action}`, index] as const),
+  ),
+);
+
+function actionPriority(entry: ManagedTool): number {
+  const explicit = CORE_ACTION_PRIORITY.get(entry.id);
+  if (explicit !== undefined) return explicit;
+  return entry.action.split(".").length <= 2 ? 100 : 200;
+}
+
 const ACTION_ALIASES: Record<string, string> = {
   "conversation:agents.options": "subagent advisor models list available delegate",
   "conversation:agents.delegate": "subagent spawn child worker background parallel",
@@ -844,12 +1069,166 @@ const ACTION_ALIASES: Record<string, string> = {
     "headless playwright puppeteer dom console eval quick check webpage",
   "conversation:logs.read": "console errors server logs browser logs",
   "conversation:logs.wait": "watch wait stream logs",
+  // pullRequests
+  "conversation:pullRequests.read":
+    "git pr github pr pull request pr checks pr details pr diff pr comments",
+  "conversation:pullRequests.list": "git pr github pr pull request list prs open prs",
+  "conversation:pullRequests.create": "git pr github pr pull request create pr open pr",
+  "conversation:pullRequests.review": "git pr github pr pull request review pr approve pr",
+  "conversation:pullRequests.merge": "git pr github pr pull request merge pr squash rebase",
+  "conversation:pullRequests.watch": "git pr github pr pull request watch pr pr checks",
+  "conversation:pullRequests.unwatch": "git pr github pr pull request unwatch pr",
+  "conversation:pullRequests.checks.logs": "git pr github pr pull request pr checks ci logs",
+  "conversation:pullRequests.checks.rerun": "git pr github pr pull request pr checks ci rerun",
+  "conversation:pullRequests.update": "git pr github pr pull request edit pr update pr",
+  "conversation:pullRequests.respond": "git pr github pr pull request comment pr reply thread",
+  "conversation:pullRequests.linked": "git pr github pr pull request linked prs",
+  "conversation:pullRequests.watches": "git pr github pr pull request watched prs",
+  "conversation:pullRequests.link": "git pr github pr pull request link pr",
+  "conversation:pullRequests.unlink": "git pr github pr pull request unlink pr",
+  "conversation:pullRequests.guide.read": "git pr github pr pull request review guide",
+  "conversation:pullRequests.guide.write": "git pr github pr pull request review guide",
+  // secrets
+  "conversation:secrets.list": "read secret secret api key token env secret password credential",
+  "conversation:secrets.request": "read secret secret api key token env secret password credential",
+  "conversation:secrets.materialize":
+    "read secret secret api key token env secret password credential",
+  "conversation:secrets.run": "secret api key token env secret password credential",
+  "conversation:secrets.revoke": "secret api key token env secret password credential delete",
+  // automations
+  "conversation:automations.list": "cron schedule recurring job scheduled task timer",
+  "conversation:automations.get": "cron schedule recurring job scheduled task timer",
+  "conversation:automations.create": "cron schedule recurring job scheduled task timer",
+  "conversation:automations.update": "cron schedule recurring job scheduled task timer edit",
+  "conversation:automations.preview": "cron schedule recurring job scheduled task timer",
+  "conversation:automations.pause": "cron schedule recurring job scheduled task timer",
+  "conversation:automations.resume": "cron schedule recurring job scheduled task timer",
+  "conversation:automations.delete": "cron schedule recurring job scheduled task timer",
+  "conversation:automations.runs": "cron schedule recurring job scheduled task timer history",
+  "conversation:automations.runNow": "cron schedule recurring job scheduled task timer trigger",
+  "conversation:automations.stopRun": "cron schedule recurring job scheduled task timer stop",
+  // tasks
+  "conversation:tasks.list": "todo board task kanban",
+  "conversation:tasks.get": "todo board task details",
+  "conversation:tasks.create": "create task new task todo board task",
+  "conversation:tasks.update": "edit task modify task todo board task",
+  "conversation:tasks.start": "run task start task board task",
+  "conversation:tasks.stop": "stop task cancel task abort task board task",
+  "conversation:tasks.retry": "retry task rerun task board task",
+  "conversation:tasks.delete": "delete task remove task board task",
+  // servers
+  "conversation:servers.list": "remote server ssh ssh host",
+  "conversation:servers.get": "remote server ssh ssh host",
+  "conversation:servers.ssh.execute": "remote server ssh execute remote ssh host run command",
+  "conversation:servers.ssh.status": "remote server ssh execute remote ssh host status",
+  "conversation:servers.ssh.cancel": "remote server ssh execute remote ssh host cancel",
+  "conversation:servers.ssh.save": "remote server ssh ssh host add",
+  "conversation:servers.ssh.remove": "remote server ssh ssh host delete",
+  // files
+  "conversation:files.search": "find file search files glob locate",
+  "conversation:files.searchContent": "find file grep search files text ripgrep",
+  "conversation:files.read": "read file view file open file",
+  "conversation:files.write": "write file edit file save file modify file",
+  "conversation:files.create": "create file write file new file",
+  "conversation:files.list": "list files directory folder",
+  "conversation:files.inspect": "stat file metadata info",
+  "conversation:files.delete": "delete file remove file",
+  "conversation:files.rename": "rename file",
+  "conversation:files.move": "move file",
+  "conversation:files.copy": "copy file",
+  // inbox
+  "conversation:inbox.list": "jira jira ticket github issue linear pr review",
+  "conversation:inbox.details": "jira jira ticket github issue linear",
+  "conversation:inbox.result": "poll result async status check",
+  "conversation:inbox.thread": "jira github issue linear comments",
+  "conversation:inbox.comment": "jira github issue linear reply",
+  "conversation:inbox.review": "pr review github review approve",
+  "conversation:inbox.reviewContext": "pr review diff context",
+  "conversation:inbox.prAction": "pr review github pr merge",
+  "conversation:inbox.jira.boards": "jira jira ticket board",
+  "conversation:inbox.jira.board": "jira jira ticket board",
+  "conversation:inbox.jira.transitions": "jira jira ticket transition status",
+  "conversation:inbox.jira.transition": "jira jira ticket transition status",
+  "conversation:inbox.jira.move": "jira jira ticket move sprint",
+  // notes
+  "conversation:notes.list": "note memo markdown note",
+  "conversation:notes.read": "note memo markdown note",
+  "conversation:notes.create": "note memo markdown note",
+  "conversation:notes.update": "note memo markdown note edit",
+  "conversation:notes.delete": "note memo markdown note",
+  // desktop
+  "conversation:desktop.status": "computer use gui window os automation",
+  "conversation:desktop.snapshot": "computer use gui window os automation accessibility",
+  "conversation:desktop.windows.list": "computer use gui window os automation",
+  "conversation:desktop.find": "computer use gui window os automation",
+  "conversation:desktop.screenshot": "computer use gui window os automation",
+  "conversation:desktop.click": "computer use gui window click os automation",
+  "conversation:desktop.setValue": "computer use gui window type input os automation",
+  "conversation:desktop.press": "computer use gui window shortcut key os automation",
+  "conversation:desktop.act": "computer use gui window click os automation",
+  "conversation:desktop.launch": "computer use gui window launch app os automation",
+  "conversation:desktop.clipboard": "computer use gui clipboard os automation",
+  "conversation:desktop.wait": "computer use gui window os automation",
+  // terminals
+  "conversation:terminals.list": "pty shell tab",
+  "conversation:terminals.create": "pty shell tab open terminal new terminal",
+  "conversation:terminals.read": "pty shell tab output",
+  "conversation:terminals.write": "pty shell tab send input",
+  "conversation:terminals.interrupt": "pty shell tab ctrl c stop",
+  "conversation:terminals.close": "pty shell tab kill terminal close terminal",
+  // crews
+  "conversation:crews.list": "team crew multi-agent specialist",
+  "conversation:crews.start": "team crew multi-agent specialist",
+  "conversation:crews.get": "team crew multi-agent specialist",
+  "conversation:crews.active.list": "team crew multi-agent specialist",
+  "conversation:crews.assign": "team crew multi-agent specialist",
+  "conversation:crews.member.ask": "team crew multi-agent specialist",
+  "conversation:crews.stop": "team crew multi-agent specialist",
+  // epics & sprints
+  "conversation:epics.list": "epic roadmap plan",
+  "conversation:epics.get": "epic roadmap plan",
+  "conversation:epics.create": "epic roadmap plan",
+  "conversation:epics.update": "epic roadmap plan edit",
+  "conversation:epics.replan": "epic roadmap plan",
+  "conversation:sprints.list": "sprint roadmap plan",
+  "conversation:sprints.get": "sprint roadmap plan",
+  "conversation:sprints.create": "sprint roadmap plan",
+  "conversation:sprints.update": "sprint roadmap plan edit",
+  "conversation:sprints.plan": "sprint roadmap plan",
+  "conversation:sprints.start": "sprint roadmap plan",
+  // git
+  "conversation:git.status": "git status changes modified",
+  "conversation:git.fileDiff": "git diff patch",
+  "conversation:git.index": "git status diff staged",
+  "conversation:git.branches": "git branch",
+  "conversation:git.worktrees": "git worktree",
+  "conversation:git.commit": "git commit",
+  "conversation:git.stage": "git stage add",
+  "conversation:git.unstage": "git unstage",
+  "conversation:git.stash": "git stash",
+  "conversation:git.pull": "git pull",
+  "conversation:git.push": "git push",
+  "conversation:git.merge": "git merge",
+  // liveStream
+  "conversation:liveStream.status": "stream obs go live tiktok live",
+  "conversation:liveStream.start": "stream obs go live tiktok live",
+  "conversation:liveStream.goLive": "stream obs go live tiktok live broadcast",
+  "conversation:liveStream.liveStatus": "stream obs go live tiktok live",
+  "conversation:liveStream.obsSetup": "stream obs go live tiktok live",
+  "conversation:liveStream.obsStream": "stream obs go live tiktok live",
+  "conversation:liveStream.stop": "stream obs go live tiktok live",
+  "conversation:liveStream.endLive": "stream obs go live tiktok live",
+  // visuals & images
+  "conversation:visuals.render": "chart diagram plot svg mermaid graph",
+  "conversation:visuals.preview": "chart diagram plot preview",
+  "conversation:images.generate": "generate image picture illustration",
+  "conversation:images.status": "generate image status",
 };
 
 function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {
-  const query = textInput(input.query, 200);
-  const family = textInput(input.family, 80);
-  const group = textInput(input.group, 30);
+  const query = textInput(input.query, 200, "query");
+  const family = textInput(input.family, 80, "family");
+  const group = textInput(input.group, 30, "group");
   if (group && !["conversation", "social", "runtime-logs", "external"].includes(group))
     throw new Error("Unsupported tool group. Omit group to search all groups.");
   const scoped = entries.filter(
@@ -859,20 +1238,36 @@ function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {
     entry.family === "desktop" ? 3 : entry.family === "browser" ? 2 : entry.external ? 1 : 0;
   if (!query) {
     const tools = [...scoped].sort(
-      (a, b) => preferenceOf(a) - preferenceOf(b) || a.id.localeCompare(b.id, "en"),
+      (a, b) =>
+        preferenceOf(a) - preferenceOf(b) ||
+        (family ? actionPriority(a) - actionPriority(b) : 0) ||
+        a.id.localeCompare(b.id, "en"),
     );
     return { tools, query, family, group };
   }
+  const queryTokens = tokenizeSearchText(query);
+  const queryHasDesktopIntent = queryTokens.some((token) => DESKTOP_INTENT_TOKENS.has(token));
   const tools = scoped
     .map((entry) => {
       const keys = [entry.id, entry.name, entry.action];
-      const { exact, score } = scoreSearchDocument(query, {
+      const { exact, score: rawScore } = scoreSearchDocument(query, {
         exactKeys: keys,
-        identity: [...keys, entry.family, ACTION_ALIASES[entry.id] ?? ""].join(" "),
+        identity: [...keys, entry.family].join(" "),
+        aliases: ACTION_ALIASES[entry.id],
         parameters: extractSchemaPropertyNames(entry.inputSchema),
         prose: `${entry.summary} ${entry.description}`,
       });
-      return { entry, score, exact, preference: preferenceOf(entry) };
+      const score =
+        rawScore > 0 && entry.family === "desktop" && !queryHasDesktopIntent
+          ? Math.max(1, rawScore - 2)
+          : rawScore;
+      return {
+        entry,
+        score,
+        exact,
+        preference: preferenceOf(entry),
+        priority: actionPriority(entry),
+      };
     })
     .filter(({ score, exact }) => exact || score > 0)
     .sort(
@@ -880,6 +1275,7 @@ function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {
         Number(b.exact) - Number(a.exact) ||
         b.score - a.score ||
         a.preference - b.preference ||
+        a.priority - b.priority ||
         a.entry.id.localeCompare(b.entry.id, "en"),
     )
     .map(({ entry }) => entry);
@@ -905,7 +1301,7 @@ export function searchManagedTools(entries: readonly ManagedTool[], input: ToolS
   const key = fingerprint([rev, "search", query, family, group]);
   const offset = cursorOffset(input.cursor, key);
   if (offset > tools.length) throw new Error("Tool cursor is out of range.");
-  const limit = Math.min(integer(input.limit, 12, 1, Number.MAX_SAFE_INTEGER), 20);
+  const limit = Math.min(integer(input.limit, 12, 1, Number.MAX_SAFE_INTEGER), MAX_SEARCH_LIMIT);
   return {
     revision: rev,
     total: tools.length,
@@ -916,23 +1312,24 @@ export function searchManagedTools(entries: readonly ManagedTool[], input: ToolS
 
 /** A compact first page can carry complete schemas. Larger ones include a compact TS signature and a describe continuation. */
 export function searchHubTools(entries: readonly ManagedTool[], input: ToolSearchInput = {}) {
-  const defaultLimit = input.family ? 10 : 8;
+  const defaultLimit = input.family ? MAX_SEARCH_LIMIT : 8;
   const page = searchManagedTools(entries, { ...input, limit: input.limit ?? defaultLimit });
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
-  let remaining = 6_000;
+  let remaining = 9_000;
   return {
     ...page,
-    tools: page.tools.map((tool) => {
+    tools: page.tools.map((tool, index) => {
       const entry = byId.get(tool.id)!;
       const size = JSON.stringify(entry.inputSchema).length;
-      if (size > remaining) {
+      const budget = index === 0 ? Math.max(remaining, 10_000) : remaining;
+      if (size > budget) {
         return {
           ...tool,
           signature: formatToolSignature(entry.action, entry.inputSchema, { maxChars: 400 }),
           describe: tool.id,
         };
       }
-      remaining -= size;
+      remaining = Math.max(0, remaining - size);
       return { ...tool, inputSchema: entry.inputSchema };
     }),
   };
@@ -949,7 +1346,7 @@ export function isPassiveManagedTool(tool: ManagedTool): boolean {
 export function pageHubConnections<
   T extends { id: string; name: string; indexed: boolean; error?: string },
 >(connections: readonly T[], cursor: string | undefined, query?: string) {
-  const search = textInput(query, 200);
+  const search = textInput(query, 200, "query");
   const entries = connections
     .filter((entry) => !entry.indexed && !entry.error)
     .sort((a, b) => rankConnectionName(b.name, search) - rankConnectionName(a.name, search));
@@ -1021,7 +1418,7 @@ function formatManagedToolAsTypeScript(
   if (tool.cancellation.length) lines.push(`// cancel: ${tool.cancellation.join(", ")}`);
   const signature = formatToolSignature(tool.action, tool.inputSchema, {
     includeDescriptions: true,
-    maxChars: 6_000,
+    maxChars: 10_000,
   });
   lines.push(`declare function ${signature}: Promise<unknown>;`);
   return lines.join("\n");
@@ -1070,7 +1467,7 @@ export function managedToolStatus(entries: readonly ManagedTool[], input: ToolSt
   ]);
   const offset = cursorOffset(input.cursor, key);
   if (offset > tools.length) throw new Error("Tool cursor is out of range.");
-  const limit = Math.min(integer(input.limit, 12, 1, Number.MAX_SAFE_INTEGER), 20);
+  const limit = Math.min(integer(input.limit, 12, 1, Number.MAX_SAFE_INTEGER), MAX_SEARCH_LIMIT);
   return {
     revision: rev,
     total: tools.length,

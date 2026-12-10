@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import { replaceEqualDeep } from "@tanstack/react-query";
+import { localHostIdentity } from "./localHostState";
+import { notifyRemoteRecovered } from "./remoteHealth";
 
 export type BundledHostStatus = {
   state: string;
@@ -69,7 +71,12 @@ function subscribeBundledHost(listener: BundledHostListener): () => void {
  */
 export async function updateBundledHostNow(): Promise<BundledHostStatus | null> {
   try {
-    return await invoke<BundledHostStatus | null>("local_host_bundle_update");
+    const result = await invoke<BundledHostStatus | null>("local_host_bundle_update");
+    if (result?.state !== "failed" && result?.state !== "deferred") {
+      const environmentId = localHostIdentity()?.environmentId;
+      if (environmentId) notifyRemoteRecovered(environmentId);
+    }
+    return result;
   } finally {
     if (bundledHostListeners.size) void loadBundledHost();
   }

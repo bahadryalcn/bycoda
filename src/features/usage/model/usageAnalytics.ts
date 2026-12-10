@@ -1,11 +1,20 @@
 import { modelDisplayName } from "../../sessions/public/modelDisplayName";
 import { pathKey, projectName } from "../../../shared/lib/paths";
+import type {
+  UsageAccountKind,
+  UsageActorKind,
+  UsageLedgerRollupRow,
+  UsageLedgerSessionRow,
+} from "../../../shared/model/host-contracts/usage-ledger";
 import {
   rowCost,
   type AccountUsage,
+  type UsageMachine,
   type UsagePricing,
   type UsageRow,
 } from "../../providers/model/providerUsage";
+
+export type { UsageAccountKind, UsageActorKind };
 
 export type UsageMetric =
   | "cost"
@@ -15,13 +24,22 @@ export type UsageMetric =
   | "cacheRead"
   | "cacheWrite"
   | "duration";
-export type UsageDimension = "provider" | "account" | "model" | "project" | "machine";
+export type UsageDimension =
+  | "provider"
+  | "account"
+  | "accountKind"
+  | "actorKind"
+  | "model"
+  | "project"
+  | "machine";
 export type UsageResolution = "15m" | "hour" | "day" | "week";
 export type UsageWindow = { start: number; end: number };
 export type UsageFilters = Record<UsageDimension | "group", string[]>;
 export const emptyUsageFilters = (): UsageFilters => ({
   provider: [],
   account: [],
+  accountKind: [],
+  actorKind: [],
   model: [],
   project: [],
   machine: [],
@@ -29,6 +47,32 @@ export const emptyUsageFilters = (): UsageFilters => ({
 });
 /** This computer in the `machine` dimension. The label is an English constant `usageLabel` translates. */
 export const LOCAL_USAGE_MACHINE = { id: "local", label: "This machine" } as const;
+
+const ACCOUNT_KIND_LABELS: Record<UsageAccountKind, string> = {
+  personal: "Personal",
+  work: "Work",
+  shared: "Shared",
+};
+
+const ACTOR_KIND_LABELS: Record<UsageActorKind, string> = {
+  main: "Main",
+  provider_subagent: "Provider subagent",
+  delegated: "Delegated",
+  crew: "Crew",
+  task: "Task",
+  automation: "Automation",
+};
+
+/** Human-readable label for a provider account kind (`Personal`, `Work`, or `Shared`). */
+export function accountKindLabel(kind: UsageAccountKind): string {
+  return ACCOUNT_KIND_LABELS[kind];
+}
+
+/** Human-readable label for an execution actor kind. */
+export function actorKindLabel(kind: UsageActorKind): string {
+  return ACTOR_KIND_LABELS[kind];
+}
+
 export type UsageValues = Record<UsageMetric, number>;
 export const zeroUsage = (): UsageValues => ({
   cost: 0,
@@ -45,6 +89,10 @@ export type UsageSample = UsageValues & {
   provider: string;
   account: string;
   accountLabel: string;
+  accountKind?: UsageAccountKind;
+  accountKindLabel?: string;
+  actorKind?: UsageActorKind;
+  actorKindLabel?: string;
   model: string;
   project: string;
   projectLabel: string;
@@ -95,13 +143,50 @@ export type UsageSessionRow = UsageValues & {
   unpricedTurns: number;
 };
 
+export type UsageSessionMetrics = UsageValues & {
+  turns: number;
+  timedTurns: number;
+  meteredTurns: number;
+  unpricedTurns: number;
+};
+
+export type UsageSessionTreeNode = {
+  key: string;
+  sessionId: string;
+  parentSessionId: string | null;
+  title: string;
+  subagentLabel: string | null;
+  project: string;
+  projectLabel: string;
+  group: string;
+  groupLabel: string;
+  provider: string;
+  account: string;
+  accountLabel: string;
+  accountKind: UsageAccountKind;
+  accountKindLabel: string;
+  actorKind: UsageActorKind;
+  actorKindLabel: string;
+  model: string;
+  machine: string;
+  machineLabel: string;
+  startedAt: number;
+  lastActivityAt: number;
+  /** True when `parentSessionId` is set but the parent session is absent from the filtered tree. */
+  orphaned: boolean;
+  own: UsageSessionMetrics;
+  total: UsageSessionMetrics;
+  children: UsageSessionTreeNode[];
+};
+
 export function usageSamples(
   usage: readonly AccountUsage[],
   pricing: UsagePricing,
   groupFor: (path: string) => { id: string; name: string } | null,
 ): UsageSample[] {
-  return usage.flatMap(({ account, rows, machine = LOCAL_USAGE_MACHINE }) =>
-    rows.map((row) => {
+  return usage.flatMap(({ account, rows, machine = LOCAL_USAGE_MACHINE }) => {
+    const kind: UsageAccountKind = account.kind ?? "personal";
+    return rows.map((row) => {
       const group = groupFor(row.project);
       const cost = rowCost(row, pricing);
       return {
@@ -111,6 +196,10 @@ export function usageSamples(
         provider: account.provider,
         account: `${account.provider}:${account.id}`,
         accountLabel: account.label,
+        accountKind: kind,
+        accountKindLabel: accountKindLabel(kind),
+        actorKind: "main" as const,
+        actorKindLabel: actorKindLabel("main"),
         model: row.model,
         project: row.project ? pathKey(row.project) : "",
         projectLabel: row.project ? projectName(row.project) : "Unknown folder",
@@ -126,16 +215,108 @@ export function usageSamples(
         cost: cost ?? 0,
         priced: cost !== null,
       };
-    }),
-  );
+    });
+  });
+}
+
+function ledgerAccountKeyAndLabel(
+  provider: string,
+  accountId: string,
+  accountLabel: string,
+  machine: UsageMachine,
+): { account: string; accountLabel: string } {
+  const isLocal = machine.id === LOCAL_USAGE_MACHINE.id;
+  const baseLabel = accountLabel || (accountId === "default" ? "Default account" : accountId);
+  return {
+    account: isLocal ? `${provider}:${accountId}` : `${provider}:${machine.id}/${accountId}`,
+    accountLabel: isLocal ? baseLabel : `${machine.label} · ${baseLabel}`,
+  };
+}
+
+/** Converts Host SQLite 15-minute ledger rollups into unified `UsageSample` items carrying tokens, cost, and duration. */
+export function ledgerRollupSamples(
+  rollups: readonly UsageLedgerRollupRow[],
+  pricing: UsagePricing,
+  groupFor: (path: string) => { id: string; name: string } | null,
+  machine: UsageMachine = LOCAL_USAGE_MACHINE,
+): UsageSample[] {
+  return rollups.map((row) => {
+    const group = groupFor(row.project);
+    const cacheWrite = row.cacheWrite5m + row.cacheWrite1h;
+    const tokens = row.input + row.output + row.cacheRead + cacheWrite;
+    const cost = rowCost(
+      {
+        slot: row.slot,
+        model: row.model,
+        project: row.project,
+        input: row.input,
+        output: row.output,
+        cacheRead: row.cacheRead,
+        cacheWrite5m: row.cacheWrite5m,
+        cacheWrite1h: row.cacheWrite1h,
+      },
+      pricing,
+    );
+    const source: UsageSample["source"] = row.meteredTurns > 0 || tokens > 0 ? "logs" : "duration";
+    const accountKind: UsageAccountKind = row.accountKind ?? "personal";
+    const actorKind: UsageActorKind = row.actorKind ?? "main";
+    const identity = ledgerAccountKeyAndLabel(
+      row.provider,
+      row.accountId,
+      row.accountLabel,
+      machine,
+    );
+    return {
+      ...zeroUsage(),
+      source,
+      at: row.slot * 1000,
+      provider: row.provider,
+      account: identity.account,
+      accountLabel: identity.accountLabel,
+      accountKind,
+      accountKindLabel: accountKindLabel(accountKind),
+      actorKind,
+      actorKindLabel: actorKindLabel(actorKind),
+      model: row.model,
+      project: row.project ? pathKey(row.project) : "",
+      projectLabel: row.project ? projectName(row.project) : "Unknown folder",
+      group: group?.id ?? "",
+      groupLabel: group?.name ?? "Not in a group",
+      machine: machine.id,
+      machineLabel: machine.label,
+      input: row.input,
+      output: row.output,
+      cacheRead: row.cacheRead,
+      cacheWrite,
+      tokens,
+      cost: cost ?? 0,
+      duration: row.durationMs,
+      priced: source === "duration" || tokens === 0 ? true : cost !== null,
+    };
+  });
+}
+
+function sampleDimensionKey(
+  sample: Pick<
+    UsageSample,
+    "provider" | "account" | "accountKind" | "actorKind" | "model" | "project" | "group" | "machine"
+  >,
+  key: keyof UsageFilters,
+): string {
+  if (key === "accountKind") return sample.accountKind ?? "personal";
+  if (key === "actorKind") return sample.actorKind ?? "main";
+  return sample[key];
 }
 
 export function matchesUsage(
-  sample: Pick<UsageSample, "provider" | "account" | "model" | "project" | "group" | "machine">,
+  sample: Pick<
+    UsageSample,
+    "provider" | "account" | "accountKind" | "actorKind" | "model" | "project" | "group" | "machine"
+  >,
   filters: UsageFilters,
 ): boolean {
   return (Object.keys(filters) as (keyof UsageFilters)[]).every(
-    (key) => !filters[key].length || filters[key].includes(sample[key]),
+    (key) => !filters[key].length || filters[key].includes(sampleDimensionKey(sample, key)),
   );
 }
 
@@ -167,17 +348,21 @@ export function usageBreakdown(
 ): UsageBreakdown[] {
   const rows = new Map<string, UsageBreakdown>();
   for (const sample of samples) {
-    const key = sample[dimension];
+    const key = sampleDimensionKey(sample, dimension);
     const label =
       dimension === "account"
         ? sample.accountLabel
-        : dimension === "machine"
-          ? sample.machineLabel
-          : dimension === "project"
-            ? sample.projectLabel
-            : dimension === "model"
-              ? modelDisplayName(key, sample.provider)
-              : key;
+        : dimension === "accountKind"
+          ? (sample.accountKindLabel ?? accountKindLabel(key as UsageAccountKind))
+          : dimension === "actorKind"
+            ? (sample.actorKindLabel ?? actorKindLabel(key as UsageActorKind))
+            : dimension === "machine"
+              ? sample.machineLabel
+              : dimension === "project"
+                ? sample.projectLabel
+                : dimension === "model"
+                  ? modelDisplayName(key, sample.provider)
+                  : key;
     const row = rows.get(key) ?? {
       ...zeroUsage(),
       key,
@@ -189,7 +374,7 @@ export function usageBreakdown(
     };
     addUsage(row, sample);
     if (sample.source === "logs") row.logSamples++;
-    else row.timedSamples++;
+    if (sample.duration > 0 || sample.source === "duration") row.timedSamples++;
     if (!sample.priced) row.unpricedTokens += sample.tokens;
     rows.set(key, row);
   }
@@ -262,17 +447,19 @@ export function usageBuckets(
   resolution: UsageResolution,
   dimension: UsageDimension,
   metric: UsageMetric,
+  maxSeries = Number.POSITIVE_INFINITY,
 ): { buckets: UsageBucket[]; series: UsageBreakdown[] } {
   const ranked = usageBreakdown(samples, dimension, metric);
-  const series = ranked.slice(0, 5);
-  if (ranked.length > 5)
+  const capped = Number.isFinite(maxSeries) && maxSeries >= 0 && ranked.length > maxSeries;
+  const series = capped ? ranked.slice(0, maxSeries) : [...ranked];
+  if (capped)
     series.push({
-      ...usageTotals(ranked.slice(5)),
+      ...usageTotals(ranked.slice(maxSeries)),
       key: "__other",
       label: "Other",
-      unpricedTokens: ranked.slice(5).reduce((n, r) => n + r.unpricedTokens, 0),
-      logSamples: ranked.slice(5).reduce((n, r) => n + r.logSamples, 0),
-      timedSamples: ranked.slice(5).reduce((n, r) => n + r.timedSamples, 0),
+      unpricedTokens: ranked.slice(maxSeries).reduce((n, r) => n + r.unpricedTokens, 0),
+      logSamples: ranked.slice(maxSeries).reduce((n, r) => n + r.logSamples, 0),
+      timedSamples: ranked.slice(maxSeries).reduce((n, r) => n + r.timedSamples, 0),
     });
   const keys = new Set(series.map((s) => s.key));
   const buckets: UsageBucket[] = [];
@@ -307,7 +494,8 @@ export function usageBuckets(
   for (const sample of samples) {
     const row = byStart.get(bucketStart(sample.at, resolution));
     if (!row || sample.at < window.start || sample.at >= window.end) continue;
-    const key = keys.has(sample[dimension]) ? sample[dimension] : "__other";
+    const dimKey = sampleDimensionKey(sample, dimension);
+    const key = keys.has(dimKey) ? dimKey : "__other";
     addUsage(row, sample);
     addUsage((row.series[key] ??= zeroUsage()), sample);
   }
@@ -322,6 +510,8 @@ export function turnDimensions(
   return {
     provider: turn.provider,
     account: `${turn.provider}:${turn.accountId || "default"}`,
+    accountKind: "personal" as UsageAccountKind,
+    actorKind: "main" as UsageActorKind,
     model: turn.model,
     project: turn.project ? pathKey(turn.project) : "",
     group: group?.id ?? "",
@@ -330,7 +520,7 @@ export function turnDimensions(
   };
 }
 
-/** Converts supported provider turn counters into disjoint token buckets. */
+/** Converts provider turn counters into disjoint token buckets. */
 export function meteredTurnUsage(turn: UsageTurn, pricing: UsagePricing) {
   const { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens } = turn;
   const cacheRead = cacheReadTokens ?? 0;
@@ -338,10 +528,7 @@ export function meteredTurnUsage(turn: UsageTurn, pricing: UsagePricing) {
   if (
     inputTokens == null ||
     outputTokens == null ||
-    ![inputTokens, outputTokens, cacheRead, cacheWrite].every(
-      (n) => Number.isFinite(n) && n >= 0,
-    ) ||
-    !["claude", "codex"].includes(turn.provider)
+    ![inputTokens, outputTokens, cacheRead, cacheWrite].every((n) => Number.isFinite(n) && n >= 0)
   )
     return null;
   const input = Math.max(0, inputTokens - (turn.provider === "codex" ? cacheRead : 0));
@@ -380,6 +567,8 @@ export function durationSamples(
         ...dims,
         at: start,
         accountLabel: turn.accountId || "Default account",
+        accountKindLabel: accountKindLabel(dims.accountKind),
+        actorKindLabel: actorKindLabel(dims.actorKind),
         projectLabel: projectName(turn.project),
         groupLabel: groupFor(turn.project)?.name ?? "Not in a group",
         machineLabel: LOCAL_USAGE_MACHINE.label,
@@ -449,6 +638,164 @@ export function sessionUsage(
     sessions.set(turn.sessionId, row);
   }
   return [...sessions.values()].sort((a, b) => b.duration - a.duration || b.tokens - a.tokens);
+}
+
+function addSessionMetrics(target: UsageSessionMetrics, source: UsageSessionMetrics) {
+  addUsage(target, source);
+  target.turns += source.turns;
+  target.timedTurns += source.timedTurns;
+  target.meteredTurns += source.meteredTurns;
+  target.unpricedTurns += source.unpricedTurns;
+}
+
+/**
+ * Groups ledger sessions into a Parent -> Subagent tree and computes both `own` and `total`
+ * (own + descendants) metrics for each node. Orphaned child sessions whose parent is outside the
+ * window or filtered out become top-level nodes keeping their `actorKind` and `orphaned: true`.
+ */
+export function buildSessionTree(
+  sessions: readonly UsageLedgerSessionRow[],
+  filters: UsageFilters,
+  pricing: UsagePricing,
+  groupFor: (path: string) => { id: string; name: string } | null,
+  machine: UsageMachine = LOCAL_USAGE_MACHINE,
+): UsageSessionTreeNode[] {
+  const isLocal = machine.id === LOCAL_USAGE_MACHINE.id;
+  const nodesById = new Map<string, UsageSessionTreeNode>();
+  const parentLink = new Map<string, string | null>();
+
+  for (const row of sessions) {
+    const group = groupFor(row.project);
+    const project = row.project ? pathKey(row.project) : "";
+    const identity = ledgerAccountKeyAndLabel(
+      row.provider,
+      row.accountId,
+      row.accountLabel,
+      machine,
+    );
+    const accountKind: UsageAccountKind = row.accountKind ?? "personal";
+    const actorKind: UsageActorKind = row.actorKind ?? "main";
+    const dims = {
+      provider: row.provider,
+      account: identity.account,
+      accountKind,
+      actorKind,
+      model: row.model,
+      project,
+      group: group?.id ?? "",
+      machine: machine.id,
+    };
+    if (!matchesUsage(dims, filters)) continue;
+
+    const cacheWrite = row.cacheWrite5m + row.cacheWrite1h;
+    const tokens = row.input + row.output + row.cacheRead + cacheWrite;
+    const cost = rowCost(
+      {
+        slot: Math.floor(row.startedAt / 1000),
+        model: row.model,
+        project: row.project,
+        input: row.input,
+        output: row.output,
+        cacheRead: row.cacheRead,
+        cacheWrite5m: row.cacheWrite5m,
+        cacheWrite1h: row.cacheWrite1h,
+      },
+      pricing,
+    );
+    const own: UsageSessionMetrics = {
+      cost: cost ?? 0,
+      tokens,
+      input: row.input,
+      output: row.output,
+      cacheRead: row.cacheRead,
+      cacheWrite,
+      duration: row.durationMs,
+      turns: row.turns,
+      timedTurns: row.timedTurns,
+      meteredTurns: row.meteredTurns,
+      unpricedTurns:
+        cost === null && (row.meteredTurns > 0 || tokens > 0) ? Math.max(1, row.meteredTurns) : 0,
+    };
+
+    const existing = nodesById.get(row.sessionId);
+    if (existing) {
+      addSessionMetrics(existing.own, own);
+      existing.startedAt = Math.min(existing.startedAt, row.startedAt);
+      existing.lastActivityAt = Math.max(existing.lastActivityAt, row.lastActivityAt);
+      continue;
+    }
+
+    nodesById.set(row.sessionId, {
+      key: isLocal ? row.sessionId : `${machine.id}/${row.sessionId}`,
+      sessionId: row.sessionId,
+      parentSessionId: row.parentSessionId,
+      title: row.title,
+      subagentLabel: row.subagentLabel,
+      project,
+      projectLabel: row.project ? projectName(row.project) : "Unknown folder",
+      group: group?.id ?? "",
+      groupLabel: group?.name ?? "Not in a group",
+      provider: row.provider,
+      account: identity.account,
+      accountLabel: identity.accountLabel,
+      accountKind,
+      accountKindLabel: accountKindLabel(accountKind),
+      actorKind,
+      actorKindLabel: actorKindLabel(actorKind),
+      model: row.model,
+      machine: machine.id,
+      machineLabel: machine.label,
+      startedAt: row.startedAt,
+      lastActivityAt: row.lastActivityAt,
+      orphaned: false,
+      own,
+      total: { ...own },
+      children: [],
+    });
+    parentLink.set(row.sessionId, row.parentSessionId);
+  }
+
+  const createsCycle = (childId: string, parentId: string): boolean => {
+    let cursor: string | null | undefined = parentId;
+    const seen = new Set<string>([childId]);
+    while (cursor) {
+      if (seen.has(cursor)) return true;
+      seen.add(cursor);
+      cursor = parentLink.get(cursor);
+    }
+    return false;
+  };
+
+  const roots: UsageSessionTreeNode[] = [];
+  for (const node of nodesById.values()) {
+    const parentId = node.parentSessionId;
+    const parent =
+      parentId && parentId !== node.sessionId && !createsCycle(node.sessionId, parentId)
+        ? nodesById.get(parentId)
+        : undefined;
+    if (parent) {
+      parent.children.push(node);
+    } else {
+      node.orphaned = Boolean(parentId);
+      roots.push(node);
+    }
+  }
+
+  const compareNodes = (a: UsageSessionTreeNode, b: UsageSessionTreeNode) =>
+    b.total.duration - a.total.duration ||
+    b.total.tokens - a.total.tokens ||
+    b.total.cost - a.total.cost ||
+    b.startedAt - a.startedAt;
+
+  const finalize = (node: UsageSessionTreeNode): UsageSessionTreeNode => {
+    node.children = node.children.map(finalize).sort(compareNodes);
+    const total: UsageSessionMetrics = { ...node.own };
+    for (const child of node.children) addSessionMetrics(total, child.total);
+    node.total = total;
+    return node;
+  };
+
+  return roots.map(finalize).sort(compareNodes);
 }
 
 export function previousUsageWindow(window: UsageWindow): UsageWindow {

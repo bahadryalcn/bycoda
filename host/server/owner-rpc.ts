@@ -6,6 +6,7 @@ import {
   type RequestTrace,
 } from "../diagnostics/request-trace";
 import { HARNESS_COMMAND_METHOD } from "../../src/shared/model/host-contracts/harness-command";
+import { HOST_USAGE_LEDGER_QUERY_METHOD } from "../../src/shared/model/host-contracts/usage-ledger";
 import { WORKSPACE_COMMANDS } from "../workspaces/workspace-commands";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
@@ -547,6 +548,7 @@ const handlers: Record<
   "usage.quotaHistory.read": handleUsageRpc,
   "usage.quotaHistory.import": handleUsageRpc,
   "usage.rows.read": handleUsageRpc,
+  [HOST_USAGE_LEDGER_QUERY_METHOD]: handleUsageRpc,
   ...Object.fromEntries(
     PULL_REQUESTS_OWNER_METHODS.map((method) => [method, handlePullRequestsRpc]),
   ),

@@ -53,7 +53,12 @@ export const PROJECT_MANAGEMENT_TOOLS = {
   "projects.organization.patch": object(
     {
       requestId: text,
-      expectedRevision: { type: "string", pattern: "^[a-f0-9]{64}$" },
+      expectedRevision: {
+        type: "string",
+        pattern: "^[a-f0-9]{64}$",
+        description:
+          "64-character hex revision from projects.organization.read; rejects stale concurrent edits.",
+      },
       change: {
         type: "object",
         description:

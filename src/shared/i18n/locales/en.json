@@ -16729,5 +16729,15 @@
   "What to apply": "What to apply",
   "Apply without image": "Apply without image",
   "Save without image": "Save without image",
-  "Could not download the background image. Nothing was changed.": "Could not download the background image. Nothing was changed."
+  "Could not download the background image. Nothing was changed.": "Could not download the background image. Nothing was changed.",
+  "Main": "Main",
+  "Provider subagent": "Provider subagent",
+  "Delegated": "Delegated",
+  "Agent role": "Agent role",
+  "1 subagent": "1 subagent",
+  "{p0} subagents": "{p0} subagents",
+  "own {p0}": "own {p0}",
+  "Whole period": "Whole period",
+  "Usage is limited to its newest records. Select a shorter interval.": "Usage is limited to its newest records. Select a shorter interval.",
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them."
 }

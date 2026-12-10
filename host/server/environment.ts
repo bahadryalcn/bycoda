@@ -26,6 +26,7 @@ import {
 } from "../../src/shared/model/host-contracts/native-devices";
 import { DELEGATION_MESSAGES_STREAM } from "../../src/shared/model/host-contracts/delegation";
 import { HOST_USAGE_ROWS } from "../../src/shared/model/host-contracts/usage-rows";
+import { HOST_USAGE_LEDGER_CAPABILITY } from "../../src/shared/model/host-contracts/usage-ledger";
 import {
   PULL_REQUESTS_GUIDE_CAPABILITY,
   PULL_REQUESTS_SERVICE_CAPABILITY,
@@ -202,7 +203,8 @@ export function createEnvironmentRuntime(
         "native.delivery.epochs.v2",
         "native.delivery.epochs.gaps.v1",
         "transport.ws.workspaces.cleanup.v1",
-        // Install start, progress and cancel for decision models (owner RPC; see the contract).
+        // Decision models CRUD and install control (owner RPC; see the contract).
+        "decisionModels.v1",
         DECISION_INSTALL_CAPABILITY,
         ...(dependencies.buildIdentity ? ["build.identity.v1"] : []),
         // Offered only while a desktop window that can verify the password is beating.
@@ -388,6 +390,7 @@ export function createEnvironmentRuntime(
         "usage.planShare.v1",
         "usage.quotaHistory.v1",
         HOST_USAGE_ROWS,
+        HOST_USAGE_LEDGER_CAPABILITY,
         COMPOSER_DRAFTS_CAPABILITY,
         SESSION_REMINDERS_CAPABILITY,
         NOTES_ASSETS_CAPABILITY,

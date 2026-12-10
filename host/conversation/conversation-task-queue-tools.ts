@@ -1,8 +1,19 @@
 import type { HostTasks } from "../tasks/tasks";
 import type { RuntimeLogPrincipal } from "../execution/runtime-log-tools";
 
-const id = { type: "string", minLength: 1, maxLength: 64, pattern: "^[A-Za-z0-9_-]+$" };
-const version = { type: "integer", minimum: 0 };
+const id = {
+  type: "string",
+  minLength: 1,
+  maxLength: 64,
+  pattern: "^[A-Za-z0-9_-]+$",
+  description: "Task ID from tasks.list or tasks.get.",
+};
+const version = {
+  type: "integer",
+  minimum: 0,
+  description:
+    "Last updatedAt epoch timestamp from tasks.get or tasks.list; prevents stale concurrent updates.",
+};
 const revision = {
   type: "object",
   properties: { taskId: id, expectedUpdatedAt: version },
@@ -13,7 +24,16 @@ export const TASK_QUEUE_TOOLS = {
   "tasks.queue.pause": revision,
   "tasks.reorder": {
     type: "object",
-    properties: { order: { type: "array", minItems: 1, maxItems: 100, items: revision } },
+    properties: {
+      order: {
+        type: "array",
+        minItems: 1,
+        maxItems: 100,
+        items: revision,
+        description:
+          "Ordered list of 1 to 100 To do or queued task revisions ({taskId, expectedUpdatedAt}).",
+      },
+    },
     required: ["order"],
     additionalProperties: false,
   },
@@ -21,10 +41,13 @@ export const TASK_QUEUE_TOOLS = {
 export type TaskQueueTool = keyof typeof TASK_QUEUE_TOOLS;
 export const isTaskQueueTool = (action: string): action is TaskQueueTool =>
   Object.hasOwn(TASK_QUEUE_TOOLS, action);
-export const describeTaskQueueTool = (action: string): string | undefined =>
-  isTaskQueueTool(action)
-    ? "Manage this project's pending task order using versions read from tasks.get/list. queue.pause returns only a never-started queued task to To do. reorder sets relative order of up to 100 To do/queued tasks. The calling task/reviewer cannot manage itself. Does not start, complete, merge, delete or discard task work."
-    : undefined;
+export const describeTaskQueueTool = (action: string): string | undefined => {
+  if (action === "tasks.queue.pause")
+    return "Return a never-started queued task to To do using its expectedUpdatedAt version from tasks.get or tasks.list. The calling task or reviewer cannot pause itself. Does not cancel active runs, delete tasks or discard work.";
+  if (action === "tasks.reorder")
+    return "Reorder up to 100 To do or queued tasks in this project using expectedUpdatedAt versions from tasks.get or tasks.list. The calling task or reviewer cannot reorder itself. Does not start, complete, merge or discard task work.";
+  return undefined;
+};
 
 export class ConversationTaskQueueTools {
   constructor(private readonly tasks: Pick<HostTasks, "get" | "reorder" | "move">) {}

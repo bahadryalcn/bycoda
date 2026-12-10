@@ -175,9 +175,12 @@ describe("device boundaries", () => {
       deviceActionArgs({ type: "waitForText", text: "Ready", timeoutMs: 120001 }),
     ).toThrow("Invalid");
   });
-  it("installs agent control on first use before using the Windows Android SDK without an agent daemon", async () => {
+  it("runs Windows Android control directly through adb without installing agent-device", async () => {
+    const sdk = await mkdtemp(join(tmpdir(), "bycoda-win-android-sdk-"));
+    await mkdir(join(sdk, "platform-tools"), { recursive: true });
+    await writeFile(join(sdk, "platform-tools", "adb.exe"), "");
     const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
-      env: { ANDROID_HOME: "C:/existing-sdk" },
+      env: { ANDROID_HOME: sdk },
       platform: "win32",
     });
     const list = vi.spyOn(host, "list").mockResolvedValue({
@@ -197,12 +200,10 @@ describe("device boundaries", () => {
       .spyOn(host as unknown as { installed: () => Promise<boolean> }, "installed")
       .mockResolvedValue(false);
     const command = vi.spyOn(deviceProcesses, "deviceCommand").mockResolvedValue("");
-    const install = vi
-      .spyOn(host as unknown as { installTools: () => Promise<void> }, "installTools")
-      .mockImplementation(async () => {
-        expect(command).not.toHaveBeenCalled();
-        installed.mockResolvedValue(true);
-      });
+    const install = vi.spyOn(
+      host as unknown as { installTools: () => Promise<void> },
+      "installTools",
+    );
     try {
       await expect(host.action("emulator-5554", { type: "home" })).resolves.toContain(
         '"success":true',
@@ -216,7 +217,8 @@ describe("device boundaries", () => {
         "keyevent",
         "KEYCODE_HOME",
       ]);
-      expect(install).toHaveBeenCalledWith(["agent"], undefined);
+      expect(install).not.toHaveBeenCalled();
+      expect(installed).not.toHaveBeenCalled();
       expect(command).toHaveBeenCalledTimes(1);
       await host.dispose();
       expect(command).toHaveBeenCalledTimes(1);
@@ -225,6 +227,7 @@ describe("device boundaries", () => {
       install.mockRestore();
       installed.mockRestore();
       list.mockRestore();
+      await rm(sdk, { recursive: true, force: true });
     }
   });
   it("starts Windows hubs with Android-only discovery and preserves both platforms on Mac", async () => {
@@ -429,9 +432,12 @@ describe("device boundaries", () => {
     }
   });
   it("keeps slow native results visible while resolving selected devices authoritatively", async () => {
+    const sdk = await mkdtemp(join(tmpdir(), "bycoda-mac-slow-sdk-"));
+    await mkdir(join(sdk, "platform-tools"), { recursive: true });
+    await writeFile(join(sdk, "platform-tools", "adb"), "");
     vi.useFakeTimers();
     const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
-      env: { ANDROID_HOME: "/existing-sdk" },
+      env: { ANDROID_HOME: sdk },
       platform: "darwin",
     });
     Object.assign(host, { origin: "http://127.0.0.1:12345" });
@@ -531,6 +537,7 @@ describe("device boundaries", () => {
       fetch.mockRestore();
       status.mockRestore();
       vi.useRealTimers();
+      await rm(sdk, { recursive: true, force: true });
     }
   });
   it("reconciles a fast hub target with authoritative native absence before selection", async () => {
@@ -589,6 +596,8 @@ describe("device boundaries", () => {
   });
   it("discovers Windows AVDs through native executables without avdmanager.bat", async () => {
     const directory = await mkdtemp(join(tmpdir(), "bycoda-windows-sdk-test-"));
+    await mkdir(join(directory, "platform-tools"), { recursive: true });
+    await writeFile(join(directory, "platform-tools", "adb.exe"), "");
     await mkdir(join(directory, "emulator"));
     await writeFile(join(directory, "emulator", "emulator.exe"), "");
     const host = new DeviceHost(directory, {
@@ -656,8 +665,11 @@ describe("device boundaries", () => {
     }
   });
   it("reports only the adb failure, not the hub avdmanager error, when Windows discovery fails", async () => {
+    const sdk = await mkdtemp(join(tmpdir(), "bycoda-win-fail-sdk-"));
+    await mkdir(join(sdk, "platform-tools"), { recursive: true });
+    await writeFile(join(sdk, "platform-tools", "adb.exe"), "");
     const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
-      env: { ANDROID_HOME: "C:/missing-sdk", PATH: "original" },
+      env: { ANDROID_HOME: sdk, PATH: "original" },
       platform: "win32",
     });
     Object.assign(host, { origin: "http://127.0.0.1:12345" });
@@ -685,11 +697,15 @@ describe("device boundaries", () => {
       command.mockRestore();
       fetch.mockRestore();
       status.mockRestore();
+      await rm(sdk, { recursive: true, force: true });
     }
   });
   it("discovers connected Windows phones despite a hub 503 and captures directly through adb", async () => {
+    const sdk = await mkdtemp(join(tmpdir(), "bycoda-win-phone-sdk-"));
+    await mkdir(join(sdk, "platform-tools"), { recursive: true });
+    await writeFile(join(sdk, "platform-tools", "adb.exe"), "");
     const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
-      env: { ANDROID_HOME: "C:/existing-sdk" },
+      env: { ANDROID_HOME: sdk },
       platform: "win32",
     });
     Object.assign(host, { origin: "http://127.0.0.1:12345" });
@@ -741,11 +757,15 @@ describe("device boundaries", () => {
       command.mockRestore();
       fetch.mockRestore();
       status.mockRestore();
+      await rm(sdk, { recursive: true, force: true });
     }
   });
   it("captures a viewer frame from raw adb pixels, scaled with its device size", async () => {
+    const sdk = await mkdtemp(join(tmpdir(), "bycoda-win-raw-sdk-"));
+    await mkdir(join(sdk, "platform-tools"), { recursive: true });
+    await writeFile(join(sdk, "platform-tools", "adb.exe"), "");
     const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
-      env: { ANDROID_HOME: "C:/existing-sdk" },
+      env: { ANDROID_HOME: sdk },
       platform: "win32",
     });
     Object.assign(host, { origin: "http://127.0.0.1:12345" });
@@ -786,6 +806,7 @@ describe("device boundaries", () => {
       command.mockRestore();
       fetch.mockRestore();
       status.mockRestore();
+      await rm(sdk, { recursive: true, force: true });
     }
   });
   it("refreshes the frame immediately after a device action", async () => {
@@ -976,6 +997,98 @@ describe("device boundaries", () => {
       fetch.mockRestore();
       installed.mockRestore();
       status.mockRestore();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+  it("resolves bundled npm from this.baseDir/runtime before global host runtime", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bycoda-device-runtime-npm-"));
+    const sdk = join(directory, "sdk");
+    await mkdir(join(sdk, "platform-tools"), { recursive: true });
+    await writeFile(join(sdk, "platform-tools", "adb.exe"), "");
+    const bundledNpm = join(directory, "runtime", "node_modules", "npm", "bin", "npm-cli.js");
+    await mkdir(join(directory, "runtime", "node_modules", "npm", "bin"), { recursive: true });
+    await writeFile(bundledNpm, "");
+    const host = new DeviceHost(directory, {
+      platform: "win32",
+      nodePath: join(directory, "isolated-node", "node.exe"),
+      env: { ANDROID_HOME: sdk, PATH: "" },
+    });
+    const command = vi
+      .spyOn(deviceProcesses, "deviceCommand")
+      .mockImplementation(async (_exe, args, options) => {
+        if (args[0] === bundledNpm && options?.cwd) {
+          const entry = join(
+            options.cwd,
+            "node_modules",
+            "expo-device-hub",
+            "dist",
+            "server",
+            "cli.mjs",
+          );
+          await mkdir(join(options.cwd, "node_modules", "expo-device-hub", "dist", "server"), {
+            recursive: true,
+          });
+          await writeFile(entry, "");
+        }
+        return "";
+      });
+    try {
+      await host.setup(false);
+      expect(command).toHaveBeenCalledWith(
+        join(directory, "isolated-node", "node.exe"),
+        [bundledNpm, "install", "--no-audit", "--no-fund", "--omit=dev"],
+        expect.anything(),
+      );
+    } finally {
+      command.mockRestore();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+  it("auto-detects ~/Android/Sdk on Linux when ANDROID_HOME and ANDROID_SDK_ROOT are unset", async () => {
+    const fakeHome = await mkdtemp(join(tmpdir(), "bycoda-linux-home-"));
+    const sdk = join(fakeHome, "Android", "Sdk");
+    await mkdir(join(sdk, "platform-tools"), { recursive: true });
+    await writeFile(join(sdk, "platform-tools", "adb"), "");
+    const host = new DeviceHost(fakeHome, {
+      platform: "linux",
+      env: { HOME: fakeHome, PATH: "" },
+    });
+    try {
+      const resolvedEnv = (host as unknown as { env: NodeJS.ProcessEnv }).env;
+      expect(resolvedEnv.ANDROID_HOME).toBe(sdk);
+      const adb = (
+        host as unknown as { androidBinary: (tool: "adb" | "emulator") => string }
+      ).androidBinary("adb");
+      expect(adb).toBe(join(sdk, "platform-tools", "adb"));
+    } finally {
+      await rm(fakeHome, { recursive: true, force: true });
+    }
+  });
+  it("falls back to PATH for Android binaries and throws a clear error when missing", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bycoda-android-bin-"));
+    const binDir = join(directory, "path-bin");
+    await mkdir(binDir, { recursive: true });
+    const pathAdb = join(binDir, "adb");
+    await writeFile(pathAdb, "");
+    const hostWithPath = new DeviceHost(directory, {
+      platform: "linux",
+      env: { HOME: directory, PATH: binDir },
+    });
+    const hostMissing = new DeviceHost(directory, {
+      platform: "linux",
+      env: { HOME: directory, ANDROID_HOME: join(directory, "empty-sdk"), PATH: "" },
+    });
+    try {
+      const binaryOf = (h: DeviceHost, tool: "adb" | "emulator") =>
+        (h as unknown as { androidBinary: (t: "adb" | "emulator") => string }).androidBinary(tool);
+      expect(binaryOf(hostWithPath, "adb")).toBe(pathAdb);
+      expect(() => binaryOf(hostWithPath, "emulator")).toThrow(
+        /Android SDK tool 'emulator' was not found/,
+      );
+      expect(() => binaryOf(hostMissing, "adb")).toThrow(
+        /Android SDK tool 'adb' was not found.*platform-tools/,
+      );
+    } finally {
       await rm(directory, { recursive: true, force: true });
     }
   });

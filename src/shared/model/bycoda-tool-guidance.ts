@@ -22,7 +22,7 @@ export function hubIndexesConnection(value: unknown): boolean {
 const DISCOVER = `Find bycoda tools with ${BYCODA_HUB_SEARCH}.`;
 // A model searches only for what it knows may exist, so the owner text names the domains once and
 // carves out managed dev servers, devices, and browsers against raw shell reflexes.
-const OWNER = `Ordinary coding (edits, git, tests/builds) needs no bycoda tools. Start dev servers/watchers (Metro, Vite, Next) via conversation:devServers.start, not background shell (killed on timeout). For Android Emulators/iOS Simulators, use conversation:devices.open (and devices.capture/action), never raw emulator/simctl/adb UI commands (build/install/reverse/logs stay fine). For browser previews or checks, use conversation:browser.preview or conversation:headless.page. Other tools (logs, sessions, folders, projects, tasks, notes, inbox, images, visuals, MCP): ${BYCODA_HUB_SEARCH}, then ${BYCODA_HUB_CALL}.`;
+const OWNER = `Ordinary coding (edits, git, tests/builds) needs no bycoda tools. Start dev servers/watchers (Metro, Vite, Next) via conversation:devServers.start, not background shell (killed on timeout). For Android Emulators/iOS Simulators, use conversation:devices.open (and devices.capture/action), never raw emulator/simctl/adb UI commands (build/install/reverse/logs stay fine). For browser previews or checks, use conversation:browser.preview or conversation:headless.page. Other tools (logs, sessions, folders, projects, tasks, notes, inbox, images, visuals, MCP, pullRequests, secrets, servers, OS GUI, automations, crews, epics, terminals, social): ${BYCODA_HUB_SEARCH}, then ${BYCODA_HUB_CALL}.`;
 
 /** Used by session hints and MCP initialization, including external clients. */
 export function bycodaToolGuidance(

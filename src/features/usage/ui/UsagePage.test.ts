@@ -6,6 +6,8 @@ const { limits, filters, profiles } = vi.hoisted(() => ({
   filters: {
     provider: [] as string[],
     account: [] as string[],
+    accountKind: [],
+    actorKind: [],
     project: [],
     model: [],
     group: [],

@@ -96,6 +96,7 @@ function indexSearchText(value: string): string[] {
 export type SearchDocument = {
   exactKeys?: readonly string[];
   identity: string;
+  aliases?: string;
   parameters?: readonly string[];
   prose: string;
   /** Optional raw text checked by substring fallback when short queries match no full token. */
@@ -116,25 +117,28 @@ function scoreTerm(
   term: string,
   identityList: readonly string[],
   identitySet: ReadonlySet<string>,
+  aliasList: readonly string[],
+  aliasSet: ReadonlySet<string>,
   paramList: readonly string[],
   paramSet: ReadonlySet<string>,
   proseList: readonly string[],
   proseSet: ReadonlySet<string>,
 ): number {
   if (identitySet.has(term)) return 6;
-  if (hasPrefix(identityList, term)) return 3;
+  if (aliasSet.has(term)) return 5;
+  if (hasPrefix(identityList, term) || hasPrefix(aliasList, term)) return 3;
   if (paramSet.has(term)) return 3;
   if (proseSet.has(term)) return 2;
   if (hasPrefix(paramList, term) || hasPrefix(proseList, term)) return 1;
   const synonyms = SYNONYM_MAP.get(term);
   if (synonyms) {
-    if (synonyms.some((syn) => identitySet.has(syn))) return 2;
+    if (synonyms.some((syn) => identitySet.has(syn) || aliasSet.has(syn))) return 2;
     if (synonyms.some((syn) => paramSet.has(syn) || proseSet.has(syn))) return 1;
   }
   return 0;
 }
 
-/** Scores a tool or server document against a query with identity, parameter, prose and prefix matching. */
+/** Scores a tool or server document against a query with identity, alias, parameter, prose and prefix matching. */
 export function scoreSearchDocument(query: string, doc: SearchDocument): SearchScore {
   const rawQuery = query.trim();
   if (!rawQuery) return { exact: false, score: 0 };
@@ -150,6 +154,8 @@ export function scoreSearchDocument(query: string, doc: SearchDocument): SearchS
 
   const identityList = indexSearchText(doc.identity);
   const identitySet = new Set(identityList);
+  const aliasList = doc.aliases ? indexSearchText(doc.aliases) : [];
+  const aliasSet = new Set(aliasList);
   const paramList = doc.parameters?.length ? indexSearchText(doc.parameters.join(" ")) : [];
   const paramSet = new Set(paramList);
   const proseList = indexSearchText(doc.prose);
@@ -167,6 +173,8 @@ export function scoreSearchDocument(query: string, doc: SearchDocument): SearchS
         whole,
         identityList,
         identitySet,
+        aliasList,
+        aliasSet,
         paramList,
         paramSet,
         proseList,
@@ -180,6 +188,8 @@ export function scoreSearchDocument(query: string, doc: SearchDocument): SearchS
           part,
           identityList,
           identitySet,
+          aliasList,
+          aliasSet,
           paramList,
           paramSet,
           proseList,
@@ -193,6 +203,8 @@ export function scoreSearchDocument(query: string, doc: SearchDocument): SearchS
         parts[0],
         identityList,
         identitySet,
+        aliasList,
+        aliasSet,
         paramList,
         paramSet,
         proseList,

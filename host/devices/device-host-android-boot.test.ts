@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import * as childProcesses from "node:child_process";
 import { DeviceHost } from "./device-host";
@@ -16,9 +19,16 @@ const avd = {
   booted: false,
   physical: false,
 };
+const tempDirs: string[] = [];
 function windowsHost() {
+  const sdk = mkdtempSync(join(tmpdir(), "bycoda-win-boot-sdk-"));
+  tempDirs.push(sdk);
+  mkdirSync(join(sdk, "platform-tools"), { recursive: true });
+  writeFileSync(join(sdk, "platform-tools", "adb.exe"), "");
+  mkdirSync(join(sdk, "emulator"), { recursive: true });
+  writeFileSync(join(sdk, "emulator", "emulator.exe"), "");
   const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
-    env: { ANDROID_HOME: "C:/sdk" },
+    env: { ANDROID_HOME: sdk },
     platform: "win32",
   });
   vi.spyOn(host as unknown as { device: () => Promise<unknown> }, "device").mockResolvedValue(avd);
@@ -43,6 +53,7 @@ describe("Windows Android boot", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true });
   });
   it("polls only adb, resolves the AVD name once and backs off between polls", async () => {
     vi.useFakeTimers();

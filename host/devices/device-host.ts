@@ -379,7 +379,9 @@ export class DeviceHost {
         ? join(homedir(), "Library/Android/sdk")
         : this.platform === "win32"
           ? join(env.LOCALAPPDATA ?? join(homedir(), "AppData/Local"), "Android/Sdk")
-          : undefined;
+          : this.platform === "linux"
+            ? join(env.HOME ?? homedir(), "Android", "Sdk")
+            : undefined;
     if (
       !env.ANDROID_HOME &&
       !env.ANDROID_SDK_ROOT &&
@@ -603,6 +605,7 @@ export class DeviceHost {
     const npmDirectories = [
       dirname(this.nodePath),
       dirname(dirname(this.nodePath)),
+      join(this.baseDir, "runtime"),
       join(homedir(), ".bycoda-host", "runtime"),
       ...(this.env.PATH ?? "").split(delimiter),
     ].filter(Boolean);
@@ -1029,24 +1032,43 @@ export class DeviceHost {
       )
       .slice(0, 200);
   }
+  private findAndroidBinary(tool: "adb" | "emulator"): string | undefined {
+    const file = `${tool}${this.platform === "win32" ? ".exe" : ""}`;
+    const env = this.env;
+    const sdk = env.ANDROID_HOME ?? env.ANDROID_SDK_ROOT;
+    if (sdk) {
+      const candidate = join(sdk, tool === "adb" ? "platform-tools" : "emulator", file);
+      if (existsSync(candidate)) return candidate;
+    }
+    for (const directory of (env.PATH ?? env.Path ?? "").split(delimiter)) {
+      const cleaned = directory.trim().replace(/^"(.*)"$/, "$1");
+      if (!cleaned) continue;
+      const candidate = join(cleaned, file);
+      if (existsSync(candidate)) return candidate;
+    }
+    return undefined;
+  }
   private androidBinary(tool: "adb" | "emulator") {
+    const found = this.findAndroidBinary(tool);
+    if (found) return found;
     const sdk = this.env.ANDROID_HOME ?? this.env.ANDROID_SDK_ROOT;
-    if (!sdk) throw new Error("Set ANDROID_HOME or ANDROID_SDK_ROOT to the Android SDK.");
-    return join(
-      sdk,
-      tool === "adb" ? "platform-tools" : "emulator",
-      `${tool}${this.platform === "win32" ? ".exe" : ""}`,
+    if (!sdk)
+      throw new Error(
+        `Android SDK tool '${tool}' was not found. Set ANDROID_HOME or ANDROID_SDK_ROOT to the Android SDK, or add '${tool}' to PATH.`,
+      );
+    const folder = tool === "adb" ? "platform-tools" : "emulator";
+    throw new Error(
+      `Android SDK tool '${tool}' was not found in '${join(sdk, folder)}' or on PATH. Install Android SDK ${folder} and try again.`,
     );
   }
   /** `onlineOnly` skips the AVD list, which cannot change while an emulator boots. */
   private async listWindowsAndroid(onlineOnly = false): Promise<DeviceSummary[]> {
     const options = { env: this.env, timeoutMs: 10_000 };
     const adb = this.androidBinary("adb");
+    const emulator = !onlineOnly ? this.findAndroidBinary("emulator") : undefined;
     const [connected, avds] = await Promise.all([
       deviceCommand(adb, ["devices", "-l"], options),
-      !onlineOnly && existsSync(this.androidBinary("emulator"))
-        ? deviceCommand(this.androidBinary("emulator"), ["-list-avds"], options)
-        : Promise.resolve(""),
+      emulator ? deviceCommand(emulator, ["-list-avds"], options) : Promise.resolve(""),
     ]);
     const rows = connected.split(/\r?\n/).slice(1).slice(0, 200);
     // A serial that left the adb list may come back as another AVD.
@@ -1799,9 +1821,8 @@ export class DeviceHost {
         !device.supportsFold)
     )
       throw new Error("Folding requires an iPhone Duo simulator on a Mac with Xcode 27.1 or later");
-    if (!(await this.installed("agent"))) await this.installTools(["agent"], effect);
-    await assertDeviceAuthority(effect);
     if (this.platform === "win32" && device.platform === "android") {
+      await assertDeviceAuthority(effect);
       this.lastCapture = undefined;
       return androidDeviceControl(this.androidBinary("adb"), device.id, action, {
         env: this.env,
@@ -1809,6 +1830,8 @@ export class DeviceHost {
         track: effect?.track,
       });
     }
+    if (!(await this.installed("agent"))) await this.installTools(["agent"], effect);
+    await assertDeviceAuthority(effect);
     await mkdir(this.stateDir, { recursive: true, mode: 0o700 });
     const targetSelector = [
       "--platform",

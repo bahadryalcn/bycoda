@@ -32,7 +32,12 @@ export const PROJECT_CONVERSATION_TOOLS = {
     {
       scheduleKind: { enum: ["hourly", "daily", "weekdays", "weekly"] },
       minute: { type: "integer", minimum: 0, maximum: 59 },
-      time: { type: "string", minLength: 5, maxLength: 5 },
+      time: {
+        type: "string",
+        minLength: 5,
+        maxLength: 5,
+        description: "24-hour local time in HH:mm format.",
+      },
       dayOfWeek: { type: "integer", minimum: 0, maximum: 6 },
     },
     ["scheduleKind"],
@@ -87,14 +92,20 @@ export const isProjectConversationTool = (action: string): action is ProjectConv
 export function describeProjectConversationTool(action: string): string | undefined {
   if (action === "automations.preview")
     return "Preview the next run of a schedule using the host's existing scheduler and timezone. Defaults: minute=0, time=09:00, dayOfWeek=1. Read-only; does not save or launch an automation.";
-  if (action.startsWith("stewards."))
-    return "Read this project's scheduled steward and run state. List returns summaries; get returns paginated redacted JSON. Does not save, enable, run, decline proposals or enable automatic task/merge behavior.";
+  if (action === "stewards.list")
+    return "List this project's scheduled stewards with pagination, returning enabled state, next/last run timestamps, run status and updatedAt versions. Read-only; does not save, run or modify stewards.";
+  if (action === "stewards.get")
+    return "Read one scheduled steward's full redacted JSON configuration and run state in this project with character pagination (offset, maxChars). Read-only; use updatedAt as expectedUpdatedAt before writes.";
   if (action === "usage.sessions.read")
     return "Read this project's host-observed session usage for a UTC start-inclusive/end-exclusive window of at most 31 days. Cursor pagination and coverage gaps remain explicit. Page totals are not account quota, costs or billing totals; unknown fields remain null.";
-  if (action.startsWith("epics."))
-    return "Read epics wholly scoped to this project. List returns summaries; get returns paginated, redacted JSON text with plan and execution state. Multi-project epics require owner context and are excluded. This does not approve, start, replan, cancel or merge an epic.";
-  if (action.startsWith("checkpoints."))
-    return "Read session checkpoints in this project from the owning host or desktop store; defaults to the calling session. Status is paginated; diff returns bounded original/current text with independent truncation offsets. An unavailable desktop is an error, never an empty checkpoint. Read-only: undo and keep require owner action.";
+  if (action === "epics.list")
+    return "List Epics wholly scoped to this project with pagination, returning ID, title, status, task counts and updatedAt versions. Multi-project Epics are excluded. Read-only; does not approve, start or modify Epics.";
+  if (action === "epics.get")
+    return "Read one singleton-project Epic's full redacted JSON plan and execution state using character pagination (offset, maxChars). Read-only; use updatedAt as expectedUpdatedAt before replan, update, cancel or delete.";
+  if (action === "checkpoints.status")
+    return "List changed files and expectedCheckpoint for a session's checkpoints in this project (defaults to the calling session) with pagination. Read-only; undo and keep require owner action.";
+  if (action === "checkpoints.diff")
+    return "Read bounded original and current text for one relative file path in a session's checkpoint (defaults to the calling session) using offset and maxChars. Read-only; does not revert or apply changes.";
   if (action === "models.list")
     return "Read this project's progressive cached host model catalog with pagination. Pending providers and discovery errors remain explicit; an incomplete catalog is not proof that a model is unavailable. No sign-in or settings changes.";
   if (action === "providers.list")

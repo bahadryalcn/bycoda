@@ -1,0 +1,243 @@
+import { createHash } from "node:crypto";
+import type { HostSession } from "../../src/features/connections/model/protocol";
+import type { Session } from "../../src/features/sessions/model/session";
+import {
+  DELEGATION_PARENT_KEY,
+  decodeDelegationParent,
+  sessionBackgroundOwner,
+} from "../../src/shared/model/host-contracts/delegation";
+import {
+  USAGE_LEDGER_RETENTION_DAYS,
+  USAGE_LEDGER_SLOT_SECONDS,
+  type UsageAccountKind,
+  type UsageActorKind,
+} from "../../src/shared/model/host-contracts/usage-ledger";
+import {
+  readProviderAccountStyles,
+  type ProviderAccountStyles,
+} from "../providers/provider-account-styles";
+import type { HostStore } from "../store";
+import { upsertUsageEvents, type UsageEventInput } from "./ledger-store";
+
+const DAY_MS = 86_400_000;
+/** Bumped when the backfill rules change so the next start scans the window again. */
+const BACKFILL_VERSION = "v2";
+const BACKFILL_KEY = "backfill_done";
+const BACKFILL_BATCH = 20;
+const STYLES_TTL_MS = 30_000;
+const FINGERPRINTS_MAX = 1_000;
+
+const counter = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+
+type ExtractInput = {
+  session: Session;
+  projectCwd: string;
+  accountLabel?: string;
+  accountKind?: UsageAccountKind;
+};
+
+type Actor = Pick<
+  UsageEventInput,
+  "actorKind" | "parentSessionId" | "subagentId" | "subagentLabel"
+>;
+
+function actorOf(session: Session): Actor {
+  const delegated = decodeDelegationParent(session.modelSettings?.[DELEGATION_PARENT_KEY]);
+  if (delegated)
+    return {
+      actorKind: "delegated",
+      parentSessionId: delegated.parentSessionId,
+      subagentId: session.id,
+      subagentLabel: session.title || null,
+    };
+  const owner = sessionBackgroundOwner(session);
+  if (owner) {
+    const actorKind: UsageActorKind =
+      owner.kind === "crew" ? "crew" : owner.kind === "automation" ? "automation" : "task";
+    return {
+      actorKind,
+      parentSessionId: session.orchestrationLeadId ?? null,
+      subagentId: session.id,
+      subagentLabel: session.title || null,
+    };
+  }
+  return { actorKind: "main", parentSessionId: null, subagentId: null, subagentLabel: null };
+}
+
+/**
+ * One ledger event per submitted user turn. A turn without provider metrics keeps its token
+ * counters `null` (never 0) so rollups can tell "not reported" from "nothing used".
+ */
+export function extractSessionUsageEvents(input: ExtractInput): UsageEventInput[] {
+  const { session, projectCwd } = input;
+  const actor = actorOf(session);
+  const events: UsageEventInput[] = [];
+  for (const block of session.blocks) {
+    const startedAt = block.startedAt;
+    if (
+      block.role !== "user" ||
+      block.draft ||
+      typeof startedAt !== "number" ||
+      !Number.isFinite(startedAt)
+    )
+      continue;
+    const provider = block.turnModel?.harness ?? session.harness ?? "";
+    const metrics = block.turnMetrics;
+    const rawInput = counter(metrics?.inputTokens);
+    const rawOutput = counter(metrics?.outputTokens);
+    const metered = rawInput !== null || rawOutput !== null;
+    const cacheRead = counter(metrics?.cacheReadTokens) ?? 0;
+    // Codex reports `inputTokens` including its cached share; every other provider excludes it.
+    const uncached =
+      provider === "codex" ? Math.max(0, (rawInput ?? 0) - cacheRead) : (rawInput ?? 0);
+    events.push({
+      eventKey: `host_turn:${session.id}:${block.id || startedAt}`,
+      source: "host_turn",
+      slot: Math.floor(startedAt / 1000 / USAGE_LEDGER_SLOT_SECONDS) * USAGE_LEDGER_SLOT_SECONDS,
+      timestampMs: startedAt,
+      provider,
+      accountId: session.providerAccountId ?? "default",
+      accountLabel: input.accountLabel ?? "",
+      accountKind: input.accountKind ?? "personal",
+      model: block.turnModel?.id ?? session.model ?? "",
+      project: projectCwd,
+      sessionId: session.id,
+      providerSessionId: session.providerSessionId || null,
+      ...actor,
+      title: session.title ?? "",
+      durationMs: counter(block.durationMs),
+      input: metered ? uncached : null,
+      output: metered ? (rawOutput ?? 0) : null,
+      cacheRead: metered ? cacheRead : null,
+      cacheWrite5m: metered ? (counter(metrics?.cacheWriteTokens) ?? 0) : null,
+      cacheWrite1h: metered ? 0 : null,
+    });
+  }
+  return events;
+}
+
+type Account = { accountLabel: string; accountKind: UsageAccountKind };
+
+/** Owner-given name and kind of the session's account; unstyled accounts stay personal. */
+function accountOf(styles: ProviderAccountStyles, session: Session): Account {
+  const id = session.providerAccountId ?? "default";
+  const byProvider = (styles as Record<string, ProviderAccountStyles[keyof ProviderAccountStyles]>)[
+    session.harness
+  ];
+  const style = byProvider?.[id];
+  const alias =
+    id === "default" && style?.duplicateOf ? byProvider?.[style.duplicateOf] : undefined;
+  const label = style?.label || alias?.label;
+  return {
+    accountLabel: label || (id === "default" ? "Default" : id),
+    accountKind:
+      style?.kind ?? alias?.kind ?? style?.derivedKind ?? alias?.derivedKind ?? "personal",
+  };
+}
+
+type StylesStore = Pick<HostStore, "ready" | "db">;
+const stylesCache = new WeakMap<object, { at: number; styles: ProviderAccountStyles }>();
+
+/** Saving a turn must not add a settings read; the styles are re-read at most every 30 s. */
+async function cachedStyles(store: StylesStore, nowMs: number): Promise<ProviderAccountStyles> {
+  const hit = stylesCache.get(store.db);
+  if (hit && nowMs - hit.at < STYLES_TTL_MS && nowMs >= hit.at) return hit.styles;
+  const styles = await readProviderAccountStyles(store).catch(() => ({}) as ProviderAccountStyles);
+  stylesCache.set(store.db, { at: nowMs, styles });
+  return styles;
+}
+
+/** Last written content of each session, so a save that changed no turn writes nothing. */
+const fingerprints = new WeakMap<object, Map<string, string>>();
+
+function unchanged(store: object, sessionId: string, events: readonly UsageEventInput[]): boolean {
+  const known = fingerprints.get(store) ?? new Map<string, string>();
+  fingerprints.set(store, known);
+  const print = createHash("sha1").update(JSON.stringify(events)).digest("hex");
+  if (known.get(sessionId) === print) return true;
+  known.delete(sessionId);
+  known.set(sessionId, print);
+  if (known.size > FINGERPRINTS_MAX) known.delete(known.keys().next().value as string);
+  return false;
+}
+
+async function eventsOf(
+  store: Pick<HostStore, "ready" | "db" | "project">,
+  value: HostSession,
+  nowMs: number,
+): Promise<UsageEventInput[]> {
+  const projectCwd = (await store.project(value.projectId).catch(() => undefined))?.cwd ?? "";
+  const account = accountOf(await cachedStyles(store, nowMs), value.session);
+  return extractSessionUsageEvents({ session: value.session, projectCwd, ...account });
+}
+
+/**
+ * Mirrors one saved session's turns into the ledger. Idempotent (turn keys are deterministic) and
+ * never throws: a ledger failure must not reach the chat turn that triggered the save.
+ */
+export async function syncSessionUsageToLedger(
+  store: Pick<HostStore, "ready" | "db" | "project">,
+  value: HostSession,
+  nowMs: number = Date.now(),
+): Promise<number> {
+  try {
+    await store.ready;
+    const events = await eventsOf(store, value, nowMs);
+    if (!events.length || unchanged(store.db, value.session.id, events)) return 0;
+    return await upsertUsageEvents(store.db, events, nowMs);
+  } catch {
+    // A failed mirror is repaired by the next save of the session; the turn itself is stored.
+    fingerprints.get(store.db)?.delete(value.session.id);
+    return 0;
+  }
+}
+
+/**
+ * One-time scan of the last 365 days of stored conversations, in small batches so the Host stays
+ * responsive. Marked done only after the whole window was written.
+ */
+export async function backfillSessionsToLedger(
+  store: HostStore,
+  nowMs: number = Date.now(),
+): Promise<{ sessionsScanned: number; eventsUpserted: number }> {
+  await store.ready;
+  const done = await store.db
+    .prepare("SELECT value FROM usage_ledger_meta WHERE key=?")
+    .get(BACKFILL_KEY);
+  if (done?.value === BACKFILL_VERSION) return { sessionsScanned: 0, eventsUpserted: 0 };
+  const since = nowMs - USAGE_LEDGER_RETENTION_DAYS * DAY_MS;
+  let sessionsScanned = 0;
+  let eventsUpserted = 0;
+  let cursor = { updatedAt: since, id: "" };
+  for (;;) {
+    const rows = await store.db
+      .prepare(
+        `SELECT id, updated_at FROM session_state
+         WHERE updated_at>=? AND (updated_at>? OR (updated_at=? AND id>?))
+         ORDER BY updated_at, id LIMIT ?`,
+      )
+      .all(since, cursor.updatedAt, cursor.updatedAt, cursor.id, BACKFILL_BATCH);
+    if (!rows.length) break;
+    const events: UsageEventInput[] = [];
+    for (const row of rows) {
+      const id = String(row.id);
+      cursor = { updatedAt: Number(row.updated_at), id };
+      const value = await store.session(id).catch(() => undefined);
+      if (!value) continue;
+      sessionsScanned++;
+      for (const event of await eventsOf(store, value, nowMs))
+        if (event.timestampMs >= since) events.push(event);
+    }
+    if (events.length) eventsUpserted += await upsertUsageEvents(store.db, events, nowMs);
+    if (rows.length < BACKFILL_BATCH) break;
+    // Yield so live sessions are served between batches.
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  await store.db
+    .prepare(
+      "INSERT INTO usage_ledger_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    )
+    .run(BACKFILL_KEY, BACKFILL_VERSION);
+  return { sessionsScanned, eventsUpserted };
+}

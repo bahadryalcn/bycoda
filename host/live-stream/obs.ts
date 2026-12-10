@@ -1,7 +1,9 @@
 import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { access, mkdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { constants } from "node:fs";
+import { access, mkdir, stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import OBSWebSocket from "obs-websocket-js";
@@ -32,33 +34,121 @@ export type SocialCanvases = { horizontal: boolean; vertical: boolean };
 export type SocialOutput = { server: string; key: string };
 export type SocialPlan = { scene: string; horizontal?: SocialOutput; vertical?: SocialOutput };
 
-async function obsPath() {
-  if (process.platform !== "win32" || !process.env.APPDATA)
-    throw new Error("Automatic OBS setup is available on Windows.");
-  for (const root of new Set([process.env.ProgramFiles, process.env["ProgramW6432"]])) {
-    if (!root) continue;
-    const executable = join(root, "obs-studio", "bin", "64bit", "obs64.exe");
-    if (
-      await access(executable).then(
-        () => true,
-        () => false,
-      )
+async function isExecutableFile(candidate: string, platform: NodeJS.Platform): Promise<boolean> {
+  const mode = platform === "win32" ? constants.F_OK : constants.X_OK;
+  return stat(candidate)
+    .then(
+      async (info) =>
+        info.isFile() &&
+        (await access(candidate, mode).then(
+          () => true,
+          () => false,
+        )),
     )
-      return executable;
-  }
-  throw new Error("OBS Studio was not found. Install OBS Studio and try setup again.");
+    .catch(() => false);
 }
 
-async function isObsRunning() {
-  const { stdout } = await exec(
-    "tasklist.exe",
-    ["/FI", "IMAGENAME eq obs64.exe", "/FO", "CSV", "/NH"],
-    {
-      windowsHide: true,
-      timeout: 4_000,
-    },
-  );
-  return /^"obs64\.exe",/im.test(stdout);
+async function findExecutableOnPath(
+  names: readonly string[],
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+): Promise<string | undefined> {
+  const directories = (env.PATH ?? env.Path ?? "")
+    .split(delimiter)
+    .map((entry) => entry.trim().replace(/^"(.*)"$/, "$1"))
+    .filter(Boolean);
+  for (const directory of directories) {
+    for (const name of names) {
+      const candidate = join(directory, name);
+      if (await isExecutableFile(candidate, platform)) return candidate;
+    }
+  }
+  return undefined;
+}
+
+/** Resolves the installed OBS Studio executable on Windows, macOS, or Linux. */
+export async function resolveObsPath(
+  options: {
+    platform?: NodeJS.Platform;
+    env?: NodeJS.ProcessEnv;
+    home?: string;
+  } = {},
+): Promise<string> {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const home = options.home ?? homedir();
+
+  if (platform === "win32") {
+    if (!env.APPDATA) throw new Error("OBS WebSocket settings are unavailable.");
+    const roots = new Set(
+      [
+        env.ProgramFiles,
+        env["ProgramW6432"],
+        env.LOCALAPPDATA ? join(env.LOCALAPPDATA, "Programs") : undefined,
+        env.LOCALAPPDATA,
+      ].filter(Boolean) as string[],
+    );
+    for (const root of roots) {
+      const executable = join(root, "obs-studio", "bin", "64bit", "obs64.exe");
+      if (await isExecutableFile(executable, platform)) return executable;
+    }
+    const onPath = await findExecutableOnPath(["obs64.exe", "obs.exe"], env, platform);
+    if (onPath) return onPath;
+    throw new Error("OBS Studio was not found. Install OBS Studio and try setup again.");
+  }
+
+  if (platform === "darwin") {
+    const candidates = [
+      "/Applications/OBS.app/Contents/MacOS/OBS",
+      join(home, "Applications", "OBS.app", "Contents", "MacOS", "OBS"),
+    ];
+    for (const executable of candidates) {
+      if (await isExecutableFile(executable, platform)) return executable;
+    }
+    const onPath = await findExecutableOnPath(["obs", "OBS"], env, platform);
+    if (onPath) return onPath;
+    throw new Error("OBS Studio was not found. Install OBS Studio and try setup again.");
+  }
+
+  if (platform === "linux") {
+    const onPath = await findExecutableOnPath(["obs"], env, platform);
+    if (onPath) return onPath;
+    const candidates = [
+      "/usr/bin/obs",
+      "/usr/local/bin/obs",
+      "/snap/bin/obs",
+      "/var/lib/flatpak/exports/bin/com.obsproject.Studio",
+      join(home, ".local", "share", "flatpak", "exports", "bin", "com.obsproject.Studio"),
+    ];
+    for (const executable of candidates) {
+      if (await isExecutableFile(executable, platform)) return executable;
+    }
+    throw new Error("OBS Studio was not found. Install OBS Studio and try setup again.");
+  }
+
+  throw new Error("Automatic OBS setup is available on Windows, macOS, and Linux.");
+}
+
+async function isObsRunning(platform: NodeJS.Platform = process.platform) {
+  if (platform === "win32") {
+    const { stdout } = await exec(
+      "tasklist.exe",
+      ["/FI", "IMAGENAME eq obs64.exe", "/FO", "CSV", "/NH"],
+      {
+        windowsHide: true,
+        timeout: 4_000,
+      },
+    );
+    return /^"obs64\.exe",/im.test(stdout);
+  }
+  const processName = platform === "darwin" ? "OBS" : "obs";
+  try {
+    const { stdout } = await exec("pgrep", ["-x", processName], { timeout: 4_000 });
+    return stdout.trim().length > 0;
+  } catch (error: unknown) {
+    if ((error as { code?: unknown } | null)?.code === 1) return false;
+    throw error;
+  }
 }
 
 /** Each connection owns only local OBS and closes even when a request times out. */
@@ -68,13 +158,36 @@ export class LiveStreamObs {
   private pendingProbe?: Promise<unknown>;
 
   private readonly pause: (ms: number) => Promise<unknown>;
+  private readonly platformOption?: NodeJS.Platform;
+  private readonly envOption?: NodeJS.ProcessEnv;
+  private readonly homeOption?: string;
 
   /** `options.delay` replaces the wait between probes in tests; request timeouts stay on the real timer. */
   constructor(
     private readonly secrets: SecretValueStore,
-    options: { delay?: (ms: number) => Promise<unknown> } = {},
+    options: {
+      delay?: (ms: number) => Promise<unknown>;
+      platform?: NodeJS.Platform;
+      env?: NodeJS.ProcessEnv;
+      home?: string;
+    } = {},
   ) {
     this.pause = options.delay ?? ((ms) => delay(ms));
+    this.platformOption = options.platform;
+    this.envOption = options.env;
+    this.homeOption = options.home;
+  }
+
+  private get platform() {
+    return this.platformOption ?? process.platform;
+  }
+
+  private get env() {
+    return this.envOption ?? process.env;
+  }
+
+  private get home() {
+    return this.homeOption ?? homedir();
   }
 
   configureView(configured: boolean) {
@@ -96,8 +209,23 @@ export class LiveStreamObs {
   }
 
   private configPath() {
-    if (!process.env.APPDATA) throw new Error("OBS WebSocket settings are unavailable.");
-    return join(process.env.APPDATA, "obs-studio", "plugin_config", "obs-websocket", "config.json");
+    if (this.platform === "win32") {
+      if (!this.env.APPDATA) throw new Error("OBS WebSocket settings are unavailable.");
+      return join(this.env.APPDATA, "obs-studio", "plugin_config", "obs-websocket", "config.json");
+    }
+    if (this.platform === "darwin") {
+      return join(
+        this.home,
+        "Library",
+        "Application Support",
+        "obs-studio",
+        "plugin_config",
+        "obs-websocket",
+        "config.json",
+      );
+    }
+    const configRoot = this.env.XDG_CONFIG_HOME ?? join(this.home, ".config");
+    return join(configRoot, "obs-studio", "plugin_config", "obs-websocket", "config.json");
   }
 
   private async config() {
@@ -153,9 +281,13 @@ export class LiveStreamObs {
 
   /** Enables OBS's authenticated local WebSocket control, launching OBS when it is closed. */
   async setup(authorize: Authorize) {
-    const executable = await obsPath();
+    const executable = await resolveObsPath({
+      platform: this.platform,
+      env: this.env,
+      home: this.home,
+    });
     const config = await this.config();
-    const running = await isObsRunning();
+    const running = await isObsRunning(this.platform);
     await authorize();
     if (running) {
       if (!config.server_enabled || !config.auth_required || !config.server_password)
@@ -172,7 +304,7 @@ export class LiveStreamObs {
       const path = this.configPath();
       await mkdir(dirname(path), { recursive: true });
       await authorize();
-      if (await isObsRunning())
+      if (await isObsRunning(this.platform))
         throw new Error("OBS opened during setup. Close it and run setup again.");
       await writeFileAtomic(
         path,
