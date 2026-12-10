@@ -123,7 +123,7 @@ describe("theme suggestion Host command", () => {
   it("describes every grouped Appearance field with its allowed values", () => {
     const prompt = themeSuggestionPrompt("forest");
     for (const field of [
-      '"typography": {"codeSize": 11-18',
+      '"typography": {"interfaceTextSize": 13-16, "textColor": "theme"|"neutral"|"custom", "textColorCustom": "#rrggbb", "codeSize": 11-18',
       '"terminalWeight": 300|400|500|600|700',
       '"interface": {"uiScale": 80-150',
       '"diffPalette": "default"|"colorblind"|"high-contrast"',
