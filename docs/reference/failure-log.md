@@ -90,6 +90,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 - **What happened:** A browser test closed the Servers catalog after reading the new offset. On WebKit, it could close before the scroll event saved that offset.
 - **Rule:** After setting a scroll position in a retention test, wait for its scroll event before leaving the view.
 
+### Fixture timestamps make group order depend on the clock
+
+- **What happened:** A voice work grouping test generated timestamps from the live clock, so the expected order changed when entries were created across millisecond boundaries.
+- **Rule:** Use explicit timestamps and a fixed current time when asserting recency order.
+
 ### Mobile theme generation differs across platforms
 
 - **What happened:** Windows and Linux emitted different final digits for
