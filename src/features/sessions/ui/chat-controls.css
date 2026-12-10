@@ -310,7 +310,9 @@
   display: none;
 }
 .activity-dock-agent-status {
-  inline-size: min(7.5rem, 40%);
+  max-inline-size: min(8.5rem, 40%);
+  margin-inline-start: auto;
+  justify-content: flex-end;
 }
 @container activity-dock (max-width: 28rem) {
   .activity-dock-summary {

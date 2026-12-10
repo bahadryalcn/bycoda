@@ -79,6 +79,7 @@ import { LinkedWorkItemUpdateNotice } from "../../inbox/ui/LinkedWorkItemUpdateN
 import { addLinkedActivity } from "./addLinkedActivity";
 import { orchestrationLocksUndo, useSessionReviewEligibility } from "./SessionReview";
 import { LatestTurnAccessory } from "./LatestTurnAccessory";
+import { latestTrailingChoices, sameLatestInlineChoices } from "../model/inlineChoiceOptions";
 import { TranscriptQuestionCard } from "./TranscriptQuestionCard";
 import { revealQuestion, sameQuestionCard } from "./transcriptQuestion";
 import { isProjectlessCwd } from "../model/recentSessions";
@@ -1777,6 +1778,48 @@ const LocalSessionPane = memo(function LocalSessionPane({
     />
   ) : undefined;
   const questionCard = useStableValue(questionCardElement, sameQuestionCard);
+  const [dismissedChoice, setDismissedChoice] = useState<{
+    sessionId: string;
+    blockId: string;
+  } | null>(null);
+  const canReplyInlineChoice =
+    !session.pendingQuestion &&
+    !session.busy &&
+    dockComposer &&
+    showOwnerComposer &&
+    !managed &&
+    !session.worktreeRemoved &&
+    !session.inboxAsk &&
+    !sendBlockedReason &&
+    !editingLastTurn &&
+    !rewindingMessage;
+  const projectChoiceBlocks = useSyncExternalStore(
+    canReplyInlineChoice && remoteTranscript
+      ? remoteTranscript.subscribe
+      : noTranscriptSubscription,
+    canReplyInlineChoice && remoteTranscript
+      ? remoteTranscript.getSnapshot
+      : getUnchangedTranscript,
+    getUnchangedTranscript,
+  );
+  const choiceCandidate = canReplyInlineChoice
+    ? latestTrailingChoices(remoteTranscript ? projectChoiceBlocks(session.blocks) : stableBlocks)
+    : null;
+  const activeInlineChoices = useStableValue(
+    choiceCandidate &&
+      !(
+        dismissedChoice?.sessionId === session.id &&
+        dismissedChoice.blockId === choiceCandidate.blockId
+      )
+      ? choiceCandidate
+      : null,
+    sameLatestInlineChoices,
+  );
+  const dismissInlineChoices = useStableCallback(() => {
+    if (activeInlineChoices) {
+      setDismissedChoice({ sessionId: session.id, blockId: activeInlineChoices.blockId });
+    }
+  });
   // The jump pill leads to the open question while it is out of view and still awaits an answer.
   const jumpToQuestion =
     questionInTranscript && !questionInView && questionAwaitsAnswer(session.pendingQuestion);
@@ -2030,6 +2073,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
       inboxCard={session.inboxCard}
       noteCard={session.noteCard}
       handoffCard={session.handoffCard}
+      inlineChoices={activeInlineChoices ?? undefined}
+      onInlineChoicesDismiss={dismissInlineChoices}
       question={questionInTranscript ? undefined : session.pendingQuestion}
       questionOpen={!!session.pendingQuestion}
       questionDraftScope={questionDraftScope ?? session.id}
@@ -2594,6 +2639,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       onEditLastTurn={undefined}
                       latestTurnAccessory={latestTurnAccessory}
                       questionCard={questionCard}
+                      inlineChoiceBlockId={activeInlineChoices?.blockId}
                       latestTurnReviewsChanges={showReview}
                     />
                   </PooledTranscript>

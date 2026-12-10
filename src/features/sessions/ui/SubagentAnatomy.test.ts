@@ -89,3 +89,70 @@ it("marks a run with one provider icon and the account number only when it has o
     container.remove();
   }
 });
+
+it("renders full provider, optional account, model, effort and step summary without trailing dots", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const steps: AgentStep[] = Array.from({ length: 20 }, (_, index) => ({
+    id: `step-${index}`,
+    kind: "tool",
+    text: "Read",
+    status: "completed",
+  }));
+  const block: Block = {
+    id: "agent-1",
+    role: "tool",
+    text: "Blind review",
+    tool: { kind: "agent", status: "completed" },
+    agentRun: {
+      name: "Blind review",
+      model: "codex:gpt-6.2-sol",
+      startedAt: 0,
+      endedAt: 84_000,
+      steps,
+    },
+  };
+  try {
+    await act(async () =>
+      root.render(
+        createElement(SubagentStateLine, {
+          block,
+          busy: false,
+          steps,
+          harness: "codex",
+          model: "GPT-6.2-Sol",
+          effort: "High",
+        }),
+      ),
+    );
+    expect(container.querySelector("[data-subagent-run-identity]")?.textContent).toBe(
+      "Codex · GPT-6.2-Sol · High",
+    );
+    expect(container.textContent).toContain("1m 24s");
+    expect(container.textContent).toContain("20 steps");
+    expect(container.textContent).not.toContain("Default account");
+
+    await act(async () =>
+      root.render(
+        createElement(SubagentStateLine, {
+          block,
+          busy: false,
+          steps,
+          harness: "codex",
+          account: { accountNumber: 2, accountLabel: "Work" },
+          model: "GPT-6.2-Sol",
+          effort: "High",
+        }),
+      ),
+    );
+    expect(container.querySelector("[data-subagent-run-identity]")?.textContent).toContain(
+      "Codex (Work) · GPT-6.2-Sol · High",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});

@@ -94,7 +94,6 @@ import {
   type ReactNode,
 } from "react";
 import { extractTrailingChoiceOptions } from "../model/inlineChoiceOptions";
-import { InlineChoiceList } from "./InlineChoiceList";
 import { TranscriptChoiceContext } from "./TranscriptChoiceContext";
 import { TranscriptRetentionContext } from "./TranscriptPool";
 import { AttachmentChip } from "./AttachmentChip";
@@ -311,6 +310,8 @@ type Props = {
    * streams, so the card neither remounts nor re-renders with each update.
    */
   questionCard?: ReactNode;
+  /** Assistant block whose trailing bracketed choices are rendered in `questionCard`. */
+  inlineChoiceBlockId?: string;
   /** The accessory reviews the working tree, so the latest turn omits its own changed-file list. */
   latestTurnReviewsChanges?: boolean;
   /** False while another tab is in front; local transcript state is retained. */
@@ -372,6 +373,7 @@ function AgentTranscriptComponent({
   onNavigateReady,
   latestTurnAccessory,
   questionCard,
+  inlineChoiceBlockId,
   latestTurnReviewsChanges = false,
   visible = true,
   parked = false,
@@ -924,6 +926,7 @@ function AgentTranscriptComponent({
                   anchorPrompt={anchorTurn && isLastTurn}
                   latestTurnAccessory={isLastTurn && !parked ? latestTurnAccessory : undefined}
                   questionCard={isLastTurn && !parked ? questionCard : undefined}
+                  inlineChoiceBlockId={isLastTurn && !parked ? inlineChoiceBlockId : undefined}
                   hideChangedFiles={isLastTurn && !parked && latestTurnReviewsChanges}
                   workOpen={
                     (openWork[turnId] ?? false) || (waitingForApproval && hasPendingApproval(turn))
@@ -1149,6 +1152,7 @@ type TurnProps = {
   anchorPrompt: boolean;
   latestTurnAccessory?: ReactNode;
   questionCard?: ReactNode;
+  inlineChoiceBlockId?: string;
   /** The session review card already lists this turn's changes. */
   hideChangedFiles: boolean;
   workOpen: boolean;
@@ -1227,6 +1231,7 @@ const Turn = memo(function Turn({
   anchorPrompt,
   latestTurnAccessory,
   questionCard,
+  inlineChoiceBlockId,
   hideChangedFiles,
   workOpen,
   searchCurrent,
@@ -1411,6 +1416,7 @@ const Turn = memo(function Turn({
               (itemIndex === foldLineAt && showFoldLine))
           }
           searchSources={isProseBlock(item.block) ? turnSearchSources : undefined}
+          stripTrailingChoices={inlineChoiceBlockId === item.block.id}
           onApproval={onApproval}
           onSaveNote={onSaveNote}
           onSendDraft={onSendDraft}
@@ -2323,6 +2329,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
   underLine = false,
   embedded = false,
   searchSources,
+  stripTrailingChoices = false,
   cwd,
   onApproval,
   onSaveNote,
@@ -2351,6 +2358,8 @@ const TranscriptBlock = memo(function TranscriptBlock({
   embedded?: boolean;
   /** Pages the turn's web searches returned; `[n]` in the reply links to the nth. */
   searchSources?: readonly SearchSource[];
+  /** Omit trailing bracketed choice lines already surfaced in `QuestionForm`. */
+  stripTrailingChoices?: boolean;
   cwd?: string;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onSaveNote?: (text: string) => void | Promise<void>;
@@ -2561,7 +2570,8 @@ const TranscriptBlock = memo(function TranscriptBlock({
   const replyText = searchSources?.length
     ? linkSearchCitations(dropRepeatedSourcesList(block.text, searchSources), searchSources)
     : block.text;
-  const parsedChoices = !block.streaming ? extractTrailingChoiceOptions(replyText) : null;
+  const parsedChoices =
+    stripTrailingChoices && !block.streaming ? extractTrailingChoiceOptions(replyText) : null;
   const markdownText = parsedChoices ? parsedChoices.body : replyText;
 
   return (
@@ -2581,7 +2591,6 @@ const TranscriptBlock = memo(function TranscriptBlock({
           onOpenFile={onOpenFile}
         />
       ) : null}
-      {parsedChoices ? <InlineChoiceList options={parsedChoices.options} /> : null}
     </div>
   );
 });

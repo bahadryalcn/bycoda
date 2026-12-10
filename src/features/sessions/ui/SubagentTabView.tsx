@@ -59,6 +59,7 @@ import {
 } from "./SessionSubagentSheet";
 import { requestOpenSubagent } from "./subagentFocus";
 import { SubagentStateLine, runLabelWith } from "./SubagentAnatomy";
+import { useSubagentRunIdentity } from "./useSubagentRunIdentity";
 import { SubagentChatComposer, SubagentMessageForm } from "./SubagentMessageForm";
 import { SubagentOpenContext, type SubagentTabTarget } from "./SubagentOpenContext";
 import { CopyTranscriptButton, SubagentTrail, subagentQuoteText } from "./SubagentSheet";
@@ -180,6 +181,11 @@ function SubagentTabViewContent({
   const isAdvisor = !!nativeBlock && isAdvisorBlock(nativeBlock);
   const advisorModel = useAdvisorModelName(parent?.modelSettings);
   const subagentModel = useSubagentModelName(activeBlock ?? EMPTY_BLOCK);
+  const {
+    provider: runProvider,
+    account: runAccount,
+    effort: runEffort,
+  } = useSubagentRunIdentity(child, activeBlock?.agentRun?.model);
   const activeCwd = child ? sessionWorkCwd(child) : parent ? sessionWorkCwd(parent) : cwd;
 
   const relayBlock =
@@ -367,9 +373,9 @@ function SubagentTabViewContent({
         <header {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "shrink-0")}>
           <div
             data-chat-column
-            className="mx-auto flex w-full min-w-0 items-center justify-between gap-3 px-4 py-2"
+            className="mx-auto flex w-full min-w-0 items-start justify-between gap-3 px-4 py-2"
           >
-            <div className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2 py-0.5">
               {owner ? (
                 <Button
                   iconOnly
@@ -404,6 +410,9 @@ function SubagentTabViewContent({
                     busy={child ? running : !!parent?.busy}
                     steps={steps}
                     model={subagentModel}
+                    harness={runProvider ?? target.harness}
+                    account={runAccount}
+                    effort={runEffort}
                     needsInput={needsInput}
                   />
                 )}
