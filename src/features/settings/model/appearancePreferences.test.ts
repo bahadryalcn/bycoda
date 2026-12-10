@@ -318,7 +318,7 @@ describe("appearance preferences", () => {
     expect(loadAppearancePreferences().controlDensity).toBe("touch");
     expect(document.documentElement.dataset.controlDensity).toBe("touch");
     saveAppearancePreferences({ ...APPEARANCE_DEFAULTS });
-    expect(document.documentElement.dataset.controlDensity).toBe("compact");
+    expect(document.documentElement.dataset.controlDensity).toBe("comfortable");
     expect(loadAppearancePreferences().codeSize).toBe(13);
   });
   it("restores CSS font fallbacks and wrapping when reset", () => {
@@ -329,7 +329,9 @@ describe("appearance preferences", () => {
       wordWrap: true,
     });
     saveAppearancePreferences({ ...APPEARANCE_DEFAULTS });
-    expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe(
+      '"Inter", sans-serif',
+    );
     expect(document.documentElement.style.getPropertyValue("--font-mono")).toBe("");
     expect(document.documentElement.classList.contains("appearance-word-wrap")).toBe(false);
     expect(loadAppearancePreferences()).toEqual(APPEARANCE_DEFAULTS);

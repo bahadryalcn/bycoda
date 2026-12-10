@@ -159,7 +159,7 @@ export const THEME_SATURATION_DEFAULT = 24;
 
 export const THEME_DARK_LIGHTNESS_MIN = APPEARANCE_RANGES.darkLightness.min;
 export const THEME_DARK_LIGHTNESS_MAX = APPEARANCE_RANGES.darkLightness.max;
-export const THEME_DARK_LIGHTNESS_DEFAULT = 4;
+export const THEME_DARK_LIGHTNESS_DEFAULT = 7;
 
 export const SIDEBAR_OPACITY_MIN = APPEARANCE_RANGES.sidebarOpacity.min;
 export const SIDEBAR_OPACITY_MAX = APPEARANCE_RANGES.sidebarOpacity.max;
