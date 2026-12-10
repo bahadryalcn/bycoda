@@ -5126,6 +5126,7 @@
   "Create a link to open a web app or reach this computer from anywhere.": "أنشئ رابطًا لفتح تطبيق ويب أو الوصول إلى هذا الحاسوب من أي مكان.",
   "Running sessions and shells on this computer are interrupted.": "ستنقطع الجلسات والأصداف (shells) قيد التشغيل على هذا الحاسوب.",
   "Starting host…": "جارٍ تشغيل المضيف…",
+  "Could not start host.": "تعذّر تشغيل المضيف.",
   "Updating the host on this computer…": "جارٍ تحديث المضيف على هذا الحاسوب…",
   "Everything returns in about a minute.": "يعود كل شيء للعمل خلال نحو دقيقة.",
   "The host on this computer is not running.": "المضيف على هذا الحاسوب لا يعمل.",

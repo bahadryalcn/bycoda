@@ -4,6 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SCHEME_CHANGE_EVENT } from "../../features/settings/model/appearance";
 import { getLanguagePreference, languageReady, setLanguagePreference } from "../../shared/i18n";
+import {
+  BOOT_HOST_NOTICE_DELAY_MS,
+  ensureBootLocalHost,
+  resetBootHostWaitForTests,
+} from "../model/bootLocalHost";
 import { BOOT_SLOW_AFTER_MS, BootLoading } from "./BootLoading";
 
 let container: HTMLElement;
@@ -18,6 +23,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   act(() => root.unmount());
+  resetBootHostWaitForTests();
   delete (window as { __bootLogo?: string }).__bootLogo;
   delete (window as { __bootWordmark?: string }).__bootWordmark;
   localStorage.removeItem("bycoda.colorScheme");
@@ -91,4 +97,76 @@ it("updates the mounted restore shell when the language catalog changes", async 
   } finally {
     await setLanguagePreference(original);
   }
+});
+
+it("shows local Host startup progress before the slow threshold and offers Continue once slow", async () => {
+  vi.useFakeTimers();
+  let releaseSleep!: () => void;
+  const waiting = ensureBootLocalHost({
+    isDesktop: () => true,
+    connect: async () => {
+      throw new Error("unavailable");
+    },
+    readStatus: async () => ({ state: "starting" }),
+    readBundleStatus: async () => null,
+    start: async () => {},
+    now: () => 0,
+    sleep: () =>
+      new Promise<void>((resolve) => {
+        releaseSleep = resolve;
+      }),
+  });
+  renderLoading();
+  await act(async () => {
+    await Promise.resolve();
+  });
+  await act(async () => {
+    vi.advanceTimersByTime(BOOT_HOST_NOTICE_DELAY_MS);
+  });
+  expect(container.querySelector("[role=status]")?.textContent).toContain("Starting host…");
+  expect(container.querySelector("button")).toBeNull();
+
+  await act(async () => {
+    vi.advanceTimersByTime(BOOT_SLOW_AFTER_MS);
+  });
+  const buttons = [...container.querySelectorAll("button")];
+  expect(buttons.map((button) => button.textContent)).toEqual(["Reload", "Continue"]);
+  await act(async () => {
+    buttons[1]!.click();
+    releaseSleep?.();
+    await waiting;
+  });
+});
+
+it("offers Retry, Continue and error details when local Host startup fails", async () => {
+  const waiting = ensureBootLocalHost({
+    isDesktop: () => true,
+    connect: async () => {
+      throw new Error("unavailable");
+    },
+    readStatus: async () => ({ state: "stopped" }),
+    readBundleStatus: async () => null,
+    start: async () => {
+      throw new Error("Port 3776 is already in use.");
+    },
+    now: () => 0,
+    sleep: async () => {},
+  });
+  await act(async () => {
+    renderLoading();
+    await Promise.resolve();
+  });
+  await vi.waitFor(() =>
+    expect(container.querySelector("[role=alert]")?.textContent).toContain("Could not start host."),
+  );
+  const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
+  expect(buttons).toContain("Retry");
+  expect(buttons).toContain("Continue");
+  const continueButton = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "Continue",
+  )!;
+  await act(async () => {
+    continueButton.click();
+    await waiting;
+  });
 });

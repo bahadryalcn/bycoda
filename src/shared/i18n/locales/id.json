@@ -6529,6 +6529,7 @@
   "Install compatible ACP agents from the registry.": "Pasang agen ACP yang kompatibel dari registri.",
   "The host on this computer is not running.": "Host di komputer ini tidak berjalan.",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "Tugas, sesi, dan sinkronisasi di komputer ini tidak tersedia sampai host dijalankan.",
+  "Could not start host.": "Tidak dapat memulai host.",
   "Updating the host on this computer…": "Memperbarui host di komputer ini…",
   "Everything returns in about a minute.": "Semuanya akan kembali dalam sekitar satu menit.",
   "Start host": "Mulai host",

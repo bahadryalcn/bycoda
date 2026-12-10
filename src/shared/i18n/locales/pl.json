@@ -5044,6 +5044,7 @@
   "{p0} sessions": "{p0} sesji",
   "The host on this computer is not running.": "Host na tym komputerze nie działa.",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "Zadania, sesje i synchronizacja na tym komputerze są niedostępne, dopóki się nie uruchomi.",
+  "Could not start host.": "Nie udało się uruchomić hosta.",
   "Updating the host on this computer…": "Aktualizowanie hosta na tym komputerze…",
   "Everything returns in about a minute.": "Wszystko wróci za około minutę.",
   "Start host": "Uruchom host",

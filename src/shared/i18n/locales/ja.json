@@ -4582,6 +4582,7 @@
   "{p0} sessions": "セッション {p0} 件",
   "The host on this computer is not running.": "このコンピューターのホストが実行されていません。",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "ホストが起動するまで、このコンピューターのタスク、セッション、同期は利用できません。",
+  "Could not start host.": "ホストを起動できませんでした。",
   "Updating the host on this computer…": "このコンピューターのホストを更新しています…",
   "Everything returns in about a minute.": "1分ほどですべて元に戻ります。",
   "Start host": "ホストを起動",

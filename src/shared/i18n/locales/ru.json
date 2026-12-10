@@ -5004,6 +5004,7 @@
   "{p0} sessions": "Сессий: {p0}",
   "The host on this computer is not running.": "Host на этом компьютере не запущен.",
   "Tasks, sessions and sync on this computer are unavailable until it starts.": "Задачи, сессии и синхронизация на этом компьютере недоступны, пока он не запустится.",
+  "Could not start host.": "Не удалось запустить host.",
   "Updating the host on this computer…": "Обновление host на этом компьютере…",
   "Everything returns in about a minute.": "Всё вернётся примерно через минуту.",
   "Start host": "Запустить host",
