@@ -1,4 +1,13 @@
-import { useCallback, useContext, useRef, useState, type MouseEvent, type RefObject } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type RefObject,
+} from "react";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { t, useLocale, useT } from "../../../shared/i18n/git";
 import { useFormat } from "../../../shared/i18n";
@@ -74,10 +83,9 @@ export function GitPanelSections({
   const { index } = useDiffIndex(cwd, enabled && !!repositories, true, paneRef);
   const [openDock, setOpenDock] = useState<DockKey>(null);
   const [fullGraphOpen, setFullGraphOpen] = useState(false);
+  const [dockWidth, setDockWidth] = useState(0);
 
-  const stashAnchor = useRef<HTMLButtonElement>(null);
-  const prAnchor = useRef<HTMLButtonElement>(null);
-  const graphAnchor = useRef<HTMLButtonElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
 
   const stashSupported = useRemoteSupports(cwd, GIT_ACTIONS) === true;
   const stashActive = shown.stashes && enabled && !!cwd && cwd !== "~" && stashSupported;
@@ -101,13 +109,32 @@ export function GitPanelSections({
   );
   const openPullRequest = useContext(PullRequestOpenContext);
 
-  if (repositories && (!index || index.repository === false)) return null;
-
   const hasOpenPr = pr?.state === "open" && Boolean(pr.url);
   const showStashes = shown.stashes && stashSupported;
   const showPr = shown.pullRequest;
   const showGraph = shown.graph;
-  if (!showStashes && !showPr && !showGraph) return null;
+  const showDock =
+    !(repositories && (!index || index.repository === false)) &&
+    (showStashes || showPr || showGraph);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes to ResizeObserver on the dock container so upward popovers match the Changes panel width
+  useEffect(() => {
+    if (!showDock) return;
+    const element = dockRef.current;
+    if (!element) return;
+    const measure = (width: number) => {
+      const next = Math.round(width);
+      if (next > 0) setDockWidth((current) => (current === next ? current : next));
+    };
+    measure(element.offsetWidth || element.getBoundingClientRect().width);
+    return observeResize(element, (entry) =>
+      measure(entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width),
+    );
+  }, [showDock]);
+
+  if (!showDock) return null;
+
+  const panelWidth = dockWidth > 12 ? dockWidth - 12 : dockWidth > 0 ? dockWidth : undefined;
 
   const toggleDock = (key: GitPanelSection) => {
     setOpenDock((current) => (current === key ? null : key));
@@ -126,6 +153,7 @@ export function GitPanelSections({
         </div>
       ) : null}
       <div
+        ref={dockRef}
         {...surfaceAttributes(
           { frame: "pane", edge: "top" },
           "flex shrink-0 items-center gap-1 px-1.5 py-1",
@@ -134,7 +162,6 @@ export function GitPanelSections({
       >
         {showStashes ? (
           <Button
-            ref={stashAnchor}
             variant="item"
             size="sm"
             motion="none"
@@ -159,7 +186,6 @@ export function GitPanelSections({
 
         {showPr ? (
           <Button
-            ref={prAnchor}
             variant="item"
             size="sm"
             motion="none"
@@ -185,7 +211,6 @@ export function GitPanelSections({
 
         {showGraph ? (
           <Button
-            ref={graphAnchor}
             variant="item"
             size="sm"
             motion="none"
@@ -206,11 +231,12 @@ export function GitPanelSections({
 
       {openDock === "stashes" && showStashes ? (
         <Popover
-          anchor={stashAnchor}
+          anchor={dockRef}
           side="top"
-          align="start"
-          minWidth={300}
-          maxHeight={340}
+          align="center"
+          width={panelWidth}
+          minWidth={panelWidth == null ? 280 : undefined}
+          maxHeight={460}
           kind="dialog"
           aria-label={t("Stashes")}
           onDismiss={() => setOpenDock(null)}
@@ -234,11 +260,12 @@ export function GitPanelSections({
 
       {openDock === "pullRequest" && showPr ? (
         <Popover
-          anchor={prAnchor}
+          anchor={dockRef}
           side="top"
           align="center"
-          minWidth={300}
-          maxHeight={360}
+          width={panelWidth}
+          minWidth={panelWidth == null ? 280 : undefined}
+          maxHeight={480}
           kind="dialog"
           aria-label={t("Pull request")}
           onDismiss={() => setOpenDock(null)}
@@ -335,17 +362,18 @@ export function GitPanelSections({
 
       {(openDock === "graph" || fullGraphOpen) && showGraph ? (
         <Popover
-          anchor={graphAnchor}
+          anchor={dockRef}
           side="top"
-          align="end"
-          minWidth={320}
-          maxHeight={380}
+          align="center"
+          width={panelWidth}
+          minWidth={panelWidth == null ? 280 : undefined}
+          maxHeight={520}
           kind="dialog"
           aria-label={t("Graph")}
           onDismiss={() => {
             if (!fullGraphOpen) setOpenDock(null);
           }}
-          className="flex h-80 flex-col overflow-hidden"
+          className="flex h-112 flex-col overflow-hidden"
         >
           <GitHistoryGraph
             cwd={cwd}

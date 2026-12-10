@@ -223,12 +223,17 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await graphButton.click();
     const popover = page.getByRole("dialog", { name: "Graph", exact: true });
     await expect(popover).toBeVisible();
-    const evidence = "temp/verification/2026-11-16-graph-repository";
+    const dockBox = (await page.locator("[data-git-panel-dock]").boundingBox())!;
+    const popoverBox = (await popover.boundingBox())!;
+    expect(popoverBox.width).toBeGreaterThanOrEqual(dockBox.width - 20);
+    expect(popoverBox.width).toBeLessThanOrEqual(dockBox.width);
+    expect(popoverBox.x).toBeGreaterThanOrEqual(dockBox.x);
+    expect(popoverBox.x + popoverBox.width).toBeLessThanOrEqual(dockBox.x + dockBox.width + 1);
+    const evidence = "temp/verification/source-control-dock-width";
     mkdirSync(evidence, { recursive: true });
-    await page.screenshot({ path: `${evidence}/${theme}-${width}-expanded.png` });
+    await page.screenshot({ path: `${evidence}/dock-graph-narrow-${theme}-${width}.png` });
     await page.keyboard.press("Escape");
     await expect(popover).toHaveCount(0);
-    await page.screenshot({ path: `${evidence}/${theme}-${width}-collapsed.png` });
   });
 
 for (const { theme, width } of themeByWidth([800, 1280]))
@@ -962,10 +967,26 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     mkdirSync(evidence, { recursive: true });
     await page.screenshot({ path: `${evidence}/plan-a-single-${theme}-${width}.png` });
 
-    // Open PR popover to verify upward popover over the file list.
+    // Open PR popover to verify full-panel-width upward popover over the file list.
+    const dockBox = (await page.locator("[data-git-panel-dock]").boundingBox())!;
     await page.locator('[data-section="pullRequest"]').click();
-    await expect(page.getByRole("dialog", { name: "Pull request", exact: true })).toBeVisible();
+    const prPopover = page.getByRole("dialog", { name: "Pull request", exact: true });
+    await expect(prPopover).toBeVisible();
+    const prBox = (await prPopover.boundingBox())!;
+    expect(prBox.width).toBeGreaterThanOrEqual(dockBox.width - 20);
+    expect(prBox.width).toBeLessThanOrEqual(dockBox.width);
     await page.screenshot({ path: `${evidence}/plan-a-pr-popover-${theme}-${width}.png` });
+
+    // Switch directly to Graph popover and verify exact panel width & taller height.
+    await page.locator('[data-section="graph"]').click();
+    const graphPopover = page.getByRole("dialog", { name: "Graph", exact: true });
+    await expect(graphPopover).toBeVisible();
+    const graphBox = (await graphPopover.boundingBox())!;
+    expect(graphBox.width).toBeGreaterThanOrEqual(dockBox.width - 20);
+    expect(graphBox.width).toBeLessThanOrEqual(dockBox.width);
+    const dockEvidence = "temp/verification/source-control-dock-width";
+    mkdirSync(dockEvidence, { recursive: true });
+    await page.screenshot({ path: `${dockEvidence}/dock-graph-panel-${theme}-${width}.png` });
     await page.keyboard.press("Escape");
 
     // Switch to clean unpublished worktree from the header picker.
