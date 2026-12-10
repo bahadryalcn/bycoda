@@ -667,7 +667,11 @@ test("projectless rail opens Servers and scroll is retained", async ({ page }) =
   const list = page.getByRole("list", { name: "Servers" });
   await expect(list.locator("[data-server-row]")).toHaveCount(35);
   await list.evaluate((element) => {
-    element.parentElement!.scrollTop = 300;
+    const scroller = element.parentElement!;
+    return new Promise<void>((resolve) => {
+      scroller.addEventListener("scroll", () => resolve(), { once: true });
+      scroller.scrollTop = 300;
+    });
   });
   await expect.poll(() => list.evaluate((element) => element.parentElement!.scrollTop)).toBe(300);
   await toggleServers(page);
