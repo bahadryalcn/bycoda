@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { extractTrailingChoiceOptions } from "./inlineChoiceOptions";
+import {
+  composeChoiceMessage,
+  extractTrailingChoiceOptions,
+  latestTrailingChoices,
+} from "./inlineChoiceOptions";
+import type { Block } from "./session";
+
+function assistantBlock(id: string, text: string, streaming = false): Block {
+  return { id, role: "assistant", text, streaming };
+}
+
+function userBlock(id: string, text: string): Block {
+  return { id, role: "user", text };
+}
 
 describe("extractTrailingChoiceOptions", () => {
   it("extracts trailing bracketed choice options with recommended badge and description", () => {
@@ -40,5 +53,69 @@ describe("extractTrailingChoiceOptions", () => {
   it("ignores non-sequential bracketed references or single items", () => {
     expect(extractTrailingChoiceOptions("- [1] Only one option")).toBeNull();
     expect(extractTrailingChoiceOptions("- [2] Second\n- [4] Fourth")).toBeNull();
+  });
+});
+
+describe("latestTrailingChoices", () => {
+  const choiceReply = [
+    "Nasıl ilerleyeyim?",
+    "",
+    "- [1] (Recommended) Yalnızca hazır admin sürümünü yayınla — staging ve production",
+    "- [2] Bekleyen değişiklikleri de commitle ve yayınla",
+  ].join("\n");
+
+  it("extracts choices for the latest completed assistant block", () => {
+    const result = latestTrailingChoices([
+      userBlock("u1", "Durum ne?"),
+      assistantBlock("a1", choiceReply),
+    ]);
+    expect(result).not.toBeNull();
+    expect(result!.blockId).toBe("a1");
+    expect(result!.options).toEqual([
+      {
+        index: "1",
+        title: "Yalnızca hazır admin sürümünü yayınla",
+        description: "staging ve production",
+        recommended: true,
+        insertText: "1. Yalnızca hazır admin sürümünü yayınla",
+      },
+      {
+        index: "2",
+        title: "Bekleyen değişiklikleri de commitle ve yayınla",
+        description: undefined,
+        recommended: false,
+        insertText: "2. Bekleyen değişiklikleri de commitle ve yayınla",
+      },
+    ]);
+  });
+
+  it("returns null once a user message or system notice follows or while streaming", () => {
+    expect(
+      latestTrailingChoices([assistantBlock("a1", choiceReply), userBlock("u2", "1")]),
+    ).toBeNull();
+    expect(latestTrailingChoices([assistantBlock("a1", choiceReply, true)])).toBeNull();
+    expect(
+      latestTrailingChoices([
+        assistantBlock("a1", choiceReply),
+        { id: "s1", role: "system", text: "Stopped" },
+      ]),
+    ).toBeNull();
+  });
+});
+
+describe("composeChoiceMessage", () => {
+  const option = {
+    index: "1",
+    title: "Yalnızca hazır admin sürümünü yayınla",
+    recommended: true,
+    insertText: "1. Yalnızca hazır admin sürümünü yayınla",
+  };
+
+  it("sends the selected option alone or appends the composer note", () => {
+    expect(composeChoiceMessage(option, "")).toBe("1. Yalnızca hazır admin sürümünü yayınla");
+    expect(composeChoiceMessage(option, "   ")).toBe("1. Yalnızca hazır admin sürümünü yayınla");
+    expect(composeChoiceMessage(option, "Önce staging'i doğrula")).toBe(
+      "1. Yalnızca hazır admin sürümünü yayınla\nÖnce staging'i doğrula",
+    );
   });
 });

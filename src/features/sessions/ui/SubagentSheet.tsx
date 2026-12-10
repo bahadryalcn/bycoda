@@ -61,7 +61,10 @@ import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Sheet } from "../../../shared/ui/Sheet";
 import styles from "./SubagentSheet.module.css";
 import { loadSubagentViewMode } from "../../settings/public/settings";
+import { delegatedChildIdOf } from "../model/delegatedBlockId";
+import { useSession } from "../model/sessionsStore";
 import { useSubagentModelName } from "../model/reactiveReads";
+import { useSubagentRunIdentity } from "./useSubagentRunIdentity";
 import { SubagentMessageForm, type SubagentRelay } from "./SubagentMessageForm";
 import {
   TimelineInput,
@@ -220,6 +223,12 @@ export function SubagentSheet({
   const subagentModel = useSubagentModelName(block);
   const model = command ? undefined : subagentModel;
   const run = block.agentRun;
+  const childSession = useSession(command ? undefined : delegatedChildIdOf(block.id));
+  const {
+    provider: runProvider,
+    account: runAccount,
+    effort: runEffort,
+  } = useSubagentRunIdentity(childSession, run?.model);
   const running = blockLifecycle(block, busy) === "running";
   // Showing in the transcript can fail (the block is not rendered there); the
   // sheet stays open with the reason instead of silently losing its context.
@@ -366,6 +375,9 @@ export function SubagentSheet({
             busy={busy}
             steps={steps}
             model={model}
+            harness={runProvider}
+            account={runAccount}
+            effort={runEffort}
             needsInput={needsInput}
           />
         }

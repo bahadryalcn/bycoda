@@ -71,7 +71,7 @@ export function SessionSubagentsMenu({
         >
           <DockAgentCard agent={agent} provider={provider} />
           <span
-            className="activity-dock-agent-status flex min-w-0 shrink-0 items-center gap-1"
+            className="activity-dock-agent-status ms-auto flex min-w-0 shrink-0 items-center justify-end gap-1"
             data-dock-agent-status
           >
             <AgentStatusDot status={agent.status} />

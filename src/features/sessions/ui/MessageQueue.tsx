@@ -751,12 +751,14 @@ export function MessageQueue({
               supportsProviderAccounts(target.harness) &&
               source.accountsKnown?.(target.harness) !== false
                 ? account
-                  ? accountDisplayLabel(accounts, account)
+                  ? accounts.length > 1
+                    ? accountDisplayLabel(accounts, account)
+                    : undefined
                   : accountId && accountId !== DEFAULT_PROVIDER_ACCOUNT_ID
                     ? source.accounts
                       ? t("Unavailable Host account")
                       : t("Removed account")
-                    : t("Default account")
+                    : undefined
                 : undefined;
             const targetLabel =
               target && summary
