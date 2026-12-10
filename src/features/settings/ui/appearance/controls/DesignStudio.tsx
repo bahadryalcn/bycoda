@@ -145,7 +145,6 @@ export function DesignStudio({
       height="tall"
       scroll="none"
       padding="none"
-      solid
       initialFocus=".ai-studio-composer textarea"
       onClose={() => {
         // The large preview belongs to this visit; it must not cover the next one.

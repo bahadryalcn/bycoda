@@ -112,6 +112,8 @@ it("keeps a fixed height and scrolls each tab inside it, without card fills", as
   expect(panel.getAttribute("data-scrollbar")).toBe("always");
   expect(document.querySelector('.ai-studio [data-surface-role="card"]')).toBeNull();
   expect(document.querySelector(".studio-nav")?.getAttribute("data-surface-variant")).toBeNull();
+  expect(document.querySelector(".popover-solid")).toBeNull();
+  expect(document.querySelector(".popover-backdrop")).toBeTruthy();
   await openSaved();
   expect(document.querySelector('[role="tabpanel"]')?.classList.contains("studio-tab-panel")).toBe(
     true,
