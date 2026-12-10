@@ -2913,6 +2913,7 @@
   "Review": "Перевірити",
   "Show fewer files": "Показати менше файлів",
   "Mixed changes": "Змішані зміни",
+  "This file was also edited outside this session. Review all changes in Source Control.": "Цей файл також змінювався поза цією сесією. Перегляньте всі зміни в Керуванні версіями.",
   "Scroll to this agent in the transcript": "Прокрутити до цього агента в стенограмі",
   "Show in transcript": "Показати в стенограмі",
   "Close agent panel": "Закрити панель агента",

@@ -2705,6 +2705,7 @@
   "Review": "İncele",
   "Show fewer files": "Daha az dosya göster",
   "Mixed changes": "Karışık değişiklikler",
+  "This file was also edited outside this session. Review all changes in Source Control.": "Bu dosya bu oturum dışında da düzenlendi. Tüm değişiklikleri Kaynak Denetimi’nde inceleyin.",
   "Scroll to this agent in the transcript": "Konuşma kaydında bu ajana git",
   "Show in transcript": "Transkriptte göster",
   "Close agent panel": "Ajan panelini kapat",

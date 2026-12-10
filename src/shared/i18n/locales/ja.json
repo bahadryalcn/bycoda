@@ -2524,6 +2524,7 @@
   "Review": "レビュー",
   "Show fewer files": "表示するファイルの数を減らす",
   "Mixed changes": "混合変更",
+  "This file was also edited outside this session. Review all changes in Source Control.": "このファイルはこのセッション外でも編集されました。すべての変更はソース管理で確認してください。",
   "Scroll to this agent in the transcript": "トランスクリプト内でこのエージェントまでスクロールします",
   "Show in transcript": "トランスクリプトで表示",
   "Close agent panel": "エージェントパネルを閉じる",

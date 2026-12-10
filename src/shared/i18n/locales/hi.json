@@ -5141,6 +5141,7 @@
   "Show {p0} more file": "{p0} और फ़ाइल दिखाएं",
   "Show {p0} more files": "{p0} और फ़ाइलें दिखाएं",
   "Mixed changes": "मिश्रित बदलाव",
+  "This file was also edited outside this session. Review all changes in Source Control.": "यह फ़ाइल इस सत्र के बाहर भी संपादित की गई थी। सभी बदलाव देखने के लिए सोर्स कंट्रोल खोलें।",
   "Search all conversations": "सभी बातचीत खोजें",
   "Retry the same task.": "यही कार्य फिर से आज़माएं।",
   "Request was not accepted. Your message is kept here; try again.": "अनुरोध स्वीकार नहीं हुआ। आपका संदेश यहीं सुरक्षित है; फिर कोशिश करें।",

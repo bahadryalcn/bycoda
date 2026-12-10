@@ -2524,6 +2524,7 @@
   "Review": "Rezension",
   "Show fewer files": "Weniger Dateien anzeigen",
   "Mixed changes": "Gemischte Änderungen",
+  "This file was also edited outside this session. Review all changes in Source Control.": "Diese Datei wurde auch außerhalb dieser Sitzung bearbeitet. Alle Änderungen findest du in der Quellcodeverwaltung.",
   "Scroll to this agent in the transcript": "Scrollen Sie im Transkript zu diesem Agenten",
   "Show in transcript": "Im Transkript anzeigen",
   "Close agent panel": "Agentenfenster schließen",

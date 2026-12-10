@@ -1,4 +1,3 @@
-import { errorText } from "../../../shared/lib/errors";
 import { isMissingPathError } from "../model/checkoutSelection";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { useReloadOnReconnect } from "../../connections/public/useReloadOnReconnect";
@@ -40,6 +39,7 @@ type LoadedDiff = {
   original: string;
   current: string;
   unified: UnifiedFileDiff | null;
+  mixed?: boolean;
   error?: string;
 };
 
@@ -53,6 +53,8 @@ type CachedModel = {
 type SessionDiffItem = LazyDiffItem & { file: CheckpointFile };
 
 const REFRESH_DEBOUNCE_MS = 500;
+const MIXED_CHANGES_HOST_ERROR =
+  "Exact lines are unavailable because the file changed between this session's edits";
 
 /** Read-only review of the exact before/after snapshots owned by one session. */
 export function SessionChangesDiff({ cwd, sessionId, focusPath }: Props) {
@@ -113,14 +115,27 @@ export function SessionChangesDiff({ cwd, sessionId, focusPath }: Props) {
               : null,
         };
       },
-      failure: (caught) => ({
-        binary: false,
-        tooLarge: false,
-        original: "",
-        current: "",
-        unified: null,
-        error: errorText(caught),
-      }),
+      failure: (caught) => {
+        const message = presentRemoteError(caught, { explicit: true });
+        if (message === MIXED_CHANGES_HOST_ERROR) {
+          return {
+            binary: false,
+            tooLarge: false,
+            original: "",
+            current: "",
+            unified: null,
+            mixed: true,
+          };
+        }
+        return {
+          binary: false,
+          tooLarge: false,
+          original: "",
+          current: "",
+          unified: null,
+          error: message,
+        };
+      },
       onChange: setDiffs,
     });
     pumpRef.current = loader.pump;
@@ -134,7 +149,7 @@ export function SessionChangesDiff({ cwd, sessionId, focusPath }: Props) {
           if (disposed || current !== generation) return;
           setFiles(status.files);
           setError(null);
-          items = status.files.map(sessionDiffItem);
+          items = status.files.filter((file) => file.exact !== false).map(sessionDiffItem);
           loader.setFocus(focusItemId(items, focusPathRef.current));
           // The change does not say which snapshots moved, so every loaded body
           // is fetched again once it is needed.
@@ -196,20 +211,25 @@ export function SessionChangesDiff({ cwd, sessionId, focusPath }: Props) {
         cached.loaded === loaded &&
         cached.file.path === file.path &&
         cached.file.additions === file.additions &&
-        cached.file.deletions === file.deletions
+        cached.file.deletions === file.deletions &&
+        cached.file.exact === file.exact
       ) {
         next.set(file.relative, cached);
         return cached.model;
       }
-      const unified = loaded?.unified ?? null;
+      const mixed = file.exact === false || loaded?.mixed === true;
+      const unified = mixed ? null : (loaded?.unified ?? null);
       const model: UnifiedDiffFileModel = {
         id: file.relative,
         path: file.path,
         label: file.relative,
-        binary: loaded?.binary,
-        tooLarge: loaded?.tooLarge,
-        emptyMessage:
-          loaded == null
+        binary: mixed ? false : loaded?.binary,
+        tooLarge: mixed ? false : loaded?.tooLarge,
+        emptyMessage: mixed
+          ? t(
+              "This file was also edited outside this session. Review all changes in Source Control.",
+            )
+          : loaded == null
             ? t("Loading…")
             : loaded.error
               ? loaded.error

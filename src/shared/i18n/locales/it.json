@@ -3913,6 +3913,7 @@
   "Undo is unavailable because a file changed outside this session": "Annullamento non disponibile perché un file è cambiato fuori da questa sessione",
   "Keep all session changes and dismiss this card": "Conserva tutte le modifiche della sessione e chiudi la scheda",
   "Mixed changes": "Modifiche miste",
+  "This file was also edited outside this session. Review all changes in Source Control.": "Questo file è stato modificato anche fuori da questa sessione. Rivedi tutte le modifiche in Controllo del codice sorgente.",
   "Scroll to this agent in the transcript": "Scorri fino a questo agente nella trascrizione",
   "Show in transcript": "Mostra nella trascrizione",
   "Close agent panel": "Chiudi pannello dell'agente",

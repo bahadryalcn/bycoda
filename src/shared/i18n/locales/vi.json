@@ -3899,6 +3899,7 @@
   "Undo is unavailable because a file changed outside this session": "Không hoàn tác được vì một tệp đã đổi từ bên ngoài phiên này",
   "Keep all session changes and dismiss this card": "Giữ mọi thay đổi của phiên và đóng thẻ này",
   "Mixed changes": "Thay đổi trộn lẫn",
+  "This file was also edited outside this session. Review all changes in Source Control.": "Tệp này cũng đã được chỉnh sửa bên ngoài phiên này. Xem tất cả thay đổi trong Quản lý mã nguồn.",
   "Scroll to this agent in the transcript": "Cuộn tới agent này trong hội thoại",
   "Show in transcript": "Hiện trong hội thoại",
   "Close agent panel": "Đóng bảng agent",

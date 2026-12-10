@@ -2913,6 +2913,7 @@
   "Review": "Review",
   "Show fewer files": "Show fewer files",
   "Mixed changes": "Mixed changes",
+  "This file was also edited outside this session. Review all changes in Source Control.": "This file was also edited outside this session. Review all changes in Source Control.",
   "Scroll to this agent in the transcript": "Scroll to this agent in the transcript",
   "Show in transcript": "Show in transcript",
   "Close agent panel": "Close agent panel",
