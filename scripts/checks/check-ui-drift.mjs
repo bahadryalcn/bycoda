@@ -196,7 +196,7 @@ export const rules = {
   "deprecated-import":
     "named import of a shared/ui export whose catalog status is deprecated (use its @instead)",
   "modal-padded-child":
-    '<Modal>/<Sheet> without padding="none" or scroll="none" whose first child adds its own padding (the body already pads; drop the child padding or set padding="none")',
+    '<Modal>/<Sheet> without padding="none" or scroll="none" whose first child adds its own padding, or <Modal minimalHeader> without padding="none" (use a standard header or own the chrome and --modal-close-clearance with padding="none")',
   "feedback-action-slot":
     "JSX element or Button passed to action/actions of Alert, InlineMessage, InlineError, Toast, EmptyState or FailureState (pass a structured { label, onClick } object; `extra` is the escape)",
   "native-message-dialog":
@@ -983,10 +983,22 @@ export function scanFile(file, text, definitions) {
     if ((tag.name === "Modal" || tag.name === "Sheet") && !tag.span.endsWith("/>")) {
       const attrs = topLevel(tag.span);
       const child = tags[index + 1];
-      // A braced padding/scroll value (topLevel blanks it to `padding= `) is unknown at scan time: skip rather than guess.
+      const hasUnknownPaddingOrScroll = /\s(?:padding|scroll)=(?!["'])/.test(attrs);
+      const hasNonePadding = /\spadding=["']none["']/.test(attrs);
+      const hasNonePaddingOrScroll = /\s(?:padding|scroll)=["']none["']/.test(attrs);
+      // A minimalHeader modal floats its close button over the top-end corner, so it requires
+      // padding="none" and dedicated chrome/clearance rather than a default-padded body.
       if (
-        !/\s(?:padding|scroll)=(?!["'])/.test(attrs) &&
-        !/\s(?:padding|scroll)=["']none["']/.test(attrs) &&
+        tag.name === "Modal" &&
+        /\sminimalHeader(?:\s|>|$)/.test(attrs) &&
+        !hasUnknownPaddingOrScroll &&
+        !hasNonePadding
+      )
+        add("modal-padded-child", tag.start);
+      // A braced padding/scroll value (topLevel blanks it to `padding= `) is unknown at scan time: skip rather than guess.
+      else if (
+        !hasUnknownPaddingOrScroll &&
+        !hasNonePaddingOrScroll &&
         child &&
         /^\s*$/.test(source.slice(tag.end + 1, child.start)) &&
         paddingUtility.test(classNameText(child.span))

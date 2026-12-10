@@ -663,6 +663,9 @@ test("modal-padded-child flags a padded first child unless padding or scroll is 
   assert.deepEqual(run(modal('open padding="md"', padded)), ["modal-padded-child"]);
   assert.deepEqual(run(modal("open", "<p>text</p>")), []);
   assert.deepEqual(run(`<Modal open>{body}</Modal>`), []);
+  // minimalHeader floats the close button over the top-end corner and requires padding="none".
+  assert.deepEqual(run(modal("minimalHeader", "<form>x</form>")), ["modal-padded-child"]);
+  assert.deepEqual(run(modal('minimalHeader padding="none"', "<form>x</form>")), []);
 });
 
 test("a missing or throwing catalog degrades to no catalog rules", () => {
