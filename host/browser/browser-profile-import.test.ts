@@ -4,12 +4,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it, vi } from "vitest";
 import {
+  browserRemoteDebuggingUrl,
+  cdpCookiesToRaw,
   firefoxRowsToCookies,
   importBrowserState,
   importStagingRoot,
   limitImportedState,
   MAX_IMPORT_COOKIES,
   MAX_IMPORT_ORIGINS,
+  readDevToolsEndpoint,
   type PlaywrightLauncher,
 } from "./browser-profile-import";
 import type { BrowserSource } from "./browser-profile-sources";
@@ -266,4 +269,90 @@ it("does not block transferable cookies because of an expired protected cookie",
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it("reads DevToolsActivePort when valid and ignores missing or malformed files", async () => {
+  const root = await profileRoot();
+  try {
+    expect(await readDevToolsEndpoint(root)).toBeUndefined();
+    await writeFile(join(root, "DevToolsActivePort"), "9222\n/devtools/browser/abc-123\n");
+    expect(await readDevToolsEndpoint(root)).toBe("ws://127.0.0.1:9222/devtools/browser/abc-123");
+    await writeFile(join(root, "DevToolsActivePort"), "99999\n/devtools/browser/abc\n");
+    expect(await readDevToolsEndpoint(root)).toBeUndefined();
+    await writeFile(join(root, "DevToolsActivePort"), "9222\n/other/path\n");
+    expect(await readDevToolsEndpoint(root)).toBeUndefined();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("maps CDP cookies including session expiry and object partition keys", () => {
+  expect(
+    cdpCookiesToRaw([
+      {
+        name: "sid",
+        value: "secret",
+        domain: ".example.com",
+        path: "/",
+        expires: 0,
+        session: true,
+        httpOnly: true,
+        secure: true,
+        sameSite: "Lax",
+        partitionKey: { topLevelSite: "https://site.example", hasCrossSiteAncestor: false },
+      },
+    ]),
+  ).toEqual([
+    {
+      name: "sid",
+      value: "secret",
+      domain: ".example.com",
+      path: "/",
+      expires: -1,
+      httpOnly: true,
+      secure: true,
+      sameSite: "Lax",
+      partitionKey: "https://site.example",
+    },
+  ]);
+});
+
+it("imports v20 app-bound Chromium profiles directly via DevToolsActivePort without launching a browser", async () => {
+  const root = await chromiumProfile("v20");
+  await writeFile(join(root, "DevToolsActivePort"), "9333\n/devtools/browser/live-1\n");
+  const load = launcher(async () => ({ cookies: [] }));
+  const readDevTools = vi.fn(async (endpoint: string) => {
+    expect(endpoint).toBe("ws://127.0.0.1:9333/devtools/browser/live-1");
+    return { cookies: [cookie({ name: "live", secure: true })] };
+  });
+  try {
+    const state = await importBrowserState(chromiumSource(root), load, NOW, readDevTools);
+    expect(state.cookies).toMatchObject([{ name: "live", secure: true }]);
+    expect(readDevTools).toHaveBeenCalledOnce();
+    expect(load).not.toHaveBeenCalled();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("falls back to snapshot import when DevToolsActivePort is stale", async () => {
+  const root = await chromiumProfile("v10");
+  await writeFile(join(root, "DevToolsActivePort"), "9333\n/devtools/browser/stale-1\n");
+  const load = launcher(async () => ({ cookies: [cookie({ name: "snapshot" })] }));
+  const readDevTools = vi.fn(async () => undefined);
+  try {
+    const state = await importBrowserState(chromiumSource(root), load, NOW, readDevTools);
+    expect(state.cookies).toMatchObject([{ name: "snapshot" }]);
+    expect(readDevTools).toHaveBeenCalledOnce();
+    expect(load).toHaveBeenCalledOnce();
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("returns the remote debugging URL for Chromium browsers and undefined for Firefox", () => {
+  expect(browserRemoteDebuggingUrl("chrome")).toBe("chrome://inspect/#remote-debugging");
+  expect(browserRemoteDebuggingUrl("edge")).toBe("edge://inspect/#remote-debugging");
+  expect(browserRemoteDebuggingUrl("brave")).toBe("brave://inspect/#remote-debugging");
+  expect(browserRemoteDebuggingUrl("firefox")).toBeUndefined();
 });

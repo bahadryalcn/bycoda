@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { HostDomainRefusalError } from "../domains/context";
-import type { BrowserSource } from "./browser-profile-sources";
+import type { BrowserKey, BrowserSource } from "./browser-profile-sources";
 
 export const MAX_IMPORT_COOKIES = 500;
 /** Playwright defaults that replace the OS key store a real profile's cookies are encrypted with. */
@@ -204,6 +204,224 @@ async function copyIfPresent(from: string, to: string, browserName: string) {
   }
 }
 
+export type DevToolsCookieReader = (
+  endpoint: string,
+  browserName: string,
+) => Promise<RawBrowserState | undefined>;
+
+const DEVTOOLS_PORT_MAX_BYTES = 1024;
+const DEVTOOLS_IMPORT_TIMEOUT_MS = 25_000;
+
+/** Internal page where a Chromium browser lets the owner enable local remote debugging. */
+export function browserRemoteDebuggingUrl(browser: BrowserKey): string | undefined {
+  switch (browser) {
+    case "chrome":
+    case "chromium":
+    case "helium":
+      return "chrome://inspect/#remote-debugging";
+    case "edge":
+      return "edge://inspect/#remote-debugging";
+    case "brave":
+      return "brave://inspect/#remote-debugging";
+    case "vivaldi":
+      return "vivaldi://inspect/#remote-debugging";
+    case "opera":
+    case "opera-gx":
+      return "opera://inspect/#remote-debugging";
+    default:
+      return undefined;
+  }
+}
+
+/** Reads `DevToolsActivePort` from a Chromium user-data dir; returns undefined if absent or invalid. */
+export async function readDevToolsEndpoint(userDataDir: string): Promise<string | undefined> {
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(join(userDataDir, "DevToolsActivePort"), "r");
+    const buffer = Buffer.alloc(DEVTOOLS_PORT_MAX_BYTES + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > DEVTOOLS_PORT_MAX_BYTES) return undefined;
+    const [port, path, ...extra] = buffer
+      .subarray(0, bytesRead)
+      .toString("ascii")
+      .trim()
+      .split(/\r?\n/);
+    if (
+      !/^\d{1,5}$/.test(port ?? "") ||
+      Number(port) < 1 ||
+      Number(port) > 65535 ||
+      !/^\/devtools\/browser\/[a-zA-Z0-9-]+$/.test(path ?? "") ||
+      extra.length
+    )
+      return undefined;
+    return `ws://127.0.0.1:${Number(port)}${path}`;
+  } catch {
+    return undefined;
+  } finally {
+    await handle?.close();
+  }
+}
+
+export function cdpCookiesToRaw(cookies: Record<string, unknown>[]): RawBrowserState["cookies"] {
+  return cookies.map((cookie) => {
+    const partition = cookie.partitionKey;
+    const partitionKey =
+      typeof partition === "string"
+        ? partition
+        : typeof partition === "object" &&
+            partition !== null &&
+            typeof (partition as { topLevelSite?: unknown }).topLevelSite === "string"
+          ? (partition as { topLevelSite: string }).topLevelSite
+          : undefined;
+    return {
+      name: cookie.name,
+      value: cookie.value,
+      domain: cookie.domain,
+      path: cookie.path,
+      expires: cookie.session === true ? -1 : cookie.expires,
+      httpOnly: cookie.httpOnly === true,
+      secure: cookie.secure === true,
+      sameSite: cookie.sameSite,
+      ...(partitionKey ? { partitionKey } : {}),
+    };
+  });
+}
+
+/**
+ * Reads cookies from a running Chromium browser that has owner-enabled remote debugging.
+ * Returns undefined when the endpoint is unreachable (e.g. a stale `DevToolsActivePort` file).
+ */
+export async function readLiveChromiumCookies(
+  endpoint: string,
+  browserName: string,
+  timeoutMs = DEVTOOLS_IMPORT_TIMEOUT_MS,
+): Promise<RawBrowserState | undefined> {
+  const socket = new WebSocket(endpoint);
+  let opened = false;
+  try {
+    const connected = await new Promise<"open" | "unreachable" | "timeout">((resolve) => {
+      const timer = setTimeout(() => {
+        try {
+          socket.close();
+        } catch {}
+        resolve("timeout");
+      }, timeoutMs);
+      timer.unref();
+      socket.addEventListener(
+        "open",
+        () => {
+          opened = true;
+          clearTimeout(timer);
+          resolve("open");
+        },
+        { once: true },
+      );
+      socket.addEventListener(
+        "error",
+        () => {
+          clearTimeout(timer);
+          resolve("unreachable");
+        },
+        { once: true },
+      );
+      socket.addEventListener(
+        "close",
+        () => {
+          clearTimeout(timer);
+          resolve("unreachable");
+        },
+        { once: true },
+      );
+    });
+    if (connected === "unreachable") return undefined;
+    if (connected === "timeout")
+      throw new BrowserImportError(
+        `Approve the remote debugging prompt in ${browserName}, then try again.`,
+      );
+    const cookies = await new Promise<Record<string, unknown>[]>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(
+          new BrowserImportError(
+            `Approve the remote debugging prompt in ${browserName}, then try again.`,
+          ),
+        );
+      }, timeoutMs);
+      timer.unref();
+      const finish = (outcome: () => void) => {
+        clearTimeout(timer);
+        outcome();
+      };
+      socket.addEventListener("message", (event) => {
+        try {
+          const text =
+            typeof event.data === "string"
+              ? event.data
+              : Buffer.from(event.data as ArrayBuffer).toString("utf8");
+          const frame = JSON.parse(text) as {
+            id?: unknown;
+            error?: { message?: unknown };
+            result?: { cookies?: unknown };
+          };
+          if (frame.id !== 1) return;
+          if (frame.error) {
+            finish(() => reject(new Error(String(frame.error?.message ?? "CDP error"))));
+            return;
+          }
+          const list = Array.isArray(frame.result?.cookies)
+            ? (frame.result.cookies as Record<string, unknown>[])
+            : [];
+          finish(() => resolve(list));
+        } catch {
+          // Ignore unrelated or malformed frames until the response id arrives.
+        }
+      });
+      socket.addEventListener(
+        "close",
+        () => finish(() => reject(new Error("Browser debugging connection closed."))),
+        { once: true },
+      );
+      socket.addEventListener(
+        "error",
+        () => finish(() => reject(new Error("Browser debugging connection failed."))),
+        { once: true },
+      );
+      socket.send(JSON.stringify({ id: 1, method: "Storage.getCookies", params: {} }));
+    });
+    return { cookies: cdpCookiesToRaw(cookies) };
+  } finally {
+    if (opened || socket.readyState === WebSocket.CONNECTING) {
+      try {
+        socket.close();
+      } catch {}
+    }
+  }
+}
+
+async function hasAppBoundLocalState(localStatePath: string): Promise<boolean> {
+  try {
+    const parsed = JSON.parse(await readFile(localStatePath, "utf8")) as {
+      os_crypt?: { app_bound_encrypted_key?: unknown };
+    };
+    return (
+      typeof parsed?.os_crypt?.app_bound_encrypted_key === "string" &&
+      parsed.os_crypt.app_bound_encrypted_key.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+function appBoundEncryptionError(source: BrowserSource) {
+  const inspectUrl = browserRemoteDebuggingUrl(source.browser);
+  const guidance = inspectUrl
+    ? `Open ${inspectUrl} in ${source.browserName}, enable remote debugging, keep ${source.browserName} open, and try again.`
+    : "It cannot be imported automatically.";
+  return new BrowserImportError(
+    `${source.browserName} protects this profile's cookies with app-bound encryption. ${guidance}`,
+    "BROWSER_PROFILE_IMPORT_UNSUPPORTED",
+  );
+}
+
 /** Checks live cookies on the snapshot. Chrome timestamps use microseconds since 1601. */
 function hasAppBoundCookies(profile: string, nowSeconds: number) {
   for (const file of ["Network/Cookies", "Cookies"]) {
@@ -233,17 +451,26 @@ async function importChromium(
   source: BrowserSource,
   nowSeconds: number,
   load?: PlaywrightLauncher,
+  readDevTools: DevToolsCookieReader = readLiveChromiumCookies,
 ) {
   if (!source.executable) throw new BrowserImportError(`${source.browserName} was not found.`);
+  // When the owner enabled remote debugging in the running browser, read decrypted cookies directly
+  // over local CDP so app-bound encryption and profile file locks do not block the import.
+  const endpoint = await readDevToolsEndpoint(source.userDataDir);
+  if (endpoint) {
+    const live = await readDevTools(endpoint, source.browserName);
+    if (live) return live;
+  }
   const staging = importStagingRoot(source, homedir(), tmpdir());
   await mkdir(staging, { recursive: true });
   const temp = await mkdtemp(join(staging, "bycoda-browser-import-"));
   try {
     // A separate profile lets the installed browser read cookies backed by the OS key store.
+    const localStateCopy = join(temp, "Local State");
     if (
       !(await copyIfPresent(
         join(source.userDataDir, "Local State"),
-        join(temp, "Local State"),
+        localStateCopy,
         source.browserName,
       ))
     )
@@ -251,30 +478,38 @@ async function importChromium(
     const profile = join(temp, source.profileDir);
     await mkdir(join(profile, "Network"), { recursive: true });
     let cookies = false;
-    for (const file of [
-      "Preferences",
-      "Network/Cookies",
-      "Network/Cookies-journal",
-      "Network/Cookies-wal",
-      "Network/Cookies-shm",
-      "Cookies",
-      "Cookies-journal",
-      "Cookies-wal",
-      "Cookies-shm",
-    ]) {
-      const copied = await copyIfPresent(
-        join(source.userDataDir, source.profileDir, file),
-        join(profile, file),
-        source.browserName,
-      );
-      if (copied && file.endsWith("Cookies")) cookies = true;
+    try {
+      for (const file of [
+        "Preferences",
+        "Network/Cookies",
+        "Network/Cookies-journal",
+        "Network/Cookies-wal",
+        "Network/Cookies-shm",
+        "Cookies",
+        "Cookies-journal",
+        "Cookies-wal",
+        "Cookies-shm",
+      ]) {
+        const copied = await copyIfPresent(
+          join(source.userDataDir, source.profileDir, file),
+          join(profile, file),
+          source.browserName,
+        );
+        if (copied && file.endsWith("Cookies")) cookies = true;
+      }
+    } catch (error) {
+      // If the browser is open AND uses app-bound encryption, closing it will still fail offline;
+      // guide the owner to remote debugging right away instead of a dead-end close/retry loop.
+      if (
+        error instanceof HostDomainRefusalError &&
+        error.code === "BROWSER_PROFILE_LOCKED" &&
+        (await hasAppBoundLocalState(localStateCopy))
+      )
+        throw appBoundEncryptionError(source);
+      throw error;
     }
     if (!cookies) return { cookies: [], origins: [] };
-    if (hasAppBoundCookies(profile, nowSeconds))
-      throw new BrowserImportError(
-        `${source.browserName} protects this profile's cookies with app-bound encryption, which cannot be imported automatically.`,
-        "BROWSER_PROFILE_IMPORT_UNSUPPORTED",
-      );
+    if (hasAppBoundCookies(profile, nowSeconds)) throw appBoundEncryptionError(source);
     if (!load) throw new BrowserImportError("The browser runtime is unavailable.");
     const { chromium } = await load();
     const context = await chromium.launchPersistentContext(temp, {
@@ -341,11 +576,12 @@ export async function importBrowserState(
   source: BrowserSource,
   load?: PlaywrightLauncher,
   nowSeconds = Date.now() / 1000,
+  readDevTools?: DevToolsCookieReader,
 ) {
   const raw =
     source.family === "firefox"
       ? await importFirefox(source)
-      : await importChromium(source, nowSeconds, load);
+      : await importChromium(source, nowSeconds, load, readDevTools);
   const state = limitImportedState(raw, nowSeconds);
   if (!state.cookies.length)
     throw new BrowserImportError(`${source.browserName} returned no transferable cookies.`);

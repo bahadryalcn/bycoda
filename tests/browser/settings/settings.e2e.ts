@@ -592,7 +592,9 @@ test("browser profile import explains Brave app-bound encryption", async ({ page
   await expect(dialog.getByRole("radio", { name: /^Brave/ })).toBeChecked();
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
   await expect(
-    page.getByText("Brave protects its cookies in a way that cannot be imported automatically."),
+    page.getByText(
+      "Brave protects its cookies with app-bound encryption. Open brave://inspect/#remote-debugging in Brave, enable remote debugging, keep Brave open, and try again.",
+    ),
   ).toBeVisible();
 });
 
