@@ -605,3 +605,11 @@ Polling with the same fake clock can time out before real checkpoint I/O finishe
   compares every result with `generated/released-results.json`; refresh that
   file with `check-host-contracts.mjs --freeze-released <revision>` only when a
   mobile build with a new parent revision ships.
+
+### File identity checks collapsed 64-bit Windows NTFS inode numbers
+
+- **What happened:** `browser-upload.test.ts` failed on Windows CI because `stat()` returns
+  `ino` as a JS `number`, rounding adjacent 64-bit NTFS `FileIndex` values above
+  `Number.MAX_SAFE_INTEGER` to the same float so `sameFile(a, b)` returned `true`.
+- **Rule:** Pass `{ bigint: true }` to `stat` / `lstat` / `handle.stat` whenever comparing
+  `dev` and `ino` for file identity.

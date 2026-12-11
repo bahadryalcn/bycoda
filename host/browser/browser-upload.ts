@@ -34,8 +34,10 @@ const inside = (root: string, target: string) => {
 };
 
 /** True when two stat results describe the same file on the same device. */
-export const sameFile = (a: { dev: number; ino: number }, b: { dev: number; ino: number }) =>
-  a.dev === b.dev && a.ino === b.ino;
+export const sameFile = (
+  a: { dev: number | bigint; ino: number | bigint },
+  b: { dev: number | bigint; ino: number | bigint },
+) => a.dev === b.dev && a.ino === b.ino;
 
 /**
  * Reads the files an agent asked to upload. Each path must name an existing regular file whose real
@@ -79,26 +81,30 @@ export async function readBrowserUploadFiles(
       throw refuse("A file cannot be opened.");
     });
     try {
-      const info = await handle.stat();
+      const info = await handle.stat({ bigint: true });
       if (!info.isFile()) throw refuse("Only regular files can be uploaded.");
       // The handle we hold must be the file the checked path names now; a path swapped for a link
       // or another file between the check and the open fails this comparison.
-      const named = await stat(real).catch(() => undefined);
+      // `bigint: true` preserves 64-bit Windows NTFS file indices beyond Number.MAX_SAFE_INTEGER.
+      const named = await stat(real, { bigint: true }).catch(() => undefined);
       if (!named || !sameFile(info, named) || (await realpath(real).catch(() => "")) !== real)
         throw refuse("A file changed while it was checked.");
-      total += info.size;
+      if (info.size > BigInt(BROWSER_UPLOAD_MAX_BYTES))
+        throw refuse("Files exceed the 50 MiB upload limit.");
+      const size = Number(info.size);
+      total += size;
       if (total > BROWSER_UPLOAD_MAX_BYTES) throw refuse("Files exceed the 50 MiB upload limit.");
-      const buffer = Buffer.alloc(info.size);
+      const buffer = Buffer.alloc(size);
       let offset = 0;
-      while (offset < info.size) {
-        const { bytesRead } = await handle.read(buffer, offset, info.size - offset, offset);
+      while (offset < size) {
+        const { bytesRead } = await handle.read(buffer, offset, size - offset, offset);
         if (!bytesRead) break;
         offset += bytesRead;
       }
       files.push({
         name: basename(real),
         mimeType: MIME_TYPES[extname(real).toLowerCase()] ?? "application/octet-stream",
-        buffer: offset === info.size ? buffer : buffer.subarray(0, offset),
+        buffer: offset === size ? buffer : buffer.subarray(0, offset),
       });
     } finally {
       await handle.close().catch(() => {});

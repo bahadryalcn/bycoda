@@ -114,9 +114,13 @@ it("tells whether an opened handle is still the file the checked path names", as
   await writeFile(join(root, "a.txt"), "a");
   await writeFile(join(root, "b.txt"), "b");
   const [a, a2, b] = await Promise.all(
-    ["a.txt", "a.txt", "b.txt"].map((name) => stat(join(root, name))),
+    ["a.txt", "a.txt", "b.txt"].map((name) => stat(join(root, name), { bigint: true })),
   );
   expect(sameFile(a, a2)).toBe(true);
   expect(sameFile(a, b)).toBe(false);
-  expect(sameFile(a, { ...a, dev: a.dev + 1 })).toBe(false);
+  expect(sameFile(a, { ...a, dev: a.dev + 1n })).toBe(false);
+  // 64-bit Windows NTFS file indices exceed Number.MAX_SAFE_INTEGER and collapse as floats.
+  expect(sameFile({ dev: 1n, ino: 14073748835532801n }, { dev: 1n, ino: 14073748835532802n })).toBe(
+    false,
+  );
 });
