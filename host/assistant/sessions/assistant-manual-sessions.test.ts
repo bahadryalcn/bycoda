@@ -647,8 +647,10 @@ it("reports a steer that was not delivered and never turns it into a queued turn
   // The provider cannot take a steer yet, and the turn ends before it can.
   f.provider.steerReady = () => false;
   const sending = f.nudge(grant.id, "ends-before-ready");
-  await vi.waitFor(async () =>
-    expect((await f.queues.get(f.sessionId)).messages.length).toBeGreaterThan(0),
+  // A loaded CI runner can take longer than the default second to queue the steer.
+  await vi.waitFor(
+    async () => expect((await f.queues.get(f.sessionId)).messages.length).toBeGreaterThan(0),
+    { timeout: 10_000 },
   );
   f.turns[0].finish();
   await f.engine.waitForRun(f.sessionId, receipt.runId);

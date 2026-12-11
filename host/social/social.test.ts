@@ -2043,7 +2043,10 @@ describe("social workspace performance and authorization", () => {
     await seedThreadCopies(s.store, thread, 100);
     const prepare = vi.spyOn(s.store.db, "prepare");
     const first = await s.social.snapshot(principal);
-    const firstQueries = prepare.mock.calls.length;
+    // Only the social store's own statements: a background Host settings read may land in either window.
+    const socialQueries = (calls: unknown[][]) =>
+      calls.filter(([sql]) => /\bsocial_/.test(String(sql))).length;
+    const firstQueries = socialQueries(prepare.mock.calls);
     expect(first.threads).toHaveLength(101);
     expect(first.approvedCampaignIds).toEqual([campaign.id]);
     prepare.mockRestore();
@@ -2051,7 +2054,7 @@ describe("social workspace performance and authorization", () => {
     const nextPrepare = vi.spyOn(s.store.db, "prepare");
     const next = await s.social.snapshot(principal);
     expect(next.threads).toHaveLength(1001);
-    expect(nextPrepare.mock.calls.length).toBe(firstQueries);
+    expect(socialQueries(nextPrepare.mock.calls)).toBe(firstQueries);
     expect(
       nextPrepare.mock.calls.some(
         ([sql]) => sql === "SELECT value FROM social_records WHERE kind=? AND id=?",
