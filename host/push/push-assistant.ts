@@ -19,12 +19,14 @@ const BODY_MAX = 200;
 
 export type AssistantPushSource = () => Promise<AssistantNotification[]>;
 
-/** Phone privacy and quiet choices apply independently of desktop activity. */
+/** Phone privacy and quiet choices apply independently of desktop activity; briefings stay on the computer. */
 export function assistantPushAllowed(
   notification: AssistantNotification,
   recipient: PushRecipient,
 ): boolean {
   if (!recipient.events.assistant) return false;
+  // A briefing greets the owner back at the computer; the phone would only echo it.
+  if (notification.kind === "briefing") return false;
   if (notification.eligible) return true;
   return (
     notification.deferredReason === "quiet" &&

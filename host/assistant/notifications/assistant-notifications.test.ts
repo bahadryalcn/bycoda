@@ -322,3 +322,16 @@ it("retires expired pending notifications during the hourly HostAssistant retent
     .get("notification:stale-reminder");
   expect(JSON.parse(String(row!.value)).value).toMatchObject({ supersededBy: "expired" });
 });
+
+it("keeps a briefing on the computer instead of pushing it to the phone", () => {
+  const briefing = {
+    id: "notification:briefing",
+    kind: "briefing",
+    title: "Assistant",
+    body: "Welcome back.",
+    createdAt: 1,
+    eligible: true,
+    deferredReason: null,
+  } as const;
+  expect(assistantPushAllowed(briefing, phone(true))).toBe(false);
+});
