@@ -85,7 +85,7 @@ async function main(argv = process.argv.slice(2)) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
   const forceBuild = argv.includes("--build");
   const port = resolveVitePort(process.env);
-  const devUrl = `http://127.0.0.1:${port}`;
+  const devUrl = `http://localhost:${port}`;
   const binary = resolveDebugBinary(root);
 
   if (forceBuild || !existsSync(binary)) {

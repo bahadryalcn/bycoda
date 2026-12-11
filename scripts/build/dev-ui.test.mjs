@@ -28,7 +28,7 @@ test("resolveDebugBinary selects platform binary and honors CARGO_TARGET_DIR", (
 
 test("waitForDevServer retries until ready and aborts if server exits", async () => {
   let attempts = 0;
-  await waitForDevServer("http://127.0.0.1:1420", {
+  await waitForDevServer("http://localhost:1420", {
     pollMs: 1,
     timeoutMs: 500,
     probe: async () => {
