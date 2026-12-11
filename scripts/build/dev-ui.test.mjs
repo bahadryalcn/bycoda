@@ -14,11 +14,11 @@ test("resolveDebugBinary selects platform binary and honors CARGO_TARGET_DIR", (
   const root = resolve("/workspace");
   assert.equal(
     resolveDebugBinary(root, { platform: "win32", env: {} }),
-    join(root, "src-tauri", "target", "debug", "bycoda.exe"),
+    join(root, "target", "debug", "bycoda.exe"),
   );
   assert.equal(
     resolveDebugBinary(root, { platform: "darwin", env: {} }),
-    join(root, "src-tauri", "target", "debug", "bycoda"),
+    join(root, "target", "debug", "bycoda"),
   );
   assert.equal(
     resolveDebugBinary(root, { platform: "linux", env: { CARGO_TARGET_DIR: "custom-target" } }),

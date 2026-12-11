@@ -28,7 +28,7 @@ export function resolveVitePort(env = process.env) {
 export function resolveDebugBinary(root, { platform = process.platform, env = process.env } = {}) {
   const targetDir = env.CARGO_TARGET_DIR
     ? resolve(root, env.CARGO_TARGET_DIR)
-    : join(root, "src-tauri", "target");
+    : join(root, "target");
   const binaryName = platform === "win32" ? "bycoda.exe" : "bycoda";
   return join(targetDir, "debug", binaryName);
 }
