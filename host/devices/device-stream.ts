@@ -24,6 +24,7 @@ export class H264GopBuffer {
   private total = 0;
   private gopStart?: number;
   private gopNal = 0;
+  private paramStart?: number;
   private sps?: Buffer;
   private pps?: Buffer;
   private zeros = 0;
@@ -54,7 +55,14 @@ export class H264GopBuffer {
         const type = byte & 0x1f;
         this.nalStart = base + index;
         this.stage = type === 5 ? "idr" : "data";
-        this.capture = type === 7 || type === 8 ? { type, bytes: [byte] } : undefined;
+        if (type === 7 || type === 8) {
+          this.paramStart ??= this.codeStart;
+          this.capture = { type, bytes: [byte] };
+        } else {
+          // Keep parameter-set start across SEI (6) / AUD (9) immediately preceding an IDR.
+          if (type !== 5 && type !== 6 && type !== 9) this.paramStart = undefined;
+          this.capture = undefined;
+        }
         this.zeros = 0;
         continue;
       }
@@ -66,8 +74,9 @@ export class H264GopBuffer {
           idr = true;
           this.idrCount++;
           this.gopNal = this.nalStart;
-          this.gopStart = Math.max(this.codeStart, this.start);
+          this.gopStart = Math.max(this.paramStart ?? this.codeStart, this.start);
         }
+        this.paramStart = undefined;
       }
       if (byte === 0) {
         this.zeros++;
@@ -94,8 +103,12 @@ export class H264GopBuffer {
   /** A new recorder process starts a new stream: nothing retained continues into it. */
   endRun(): void {
     this.chunks = [];
+    // Advance past the old run's final byte offset so an earlier cursor can never
+    // match the start of the new run even when it begins with SPS/PPS at offset 0.
+    this.total++;
     this.start = this.total;
     this.gopStart = undefined;
+    this.paramStart = undefined;
     this.sps = this.pps = this.capture = undefined;
     this.zeros = 0;
     this.stage = "data";

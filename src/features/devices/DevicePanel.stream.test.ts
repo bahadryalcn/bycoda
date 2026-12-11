@@ -264,6 +264,26 @@ it("retains the last decoded picture while video reconnects and still capture is
   expect(container.querySelector(".device-panel-frame-state")).not.toBeNull();
 });
 
+it("decodes a push GOP reset with key-frame bytes in place without unmounting video or firing still capture", async () => {
+  const { subscribe, subscriptions } = pushStream();
+  const api = { ...makeApi(undefined), subscribeStream: subscribe };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 22, reset: true, base64: keyPicture })),
+  );
+  const canvasBefore = container.querySelector("canvas.device-panel-live");
+  expect(canvasBefore).not.toBeNull();
+  const capturesBefore = vi.mocked(api.capture).mock.calls.length;
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 64, reset: true, base64: keyPicture })),
+  );
+  expect(container.querySelector("canvas.device-panel-live")).toBe(canvasBefore);
+  expect(container.querySelector(".device-panel-frame-state")).toBeNull();
+  expect(vi.mocked(api.capture).mock.calls.length).toBe(capturesBefore);
+  expect(FakeVideoDecoder.decoded).toEqual(["key", "key"]);
+});
+
 it("shows and controls the video while the initial still capture is pending", async () => {
   const stream = vi
     .fn<NonNullable<DevicePanelApi["stream"]>>()

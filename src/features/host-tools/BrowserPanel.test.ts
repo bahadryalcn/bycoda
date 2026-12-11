@@ -2039,3 +2039,74 @@ it("retries a failed lease renewal and stays eligible to reconnect while visible
       .mock.calls.some((call) => call[2] === "browser.claim" && call[3]?.takeover === true),
   ).toBe(false);
 });
+
+it("syncs an already-open start page to the shared Host Browser when hostSyncId updates", async () => {
+  let hostOpen = false;
+  let hostUrl: string | null = null;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => ({
+    open: hostOpen,
+    url: hostUrl,
+    controlling: false,
+    heldBy: hostOpen ? "agent" : undefined,
+    ...(method === "browser.frame"
+      ? { data: "YWJj", mimeType: "image/jpeg", width: 1280, height: 720 }
+      : {}),
+  }));
+  await act(async () =>
+    root.render(createElement(BrowserPanel, { cwd: "/project", sessionId: "session" })),
+  );
+  expect(container.querySelector("img")).toBeNull();
+  hostOpen = true;
+  hostUrl = "http://localhost:5173/dashboard";
+  await act(async () =>
+    root.render(
+      createElement(BrowserPanel, {
+        cwd: "/project",
+        sessionId: "session",
+        hostSyncId: "sync-1",
+      }),
+    ),
+  );
+  expect(container.querySelector("img")).toBeTruthy();
+  expect(container.querySelector<HTMLInputElement>("input")?.value).toBe(
+    "http://localhost:5173/dashboard",
+  );
+});
+
+it("switches off a local WebView preview to show the shared Host Browser on hostSyncId", async () => {
+  vi.mocked(isTauri).mockReturnValue(true);
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => ({
+    open: true,
+    url: "http://localhost:5173/agent-page",
+    controlling: false,
+    heldBy: "agent",
+    ...(method === "browser.frame"
+      ? { data: "YWJj", mimeType: "image/jpeg", width: 1280, height: 720 }
+      : {}),
+  }));
+  await act(async () =>
+    root.render(
+      createElement(BrowserPanel, {
+        cwd: "/project",
+        sessionId: "session",
+        initialUrl: "http://localhost:3000/",
+      }),
+    ),
+  );
+  expect(container.querySelector("[data-local-browser-preview]")).toBeTruthy();
+  await act(async () =>
+    root.render(
+      createElement(BrowserPanel, {
+        cwd: "/project",
+        sessionId: "session",
+        initialUrl: "http://localhost:3000/",
+        hostSyncId: "sync-2",
+      }),
+    ),
+  );
+  expect(container.querySelector("[data-local-browser-preview]")).toBeNull();
+  expect(container.querySelector("img")).toBeTruthy();
+  expect(container.querySelector<HTMLInputElement>("input")?.value).toBe(
+    "http://localhost:5173/agent-page",
+  );
+});

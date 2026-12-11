@@ -62,6 +62,19 @@ describe("H264GopBuffer", () => {
     expect(buffer.read(buffer.end + 1, 1024)!.reset).toBe(true);
   });
 
+  it("keeps caught-up readers continuous across periodic SPS+PPS+IDR keyframes", () => {
+    const buffer = new H264GopBuffer();
+    buffer.append(Buffer.concat([SPS, PPS, idr(1), frame(2)]));
+    const caughtUp = buffer.read(undefined, 1024)!.cursor;
+    // Android screenrecord repeats SPS+PPS immediately before each periodic IDR.
+    buffer.append(Buffer.concat([SPS, PPS, idr(3)]));
+    expect(buffer.read(caughtUp, 1024)).toEqual({
+      reset: false,
+      cursor: buffer.end,
+      bytes: Buffer.concat([SPS, PPS, idr(3)]),
+    });
+  });
+
   it("finds NAL units across pipe reads, three-byte start codes and extra IDR slices", () => {
     const buffer = new H264GopBuffer();
     const short = (unit: Buffer) => unit.subarray(1);

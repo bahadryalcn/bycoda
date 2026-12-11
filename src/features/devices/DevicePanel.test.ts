@@ -1708,3 +1708,81 @@ it("sends nothing when the gesture is cancelled before its turn", async () => {
   await settle();
   expect(phases()).toEqual([]);
 });
+
+it("focuses the requested emulator instead of defaulting to a connected physical phone", async () => {
+  const phone = {
+    id: "R3CX207HKKD",
+    name: "SM S928B",
+    platform: "android" as const,
+    version: "Android",
+    booted: true,
+    physical: true,
+  };
+  const emulator = {
+    id: "emulator-5554",
+    name: "Bycoda_Mobile_Lab",
+    platform: "android" as const,
+    version: "Android",
+    booted: true,
+    physical: false,
+  };
+  const api = makeApi();
+  vi.mocked(api.list).mockResolvedValue({ devices: [phone, emulator], errors: [] });
+  await act(async () =>
+    root.render(
+      createElement(DevicePanel, {
+        api,
+        deviceRequest: { id: "open-1", deviceId: "emulator-5554" },
+      }),
+    ),
+  );
+  await settle();
+  expect(api.capture).toHaveBeenCalledWith("emulator-5554");
+  expect(api.capture).not.toHaveBeenCalledWith("R3CX207HKKD");
+});
+
+it("switches an already-open panel from a physical phone to a newly booted requested emulator", async () => {
+  const phone = {
+    id: "R3CX207HKKD",
+    name: "SM S928B",
+    platform: "android" as const,
+    version: "Android",
+    booted: true,
+    physical: true,
+  };
+  const stoppedEmulator = {
+    id: "Bycoda_Mobile_Lab",
+    name: "Bycoda_Mobile_Lab",
+    platform: "android" as const,
+    version: "Android",
+    booted: false,
+    physical: false,
+  };
+  const bootedEmulator = {
+    id: "emulator-5554",
+    name: "Bycoda_Mobile_Lab",
+    platform: "android" as const,
+    version: "Android",
+    booted: true,
+    physical: false,
+  };
+  const api = makeApi();
+  vi.mocked(api.list)
+    .mockResolvedValueOnce({ devices: [phone, stoppedEmulator], errors: [] })
+    .mockResolvedValueOnce({ devices: [phone, bootedEmulator], errors: [] });
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  expect(api.capture).toHaveBeenCalledWith("R3CX207HKKD");
+  vi.mocked(api.capture).mockClear();
+  await act(async () =>
+    root.render(
+      createElement(DevicePanel, {
+        api,
+        deviceRequest: { id: "open-2", deviceId: "emulator-5554" },
+      }),
+    ),
+  );
+  await settle();
+  expect(api.list).toHaveBeenCalledTimes(2);
+  expect(api.capture).toHaveBeenCalledWith("emulator-5554");
+});

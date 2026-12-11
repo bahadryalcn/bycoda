@@ -614,10 +614,10 @@ export async function dispatchConversationTools(
                 leaseId: string;
                 expiresAt: number;
               },
-            present: async () =>
+            present: async (deviceId) =>
               (await dependencies.conversationDesktop.call(
                 "ui.tools.open",
-                { tab: "devices", placement: "right", machineId },
+                { tab: "devices", placement: "right", machineId, deviceId },
                 project.cwd,
                 boundPrincipal,
                 scopedDeviceAuthorized,
@@ -635,10 +635,10 @@ export async function dispatchConversationTools(
                 requestId,
                 scopedDeviceAuthorized,
               ),
-            present: async () =>
+            present: async (deviceId) =>
               (await dependencies.conversationDesktop.call(
                 "ui.tools.open",
-                { tab: "devices", projectHost: true },
+                { tab: "devices", projectHost: true, deviceId },
                 project.cwd,
                 boundPrincipal,
                 scopedDeviceAuthorized,

@@ -113,10 +113,22 @@ const inputDraftCache = new Map<string, DeviceInputs>();
 const unavailableTransport = (cause: unknown) =>
   /RPC_HOST_UNAVAILABLE|host unavailable|host connection.*(?:closed|refused)/i.test(String(cause));
 
+function findRequestedDevice(
+  list: readonly DeviceSummary[],
+  requested: string,
+): DeviceSummary | undefined {
+  const exact = list.find((item) => item.id === requested);
+  if (exact) return exact;
+  const byName = list.filter((item) => item.name === requested);
+  return byName.length === 1 ? byName[0] : undefined;
+}
+
 type DevicePanelProps = {
   transferScope?: ToolsDraftScope;
   active?: boolean;
   api: DevicePanelApi;
+  /** One-shot device selection request (e.g. from conversation `devices.open` / `ui.tools.open`). */
+  deviceRequest?: { id: string; deviceId: string };
   hostLabel?: string;
   machinePicker?: ReactNode;
   onAddDevice?: (device: DeviceSummary) => Promise<void>;
@@ -149,6 +161,7 @@ export function DevicePanel(props: DevicePanelProps) {
 function DevicePanelSurface({
   active: visible = true,
   api,
+  deviceRequest,
   hostLabel,
   machinePicker,
   onAddDevice,
@@ -553,6 +566,16 @@ function DevicePanelSurface({
   );
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const devicesRef = useRef(devices);
+  devicesRef.current = devices;
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  const annotatingRef = useRef(annotating);
+  annotatingRef.current = annotating;
+  const pendingDeviceIdRef = useRef<string | undefined>(
+    deviceRequest?.deviceId?.trim() || undefined,
+  );
+  const appliedDeviceRequestRef = useRef<string | undefined>(deviceRequest?.id);
   const applyDevices = useCallback(
     (value: Awaited<ReturnType<DevicePanelApi["list"]>>, background = false) => {
       const warning = value.errors.length ? value.errors.join("\n") : undefined;
@@ -577,6 +600,24 @@ function DevicePanelSurface({
       if (warning && !value.devices.length) return;
       setDevicesLoaded(true);
       setDevices(value.devices);
+      const requested = pendingDeviceIdRef.current;
+      if (requested) {
+        const match = findRequestedDevice(value.devices, requested);
+        if (match) {
+          pendingDeviceIdRef.current = undefined;
+          if (match.id !== selectedRef.current) {
+            selectDevice(match.id, !!match.booted, true);
+          } else if (match.booted && autoLive && !annotatingRef.current && !liveRef.current) {
+            setLive(true);
+          } else if (!match.booted) {
+            setFrame(undefined);
+            setLive(false);
+            setOutput("");
+          }
+          return;
+        }
+        if (!warning) pendingDeviceIdRef.current = undefined;
+      }
       const current = value.devices.find((device) => device.id === selectedRef.current);
       if (!current) {
         if (selectedRef.current && transferScope && peekToolsDraftPart(transferScope, "device"))
@@ -593,8 +634,67 @@ function DevicePanelSurface({
         setOutput("");
       }
     },
-    [selectDevice, transferScope?.cwd, transferScope?.sessionId, transferScope?.targetValue],
+    [
+      autoLive,
+      selectDevice,
+      transferScope?.cwd,
+      transferScope?.sessionId,
+      transferScope?.targetValue,
+    ],
   );
+  const requestedDeviceId = deviceRequest?.deviceId;
+  const requestedDeviceKey = deviceRequest?.id;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Focuses the device opened by conversation tools once per request ID, refreshing hub/list state if newly booted.
+  useEffect(() => {
+    if (!requestedDeviceKey || requestedDeviceKey === appliedDeviceRequestRef.current) return;
+    appliedDeviceRequestRef.current = requestedDeviceKey;
+    const requested = requestedDeviceId?.trim();
+    if (!requested) return;
+    const existing = devicesLoaded ? findRequestedDevice(devicesRef.current, requested) : undefined;
+    if (existing?.booted) {
+      pendingDeviceIdRef.current = undefined;
+      if (existing.id !== selectedRef.current) {
+        selectDevice(existing.id, true, true);
+      } else if (autoLive && !annotatingRef.current && !liveRef.current) {
+        setLive(true);
+      }
+      return;
+    }
+    pendingDeviceIdRef.current = requested;
+    if (!visible) return;
+    let active = true;
+    if (!status?.running) {
+      void api.status().then(
+        (value) => {
+          if (active) setStatus(value);
+        },
+        () => {},
+      );
+      return () => {
+        active = false;
+      };
+    }
+    if (!devicesLoaded) return;
+    void api.list().then(
+      (value) => {
+        if (active) applyDevices(value, true);
+      },
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [
+    requestedDeviceKey,
+    requestedDeviceId,
+    devicesLoaded,
+    visible,
+    status?.running,
+    api,
+    applyDevices,
+    selectDevice,
+    autoLive,
+  ]);
   // Refresh the observed device list after opening, recovery or a background read failure.
   useEffect(() => {
     if (!visible) return;

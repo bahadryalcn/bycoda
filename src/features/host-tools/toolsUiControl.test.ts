@@ -10,11 +10,13 @@ it("validates the narrow UI contract and passes explicit targets to the register
     tab: "devices",
     placement: "right",
     machineId: "mac",
+    deviceId: "emulator-5554",
   });
   expect(executor).toHaveBeenCalledWith(context, "ui.tools.open", {
     tab: "devices",
     placement: "right",
     machineId: "mac",
+    deviceId: "emulator-5554",
   });
   for (const [action, input] of [
     ["ui.tools.open", { cwd: "/foreign" }],
@@ -24,6 +26,7 @@ it("validates the narrow UI contract and passes explicit targets to the register
     ["ui.tools.open", { tab: "tasks" }],
     ["ui.tools.open", { projectHost: "yes" }],
     ["ui.tools.open", { projectHost: true, machineId: "mac" }],
+    ["ui.tools.open", { tab: "devices", deviceId: "   " }],
     ["ui.tools.eval", { code: "anything" }],
   ])
     await expect(
@@ -63,6 +66,13 @@ it("accepts only the visible Room project's Browser and never needs a session", 
   ).rejects.toThrow();
   await expect(
     requestToolsUi(room, "ui.tools.open", { tab: "browser", machineId: "other" }),
+  ).rejects.toThrow();
+  await expect(
+    requestToolsUi(room, "ui.tools.open", {
+      tab: "browser",
+      projectHost: true,
+      deviceId: "emulator-5554",
+    }),
   ).rejects.toThrow();
   valid = false;
   await expect(requestToolsUi(room, "ui.tools.status", {})).rejects.toThrow();

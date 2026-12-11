@@ -36,9 +36,12 @@
 ## Devices (simulators, emulators, phones)
 
 1. `devices.open` — one-step workflow that starts the hub, picks or boots a simulator
-   or emulator, opens the Devices panel so the owner can watch, and claims control.
-   For a connected Mac or remote SSH device host, call `machines.list` first to get its
-   `machineId`.
+   or emulator (headless on Windows), opens and focuses that exact device in the Devices
+   panel so the owner can watch, and claims control. Call `devices.open` **before**
+   build/install commands (`expo run:android`, `react-native run-android`, `adb install`)
+   and pass the returned `device.id` (`-s <id>` / `--device <id>`) so no separate desktop
+   emulator window spawns and no other connected phone is targeted. For a connected Mac
+   or remote SSH device host, call `machines.list` first to get its `machineId`.
 2. `devices.capture`, `devices.inspect`, or `devices.action`: `snapshot`, `pressElement`,
    `type`, `press`, `swipe`, `waitForText`, `openApp`, `home`. On iOS, run `openApp`
    first.

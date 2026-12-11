@@ -494,6 +494,12 @@ export const CONVERSATION_TOOLS = {
     placement: { enum: ["left", "right", "top", "bottom"] },
     machineId: string,
     projectHost: { type: "boolean" },
+    deviceId: {
+      type: "string",
+      minLength: 1,
+      maxLength: 200,
+      description: "Optional deviceId (or Android AVD name) to focus when opening the devices tab.",
+    },
   }),
   "ui.tools.place": object({ placement: { enum: ["left", "right", "top", "bottom"] } }, [
     "placement",
@@ -1599,7 +1605,7 @@ function conversationToolDescription(action: string) {
   if (action === "inbox.comment")
     return "Post a comment to an issue discovered with inbox.providers.list. For Jira in a focused session, optionally pass imagePaths for up to four PNG, JPEG, GIF or WebP screenshots already saved in this session's checkout (10 MiB total). The desktop asks the owner to approve the exact comment and file paths. Wait for inbox.result with the same requestId; queued means nothing has been sent yet. If a write is uncertain, check the Jira issue and attachments before retrying.";
   if (action === "devices.open")
-    return "One-step mobile device startup: starts the device hub, selects or boots an Android emulator or iOS simulator, opens the Devices panel in bycoda, and claims an exclusive control lease. Omit machineId for this host or pass a machineId from machines.list. Use this instead of raw emulator, simctl or adb UI commands.";
+    return "One-step mobile device startup: starts the device hub, selects or boots an Android emulator (headless on Windows) or iOS simulator, opens and focuses that exact device in bycoda's Devices panel, and claims an exclusive control lease. Call this before build/install commands (such as expo run:android or adb install) and target the returned device.id (e.g. adb -s <id> or --device <id>) so no separate desktop emulator window opens and no other connected device is targeted. Omit machineId for this host or pass a machineId from machines.list.";
   if (action === "devices.status")
     return "Read Android and iOS SDK readiness, device hub installation, and running state on this host or a connected machineId from machines.list without starting, booting, or installing anything. Read-only check before launching or debugging mobile simulators and emulators.";
   if (action === "devices.list")

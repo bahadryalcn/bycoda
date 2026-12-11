@@ -39,7 +39,7 @@ export type DeviceOpenPorts = {
     deviceId: string,
     requestId: string,
   ) => Promise<{ deviceId: string; leaseId: string; expiresAt: number }>;
-  present?: () => Promise<{
+  present?: (deviceId: string) => Promise<{
     open: boolean;
     panels?: ReadonlyArray<DeviceOpenPanel>;
   }>;
@@ -145,17 +145,17 @@ function buildNextGuidance(
   lease?: { leaseId: string },
   leaseError?: string,
 ): string {
-  const iosHint =
+  const platformHint =
     device.platform === "ios"
       ? " On iOS, run devices.action with type='openApp' before UI inspection or interaction."
-      : "";
+      : ` For build/install/adb commands, target this exact device with -s "${device.id}" (or --device "${device.id}").`;
   if (lease) {
-    return `Next: call devices.capture with deviceId="${device.id}", or devices.inspect / devices.action with deviceId="${device.id}" and leaseId="${lease.leaseId}".${iosHint} Call devices.control.release with deviceId="${device.id}" and leaseId="${lease.leaseId}" when done.`;
+    return `Next: call devices.capture with deviceId="${device.id}", or devices.inspect / devices.action with deviceId="${device.id}" and leaseId="${lease.leaseId}".${platformHint} Call devices.control.release with deviceId="${device.id}" and leaseId="${lease.leaseId}" when done.`;
   }
   if (leaseError) {
-    return `Next: devices.capture with deviceId="${device.id}" works read-only, but control was not claimed (${leaseError}). Call devices.control.claim for deviceId="${device.id}" once free before devices.inspect / devices.action.${iosHint} Call devices.control.release when done.`;
+    return `Next: devices.capture with deviceId="${device.id}" works read-only, but control was not claimed (${leaseError}). Call devices.control.claim for deviceId="${device.id}" once free before devices.inspect / devices.action.${platformHint} Call devices.control.release when done.`;
   }
-  return `Next: call devices.capture with deviceId="${device.id}", or claim control with devices.control.claim before devices.inspect / devices.action.${iosHint} Call devices.control.release when done.`;
+  return `Next: call devices.capture with deviceId="${device.id}", or claim control with devices.control.claim before devices.inspect / devices.action.${platformHint} Call devices.control.release when done.`;
 }
 
 /**
@@ -199,7 +199,7 @@ export async function runDeviceOpen(
     presentation = { state: "unavailable" };
   } else {
     try {
-      const ui = await ports.present();
+      const ui = await ports.present(target.id);
       const mountedPanel = ui.open
         ? ui.panels?.find((panel) => panel.tab === "devices" && panel.mounted)
         : undefined;

@@ -105,6 +105,8 @@ type Props = {
   initialUrl?: string;
   /** Explicit navigation request; each ID navigates once, in this or any other window. */
   navigation?: { id: string; url: string };
+  /** One-shot request to sync the mounted panel to the shared Host Browser (e.g. `browser.preview`). */
+  hostSyncId?: string;
   sessionId?: string;
   composerSessionId?: string;
   composerWindow?: string;
@@ -143,6 +145,7 @@ function ProjectBrowserPanel({
   cwd,
   initialUrl,
   navigation,
+  hostSyncId,
   sessionId,
   composerSessionId = sessionId,
   composerWindow,
@@ -195,6 +198,7 @@ function ProjectBrowserPanel({
   const activeRef = useRef(active);
   activeRef.current = active;
   const initialized = useRef(false);
+  const appliedHostSync = useRef<string | undefined>(undefined);
   const [actualSize, setActualSize] = useState(() => toolPreferences.browserActualSize.load());
   const [error, setError] = useState("");
   const [inputBlocked, setInputBlocked] = useState(
@@ -697,6 +701,7 @@ function ProjectBrowserPanel({
       setBusy(false);
       return;
     }
+    if (hostSyncId) appliedHostSync.current = hostSyncId;
     void action(async () => {
       const status = await request("browser.status");
       if (!status) return;
@@ -1154,6 +1159,27 @@ function ProjectBrowserPanel({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, busy, navigation?.id]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs an already-mounted Browser panel to the shared Host Browser when opened by conversation tools (e.g. browser.preview).
+  useEffect(() => {
+    if (
+      !active ||
+      !initialized.current ||
+      !hostSyncId ||
+      appliedHostSync.current === hostSyncId ||
+      selecting ||
+      pending.current
+    )
+      return;
+    appliedHostSync.current = hostSyncId;
+    if (localPage) setLocalPage(undefined);
+    void action(async () => {
+      const status = await request("browser.status");
+      if (!status) return;
+      if (status.url) setUrl(status.url);
+      if (status.open) await request("browser.frame");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per hostSyncId when active and idle; action/request/localPage are read at trigger time
+  }, [active, busy, hostSyncId, selecting]);
 
   const { errorSummary, statusTone, statusLabel } = browserStatusPresentation({
     state,

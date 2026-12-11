@@ -346,7 +346,9 @@ export function useDeviceLiveStream({
           deviceSize.current = { width: value.width, height: value.height };
           if (value.reset) {
             splitBytes = 0;
-            if (push && configured) {
+            // Only tear down the live canvas when the Host signaled a gap with no replacement
+            // key frame yet. A reset chunk carrying a fresh GOP decodes in-place without flicker.
+            if (push && configured && !bytes) {
               recover(true);
             } else {
               units.reset();
@@ -392,7 +394,7 @@ export function useDeviceLiveStream({
           splitBytes = 0;
           // Not a failure: without a cursor the Host replays from its latest key picture.
           if (cause === LOST_PICTURE) {
-            recover();
+            recover(true);
             continue;
           }
           if (usePolling) {

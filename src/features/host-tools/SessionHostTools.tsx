@@ -107,7 +107,14 @@ export type ConversationTools = {
   initialMachine?: string;
   initialTab?: ToolsTab;
   /** Immutable presentation request; `url` navigates the project Host Browser once. */
-  viewRequest?: { id: string; tab?: ToolsTab; machine?: string; url?: string };
+  viewRequest?: {
+    id: string;
+    tab?: ToolsTab;
+    machine?: string;
+    url?: string;
+    deviceId?: string;
+    syncHostBrowser?: boolean;
+  };
   onViewChange?: (view: { tab: ToolsTab; machine: string }) => void;
   initialUrl?: string;
   onPresented?: () => void;
@@ -194,11 +201,17 @@ function ConversationHostTools({
   };
   const [appliedRequest, setAppliedRequest] = useState<string>();
   const [navigation, setNavigation] = useState<{ id: string; url: string }>();
+  const [deviceRequest, setDeviceRequest] = useState<{ id: string; deviceId: string }>();
+  const [browserSyncId, setBrowserSyncId] = useState<string>();
   if (viewRequest && viewRequest.id !== appliedRequest) {
     setAppliedRequest(viewRequest.id);
     if (viewRequest.tab !== undefined) setTab(onlyTab ?? viewRequest.tab);
     if (viewRequest.machine !== undefined) setTargetValue(viewRequest.machine);
     if (viewRequest.url !== undefined) setNavigation({ id: viewRequest.id, url: viewRequest.url });
+    if (viewRequest.deviceId !== undefined)
+      setDeviceRequest({ id: viewRequest.id, deviceId: viewRequest.deviceId });
+    if (viewRequest.syncHostBrowser && viewRequest.url === undefined)
+      setBrowserSyncId(viewRequest.id);
   }
   useEffect(() => {
     onViewChange?.({ tab, machine: targetValue });
@@ -665,6 +678,7 @@ function ConversationHostTools({
                 transferScope={transferScope}
                 onMounted={() => onMounted?.({ tab: "devices", machine: targetValue })}
                 active={active && tab === "devices"}
+                deviceRequest={deviceRequest}
                 draftScope={JSON.stringify([cwd, composerSessionId ?? sessionId, targetKey])}
                 key={JSON.stringify([cwd, sessionId, targetKey])}
                 api={api}
@@ -704,6 +718,7 @@ function ConversationHostTools({
                 cwd={cwd}
                 initialUrl={target.kind === "project" ? initialUrl : undefined}
                 navigation={target.kind === "project" ? navigation : undefined}
+                hostSyncId={browserSyncId}
                 sessionId={sessionId}
                 composerSessionId={composerSessionId ?? sessionId}
                 composerWindow={composerWindow}

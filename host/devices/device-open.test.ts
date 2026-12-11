@@ -84,7 +84,7 @@ describe("runDeviceOpen", () => {
     expect(list).toHaveBeenCalledTimes(1);
     expect(boot).not.toHaveBeenCalled();
     expect(claim).toHaveBeenCalledWith("emulator-5554", "req-generated");
-    expect(present).toHaveBeenCalledTimes(1);
+    expect(present).toHaveBeenCalledWith("emulator-5554");
     expect(result).toEqual({
       device: emulatorBooted,
       booted: false,
@@ -116,12 +116,13 @@ describe("runDeviceOpen", () => {
       physical: false,
     });
     const boot = vi.fn(async () => bootedEmulator);
-    const { ports, claim } = makePorts([stoppedAvd], { boot });
+    const { ports, claim, present } = makePorts([stoppedAvd], { boot });
 
     const result = await runDeviceOpen({ requestId: "req-explicit" }, ports);
 
     expect(boot).toHaveBeenCalledWith("Pixel_8_API_35");
     expect(claim).toHaveBeenCalledWith("emulator-5554", "req-explicit");
+    expect(present).toHaveBeenCalledWith("emulator-5554");
     expect(result.device).toEqual(bootedEmulator);
     expect(result.booted).toBe(true);
     expect(result.alreadyBooted).toBe(false);

@@ -26,6 +26,7 @@ export type ToolsUiInput = {
   placement?: ToolsPlacement;
   machineId?: string;
   projectHost?: boolean;
+  deviceId?: string;
 };
 export type ToolsUiState = {
   open: boolean;
@@ -75,12 +76,15 @@ export async function requestToolsUi(
     context.kind === "room" &&
     (!["ui.tools.open", "ui.tools.status"].includes(action) ||
       (action === "ui.tools.open" &&
-        (input.tab !== "browser" || input.projectHost !== true || input.machineId !== undefined)))
+        (input.tab !== "browser" ||
+          input.projectHost !== true ||
+          input.machineId !== undefined ||
+          input.deviceId !== undefined)))
   )
     throw new Error("Room tools support only the project Host browser.");
   const allowed =
     action === "ui.tools.open"
-      ? ["tab", "placement", "machineId", "projectHost"]
+      ? ["tab", "placement", "machineId", "projectHost", "deviceId"]
       : action === "ui.tools.place"
         ? ["placement"]
         : [];
@@ -101,6 +105,11 @@ export async function requestToolsUi(
     (typeof input.machineId !== "string" || !input.machineId.trim() || input.machineId.length > 300)
   )
     throw new Error("Invalid tools machine.");
+  if (
+    input.deviceId !== undefined &&
+    (typeof input.deviceId !== "string" || !input.deviceId.trim() || input.deviceId.length > 200)
+  )
+    throw new Error("Invalid tools device.");
   if (input.projectHost !== undefined && typeof input.projectHost !== "boolean")
     throw new Error("Invalid project Host selection.");
   if (input.projectHost === true && input.machineId !== undefined)

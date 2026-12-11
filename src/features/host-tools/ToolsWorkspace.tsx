@@ -690,6 +690,9 @@ export function ToolsWorkspace({
               : input.machineId === undefined
                 ? (views.current.get(expectedId)?.machine ?? existing?.initialMachine ?? "project")
                 : `machine:${input.machineId}`;
+          const requestedDeviceId =
+            expectedTab === "devices" && input.deviceId?.trim() ? input.deviceId.trim() : undefined;
+          const syncHostBrowser = expectedTab === "browser" ? true : undefined;
           const pane: ToolPane = {
             ...existing,
             ...context,
@@ -707,6 +710,8 @@ export function ToolsWorkspace({
               id: crypto.randomUUID(),
               tab: expectedTab,
               machine: expectedMachine,
+              ...(requestedDeviceId ? { deviceId: requestedDeviceId } : {}),
+              ...(syncHostBrowser ? { syncHostBrowser } : {}),
             },
           };
           setPanes((previous) =>
@@ -819,6 +824,8 @@ export function ToolsWorkspace({
           id: pane.viewRequest.id,
           tab: pane.viewRequest.tab,
           machine: pane.viewRequest.machine,
+          ...(pane.viewRequest.deviceId ? { deviceId: pane.viewRequest.deviceId } : {}),
+          ...(pane.viewRequest.syncHostBrowser ? { syncHostBrowser: true } : {}),
         },
         ...toolsSessionMetadata(
           accessibleRef.current?.find((session) => sameToolsSession(session, pane)) ?? pane,
