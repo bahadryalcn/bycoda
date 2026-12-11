@@ -9,7 +9,11 @@ import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { Group, Row, Select, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { preparedFileSize, readTextFile } from "../../../platform/tauri/fs";
-import { BrowserProfileImportDialog, type BrowserImportSource } from "./BrowserProfileImportDialog";
+import {
+  BrowserProfileImportDialog,
+  remoteDebuggingUrl,
+  type BrowserImportSource,
+} from "./BrowserProfileImportDialog";
 import { BrowserProfileSignInDialog } from "./BrowserProfileSignInDialog";
 
 type State = {
@@ -66,6 +70,7 @@ export function BrowserProfileSettings() {
   const [signInOpen, setSignInOpen] = useState(false);
   const { confirm, dialog } = useConfirm();
   const [problem, setProblem] = useState("");
+  const [retryImport, setRetryImport] = useState<BrowserImportSource>();
   const [writing, setWriting] = useState(false);
   const busy = !listReady || writing;
   const [retry, setRetry] = useState(0);
@@ -119,6 +124,7 @@ export function BrowserProfileSettings() {
   const run = (operation: () => Promise<unknown>, problem: string) => {
     setWriting(true);
     setProblem("");
+    setRetryImport(undefined);
     void operation()
       .catch(() => setProblem(problem))
       .finally(() => setWriting(false));
@@ -141,24 +147,40 @@ export function BrowserProfileSettings() {
           .trim() ?? "";
       await update("import", { name, json: await readTextFile(file) });
     }, t("Could not import the profile. Choose a Playwright state JSON file up to 256 KB with a unique filename."));
-  const importFromBrowser = ({ id, browserName }: BrowserImportSource) => {
+  const importFromBrowser = (source: BrowserImportSource) => {
+    const { id, browser, browserName } = source;
     setChoosing(false);
     setImporting(true);
     setWriting(true);
     setProblem("");
+    setRetryImport(undefined);
     void update("importBrowser", { sourceId: id })
       .catch((error: unknown) => {
         const message = errorText(error);
         const names = { p0: browserName };
-        if (message.includes("app-bound encryption"))
+        if (message.includes("app-bound encryption")) {
+          const inspectUrl = remoteDebuggingUrl(browser);
+          setRetryImport(source);
           setProblem(
-            t("{p0} protects its cookies in a way that cannot be imported automatically.", names),
+            inspectUrl
+              ? t(
+                  "{p0} protects its cookies with app-bound encryption. Open {p1} in {p0}, enable remote debugging, keep {p0} open, and try again.",
+                  { p0: browserName, p1: inspectUrl },
+                )
+              : t(
+                  "{p0} protects its cookies in a way that cannot be imported automatically.",
+                  names,
+                ),
           );
-        else if (message.includes("is using its profile"))
+        } else if (message.includes("remote debugging prompt")) {
+          setRetryImport(source);
+          setProblem(t("Approve the remote debugging prompt in {p0}, then try again.", names));
+        } else if (message.includes("is using its profile")) {
+          setRetryImport(source);
           setProblem(
             t("Could not import {p0}. If it is open, close it completely and try again.", names),
           );
-        else if (message.includes("no transferable cookies"))
+        } else if (message.includes("no transferable cookies"))
           setProblem(t("{p0} did not return any transferable cookies.", names));
         else if (message.includes("installing automatically"))
           setProblem(t("Host browser setup is in progress. Try again shortly."));
@@ -173,6 +195,7 @@ export function BrowserProfileSettings() {
   };
   const openSignIn = () => {
     setProblem("");
+    setRetryImport(undefined);
     setSignInOpen(true);
   };
   /** Host-stored switch for agent page scripts; the Host answers with the whole settings state. */
@@ -200,15 +223,20 @@ export function BrowserProfileSettings() {
             <SettingsFeedback
               state="error"
               action={
-                listReady
-                  ? undefined
-                  : {
+                !listReady
+                  ? {
                       label: t("Retry"),
                       onClick: () => {
                         setProblem("");
                         setRetry((value) => value + 1);
                       },
                     }
+                  : retryImport
+                    ? {
+                        label: t("Retry"),
+                        onClick: () => importFromBrowser(retryImport),
+                      }
+                    : undefined
               }
             >
               {problem}

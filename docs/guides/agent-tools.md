@@ -254,7 +254,11 @@ temporary folder, lets the browser itself decrypt them in a hidden run, and stor
 the cookies on the computer; the temporary copy is deleted. Close the source browser
 first, because an open browser can lock its cookie file. On Windows, Chrome, Edge,
 Brave and some other Chromium browsers may protect cookies with app-bound encryption.
-Bycoda reports this before opening a copy of the profile. Firefox and Zen cookies
+To import a protected Chromium profile directly, open its remote debugging page
+(`chrome://inspect/#remote-debugging`, `edge://inspect/#remote-debugging` or
+`brave://inspect/#remote-debugging`), enable remote debugging, keep the browser open,
+run **Import** (or **Retry**), and approve the browser's prompt; Bycoda reads the
+decrypted cookies over local DevTools without copying locked profile files. Firefox and Zen cookies
 import directly. **From file…** in the same dialog imports a Playwright storage-state
 JSON file up to 256 KB, named after
 the file. Imports keep at most 500 unexpired cookies, signed-in (secure or HTTP-only)
