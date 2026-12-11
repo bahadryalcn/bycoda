@@ -15305,6 +15305,7 @@
   "{p0} protects its cookies in a way that cannot be imported automatically.": "{p0} protegge i cookie in un modo che non consente l'importazione automatica.",
   "{p0} protects its cookies with app-bound encryption. Open {p1} in {p0}, enable remote debugging, keep {p0} open, and try again.": "{p0} protegge i cookie con crittografia legata all'app. Apri {p1} in {p0}, attiva il debug remoto, tieni aperto {p0} e riprova.",
   "Approve the remote debugging prompt in {p0}, then try again.": "Approva la richiesta di debug remoto in {p0}, quindi riprova.",
+  "For protected profiles (such as Chrome or Edge on Windows), open {p0} in {p1}, enable remote debugging, and keep {p1} open while importing.": "Per i profili protetti (come Chrome o Edge su Windows), apri {p0} in {p1}, attiva il debug remoto e tieni aperto {p1} durante l'importazione.",
   "Could not import {p0}. If it is open, close it completely and try again.": "Impossibile importare {p0}. Se è aperto, chiudilo del tutto e riprova.",
   "No supported browser profile was found on this computer.": "Nessun profilo di browser supportato trovato su questo computer.",
   "Could not look for browsers on this computer.": "Impossibile cercare i browser su questo computer.",

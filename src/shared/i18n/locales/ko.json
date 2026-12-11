@@ -3590,6 +3590,7 @@
   "{p0} protects its cookies in a way that cannot be imported automatically.": "{p0}은(는) 쿠키를 자동으로 가져올 수 없는 방식으로 보호하고 있습니다.",
   "{p0} protects its cookies with app-bound encryption. Open {p1} in {p0}, enable remote debugging, keep {p0} open, and try again.": "{p0}은(는) 앱 바인딩 암호화로 쿠키를 보호하고 있습니다. {p0}에서 {p1}을(를) 열어 원격 디버깅을 활성화하고 {p0}을(를) 열어 둔 상태에서 다시 시도하세요.",
   "Approve the remote debugging prompt in {p0}, then try again.": "{p0}에서 원격 디버깅 허용 메시지를 승인한 다음 다시 시도하세요.",
+  "For protected profiles (such as Chrome or Edge on Windows), open {p0} in {p1}, enable remote debugging, and keep {p1} open while importing.": "보호된 프로필(예: Windows의 Chrome 또는 Edge)의 경우 {p1}에서 {p0}을(를) 열어 원격 디버깅을 활성화하고 가져오는 동안 {p1}을(를) 열어 두세요.",
   "Could not import {p0}. If it is open, close it completely and try again.": "{p0}을(를) 가져오지 못했습니다. 실행 중이라면 완전히 종료한 뒤 다시 시도하세요.",
   "No supported browser profile was found on this computer.": "이 컴퓨터에서 지원되는 브라우저 프로필을 찾지 못했습니다.",
   "Could not look for browsers on this computer.": "이 컴퓨터에서 브라우저를 검색하지 못했습니다.",

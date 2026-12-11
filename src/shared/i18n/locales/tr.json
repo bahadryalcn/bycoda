@@ -15246,6 +15246,7 @@
   "{p0} protects its cookies in a way that cannot be imported automatically.": "{p0}, çerezlerini otomatik olarak içe aktarılamayacak şekilde koruyor.",
   "{p0} protects its cookies with app-bound encryption. Open {p1} in {p0}, enable remote debugging, keep {p0} open, and try again.": "{p0}, çerezlerini uygulamaya bağlı şifreleme ile koruyor. {p0} içinde {p1} adresini açın, uzaktan hata ayıklamayı etkinleştirin, {p0} açık kalsın ve yeniden deneyin.",
   "Approve the remote debugging prompt in {p0}, then try again.": "{p0} içindeki uzaktan hata ayıklama istemini onaylayın ve yeniden deneyin.",
+  "For protected profiles (such as Chrome or Edge on Windows), open {p0} in {p1}, enable remote debugging, and keep {p1} open while importing.": "Korumalı profiller için (ör. Windows'ta Chrome veya Edge), {p1} içinde {p0} adresini açın, uzaktan hata ayıklamayı etkinleştirin ve içe aktarma sırasında {p1} açık kalsın.",
   "Could not import {p0}. If it is open, close it completely and try again.": "{p0} içe aktarılamadı. Açıksa tamamen kapatıp yeniden deneyin.",
   "No supported browser profile was found on this computer.": "Bu bilgisayarda desteklenen bir tarayıcı profili bulunamadı.",
   "Could not look for browsers on this computer.": "Bu bilgisayarda tarayıcılar aranamadı.",

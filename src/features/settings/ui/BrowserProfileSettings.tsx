@@ -9,7 +9,11 @@ import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { Group, Row, Select, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { preparedFileSize, readTextFile } from "../../../platform/tauri/fs";
-import { BrowserProfileImportDialog, type BrowserImportSource } from "./BrowserProfileImportDialog";
+import {
+  BrowserProfileImportDialog,
+  remoteDebuggingUrl,
+  type BrowserImportSource,
+} from "./BrowserProfileImportDialog";
 import { BrowserProfileSignInDialog } from "./BrowserProfileSignInDialog";
 
 type State = {
@@ -51,26 +55,6 @@ const startSignIn = (name: string) =>
   requestProfiles<{ signInId: string }>("update", { action: "startSignIn", value: { name } });
 const cancelSignIn = (id: string) =>
   requestProfiles("update", { action: "cancelSignIn", value: id });
-
-function remoteDebuggingUrl(browser: string): string | undefined {
-  switch (browser) {
-    case "chrome":
-    case "chromium":
-    case "helium":
-      return "chrome://inspect/#remote-debugging";
-    case "edge":
-      return "edge://inspect/#remote-debugging";
-    case "brave":
-      return "brave://inspect/#remote-debugging";
-    case "vivaldi":
-      return "vivaldi://inspect/#remote-debugging";
-    case "opera":
-    case "opera-gx":
-      return "opera://inspect/#remote-debugging";
-    default:
-      return undefined;
-  }
-}
 
 let lastBrowserProfiles: State | undefined;
 
