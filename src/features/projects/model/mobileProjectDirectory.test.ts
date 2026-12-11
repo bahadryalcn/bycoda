@@ -36,11 +36,12 @@ describe("mobile desktop projection", () => {
       },
     });
     expect(initial.appearance?.icon).toBeUndefined();
-    const initialShape = initial.appearance?.monogram?.shapePath;
+    saveTabGroupCustomColor(key, null);
+    const autoFill = projectMobileDirectory(input).projects[0].appearance?.monogram?.fill;
     cycleProjectMonogramVariant("bycoda");
-    expect(projectMobileDirectory(input).projects[0].appearance?.monogram?.shapePath).not.toBe(
-      initialShape,
-    );
+    const cycled = projectMobileDirectory(input).projects[0].appearance?.monogram;
+    expect(cycled?.shapePath).toBe(initial.appearance?.monogram?.shapePath);
+    expect(cycled?.fill).not.toBe(autoFill);
     saveTabGroupCustomColor(key, null);
     saveTabGroupColor(key, 2);
     expect(projectMobileDirectory(input).projects[0].appearance?.color).toBe(TAB_GROUP_COLORS[2]);

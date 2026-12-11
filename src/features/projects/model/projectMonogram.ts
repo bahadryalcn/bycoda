@@ -6,6 +6,22 @@ import { knownProjectPaths } from "./recents";
 
 export const MONOGRAM_GRID = 22;
 
+/** The one badge silhouette: a rounded square filling the 22x22 canvas. */
+export const MONOGRAM_SHAPE_PATH =
+  "M5.4 0.6 H16.6 A4.8 4.8 0 0 1 21.4 5.4 V16.6 A4.8 4.8 0 0 1 16.6 21.4 H5.4 A4.8 4.8 0 0 1 0.6 16.6 V5.4 A4.8 4.8 0 0 1 5.4 0.6 Z";
+
+/** One crisp typography treatment for every badge so 1-2 characters read the same at 18-20px. */
+export const MONOGRAM_TYPOGRAPHY = {
+  fontSize: 10,
+  fontWeight: 700,
+  letterSpacing: "0.2",
+} as const;
+
+/** Adjacent badges in rail order never sit closer than this many hue degrees. */
+export const MONOGRAM_MIN_ADJACENT_HUE_GAP = 48;
+/** The badge two places away keeps at least this much hue separation. */
+const MONOGRAM_MIN_SECOND_HUE_GAP = 24;
+
 export type ProjectMonogram = {
   /** Normalized lookup seed. */
   seed: string;
@@ -15,9 +31,7 @@ export type ProjectMonogram = {
   firstChar: string;
   /** Second displayed character (always uppercase). */
   secondChar: string;
-  /** Outer silhouette index (0..MONOGRAM_SILHOUETTES.length - 1). */
-  shapeIndex: number;
-  /** SVG path string for the outer frame on the 22x22 canvas. */
+  /** SVG path string for the badge frame on the 22x22 canvas (always the same rounded square). */
   shapePath: string;
   /** Primary hue angle in degrees (0..359). */
   hue: number;
@@ -25,35 +39,18 @@ export type ProjectMonogram = {
   fill: string;
   /** Pure white text ink color. */
   ink: string;
-  /** Font size on the 22x22 canvas, scaled to character widths and silhouette tightness so text never crowds edges. */
+  /** Font size on the 22x22 canvas; identical for every badge. */
   fontSize: number;
-  /** Letter spacing on the 22x22 canvas. */
+  /** Letter spacing on the 22x22 canvas; identical for every badge. */
   letterSpacing: string;
   /** Verified WCAG 2.1 contrast ratio between `fill` and `ink`. */
   contrastRatio: number;
 };
 
-type Hsl = readonly [number, number, number];
+/** A name in visible rail order; `color` is the user's explicit pick, `variant` cycles auto hues. */
+export type MonogramPeer = string | { name: string; color?: string | null; variant?: number };
 
-/** Eight distinct architectural silhouettes filling the 22x22 viewBox edge-to-edge. */
-export const MONOGRAM_SILHOUETTES = [
-  // 0: Chamfered top-right (chip cut)
-  "M4.2 0.6 H14.8 L21.4 7.2 V17.8 A3.6 3.6 0 0 1 17.8 21.4 H4.2 A3.6 3.6 0 0 1 0.6 17.8 V4.2 A3.6 3.6 0 0 1 4.2 0.6 Z",
-  // 1: Circle
-  "M11 0.5 A10.5 10.5 0 1 1 10.99 0.5 Z",
-  // 2: Diagonal leaf
-  "M7.4 0.6 H18.6 A2.8 2.8 0 0 1 21.4 3.4 V14.6 A6.8 6.8 0 0 1 14.6 21.4 H3.4 A2.8 2.8 0 0 1 0.6 18.6 V7.4 A6.8 6.8 0 0 1 7.4 0.6 Z",
-  // 3: Soft octagon
-  "M6.4 0.6 H15.6 L21.4 6.4 V15.6 L15.6 21.4 H6.4 L0.6 15.6 V6.4 Z",
-  // 4: Squircle
-  "M5.4 0.6 H16.6 A4.8 4.8 0 0 1 21.4 5.4 V16.6 A4.8 4.8 0 0 1 16.6 21.4 H5.4 A4.8 4.8 0 0 1 0.6 16.6 V5.4 A4.8 4.8 0 0 1 5.4 0.6 Z",
-  // 5: Reverse diagonal leaf
-  "M3.4 0.6 H14.6 A6.8 6.8 0 0 1 21.4 7.4 V18.6 A2.8 2.8 0 0 1 18.6 21.4 H7.4 A6.8 6.8 0 0 1 0.6 14.6 V3.4 A2.8 2.8 0 0 1 3.4 0.6 Z",
-  // 6: Arch dome
-  "M11 0.6 A10.4 10.4 0 0 1 21.4 11 V17.8 A3.6 3.6 0 0 1 17.8 21.4 H4.2 A3.6 3.6 0 0 1 0.6 17.8 V11 A10.4 10.4 0 0 1 11 0.6 Z",
-  // 7: Chamfered bottom-left
-  "M4.2 0.6 H17.8 A3.6 3.6 0 0 1 21.4 4.2 V17.8 A3.6 3.6 0 0 1 17.8 21.4 H7.2 L0.6 14.8 V4.2 A3.6 3.6 0 0 1 4.2 0.6 Z",
-] as const;
+type Hsl = readonly [number, number, number];
 
 /** Twelve curated vivid single-color hues — zero washed-out pastels, all crisp against pure white ink. */
 const SOLID_PALETTE: readonly Hsl[] = [
@@ -73,11 +70,14 @@ const SOLID_PALETTE: readonly Hsl[] = [
 
 const FALLBACK_SUFFIXES = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const WHITE_HSL: Hsl = [0, 0, 100];
-/** Circle, octagon and arch dome have tighter corner diagonal clearance than squircle/leaf. */
-const TIGHT_SHAPES = new Set([1, 3, 6]);
-const EXTRA_WIDE_CHARS = new Set(["M", "W"]);
-const WIDE_CHARS = new Set(["G", "O", "Q", "D", "H", "N", "U", "K", "A", "B", "R"]);
-const NARROW_CHARS = new Set(["I", "J", "L", "1", "F", "T"]);
+const EXPLICIT_SATURATION = 78;
+const EXPLICIT_LIGHTNESS = 42;
+
+/** Shortest angular distance between two hues, 0..180. */
+export function hueDistance(a: number, b: number): number {
+  const diff = Math.abs((((a - b) % 360) + 360) % 360);
+  return diff > 180 ? 360 - diff : diff;
+}
 
 function fnv1a(input: string): number {
   let hash = 2166136261;
@@ -203,30 +203,6 @@ function monogramCandidates(name: string): readonly [string, string][] {
   return candidates;
 }
 
-function charWidthWeight(char: string): number {
-  if (EXTRA_WIDE_CHARS.has(char)) return 1.35;
-  if (WIDE_CHARS.has(char)) return 1.08;
-  if (NARROW_CHARS.has(char)) return 0.78;
-  return 1.0;
-}
-
-/** Width- and shape-aware font sizing so bold uppercase initials never brush or overflow the frame. */
-function computeTextMetrics(
-  firstChar: string,
-  secondChar: string,
-  shapeIndex: number,
-): { fontSize: number; letterSpacing: string } {
-  const tight = TIGHT_SHAPES.has(shapeIndex);
-  if (!secondChar) {
-    return { fontSize: tight ? 12.6 : 13.4, letterSpacing: "0" };
-  }
-  const totalWidth = charWidthWeight(firstChar) + charWidthWeight(secondChar);
-  const targetSpan = tight ? 21.0 : 22.4;
-  const fontSize = Math.max(8.4, Math.min(11.4, Number((targetSpan / totalWidth).toFixed(1))));
-  const letterSpacing = totalWidth >= 2.3 ? "-0.7" : "-0.45";
-  return { fontSize, letterSpacing };
-}
-
 /** Tune a solid fill color so pure white ink always satisfies WCAG AA+ (>= 5.2:1) without looking washed out. */
 function solidFillFor(base: Hsl): {
   fill: string;
@@ -253,22 +229,19 @@ function buildMonogram(
   firstChar: string,
   secondUpper: string,
   colorHsl: Hsl,
-  shapeIndex: number,
 ): ProjectMonogram {
   const { fill, ink, hue, contrastRatio } = solidFillFor(colorHsl);
-  const { fontSize, letterSpacing } = computeTextMetrics(firstChar, secondUpper, shapeIndex);
   return {
     seed,
     code: `${firstChar}${secondUpper}`,
     firstChar,
     secondChar: secondUpper,
-    shapeIndex,
-    shapePath: MONOGRAM_SILHOUETTES[shapeIndex],
+    shapePath: MONOGRAM_SHAPE_PATH,
     hue,
     fill,
     ink,
-    fontSize,
-    letterSpacing,
+    fontSize: MONOGRAM_TYPOGRAPHY.fontSize,
+    letterSpacing: MONOGRAM_TYPOGRAPHY.letterSpacing,
     contrastRatio,
   };
 }
@@ -277,26 +250,52 @@ function normalizeSeed(name: string): string {
   return name.trim().toLowerCase() || "project";
 }
 
-type BaseAssignment = {
-  seed: string;
-  firstChar: string;
-  secondChar: string;
-  paletteIndex: number;
-  shapeIndex: number;
-};
+type NormalizedPeer = { name: string; seed: string; explicitHue: number | null; variant: number };
 
-function assignBaseSlots(names: readonly string[]): ReadonlyMap<string, BaseAssignment> {
+function normalizePeer(
+  peer: MonogramPeer,
+  variants: Readonly<Record<string, number>>,
+): NormalizedPeer {
+  const name = typeof peer === "string" ? peer : peer.name;
+  const seed = normalizeSeed(name);
+  const color = typeof peer === "string" ? null : (peer.color ?? null);
+  const variant = typeof peer === "string" ? undefined : peer.variant;
+  return {
+    name,
+    seed,
+    explicitHue: extractHueFromColor(color),
+    variant: Math.max(0, Math.floor(variant ?? variants[seed] ?? 0)),
+  };
+}
+
+/**
+ * Assign collision-free vivid solid-color monograms across names listed in visible rail order.
+ * Every badge shares one shape and one typography treatment. Letter codes stay unique, palette
+ * colors spread evenly, and consecutive entries never receive the same or a close hue, also next
+ * to an explicit user-chosen color, which is kept as given.
+ */
+export function assignProjectMonograms(
+  peers: readonly MonogramPeer[],
+  variants: Readonly<Record<string, number>> = {},
+): ReadonlyMap<string, ProjectMonogram> {
+  const normalized: NormalizedPeer[] = [];
+  const queued = new Set<string>();
+  for (const peer of peers) {
+    const next = normalizePeer(peer, variants);
+    if (queued.has(next.seed)) continue;
+    queued.add(next.seed);
+    normalized.push(next);
+  }
+
   const usedCodes = new Set<string>();
-  const usedPalette = new Set<number>();
-  const usedShapes: number[] = [];
-  const assigned = new Map<string, BaseAssignment>();
+  const paletteUse = new Array<number>(SOLID_PALETTE.length).fill(0);
+  const out = new Map<string, ProjectMonogram>();
+  let previous: number | null = null;
+  let beforePrevious: number | null = null;
 
-  for (const raw of names) {
-    const seed = normalizeSeed(raw);
-    if (assigned.has(seed)) continue;
-
-    const hash = fnv1a(seed);
-    const candidates = monogramCandidates(raw);
+  for (let index = 0; index < normalized.length; index++) {
+    const peer = normalized[index];
+    const candidates = monogramCandidates(peer.name);
     let chosen = candidates.find(([a, b]) => !usedCodes.has(`${a}${b}`));
     if (!chosen) {
       const lead = candidates[0][0];
@@ -310,117 +309,114 @@ function assignBaseSlots(names: readonly string[]): ReadonlyMap<string, BaseAssi
     }
     usedCodes.add(`${chosen[0]}${chosen[1]}`);
 
-    let paletteIndex = hash % SOLID_PALETTE.length;
-    if (usedPalette.size < SOLID_PALETTE.length) {
-      for (let step = 0; step < SOLID_PALETTE.length; step++) {
-        const candidate = (paletteIndex + step * 5) % SOLID_PALETTE.length;
-        if (!usedPalette.has(candidate)) {
-          paletteIndex = candidate;
-          break;
-        }
+    let colorHsl: Hsl;
+    let hue: number;
+    if (peer.explicitHue !== null) {
+      hue = peer.explicitHue;
+      colorHsl = [hue, EXPLICIT_SATURATION, EXPLICIT_LIGHTNESS];
+    } else {
+      const next = normalized[index + 1]?.explicitHue ?? null;
+      const hash = fnv1a(peer.seed);
+      const order = SOLID_PALETTE.map((_, slot) => slot).sort(
+        (a, b) =>
+          paletteUse[a] - paletteUse[b] ||
+          ((a - hash + SOLID_PALETTE.length) % SOLID_PALETTE.length) -
+            ((b - hash + SOLID_PALETTE.length) % SOLID_PALETTE.length),
+      );
+      const gap = (slot: number, other: number | null, floor: number) =>
+        other === null || hueDistance(SOLID_PALETTE[slot][0], other) >= floor;
+      let valid = order.filter(
+        (slot) =>
+          gap(slot, previous, MONOGRAM_MIN_ADJACENT_HUE_GAP) &&
+          gap(slot, next, MONOGRAM_MIN_ADJACENT_HUE_GAP) &&
+          gap(slot, beforePrevious, MONOGRAM_MIN_SECOND_HUE_GAP),
+      );
+      if (valid.length === 0) {
+        valid = order.filter(
+          (slot) =>
+            gap(slot, previous, MONOGRAM_MIN_ADJACENT_HUE_GAP) &&
+            gap(slot, next, MONOGRAM_MIN_ADJACENT_HUE_GAP),
+        );
       }
-    }
-    usedPalette.add(paletteIndex);
-
-    let shapeIndex = (hash >>> 4) % MONOGRAM_SILHOUETTES.length;
-    const recentShapes = usedShapes.slice(-5);
-    if (recentShapes.includes(shapeIndex)) {
-      for (let offset = 1; offset < MONOGRAM_SILHOUETTES.length; offset++) {
-        const candidate = (shapeIndex + offset) % MONOGRAM_SILHOUETTES.length;
-        if (!recentShapes.includes(candidate)) {
-          shapeIndex = candidate;
-          break;
-        }
+      if (valid.length === 0) {
+        // Crowded by explicit neighbors on both sides: take the hue farthest from the previous one.
+        valid = [...order].sort(
+          (a, b) =>
+            hueDistance(SOLID_PALETTE[b][0], previous ?? 0) -
+            hueDistance(SOLID_PALETTE[a][0], previous ?? 0),
+        );
       }
+      const slot = valid[peer.variant % valid.length];
+      paletteUse[slot] += 1;
+      colorHsl = SOLID_PALETTE[slot];
+      hue = colorHsl[0];
     }
-    usedShapes.push(shapeIndex);
 
-    assigned.set(seed, {
-      seed,
-      firstChar: chosen[0],
-      secondChar: chosen[1],
-      paletteIndex,
-      shapeIndex,
-    });
-  }
-
-  return assigned;
-}
-
-/**
- * Assign collision-free, vivid solid-color monograms across a list of project or group names.
- * No two distinct names receive the same letter code, palette color (within 12 slots), or adjacent silhouette.
- */
-export function assignProjectMonograms(
-  names: readonly string[],
-): ReadonlyMap<string, ProjectMonogram> {
-  const slots = assignBaseSlots(names);
-  const out = new Map<string, ProjectMonogram>();
-  for (const [seed, slot] of slots) {
-    out.set(
-      seed,
-      buildMonogram(
-        slot.seed,
-        slot.firstChar,
-        slot.secondChar,
-        SOLID_PALETTE[slot.paletteIndex],
-        slot.shapeIndex,
-      ),
-    );
+    beforePrevious = previous;
+    previous = hue;
+    out.set(peer.seed, buildMonogram(peer.seed, chosen[0], chosen[1], colorHsl));
   }
   return out;
 }
 
-let cachedPeerKey = "";
-let cachedPeerSlots: ReadonlyMap<string, BaseAssignment> = new Map();
+export type MonogramSlots = ReadonlyMap<string, ProjectMonogram>;
 
-function currentPeerNames(): string[] {
-  const names: string[] = [];
+const EMPTY_SLOTS: MonogramSlots = new Map();
+const MONOGRAM_VARIANTS_KEY = "bycoda:project-monogram-variants";
+const monogramListeners = new Set<() => void>();
+let cachedVariantsRaw: string | null | undefined = undefined;
+let cachedVariants: Readonly<Record<string, number>> = {};
+let railPeers: readonly MonogramPeer[] = [];
+let railPeersKey = "";
+
+function notifyMonogramListeners(): void {
+  for (const listener of monogramListeners) listener();
+}
+
+function peerKey(peer: MonogramPeer): string {
+  return typeof peer === "string"
+    ? peer
+    : `${peer.name}\u0001${peer.color ?? ""}\u0001${peer.variant ?? ""}`;
+}
+
+/**
+ * Publish the names the project rail shows, top to bottom, with their explicit colors, so
+ * neighboring badges are assigned well-separated hues in the order people actually see them.
+ */
+export function publishMonogramRailOrder(peers: readonly MonogramPeer[]): void {
+  const key = peers.map(peerKey).join("\0");
+  if (key === railPeersKey) return;
+  railPeersKey = key;
+  railPeers = peers;
+  notifyMonogramListeners();
+}
+
+function currentPeers(): MonogramPeer[] {
+  const peers: MonogramPeer[] = [...railPeers];
+  const listed = new Set(
+    railPeers.map((peer) => normalizeSeed(typeof peer === "string" ? peer : peer.name)),
+  );
+  const append = (name: string) => {
+    const seed = normalizeSeed(name);
+    if (listed.has(seed)) return;
+    listed.add(seed);
+    peers.push(name);
+  };
   try {
     const labels = loadTabGroupLabels();
     for (const path of knownProjectPaths()) {
       const fallback = projectName(path);
       const label = resolveTabGroupLabel(projectKey(path), labels, fallback);
-      names.push(label);
-      if (normalizeSeed(fallback) !== normalizeSeed(label)) names.push(fallback);
+      append(label);
+      if (normalizeSeed(fallback) !== normalizeSeed(label)) append(fallback);
     }
     for (const group of loadProjectGroups()) {
-      if (group.name.trim()) names.push(group.name);
+      if (group.name.trim()) append(group.name);
     }
   } catch {
     // Environments without localStorage fall back to single-name deterministic assignment.
   }
-  return names;
-}
-
-const EMPTY_SLOTS: ReadonlyMap<string, BaseAssignment> = new Map();
-
-function cachedPeerBaseSlots(): ReadonlyMap<string, BaseAssignment> {
-  const peers = currentPeerNames();
-  const key = peers.join("\0");
-  if (key !== cachedPeerKey) {
-    cachedPeerKey = key;
-    cachedPeerSlots = assignBaseSlots(peers);
-  }
-  return cachedPeerSlots;
-}
-
-export function useProjectMonogramSlots(): ReadonlyMap<string, BaseAssignment> {
-  return useSyncExternalStore(
-    subscribeProjectMonogramVariants,
-    cachedPeerBaseSlots,
-    () => EMPTY_SLOTS,
-  );
-}
-
-const MONOGRAM_VARIANTS_KEY = "bycoda:project-monogram-variants";
-const variantListeners = new Set<() => void>();
-let cachedVariantsRaw: string | null | undefined = undefined;
-let cachedVariants: Readonly<Record<string, number>> = {};
-
-function notifyVariantListeners(): void {
-  cachedVariantsRaw = undefined;
-  for (const listener of variantListeners) listener();
+  return peers;
 }
 
 export function loadProjectMonogramVariants(): Record<string, number> {
@@ -450,35 +446,23 @@ export function loadProjectMonogramVariants(): Record<string, number> {
   }
 }
 
-export function getProjectMonogramVariant(name: string): number {
-  return loadProjectMonogramVariants()[normalizeSeed(name)] ?? 0;
-}
+let cachedSlotsKey = "";
+let cachedSlots: MonogramSlots = EMPTY_SLOTS;
 
-/** Cycle to the next distinct silhouette and vivid solid color for a project or group. */
-export function cycleProjectMonogramVariant(name: string): number {
-  const seed = normalizeSeed(name);
-  const current = loadProjectMonogramVariants();
-  const next = (current[seed] ?? 0) + 1;
-  current[seed] = next;
-  try {
-    localStorage.setItem(MONOGRAM_VARIANTS_KEY, JSON.stringify(current));
-  } catch {
-    // Storage unavailable; keep notifying listeners so the current session still reflects what it can.
+function currentSlots(): MonogramSlots {
+  const peers = currentPeers();
+  const variants = loadProjectMonogramVariants();
+  const key = `${peers.map(peerKey).join("\0")}\u0002${JSON.stringify(variants)}`;
+  if (key !== cachedSlotsKey) {
+    cachedSlotsKey = key;
+    cachedSlots = assignProjectMonograms(peers, variants);
   }
-  notifyVariantListeners();
-  return next;
+  return cachedSlots;
 }
 
-export function subscribeProjectMonogramVariants(listener: () => void): () => void {
-  variantListeners.add(listener);
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === null || event.key === MONOGRAM_VARIANTS_KEY) listener();
-  };
-  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
-  return () => {
-    variantListeners.delete(listener);
-    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
-  };
+/** Monograms for every name in the rail, kept current as rail order, colors and variants change. */
+export function useProjectMonogramSlots(): MonogramSlots {
+  return useSyncExternalStore(subscribeProjectMonogramVariants, currentSlots, () => EMPTY_SLOTS);
 }
 
 export function useProjectMonogramVariant(name: string): number {
@@ -490,62 +474,90 @@ export function useProjectMonogramVariant(name: string): number {
   );
 }
 
-let cachedExplicitPeersRef: readonly string[] | undefined;
-let cachedExplicitPeersSlots: ReadonlyMap<string, BaseAssignment> = new Map();
-
-/**
- * Pure monogram resolution from already-subscribed base slots and variant index.
- * Reads no storage or module `let` state so React Compiler compiles components calling it.
- */
-export function resolveMonogramFromSlots(
-  name: string,
-  slots: ReadonlyMap<string, BaseAssignment>,
-  variant: number,
-  color?: string | null,
-): ProjectMonogram {
+/** Cycle to the next well-separated solid hue for a project or group. */
+export function cycleProjectMonogramVariant(name: string): number {
   const seed = normalizeSeed(name);
-  const slot = slots.get(seed) ?? assignBaseSlots([name]).get(seed)!;
-  const clampedVariant = Math.max(0, Math.floor(variant));
-  const shapeIndex = (slot.shapeIndex + clampedVariant) % MONOGRAM_SILHOUETTES.length;
-  const overrideHue = extractHueFromColor(color);
-  const colorHsl: Hsl =
-    overrideHue !== null
-      ? [overrideHue, 78, 42]
-      : SOLID_PALETTE[(slot.paletteIndex + clampedVariant) % SOLID_PALETTE.length];
+  const current = loadProjectMonogramVariants();
+  const next = (current[seed] ?? 0) + 1;
+  current[seed] = next;
+  try {
+    localStorage.setItem(MONOGRAM_VARIANTS_KEY, JSON.stringify(current));
+  } catch {
+    // Storage unavailable; keep notifying listeners so the current session still reflects what it can.
+  }
+  cachedVariantsRaw = undefined;
+  notifyMonogramListeners();
+  return next;
+}
 
-  return buildMonogram(slot.seed, slot.firstChar, slot.secondChar, colorHsl, shapeIndex);
+export function subscribeProjectMonogramVariants(listener: () => void): () => void {
+  monogramListeners.add(listener);
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === null || event.key === MONOGRAM_VARIANTS_KEY) listener();
+  };
+  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  return () => {
+    monogramListeners.delete(listener);
+    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
+  };
 }
 
 /**
- * Resolve one project or group monogram, avoiding collisions with all known projects and groups.
- * When `color` is explicitly provided, its hue anchors the solid fill while keeping white ink readable.
- * When `variant` > 0 (or saved via `cycleProjectMonogramVariant`), shifts silhouette and solid color.
+ * Pure monogram resolution from already-subscribed slots.
+ * Reads no storage or module `let` state so React Compiler compiles components calling it.
+ * An explicit `color` re-anchors the fill hue while the shape and typography stay unified.
+ */
+export function resolveMonogramFromSlots(
+  name: string,
+  slots: MonogramSlots,
+  color?: string | null,
+  variant = 0,
+): ProjectMonogram {
+  const seed = normalizeSeed(name);
+  // A name outside the rail order still honors its saved Change cycle.
+  const slot = slots.get(seed) ?? assignProjectMonograms([{ name, variant }]).get(seed)!;
+  const overrideHue = extractHueFromColor(color);
+  if (overrideHue === null || overrideHue === slot.hue) return slot;
+  return buildMonogram(slot.seed, slot.firstChar, slot.secondChar, [
+    overrideHue,
+    EXPLICIT_SATURATION,
+    EXPLICIT_LIGHTNESS,
+  ]);
+}
+
+let cachedExplicitKey = "";
+let cachedExplicitSlots: MonogramSlots = EMPTY_SLOTS;
+
+/**
+ * Resolve one project or group monogram, spacing its hue from the neighbors in `peers` (visible
+ * rail order; defaults to the published rail order). An explicit `color` anchors the fill hue, and
+ * `variant` > 0 (or the saved Change cycle) moves to the next well-separated hue.
  */
 export function resolveProjectMonogram(
   name: string,
-  options?: { peers?: readonly string[]; color?: string | null; variant?: number },
+  options?: { peers?: readonly MonogramPeer[]; color?: string | null; variant?: number },
 ): ProjectMonogram {
   const seed = normalizeSeed(name);
-  let slot: BaseAssignment;
-  if (options?.peers) {
-    if (options.peers !== cachedExplicitPeersRef) {
-      cachedExplicitPeersRef = options.peers;
-      cachedExplicitPeersSlots = assignBaseSlots(options.peers);
-    }
-    slot =
-      cachedExplicitPeersSlots.get(seed) ?? assignBaseSlots([...options.peers, name]).get(seed)!;
-  } else {
-    const hit = cachedPeerBaseSlots().get(seed);
-    slot = hit ?? assignBaseSlots([...currentPeerNames(), name]).get(seed)!;
+  const base = options?.peers ?? currentPeers();
+  const variants = loadProjectMonogramVariants();
+  const override = { name, color: options?.color ?? null, variant: options?.variant };
+  const hasOverride = options?.color !== undefined || options?.variant !== undefined;
+  const peers: MonogramPeer[] = base.map((peer) =>
+    hasOverride && normalizeSeed(typeof peer === "string" ? peer : peer.name) === seed
+      ? {
+          ...(typeof peer === "string" ? { name: peer } : peer),
+          ...(options?.color !== undefined ? { color: override.color } : {}),
+          ...(options?.variant !== undefined ? { variant: override.variant } : {}),
+        }
+      : peer,
+  );
+  if (!peers.some((peer) => normalizeSeed(typeof peer === "string" ? peer : peer.name) === seed)) {
+    peers.push(override);
   }
-
-  const variant = Math.max(0, Math.floor(options?.variant ?? getProjectMonogramVariant(seed)));
-  const shapeIndex = (slot.shapeIndex + variant) % MONOGRAM_SILHOUETTES.length;
-  const overrideHue = extractHueFromColor(options?.color);
-  const colorHsl: Hsl =
-    overrideHue !== null
-      ? [overrideHue, 78, 42]
-      : SOLID_PALETTE[(slot.paletteIndex + variant) % SOLID_PALETTE.length];
-
-  return buildMonogram(slot.seed, slot.firstChar, slot.secondChar, colorHsl, shapeIndex);
+  const key = `${seed}\u0002${peers.map(peerKey).join("\0")}\u0002${JSON.stringify(variants)}`;
+  if (key !== cachedExplicitKey) {
+    cachedExplicitKey = key;
+    cachedExplicitSlots = assignProjectMonograms(peers, variants);
+  }
+  return cachedExplicitSlots.get(seed)!;
 }

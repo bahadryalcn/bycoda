@@ -137,6 +137,8 @@ import {
   type RemoteOnlyProject,
 } from "../../features/sync/model/syncProjects";
 import { useProjectIdForPath } from "../../features/sync/hooks/useProjectIdForPath";
+import { publishMonogramRailOrder } from "../../features/projects/model/projectMonogram";
+import { railMonogramPeers } from "../../features/projects/model/projectMonogramRailOrder";
 import { ExplorerMenu } from "../../features/files/ui/ExplorerMenu";
 import {
   remoteOnlyProjectHint,
@@ -649,6 +651,23 @@ export function ProjectRail({
     sections,
     workspaceRootKeys,
   ]);
+  const projectIdForMonograms = useProjectIdForPath();
+  const monogramRailPeers = railMonogramPeers({
+    pinned: pinnedProjects,
+    groups: groupedProjectSections.grouped,
+    ungrouped: groupedProjectSections.ungrouped,
+    projectPeer: (path) => ({
+      name: resolveTabGroupLabel(projectKey(path), groupLabels, basename(path)),
+      color: resolveExplicitTabGroupColor(projectKey(path), groupColors, groupCustomColors),
+    }),
+    groupPeer: (group) => ({ name: group.name, color: projectGroupExplicitColor(group) }),
+    projectIdForPath: projectIdForMonograms,
+  });
+  // Publishing skips an unchanged order, so running after every render stays cheap.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the monogram store in step with the order this rail shows
+  useEffect(() => {
+    publishMonogramRailOrder(monogramRailPeers);
+  });
   useEffect(() => {
     // Compute from the committed order, then persist once outside the updater.
     const synced = syncProjectRailOrder(railOrder, allProjects);

@@ -3,6 +3,7 @@ import codeGlyphs from "../../../assets/identity/project-code-glyphs.svg?no-inli
 import { MASCOT_GRID, normalizeProjectMascotName, projectMascot } from "../model/projectMascots";
 import {
   MONOGRAM_GRID,
+  MONOGRAM_TYPOGRAPHY,
   resolveMonogramFromSlots,
   useProjectMonogramSlots,
   useProjectMonogramVariant,
@@ -57,7 +58,7 @@ export const ProjectMascot = memo(function ProjectMascot({
   const baseClass = `project-sigil ${className} ${animate ? "bycoda-sigil-active" : ""}`;
 
   if (!renderSigil) {
-    const monogram = resolveMonogramFromSlots(project, monogramSlots, monogramVariant, color);
+    const monogram = resolveMonogramFromSlots(project, monogramSlots, color, monogramVariant);
     return (
       <svg
         aria-hidden
@@ -66,7 +67,6 @@ export const ProjectMascot = memo(function ProjectMascot({
         data-project-icon={`monogram:${monogram.code}`}
         data-project-monogram={monogram.code}
         data-project-monogram-hue={monogram.hue}
-        data-project-monogram-shape={monogram.shapeIndex}
         data-project-color={color || undefined}
       >
         <path
@@ -76,12 +76,13 @@ export const ProjectMascot = memo(function ProjectMascot({
         />
         <text
           x="11"
-          y="11.4"
+          y="11.5"
           textAnchor="middle"
           dominantBaseline="central"
+          textRendering="geometricPrecision"
           fill={toned ? "currentColor" : monogram.ink}
           fontFamily="var(--font-sans, system-ui, -apple-system, sans-serif)"
-          fontWeight="800"
+          fontWeight={MONOGRAM_TYPOGRAPHY.fontWeight}
           fontSize={monogram.fontSize}
           letterSpacing={monogram.letterSpacing}
         >
