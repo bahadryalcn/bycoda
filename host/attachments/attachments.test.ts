@@ -780,4 +780,5 @@ it("pages large rows in small queries and skips the derived search index", async
     .map((sql) => Number(/LIMIT (\d+)/.exec(sql)?.[1]));
   expect(Math.min(...limits)).toBeLessThan(25);
   expect(paged.some((sql) => sql.includes("session_search_fts"))).toBe(false);
-});
+  // 60 MB of rows: under a second locally, but a loaded Windows CI runner needed more than 30 s.
+}, 120_000);
