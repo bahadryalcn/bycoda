@@ -308,3 +308,13 @@ Recorded decision:
 - Enforced statically by UI drift `duplicate-feedback-channel` (`scripts/checks/ui-drift-view-guards.mjs`) and at runtime by `expectSingleBusyOwner` (`tests/browser/support/uiLayoutAssertions.ts`).
 
 Rule text: docs/reference/DESIGN.md ("Messages, hints and variants"), docs/reference/ui-design-system.md ("Quiet, complete operation feedback"), scripts/checks/check-ui-drift.mjs (`duplicate-feedback-channel`)
+
+## Row-level saving indicators stay inline beside the control
+
+Owner decision, 2026-12-11, source: owner UI review:
+
+> Do not shift the row list downward when toggling a setting; keep `Saving…` inline beside the control.
+
+Recorded decision: row-level `Saving…` indicators must render inline beside the toggle or control inside the row's control slot rather than inserting a second line below the row that shifts surrounding rows downward.
+
+Rule text: `.agents/skills/feature-shared-ui/references/decisions.md`, `src/features/group-lock/ui/GroupLockSettings.tsx`

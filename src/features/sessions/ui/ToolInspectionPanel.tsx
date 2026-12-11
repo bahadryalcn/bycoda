@@ -281,45 +281,56 @@ export function ToolInspectionPanel({
       : []),
   ];
 
-  // One quiet code-block surface: the sections are spaced, not ruled, and the
-  // single icon group (Copy, Wrap) lives on the first heading instead of a bar of its own.
+  const hasSectionHeadings = presentation.length > 1;
+  const hasError = sections.some((section) => section.error);
   return (
     <Surface
       ref={surface}
       variant="card"
+      frame={hasError ? "danger" : "card"}
+      tone={hasError ? "danger" : undefined}
       padding="none"
       data-tool-inspection
       className="flex min-w-0 flex-col gap-2 overflow-clip pb-2"
     >
       {presentation.map(({ section, json }, index) => {
         const layout = layoutOf(section);
+        const inlineActions = !hasSectionHeadings && !layout && !json;
         return (
-          <section key={index} className="min-w-0">
-            <div className="flex min-h-7 items-center justify-between gap-2 pe-1 ps-3">
-              <div className="flex min-w-0 items-center gap-2">
-                {/* A lone section is named by its own disclosure, so only several need headings. */}
-                {presentation.length > 1 ? (
-                  <SectionLabel as="h4">{catalogText(t, section.title)}</SectionLabel>
-                ) : (
-                  <span />
-                )}
-                {layout ? (
-                  <SegmentedControl
-                    size="sm"
-                    label={t("Diff view")}
-                    value={layout.layout}
-                    onValueChange={(value) => setDiffChoice(value as DiffLayoutChoice)}
-                    options={[
-                      { value: "unified", label: t("Unified") },
-                      {
-                        value: "split",
-                        label: t("Split"),
-                        disabled: !layout.splitAvailable,
-                      },
-                    ]}
-                  />
-                ) : null}
-              </div>
+          <section
+            key={index}
+            className={inlineActions ? "grid min-w-0 grid-cols-[minmax(0,1fr)_auto]" : "min-w-0"}
+          >
+            <div
+              className={
+                inlineActions
+                  ? "col-start-2 row-start-1 self-start pe-2 pt-1"
+                  : "flex min-h-7 items-center justify-end gap-2 pe-2 ps-3"
+              }
+            >
+              {hasSectionHeadings || layout ? (
+                <div className="me-auto flex min-w-0 items-center gap-2">
+                  {hasSectionHeadings ? (
+                    <SectionLabel as="h4">{catalogText(t, section.title)}</SectionLabel>
+                  ) : null}
+                  {layout ? (
+                    <SegmentedControl
+                      size="sm"
+                      label={t("Diff view")}
+                      value={layout.layout}
+                      onValueChange={(value) => setDiffChoice(value as DiffLayoutChoice)}
+                      options={[
+                        { value: "unified", label: t("Unified") },
+                        {
+                          value: "split",
+                          label: t("Split"),
+                          disabled: !layout.splitAvailable,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
               {index === 0 ? (
                 <div className="flex items-center gap-2">
                   <FloatingButtonGroup
@@ -368,7 +379,8 @@ export function ToolInspectionPanel({
                 wrap={wrap}
                 {...surfaceAttributes(
                   { focusRing: "inset" },
-                  "max-h-80 overflow-auto overscroll-contain px-3 py-1",
+                  "max-h-80 overflow-auto overscroll-contain px-3 " +
+                    (inlineActions ? "col-start-1 row-start-1 self-start pt-2" : "py-1"),
                 )}
               >
                 {section.diff ? (
@@ -383,7 +395,7 @@ export function ToolInspectionPanel({
               </OutputBlock>
             )}
             {(section.truncated && section.text && !remote) || section.legacy ? (
-              <Text as="p" size="caption" tone="secondary" className="px-3 pt-1">
+              <Text as="p" size="caption" tone="secondary" className="col-span-full px-3 pt-1">
                 {section.legacy
                   ? t("Only a shortened preview was saved for this older tool call.")
                   : t("Content shortened to keep this conversation responsive.")}

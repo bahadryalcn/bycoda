@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { pathKey } from "../../../shared/lib/paths";
@@ -285,6 +285,12 @@ function McpConnections({
   const stateKey = `mcp-connections:${remote?.machineId ?? "local"}:${pathKey(cwd)}:${globalOnly ? "global" : "project"}`;
   const [signInOnly, setSignInOnly] = useState(false);
   const [query, setQuery] = useRetainedState(`${stateKey}:query`, "");
+  // The owner's last toggle of "Found in your agents", tied to the search it was made under.
+  const [discoveredToggle, setDiscoveredToggle] = useState<{
+    search: string;
+    open: boolean;
+  } | null>(null);
+  const discoveredListId = useId();
   const [selected, setSelected] = useState<McpCatalogEntry | null>(null);
   const [added, setAdded] = useState<AddedMcpServer | null>(null);
   const [prefillName, setPrefillName] = useState<string | undefined>(undefined);
@@ -370,6 +376,12 @@ function McpConnections({
     return matchesSearch(entry);
   });
   const visibleDiscovered = signInOnly ? [] : discoveredCatalog.filter(matchesSearch);
+  // Configured servers lead; agent discoveries fold away once the owner has servers of their own
+  // and open by themselves while a search runs so every hit stays visible.
+  const discoveredOpen =
+    discoveredToggle && discoveredToggle.search === search
+      ? discoveredToggle.open
+      : search !== "" || managedCatalog.length === 0;
 
   const signInCount = managedCatalog.filter((entry) => {
     const status = statusOf(entry);
@@ -589,17 +601,6 @@ function McpConnections({
         {projectPicker(busy !== "" || importingName !== "" || hub.saving || !!hub.busy)}
         <div className={styles.actions}>
           <Button
-            variant="ghost"
-            iconOnly
-            label={t("Refresh")}
-            loading={loading && !error && !(checkingServers && catalog.length === 0)}
-            disabled={loading || busy !== "" || importingName !== ""}
-            disabledReason={t("Wait for the current operation to finish")}
-            onClick={() => void refresh()}
-          >
-            <RefreshCw className="icon-sm" />
-          </Button>
-          <Button
             variant="primary"
             disabled={
               hub.pending ||
@@ -659,6 +660,17 @@ function McpConnections({
             {t("{p0} need sign-in", { p0: signInCount })}
           </Button>
         ) : null}
+        <Button
+          variant="ghost"
+          iconOnly
+          label={t("Refresh")}
+          loading={loading && !error && !(checkingServers && catalog.length === 0)}
+          disabled={loading || busy !== "" || importingName !== ""}
+          disabledReason={t("Wait for the current operation to finish")}
+          onClick={() => void refresh()}
+        >
+          <RefreshCw className="icon-sm" />
+        </Button>
       </div>
       {actionError && !removeTarget ? (
         <InlineError
@@ -705,208 +717,210 @@ function McpConnections({
         )
       ) : (
         <>
-          {visibleDiscovered.length > 0 ? (
-            <div className="grid gap-2">
-              <SectionLabel as="h3">{t("Found in your agents")}</SectionLabel>
-              <div role="region" aria-label={t("Found in your agents")}>
-                <Surface variant="card" frame="card" radius="card" padding="none">
-                  <ContinuousList
-                    height="compact"
-                    rowAppearance="settings"
-                    items={visibleDiscovered}
-                    itemKey={(entry) => entry.name}
-                    stateKey={`${stateKey}:discovered`}
-                    estimateSize={40}
-                    renderItem={(entry) => {
-                      const transport = (
-                        entry.hub?.kind ??
-                        entry.configs[0]?.transport ??
-                        ""
-                      ).toUpperCase();
-                      const foundIn = [
-                        ...new Set([
-                          ...entry.configs.map((config) => MCP_PROVIDER_LABELS[config.provider]),
-                          ...(entry.hub?.sources ?? []).map(sourceLabel),
-                        ]),
-                      ].join(", ");
-                      const addingThis = importingName === entry.name;
-                      const rowWarning = rowWarningFor(entry);
-                      return (
-                        <CollectionRow
-                          key={entry.name}
-                          interactionOpen
-                          leading={discoveredLeadingIcon(entry)}
-                          title={mcpEntryLabel(entry)}
-                          secondary={[transport, foundIn].filter(Boolean).join(" · ")}
-                          action={
-                            <span className="inline-flex items-center gap-1.5">
-                              {rowWarning ? renderRowWarning(rowWarning) : null}
-                              <InlineTextAction
-                                reveal="always"
-                                disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                                onClick={() => void importDiscovered(entry)}
-                              >
-                                {addingThis ? t("Adding…") : t("Add")}
-                              </InlineTextAction>
-                            </span>
-                          }
-                          onOpen={() => {
-                            setAdded(null);
-                            setSelected(entry);
-                          }}
-                          primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
+          {visibleManaged.length > 0 ? (
+            <Group title={t("MCP servers")}>
+              <ContinuousList
+                height="compact"
+                rowAppearance="settings"
+                items={visibleManaged}
+                itemKey={(entry) => entry.name}
+                stateKey={`${stateKey}:managed:${signInOnly ? "sign-in" : "all"}`}
+                estimateSize={40}
+                renderItem={(entry) => {
+                  const status = statusOf(entry);
+                  const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
+                  // A session asked the owner to sign in here; signing in answers it.
+                  const requested =
+                    !!entry.hub &&
+                    !!hub.signInRequests?.some((request) => request.server === entry.hub!.name);
+                  const signIn =
+                    status === "sign-in" || status === "expired" || requested
+                      ? quickSignIn(entry)
+                      : undefined;
+                  const transport = (
+                    entry.hub?.kind ??
+                    entry.configs[0]?.transport ??
+                    ""
+                  ).toUpperCase();
+                  const account = entry.hub?.profile
+                    ? !globalOnly
+                      ? `${entry.hub.profile} · ${entry.hub.oauthInherited ? t("Global account") : t("Project account")}`
+                      : entry.hub.profile
+                    : entry.hub?.projectCredentialsConfigured && !globalOnly
+                      ? t("Project credentials")
+                      : entry.hub?.credentialsConfigured
+                        ? t("Saved credentials")
+                        : entry.hub?.oauth === "signed-in"
+                          ? globalOnly || entry.hub.oauthInherited
+                            ? t("Global account")
+                            : t("Project account")
+                          : undefined;
+                  const loadingText =
+                    status === "off"
+                      ? undefined
+                      : entry.hub?.gatewayClient
+                        ? t("Connects to bycoda")
+                        : !entry.hub
+                          ? undefined
+                          : !entry.hub.directEligible
+                            ? t("Provider connection")
+                            : entry.hub.direct || policy?.mode === "always"
+                              ? t("Starts with session")
+                              : t("When needed");
+                  const rowWarning = rowWarningFor(entry);
+                  const canQuickSignOut =
+                    !signingIn &&
+                    !signIn &&
+                    entry.hub?.kind === "http" &&
+                    entry.hub.oauth === "signed-in" &&
+                    !entry.hub.gatewayClient;
+                  const rowAction =
+                    signingIn && hub.cancelSignIn ? (
+                      <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>
+                        {t("Cancel")}
+                      </InlineTextAction>
+                    ) : signIn ? (
+                      <InlineTextAction
+                        reveal="always"
+                        disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                        onClick={signIn}
+                      >
+                        {t("Sign in")}
+                      </InlineTextAction>
+                    ) : canQuickSignOut && entry.hub ? (
+                      <InlineTextAction
+                        disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                        onClick={() => void hub.signOut(entry.hub!.name)}
+                      >
+                        {t("Sign out")}
+                      </InlineTextAction>
+                    ) : undefined;
+                  const trailingText =
+                    status === "configured" || (status === "sign-in" && (signIn || signingIn))
+                      ? undefined
+                      : statusLabel(status);
+                  const alwaysShowAction =
+                    signingIn || (!!signIn && (status === "sign-in" || requested)) || !!rowWarning;
+                  return (
+                    <CollectionRow
+                      key={entry.name}
+                      interactionOpen={alwaysShowAction}
+                      leading={
+                        <StatusDot
+                          tone={status === "off" ? "muted" : STATUS_TONE[status]}
+                          label={statusLabel(status)}
                         />
-                      );
-                    }}
-                  />
-                </Surface>
-              </div>
-            </div>
+                      }
+                      title={mcpEntryLabel(entry)}
+                      secondary={[
+                        transport,
+                        entry.hub?.connectionScope
+                          ? scopeLabel(entry.hub.connectionScope)
+                          : undefined,
+                        entry.hub?.overridesGlobal ? t("Overrides global connection") : undefined,
+                        requested ? t("Sign-in requested") : undefined,
+                        account,
+                        loadingText,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      trailing={rowWarning ? undefined : trailingText}
+                      action={
+                        rowWarning ? (
+                          <span className="inline-flex items-center gap-1.5">
+                            {trailingText && !rowAction ? (
+                              <Text as="span" size="caption" tone="secondary">
+                                {trailingText}
+                              </Text>
+                            ) : null}
+                            {renderRowWarning(rowWarning)}
+                            {rowAction}
+                          </span>
+                        ) : (
+                          rowAction
+                        )
+                      }
+                      onOpen={() => {
+                        setAdded(null);
+                        setSelected(entry);
+                      }}
+                      primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
+                    />
+                  );
+                }}
+              />
+            </Group>
           ) : null}
 
-          {visibleManaged.length > 0 ? (
-            <div className="grid gap-2">
-              {visibleDiscovered.length > 0 ? (
-                <SectionLabel as="h3">{t("MCP servers")}</SectionLabel>
-              ) : null}
-              <div role="region" aria-label={t("MCP servers")}>
-                <Surface variant="card" frame="card" radius="card" padding="none">
-                  <ContinuousList
-                    height="compact"
-                    rowAppearance="settings"
-                    items={visibleManaged}
-                    itemKey={(entry) => entry.name}
-                    stateKey={`${stateKey}:managed:${signInOnly ? "sign-in" : "all"}`}
-                    estimateSize={40}
-                    renderItem={(entry) => {
-                      const status = statusOf(entry);
-                      const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
-                      // A session asked the owner to sign in here; signing in answers it.
-                      const requested =
-                        !!entry.hub &&
-                        !!hub.signInRequests?.some((request) => request.server === entry.hub!.name);
-                      const signIn =
-                        status === "sign-in" || status === "expired" || requested
-                          ? quickSignIn(entry)
-                          : undefined;
-                      const transport = (
-                        entry.hub?.kind ??
-                        entry.configs[0]?.transport ??
-                        ""
-                      ).toUpperCase();
-                      const account = entry.hub?.profile
-                        ? !globalOnly
-                          ? `${entry.hub.profile} · ${entry.hub.oauthInherited ? t("Global account") : t("Project account")}`
-                          : entry.hub.profile
-                        : entry.hub?.projectCredentialsConfigured && !globalOnly
-                          ? t("Project credentials")
-                          : entry.hub?.credentialsConfigured
-                            ? t("Saved credentials")
-                            : entry.hub?.oauth === "signed-in"
-                              ? globalOnly || entry.hub.oauthInherited
-                                ? t("Global account")
-                                : t("Project account")
-                              : undefined;
-                      const loadingText =
-                        status === "off"
-                          ? undefined
-                          : entry.hub?.gatewayClient
-                            ? t("Connects to bycoda")
-                            : !entry.hub
-                              ? undefined
-                              : !entry.hub.directEligible
-                                ? t("Provider connection")
-                                : entry.hub.direct || policy?.mode === "always"
-                                  ? t("Starts with session")
-                                  : t("When needed");
-                      const rowWarning = rowWarningFor(entry);
-                      const canQuickSignOut =
-                        !signingIn &&
-                        !signIn &&
-                        entry.hub?.kind === "http" &&
-                        entry.hub.oauth === "signed-in" &&
-                        !entry.hub.gatewayClient;
-                      const rowAction =
-                        signingIn && hub.cancelSignIn ? (
-                          <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>
-                            {t("Cancel")}
-                          </InlineTextAction>
-                        ) : signIn ? (
-                          <InlineTextAction
-                            reveal="always"
-                            disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                            onClick={signIn}
-                          >
-                            {t("Sign in")}
-                          </InlineTextAction>
-                        ) : canQuickSignOut && entry.hub ? (
-                          <InlineTextAction
-                            disabled={actions.locked || !!hub.busy || !!hub.signingIn}
-                            onClick={() => void hub.signOut(entry.hub!.name)}
-                          >
-                            {t("Sign out")}
-                          </InlineTextAction>
-                        ) : undefined;
-                      const trailingText =
-                        status === "configured" || (status === "sign-in" && (signIn || signingIn))
-                          ? undefined
-                          : statusLabel(status);
-                      const alwaysShowAction =
-                        signingIn ||
-                        (!!signIn && (status === "sign-in" || requested)) ||
-                        !!rowWarning;
-                      return (
-                        <CollectionRow
-                          key={entry.name}
-                          interactionOpen={alwaysShowAction}
-                          leading={
-                            <StatusDot
-                              tone={status === "off" ? "muted" : STATUS_TONE[status]}
-                              label={statusLabel(status)}
-                            />
-                          }
-                          title={mcpEntryLabel(entry)}
-                          secondary={[
-                            transport,
-                            entry.hub?.connectionScope
-                              ? scopeLabel(entry.hub.connectionScope)
-                              : undefined,
-                            entry.hub?.overridesGlobal
-                              ? t("Overrides global connection")
-                              : undefined,
-                            requested ? t("Sign-in requested") : undefined,
-                            account,
-                            loadingText,
-                          ]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          trailing={rowWarning ? undefined : trailingText}
-                          action={
-                            rowWarning ? (
+          {visibleDiscovered.length > 0 ? (
+            <div className={styles.discovered}>
+              <SectionLabel
+                size="secondary"
+                tone="primary"
+                collapsible
+                expanded={discoveredOpen}
+                onExpandedChange={(open) => setDiscoveredToggle({ search, open })}
+                controls={discoveredListId}
+                count={visibleDiscovered.length}
+                countLabel={t("{p0} servers", { p0: visibleDiscovered.length })}
+              >
+                {t("Found in your agents")}
+              </SectionLabel>
+              {discoveredOpen ? (
+                <div id={discoveredListId} role="region" aria-label={t("Found in your agents")}>
+                  <Surface variant="card" frame="card" radius="card" padding="none">
+                    <ContinuousList
+                      height="compact"
+                      rowAppearance="settings"
+                      items={visibleDiscovered}
+                      itemKey={(entry) => entry.name}
+                      stateKey={`${stateKey}:discovered`}
+                      estimateSize={40}
+                      renderItem={(entry) => {
+                        const transport = (
+                          entry.hub?.kind ??
+                          entry.configs[0]?.transport ??
+                          ""
+                        ).toUpperCase();
+                        const foundIn = [
+                          ...new Set([
+                            ...entry.configs.map((config) => MCP_PROVIDER_LABELS[config.provider]),
+                            ...(entry.hub?.sources ?? []).map(sourceLabel),
+                          ]),
+                        ].join(", ");
+                        const addingThis = importingName === entry.name;
+                        const rowWarning = rowWarningFor(entry);
+                        return (
+                          <CollectionRow
+                            key={entry.name}
+                            interactionOpen
+                            leading={discoveredLeadingIcon(entry)}
+                            title={mcpEntryLabel(entry)}
+                            secondary={[transport, foundIn].filter(Boolean).join(" · ")}
+                            action={
                               <span className="inline-flex items-center gap-1.5">
-                                {trailingText && !rowAction ? (
-                                  <Text as="span" size="caption" tone="secondary">
-                                    {trailingText}
-                                  </Text>
-                                ) : null}
-                                {renderRowWarning(rowWarning)}
-                                {rowAction}
+                                {rowWarning ? renderRowWarning(rowWarning) : null}
+                                <InlineTextAction
+                                  reveal="always"
+                                  disabled={actions.locked || !!hub.busy || !!hub.signingIn}
+                                  onClick={() => void importDiscovered(entry)}
+                                >
+                                  {addingThis ? t("Adding…") : t("Add")}
+                                </InlineTextAction>
                               </span>
-                            ) : (
-                              rowAction
-                            )
-                          }
-                          onOpen={() => {
-                            setAdded(null);
-                            setSelected(entry);
-                          }}
-                          primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
-                        />
-                      );
-                    }}
-                  />
-                </Surface>
-              </div>
+                            }
+                            onOpen={() => {
+                              setAdded(null);
+                              setSelected(entry);
+                            }}
+                            primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
+                          />
+                        );
+                      }}
+                    />
+                  </Surface>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </>

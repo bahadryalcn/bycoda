@@ -6595,9 +6595,9 @@ const SessionCard = memo(function SessionCard({
         }}
       >
         {compact && session.pinned ? (
-          <PinOff className="icon-xs" strokeWidth={1.5} />
+          <PinOff className="icon-sm" strokeWidth={1.5} />
         ) : (
-          <Pin className="icon-xs" strokeWidth={1.5} />
+          <Pin className="icon-sm" strokeWidth={1.5} />
         )}
       </InlineAction>
     ) : null;
@@ -6631,7 +6631,7 @@ const SessionCard = memo(function SessionCard({
     <span
       data-session-row-actions
       data-action-slot="collapse"
-      className={`relative flex shrink-0 items-center ${compact ? "" : "gap-0"}`}
+      className="relative flex shrink-0 items-center gap-1"
     >
       {pinAction()}
       {settleCommand ? (
@@ -6653,7 +6653,7 @@ const SessionCard = memo(function SessionCard({
             onArchive(session.id, !session.archived);
           }}
         >
-          <Archive className="icon-xs shrink-0" strokeWidth={1.5} />
+          <Archive className="icon-sm shrink-0" strokeWidth={1.5} />
         </InlineAction>
       ) : null}
       {onDelete ? (
@@ -6671,7 +6671,7 @@ const SessionCard = memo(function SessionCard({
             onDelete(session.id);
           }}
         >
-          <Trash2 className="icon-xs shrink-0" strokeWidth={1.5} />
+          <Trash2 className="icon-sm shrink-0" strokeWidth={1.5} />
         </InlineAction>
       ) : null}
     </span>

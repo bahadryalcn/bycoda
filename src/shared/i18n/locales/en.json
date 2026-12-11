@@ -16740,5 +16740,7 @@
   "Usage is limited to its newest records. Select a shorter interval.": "Usage is limited to its newest records. Select a shorter interval.",
   "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.",
   "Top {p0}": "Top {p0}",
-  "Back to all days": "Back to all days"
+  "Back to all days": "Back to all days",
+  "Search secrets or projects": "Search secrets or projects",
+  "{p0} secrets": "{p0} secrets"
 }

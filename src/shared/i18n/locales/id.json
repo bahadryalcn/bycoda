@@ -16740,5 +16740,7 @@
   "Usage is limited to its newest records. Select a shorter interval.": "Penggunaan dibatasi pada catatan terbarunya. Pilih interval yang lebih pendek.",
   "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sesi dan subagennya berasal dari buku besar penggunaan Host. Total sesi induk mencakup subagennya; waktu agen sendiri tidak menyertakannya.",
   "Top {p0}": "{p0} teratas",
-  "Back to all days": "Kembali ke semua hari"
+  "Back to all days": "Kembali ke semua hari",
+  "Search secrets or projects": "Cari rahasia atau proyek",
+  "{p0} secrets": "{p0} rahasia"
 }

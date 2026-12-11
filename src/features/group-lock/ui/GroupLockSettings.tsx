@@ -64,6 +64,7 @@ export type GroupLockControls = {
     modified?: boolean;
     onReset?: () => void;
     dependsOn?: boolean;
+    disabled?: boolean;
     disabledReason?: string;
     children?: ReactNode;
   }) => ReactNode;
@@ -126,12 +127,16 @@ export function GroupLockSettings({
     else if (id.startsWith("lockable:"))
       commit(id, () => makeGroupLockable(id.slice("lockable:".length)), true);
   };
+  const isSaving = (id: string) =>
+    Boolean(pendingWrites[id]) && !unsaved[id] && !lock.unsavedOptions?.includes(optionKeys[id]);
+  const savingIndicator = (id: string) =>
+    isSaving(id) ? (
+      <LoadingText as="span" size="caption" tone="secondary">
+        {t("Saving…")}
+      </LoadingText>
+    ) : null;
   const unsavedNote = (id: string, applied = true) =>
-    pendingWrites[id] && !unsaved[id] && !lock.unsavedOptions?.includes(optionKeys[id]) ? (
-      <div className="privacy-save-feedback">
-        <LoadingText>{t("Saving…")}</LoadingText>
-      </div>
-    ) : unsaved[id] || lock.unsavedOptions?.includes(optionKeys[id]) ? (
+    unsaved[id] || lock.unsavedOptions?.includes(optionKeys[id]) ? (
       <div className="privacy-save-feedback">
         <Alert tone="danger">
           {applied
@@ -189,24 +194,22 @@ export function GroupLockSettings({
           <>
             {/* Reset and Remove are rare and destructive; both keep their confirmations. */}
             <Row label={t("Password is set")}>
-              <div className="flex items-center gap-1">
-                <Button className="shrink-0" onClick={() => setDialog({ kind: "change" })}>
-                  {t("Change password…")}
-                </Button>
-                <Button
-                  variant="ghost"
-                  iconOnly
-                  label={t("More actions")}
-                  aria-haspopup="menu"
-                  aria-expanded={passwordMenu !== null}
-                  onClick={(event) => {
-                    const anchor = event.currentTarget;
-                    setPasswordMenu((current) => (current ? null : anchor));
-                  }}
-                >
-                  <MoreHorizontal className="icon-md" strokeWidth={1.5} aria-hidden />
-                </Button>
-              </div>
+              <Button className="shrink-0" onClick={() => setDialog({ kind: "change" })}>
+                {t("Change password…")}
+              </Button>
+              <Button
+                variant="ghost"
+                iconOnly
+                label={t("More actions")}
+                aria-haspopup="menu"
+                aria-expanded={passwordMenu !== null}
+                onClick={(event) => {
+                  const anchor = event.currentTarget;
+                  setPasswordMenu((current) => (current ? null : anchor));
+                }}
+              >
+                <MoreHorizontal className="icon-md" strokeWidth={1.5} aria-hidden />
+              </Button>
             </Row>
           </>
         ) : (
@@ -228,7 +231,7 @@ export function GroupLockSettings({
           description={t("Relock protected groups when {p0} opens.", {
             p0: PRODUCT_IDENTITY.displayName,
           })}
-          dependsOn={lock.hasPassword}
+          disabled={!lock.hasPassword}
           disabledReason={t("Add a password to protect groups and hidden names.")}
           feedback={unsavedNote("relock")}
           // Resets here only ever restore the stricter default; idle locking has none to offer.
@@ -237,10 +240,11 @@ export function GroupLockSettings({
             commit("relock", () => setRelockOnLaunch(GROUP_LOCK_SETTINGS_DEFAULT.relockOnLaunch))
           }
         >
+          {savingIndicator("relock")}
           <Toggle
             label={t("Lock on startup")}
             on={lock.settings.relockOnLaunch}
-            disabled={Boolean(pendingWrites.relock)}
+            disabled={!lock.hasPassword || Boolean(pendingWrites.relock)}
             onChange={(on) => commit("relock", () => setRelockOnLaunch(on))}
           />
         </Row>
@@ -248,15 +252,16 @@ export function GroupLockSettings({
           label={t("Lock when idle")}
           id="group-lock-idle"
           description={t("Lock after a period without mouse or keyboard activity.")}
-          dependsOn={lock.hasPassword}
+          disabled={!lock.hasPassword}
           disabledReason={t("Add a password to protect groups and hidden names.")}
           feedback={unsavedNote("idle")}
         >
+          {savingIndicator("idle")}
           <Select
             label={t("Auto-lock after inactivity")}
             hideLabel
             value={String(lock.settings.autoLockMinutes)}
-            disabled={Boolean(pendingWrites.idle)}
+            disabled={!lock.hasPassword || Boolean(pendingWrites.idle)}
             options={AUTO_LOCK_MINUTES.map((minutes) => ({
               value: String(minutes),
               label: autoLockLabel(minutes),
@@ -270,7 +275,7 @@ export function GroupLockSettings({
           label={t("Unlock groups together")}
           id="group-unlock-together"
           description={t("One password entry opens all locked groups.")}
-          dependsOn={lock.hasPassword}
+          disabled={!lock.hasPassword}
           disabledReason={t("Add a password to protect groups and hidden names.")}
           feedback={unsavedNote("together")}
           modified={lock.settings.unlockAll !== GROUP_LOCK_SETTINGS_DEFAULT.unlockAll}
@@ -278,10 +283,11 @@ export function GroupLockSettings({
             commit("together", () => setUnlockAll(GROUP_LOCK_SETTINGS_DEFAULT.unlockAll))
           }
         >
+          {savingIndicator("together")}
           <Toggle
             label={t("Unlock groups together")}
             on={lock.settings.unlockAll}
-            disabled={Boolean(pendingWrites.together)}
+            disabled={!lock.hasPassword || Boolean(pendingWrites.together)}
             onChange={(on) => commit("together", () => setUnlockAll(on))}
           />
         </Row>
@@ -433,6 +439,7 @@ export function GroupLockSettings({
                       ) : null}
                     </span>
                     <span className="privacy-group-toggle">
+                      {savingIndicator(`lockable:${group.id}`)}
                       <Toggle
                         label={t("{p0} is lockable", { p0: group.name })}
                         on={group.lockable === true}
@@ -453,6 +460,7 @@ export function GroupLockSettings({
       {passwordMenu ? (
         <DropdownMenu
           anchor={passwordMenu}
+          align="end"
           label={t("More actions")}
           items={[
             { kind: "item", id: "forgot", label: t("Reset…") },

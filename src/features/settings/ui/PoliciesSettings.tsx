@@ -1,32 +1,25 @@
 import { Text } from "../../../shared/ui/Text";
-import { Disclosure } from "../../../shared/ui/Disclosure";
+import { Button } from "../../../shared/ui/Button";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
-import { SettingsFeedback } from "../../../shared/ui/settings";
-import { useContext, useEffect, useRef, useState } from "react";
+import { Modal } from "../../../shared/ui/Modal";
+import { BookOpen } from "../../../shared/ui/icons";
+import { Group, Row, Select, SettingsFeedback } from "../../../shared/ui/settings";
+import { useEffect, useRef, useState } from "react";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { t, useLocale } from "../../../shared/i18n";
 import { AgentMarkdown } from "../../sessions/public/AgentMarkdown";
 import { POLICIES } from "../model/policies";
-import { RevealedSetting, Select, settingDomId } from "../../../shared/ui/settings";
 import "./policies.css";
 
-export function PoliciesSettings() {
+/** The policy reader: document switcher, language, section jump and the bundled text. */
+export function PoliciesSettings({ initialPolicyId }: { initialPolicyId?: string } = {}) {
   const locale = useLocale();
   const [languageOverride, setLanguageOverride] = useState<string | null>(null);
   // The mail failure belongs to the document and language it was raised for.
   const [contactErrorContext, setContactErrorContext] = useState<string | null>(null);
-  const revealed = useContext(RevealedSetting);
-  const [selection, setSelection] = useState(() => ({
-    policy: POLICIES.find((policy) => policy.id === revealed) ?? POLICIES[0],
-    revealed,
-  }));
-  if (selection.revealed !== revealed)
-    setSelection({
-      policy: POLICIES.find((policy) => policy.id === revealed) ?? selection.policy,
-      revealed,
-    });
-  const activePolicy = selection.policy;
-  const setActivePolicy = (policy: (typeof POLICIES)[number]) => setSelection({ policy, revealed });
+  const [activePolicy, setActivePolicy] = useState(
+    () => POLICIES.find((policy) => policy.id === initialPolicyId) ?? POLICIES[0],
+  );
   const language = languageOverride ?? (locale === "tr" ? "tr" : "en");
   const turkish = language === "tr";
   const body = turkish ? activePolicy.tr : activePolicy.en;
@@ -78,17 +71,15 @@ export function PoliciesSettings() {
             setActivePolicy(POLICIES.find((policy) => policy.id === id) ?? activePolicy);
           }}
         />
-        <div id={settingDomId("policy-language")} data-setting-id="policy-language">
-          <Select
-            value={language}
-            label={t("Policy language")}
-            options={[
-              { value: "tr", label: "Türkçe" },
-              { value: "en", label: "English" },
-            ]}
-            onChange={setLanguageOverride}
-          />
-        </div>
+        <Select
+          value={language}
+          label={t("Policy language")}
+          options={[
+            { value: "tr", label: "Türkçe" },
+            { value: "en", label: "English" },
+          ]}
+          onChange={setLanguageOverride}
+        />
         {headings.length > 1 ? (
           <Select
             hideLabel
@@ -139,8 +130,6 @@ export function PoliciesSettings() {
         tone="inherit"
         leading="relaxed"
         className="policy-document"
-        id={settingDomId(activePolicy.id)}
-        data-setting-id={activePolicy.id}
         lang={turkish && activePolicy.id !== "software-license" ? "tr" : "en"}
         aria-label={turkish ? activePolicy.trTitle : activePolicy.title}
       >
@@ -150,27 +139,38 @@ export function PoliciesSettings() {
   );
 }
 
-/** The legal documents behind one disclosure; a Settings search hit on a document opens it. */
+/**
+ * Legal documents as compact rows; each opens the reader in its own dialog. A Settings search hit
+ * on a document lands on its row; the group answers for the policy language, which lives in the dialog.
+ */
 export function LegalDocuments() {
-  const revealed = useContext(RevealedSetting);
-  const [state, setState] = useState(() => ({
-    open: POLICIES.some((policy) => policy.id === revealed),
-    revealed,
-  }));
-  // Derived during render so the document is visible before the reveal scrolls and focuses it.
-  if (state.revealed !== revealed)
-    setState({
-      open: state.open || POLICIES.some((policy) => policy.id === revealed),
-      revealed,
-    });
+  const locale = useLocale();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const turkish = locale === "tr";
   return (
-    <Disclosure
-      summary={t("Legal")}
-      variant="row"
-      open={state.open}
-      onOpenChange={(open) => setState((current) => ({ ...current, open }))}
-    >
-      <PoliciesSettings />
-    </Disclosure>
+    <>
+      <Group id="policy-language" title={t("Legal")}>
+        {POLICIES.map((policy) => {
+          const title = turkish ? policy.trTitle : policy.title;
+          return (
+            <Row key={policy.id} id={policy.id} label={title}>
+              <Button
+                variant="ghost"
+                startIcon={<BookOpen aria-hidden />}
+                aria-label={`${t("Open")}: ${title}`}
+                onClick={() => setOpenId(policy.id)}
+              >
+                {t("Open")}
+              </Button>
+            </Row>
+          );
+        })}
+      </Group>
+      {openId ? (
+        <Modal title={t("Legal")} size="lg" height="tall" onClose={() => setOpenId(null)}>
+          <PoliciesSettings key={openId} initialPolicyId={openId} />
+        </Modal>
+      ) : null}
+    </>
   );
 }

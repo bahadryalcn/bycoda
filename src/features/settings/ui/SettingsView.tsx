@@ -508,6 +508,7 @@ export function SettingsView({
                         value={category.id}
                         align="start"
                         fullWidth
+                        textSize="secondary"
                         tooltip={category.label}
                         tooltipWhen="overflow"
                         ref={(node) => {

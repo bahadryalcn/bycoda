@@ -20,7 +20,7 @@ const entry = (id: string, value: string) => ({
   canOpenSettings: value !== "not-required",
 });
 
-it("collapses capabilities the OS does not gate into one line", () => {
+it("puts Windows caveats and ungated permissions in the local section help", () => {
   state.report = {
     version: 1,
     platform: "windows",
@@ -36,13 +36,14 @@ it("collapses capabilities the OS does not gate into one line", () => {
     ],
   } as SystemPermissionsReport;
   const html = renderToStaticMarkup(createElement(PermissionsSettings));
+  expect(html).toContain("This computer");
+  expect(html).toContain('aria-label="Help"');
   for (const id of ["microphone", "camera", "notifications"])
     expect(html).toContain(`data-row="${id}"`);
   for (const id of ["screen-recording", "accessibility", "full-disk-access"])
     expect(html).not.toContain(`data-row="${id}"`);
-  expect(html).toContain(
-    "This system does not ask for these permissions: Screen recording, Accessibility, Full Disk Access",
-  );
+  expect(html).not.toContain("This system does not ask for these permissions");
+  expect(html).not.toContain("cannot control apps running as administrator");
 });
 
 it("keeps every row until the first status read arrives", () => {

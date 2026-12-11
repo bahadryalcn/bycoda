@@ -16740,5 +16740,7 @@
   "Usage is limited to its newest records. Select a shorter interval.": "Використання обмежено найновішими записами. Виберіть коротший інтервал.",
   "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Сесії та їхні субагенти надходять із журналу використання Host. Підсумки батьківської сесії включають її субагентів; власний час агента їх виключає.",
   "Top {p0}": "Топ {p0}",
-  "Back to all days": "Повернутися до всіх днів"
+  "Back to all days": "Повернутися до всіх днів",
+  "Search secrets or projects": "Пошук секретів або проєктів",
+  "{p0} secrets": "Секретів: {p0}"
 }

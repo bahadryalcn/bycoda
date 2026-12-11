@@ -18,6 +18,7 @@
   align-items: center;
   gap: 4px 8px;
   min-inline-size: 0;
+  padding: var(--ui-row-inset-block) var(--ui-row-inset-inline);
 }
 .search {
   flex: 1 1 8rem;
@@ -40,7 +41,7 @@
   min-inline-size: 0;
 }
 /* A token row wraps its actions below the details when the pane is narrow, so the in-place
-   revoke question always has room for Cancel. */
+   revoke question always has room for Cancel. The inset comes from settings-collection-row. */
 .row {
   flex-wrap: wrap;
   justify-content: space-between;
@@ -51,6 +52,18 @@
   min-inline-size: 0;
   flex: 1 1 180px;
   overflow-wrap: anywhere;
+}
+.titleLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+.scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-block-start: 2px;
 }
 .scope > span {
   flex: 1 1 120px;

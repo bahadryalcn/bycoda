@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
+import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { Group, SettingsFeedback } from "../../../shared/ui/settings";
 import { usePermissionStatus } from "../hooks/usePermissionStatus";
@@ -11,16 +12,42 @@ export function PermissionsSettings({ children }: { children?: ReactNode }) {
   useLocale();
   const { report, failed, loading, refresh } = usePermissionStatus();
   const initialLoading = !report && loading && !failed;
-  // Capabilities this OS does not gate collapse into one line instead of rows
-  // with nothing to do. Until the first read they stay rows, never hidden.
+  // Group capabilities without an OS gate in the section help.
   const notRequired = PERMISSION_IDS.filter(
     (id) => report?.entries.find((entry) => entry.id === id)?.state === "not-required",
   );
+  const permissionHelp = [];
+  if (notRequired.length > 0) {
+    permissionHelp.push(
+      t("This system does not ask for these permissions: {p0}", {
+        p0: notRequired.map((id) => permissionInfo(id).label).join(", "),
+      }),
+    );
+  }
+  if (report?.platform === "windows") {
+    permissionHelp.push(
+      report.elevated
+        ? t("{p0} is running as administrator.", { p0: PRODUCT_IDENTITY.displayName })
+        : t(
+            "{p0} cannot control apps running as administrator. Run the target app without elevation.",
+            { p0: PRODUCT_IDENTITY.displayName },
+          ),
+    );
+  }
   return (
     <div className="settings-topics">
       {/* The page applies to this computer only; one failed read is rechecked once for all rows. */}
       <Group
         title={t("This computer")}
+        info={
+          permissionHelp.length > 0 ? (
+            <InfoTooltip>
+              {permissionHelp.map((note) => (
+                <div key={note}>{note}</div>
+              ))}
+            </InfoTooltip>
+          ) : undefined
+        }
         feedback={
           failed ? (
             <SettingsFeedback
@@ -40,28 +67,11 @@ export function PermissionsSettings({ children }: { children?: ReactNode }) {
           ))}
       </Group>
       {children}
-      {notRequired.length > 0 && (
-        <InlineMessage>
-          {t("This system does not ask for these permissions: {p0}", {
-            p0: notRequired.map((id) => permissionInfo(id).label).join(", "),
-          })}
-        </InlineMessage>
-      )}
       {report?.platform === "macos" && report.signing === "ad-hoc" && (
         <InlineMessage tone="warning">
           {t(
             "This build is not signed with a stable identity, so macOS forgets these permissions after each update.",
           )}
-        </InlineMessage>
-      )}
-      {report?.platform === "windows" && (
-        <InlineMessage>
-          {report.elevated
-            ? t("{p0} is running as administrator.", { p0: PRODUCT_IDENTITY.displayName })
-            : t(
-                "{p0} cannot control apps running as administrator. Run the target app without elevation.",
-                { p0: PRODUCT_IDENTITY.displayName },
-              )}
         </InlineMessage>
       )}
       {report?.platform === "linux" && (

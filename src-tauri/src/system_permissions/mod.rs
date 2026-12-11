@@ -173,13 +173,13 @@ fn signing_from(local: Option<&str>, release: Option<&str>) -> &'static str {
     }
 }
 
-fn notification_state(value: crate::notifications::Permission) -> PermissionState {
+fn notification_state(value: Option<crate::notifications::Permission>) -> PermissionState {
     use crate::notifications::Permission;
     match value {
-        Permission::Prompt => PermissionState::NotDetermined,
-        Permission::Granted => PermissionState::Granted,
-        Permission::Denied => PermissionState::Denied,
-        Permission::Unsupported => PermissionState::Unknown,
+        Some(Permission::Prompt) => PermissionState::NotDetermined,
+        Some(Permission::Granted) => PermissionState::Granted,
+        Some(Permission::Denied) => PermissionState::Denied,
+        Some(Permission::Unsupported) | None => PermissionState::Unknown,
     }
 }
 
@@ -198,7 +198,7 @@ pub async fn system_permissions_status(
         .await
         .map_err(|error| error.to_string())?;
     let notifications =
-        notification_state(crate::notifications::notification_permission(app).await);
+        notification_state(crate::notifications::read_notification_permission(&app).await);
     if let Some(item) = report
         .entries
         .iter_mut()
@@ -217,7 +217,7 @@ pub async fn system_permission_request(
 ) -> Result<PermissionEntry, String> {
     if id == PermissionId::Notifications {
         let state =
-            notification_state(crate::notifications::request_notification_permission(app).await);
+            notification_state(crate::notifications::ask_notification_permission(&app).await);
         return Ok(notification_entry(state));
     }
     #[cfg(target_os = "macos")]
@@ -288,6 +288,19 @@ pub fn drag_permission_app(window: tauri::WebviewWindow) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notification_status_preserves_the_observed_os_state() {
+        use crate::notifications::Permission;
+        for (value, expected) in [
+            (None, PermissionState::Unknown),
+            (Some(Permission::Prompt), PermissionState::NotDetermined),
+            (Some(Permission::Granted), PermissionState::Granted),
+            (Some(Permission::Denied), PermissionState::Denied),
+        ] {
+            assert_eq!(notification_state(value), expected);
+        }
+    }
 
     #[test]
     fn serializes_contract_casing() {

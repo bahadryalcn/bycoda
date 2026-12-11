@@ -37,3 +37,9 @@
   flex: 1 1 16rem;
   min-inline-size: 0;
 }
+/* "Found in your agents": the disclosure heading sits over its list like a Group heading. */
+.discovered {
+  display: grid;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}

@@ -99,8 +99,7 @@ it("keeps event choices and schedule findable while application alerts are off",
 it("shows shared OS permission status separately from desktop delivery intent", async () => {
   await act(async () => root.render(createElement(NotificationAlerts)));
   const row = container.querySelector('[data-setting-id="permission-notifications"]')!;
-  // The access action states the missing grant; a "Not allowed" badge beside it would repeat it.
-  expect(row.textContent).not.toContain("Not allowed");
+  expect(row.textContent).toContain("Not allowed");
   expect(row.querySelector("button")).not.toBeNull();
   expect(saveNotificationsEnabled).not.toHaveBeenCalled();
 });
@@ -180,7 +179,8 @@ it("keeps a rejected preference unchanged and retries beside its initiating cont
 it("offers read-only recovery for unavailable permission status", async () => {
   permission.value = "unavailable";
   await act(async () => root.render(createElement(NotificationAlerts)));
-  expect(container.querySelector('[aria-label="Status unavailable"]')).not.toBeNull();
+  const row = container.querySelector('[data-setting-id="permission-notifications"]')!;
+  expect(row.textContent).toContain("Status unavailable");
   permission.value = "granted";
   const refresh = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === "Check again",

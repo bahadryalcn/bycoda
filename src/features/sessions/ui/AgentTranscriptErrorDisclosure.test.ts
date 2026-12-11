@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 describe("tool error disclosure", () => {
-  it("opens a failed command's output by itself and lets the reader close it", () => {
+  it("keeps a failed command collapsed until clicked and lets the reader close it again", () => {
     const blocks: Block[] = [
       { id: "user", role: "user", text: "Start the app" },
       {
@@ -54,23 +54,71 @@ describe("tool error disclosure", () => {
 
     act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
 
-    // A failed command opens its output by itself; terminal control sequences stay stripped.
     const trigger = container.querySelector<HTMLElement>(
-      'summary[aria-label^="Hide error details for"]',
-    );
-    expect(trigger).not.toBeNull();
-    expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+      'summary[aria-label^="Show error details for"]',
+    )!;
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector("[data-tool-inspection]")).toBeNull();
     expect(container.textContent).toContain("Error: listen EPERM");
+    expect(container.textContent).not.toContain("Server.setupListenHandle");
+
+    act(() => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(container.textContent).toContain("Server.setupListenHandle");
     expect(container.textContent).not.toContain("pwsh.exe");
     expect(container.textContent).not.toContain("");
 
-    // The reader's toggle wins over the automatic opening.
     act(() => trigger?.click());
     expect(trigger?.getAttribute("aria-expanded")).toBe("false");
     expect(container.textContent).not.toContain("Server.setupListenHandle");
     act(() => trigger?.click());
     expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("keeps failed shell and MCP rows collapsed when their running group opens", () => {
+    const blocks: Block[] = [
+      { id: "user", role: "user", text: "Run checks" },
+      {
+        id: "shell",
+        role: "tool",
+        text: "npm test",
+        tool: { kind: "shell", status: "failed", detail: "Shell failure\nshell-output-marker" },
+      },
+      {
+        id: "mcp",
+        role: "tool",
+        text: "MCP Tool conversation_tools_call",
+        tool: { kind: "mcp", status: "failed", detail: "Tool failure\nmcp-output-marker" },
+      },
+      {
+        id: "running",
+        role: "tool",
+        text: "pnpm lint",
+        tool: { kind: "shell", status: "in_progress" },
+      },
+    ];
+    act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
+    const group = container.querySelector<HTMLElement>(
+      'summary[aria-label^="Show the steps for"]',
+    )!;
+    act(() => group.click());
+    expect(container.querySelector("[data-tool-inspection]")).toBeNull();
+
+    const rows = Array.from(
+      container.querySelectorAll<HTMLElement>('summary[aria-label^="Show error details for"]'),
+    );
+    expect(rows).toHaveLength(2);
+    for (const [index, row] of rows.entries()) {
+      expect(row.getAttribute("aria-expanded")).toBe("false");
+      expect(row.querySelector("svg.text-\\(--ui-tone-danger-fg\\)")).not.toBeNull();
+      act(() => row.click());
+      expect(row.getAttribute("aria-expanded")).toBe("true");
+      expect(container.querySelector("[data-tool-inspection]")?.textContent).toContain(
+        index === 0 ? "shell-output-marker" : "mcp-output-marker",
+      );
+      act(() => row.click());
+      expect(container.querySelector("[data-tool-inspection]")).toBeNull();
+    }
   });
 });
 
@@ -159,7 +207,10 @@ describe("tool output inspection", () => {
       },
     ];
     act(() => root.render(createElement(AgentTranscript, { blocks, busy: true })));
-    // The failed row is already open.
+    const trigger = container.querySelector<HTMLElement>(
+      'summary[aria-label^="Show error details for"]',
+    )!;
+    act(() => trigger.click());
     const sections = Array.from(container.querySelectorAll("[data-tool-inspection] section"));
     expect(sections[0].querySelector("h4")?.textContent).toBe("Error");
     expect(sections[0].textContent).toContain("Tests failed: assertion mismatch");

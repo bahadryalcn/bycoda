@@ -20,6 +20,7 @@ import {
   type OAuthScope,
 } from "../model/externalMcp";
 import styles from "./ExternalMcpAccess.module.css";
+import "./SettingsCollection.css";
 
 const POLL_MS = 2_000;
 
@@ -121,7 +122,12 @@ function ConsentRequest({
   }
 
   return (
-    <ActionHost as="article" variant="settings" separator className={styles.row}>
+    <ActionHost
+      as="article"
+      variant="settings"
+      separator
+      className={`settings-collection-row ${styles.row}`}
+    >
       <div className={styles.identity}>
         <Text
           as="form"

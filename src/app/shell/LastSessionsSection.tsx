@@ -168,7 +168,7 @@ export function LastSessionsSection({
     >
       <RailSectionHeader
         label={t("All sessions")}
-        icon={<MessageMultiple className="icon-sm" />}
+        icon={<MessageMultiple className="icon-md" />}
         selected={lastSessionsOpen}
         drag={drag}
         collapsed={prefs.collapsed}

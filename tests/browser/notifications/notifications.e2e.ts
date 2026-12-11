@@ -113,6 +113,42 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
   });
 }
 
+for (const { theme, width } of [
+  ...themeByWidth([800, 1280]),
+  ...themeByWidth([800, 1280], "dark"),
+]) {
+  test(`${theme} at ${width}px: Harness update layout and completion`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/notifications/notifications.html?harnessUpdate&theme=${theme}`);
+    const notice = page.getByLabel("Harness updates", { exact: true });
+    await expect(notice).toBeVisible();
+    await notice.getByRole("button", { name: "Update", exact: true }).click();
+    await expect(notice.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+    const version = notice.getByText("0.176.0 → 0.177.0", { exact: true });
+    expect(
+      await version.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return range.getClientRects().length;
+      }),
+    ).toBe(1);
+    await notice.screenshot({
+      path: `temp/verification/harness-update-toast/updating-${theme}-${width}.png`,
+    });
+
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-update-finished")));
+    await expect(notice).toHaveCount(0);
+    const toasts = page.locator("[data-toast-item]:not([data-toast-leaving]) [data-toast-tone]");
+    await expect(toasts).toHaveCount(1);
+    await expect(toasts).toHaveAttribute("data-toast-tone", "success");
+    await expect(toasts).toContainText("Updated to 0.177.0");
+    await toasts.screenshot({
+      path: `temp/verification/harness-update-toast/completed-${theme}-${width}.png`,
+    });
+  });
+}
+
 for (const { theme, width } of themeByWidth([800, 1280])) {
   test(`${theme} at ${width}px: toast placement and retained history`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

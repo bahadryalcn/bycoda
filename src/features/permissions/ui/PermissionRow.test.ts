@@ -110,6 +110,25 @@ it("opens the guide from Review access without prompting", async () => {
   expect(host.querySelector("[data-testid=setup-dialog]")).not.toBeNull();
 });
 
+it.each([
+  ["granted", "Allowed", undefined],
+  ["denied", "Not allowed", "Review access"],
+  ["unknown", "Status unavailable", "Review access"],
+  ["not-determined", "Not requested", "Allow"],
+] as const)("shows the %s notification status beside its action", async (value, label, action) => {
+  state.entry = {
+    id: "notifications",
+    state: value,
+    canRequest: value === "not-determined",
+    canOpenSettings: true,
+  };
+  const host = await render("notifications");
+  expect(host.textContent).toContain(label);
+  expect([...host.querySelectorAll("button")].map((control) => control.textContent)).toEqual(
+    action ? [action] : [],
+  );
+});
+
 it.each(["accessibility", "screen-recording"] as const)(
   "takes %s to the dialog without opening a competing OS prompt",
   async (id) => {

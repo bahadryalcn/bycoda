@@ -345,7 +345,8 @@ export function Group({
                 {hasTitle ? (
                   <Heading
                     id={headingId}
-                    size={layerEditor ? "item" : "section"}
+                    size="item"
+                    level={layerEditor ? undefined : 3}
                     tone="primary"
                     leading={layerEditor ? "normal" : undefined}
                     className="settings-section-title"

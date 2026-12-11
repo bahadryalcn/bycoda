@@ -28,6 +28,13 @@
   overflow-anchor: none;
 }
 
+/* Give session-row inline actions (Pin, Settle, Archive, Delete) a 24px square hit target. */
+[data-session-row-actions] > [data-action-inline] {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  min-block-size: 1.5rem;
+}
+
 /* Keep the selected row legible while the independent sidebar glass is active. */
 html.has-native-glass:not(.theme-light) .bycoda-sidebar [data-session-card][data-selected] {
   --action-host-selected: var(--ui-navigation-selected-layer);

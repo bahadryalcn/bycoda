@@ -778,6 +778,10 @@
   --accent-subtle: transparent;
   --ui-surface-selected: transparent;
 }
+:global([data-action-host][data-tone]) > .control:not(.inset)[data-tone="inherit"],
+.control[data-action-primary][data-tone="inherit"] {
+  color: inherit;
+}
 
 /* Arc controls answer a press with a 2% scale, which reduced motion removes.
    Those users still get the tone step that native controls already use. */

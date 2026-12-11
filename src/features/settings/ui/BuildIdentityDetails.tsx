@@ -59,7 +59,7 @@ export function BuildIdentityDetails() {
   return (
     <Disclosure
       summary={t("Build details")}
-      size="sm"
+      size="md"
       className="min-w-0"
       data-testid="build-identity-details"
       summaryActions={

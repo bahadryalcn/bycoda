@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { DropdownMenu, type DropdownMenuItem } from "./DropdownMenu";
+import { DropdownMenu, flyoutPlacement, type DropdownMenuItem } from "./DropdownMenu";
 import { NativePopupHost } from "./NativePopupHost";
 
 let root: Root;
@@ -577,4 +577,46 @@ it("leaves typing inside content items alone and reports nothing for its keys", 
   await key("ArrowDown");
   expect(focused()).toBe("Pin");
   expect(pick).not.toHaveBeenCalled();
+});
+it("shows a row's current value inline before the chevron and announces it", async () => {
+  await act(async () =>
+    root.render(
+      createElement(DropdownMenu, {
+        anchor,
+        label: "Values",
+        onPick: vi.fn(),
+        onClose: vi.fn(),
+        items: [
+          {
+            kind: "item",
+            id: "tag",
+            label: "Tag",
+            value: "Work",
+            submenu: [{ kind: "item", id: "work", label: "Work" }],
+          },
+        ],
+      }),
+    ),
+  );
+  const row = document.querySelector<HTMLElement>('[role="menuitem"][aria-label="Tag"]')!;
+  expect(row.hasAttribute("data-described")).toBe(false);
+  expect(row.getAttribute("aria-description")).toBe("Work");
+  const value = row.querySelector<HTMLElement>("[data-menu-value]")!;
+  expect(value.textContent).toBe("Work");
+  expect(value.nextElementSibling?.hasAttribute("data-branch-indicator")).toBe(true);
+});
+it("places flyouts a fixed gap outside the parent edge with the first row on the trigger row", () => {
+  const frame = document.createElement("div");
+  frame.style.border = "1px solid";
+  const surface = document.createElement("div");
+  surface.style.padding = "4px";
+  frame.append(surface);
+  document.body.append(frame);
+  try {
+    expect(flyoutPlacement(surface, "right")).toEqual({ gap: 9, alignOffset: -5 });
+    expect(flyoutPlacement(surface, "left")).toEqual({ gap: 9, alignOffset: -5 });
+    expect(flyoutPlacement(null, "right")).toEqual({ gap: 4, alignOffset: 0 });
+  } finally {
+    frame.remove();
+  }
 });

@@ -101,8 +101,12 @@ const render = async () => {
 };
 const button = (text: string) =>
   [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (node) => node.textContent === text,
+    (node) => node.textContent === text || node.getAttribute("aria-label") === text,
   )!;
+const confirmRemove = () =>
+  [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find((node) => node.textContent === "Remove")!
+    .click();
 
 it("shows the Host failure reason once and retries host discovery when no Host is selected", async () => {
   mocks.machines = [];
@@ -150,11 +154,7 @@ it("preserves metadata on cancellation and reloads only after confirmed successf
   expect(container.textContent).toContain("FIXTURE_TOKEN");
   vi.mocked(api.list).mockResolvedValueOnce({ secrets: [] });
   await act(async () => button("Remove").click());
-  await act(async () =>
-    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
-      .find((node) => node.textContent === "Remove")!
-      .click(),
-  );
+  await act(async () => confirmRemove());
   expect(api.revoke).toHaveBeenCalledOnce();
   expect(api.list).toHaveBeenCalledTimes(2);
   expect(container.textContent).toContain("No saved secrets");
@@ -183,11 +183,7 @@ it("keeps failed revocations retryable without displaying sensitive RPC payloads
   mocks.client.mockReturnValue(api);
   await render();
   await act(async () => button("Remove").click());
-  await act(async () =>
-    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
-      .find((node) => node.textContent === "Remove")!
-      .click(),
-  );
+  await act(async () => confirmRemove());
   expect(document.body.textContent).not.toContain("synthetic-private-error-payload");
   expect(document.body.textContent).toContain("Could not remove the secret.");
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -201,11 +197,7 @@ it("shows the removal failure only in the confirmation and clears it once cancel
   mocks.client.mockReturnValue(api);
   await render();
   await act(async () => button("Remove").click());
-  await act(async () =>
-    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
-      .find((node) => node.textContent === "Remove")!
-      .click(),
-  );
+  await act(async () => confirmRemove());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
     "Could not remove the secret.",
   );
@@ -342,10 +334,89 @@ it("hides secrets for locked, hidden and unresolved projects while any group is 
     lockedGroupIds: new Set(["clients"]),
     lockedProjectKeys: new Set([pathKey("/work/acme-portal"), pathKey("/work/open-app")]),
   };
-  await act(async () =>
-    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
-      .find((node) => node.textContent === "Remove")!
-      .click(),
-  );
+  await act(async () => confirmRemove());
   expect(api.revoke).not.toHaveBeenCalled();
+});
+
+const manyProjects = () => {
+  const projects = ["alpha", "bravo", "clinic", "delta"];
+  const api: SecretsClient = {
+    list: vi.fn(async () => ({
+      secrets: projects.map((name, index) => ({
+        ...metadata,
+        secretRef: `ref-${name}`,
+        name: `${name.toUpperCase()}_TOKEN`,
+        projectId: name,
+        purpose: `Purpose for ${name}`,
+        createdAt: index + 1,
+      })),
+    })),
+    projects: vi.fn(async () => projects.map((name) => ({ id: name, name, cwd: `/work/${name}` }))),
+    revoke: vi.fn(async () => ({ revoked: true as const })),
+  };
+  mocks.client.mockReturnValue(api);
+  return api;
+};
+const summaries = () => [...container.querySelectorAll<HTMLElement>("details > summary")];
+const isOpen = (name: string) =>
+  summaries()
+    .find((node) => node.textContent?.includes(name))!
+    .closest("details")!.open;
+
+it("shows a compact date, the purpose as one muted line and an icon-only Remove", async () => {
+  mocks.client.mockReturnValue(client());
+  await render();
+  const remove = button("Remove");
+  expect(remove.textContent).toBe("");
+  expect(remove.querySelector("svg")).not.toBeNull();
+  expect(container.textContent).toContain("Synthetic purpose");
+  // The date is visible and compact; the full "Saved …" wording is for assistive technology.
+  const saved = container.querySelector(".sr-only")!;
+  expect(saved.textContent).toMatch(/^Saved /);
+  expect(saved.nextElementSibling?.textContent).not.toContain("Saved");
+});
+
+it("filters by project or secret, opens matches, and clears back to the full list", async () => {
+  manyProjects();
+  await render();
+  expect(summaries()).toHaveLength(4);
+  const search = () => container.querySelector<HTMLInputElement>('input[type="text"], input')!;
+  const type = async (value: string) =>
+    act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        search(),
+        value,
+      );
+      search().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  await type("clinic");
+  expect(summaries().map((node) => node.textContent)).toEqual([expect.stringContaining("clinic")]);
+  expect(isOpen("clinic")).toBe(true);
+  expect(container.textContent).not.toContain("ALPHA_TOKEN");
+  await type("bravo_token");
+  expect(summaries()).toHaveLength(1);
+  expect(isOpen("bravo")).toBe(true);
+  await type("zzz");
+  expect(summaries()).toHaveLength(0);
+  expect(container.textContent).toContain("No results");
+  await act(async () => button("Clear search").click());
+  expect(summaries()).toHaveLength(4);
+});
+
+it("starts many projects collapsed and expands or collapses them all from one toggle", async () => {
+  manyProjects();
+  await render();
+  expect(["alpha", "bravo", "clinic", "delta"].map(isOpen)).toEqual([false, false, false, false]);
+  await act(async () => button("Expand all").click());
+  expect(["alpha", "bravo", "clinic", "delta"].map(isOpen)).toEqual([true, true, true, true]);
+  await act(async () => button("Collapse all").click());
+  expect(["alpha", "bravo", "clinic", "delta"].map(isOpen)).toEqual([false, false, false, false]);
+});
+
+it("keeps few projects open and offers no collapse-all toggle", async () => {
+  mocks.client.mockReturnValue(client());
+  await render();
+  expect(isOpen("p")).toBe(true);
+  expect(container.textContent).not.toContain("Collapse all");
+  expect(container.textContent).not.toContain("Expand all");
 });

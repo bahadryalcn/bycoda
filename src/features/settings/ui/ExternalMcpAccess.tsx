@@ -11,7 +11,6 @@ import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
 import { TextField } from "../../../shared/ui/TextField";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
@@ -25,6 +24,7 @@ import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { HostProject, RemoteMachine } from "../../connections";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import styles from "./ExternalMcpAccess.module.css";
+import "./SettingsCollection.css";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import {
   mcpGroupLabel,
@@ -581,17 +581,19 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
       ) : null}
       <ScrollArea axis="both" gutter="stable" className="grid max-h-80 empty:hidden">
         {shownTokens.map((grant) => (
-          <ActionHost key={grant.id} variant="settings" separator className={styles.row}>
+          <ActionHost
+            key={grant.id}
+            variant="settings"
+            separator
+            className={`settings-collection-row ${styles.row}`}
+          >
             <div className={styles.identity}>
-              <span>{grant.name || t("Unnamed MCP client")}</span>
-              {grant.oauth ? (
-                <Text size="caption" tone="secondary" leading="inherit">
-                  {t("OAuth client")} · {t("Returns to {p0}", { p0: grant.oauth.redirectHost })}
+              <div className={styles.titleLine}>
+                <Text as="span" size="secondary" weight="medium" tone="primary" truncate>
+                  {grant.name || t("Unnamed MCP client")}
                 </Text>
-              ) : null}
-              <Text size="caption" tone="secondary" leading="inherit">
-                {data?.projects.find((p) => p.id === grant.projectId)?.name ?? grant.projectId}{" "}
                 <Badge
+                  size="xs"
                   tone={
                     { revoked: "danger", expired: "warning", active: "success" }[
                       grantStatus(grant, now)
@@ -604,27 +606,35 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
                     ]
                   }
                 </Badge>
+              </div>
+              <Text as="p" size="caption" tone="secondary" leading="normal">
+                {[
+                  data?.projects.find((p) => p.id === grant.projectId)?.name ?? grant.projectId,
+                  grant.oauth
+                    ? `${t("OAuth client")} · ${t("Returns to {p0}", { p0: grant.oauth.redirectHost })}`
+                    : undefined,
+                  t("Expires {p0}", {
+                    p0: format.formatDate(grant.expiresAt, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }),
+                  }),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
-              <Text size="caption" tone="secondary" leading="inherit">
-                {t("Expires")}:{" "}
-                {format.formatDate(grant.expiresAt, { dateStyle: "medium", timeStyle: "short" })}
-              </Text>
-              <section>
-                <SectionLabel as="h3">{t("Scopes")}</SectionLabel>
-                <div className="flex flex-wrap gap-1.5">
-                  {Object.entries(grant.scopes).map(([group, modes]) => {
-                    const permissions = modes
-                      .map((mode) => (mode === "read" ? t("Read") : t("Write")))
-                      .join(", ");
-                    const scope = `${mcpGroupLabel(group)}: ${permissions}`;
-                    return (
-                      <Badge key={group} size="xs">
-                        {scope}
-                      </Badge>
-                    );
-                  })}
-                </div>
-              </section>
+              <div role="group" aria-label={t("Scopes")} className={styles.scopes}>
+                {Object.entries(grant.scopes).map(([group, modes]) => {
+                  const permissions = modes
+                    .map((mode) => (mode === "read" ? t("Read") : t("Write")))
+                    .join(", ");
+                  return (
+                    <Badge key={group} size="xs">
+                      {`${mcpGroupLabel(group)}: ${permissions}`}
+                    </Badge>
+                  );
+                })}
+              </div>
             </div>
             {grant.revokedAt === undefined && (
               <ConfirmMorph

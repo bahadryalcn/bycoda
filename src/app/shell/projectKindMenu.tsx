@@ -37,7 +37,7 @@ function tagSubmenu(
   return {
     id: `${prefix}tag`,
     label: t("Tag"),
-    description: effective && kindLabel(effective),
+    value: effective && kindLabel(effective),
     icon: Briefcase,
     submenu: [item("personal"), item("work"), item("none")],
   };

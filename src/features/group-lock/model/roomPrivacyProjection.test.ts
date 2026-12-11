@@ -640,3 +640,35 @@ it("stops waiting to retry when the window deactivates", async () => {
     vi.useRealTimers();
   }
 });
+
+it("rejects with a bounded timeout when projection never activates or IPC hangs", async () => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  mocks.invoke.mockReset();
+  try {
+    const model = await import("./roomPrivacyProjection");
+    const unready = expect(model.withRoomPrivacyMutation(() => "never")).rejects.toThrow(
+      "Privacy protection is unavailable.",
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    await unready;
+    expect(model.getRoomPrivacyStatus()).toEqual({
+      pending: false,
+      error: "Privacy protection is unavailable.",
+    });
+
+    mocks.invoke.mockImplementation((command: string) =>
+      command === "control_privacy_projection_read"
+        ? Promise.resolve({ revision: 4 })
+        : new Promise(() => {}),
+    );
+    model.activateRoomPrivacyProjection();
+    const recovered = expect(model.recoverRoomPrivacyProjection()).rejects.toThrow(
+      "Privacy protection request timed out.",
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+    await recovered;
+  } finally {
+    vi.useRealTimers();
+  }
+});

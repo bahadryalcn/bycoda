@@ -84,11 +84,11 @@ export function RailBackgroundControls({
   const t = useT();
   const parts = group ? (["header", "body"] as const) : (["header"] as const);
   return (
-    <div {...surfaceAttributes({ frame: "pane", edge: "top" }, "flex flex-col gap-1 pt-2")}>
-      <SectionLabel variant="menu" as="div">
-        {t("Background colors")}
-      </SectionLabel>
-      <div className="flex flex-col gap-1">
+    // Same inner edge and caption as the sections above it: no own inline inset, an even
+    // divider gap (the parent's gap above, pt-3 below).
+    <div {...surfaceAttributes({ frame: "pane", edge: "top" }, "flex flex-col gap-1 pt-3")}>
+      <SectionLabel as="div">{t("Background colors")}</SectionLabel>
+      <div className="flex flex-col">
         {parts.map((part) => {
           const current = value[part];
           const label =
@@ -102,8 +102,8 @@ export function RailBackgroundControls({
               [part]: { color: current?.color ?? color, opacity, ...patch },
             });
           return (
-            <div key={part} className="px-1 py-0.5">
-              <div className="flex min-h-7 items-center gap-1.5">
+            <div key={part}>
+              <div className="flex min-h-7 items-center gap-2">
                 <Checkbox
                   checked={!!current}
                   onChange={(event) =>

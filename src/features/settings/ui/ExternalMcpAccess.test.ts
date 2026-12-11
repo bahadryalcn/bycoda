@@ -141,7 +141,7 @@ it("shows translated tool group labels, keeps unknown ids, and formats expiry wi
     expect(text).toContain("legacy-group: Write");
     expect(text).not.toContain("conversation: Read");
     expect(text).toContain(
-      `Expires: ${formatDate(expiresAt, { dateStyle: "medium", timeStyle: "short" })}`,
+      `Expires ${formatDate(expiresAt, { dateStyle: "medium", timeStyle: "short" })}`,
     );
   } finally {
     await act(async () => root.unmount());

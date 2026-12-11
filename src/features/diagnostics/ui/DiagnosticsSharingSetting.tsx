@@ -99,8 +99,9 @@ export function DiagnosticsSharingSetting() {
         ]}
       />
       <Button
-        variant="ghost"
+        variant="secondary"
         size="sm"
+        className="shrink-0"
         loading={busy}
         disabled={mode === "off"}
         disabledReason={t("Choose a diagnostic sharing mode to review a report.")}

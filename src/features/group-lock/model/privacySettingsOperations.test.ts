@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 const recover = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("./roomPrivacyProjection", () => ({ recoverRoomPrivacyProjection: recover }));
 import {
+  PRIVACY_OPERATION_TIMEOUT_MS,
   getPrivacySettingsOperations,
   runPrivacySettingsOperation,
 } from "./privacySettingsOperations";
@@ -26,4 +27,18 @@ it("retains ownership through recovery, guards duplicates, and keeps rejected re
   await runPrivacySettingsOperation("test-recovery", write, true);
   expect(write).toHaveBeenCalledOnce();
   expect(getPrivacySettingsOperations().failed["test-recovery"]).toBe(false);
+});
+
+it("recovers from a hung write via bounded timeout so Saving never spins forever", async () => {
+  vi.useFakeTimers();
+  try {
+    const hung = runPrivacySettingsOperation("hung-lockable", () => new Promise<boolean>(() => {}));
+    expect(getPrivacySettingsOperations().pending["hung-lockable"]).toBe(true);
+    await vi.advanceTimersByTimeAsync(PRIVACY_OPERATION_TIMEOUT_MS);
+    await hung;
+    expect(getPrivacySettingsOperations().pending["hung-lockable"]).toBe(false);
+    expect(getPrivacySettingsOperations().failed["hung-lockable"]).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

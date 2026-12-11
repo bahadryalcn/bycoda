@@ -2,10 +2,9 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { PoliciesSettings } from "./PoliciesSettings";
+import { LegalDocuments, PoliciesSettings } from "./PoliciesSettings";
 import { POLICIES } from "../model/policies";
 import { searchSettings } from "../model/settings";
-import { RevealedSetting } from "../../../shared/ui/settings";
 
 const language = vi.hoisted(() => ({ locale: "en" }));
 vi.mock("../../../shared/i18n", async (importOriginal) => ({
@@ -31,9 +30,7 @@ afterEach(async () => {
 
 async function openPolicy(id = POLICIES[0].id) {
   await act(async () =>
-    root.render(
-      createElement(RevealedSetting.Provider, { value: id }, createElement(PoliciesSettings)),
-    ),
+    root.render(createElement(PoliciesSettings, { key: id, initialPolicyId: id })),
   );
 }
 it("opens privacy by default and replaces the inline reader with each full offline document", async () => {
@@ -42,9 +39,7 @@ it("opens privacy by default and replaces the inline reader with each full offli
   for (const policy of POLICIES) {
     expect(searchSettings(policy.title).some((result) => result.section === "policies")).toBe(true);
     await openPolicy(policy.id);
-    expect(container.querySelector(`#setting-${policy.id}`)?.getAttribute("aria-label")).toBe(
-      policy.title,
-    );
+    expect(container.querySelector("article")?.getAttribute("aria-label")).toBe(policy.title);
     expect(document.querySelectorAll("article")).toHaveLength(1);
     expect(document.querySelector("article")?.textContent).toContain(policy.en);
     expect(document.querySelector("article")?.lang).toBe("en");
@@ -83,4 +78,23 @@ it("allows a document language override without changing the app locale", async 
   await act(async () => turkish.click());
   expect(document.querySelector("article")?.lang).toBe("tr");
   expect(language.locale).toBe("en");
+});
+
+it("lists every document as a row and opens the reader dialog at the chosen one", async () => {
+  await act(async () => root.render(createElement(LegalDocuments)));
+  expect(document.querySelector("article")).toBeNull();
+  const rows = POLICIES.map((policy) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="Open: ${policy.title}"]`),
+  );
+  expect(rows.every(Boolean)).toBe(true);
+  expect(container.querySelector("#setting-privacy-policy")).not.toBeNull();
+  await act(async () => rows[1]!.click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog).not.toBeNull();
+  expect(dialog.querySelector("article")?.textContent).toContain(POLICIES[1].en);
+  expect(dialog.querySelector('[aria-label^="Policy documents"]')).not.toBeNull();
+  await act(async () =>
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+  );
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });

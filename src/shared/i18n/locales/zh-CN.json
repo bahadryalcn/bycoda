@@ -16740,5 +16740,7 @@
   "Usage is limited to its newest records. Select a shorter interval.": "用量仅限于最新记录。请选择更短的时间范围。",
   "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "会话及其子代理来自 Host 用量账本。父会话的总计包含其子代理；自身代理时间不含子代理。",
   "Top {p0}": "前 {p0}",
-  "Back to all days": "返回所有日期"
+  "Back to all days": "返回所有日期",
+  "Search secrets or projects": "搜索密钥或项目",
+  "{p0} secrets": "{p0} 个密钥"
 }

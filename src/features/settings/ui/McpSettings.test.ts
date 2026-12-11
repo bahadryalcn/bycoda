@@ -1178,3 +1178,61 @@ it("shows Sign out even when static headers exist and collapses built-in tool hi
   await act(async () => signOutBtn.click());
   expect(signOut).toHaveBeenCalledWith("linear");
 });
+
+it("lists configured servers first and folds Found in your agents until opened or searched", async () => {
+  invoke.mockImplementation(async (command: string) => (command === "mcp_discover" ? [] : ""));
+  hubMock.hub = makeHub({
+    loading: {
+      policy: { version: 1, mode: "onDemand", direct: [] },
+      corrupt: false,
+      servers: ["linear", "notion"],
+      managedServers: true,
+      inventory: [
+        {
+          name: "linear",
+          kind: "http",
+          source: "bycoda",
+          sources: ["bycoda"],
+          aliases: [],
+          signedIn: false,
+          managed: { name: "linear", scope: "user", revision: "r1", enabled: true },
+        },
+        {
+          name: "notion",
+          kind: "http",
+          source: "claude",
+          sources: ["claude"],
+          aliases: [{ provider: "claude", name: "notion" }],
+          signedIn: false,
+        },
+      ],
+    },
+    oauth: [
+      { name: "linear", state: "none" },
+      { name: "notion", state: "none" },
+    ],
+  });
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+  const toggle = () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((button) =>
+      button.textContent?.startsWith("Found in your agents"),
+    )!;
+  const found = () => container.querySelector('[aria-label="Found in your agents"]');
+  const servers = container.querySelector("section[aria-labelledby]")!;
+  expect(servers.textContent).toContain("MCP servers");
+  expect(rowButton("linear")).not.toBeNull();
+  // Configured servers lead; the discoveries fold away and show their count.
+  expect(servers.compareDocumentPosition(toggle()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(toggle().getAttribute("aria-expanded")).toBe("false");
+  expect(toggle().textContent).toContain("1");
+  expect(found()).toBeNull();
+  // A search opens the discoveries so every hit stays visible.
+  await search("notion");
+  expect(found()).not.toBeNull();
+  expect(rowButton("notion")).not.toBeNull();
+  await search("");
+  expect(found()).toBeNull();
+  await act(async () => toggle().click());
+  expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  expect(rowButton("notion")).not.toBeNull();
+});

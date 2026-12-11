@@ -76,6 +76,10 @@ test("Found in your agents imports a server with one click and starts sign-in", 
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/tests/browser/settings/mcp-servers.html");
+  // Configured servers lead; agent discoveries start folded once servers exist.
+  const foundToggle = page.getByRole("button", { name: /^Found in your agents/ });
+  await expect(foundToggle).toHaveAttribute("aria-expanded", "false");
+  await foundToggle.click();
   const found = page.getByRole("region", { name: "Found in your agents" });
   const notionBtn = found.getByRole("button", { name: "Open notion" });
   await expect(notionBtn).toBeVisible();
@@ -218,6 +222,8 @@ for (const { theme, width } of themeByWidth([1280]))
     // Active Bycoda servers show in the primary list; untouched agent configs appear under Found in your agents.
     await expect(list.getByRole("button", { name: "Open firebase" })).toHaveCount(1);
     await expect(list.getByRole("button", { name: "Open stripe" })).toBeVisible();
+    await expect(found).toHaveCount(0);
+    await page.getByRole("button", { name: /^Found in your agents/ }).click();
     await expect(found.getByRole("button", { name: "Open blender" })).toHaveCount(1);
     await expect(found.getByRole("button", { name: "Open notion" })).toBeVisible();
     await page.screenshot({ path: `${out}/list-${theme}-${width}.png`, fullPage: true });

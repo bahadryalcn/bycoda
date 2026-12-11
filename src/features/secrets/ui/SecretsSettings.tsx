@@ -3,10 +3,13 @@ import { useT } from "../../../shared/i18n";
 import { formatArchiveDate } from "../../../shared/i18n/format";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
+import { Disclosure } from "../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { RefreshCw } from "../../../shared/ui/icons";
+import { RefreshCw, Trash2 } from "../../../shared/ui/icons";
+import { SearchInput } from "../../../shared/ui/SearchInput";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
+import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
 import {
   SettingsHostFailure,
   SettingsHostNotice,
@@ -21,7 +24,10 @@ import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { useOwnerSecrets } from "../hooks/useOwnerSecrets";
 import { secretsClient, type OwnerSecret } from "../model/secretsClient";
-import { groupSecretsByProject } from "../model/secretsGroups";
+import { filterSecretGroups, groupSecretsByProject } from "../model/secretsGroups";
+
+/** Past this many projects the groups start collapsed and a collapse/expand-all toggle appears. */
+const MANY_PROJECTS = 3;
 
 /** Settings > Secrets: credentials agents asked for in chat, per project, removable here. */
 export function SecretsSettings() {
@@ -60,6 +66,9 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
   const client = useMemo(() => secretsClient(hostId), [hostId]);
   const { state, reloading, reload } = useOwnerSecrets(client);
   const [removedRefs, setRemovedRefs] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  /** Groups the owner opened or closed by hand; reset whenever the search changes. */
+  const [openChoices, setOpenChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const lock = useLockSnapshot();
   const { confirm, dialog } = useConfirm();
   const machine = scope.selected;
@@ -78,6 +87,16 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
     );
     return groupSecretsByProject(visible, state.projectNames);
   }, [state, lock, machine, removedRefs]);
+  const searching = query.trim() !== "";
+  const shown = useMemo(() => filterSecretGroups(groups, query), [groups, query]);
+  const many = shown.length > MANY_PROJECTS;
+  // A search opens every match; otherwise a short list is open and a long one starts collapsed.
+  const isOpen = (projectId: string) => openChoices.get(projectId) ?? (searching || !many);
+  const allOpen = shown.every((group) => isOpen(group.projectId));
+  const changeQuery = (next: string) => {
+    setQuery(next);
+    setOpenChoices(new Map());
+  };
 
   const remove = async (secret: OwnerSecret, project: string, projectCwd: string | undefined) => {
     if (isSecretConcealed(getGroupLockView().lock, machine, projectCwd)) return;
@@ -142,66 +161,125 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
           />
         )
       ) : (
-        groups.map((group, index) => (
-          <Group
-            key={group.projectId}
-            title={group.title}
-            action={
-              index === 0 ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  label={t("Refresh")}
-                  loading={reloading}
-                  onClick={reload}
-                >
-                  <RefreshCw className="icon-sm" />
-                </Button>
-              ) : undefined
-            }
-          >
-            {group.secrets.map((secret) => {
-              const expired = secret.expiresAt !== null && secret.expiresAt <= now;
-              return (
-                <Row
-                  key={secret.secretRef}
-                  label={
-                    <span className="inline-flex min-w-0 items-center gap-2">
-                      {secret.name}
-                      {expired ? <StatusText tone="needs-you">{t("Expired")}</StatusText> : null}
-                    </span>
-                  }
-                  descriptionVisible
-                  description={[
+        <>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <div className="min-w-0 flex-1 basis-56">
+              <SearchInput
+                appearance="field"
+                aria-label={t("Search secrets or projects")}
+                placeholder={t("Search secrets or projects")}
+                value={query}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(event) => changeQuery(event.target.value)}
+              />
+            </div>
+            {many ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  setOpenChoices(new Map(shown.map((group) => [group.projectId, !allOpen])))
+                }
+              >
+                {allOpen ? t("Collapse all") : t("Expand all")}
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              label={t("Refresh")}
+              tooltip={t("Refresh")}
+              loading={reloading}
+              onClick={reload}
+            >
+              <RefreshCw className="icon-sm" />
+            </Button>
+          </div>
+          {shown.length === 0 ? (
+            <EmptyState size="inline" kind="empty" description={t("No results")} />
+          ) : null}
+          {shown.map((group) => (
+            <Disclosure
+              key={group.projectId}
+              variant="plain"
+              summary={group.title}
+              textSize="body"
+              tone="primary"
+              weight="medium"
+              count={group.secrets.length}
+              countLabel={t("{p0} secrets", { p0: group.secrets.length })}
+              open={isOpen(group.projectId)}
+              onOpenChange={(open) =>
+                setOpenChoices((current) => new Map(current).set(group.projectId, open))
+              }
+            >
+              <Group title={null}>
+                {group.secrets.map((secret) => {
+                  const expired = secret.expiresAt !== null && secret.expiresAt <= now;
+                  const note = [
                     secret.purpose,
                     secret.expiresAt === null || expired
                       ? ""
                       : t("Expires {p0}", { p0: formatArchiveDate(secret.expiresAt) }),
                   ]
                     .filter(Boolean)
-                    .join(" · ")}
-                >
-                  <Text size="caption" tone="muted">
-                    {t("Saved {p0}", { p0: formatArchiveDate(secret.createdAt) })}
-                  </Text>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    tone="danger"
-                    onClick={() =>
-                      remove(secret, group.title, state.projectPaths.get(secret.projectId)).catch(
-                        () => undefined,
-                      )
-                    }
-                  >
-                    {t("Remove")}
-                  </Button>
-                </Row>
-              );
-            })}
-          </Group>
-        ))
+                    .join(" · ");
+                  const saved = t("Saved {p0}", { p0: formatArchiveDate(secret.createdAt) });
+                  return (
+                    <Row
+                      key={secret.secretRef}
+                      label={
+                        <span className="flex min-w-0 flex-col">
+                          <span className="inline-flex min-w-0 items-center gap-2">
+                            <Text size="secondary" weight="medium" tone="primary" truncate>
+                              {secret.name}
+                            </Text>
+                            {expired ? (
+                              <StatusText tone="needs-you">{t("Expired")}</StatusText>
+                            ) : null}
+                          </span>
+                          {note ? (
+                            <OverflowTooltip label={note} side="bottom" align="start">
+                              <Text as="span" size="caption" tone="muted" truncate>
+                                {note}
+                              </Text>
+                            </OverflowTooltip>
+                          ) : null}
+                        </span>
+                      }
+                    >
+                      <Tooltip label={saved}>
+                        <Text size="caption" tone="muted" className="shrink-0 tabular-nums">
+                          <span className="sr-only">{saved}</span>
+                          <span aria-hidden="true">{formatArchiveDate(secret.createdAt)}</span>
+                        </Text>
+                      </Tooltip>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        tone="danger"
+                        iconOnly
+                        label={t("Remove")}
+                        tooltip={t("Remove")}
+                        onClick={() =>
+                          remove(
+                            secret,
+                            group.title,
+                            state.projectPaths.get(secret.projectId),
+                          ).catch(() => undefined)
+                        }
+                      >
+                        <Trash2 className="icon-sm" strokeWidth={1.5} />
+                      </Button>
+                    </Row>
+                  );
+                })}
+              </Group>
+            </Disclosure>
+          ))}
+        </>
       )}
       {dialog}
     </div>

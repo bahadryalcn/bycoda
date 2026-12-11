@@ -27,6 +27,27 @@ let mutationTail: Promise<void> = Promise.resolve();
 let queuedMutations = 0;
 /** Waits between automatic retries of a Host busy failure: 1s to 16s. */
 const TRANSIENT_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 16_000];
+const ROOM_PRIVACY_READY_TIMEOUT_MS = 10_000;
+const ROOM_PRIVACY_IPC_TIMEOUT_MS = 15_000;
+
+function invokeWithTimeout<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error("Privacy protection request timed out.")),
+      ROOM_PRIVACY_IPC_TIMEOUT_MS,
+    );
+    invoke<T>(command, args).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 /** Host capacity pushback only; a deadline after dispatch or a Host-side unknown failure stays
  * held for an explicit retry. */
 const HOST_BUSY =
@@ -154,15 +175,23 @@ export function withRoomPrivacyMutation<T>(
   const work = mutationTail.then(async () => {
     if (!ready && !status.error)
       await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const finish = (fn: () => void) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          unsubscribe();
+          fn();
+        };
         const unsubscribe = subscribeRoomPrivacyStatus(() => {
-          if (status.error) {
-            unsubscribe();
-            reject(new Error(status.error));
-          } else if (ready) {
-            unsubscribe();
-            resolve();
-          }
+          if (status.error) finish(() => reject(new Error(status.error!)));
+          else if (ready) finish(resolve);
         });
+        const timer = setTimeout(() => {
+          const message = status.error ?? "Privacy protection is unavailable.";
+          publish({ pending: false, error: message });
+          finish(() => reject(new Error(message)));
+        }, ROOM_PRIVACY_READY_TIMEOUT_MS);
       });
     await drainCompletion;
     if (!ready || status.error)
@@ -172,11 +201,11 @@ export function withRoomPrivacyMutation<T>(
     running = true;
     try {
       uncertainBegin = operationId;
-      await invoke("control_privacy_projection_begin", {
+      await invokeWithTimeout("control_privacy_projection_begin", {
         operationId,
         ...(workspaceRequestId ? { workspaceRequestId } : {}),
       });
-      const current = await invoke<Projection | null>("control_privacy_projection_read");
+      const current = await invokeWithTimeout<Projection | null>("control_privacy_projection_read");
       const token = newPrivacyMutationToken();
       try {
         value = await mutate(token);
@@ -194,7 +223,7 @@ export function withRoomPrivacyMutation<T>(
       };
       uncertainBegin = null;
       dirty = false;
-      const committed = await invoke<Projection>(
+      const committed = await invokeWithTimeout<Projection>(
         "control_privacy_projection_transition",
         operation,
       );
@@ -295,6 +324,9 @@ export function canRetryRoomPrivacyProjection(): boolean {
 }
 /** Reconcile an uncertain native transition before retrying a user action. */
 export function recoverRoomPrivacyProjection(): Promise<void> {
+  if (!isTauri()) return Promise.resolve();
+  if (!ready)
+    return Promise.reject(new Error(status.error ?? "Room privacy window is unavailable."));
   retryRoomPrivacyProjection();
   return new Promise((resolve, reject) => {
     const check = () => {
@@ -329,7 +361,7 @@ export async function rebuildClosedRoomPrivacyProjection(): Promise<void> {
     // first proves the held one was never applied.
     const held = operation ? operation.leaseId : uncertainBegin;
     if (held) {
-      const current = await invoke<Projection | null>("control_privacy_projection_read");
+      const current = await invokeWithTimeout<Projection | null>("control_privacy_projection_read");
       operation = {
         expected: current?.revision ?? null,
         operationId: newRequestId(),
@@ -347,7 +379,7 @@ export async function rebuildClosedRoomPrivacyProjection(): Promise<void> {
         recoverClosed: true,
       };
     } else {
-      const current = await invoke<Projection | null>("control_privacy_projection_read");
+      const current = await invokeWithTimeout<Projection | null>("control_privacy_projection_read");
       if (
         current?.operationId === operation.operationId &&
         current.revision === (operation.expected ?? 0) + 1 &&
@@ -439,8 +471,10 @@ async function drainOnce(): Promise<void> {
     dirty = false;
     if (!operation) {
       if (uncertainBegin)
-        await invoke("control_privacy_projection_begin", { operationId: uncertainBegin });
-      const current = await invoke<Projection | null>("control_privacy_projection_read");
+        await invokeWithTimeout("control_privacy_projection_begin", {
+          operationId: uncertainBegin,
+        });
+      const current = await invokeWithTimeout<Projection | null>("control_privacy_projection_read");
       const { readRoomPrivacyScope } = await import("./roomPrivacyScope");
       const operationId = uncertainBegin ?? crypto.randomUUID();
       operation = {
@@ -451,7 +485,10 @@ async function drainOnce(): Promise<void> {
       };
       uncertainBegin = null;
     }
-    const committed = await invoke<Projection>("control_privacy_projection_transition", operation);
+    const committed = await invokeWithTimeout<Projection>(
+      "control_privacy_projection_transition",
+      operation,
+    );
     if (!Number.isSafeInteger(committed?.revision) || committed.revision < 1)
       throw new Error("Invalid privacy projection acknowledgement.");
     committedProjectionSeen = committed.revision;

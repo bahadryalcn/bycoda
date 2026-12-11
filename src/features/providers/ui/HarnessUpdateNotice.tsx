@@ -153,17 +153,16 @@ export function HarnessUpdateNotice() {
           : bykitRun;
 
   const stateOf = (harness: HarnessId): HarnessUpdateRun => runs[harness] ?? { status: "idle" };
-  const pendingHarnesses = updates.filter((update) => {
+  const visibleHarnesses = updates.filter((update) => stateOf(update.harness).status !== "updated");
+  if (visibleHarnesses.length === 0 && !bykitUpdate) return null;
+
+  const pendingHarnesses = visibleHarnesses.filter((update) => {
     const status = stateOf(update.harness).status;
     return status === "idle" || status === "failed";
   });
   const bykitPending =
     bykitUpdate !== null && (bykitState.status === "idle" || bykitState.status === "failed");
   const pendingCount = pendingHarnesses.length + (bykitPending ? 1 : 0);
-  const anyHarnessUpdated = updates.some((update) => stateOf(update.harness).status === "updated");
-  const allUpdated =
-    updates.every((update) => stateOf(update.harness).status === "updated") &&
-    (!bykitUpdate || bykitState.status === "updated");
 
   const startHarnesses = (targets: HarnessUpdate[]) => {
     for (const update of targets) void runHarnessUpdate(update);
@@ -205,6 +204,17 @@ export function HarnessUpdateNotice() {
     setBykitUpdate(null);
   };
 
+  if (updates.length > 0 && visibleHarnesses.length === 0 && bykitState.status === "updated") {
+    return (
+      <Toast
+        tone="success"
+        title="bykit"
+        message={t("Updated to {p0}", { p0: bykitState.version })}
+        onDismiss={dismiss}
+      />
+    );
+  }
+
   const title =
     updates.length === 0 && bykitUpdate
       ? t("Update available")
@@ -230,7 +240,7 @@ export function HarnessUpdateNotice() {
       aria-label={t("Harness updates")}
       tone="info"
       title={title}
-      durationMs={allUpdated ? 5000 : null}
+      durationMs={visibleHarnesses.length === 0 && bykitState.status === "updated" ? 5000 : null}
       historyMessage={historyLines.join("\n")}
       width="lg"
       onDismiss={dismiss}
@@ -238,7 +248,7 @@ export function HarnessUpdateNotice() {
       actions={pendingCount > 1 ? [{ label: t("Update all"), onClick: startAll }] : undefined}
     >
       <div {...surfaceAttributes({ dividers: "pane" })}>
-        {updates.map((update) => (
+        {visibleHarnesses.map((update) => (
           <HarnessUpdateRow
             key={update.harness}
             update={update}
@@ -250,11 +260,6 @@ export function HarnessUpdateNotice() {
           <BykitUpdateRow update={bykitUpdate} state={bykitState} onUpdate={startBykit} />
         ) : null}
       </div>
-      {anyHarnessUpdated ? (
-        <Text as="p" size="caption" tone="muted" className="pt-2">
-          {t("CLI version verified. Model discovery can be retried in Providers.")}
-        </Text>
-      ) : null}
     </Toast>
   );
 }
@@ -332,53 +337,40 @@ function HarnessUpdateRow({
   useLocale();
   return (
     <article className="py-2.5">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-        <div className="flex min-w-0 items-start gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-start gap-2">
           <HarnessIcon harness={update.harness} className="icon-md mt-0.5 shrink-0" />
-          <div className="flex min-w-0 flex-col gap-1">
-            <Text size="secondary" tone="inherit" weight="medium" className="min-w-0 break-words">
+          <div className="flex flex-col gap-1">
+            <Text size="secondary" tone="inherit" weight="medium">
               {HARNESS_TITLE[update.harness]}
             </Text>
-            {state.status !== "updated" ? (
-              <Text size="caption" tone="muted" className="break-words tabular-nums">
-                {update.installed} → {update.latest}
-              </Text>
-            ) : null}
+            <Text size="caption" tone="secondary" className="whitespace-nowrap tabular-nums">
+              {`${update.installed} → ${update.latest}`}
+            </Text>
           </div>
         </div>
-        {state.status === "updated" ? (
-          <Text
-            size="caption"
-            tone="success"
-            className="flex flex-wrap items-center justify-end gap-1 tabular-nums"
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            loading={state.status === "updating"}
+            loadingLabel={t("Updating…")}
+            onClick={onUpdate}
           >
-            <Check className="icon-sm" />
-            {t("Updated to {p0}", { p0: state.version })}
-          </Text>
-        ) : (
-          <div className="flex shrink-0 items-center gap-1">
+            {state.status === "failed" ? t("Retry") : t("Update")}
+          </Button>
+          {state.status === "updating" ? (
             <Button
               variant="ghost"
               size="sm"
               type="button"
-              loading={state.status === "updating"}
-              loadingLabel={t("Updating…")}
-              onClick={onUpdate}
+              onClick={() => void cancelHarnessUpdateRun(update.harness).catch(() => undefined)}
             >
-              {state.status === "failed" ? t("Retry") : t("Update")}
+              {t("Cancel")}
             </Button>
-            {state.status === "updating" ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                type="button"
-                onClick={() => void cancelHarnessUpdateRun(update.harness).catch(() => undefined)}
-              >
-                {t("Cancel")}
-              </Button>
-            ) : null}
-          </div>
-        )}
+          ) : null}
+        </div>
       </div>
       {state.status === "failed" ? (
         <FailedUpdate harness={update.harness} failure={state.failure} />

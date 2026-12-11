@@ -1036,7 +1036,7 @@ export function UsageOverview({
           {preset === "custom" && (
             <Badge
               size="xs"
-              icon={<Calendar aria-hidden strokeWidth={1.75} />}
+              icon={<Calendar aria-hidden strokeWidth={1.5} />}
               onRemove={resetDateRange}
               removeLabel={t("Remove {p0}", { p0: t("Date range") })}
             >

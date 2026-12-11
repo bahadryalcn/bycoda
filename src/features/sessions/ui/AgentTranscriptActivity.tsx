@@ -968,10 +968,9 @@ function ActivityToolRow({
   onOpenDiff?: (path: string) => void;
 }) {
   const t = useT();
-  // null = the reader has not toggled yet: a failed command then shows its output by itself.
-  const [override, setErrorOpen] = useRetainedDisclosure<boolean | null>(
+  const [errorOpen, setErrorOpen] = useRetainedDisclosure<boolean>(
     `ActivityToolRow:${block.id}`,
-    null,
+    false,
   );
   const appCall = bycodaToolCall(block);
   const label = toolCallLabel(block, cwd);
@@ -982,7 +981,6 @@ function ActivityToolRow({
   const command =
     block.tool?.preview?.kind === "shell" ||
     isExecuteTool(block.tool?.kind, block.text || block.tool?.title);
-  const errorOpen = override ?? (command && state === "rejected" && hasResult);
   const bodyMounted = useClosingMount(errorOpen);
   if (appCall) {
     return <BycodaCallRow block={block} call={appCall} live={live} onApproval={onApproval} />;

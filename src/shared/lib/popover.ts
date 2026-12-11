@@ -25,6 +25,11 @@ export type PopoverOptions = {
   align?: PopoverAlign;
   /** Space between anchor and popover. Negative overlaps, as flyouts like to. */
   gap?: number;
+  /**
+   * Cross-axis shift after alignment, before the viewport clamp. A flyout passes minus its own
+   * top inset so its first row lines up with the row that opened it.
+   */
+  alignOffset?: number;
   /** Breathing room kept against every viewport edge. */
   padding?: number;
   /** Fixed width; defaults to the popover's natural width. */
@@ -104,6 +109,7 @@ export function placePopover(
   const gap = options.gap ?? DEFAULT_GAP;
   const padding = options.padding ?? POPUP_VIEWPORT_PADDING;
   const align = options.align ?? "start";
+  const alignOffset = options.alignOffset ?? 0;
   const preferred = options.side ?? "bottom";
 
   const width = Math.min(options.width ?? popover.width, Math.max(0, viewport.width - padding * 2));
@@ -120,7 +126,7 @@ export function placePopover(
 
   if (side === "top" || side === "bottom") {
     const left = clamp(
-      crossAxisStart(align, anchor.left, anchor.right, width),
+      crossAxisStart(align, anchor.left, anchor.right, width) + alignOffset,
       padding,
       viewport.width - width - padding,
     );
@@ -169,7 +175,7 @@ export function placePopover(
   );
   const height = Math.min(popover.height, capped);
   const top = clamp(
-    crossAxisStart(align, anchor.top, anchor.bottom, height),
+    crossAxisStart(align, anchor.top, anchor.bottom, height) + alignOffset,
     padding,
     viewport.height - height - padding,
   );

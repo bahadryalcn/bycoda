@@ -128,7 +128,8 @@ describe("HarnessUpdateNotice", () => {
       update.click();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(notice?.textContent).toContain("Updated to 2.1.285");
+    expect(notice?.textContent).not.toContain("Claude Code");
+    expect(notice?.textContent).toContain("OpenCode");
     expect(getHarnessUpdateSnapshot().checks?.[0]).toMatchObject({
       harness: "claude",
       status: "current",
@@ -142,7 +143,7 @@ describe("HarnessUpdateNotice", () => {
       harness: "claude",
       source: expect.any(String),
     });
-    expect(notice?.textContent).toContain(
+    expect(notice?.textContent).not.toContain(
       "CLI version verified. Model discovery can be retried in Providers.",
     );
     vi.useFakeTimers();
@@ -179,7 +180,6 @@ describe("HarnessUpdateNotice", () => {
       openCodeRow.querySelector("button")!.click();
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(openCodeRow.textContent).toContain("Updated to 2.0.26");
     expect(
       getHarnessUpdateSnapshot().checks?.find((check) => check.harness === "opencode"),
     ).toMatchObject({
@@ -188,15 +188,59 @@ describe("HarnessUpdateNotice", () => {
       latest: "2.0.26",
     });
     expect(refreshHarnessCatalogs).toHaveBeenLastCalledWith(["opencode"], { force: true });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(4999);
-    });
-    expect(document.body.contains(notice)).toBe(true);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1);
-    });
     expect(document.body.contains(notice)).toBe(false);
     act(() => root.unmount());
+  });
+
+  it("keeps the version together during an update and shows only the success toast after", async () => {
+    vi.resetModules();
+    claimed = false;
+    installed = "2.1.285 (Claude Code)";
+    openCodeInstalled = "opencode v2.0.18";
+    const { HarnessUpdateNotice: Notice } = await import("./HarnessUpdateNotice");
+    const { ToastRegion } = await import("../../../shared/ui/ToastRegion");
+    const { updateHarnessCli: updateCli } =
+      await import("../../../integrations/harness/core/child");
+    let finishUpdate!: () => void;
+    vi.mocked(updateCli).mockImplementationOnce(
+      () =>
+        new Promise<string | undefined>((resolve) => {
+          finishUpdate = () => {
+            openCodeInstalled = "opencode v2.0.26";
+            resolve(undefined);
+          };
+        }),
+    );
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () =>
+        root.render(
+          createElement(StrictMode, null, createElement(ToastRegion), createElement(Notice)),
+        ),
+      );
+      const notice = document.body.querySelector('[aria-label="Harness updates"]')!;
+      expect(notice.textContent).toContain("Harness update available");
+      await act(async () => notice.querySelector("article button")!.click());
+      const version = Array.from(notice.querySelectorAll("article span")).find(
+        (element) => element.textContent === "2.0.18 → 2.0.26",
+      );
+      expect(version?.classList.contains("whitespace-nowrap")).toBe(true);
+      expect(notice.textContent).toContain("Updating…");
+      expect(notice.textContent).toContain("Cancel");
+
+      await act(async () => finishUpdate());
+
+      expect(document.body.querySelector('[aria-label="Harness updates"]')).toBeNull();
+      const visibleToasts = document.body.querySelectorAll(
+        "[data-toast-item]:not([data-toast-leaving]) [data-toast-tone]",
+      );
+      expect(visibleToasts).toHaveLength(1);
+      expect(visibleToasts[0].getAttribute("data-toast-tone")).toBe("success");
+      expect(visibleToasts[0].textContent).toContain("OpenCode");
+      expect(visibleToasts[0].textContent).toContain("Updated to 2.0.26");
+    } finally {
+      act(() => root.unmount());
+    }
   });
 
   it("dismisses while OpenCode is updating and keeps the shared update running", async () => {
@@ -252,10 +296,10 @@ describe("HarnessUpdateNotice", () => {
     }
   });
 
-  it("shows bykit in the top-right update toast when auto-update is off and updates it inline", async () => {
+  it.each([false, true])("shows bykit's update result (with harness: %s)", async (withHarness) => {
     vi.resetModules();
     claimed = false;
-    installed = "2.1.285 (Claude Code)";
+    installed = withHarness ? "2.1.284 (Claude Code)" : "2.1.285 (Claude Code)";
     openCodeInstalled = "opencode v2.0.26";
     bykitMock.isTauri.mockReturnValue(true);
     bykitMock.loadHostBykitStatus.mockResolvedValueOnce({
@@ -278,14 +322,16 @@ describe("HarnessUpdateNotice", () => {
       });
       const notice = document.body.querySelector('[aria-label="Harness updates"]')!;
       expect(notice).not.toBeNull();
-      expect(notice.textContent).toContain("Update available");
+      expect(notice.textContent).toContain(
+        withHarness ? "Harness updates available" : "Update available",
+      );
       expect(notice.textContent).toContain("bykit");
       expect(notice.textContent).toContain("0.4.6 → 0.4.9");
 
       // Failure surfaces inline error + Retry.
       bykitMock.installHostBykitUpdate.mockRejectedValueOnce(new Error("checksum mismatch"));
       const updateButton = () =>
-        Array.from(notice.querySelectorAll("button")).find(
+        Array.from(notice.querySelectorAll("article:last-of-type button")).find(
           (button) => button.textContent === "Update" || button.textContent === "Retry",
         )!;
       await act(async () => {
@@ -313,6 +359,13 @@ describe("HarnessUpdateNotice", () => {
       });
       expect(notice.textContent).toContain("Updated to 0.4.9");
       expect(notice.textContent).not.toContain("Model discovery can be retried in Providers.");
+      if (withHarness) {
+        await act(async () => notice.querySelector("article:first-of-type button")!.click());
+        expect(document.body.querySelector('[aria-label="Harness updates"]')).toBeNull();
+        expect(document.body.querySelector('[data-toast-tone="success"]')?.textContent).toContain(
+          "Updated to 0.4.9",
+        );
+      }
     } finally {
       bykitMock.isTauri.mockReturnValue(false);
       act(() => root.unmount());

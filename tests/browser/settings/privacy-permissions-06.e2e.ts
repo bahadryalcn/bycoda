@@ -2,7 +2,10 @@ import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 const directory = "temp/verification/settings-ux-20261113/implementation-06";
-for (const { theme, width } of themeByWidth([1280, 800])) {
+for (const { theme, width } of [
+  ...themeByWidth([1280, 800]),
+  ...themeByWidth([1280, 800], "dark"),
+]) {
   test(`privacy and permissions ${theme} ${width}`, async ({ page }) => {
     mkdirSync(directory, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
@@ -63,10 +66,19 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
             exact: true,
           }),
         ).toBeVisible();
-      if (surface === "permissions")
+      if (surface === "permissions") {
+        const notifications = page.getByRole("group", { name: "Notifications", exact: true });
+        await expect(notifications.getByText("Not allowed", { exact: true })).toBeVisible();
         await expect(
-          page.getByRole("button", { name: "Review access", exact: true }).first(),
+          notifications.getByRole("button", { name: "Review access", exact: true }),
         ).toBeVisible();
+        const localPermissions = page.getByRole("region", { name: "This computer", exact: true });
+        await localPermissions.getByRole("img", { name: "Help", exact: true }).focus();
+        const help = page.getByRole("tooltip");
+        await expect(help).toContainText("Screen recording, Accessibility, Full Disk Access");
+        await expect(help).toContainText("cannot control apps running as administrator");
+        await page.keyboard.press("Escape");
+      }
       if (surface === "guide")
         await expect(page.getByText("Not allowed", { exact: true })).toBeVisible();
       if (surface === "corrupt" || surface === "gate")

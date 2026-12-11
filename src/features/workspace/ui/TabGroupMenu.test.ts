@@ -290,3 +290,31 @@ it("cycles the automatic project icon hue when clicking Change without closing t
   expect(icon().getAttribute("data-project-monogram-hue")).not.toBe(beforeHue);
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it("shows an extra item's current value on its own line's end, not as a second line", () => {
+  renderMenu(vi.fn(), {
+    extraItems: [
+      {
+        id: "tag",
+        label: "Tag",
+        value: "Work",
+        icon: BellOff,
+        submenu: [{ kind: "item", id: "work", label: "Work" }],
+      },
+    ],
+  });
+  const item = button("Tag");
+  expect(item.hasAttribute("data-described")).toBe(false);
+  expect(item.getAttribute("aria-description")).toBe("Work");
+  expect(item.querySelector("[data-menu-value]")?.textContent).toBe("Work");
+});
+
+it("lays the appearance sections on one edge with the colors in a 2×5 grid", () => {
+  renderMenu(vi.fn(), { compactAppearance: false });
+  const form = document.querySelector<HTMLElement>("[data-appearance-form]")!;
+  expect(form).not.toBeNull();
+  const swatches = form.querySelector("[data-appearance-color] > div:last-child")!;
+  expect(swatches.className).toContain("grid-cols-5");
+  expect(swatches.querySelectorAll("button")).toHaveLength(10);
+  expect(form.querySelector(".px-0\\.5")).toBeNull();
+});

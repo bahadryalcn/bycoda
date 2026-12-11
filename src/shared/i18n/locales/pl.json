@@ -16740,5 +16740,7 @@
   "Usage is limited to its newest records. Select a shorter interval.": "Użycie jest ograniczone do najnowszych rekordów. Wybierz krótszy przedział.",
   "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sesje i ich podagenty pochodzą z rejestru użycia Host. Sumy sesji nadrzędnej obejmują podagenty; własny czas agenta je pomija.",
   "Top {p0}": "Top {p0}",
-  "Back to all days": "Wróć do wszystkich dni"
+  "Back to all days": "Wróć do wszystkich dni",
+  "Search secrets or projects": "Szukaj sekretów lub projektów",
+  "{p0} secrets": "Sekrety: {p0}"
 }

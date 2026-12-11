@@ -3,8 +3,6 @@ import { useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
-import { InfoTooltip } from "../../../shared/ui/InfoPopover";
-import { TriangleAlert } from "../../../shared/ui/icons";
 import { Row } from "../../../shared/ui/settings";
 import {
   requestSystemPermission,
@@ -85,20 +83,14 @@ export function PermissionRow({
         label={info.label}
         description={t("Used by: {p0}", { p0: info.usedBy })}
         descriptionVisible
+        descriptionTone="muted"
       >
         <span className={styles.badges}>
-          {failed ? (
-            <InfoTooltip
-              label={t("Status unavailable")}
-              icon={<TriangleAlert className="icon-sm" aria-hidden />}
-            >
-              {t("Status unavailable")}
-            </InfoTooltip>
-          ) : initialLoading || (!ready && !restart && entry.state !== "restricted") ? null : (
-            // Allow / Review access already says access is missing; only a policy block or a
-            // pending restart adds a reason beside the action.
-            <PermissionStatusBadge state={entry.state} restart={restart} animate />
-          )}
+          <PermissionStatusBadge
+            state={initialLoading ? "checking" : failed ? "unknown" : entry.state}
+            restart={restart}
+            animate
+          />
           {helperState && helperState !== entry.state && (
             <Badge size="xs" tone={permissionBadge(helperState).tone}>
               {t("Helper: {p0}", { p0: permissionBadge(helperState).label })}

@@ -26,3 +26,20 @@ export function groupSecretsByProject(
     (a, b) => a.title.localeCompare(b.title) || a.projectId.localeCompare(b.projectId),
   );
 }
+
+/**
+ * Narrows groups to a search. A project whose title matches keeps all its secrets; otherwise only
+ * the secrets whose name or purpose match stay, and a group with none left disappears.
+ */
+export function filterSecretGroups(groups: SecretGroup[], query: string): SecretGroup[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (!needle) return groups;
+  const matches = (text: string) => text.toLocaleLowerCase().includes(needle);
+  return groups.flatMap((group) => {
+    if (matches(group.title)) return [group];
+    const secrets = group.secrets.filter(
+      (secret) => matches(secret.name) || matches(secret.purpose),
+    );
+    return secrets.length ? [{ ...group, secrets }] : [];
+  });
+}

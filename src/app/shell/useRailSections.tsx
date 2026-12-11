@@ -92,6 +92,7 @@ export function RailSectionHeader({
   return (
     <SectionLabel
       variant="rail"
+      size="secondary"
       selected={selected}
       host
       compactRail

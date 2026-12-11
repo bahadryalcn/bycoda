@@ -2,7 +2,6 @@ import { AddProjectButton, AddProjectSplitButton } from "./AddProjectButton";
 import { actionContentAttributes } from "../../shared/ui/ActionHost";
 import { Divider } from "../../shared/ui/Divider";
 import { Text } from "../../shared/ui/Text";
-import { ListRow } from "../../shared/ui/ListRow";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { Badge } from "../../shared/ui/Badge";
 import { StatusDot } from "../../shared/ui/StatusDot";
@@ -965,18 +964,23 @@ export function ProjectRail({
         className={`${RAIL_SECTION_BLOCK} ${RAIL_DRAG_HANDLE}`}
         data-rail-section-header=""
       >
-        <ListRow
+        <Button
+          variant="item"
+          size="sm"
+          textTone="inherit"
+          motion="none"
+          type="button"
           aria-label={t("Standalone chats")}
           aria-current={noProjectSelected ? "page" : undefined}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
           data-rail-section-primary=""
-          icon={<StandaloneChat className="icon-sm" />}
           onClick={onOpenNoProject}
           onKeyDown={onNoProjectKeyDown}
-          className="min-w-0 flex-1"
+          className="min-w-0 flex-1 @max-[140px]/rail:justify-center"
         >
+          <StandaloneChat className="icon-md shrink-0" aria-hidden="true" />
           <Text
-            size="caption"
+            size="secondary"
             tone="inherit"
             weight="medium"
             leading="tight"
@@ -985,7 +989,7 @@ export function ProjectRail({
           >
             {t("Standalone chats")}
           </Text>
-        </ListRow>
+        </Button>
         <span className="contents @max-[140px]/rail:hidden">
           <SectionMenuButton label={t("Standalone chats")} onOpen={openNoProjectSectionMenu} />
         </span>

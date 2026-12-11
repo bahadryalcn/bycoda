@@ -50,15 +50,17 @@ mockIPC(async (command) => {
       await new Promise((resolve) => setTimeout(resolve, 3000));
     return {
       version: 1,
-      platform: "macos",
+      platform: surface === "permissions" ? "windows" : "macos",
       signing: "stable",
-      elevated: null,
+      elevated: surface === "permissions" ? false : null,
       entries: ids.map((id) => ({
         id,
         state:
-          permissionState === "pending" || permissionState === "manual"
-            ? "denied"
-            : permissionState,
+          surface === "permissions" && !["microphone", "camera", "notifications"].includes(id)
+            ? "not-required"
+            : permissionState === "pending" || permissionState === "manual"
+              ? "denied"
+              : permissionState,
         canRequest: false,
         canOpenSettings: permissionState !== "restricted",
       })),
