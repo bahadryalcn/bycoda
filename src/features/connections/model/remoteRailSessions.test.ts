@@ -290,10 +290,18 @@ it("keeps unopened host retry and failure states distinct from working and done"
     listed({ id: "failed", issue: "failed" }),
   ];
   expect(remoteLiveSessionInfos(rows).map((row) => row.status)).toEqual(["retrying", "failed"]);
-  expect(remoteLiveAgents(rows).map((agent) => [agent.issue, agent.activity, agent.done])).toEqual([
+  expect(
+    remoteLiveAgents(rows, new Set(["failed"])).map((agent) => [
+      agent.issue,
+      agent.activity,
+      agent.done,
+    ]),
+  ).toEqual([
     ["retrying", "Retrying", false],
     ["failed", "Failed", true],
   ]);
+  // Once seen (no longer in unseenFinishedIds), a failed host session leaves Activity.
+  expect(remoteLiveAgents(rows).map((agent) => agent.id)).toEqual(["retry"]);
 });
 
 it("hides the host session a tab is creating until it is bound", () => {

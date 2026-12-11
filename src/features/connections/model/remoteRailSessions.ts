@@ -263,9 +263,7 @@ export function remoteLiveAgents(
       issue: listedSessionTurnStatus(row.session),
     }))
     .filter(
-      ({ session, wait, issue }) =>
-        issue === "failed" ||
-        issue === "usage-limited" ||
+      ({ session, wait }) =>
         session.needsInput ||
         session.status === "running" ||
         wait !== null ||

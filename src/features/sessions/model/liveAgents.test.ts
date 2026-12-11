@@ -312,6 +312,33 @@ describe("delegated child sessions", () => {
   });
 });
 
+describe("failed and usage-limited agents", () => {
+  it("shows failed and usage-limited sessions only while unseen, clearing them once looked at", () => {
+    const failed = chat("/repo", {
+      id: "failed",
+      blocks: [
+        { id: "u1", role: "user", text: "Fix it", ts: 1 },
+        { id: "e1", role: "system", notice: "error", text: "Provider error", ts: 2 },
+      ],
+    });
+    const limited = chat("/repo", {
+      id: "limited",
+      usageLimit: {} as Session["usageLimit"],
+    });
+    expect(
+      liveAgentsFromSessions([failed, limited], new Set(["failed", "limited"])).map((agent) => [
+        agent.id,
+        agent.issue,
+        agent.done,
+      ]),
+    ).toEqual([
+      ["limited", "usage-limited", true],
+      ["failed", "failed", true],
+    ]);
+    expect(liveAgentsFromSessions([failed, limited], new Set())).toEqual([]);
+  });
+});
+
 describe("waiting agents", () => {
   const link = JSON.stringify({
     parentSessionId: "parent",
