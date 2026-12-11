@@ -1272,48 +1272,52 @@ export function UsageOverview({
                     open={showDetails}
                     onOpenChange={setShowDetails}
                   >
-                    <div role="group" aria-label={t("Chart metric")} className="usage-metrics">
-                      {(["input", "output", "cacheRead", "cacheWrite"] as UsageMetric[]).map(
-                        metricTile,
-                      )}
-                    </div>
-                    <Text
-                      as="div"
-                      size="caption"
-                      tone="muted"
-                      leading="inherit"
-                      className="usage-facts"
-                    >
-                      <span>
-                        {t("Cache hit rate")}{" "}
-                        <Text as="b" size="inherit" tone="primary" weight="medium">
-                          {inputTotal
-                            ? formatUsagePercent((totals.cacheRead / inputTotal) * 100)
-                            : "—"}
+                    {showDetails ? (
+                      <>
+                        <div role="group" aria-label={t("Chart metric")} className="usage-metrics">
+                          {(["input", "output", "cacheRead", "cacheWrite"] as UsageMetric[]).map(
+                            metricTile,
+                          )}
+                        </div>
+                        <Text
+                          as="div"
+                          size="caption"
+                          tone="muted"
+                          leading="inherit"
+                          className="usage-facts"
+                        >
+                          <span>
+                            {t("Cache hit rate")}{" "}
+                            <Text as="b" size="inherit" tone="primary" weight="medium">
+                              {inputTotal
+                                ? formatUsagePercent((totals.cacheRead / inputTotal) * 100)
+                                : "—"}
+                            </Text>
+                          </span>
+                          <span>
+                            {t("Cache savings")}{" "}
+                            <Text as="b" size="inherit" tone="primary" weight="medium">
+                              {unpriced.length ? "≥ " : ""}
+                              {formatMetric(cacheSavings, "cost")}
+                            </Text>
+                          </span>
+                          <span>
+                            {t("Active days")}{" "}
+                            <Text as="b" size="inherit" tone="primary" weight="medium">
+                              {activeDays}
+                            </Text>
+                          </span>
+                          <span>
+                            {t("Cost per active day")}{" "}
+                            <Text as="b" size="inherit" tone="primary" weight="medium">
+                              {activeDays
+                                ? `${unpriced.length ? "≥ " : ""}${formatMetric(totals.cost / activeDays, "cost")}`
+                                : "—"}
+                            </Text>
+                          </span>
                         </Text>
-                      </span>
-                      <span>
-                        {t("Cache savings")}{" "}
-                        <Text as="b" size="inherit" tone="primary" weight="medium">
-                          {unpriced.length ? "≥ " : ""}
-                          {formatMetric(cacheSavings, "cost")}
-                        </Text>
-                      </span>
-                      <span>
-                        {t("Active days")}{" "}
-                        <Text as="b" size="inherit" tone="primary" weight="medium">
-                          {activeDays}
-                        </Text>
-                      </span>
-                      <span>
-                        {t("Cost per active day")}{" "}
-                        <Text as="b" size="inherit" tone="primary" weight="medium">
-                          {activeDays
-                            ? `${unpriced.length ? "≥ " : ""}${formatMetric(totals.cost / activeDays, "cost")}`
-                            : "—"}
-                        </Text>
-                      </span>
-                    </Text>
+                      </>
+                    ) : null}
                   </Disclosure>
                 </div>
               )}

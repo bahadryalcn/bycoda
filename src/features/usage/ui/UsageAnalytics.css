@@ -95,16 +95,13 @@
   grid-column: 1 / -1;
 }
 .usage-page .usage-active-time .usage-active-metrics {
-  grid-template-columns: repeat(4, minmax(6.5rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
   gap: var(--ui-space-2) var(--ui-space-4);
 }
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .usage-page .usage-active-time {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-2);
-  }
-  .usage-page .usage-active-time .usage-active-metrics {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
   }
 }
 .usage-metrics {

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.59]
+
+### Added
+
+- Added live DevTools profile import for app-bound Chromium browsers with remote debugging setup guidance.
+- Added Antigravity account limits support and unified the Limits tab with the sidebar's shared quota cache.
+- Added Bykit global setup auto-sync, session `--cwd` binding, and MCP/hook policy enforcement.
+
+### Changed
+
+- Simplified Usage & limits screens: capped Recorded sessions to the top 50 highest-usage sessions with single-line tabular rows, made Active time a compact strip, added removable active-filter chips, and added a one-click Back to all days control for heatmap drilldowns.
+- Folded temporary worktree and repository subfolder paths into their parent projects in the Host usage ledger and cleaned up unnamed account labels.
+
+### Fixed
+
+- Fixed Host SQLite writer-lock starvation during usage ledger indexing and pruning by eliminating quadratic session joins, chunking file writes, bounding refresh waits, and short-circuiting empty retention prunes.
+- Kept unpriced and duration-only providers visible in Usage breakdowns and preserved real Grok quota error details under Details.
+- Improved provider inbox sync, GitHub check handling, and account style persistence.
+
 ## [0.7.58]
 
 ### Added
