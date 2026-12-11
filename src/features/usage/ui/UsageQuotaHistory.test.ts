@@ -97,6 +97,17 @@ it("shows distinct accounts together by default and obeys provider/account filte
     await render([], ["codex:default"]);
     expect(host.querySelectorAll(".usage-quota-point")).toHaveLength(1);
     expect(host.querySelector("tbody")?.textContent).toContain("Codex · Personal");
+    history.push({
+      at: 150,
+      account: "antigravity:default",
+      kind: "session",
+      used: 35,
+      minutes: 300,
+      resetsAt: null,
+    });
+    await render(["antigravity"], ["antigravity:default"]);
+    expect(legend()).toEqual(["Antigravity · Default account35%"]);
+    expect(host.querySelector("tbody")?.textContent).toContain("Antigravity · Default account");
   } finally {
     await act(async () => root.unmount());
     host.remove();

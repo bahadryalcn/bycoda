@@ -192,6 +192,8 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     test.setTimeout(180_000);
     await page.setViewportSize({ width, height: 1000 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    const verifyLoop = theme === "dark" && width === 1280;
+    if (verifyLoop) await page.clock.install();
     await page.route("http://background-preview.test/**", async (route) => {
       const token = new URL(route.request().url()).pathname.split("/")[1];
       const source = await page.evaluate(
@@ -233,9 +235,26 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
       .poll(() => game.getAttribute("data-lanterns"), { timeout: 12_000 })
       .toMatch(/[1-4]/);
     await studio.screenshot({ path: `${output}/lantern-relay-${theme}-${width}.png` });
-    if (theme === "dark" && width === 1280) {
-      await expect(game).toHaveAttribute("data-laps", "1", { timeout: 20_000 });
-      await expect(game).toHaveAttribute("data-lanterns", "0", { timeout: 5_000 });
+    if (verifyLoop) {
+      // Advance animation frames independently of the runner's rendering speed.
+      await expect
+        .poll(
+          async () => {
+            await page.clock.runFor(1_000);
+            return game.getAttribute("data-laps");
+          },
+          { timeout: 20_000 },
+        )
+        .toBe("1");
+      await expect
+        .poll(
+          async () => {
+            await page.clock.runFor(500);
+            return game.getAttribute("data-lanterns");
+          },
+          { timeout: 5_000 },
+        )
+        .toBe("0");
       await page.emulateMedia({ reducedMotion: "reduce" });
       await expect(
         studio.getByText("Your system asks for reduced motion, so this stays still."),

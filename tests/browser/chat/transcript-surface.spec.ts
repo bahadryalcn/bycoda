@@ -825,12 +825,9 @@ test.describe("surface modes", () => {
     const row = reply.locator("[data-transcript-actions-row]").first();
     await page.mouse.move(0, 0);
     await expect(row).toHaveCSS("opacity", "0");
-    // The transcript follows its tail until a real wheel gesture leaves it, so reach the first
-    // reply the way a reader does instead of scrolling the page programmatically.
-    await page.mouse.move(640, 300);
-    await page.mouse.wheel(0, -4000);
-    await expect(reply).toBeInViewport();
-    await reply.hover({ position: { x: 20, y: 20 } });
+    await scrollToAsReader(page, row, true);
+    const target = (await row.boundingBox())!;
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
     await expect(row).toHaveCSS("opacity", "1");
   });
 
@@ -840,10 +837,9 @@ test.describe("surface modes", () => {
     const row = reply.locator("[data-transcript-actions-row]").first();
     await page.mouse.move(0, 0);
     await expect(row).toHaveCSS("opacity", "0.4");
-    await page.mouse.move(640, 300);
-    await page.mouse.wheel(0, -4000);
-    await expect(reply).toBeInViewport();
-    await reply.hover({ position: { x: 20, y: 20 } });
+    await scrollToAsReader(page, row, true);
+    const target = (await row.boundingBox())!;
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
     await expect(row).toHaveCSS("opacity", "1");
   });
 

@@ -80,6 +80,7 @@ export function opencodeConfigContent(
   external: ExternalMcp | undefined,
   version: 1 | 2 = 1,
   bykitMcp?: BykitMcpLaunch,
+  suppressBykit = false,
 ): string | undefined {
   const mcp: Record<string, unknown> = {};
   for (const name of [
@@ -111,6 +112,14 @@ export function opencodeConfigContent(
       command: [bykitMcp.command, ...bykitMcp.args],
       ...(version === 2 ? {} : { enabled: true }),
     };
+  } else if (suppressBykit && !hasBykitConflict) {
+    // Explicitly mask any global `~/.config/opencode/opencode.json` `mcp.bykit` entry when
+    // Bycoda disables bykit for this session (setting off, nativeReadOnly, or bycodaMcpOnly).
+    mcp[BYKIT_MCP_SERVER_NAME] = {
+      type: "local",
+      command: ["bycoda-hub-hosted"],
+      ...(version === 2 ? { disabled: true } : { enabled: false }),
+    };
   }
   return Object.keys(mcp).length
     ? JSON.stringify({ mcp: version === 2 ? { servers: mcp } : mcp })
@@ -125,9 +134,12 @@ export function opencodeLaunchEnv(
   autoCompact?: "on" | "off",
   version: 1 | 2 = 1,
   bykitMcp?: BykitMcpLaunch,
+  suppressBykit = false,
 ): Record<string, string> | undefined {
   const content =
-    external || bykitMcp ? opencodeConfigContent(external, version, bykitMcp) : undefined;
+    external || bykitMcp || suppressBykit
+      ? opencodeConfigContent(external, version, bykitMcp, suppressBykit)
+      : undefined;
   if (autoCompact === "on" || autoCompact === "off") {
     const merged = JSON.stringify({
       ...(content ? JSON.parse(content) : {}),
@@ -356,16 +368,21 @@ export function codexBycodaOnlyMcpConfig(
 
 type ModelSettings = Readonly<Record<string, string>> | undefined;
 
-/** Whether a Codex thread needs per-thread MCP overrides (hub disables or a delegated child). */
-export function codexThreadMcpNeeded(external: ExternalMcp | undefined, settings: ModelSettings) {
-  return bycodaMcpOnly(settings) || Boolean(external?.disable.codex.length);
+/** Whether a Codex thread needs per-thread MCP overrides (hub disables, bykit suppression, or a delegated child). */
+export function codexThreadMcpNeeded(
+  external: ExternalMcp | undefined,
+  settings: ModelSettings,
+  suppressBykit = false,
+) {
+  return bycodaMcpOnly(settings) || suppressBykit || Boolean(external?.disable.codex.length);
 }
 
-/** Codex per-thread MCP overrides: hub disables, plus every non-bycoda server for a delegated child. */
+/** Codex per-thread MCP overrides: hub disables, optional bykit suppression, plus every non-bycoda server for a delegated child. */
 export function codexThreadMcpConfig(
   external: ExternalMcp | undefined,
   config: Record<string, unknown>,
   settings: ModelSettings,
+  suppressBykit = false,
 ): Record<string, unknown> {
   const servers = isRecord(config.mcp_servers) ? config.mcp_servers : {};
   const advisor =
@@ -374,6 +391,9 @@ export function codexThreadMcpConfig(
     "bycoda-conversation" in servers;
   return {
     ...(external ? codexExternalMcpConfig(external, config) : {}),
+    ...(suppressBykit && isRecord(servers[BYKIT_MCP_SERVER_NAME])
+      ? { [`mcp_servers.${BYKIT_MCP_SERVER_NAME}.enabled`]: false }
+      : {}),
     ...(bycodaMcpOnly(settings)
       ? codexBycodaOnlyMcpConfig(
           config,

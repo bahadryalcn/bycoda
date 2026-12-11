@@ -16738,5 +16738,7 @@
   "own {p0}": "свои {p0}",
   "Whole period": "Весь период",
   "Usage is limited to its newest records. Select a shorter interval.": "Данные об использовании ограничены самыми новыми записями. Выберите более короткий интервал.",
-  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Сессии и их субагенты берутся из журнала использования Host. Итоги родительской сессии включают её субагентов; собственное время агента их не учитывает."
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Сессии и их субагенты берутся из журнала использования Host. Итоги родительской сессии включают её субагентов; собственное время агента их не учитывает.",
+  "Top {p0}": "Топ {p0}",
+  "Back to all days": "Вернуться ко всем дням"
 }

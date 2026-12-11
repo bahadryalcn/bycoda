@@ -68,6 +68,7 @@ for (const { theme, width } of themeByWidth([320, 800, 1280]))
     ] as const) {
       const block = page.getByRole("button", { name }).last();
       await expect(block).toBeVisible();
+      if (kind === "sent") await scrollToAsReader(page, block);
       await settled(page);
       await page.screenshot({
         path: `temp/verification/code-terminal-1114/${theme}-${width}-${kind}-block.png`,

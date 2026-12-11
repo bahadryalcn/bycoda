@@ -10,10 +10,13 @@ import {
 import { parseClaudeLine, parseCodexLine, sessionOf, type CodexCarry } from "./cost-scan";
 import { withLedgerTransaction, type LedgerDb } from "./ledger-schema";
 import {
+  createUsageProjectResolver,
   migrateCliUsageIdentities,
+  migrateUsageProjects,
   pruneUsageLedger,
   upsertUsageEvents,
   type UsageEventInput,
+  type UsageProjectResolver,
 } from "./ledger-store";
 
 export type CliAccountRoot = {
@@ -41,6 +44,12 @@ type ScanCarry = {
 
 const running = new WeakMap<LedgerDb, Promise<IndexResult>>();
 type IndexResult = { filesScanned: number; eventsUpserted: number };
+const RETENTION_MS = USAGE_LEDGER_RETENTION_DAYS * 86_400_000;
+const INDEX_BATCH_SIZE = 500;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise<void>((resolve) => setImmediate(resolve));
+}
 
 function disappeared(error: unknown) {
   return (error as NodeJS.ErrnoException).code === "ENOENT";
@@ -81,6 +90,7 @@ async function readEvents(
   codex: CodexCarry,
   start: number,
   size: number,
+  projects: UsageProjectResolver,
 ) {
   const events: UsageEventInput[] = [];
   const compressed = !path.endsWith(".jsonl");
@@ -120,7 +130,7 @@ async function readEvents(
       accountLabel: account.label,
       accountKind: account.kind,
       model,
-      project,
+      project: projects.resolve(project),
       sessionId,
       providerSessionId: parent ?? sessionId,
       parentSessionId: parent,
@@ -181,7 +191,13 @@ async function readEvents(
   }
 }
 
-async function indexFile(db: LedgerDb, path: string, account: CliAccountRoot, nowMs: number) {
+async function indexFile(
+  db: LedgerDb,
+  path: string,
+  account: CliAccountRoot,
+  nowMs: number,
+  projects: UsageProjectResolver,
+) {
   const file = await stat(path);
   if (file.mtimeMs < nowMs - USAGE_LEDGER_RETENTION_DAYS * 86_400_000) return null;
   const checkpoint = (await db
@@ -206,6 +222,7 @@ async function indexFile(db: LedgerDb, path: string, account: CliAccountRoot, no
     codex,
     append ? checkpoint.byte_offset : 0,
     file.size,
+    projects,
   );
   const after = await stat(path);
   if (
@@ -217,9 +234,10 @@ async function indexFile(db: LedgerDb, path: string, account: CliAccountRoot, no
   )
     return null;
 
-  return withLedgerTransaction(db, async () => {
-    const count = await upsertUsageEvents(db, events, nowMs);
-    const carry: ScanCarry = { codex, identity, label: account.label, kind: account.kind };
+  const retained = events.filter((event) => event.timestampMs >= nowMs - RETENTION_MS);
+  const distinctCount = new Set(retained.map((event) => event.eventKey)).size;
+  const carry: ScanCarry = { codex, identity, label: account.label, kind: account.kind };
+  const saveCheckpoint = async () => {
     await db
       .prepare(`
       INSERT INTO usage_scan_checkpoints
@@ -240,7 +258,28 @@ async function indexFile(db: LedgerDb, path: string, account: CliAccountRoot, no
         JSON.stringify(carry),
         nowMs,
       );
-    return count;
+  };
+
+  if (retained.length <= INDEX_BATCH_SIZE) {
+    return withLedgerTransaction(db, async () => {
+      if (retained.length) await upsertUsageEvents(db, retained, nowMs);
+      await saveCheckpoint();
+      return distinctCount;
+    });
+  }
+
+  // Commit large files in bounded writer scopes and yield between batches so interactive
+  // Host RPCs are not starved behind a single multi-thousand-event transaction.
+  let index = 0;
+  for (; index + INDEX_BATCH_SIZE < retained.length; index += INDEX_BATCH_SIZE) {
+    await upsertUsageEvents(db, retained.slice(index, index + INDEX_BATCH_SIZE), nowMs);
+    await yieldToEventLoop();
+  }
+  const finalBatch = retained.slice(index);
+  return withLedgerTransaction(db, async () => {
+    if (finalBatch.length) await upsertUsageEvents(db, finalBatch, nowMs);
+    await saveCheckpoint();
+    return distinctCount;
   });
 }
 
@@ -248,8 +287,10 @@ async function indexAccounts(
   db: LedgerDb,
   accounts: readonly CliAccountRoot[],
   nowMs: number,
+  projects: UsageProjectResolver,
 ): Promise<IndexResult> {
   await migrateCliUsageIdentities(db, nowMs);
+  await migrateUsageProjects(db, projects, nowMs);
   const seen = new Set<string>();
   const result = { filesScanned: 0, eventsUpserted: 0 };
   for (const account of accounts) {
@@ -258,28 +299,28 @@ async function indexAccounts(
         if (seen.has(path)) continue;
         seen.add(path);
         try {
-          const events = await indexFile(db, path, account, nowMs);
+          const events = await indexFile(db, path, account, nowMs, projects);
           if (events === null) continue;
           result.filesScanned++;
           result.eventsUpserted += events;
+          await yieldToEventLoop();
         } catch (error) {
           if (!disappeared(error)) throw error;
         }
       }
     }
   }
+  const pruned = await db
+    .prepare("SELECT value FROM usage_ledger_meta WHERE key = 'last_pruned_at'")
+    .get();
+  const shouldPrune = !pruned || nowMs - Number(pruned.value) >= 3_600_000;
+  if (shouldPrune) await pruneUsageLedger(db, nowMs);
   await withLedgerTransaction(db, async () => {
     const meta = db.prepare(`
       INSERT INTO usage_ledger_meta (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `);
-    const pruned = await db
-      .prepare("SELECT value FROM usage_ledger_meta WHERE key = 'last_pruned_at'")
-      .get();
-    if (!pruned || nowMs - Number(pruned.value) >= 3_600_000) {
-      await pruneUsageLedger(db, nowMs);
-      await meta.run("last_pruned_at", String(nowMs));
-    }
+    if (shouldPrune) await meta.run("last_pruned_at", String(nowMs));
     await meta.run("last_indexed_at", String(nowMs));
   });
   return result;
@@ -289,12 +330,14 @@ export async function indexCliLogsIncremental(
   db: LedgerDb,
   accounts: readonly CliAccountRoot[],
   nowMs = Date.now(),
+  /** Folds worktree and sub-folder working directories into their repository. */
+  projects: UsageProjectResolver = createUsageProjectResolver([]),
 ): Promise<IndexResult> {
   const previous = running.get(db);
   // Serialize file checkpoints without holding the Host writer scope across filesystem work.
   const scan = previous
-    ? previous.catch(() => undefined).then(() => indexAccounts(db, accounts, nowMs))
-    : indexAccounts(db, accounts, nowMs);
+    ? previous.catch(() => undefined).then(() => indexAccounts(db, accounts, nowMs, projects))
+    : indexAccounts(db, accounts, nowMs, projects);
   running.set(db, scan);
   try {
     return await scan;

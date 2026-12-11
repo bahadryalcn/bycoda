@@ -49,20 +49,24 @@ export class GithubChecks {
     const { owner, name } = repoParts(repo);
     if (!isSha(sha)) throw pullRequestError("FAILED", "Not a commit SHA");
     const base = `/repos/${owner}/${name}/commits/${sha}`;
-    const runs: unknown[] = [];
-    for (let page = 1; page <= CHECK_RUN_PAGES; page += 1) {
-      const body = await this.http.rest<{ total_count?: number; check_runs?: unknown[] }>(
-        `${base}/check-runs`,
-        { ...options, query: { filter: "latest", per_page: 100, page } },
-      );
-      const entries = Array.isArray(body?.check_runs) ? body.check_runs : [];
-      runs.push(...entries);
-      if (entries.length < 100 || runs.length >= (body?.total_count ?? 0)) break;
-    }
-    const statuses = await this.http.rest<unknown>(`${base}/status`, {
+    const checkRuns = (async () => {
+      const runs: unknown[] = [];
+      for (let page = 1; page <= CHECK_RUN_PAGES; page += 1) {
+        const body = await this.http.rest<{ total_count?: number; check_runs?: unknown[] }>(
+          `${base}/check-runs`,
+          { ...options, query: { filter: "latest", per_page: 100, page } },
+        );
+        const entries = Array.isArray(body?.check_runs) ? body.check_runs : [];
+        runs.push(...entries);
+        if (entries.length < 100 || runs.length >= (body?.total_count ?? 0)) break;
+      }
+      return runs;
+    })();
+    const statusPromise = this.http.rest<unknown>(`${base}/status`, {
       ...options,
       query: { per_page: 100 },
     });
+    const [runs, statuses] = await Promise.all([checkRuns, statusPromise]);
     return [...parseRestCheckRuns(runs, required), ...parseRestStatuses(statuses, required)];
   }
 

@@ -16738,5 +16738,7 @@
   "own {p0}": "자체 {p0}",
   "Whole period": "전체 기간",
   "Usage is limited to its newest records. Select a shorter interval.": "사용량은 가장 최근 기록으로 제한됩니다. 더 짧은 기간을 선택하세요.",
-  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "세션과 서브에이전트는 Host 사용량 원장에서 가져옵니다. 상위 세션의 합계에는 서브에이전트가 포함되며, 자체 에이전트 시간에는 포함되지 않습니다."
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "세션과 서브에이전트는 Host 사용량 원장에서 가져옵니다. 상위 세션의 합계에는 서브에이전트가 포함되며, 자체 에이전트 시간에는 포함되지 않습니다.",
+  "Top {p0}": "상위 {p0}",
+  "Back to all days": "모든 날짜로 돌아가기"
 }

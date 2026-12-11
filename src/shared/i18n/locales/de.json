@@ -16738,5 +16738,7 @@
   "own {p0}": "eigene {p0}",
   "Whole period": "Gesamter Zeitraum",
   "Usage is limited to its newest records. Select a shorter interval.": "Die Nutzung ist auf die neuesten Datensätze begrenzt. Wähle ein kürzeres Intervall.",
-  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sitzungen und ihre Subagenten stammen aus dem Host-Nutzungsprotokoll. Die Summen einer übergeordneten Sitzung enthalten ihre Subagenten; die eigene Agentenzeit schließt sie aus."
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sitzungen und ihre Subagenten stammen aus dem Host-Nutzungsprotokoll. Die Summen einer übergeordneten Sitzung enthalten ihre Subagenten; die eigene Agentenzeit schließt sie aus.",
+  "Top {p0}": "Top {p0}",
+  "Back to all days": "Zurück zu allen Tagen"
 }

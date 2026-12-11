@@ -1,5 +1,10 @@
 import { HARNESSES, HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
-import type { UsageSessionMetrics, UsageSessionTreeNode, sessionUsage } from "./usageAnalytics";
+import type {
+  UsageMetric,
+  UsageSessionMetrics,
+  UsageSessionTreeNode,
+  sessionUsage,
+} from "./usageAnalytics";
 
 /**
  * Session titles are stored as "<harness> · <title>". The icon already names the provider, so the
@@ -74,4 +79,43 @@ export function recordedSessionTreeRows(
       children: recordedSessionTreeRows(node.children),
     };
   });
+}
+
+/** Sessions listed in Usage; a long window can hold thousands, and only the heaviest matter. */
+export const TOP_SESSION_LIMIT = 50;
+
+/** The highest-usage top-level sessions first (selected metric, then agent time, then tokens). */
+export function topRecordedSessionTreeRows(
+  rows: readonly RecordedSessionTreeRow[],
+  metric: UsageMetric,
+  limit = TOP_SESSION_LIMIT,
+): RecordedSessionTreeRow[] {
+  const value = (row: RecordedSessionTreeRow, key: UsageMetric) => row[key] ?? -1;
+  const byUsage = (a: RecordedSessionTreeRow, b: RecordedSessionTreeRow) =>
+    value(b, metric) - value(a, metric) ||
+    value(b, "duration") - value(a, "duration") ||
+    value(b, "tokens") - value(a, "tokens");
+  const sorted = (list: readonly RecordedSessionTreeRow[]): RecordedSessionTreeRow[] =>
+    [...list].sort(byUsage).map((row) => ({ ...row, children: sorted(row.children) }));
+  return sorted(rows).slice(0, limit);
+}
+
+/** Raw ids ("account-<uuid>", a bare UUID) are not names a person chose. */
+const RAW_ACCOUNT_ID =
+  /^(?:account[-_:])?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{4,12}[0-9a-f-]*$/i;
+
+/**
+ * Quiet account text for a row: the owner-chosen account name and the account kind, each once.
+ * A raw id is dropped, and the default "Personal" kind or a kind repeating the name adds nothing.
+ */
+export function sessionAccountParts(
+  row: Pick<RecordedSessionTreeRow, "accountLabel" | "accountKind" | "accountKindLabel">,
+): { account: string | null; kind: string | null } {
+  const name = row.accountLabel.trim();
+  const account = name && !RAW_ACCOUNT_ID.test(name) ? name : null;
+  const kind =
+    row.accountKind === "personal" || row.accountKindLabel.toLowerCase() === account?.toLowerCase()
+      ? null
+      : row.accountKindLabel;
+  return { account, kind };
 }

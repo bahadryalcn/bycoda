@@ -38,7 +38,7 @@ export function hostUsageLimitsDeps(environmentId: string): LimitsDeps {
         if (desktop.status !== "ok")
           return {
             status: desktop.status === "unavailable" ? "unavailable" : "error",
-            error: desktop.reason === "signedOut" ? "Grok not signed in" : "Grok usage unavailable",
+            error: desktop.error?.trim() ? desktop.error : "Grok usage unavailable",
             reason: desktop.reason,
           };
         const windows = (["weekly", "monthly"] as const).flatMap((kind) =>

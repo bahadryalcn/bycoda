@@ -16738,5 +16738,7 @@
   "own {p0}": "{p0} propri",
   "Whole period": "Intero periodo",
   "Usage is limited to its newest records. Select a shorter interval.": "L'utilizzo è limitato ai record più recenti. Seleziona un intervallo più breve.",
-  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sessioni e relativi subagenti provengono dal registro di utilizzo dell'Host. I totali di una sessione padre includono i suoi subagenti; il tempo proprio dell'agente li esclude."
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "Sessioni e relativi subagenti provengono dal registro di utilizzo dell'Host. I totali di una sessione padre includono i suoi subagenti; il tempo proprio dell'agente li esclude.",
+  "Top {p0}": "Primi {p0}",
+  "Back to all days": "Torna a tutti i giorni"
 }

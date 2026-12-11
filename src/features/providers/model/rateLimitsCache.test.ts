@@ -10,6 +10,7 @@ import {
   loadFreshRateLimits,
   loadPolledRateLimits,
   loadRateLimits,
+  QUOTA_POLL_MS,
   refreshClaudeQuotaOnce,
 } from "./rateLimitsCache";
 
@@ -300,6 +301,47 @@ it("shares a recent read instead of asking the provider again", async () => {
   await loadFreshRateLimits("claude", "default", 60_000);
   expect(fetchClaude).toHaveBeenCalledTimes(2);
 });
+
+it.each(["grok", "antigravity"] as const)(
+  "shares the sidebar's %s request and reading with Limits",
+  async (provider) => {
+    hostQuota.read.mockClear();
+    const visible = () => true;
+    let complete!: (reading: ProviderRateLimits) => void;
+    hostQuota.read.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+    );
+    const sidebar = loadPolledRateLimits(provider, "default", visible);
+    const limits = loadPolledRateLimits(provider, "default", visible);
+    expect(limits).toBe(sidebar);
+    const reading = { ...usage(45), provider };
+    complete(reading);
+    await sidebar;
+    expect(await loadPolledRateLimits(provider, "default", visible)).toBe(
+      getCachedRateLimits(provider),
+    );
+    expect(hostQuota.read).toHaveBeenCalledTimes(1);
+    expect(hostQuota.read).toHaveBeenLastCalledWith(
+      provider,
+      "default",
+      "read",
+      QUOTA_POLL_MS[provider],
+    );
+
+    vi.setSystemTime(Date.now() + QUOTA_POLL_MS[provider]);
+    hostQuota.read.mockResolvedValueOnce({ ...reading, updatedAt: Date.now() });
+    await loadPolledRateLimits(provider, "default", visible);
+    expect(hostQuota.read).toHaveBeenCalledTimes(2);
+    expect(hostQuota.read).toHaveBeenLastCalledWith(
+      provider,
+      "default",
+      "read",
+      QUOTA_POLL_MS[provider],
+    );
+  },
+);
 
 it("shares pending reads and does not bypass quota backoff for an automatic freshness check", async () => {
   let finish!: (value: ProviderRateLimits) => void;

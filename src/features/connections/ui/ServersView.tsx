@@ -3,12 +3,13 @@ import { LiveText } from "../../../shared/ui/LiveText";
 import { Text } from "../../../shared/ui/Text";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { Activity, useLayoutEffect, useRef, useState } from "react";
+import { Activity, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { registerSshWorkspaceCatalog } from "../model/sshMobileWorkspaceControl";
 import { ToolHeader } from "../../../app/shell/ToolNavigation";
 import { OverlayNav } from "../../../app/shell/TitleBar";
 import { WindowControls } from "../../../app/shell/WindowControls";
 import { IS_MAC } from "../../../platform/tauri/platform";
+import { useRetainedScroll } from "../../../shared/hooks/useRetainedScroll";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
 import { errorText } from "../../../shared/lib/errors";
@@ -180,13 +181,15 @@ export function ServersView({
     "servers:selected",
     undefined,
   );
-  const [scrollTop, setScrollTop] = useRetainedState("servers:scroll", 0);
   const list = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (list.current) list.current.scrollTop = scrollTop;
-    // Restore after mounting or after the canonical records finish loading.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
+  const retainListScroll = useRetainedScroll<HTMLDivElement>("servers:catalog", { ready: loaded });
+  const setList = useCallback(
+    (node: HTMLDivElement | null) => {
+      list.current = node;
+      retainListScroll(node);
+    },
+    [retainListScroll],
+  );
   const query = search.trim().toLocaleLowerCase();
   const address = (server: ServerRecord) => {
     const endpoint = server.effectiveSshEndpoint ?? server.sshEndpoint;
@@ -629,8 +632,7 @@ export function ServersView({
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col @min-[44rem]/servers:flex-row">
         <div
-          ref={list}
-          onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+          ref={setList}
           className={[
             "servers-catalog min-h-0 min-w-0 flex-1 overflow-y-auto p-2 @min-[44rem]/servers:p-3",
             // An empty or fully filtered catalog centers its state in the free space.

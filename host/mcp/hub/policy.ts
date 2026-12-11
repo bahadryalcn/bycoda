@@ -34,6 +34,18 @@ export function isLegacyControlClient(definition: HubDefinitionLike): boolean {
 }
 
 /**
+ * Bykit's read-only MCP server is wired per session by the Host (`resolveBykitMcpLaunch`) so each
+ * session binds to its own workspace `--cwd`. Keeping global `bykit setup --global` entries out of
+ * the generic MCP Hub prevents the Hub from disabling or proxying Bykit behind on-demand discovery.
+ */
+export function isManagedBykitServer(definition: HubDefinitionLike): boolean {
+  if (definition.kind !== "stdio" || !definition.command) return false;
+  const base = (definition.command.replaceAll("\\", "/").split("/").pop() ?? "").toLowerCase();
+  if (base !== "bykit" && base !== "bykit.exe") return false;
+  return (definition.args ?? []).includes("mcp");
+}
+
+/**
  * Servers that keep no per-client state. Matched on the whole connection name only: a fragment of
  * the launch command proves nothing about what runs.
  */

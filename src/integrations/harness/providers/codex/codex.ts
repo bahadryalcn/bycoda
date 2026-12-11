@@ -1171,16 +1171,18 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     });
     await startupRpc.notify("initialized", undefined);
 
-    const externalMcp = (await conversationToolsBridge(input.sessionId))?.externalMcp;
+    const bridge = await conversationToolsBridge(input.sessionId);
+    const externalMcp = bridge?.externalMcp;
+    const suppressBykit = Boolean(bridge) && !bridge?.bykitMcp;
     let mcpConfig: Record<string, unknown> | undefined;
-    if (codexThreadMcpNeeded(externalMcp, input.modelSettings)) {
+    if (codexThreadMcpNeeded(externalMcp, input.modelSettings, suppressBykit)) {
       const result = await startupRpc.request("config/read", {
         includeLayers: false,
         cwd: input.cwd,
       });
       const config = asRecord(asRecord(result)?.config);
       if (!config) throw new Error("Codex did not return its effective MCP configuration");
-      mcpConfig = codexThreadMcpConfig(externalMcp, config, input.modelSettings);
+      mcpConfig = codexThreadMcpConfig(externalMcp, config, input.modelSettings, suppressBykit);
     }
     let skillConfig: Record<string, unknown> | undefined;
     if (input.skillPolicy) {

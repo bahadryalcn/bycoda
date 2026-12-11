@@ -256,6 +256,90 @@ describe("GithubProvider reads", () => {
     );
   });
 
+  it("starts PR metadata and files requests concurrently in diff, and commit files/patch concurrently", async () => {
+    const started: string[] = [];
+    let releasePull!: () => void;
+    let releaseFiles!: () => void;
+    let releaseCommitJson!: () => void;
+    let releaseCommitDiff!: () => void;
+    const pullGate = new Promise<void>((resolve) => {
+      releasePull = resolve;
+    });
+    const filesGate = new Promise<void>((resolve) => {
+      releaseFiles = resolve;
+    });
+    const commitJsonGate = new Promise<void>((resolve) => {
+      releaseCommitJson = resolve;
+    });
+    const commitDiffGate = new Promise<void>((resolve) => {
+      releaseCommitDiff = resolve;
+    });
+    const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const accept = new Headers(init?.headers).get("accept") ?? "";
+      started.push(`${url.pathname}:${accept.includes("diff") ? "diff" : "json"}`);
+      if (url.pathname === "/repos/acme/widgets/pulls/42") {
+        await pullGate;
+        return Response.json({ head: { sha: HEAD }, base: { sha: BASE } });
+      }
+      if (url.pathname === "/repos/acme/widgets/pulls/42/files") {
+        await filesGate;
+        return Response.json([]);
+      }
+      if (url.pathname === `/repos/acme/widgets/compare/${BASE}...${HEAD}`) {
+        return new Response("diff --git a/a.ts b/a.ts\n", { status: 200 });
+      }
+      if (url.pathname === `/repos/acme/widgets/commits/${HEAD}`) {
+        if (accept.includes("diff")) {
+          await commitDiffGate;
+          return new Response("diff --git a/c.ts b/c.ts\n", { status: 200 });
+        }
+        await commitJsonGate;
+        return Response.json({ parents: [{ sha: BASE }], files: [] });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    const http = new GithubHttp({
+      token: { get: async () => "token", invalidate: () => undefined },
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      now: () => NOW,
+      quota: new GithubQuota(() => NOW),
+    });
+    const provider = new GithubProvider({ http, now: () => NOW });
+
+    const prDiffPromise = provider.diff(ref);
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    expect(started).toEqual([
+      "/repos/acme/widgets/pulls/42:json",
+      "/repos/acme/widgets/pulls/42/files:json",
+    ]);
+    releasePull();
+    releaseFiles();
+    const prDiff = await prDiffPromise;
+    expect(prDiff).toMatchObject({
+      headSha: HEAD,
+      baseSha: BASE,
+      patch: "diff --git a/a.ts b/a.ts\n",
+    });
+
+    started.length = 0;
+    const commitDiffPromise = provider.diff(ref, { commit: HEAD });
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    expect(started).toEqual([
+      `/repos/acme/widgets/commits/${HEAD}:json`,
+      `/repos/acme/widgets/commits/${HEAD}:diff`,
+    ]);
+    releaseCommitJson();
+    releaseCommitDiff();
+    const commitDiff = await commitDiffPromise;
+    expect(commitDiff).toMatchObject({
+      headSha: HEAD,
+      baseSha: BASE,
+      commit: HEAD,
+      patch: "diff --git a/c.ts b/c.ts\n",
+    });
+  });
+
   it("reads the newest threads and each thread's newest comments, oldest first", async () => {
     const reply = (id: string, minute: number) => ({
       id,
@@ -605,5 +689,50 @@ describe("GithubProvider list and edit", () => {
     );
     await provider.editPullRequest(ref, { body: "" });
     expect(requests[0]).toMatchObject({ method: "PATCH", body: { body: "" } });
+  });
+
+  it("removes multiple labels concurrently, ignoring 404 and filtering out removed labels", async () => {
+    const started: string[] = [];
+    let releaseA!: () => void;
+    let releaseB!: () => void;
+    const gateA = new Promise<void>((resolve) => {
+      releaseA = resolve;
+    });
+    const gateB = new Promise<void>((resolve) => {
+      releaseB = resolve;
+    });
+    const fetch = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      const method = init?.method ?? "GET";
+      started.push(`${method} ${url.pathname}`);
+      if (method === "DELETE" && url.pathname.endsWith("/bug")) {
+        await gateA;
+        return Response.json([
+          { name: "wip", color: "fbca04" },
+          { name: "keep", color: "0e8a16" },
+        ]);
+      }
+      if (method === "DELETE" && url.pathname.endsWith("/wip")) {
+        await gateB;
+        return new Response('{"message":"Not Found"}', { status: 404 });
+      }
+      return new Response('{"message":"Not Found"}', { status: 404 });
+    });
+    const http = new GithubHttp({
+      token: { get: async () => "token", invalidate: () => undefined },
+      fetch: fetch as unknown as typeof globalThis.fetch,
+      now: () => NOW,
+      quota: new GithubQuota(() => NOW),
+    });
+    const provider = new GithubProvider({ http, now: () => NOW });
+    const removing = provider.setLabels(ref, "remove", ["bug", "wip"]);
+    await vi.waitFor(() => expect(started).toHaveLength(2));
+    expect(started).toEqual([
+      "DELETE /repos/acme/widgets/issues/42/labels/bug",
+      "DELETE /repos/acme/widgets/issues/42/labels/wip",
+    ]);
+    releaseA();
+    releaseB();
+    expect(await removing).toEqual([{ name: "keep", color: "0e8a16" }]);
   });
 });

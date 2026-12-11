@@ -182,12 +182,19 @@ describe("desktop provider inbox job bridge", () => {
       result: ["real"],
     });
   });
-  it("does not overload a native client with more than two simultaneous provider jobs", async () => {
+  it("caps a native client at six simultaneous provider jobs and refills freed slots", async () => {
     const { bridge } = setup();
     await bridge.beat("native", "desktop", { version: 1 });
-    for (let index = 0; index < 5; index++) await bridge.request("client", `read-${index}`, read);
-    expect((await bridge.beat("native", "desktop", { version: 1 })).jobs).toHaveLength(2);
+    for (let index = 0; index < 9; index++) await bridge.request("client", `read-${index}`, read);
+    const first = await bridge.beat("native", "desktop", { version: 1 });
+    expect(first.jobs).toHaveLength(6);
     expect((await bridge.beat("native", "desktop", { version: 1 })).jobs).toHaveLength(0);
+    const second = await bridge.beat("native", "desktop", {
+      version: 1,
+      replies: first.jobs.slice(0, 2).map((job) => ({ id: job.id, result: { ok: true } })),
+    });
+    expect(second.acked).toEqual(first.jobs.slice(0, 2).map((job) => job.id));
+    expect(second.jobs).toHaveLength(2);
   });
   it("drops a queued list the same device replaced, keeping other reads and other devices", async () => {
     const { bridge } = setup();

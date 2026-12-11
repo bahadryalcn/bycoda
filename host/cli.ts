@@ -713,13 +713,21 @@ Connect another computer using an SSH forward to the loopback port.`);
       return (await engine.runtimeToolCapabilities?.(found.session, "owner"))?.desktop === true;
     };
     const { resolveBykitMcpLaunch } = await import("./bykit/bykit-mcp");
+    const { readBykitEnabled } = await import("./bykit/bykit-hint");
     const { bycodaMcpOnly, nativeReadOnly } =
       await import("../src/integrations/harness/core/nativeToolLimits");
     backend.bykitMcp = async (sessionId) => {
       const found = await store.session(sessionId.replace(/#\d+$/, "")).catch(() => undefined);
       const settings = found?.session.modelSettings;
       if (nativeReadOnly(settings) || bycodaMcpOnly(settings)) return undefined;
-      return resolveBykitMcpLaunch(store);
+      const cwd = found?.session.worktreeCwd || found?.session.cwd;
+      return resolveBykitMcpLaunch(store, { cwd });
+    };
+    backend.bykitHooksEnabled = async (sessionId) => {
+      const found = await store.session(sessionId.replace(/#\d+$/, "")).catch(() => undefined);
+      const settings = found?.session.modelSettings;
+      if (nativeReadOnly(settings) || bycodaMcpOnly(settings)) return false;
+      return readBykitEnabled(store).catch(() => true);
     };
     await engine.ready;
     boot?.phase("runtimes");

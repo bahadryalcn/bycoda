@@ -17,7 +17,13 @@ import {
   type ProviderAccountStyles,
 } from "../providers/provider-account-styles";
 import type { HostStore } from "../store";
-import { upsertUsageEvents, type UsageEventInput } from "./ledger-store";
+import {
+  createUsageProjectResolver,
+  upsertUsageEvents,
+  usageAccountLabel,
+  type UsageEventInput,
+  type UsageProjectResolver,
+} from "./ledger-store";
 
 const DAY_MS = 86_400_000;
 /** Bumped when the backfill rules change so the next start scans the window again. */
@@ -128,24 +134,31 @@ function accountOf(styles: ProviderAccountStyles, session: Session): Account {
   const style = byProvider?.[id];
   const alias =
     id === "default" && style?.duplicateOf ? byProvider?.[style.duplicateOf] : undefined;
-  const label = style?.label || alias?.label;
   return {
-    accountLabel: label || (id === "default" ? "Default" : id),
+    accountLabel: usageAccountLabel(id, style?.label || alias?.label),
     accountKind:
       style?.kind ?? alias?.kind ?? style?.derivedKind ?? alias?.derivedKind ?? "personal",
   };
 }
 
-type StylesStore = Pick<HostStore, "ready" | "db">;
-const stylesCache = new WeakMap<object, { at: number; styles: ProviderAccountStyles }>();
+type SyncStore = Pick<HostStore, "ready" | "db" | "project" | "projects">;
+type Lookups = { at: number; styles: ProviderAccountStyles; projects: UsageProjectResolver };
+const lookupsCache = new WeakMap<object, Lookups>();
 
-/** Saving a turn must not add a settings read; the styles are re-read at most every 30 s. */
-async function cachedStyles(store: StylesStore, nowMs: number): Promise<ProviderAccountStyles> {
-  const hit = stylesCache.get(store.db);
-  if (hit && nowMs - hit.at < STYLES_TTL_MS && nowMs >= hit.at) return hit.styles;
-  const styles = await readProviderAccountStyles(store).catch(() => ({}) as ProviderAccountStyles);
-  stylesCache.set(store.db, { at: nowMs, styles });
-  return styles;
+/** Saving a turn must not add settings or project reads; both are re-read at most every 30 s. */
+async function cachedLookups(store: SyncStore, nowMs: number): Promise<Lookups> {
+  const hit = lookupsCache.get(store.db);
+  if (hit && nowMs - hit.at < STYLES_TTL_MS && nowMs >= hit.at) return hit;
+  const [styles, roots] = await Promise.all([
+    readProviderAccountStyles(store).catch(() => ({}) as ProviderAccountStyles),
+    store.projects().then(
+      (projects) => projects.map((project) => project.cwd),
+      () => [] as string[],
+    ),
+  ]);
+  const lookups = { at: nowMs, styles, projects: createUsageProjectResolver(roots) };
+  lookupsCache.set(store.db, lookups);
+  return lookups;
 }
 
 /** Last written content of each session, so a save that changed no turn writes nothing. */
@@ -163,13 +176,18 @@ function unchanged(store: object, sessionId: string, events: readonly UsageEvent
 }
 
 async function eventsOf(
-  store: Pick<HostStore, "ready" | "db" | "project">,
+  store: SyncStore,
   value: HostSession,
   nowMs: number,
 ): Promise<UsageEventInput[]> {
-  const projectCwd = (await store.project(value.projectId).catch(() => undefined))?.cwd ?? "";
-  const account = accountOf(await cachedStyles(store, nowMs), value.session);
-  return extractSessionUsageEvents({ session: value.session, projectCwd, ...account });
+  const cwd = (await store.project(value.projectId).catch(() => undefined))?.cwd ?? "";
+  const { styles, projects } = await cachedLookups(store, nowMs);
+  const account = accountOf(styles, value.session);
+  return extractSessionUsageEvents({
+    session: value.session,
+    projectCwd: projects.resolve(cwd),
+    ...account,
+  });
 }
 
 /**
@@ -177,7 +195,7 @@ async function eventsOf(
  * never throws: a ledger failure must not reach the chat turn that triggered the save.
  */
 export async function syncSessionUsageToLedger(
-  store: Pick<HostStore, "ready" | "db" | "project">,
+  store: SyncStore,
   value: HostSession,
   nowMs: number = Date.now(),
 ): Promise<number> {

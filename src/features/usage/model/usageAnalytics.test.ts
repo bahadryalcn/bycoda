@@ -4,6 +4,7 @@ import type {
   UsageLedgerSessionRow,
 } from "../../../shared/model/host-contracts/usage-ledger";
 import {
+  breakdownMetricAvailable,
   buildSessionTree,
   durationSamples,
   bucketStart,
@@ -11,6 +12,7 @@ import {
   effectiveResolution,
   emptyUsageFilters,
   filterUsage,
+  hasBreakdownActivity,
   ledgerRollupSamples,
   meteredTurnUsage,
   previousUsageWindow,
@@ -699,5 +701,110 @@ describe("usage analysis contracts", () => {
       own: { tokens: 240, duration: 25_000 },
       total: { tokens: 240, duration: 25_000 },
     });
+  });
+
+  it("distinguishes recorded activity from unavailable cost/token metrics", () => {
+    const rollups: UsageLedgerRollupRow[] = [
+      {
+        slot: start / 1000,
+        provider: "antigravity",
+        accountId: "default",
+        accountLabel: "Default",
+        accountKind: "personal",
+        model: "antigravity:gemini-3.8-flash-high",
+        project: "/work/app",
+        actorKind: "main",
+        input: 1_000,
+        output: 200,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        durationMs: 60_000,
+        turns: 2,
+        meteredTurns: 2,
+      },
+      {
+        slot: start / 1000,
+        provider: "opencode",
+        accountId: "default",
+        accountLabel: "Default",
+        accountKind: "personal",
+        model: "opencode:free",
+        project: "/work/app",
+        actorKind: "main",
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        durationMs: 30_000,
+        turns: 1,
+        meteredTurns: 0,
+      },
+    ];
+    const rows = usageBreakdown(
+      ledgerRollupSamples(rollups, pricing, groupFor),
+      "provider",
+      "cost",
+    );
+    const antigravity = rows.find((r) => r.key === "antigravity")!;
+    const opencode = rows.find((r) => r.key === "opencode")!;
+    expect(hasBreakdownActivity(antigravity)).toBe(true);
+    expect(breakdownMetricAvailable(antigravity, "cost")).toBe(false);
+    expect(breakdownMetricAvailable(antigravity, "tokens")).toBe(true);
+    expect(breakdownMetricAvailable(antigravity, "duration")).toBe(true);
+    expect(hasBreakdownActivity(opencode)).toBe(true);
+    expect(breakdownMetricAvailable(opencode, "cost")).toBe(false);
+    expect(breakdownMetricAvailable(opencode, "tokens")).toBe(false);
+    expect(breakdownMetricAvailable(opencode, "duration")).toBe(true);
+  });
+
+  it("scopes remote usageSamples accounts by machine and disambiguates duplicate account labels", () => {
+    const [local] = accounts();
+    const remote: AccountUsage = {
+      ...local,
+      account: {
+        id: "default",
+        provider: "claude",
+        label: "Personal",
+        color: "blue",
+        isDefault: true,
+      },
+      machine: { id: "office", label: "Office" },
+    };
+    const localClaude: AccountUsage = {
+      ...local,
+      account: {
+        id: "default",
+        provider: "claude",
+        label: "Personal",
+        color: "blue",
+        isDefault: true,
+      },
+      machine: { id: "local", label: "This machine" },
+    };
+    const samples = filterUsage(
+      usageSamples([localClaude, remote], pricing, groupFor),
+      emptyUsageFilters(),
+      window,
+    );
+    const byAccount = usageBreakdown(samples, "account", "tokens");
+    expect(byAccount.map((row) => [row.key, row.label])).toEqual([
+      ["claude:office/default", "Office · Personal"],
+      ["claude:default", "Personal"],
+    ]);
+
+    const sameMachineDuplicate = usageBreakdown(
+      [
+        ...samples.slice(0, 1),
+        { ...samples[0], account: "claude:personal-2", accountLabel: "Personal" },
+      ],
+      "account",
+      "tokens",
+    );
+    expect(sameMachineDuplicate.map((row) => row.label).sort()).toEqual([
+      "Personal (default)",
+      "Personal (personal-2)",
+    ]);
   });
 });

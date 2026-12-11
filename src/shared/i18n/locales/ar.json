@@ -16738,5 +16738,7 @@
   "own {p0}": "{p0} الخاص",
   "Whole period": "الفترة كاملة",
   "Usage is limited to its newest records. Select a shorter interval.": "الاستخدام مقتصر على أحدث السجلات. اختر فترة أقصر.",
-  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "تأتي الجلسات ووكلاؤها الفرعيون من سجل استخدام Host. تشمل إجماليات الجلسة الأم وكلاءها الفرعيين، ولا يشملهم وقت الوكيل الخاص."
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "تأتي الجلسات ووكلاؤها الفرعيون من سجل استخدام Host. تشمل إجماليات الجلسة الأم وكلاءها الفرعيين، ولا يشملهم وقت الوكيل الخاص.",
+  "Top {p0}": "أعلى {p0}",
+  "Back to all days": "العودة إلى جميع الأيام"
 }

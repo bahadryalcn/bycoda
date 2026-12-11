@@ -1,5 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { hostUsageLimitsDeps } from "../server/usage-limits-deps";
+import { fetchGrokRateLimits } from "../../src/integrations/harness/providers/grok/grokQuota";
+import { errorRateLimits, unavailableRateLimits } from "../../src/shared/model/provider-quota";
 import { fetchAntigravityLimits, parseAntigravityUsage } from "./limits-antigravity";
+
+vi.mock("../server/support", () => ({ resolveBinary: {} }));
+vi.mock("../../src/integrations/harness/providers/grok/grokQuota", () => ({
+  fetchGrokRateLimits: vi.fn(),
+}));
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("parseAntigravityUsage", () => {
   const now = Date.parse("2026-12-06T00:00:00Z");
@@ -134,12 +147,37 @@ describe("fetchAntigravityLimits", () => {
     });
   });
 
-  it("returns unavailable for standalone non-agy binaries", async () => {
-    const result = await fetchAntigravityLimits(async () => ({ path: "/usr/bin/antigravity-acp" }));
-    expect(result).toEqual({
-      status: "unavailable",
-      error: "Antigravity usage requires the agy CLI",
-    });
+  it.each([
+    ["sibling", ".", "agy"],
+    ["PATH", "on-path", "agy.cmd"],
+    ["AppData", "agy/bin", "agy.exe"],
+  ])("uses agy in %s when the resolver selects ACP", async (_location, folder, file) => {
+    const root = await mkdtemp(join(tmpdir(), "antigravity-usage-"));
+    try {
+      const bin = join(root, folder);
+      const path = join(bin, file);
+      await mkdir(bin, { recursive: true });
+      if (file === "agy.cmd") {
+        await writeFile(join(bin, "agy.js"), "");
+        await writeFile(path, '"%dp0%\\agy.js" %*', { mode: 0o755 });
+      } else {
+        await writeFile(path, "", { mode: 0o755 });
+      }
+      vi.stubEnv("PATH", folder === "on-path" ? `"${bin}"` : "");
+      vi.stubEnv("LOCALAPPDATA", root);
+      const run = vi.fn(async () => ({
+        stdout: JSON.stringify({ buckets: [{ id: "5h", remaining_fraction: 0.5 }] }),
+        stderr: "",
+      }));
+      const result = await fetchAntigravityLimits(
+        async () => ({ path: join(root, "antigravity-acp") }),
+        run,
+      );
+      expect(run).toHaveBeenCalledWith(path);
+      expect(result.status).toBe("ok");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("returns signedOut when agy reports the user is not signed in", async () => {
@@ -196,6 +234,24 @@ describe("fetchAntigravityLimits", () => {
           },
         ],
       },
+    });
+  });
+});
+
+describe("Host Grok quota errors", () => {
+  it.each([
+    [errorRateLimits("grok", "Grok usage request failed (429)"), "Grok usage request failed (429)"],
+    [
+      unavailableRateLimits("grok", "Sign in with grok login", "signedOut"),
+      "Sign in with grok login",
+    ],
+    [errorRateLimits("grok", "   "), "Grok usage unavailable"],
+  ])("preserves technical details and uses a fallback for blank errors", async (reading, error) => {
+    vi.mocked(fetchGrokRateLimits).mockResolvedValueOnce(reading);
+    expect(await hostUsageLimitsDeps("local").fetchAccount("grok", "default")).toEqual({
+      status: reading.status,
+      reason: reading.reason,
+      error,
     });
   });
 });

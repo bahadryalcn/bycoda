@@ -92,11 +92,25 @@ it("shows repeated calls about one session as one row", async () => {
 });
 
 it("groups rows under one header per project", async () => {
-  await render([
-    entry({ id: "a", projectPath: "C:/Projects/games", title: "Snake game" }),
-    entry({ id: "b", projectPath: "C:/Projects/site", title: "Landing page" }),
-    entry({ id: "c", projectPath: "C:/Projects/games", title: "Tetris" }),
-  ]);
+  const now = Date.UTC(2026, 0, 1);
+  await render(
+    [
+      entry({
+        id: "a",
+        projectPath: "C:/Projects/games",
+        title: "Snake game",
+        startedAt: now - 3_000,
+      }),
+      entry({
+        id: "b",
+        projectPath: "C:/Projects/site",
+        title: "Landing page",
+        startedAt: now - 2_000,
+      }),
+      entry({ id: "c", projectPath: "C:/Projects/games", title: "Tetris", startedAt: now - 1_000 }),
+    ],
+    () => now,
+  );
   const headings = [...container.querySelectorAll("h4")].map(
     (node) => node.lastElementChild?.textContent,
   );

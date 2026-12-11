@@ -28,7 +28,7 @@ import { RuntimeLogMonitors } from "../execution/runtime-log-monitors";
 import { RuntimeLogsService } from "../execution/runtime-logs";
 import { RuntimeLogWaiter } from "../execution/runtime-log-wait";
 import { RuntimeTerminalLogs } from "../execution/runtime-terminal-logs";
-import { readBykitAutoUpdate } from "../bykit/bykit-hint";
+import { readBykitAutoUpdate, readBykitEnabled } from "../bykit/bykit-hint";
 import { resolveBykitHookCommand } from "../bykit/bykit-hook";
 import { setManagedBykitDataDir } from "../bykit/bykit-path";
 import { BykitUpdater } from "../bykit/bykit-updater";
@@ -157,6 +157,7 @@ export function createDevicesRuntime(
   const bykitUpdater = new BykitUpdater({
     dataDir: featureDirectory,
     readAutoUpdate: () => readBykitAutoUpdate(dependencies.engine.store).catch(() => true),
+    readGlobalSetupEnabled: () => readBykitEnabled(dependencies.engine.store).catch(() => true),
   });
   const headlessPages = new HeadlessPages();
   const devServers = new DevServersService({

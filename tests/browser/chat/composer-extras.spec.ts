@@ -3148,10 +3148,8 @@ test("a long plain paste keeps the existing draft and its text when saving fails
   const text = "Clipboard text ".repeat(600);
   await field.fill("Existing draft");
   await pastePlainText(field, text);
-  await expect(page.getByRole("alert")).toContainText("Could not read attachments.");
-  await page.getByRole("button", { name: /^Details:/ }).click();
-  await expect(page.getByText(/Fixture cannot save the paste/)).toBeVisible();
-  await page.keyboard.press("Escape");
+  const failure = page.getByRole("alert").filter({ hasText: "Could not read attachments." });
+  await expect(failure).toContainText("Fixture cannot save the paste");
   expect(
     await field.evaluate(
       (element) => (element as HTMLTextAreaElement).value ?? element.textContent,

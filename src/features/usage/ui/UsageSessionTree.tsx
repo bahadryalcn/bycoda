@@ -1,8 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { formatNumber, t, useLocale } from "../../../shared/i18n";
-import { Badge } from "../../../shared/ui/Badge";
-import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
+import { Tooltip } from "../../../shared/ui/Tooltip";
 import {
   TreeRow,
   TreeRowIcon,
@@ -10,13 +9,19 @@ import {
   TreeRowToggle,
   TreeRowTrailing,
 } from "../../../shared/ui/TreeRow";
-import { recordedSessionTreeRows, type RecordedSessionTreeRow } from "../model/recordedSessionRows";
+import {
+  TOP_SESSION_LIMIT,
+  recordedSessionTreeRows,
+  sessionAccountParts,
+  topRecordedSessionTreeRows,
+  type RecordedSessionTreeRow,
+} from "../model/recordedSessionRows";
 import type { UsageMetric, UsageSessionTreeNode } from "../model/usageAnalytics";
-import { formatMetric, formatUsagePercent, metricName } from "./UsageCharts";
+import { formatMetric, metricName } from "./UsageCharts";
 import { UsageProviderIdentity, usageAccountLabel, usageLabel } from "./UsageProviderIdentity";
 
-/** Roots shown before "Show all"; a long window can hold thousands of sessions. */
-const VISIBLE_ROOTS = 50;
+/** Shared width of the right-aligned metric columns, so every row lines up. */
+const METRIC_COLUMN = "w-20 shrink-0 text-end";
 
 type VisibleRow = { row: RecordedSessionTreeRow; depth: number; parent: string | null };
 
@@ -51,12 +56,9 @@ export function UsageSessionTree({
 }) {
   useLocale();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const [showAll, setShowAll] = useState(false);
   const [active, setActive] = useState<string | null>(null);
   const rows = recordedSessionTreeRows(nodes);
-  const roots = showAll ? rows : rows.slice(0, VISIBLE_ROOTS);
-  const shown = visibleRows(roots, expanded);
-  const shareTotal = rows.reduce((sum, row) => sum + (row[metric] ?? 0), 0);
+  const shown = visibleRows(topRecordedSessionTreeRows(rows, metric), expanded);
   const tabStop = shown.some(({ row }) => row.key === active)
     ? active
     : (shown[0]?.row.key ?? null);
@@ -96,23 +98,24 @@ export function UsageSessionTree({
           const open = expanded.has(row.key);
           const ownDuration =
             row.children.length && row.ownDisplay.duration != null ? row.ownDisplay.duration : null;
-          const share =
-            depth > 0
-              ? null
-              : shareTotal
-                ? formatUsagePercent(((row[metric] ?? 0) / shareTotal) * 100)
-                : "—";
           const subagents =
             count === 0
               ? null
               : count === 1
                 ? t("1 subagent")
                 : t("{p0} subagents", { p0: formatNumber(count) });
+          // Quiet details: the role names only subagents (a main session is the default), and an
+          // account shows once, without raw ids or a repeated kind.
+          const parts = sessionAccountParts(row);
+          const role =
+            depth > 0 || row.actorKind !== "main" ? usageLabel(row.actorKindLabel) : null;
+          const account = parts.account ? usageAccountLabel(parts.account) : null;
+          const kind = parts.kind ? usageLabel(parts.kind) : null;
+          const details = [role, account, kind].filter(Boolean).join(" · ");
           // The row reads as one sentence: the metric cells carry no visible column names.
           const name = [
             row.label,
-            usageLabel(row.actorKindLabel),
-            `${usageAccountLabel(row.accountLabel)} (${usageLabel(row.accountKindLabel)})`,
+            details,
             subagents,
             `${metricName("duration")} ${metricText(row.duration, "duration")}`,
             ownDuration != null
@@ -120,7 +123,6 @@ export function UsageSessionTree({
               : null,
             `${metricName("tokens")} ${metricText(row.tokens, "tokens")}`,
             `${metricName("cost")} ${metricText(row.cost, "cost")}`,
-            share != null ? `${t("Share")} ${share}` : null,
           ]
             .filter(Boolean)
             .join(", ");
@@ -143,42 +145,76 @@ export function UsageSessionTree({
                 <UsageProviderIdentity provider={row.provider} label="" />
               </TreeRowIcon>
               <TreeRowLabel title={row.label}>{row.label}</TreeRowLabel>
-              <TreeRowTrailing className="flex min-w-0 max-w-[70%] items-center gap-2">
-                <Badge size="xs">{usageLabel(row.actorKindLabel)}</Badge>
-                <Text as="span" size="caption" tone="secondary" leading="inherit" truncate>
-                  {usageAccountLabel(row.accountLabel)}
-                </Text>
-                <Badge size="xs">{usageLabel(row.accountKindLabel)}</Badge>
-                {subagents ? <Badge size="xs">{subagents}</Badge> : null}
-                <Text as="span" size="caption" tone="primary" leading="inherit">
-                  {metricText(row.duration, "duration")}
-                  {ownDuration != null ? (
-                    <Text as="span" size="inherit" tone="secondary">
-                      {" "}
-                      {t("own {p0}", { p0: formatMetric(ownDuration, "duration") })}
-                    </Text>
-                  ) : null}
-                </Text>
-                <Text as="span" size="caption" tone="primary" leading="inherit">
-                  {metricText(row.tokens, "tokens")}
-                </Text>
-                <Text as="span" size="caption" tone="primary" leading="inherit">
-                  {metricText(row.cost, "cost")}
-                </Text>
-                {share != null ? (
-                  <Text as="span" size="caption" tone="secondary" leading="inherit">
-                    {share}
+              <TreeRowTrailing className="min-w-0 max-w-[75%]">
+                {details ? (
+                  <Text
+                    as="span"
+                    size="caption"
+                    tone="muted"
+                    leading="inherit"
+                    className="min-w-0"
+                    truncate
+                  >
+                    {details}
                   </Text>
                 ) : null}
+                {subagents ? (
+                  <Text
+                    as="span"
+                    size="caption"
+                    tone="muted"
+                    leading="inherit"
+                    className="shrink-0"
+                    truncate
+                  >
+                    {subagents}
+                  </Text>
+                ) : null}
+                <Text
+                  as="span"
+                  size="caption"
+                  tone="secondary"
+                  leading="inherit"
+                  className={METRIC_COLUMN}
+                  truncate
+                >
+                  {ownDuration != null ? (
+                    <Tooltip label={t("own {p0}", { p0: formatMetric(ownDuration, "duration") })}>
+                      <span>{metricText(row.duration, "duration")}</span>
+                    </Tooltip>
+                  ) : (
+                    metricText(row.duration, "duration")
+                  )}
+                </Text>
+                <Text
+                  as="span"
+                  size="caption"
+                  tone="muted"
+                  leading="inherit"
+                  className={METRIC_COLUMN}
+                  truncate
+                >
+                  {metricText(row.tokens, "tokens")}
+                </Text>
+                <Text
+                  as="span"
+                  size="caption"
+                  tone={row.cost == null ? "muted" : "primary"}
+                  leading="inherit"
+                  className={METRIC_COLUMN}
+                  truncate
+                >
+                  {metricText(row.cost, "cost")}
+                </Text>
               </TreeRowTrailing>
             </TreeRow>
           );
         })}
       </div>
-      {!showAll && rows.length > VISIBLE_ROOTS ? (
-        <Button variant="ghost" size="sm" onClick={() => setShowAll(true)}>
-          {t("Show {p0} more", { p0: formatNumber(rows.length - VISIBLE_ROOTS) })}
-        </Button>
+      {rows.length > TOP_SESSION_LIMIT ? (
+        <Text as="p" size="caption" tone="muted">
+          {t("Top {p0}", { p0: formatNumber(TOP_SESSION_LIMIT) })}
+        </Text>
       ) : null}
     </div>
   );

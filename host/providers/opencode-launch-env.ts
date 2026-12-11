@@ -15,6 +15,7 @@ export function opencodeLaunchEnv(
   published: unknown,
   version: 1 | 2,
   bykitMcp?: BykitMcpLaunch,
+  suppressBykit = false,
 ): Record<string, string> {
   const fragment =
     published && typeof published === "object" && "externalMcp" in published
@@ -22,7 +23,9 @@ export function opencodeLaunchEnv(
       : undefined;
   const external = parseExternalMcp(fragment);
   const content =
-    external || bykitMcp ? opencodeConfigContent(external, version, bykitMcp) : undefined;
+    external || bykitMcp || suppressBykit
+      ? opencodeConfigContent(external, version, bykitMcp, suppressBykit)
+      : undefined;
   return content ? { OPENCODE_CONFIG_CONTENT: content } : {};
 }
 

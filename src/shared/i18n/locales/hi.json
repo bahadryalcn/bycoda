@@ -16738,5 +16738,7 @@
   "own {p0}": "अपना {p0}",
   "Whole period": "पूरी अवधि",
   "Usage is limited to its newest records. Select a shorter interval.": "उपयोग केवल इसके सबसे नए रिकॉर्ड तक सीमित है। कोई छोटी अवधि चुनें।",
-  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "सत्र और उनके उप-एजेंट Host उपयोग लेजर से आते हैं। मूल सत्र के कुल आंकड़ों में उसके उप-एजेंट शामिल हैं; अपना एजेंट समय उन्हें छोड़ देता है।"
+  "Sessions and their subagents come from the Host usage ledger. A parent's totals include its subagents; own agent time excludes them.": "सत्र और उनके उप-एजेंट Host उपयोग लेजर से आते हैं। मूल सत्र के कुल आंकड़ों में उसके उप-एजेंट शामिल हैं; अपना एजेंट समय उन्हें छोड़ देता है।",
+  "Top {p0}": "शीर्ष {p0}",
+  "Back to all days": "सभी दिनों पर वापस जाएँ"
 }

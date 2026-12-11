@@ -48,7 +48,7 @@ export function resetTimestamp(value: unknown): number | null {
   const numeric = Number(value);
   if (Number.isFinite(numeric)) return resetTimestamp(numeric);
   const parsed = Date.parse(value);
-  return Number.isNaN(parsed) ? null : parsed;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
 const clamp = (value: number) => Math.min(100, Math.max(0, value));

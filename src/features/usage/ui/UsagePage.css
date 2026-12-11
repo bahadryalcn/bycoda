@@ -41,14 +41,15 @@
 .usage-accounts {
   display: grid;
   min-inline-size: 0;
+  container: usage-accounts / inline-size;
 }
 
 /* Identity column, then the quota columns; loading and error lines span the row. */
 .usage-account {
   display: grid;
-  grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr);
+  grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr);
   align-items: center;
-  gap: var(--ui-space-3) var(--ui-space-6);
+  gap: var(--ui-space-2) var(--ui-space-4);
   min-block-size: 4.5rem;
   min-inline-size: 0;
   padding: var(--ui-space-3);
@@ -60,9 +61,8 @@
 
 .usage-account-heading {
   min-inline-size: 0;
-  align-items: start;
+  align-items: center;
   flex-wrap: nowrap;
-  gap: var(--ui-space-2);
 }
 
 .usage-account-identity {
@@ -88,27 +88,13 @@
   min-inline-size: 0;
 }
 
-/* The observation and menu slots are always present, so a first reading never reflows the row. */
 .usage-account-observed {
   flex-shrink: 0;
-  margin-inline-start: auto;
-  min-inline-size: 7ch;
-  padding-block-start: var(--ui-space-1);
-  text-align: end;
-
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.usage-account-actions {
-  flex-shrink: 0;
-  min-inline-size: var(--ui-control-height);
-  min-block-size: var(--ui-control-height);
 }
 
 /* Recovery belongs to its account and wraps below the quota comparison. */
 .usage-account-error {
-  flex-basis: 100%;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -118,7 +104,7 @@
   min-inline-size: 0;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--ui-space-3) var(--ui-space-6);
+  gap: var(--ui-space-2) var(--ui-space-4);
 }
 
 .usage-quota[data-kind="session"] {
@@ -141,6 +127,12 @@
 
   .usage-quota[data-kind] {
     grid-column: auto;
+  }
+}
+
+@container usage-accounts (max-width: 42rem) {
+  .usage-account {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

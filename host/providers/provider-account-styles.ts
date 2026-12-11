@@ -182,20 +182,21 @@ export function applyProviderAccountStyles<
   for (const provider of SHARED_CLI_STYLE_PROVIDERS) {
     const style = styles[provider]?.default;
     if (!style) continue;
+    const existing = catalog[provider]?.find((account) => account.id === "default");
+    const resolvedColor = style.color
+      ? providerAccountColorValue({
+          provider,
+          id: "default",
+          color: style.color as never,
+        })
+      : existing?.color;
     result[provider] = [
       {
+        ...existing,
         id: "default",
-        label: style.label ?? "",
+        label: style.label || existing?.label || "",
         ...(style.kind ? { kind: style.kind } : {}),
-        ...(style.color
-          ? {
-              color: providerAccountColorValue({
-                provider,
-                id: "default",
-                color: style.color as never,
-              }),
-            }
-          : {}),
+        ...(resolvedColor ? { color: resolvedColor } : {}),
       },
     ] as never;
   }
