@@ -1898,7 +1898,8 @@ function ProjectGroupSection({
         padding={{ inline: "md" }}
         selected={workspaceSelected}
         hoverReveal
-        tone="primary"
+        tone={workspaceSelected || showBody ? "primary" : "muted"}
+        interactionTone="primary"
         data-group-row
         data-row-stripe={stripeAlt ? "group" : undefined}
         data-project-working={headerWorking || undefined}
@@ -2406,7 +2407,8 @@ function ProjectCard({
       ref={(el) => sortable.setItemRef(item.path, el)}
       selected={selected || multiSelected}
       hoverReveal
-      tone="primary"
+      tone={selected || multiSelected ? "primary" : "muted"}
+      interactionTone="primary"
       data-project-path={item.path}
       ground={railBackgroundColor(headerBackground)}
       data-project-working={busy || undefined}

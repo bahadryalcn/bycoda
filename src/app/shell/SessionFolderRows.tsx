@@ -179,8 +179,8 @@ export function FolderRow({
         as="span"
         truncate
         size="secondary"
-        tone="secondary"
-        weight="medium"
+        tone={expanded ? "primary" : "muted"}
+        weight={expanded ? "medium" : "regular"}
         leading="snug"
         {...actionContentAttributes(
           { phase: "always", interactionTone: "primary" },

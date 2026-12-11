@@ -525,7 +525,7 @@ html.theme-light {
     var(--ui-tint-base)
   );
   --ui-text-disabled: color-mix(in srgb, var(--ui-text-primary) 60%, var(--ui-tint-base));
-  --ui-text-muted: color-mix(in oklab, var(--ui-text-secondary) 82%, var(--ui-tint-base));
+  --ui-text-muted: color-mix(in oklab, var(--ui-text-secondary) 62%, var(--ui-tint-base));
   --ui-terminal-suggestion: color-mix(in oklab, var(--color-info) 55%, var(--ui-tint-base));
   /* Canvas = navigation panel < reading/form surface < floating surface.
      Navigation shares the chat ground; existing borders separate panes (V3-033).
