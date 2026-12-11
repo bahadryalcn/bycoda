@@ -42,7 +42,6 @@ import {
   StandaloneChat,
   Pin,
   PinOff,
-  Plus,
   CircleAlert,
   Clock,
   FileDiff,
@@ -767,7 +766,6 @@ export function ProjectRail({
   if (lastSessionsShown) shownSections.add("last-sessions");
   if (crewsShown) shownSections.add("crews");
   if (pinnedProjects.length > 0) shownSections.add("pinned");
-  if (projectGroups.length > 0) shownSections.add("groups");
   const rail = useRailSections(shownSections);
   const selectionBuckets = {
     pinned: pinnedIds,
@@ -780,13 +778,11 @@ export function ProjectRail({
     ...new Map(
       rail.order
         .flatMap((id) =>
-          id === "groups"
-            ? selectionBuckets.groups.flat()
-            : id === "pinned"
-              ? pinnedIds
-              : id === "projects"
-                ? projectIds
-                : [],
+          id === "pinned"
+            ? pinnedIds
+            : id === "projects"
+              ? [...selectionBuckets.groups.flat(), ...projectIds]
+              : [],
         )
         .filter(
           (path) =>
@@ -904,8 +900,6 @@ export function ProjectRail({
     </ProjectGroupSection>
   );
   // Destructured: the compiler treats a direct `.setRef` read as a ref access during render.
-  const groupsDrag = rail.drag("groups");
-  const { setRef: setGroupsSectionRef } = groupsDrag;
   const {
     setRef: setNoProjectSectionRef,
     headerProps: { onKeyDown: onNoProjectKeyDown, ...noProjectHeaderProps },
@@ -947,6 +941,8 @@ export function ProjectRail({
         ref={setNoProjectSectionRef}
         {...noProjectHeaderProps}
         selected={noProjectSelected}
+        tone={noProjectSelected ? "primary" : "muted"}
+        interactionTone="primary"
         className={`${RAIL_SECTION_BLOCK} ${RAIL_DRAG_HANDLE}`}
         data-rail-section-header=""
       >
@@ -1006,32 +1002,6 @@ export function ProjectRail({
           groupMascots={groupMascots}
         />
       ) : null,
-    groups:
-      projectGroups.length > 0 ? (
-        <div
-          ref={setGroupsSectionRef}
-          className={RAIL_SECTION_BLOCK}
-          data-collapsed={rail.collapsed.groups || undefined}
-        >
-          <ProjectSectionHeader
-            label={t("Groups")}
-            drag={groupsDrag}
-            collapsed={rail.collapsed.groups}
-            onToggleCollapsed={() => rail.toggleCollapsed("groups")}
-            onAddGroup={(x, y) => projectMenu.createGroup(x, y)}
-            className="@max-[140px]/rail:hidden"
-          />
-          <div
-            hidden={rail.collapsed.groups}
-            data-reorder-fold-body
-            className={`flex-col gap-0.5 ${rail.collapsed.groups ? "hidden" : "flex"}`}
-          >
-            {groupedProjectSections.grouped
-              .filter((entry) => !entry.parentId)
-              .map((entry, index) => renderProjectGroup(entry, groupSortable, index % 2 === 1))}
-          </div>
-        </div>
-      ) : null,
     crews:
       onOpenCrewSession && cwd && cwd !== "~" ? (
         <CrewRailSection
@@ -1049,6 +1019,24 @@ export function ProjectRail({
         label={t("Projects")}
         collapsed={rail.collapsed.projects}
         onToggleCollapsed={() => rail.toggleCollapsed("projects")}
+        groups={(() => {
+          const topLevelGroups = groupedProjectSections.grouped.filter((entry) => !entry.parentId);
+          return topLevelGroups.length > 0
+            ? topLevelGroups.map((entry, index) =>
+                renderProjectGroup(entry, groupSortable, index % 2 === 1),
+              )
+            : undefined;
+        })()}
+        groupItemCount={groupedProjectSections.grouped.reduce(
+          (total, entry) => total + entry.items.length + entry.remoteItems.length,
+          0,
+        )}
+        groupsWaiting={groupedProjectSections.grouped.some(
+          (entry) =>
+            entry.items.some((item) => waiting.has(pathKey(item.path))) ||
+            entry.remoteItems.some((item) => syncedProjectHasActivity(item, waiting)),
+        )}
+        onAddGroup={(x, y) => projectMenu.createGroup(x, y)}
         items={groupedProjectSections.ungrouped}
         muteStatuses={muteStatuses}
         nameCollisions={nameCollisions}
@@ -1063,7 +1051,6 @@ export function ProjectRail({
             : undefined
         }
         showEmptyStarter={!filterQuery && !hasAnyProject}
-        showInlineAdd={!filterQuery && hasAnyProject}
         onAdd={onOpenProject}
         remoteOnly={groupedProjectSections.ungroupedRemote}
         onOpenSynced={onOpenSyncedProject}
@@ -1223,12 +1210,9 @@ export function ProjectRail({
                     </Fragment>
                   );
                 })}
-                {rail.collapsed.projects && !filterQuery ? (
+                {rail.collapsed.projects && !filterQuery && !hasAnyProject ? (
                   <div data-project-collapsed-add="" className="px-2 pt-1 @max-[140px]/rail:hidden">
-                    <AddProjectSplitButton
-                      onOpenFolder={onOpenProject}
-                      prominent={!hasAnyProject}
-                    />
+                    <AddProjectSplitButton onOpenFolder={onOpenProject} prominent />
                   </div>
                 ) : null}
                 {navigator ? <div className="bycoda-rail-status">{liveStatus}</div> : null}
@@ -1309,9 +1293,12 @@ function ProjectSection({
   muteStatuses,
   nameCollisions,
   focusHint,
+  groups,
+  groupItemCount = 0,
+  groupsWaiting = false,
+  onAddGroup,
   emptyLabel,
   showEmptyStarter = false,
-  showInlineAdd = false,
   onAdd,
   remoteOnly,
   onOpenSynced,
@@ -1340,9 +1327,12 @@ function ProjectSection({
   nameCollisions: ReadonlySet<string>;
   /** Rows show their full detail in the shared keyboard-focus hint (not inside the Projects flyout). */
   focusHint: boolean;
+  groups?: ReactNode;
+  groupItemCount?: number;
+  groupsWaiting?: boolean;
+  onAddGroup?: (x: number, y: number) => void;
   emptyLabel?: string;
   showEmptyStarter?: boolean;
-  showInlineAdd?: boolean;
   onAdd?: () => void;
   remoteOnly?: readonly RemoteOnlyProject[];
   onOpenSynced?: (projectId: string, name: string) => void | Promise<void>;
@@ -1372,10 +1362,11 @@ function ProjectSection({
   const t = useT();
   const { setRef } = drag;
   const waiting = useContext(WaitingProjectsContext);
-  const itemCount = items.length + (remoteOnly?.length ?? 0);
+  const itemCount = items.length + (remoteOnly?.length ?? 0) + groupItemCount;
   const headerWaiting =
     collapsed &&
-    (items.some((item) => waiting.has(pathKey(item.path))) ||
+    (groupsWaiting ||
+      items.some((item) => waiting.has(pathKey(item.path))) ||
       remoteOnly?.some((item) => syncedProjectHasActivity(item, waiting)));
   return (
     <div ref={setRef} className={RAIL_SECTION_BLOCK} data-collapsed={collapsed || undefined}>
@@ -1383,6 +1374,7 @@ function ProjectSection({
         label={label}
         count={collapsed ? itemCount : undefined}
         onAdd={onAdd}
+        onAddGroup={onAddGroup}
         drag={drag}
         collapsed={collapsed}
         waiting={headerWaiting}
@@ -1413,9 +1405,10 @@ function ProjectSection({
               extra={<AddProjectSplitButton onOpenFolder={onAdd} prominent />}
             />
           </Surface>
-        ) : items.length === 0 && emptyLabel ? (
+        ) : items.length === 0 && !groups && emptyLabel ? (
           <EmptyState size="inline" context="list" description={emptyLabel} />
         ) : null}
+        {groups}
         {items.map((item, index) => (
           <ProjectCard
             key={item.path}
@@ -1443,30 +1436,6 @@ function ProjectSection({
         ))}
         {onOpenSynced && remoteOnly ? (
           <RemoteProjectSuggestions projects={remoteOnly} onOpen={onOpenSynced} />
-        ) : null}
-        {showInlineAdd && onAdd ? (
-          <Button
-            variant="item"
-            size="sm"
-            type="button"
-            motion="none"
-            startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
-            padding={{ inline: "md" }}
-            onClick={onAdd}
-            data-project-inline-add=""
-            className="w-full justify-start @max-[140px]/rail:hidden"
-          >
-            <Text
-              as="span"
-              size="secondary"
-              tone="secondary"
-              weight="medium"
-              leading="tight"
-              truncate
-            >
-              {t("Add project")}
-            </Text>
-          </Button>
         ) : null}
       </div>
     </div>
@@ -1949,7 +1918,12 @@ function ProjectGroupSection({
           restingIcon={
             <ProjectMascot
               project={group.name}
-              color={projectGroupExplicitColor(group)}
+              color={
+                workspaceSelected || showBody || headerWorking
+                  ? projectGroupExplicitColor(group)
+                  : undefined
+              }
+              tone={workspaceSelected || showBody || headerWorking ? undefined : "muted"}
               className="size-5"
               active={headerWorking}
             />

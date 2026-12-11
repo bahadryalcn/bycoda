@@ -511,7 +511,8 @@ it("keeps rail add actions visible at rest and adapts project-add controls acros
   );
   expect(onOpenProject).toHaveBeenCalledTimes(2);
 
-  // Expand again and populate with a project + group: starter disappears, inline add appears, group '+' stays visible.
+  // Expand again and populate with a project + group: starter disappears, no bottom add chrome,
+  // and both group '+' and project '+' stay visible inside the unified Projects header.
   await act(async () => projectsToggle.click());
   saveProjectGroups([{ id: "team", name: "Team", collapsed: false }]);
   await mount({
@@ -520,12 +521,10 @@ it("keeps rail add actions visible at rest and adapts project-add controls acros
   });
   expect(host.querySelector("[data-project-empty-starter]")).toBeNull();
   expect(host.querySelector("[data-project-collapsed-add]")).toBeNull();
+  expect(host.querySelector("[data-project-inline-add]")).toBeNull();
+  expect(host.querySelector('[data-project-group="team"]')).not.toBeNull();
   const groupAdd = host.querySelector<HTMLButtonElement>('button[aria-label="New project group"]')!;
   expect(groupAdd.hasAttribute("data-action-reveal")).toBe(false);
-  const inlineAdd = host.querySelector<HTMLButtonElement>("[data-project-inline-add]")!;
-  expect(inlineAdd).not.toBeNull();
-  await act(async () => inlineAdd.click());
-  expect(onOpenProject).toHaveBeenCalledTimes(3);
 
   // Active search filter hides add chrome and preserves the "No projects found" inline empty state.
   await mount({
