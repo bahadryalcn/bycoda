@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { managedBykitPath, managedBykitVersion, setManagedBykitDataDir } from "./bykit-path";
-import { BykitUpdater, parseChecksumForAsset } from "./bykit-updater";
+import { BykitUpdater, parseChecksumForAsset, syncUserOwnedPathBinaries } from "./bykit-updater";
 
 const folders: string[] = [];
 
@@ -420,5 +420,48 @@ describe("BykitUpdater", () => {
     });
     await failingUpdater.seedFromBundled();
     expect(await failingUpdater.syncGlobalSetup()).toEqual({ synced: false, reason: "failed" });
+  });
+
+  it("syncUserOwnedPathBinaries updates only older regular files in allowlisted user-owned dirs", async () => {
+    const fakeHome = tempDir("bykit-sync-home-");
+    const managedDir = join(fakeHome, ".bycoda-host", "bin");
+    const cargoBin = join(fakeHome, ".cargo", "bin");
+    const localBin = join(fakeHome, ".local", "bin");
+    const foreignBin = join(fakeHome, "homebrew-fake", "bin");
+    mkdirSync(managedDir, { recursive: true });
+    mkdirSync(cargoBin, { recursive: true });
+    mkdirSync(localBin, { recursive: true });
+    mkdirSync(foreignBin, { recursive: true });
+
+    const exe = process.platform === "win32" ? "bykit.exe" : "bykit";
+    const managedExe = join(managedDir, exe);
+    const olderCargoExe = join(cargoBin, exe);
+    const newerLocalExe = join(localBin, exe);
+    const foreignExe = join(foreignBin, exe);
+
+    writeFileSync(managedExe, "NEW-0.4.18");
+    writeFileSync(olderCargoExe, "OLD-0.4.16");
+    writeFileSync(newerLocalExe, "NEWER-0.5.0");
+    writeFileSync(foreignExe, "OLD-FOREIGN-0.4.12");
+
+    const sep = process.platform === "win32" ? ";" : ":";
+    const result = await syncUserOwnedPathBinaries({
+      managedPath: managedExe,
+      managedVersion: "0.4.18",
+      homeDir: fakeHome,
+      env: { PATH: [managedDir, cargoBin, localBin, foreignBin].join(sep) },
+      probeVersion: async (p) => {
+        if (p === olderCargoExe) return "0.4.16";
+        if (p === newerLocalExe) return "0.5.0";
+        if (p === foreignExe) return "0.4.12";
+        return undefined;
+      },
+    });
+
+    expect(result.failed).toEqual([]);
+    expect(result.updated).toEqual([olderCargoExe]);
+    expect(readFileSync(olderCargoExe, "utf8")).toBe("NEW-0.4.18");
+    expect(readFileSync(newerLocalExe, "utf8")).toBe("NEWER-0.5.0");
+    expect(readFileSync(foreignExe, "utf8")).toBe("OLD-FOREIGN-0.4.12");
   });
 });
