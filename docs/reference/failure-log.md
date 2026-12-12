@@ -37,6 +37,11 @@ The Room access test read a controlled checkbox before its section reported
 the updated draft. Assert the initial state, click once, wait for the checked
 state and verify each grant again after saving and reopening the dialog.
 
+Commit fixture unmount and mount separately when checking pending Git actions.
+A frame alone can let React batch both renders and keep an open dock. Hold a
+simulated connection outage through screenshot capture until the recovery
+action, so a background probe cannot restore the connection during the check.
+
 ## Composer alignment after integration
 
 Read-only workspace labels kept their old size when the neighboring buttons

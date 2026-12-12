@@ -1,5 +1,6 @@
 import { GitConflictImages } from "../../../src/features/source-control/ui/GitConflictImages";
 import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BranchPicker } from "../../../src/features/source-control/ui/BranchPicker";
 import { GitCommitBlameView } from "../../../src/features/source-control/ui/GitCommitBlameView";
@@ -706,9 +707,9 @@ const renderFixture = () =>
 Object.assign(window, {
   // Model leaving and returning to the sidebar without navigating the document.
   gitFixtureRemount: async () => {
-    root.render(null);
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    renderFixture();
+    // A frame can run before React commits the unmount. Keep the two commits distinct.
+    flushSync(() => root.render(null));
+    flushSync(renderFixture);
   },
 });
 renderFixture();

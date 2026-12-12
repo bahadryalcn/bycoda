@@ -112,6 +112,7 @@ if (query.has("remoteCreate"))
   authoritative = { ...original, id: "not-created", blocks: [], workspaceId: undefined };
 let failApply = query.has("failApply");
 let recoveryBlocked = query.has("remoteRecovery");
+let recoveryAvailable = true;
 let workspacePathError = false;
 const composerDrafts = new Map<string, unknown>();
 let composerDraftRevision = 0;
@@ -120,8 +121,12 @@ Object.assign(window, {
   rewindFixtureCalls: calls,
   // Synthetic transport fault; no live Host or repository is contacted.
   breakRemoteRecovery: () => {
+    recoveryAvailable = false;
     recoveryBlocked = true;
     notifyRemoteRecovered(machine.environmentId);
+  },
+  allowRemoteRecovery: () => {
+    recoveryAvailable = true;
   },
   breakWorkspacePath: () => {
     workspacePathError = true;
@@ -193,7 +198,8 @@ Object.assign(window, {
       if (command !== "remote_request") return null;
       calls.push({ method: args.method, params: args.params });
       if (query.has("remoteRecovery")) {
-        if (args.method === "environment.describe" && args.fresh) recoveryBlocked = false;
+        if (recoveryAvailable && args.method === "environment.describe" && args.fresh)
+          recoveryBlocked = false;
         if (recoveryBlocked && args.method !== "environment.describe")
           throw new Error(
             "RPC_WS_BLOCKED: Native Host connection requires updated authentication, identity or protocol",

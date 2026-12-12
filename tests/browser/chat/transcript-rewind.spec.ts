@@ -142,6 +142,16 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const captures = "temp/verification/2026-11-02-remote-recovery";
     await mkdir(captures, { recursive: true });
     await page.screenshot({ path: `${captures}/${theme}-${width}-blocked.png` });
+    // A background probe during screenshot capture must not resolve the simulated outage.
+    await reconnect.evaluate((button) => {
+      button.addEventListener(
+        "click",
+        () => {
+          (window as unknown as { allowRemoteRecovery: () => void }).allowRemoteRecovery();
+        },
+        { capture: true, once: true },
+      );
+    });
     await reconnect.click();
     await expect(reconnect).toHaveCount(0);
     await expect(draft).toHaveValue("Keep this unsent draft through reconnect.");
