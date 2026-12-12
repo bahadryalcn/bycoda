@@ -65,7 +65,7 @@ it("shows real Steer and Queue controls and sends a pasted image with the skill 
       textarea.dispatchEvent(paste);
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    const steer = container.querySelector<HTMLButtonElement>('button[aria-description="Steer"]');
+    const steer = container.querySelector<HTMLButtonElement>('button[aria-label="Steer"]');
     expect(steer?.textContent).toContain("Steer");
     await act(async () => steer?.click());
     expect(onSubmit).toHaveBeenNthCalledWith(

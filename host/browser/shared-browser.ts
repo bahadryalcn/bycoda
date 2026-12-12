@@ -1125,6 +1125,10 @@ export class SharedBrowser {
       },
     };
   }
+  /** Passive composer discovery must not renew a page's idle timeout or expose a lease. */
+  activity() {
+    return { open: !!this.page, url: this.page?.url() ?? null, heldBy: this.holder() };
+  }
   private pageKey = () => `${this.documentId}|${this.page?.url()}`;
   private status(owner: string) {
     return {
@@ -2039,6 +2043,11 @@ export class SessionBrowserRegistry {
       void pool.process.then((browser) => browser.close()).catch(() => {});
     }, BROWSER_PROCESS_IDLE_MS);
     pool.idleTimer.unref?.();
+  }
+  /** Never allocate one of the limited browser slots for an activity indicator. */
+  sessionActivity(projectId: string, sessionId: string) {
+    const key = JSON.stringify(["session", projectId, sessionId]);
+    return this.browsers.get(key)?.activity() ?? { open: false, url: null };
   }
   private browser(params: Record<string, unknown>, credential: string) {
     if (params.threadId !== undefined) {

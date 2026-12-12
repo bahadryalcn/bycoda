@@ -651,10 +651,12 @@ test("chat messages, attachment references and running work keep a readable hier
       await expect(page.getByRole("tooltip")).toContainText("image1 · screenshot-1.png");
       await page.mouse.move(0, 0);
       const cardBox = (await card.boundingBox())!;
-      expect(cardBox.width).toBe(88);
-      expect(cardBox.height).toBe(64);
-      expect((await image.boundingBox())!.height).toBe(
+      expect(cardBox.width).toBeGreaterThanOrEqual(108);
+      expect(cardBox.width / cardBox.height).toBeCloseTo(16 / 10, 1);
+      // clientHeight is integer-rounded while responsive grid tile heights can be fractional.
+      expect((await image.boundingBox())!.height).toBeCloseTo(
         await card.evaluate((node) => node.clientHeight),
+        0,
       );
       const railContent = await rail.evaluate((node) => {
         const style = getComputedStyle(node);

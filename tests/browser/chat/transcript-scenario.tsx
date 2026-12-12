@@ -64,7 +64,7 @@ const q = new URLSearchParams(location.search);
 const scene = q.get("scene");
 const filesScene = scene === "files";
 const showAgentStates = filesScene && q.get("agents") === "1";
-const setupConversation = scene === "link-actions" || filesScene;
+const setupConversation = scene === "link-actions" || filesScene || scene === "prompt-layout";
 const exportsFolder = "/fixture/exports";
 const fixtureMedia = new Map([
   [`${exportsFolder}/arayuz.png`, "/brand/bycoda/x-header-v1.png"],
@@ -889,11 +889,31 @@ const toolBlocks = (prefix: string, count: number, failed: number): Block[] =>
     },
   }));
 
+const promptLayoutBlocks: Block[] = [
+  { id: "brief", role: "user", text: "Önce kontrol et.", startedAt: now - minutes(4) },
+  { id: "next", role: "user", text: "Sonra dene.", startedAt: now - minutes(3) },
+  {
+    id: "long",
+    role: "user",
+    text: [
+      "Dar panelde bütün dosyaları denetle.",
+      "Satırların hizasını, dosya adlarını ve açık kontrolleri gözden geçir. ".repeat(
+        q.has("excerpt") ? 8 : 5,
+      ),
+      "workspace/" + "uzun-dosya-adi-".repeat(12) + "son.ts",
+    ].join("\n\n"),
+    startedAt: now - minutes(2),
+    durationMs: minutes(1),
+  },
+  ...toolBlocks("layout-read", 20, 0),
+  { id: "layout-done", role: "assistant", text: "Kontroller tamamlandı." },
+];
+
 const initial: Session = {
   ...newSession("claude", "/fixture", modelId),
   id: sessionId,
   title: "Transcript scenario",
-  blocks: sceneBlocks,
+  blocks: scene === "prompt-layout" ? promptLayoutBlocks : sceneBlocks,
   busy: streaming || showAgentStates,
   context: { used: 64000, window: 200000 },
   ...(q.get("question") === "0"

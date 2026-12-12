@@ -96,14 +96,14 @@ import {
 import { extractTrailingChoiceOptions } from "../model/inlineChoiceOptions";
 import { TranscriptChoiceContext } from "./TranscriptChoiceContext";
 import { TranscriptRetentionContext } from "./TranscriptPool";
-import { AttachmentChip } from "./AttachmentChip";
+import { AttachmentChip, UserAttachmentItems } from "./AttachmentChip";
 import { inlineMediaAttachmentPath, LocalMedia } from "./LocalMedia";
 import { WorkItemMentionCwd } from "./WorkItemMentionChip";
 import { TranscriptSessionId } from "./TranscriptSessionId";
 import { TranscriptToolPaths } from "./TranscriptToolPaths";
 import { sessionToolFilePaths } from "../model/sessionToolPaths";
 import { ChatCitationList } from "./ChatCitationText";
-import { extractChatCitations } from "../model/chatCitation";
+import { extractChatCitations, serializeChatCitation } from "../model/chatCitation";
 import { citationPlainText } from "../model/citationTokens";
 import { TranscriptSkills } from "./SkillTokenText";
 import { RunHarness } from "./SubagentAnatomy";
@@ -118,12 +118,13 @@ import { PlanStepsBurst } from "./PlanStepsBurst";
 import { PlanPreview } from "./PlanPreview";
 import { OrchestrationPreview } from "../../orchestration/ui/OrchestrationPreview";
 import { TaskListPreview } from "./TaskListPreview";
-import { HandoffButton, SecondOpinionButton } from "./SecondOpinionButton";
+import { useModelTargetMenu } from "./SecondOpinionButton";
+import { TranscriptReplyContext, type ReplyToAnswer } from "./transcriptReplyContext";
+import { answerReplyCitation, lastAnswerBlockId } from "../model/answerReply";
 import { SecondOpinionCard } from "./SecondOpinionCard";
 import { InboxMiniCard } from "../../inbox/public/InboxMiniCard";
 import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
 import { inboxCardOf } from "../model/sentInboxCard";
-import { Popover } from "../../../shared/ui/Popover";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
@@ -131,10 +132,6 @@ import { UserDraftFooter } from "./UserDraftFooter";
 import { Select } from "../../../shared/ui/Select";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
-import type {
-  FloatingButtonGroupAction,
-  FloatingButtonGroupTriggerProps,
-} from "../../../shared/ui/FloatingButtonGroup";
 import { TurnOutputActions } from "./TranscriptMessageActions";
 import { TurnChangedFiles } from "./TurnChangedFiles";
 import { TurnSearchSources } from "./WebSearchRow";
@@ -213,6 +210,7 @@ import { isOperatorUserTurn, operatorUserPrompt } from "../model/operatorCommand
 import { useTranscriptFollow, useTranscriptCheckpointRestore } from "./useTranscriptFollow";
 import { useTranscriptPaging } from "./useTranscriptPaging";
 import { useTranscriptSearch } from "./useTranscriptSearch";
+import type { TranscriptNavigate } from "../model/transcriptFind";
 import { useClampOverflow } from "./useClampOverflow";
 import { CodeExecutionProvider, type CodeExecutionScope } from "./CodeExecutionContext";
 import { useRetainedDisclosure } from "./useRetainedDisclosure";
@@ -222,6 +220,7 @@ import {
   ToolCall,
   HandoffDivider,
   InterjectionDivider,
+  WorkFoldScrollerContext,
 } from "./AgentTranscriptActivity";
 import { DelegatedRunOwner, SubagentStack } from "./SubagentCards";
 import { AdvisorPanelHost, AdvisorRow } from "./AdvisorRow";
@@ -275,6 +274,8 @@ type Props = {
   preparingTurn?: boolean;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onAddToChat?: (text: string) => void;
+  /** Quotes a settled answer into this pane's draft; false when the draft refused it. Absent hides Reply. */
+  onReplyToAnswer?: ReplyToAnswer;
   onPickChoice?: (text: string) => void;
   onSaveNote?: (text: string) => void | Promise<void>;
   onSendDraft?: (block: Block) => boolean | void;
@@ -300,9 +301,7 @@ type Props = {
   onJumpToBottomReady?: (jump: (() => void) | null) => void;
   /** Passes a function that renders the turn that holds a block. The render completes before the function returns. */
   onRevealReady?: (reveal: ((blockId: string) => boolean) | null) => void;
-  onNavigateReady?: (
-    navigate: ((blockId: string | null, query?: string) => boolean) | null,
-  ) => void;
+  onNavigateReady?: (navigate: TranscriptNavigate | null) => void;
   /** Session-level output shown after the latest reply and before its action row. */
   latestTurnAccessory?: ReactNode;
   /** Assistant block whose trailing bracketed choices are rendered in `ComposerQuestionDock`. */
@@ -570,12 +569,12 @@ function AgentTranscriptComponent({
     return () => onRevealReady?.(null);
   }, [onRevealReady, revealBlock]);
   const registerNavigate = useCallback(
-    (navigate: ((blockId: string | null, query?: string) => boolean) | null) => {
+    (navigate: TranscriptNavigate | null) => {
       onNavigateReady?.(
         navigate
-          ? (blockId, query) => {
+          ? (blockId, query, occurrence) => {
               if (blockId === null) virtualization.reveal(null);
-              return navigate(blockId, query);
+              return navigate(blockId, query, occurrence);
             }
           : null,
       );
@@ -618,7 +617,7 @@ function AgentTranscriptComponent({
     renderedTurns.filter(({ index }) => index >= lastVisibleTurn).length <
       turns.length - lastVisibleTurn;
   const renderTurns = renderedTurns.map((entry) => entry.turn);
-  const { searchCurrent } = useTranscriptSearch({
+  const { searchCurrent, searching } = useTranscriptSearch({
     scroller,
     visible,
     parked,
@@ -823,7 +822,7 @@ function AgentTranscriptComponent({
           ) : null}
           <div
             data-transcript-content
-            className="transcript-content mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 pb-8"
+            className="transcript-content mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-2 pb-8"
           >
             <TranscriptHistoryNotice
               initial={blocks.length === 0}
@@ -854,6 +853,10 @@ function AgentTranscriptComponent({
               // the last while the dock owns the clock.
               const showsStatus = live && index === (liveStatusInDock ? latestIndex : runStart);
               const turnId = turn[0].id;
+              const currentMatch =
+                searchCurrent && turn.some((block) => block.id === searchCurrent)
+                  ? searchCurrent
+                  : null;
               // A failed handoff stands alone before the prompt it failed to start. That prompt's
               // error notice (with Retry) already says so, so the divider would only repeat it.
               if (
@@ -924,11 +927,8 @@ function AgentTranscriptComponent({
                   workOpen={
                     (openWork[turnId] ?? false) || (waitingForApproval && hasPendingApproval(turn))
                   }
-                  searchCurrent={
-                    searchCurrent && turn.some((block) => block.id === searchCurrent)
-                      ? searchCurrent
-                      : null
-                  }
+                  revealSearchText={searching && currentMatch !== null}
+                  searchCurrent={currentMatch}
                   transcriptLayout={transcriptLayout}
                   editableUserBlockId={editableUserBlockId}
                   editingLastTurn={editingLastTurn}
@@ -1051,7 +1051,9 @@ function VirtualizedTranscriptComponent(props: Props) {
           <UsageLimitRecoveryContext.Provider value={props.usageLimitRecovery}>
             <TranscriptChoiceContext.Provider value={props.onPickChoice ?? props.onAddToChat}>
               <TranscriptBranchContext.Provider value={props.branch ?? null}>
-                <AgentTranscriptComponent {...props} />
+                <TranscriptReplyContext.Provider value={props.onReplyToAnswer ?? null}>
+                  <AgentTranscriptComponent {...props} />
+                </TranscriptReplyContext.Provider>
               </TranscriptBranchContext.Provider>
             </TranscriptChoiceContext.Provider>
           </UsageLimitRecoveryContext.Provider>
@@ -1149,6 +1151,7 @@ type TurnProps = {
   hideChangedFiles: boolean;
   workOpen: boolean;
   searchCurrent: string | null;
+  revealSearchText: boolean;
   transcriptLayout: TranscriptLayout;
   editableUserBlockId?: string;
   editingLastTurn: boolean;
@@ -1226,6 +1229,7 @@ const Turn = memo(function Turn({
   hideChangedFiles,
   workOpen,
   searchCurrent,
+  revealSearchText,
   transcriptLayout,
   editableUserBlockId,
   editingLastTurn,
@@ -1393,6 +1397,7 @@ const Turn = memo(function Turn({
         ) : null}
         <TranscriptBlock
           block={item.block}
+          revealSearchText={revealSearchText && isCurrentItem(item)}
           revealOnMount={allowMountReveal && !seenOutput.has(item.block.id)}
           layout={transcriptLayout}
           // The reply surface owns the gutter; only the turn's own prompt rows draw their own.
@@ -1487,7 +1492,8 @@ const Turn = memo(function Turn({
       turnItemKey(item),
       // List every value the row factory/renderItem reads here, or the row goes stale.
       [
-        item, index, rail, tail, pinnedItem(item, index), isCurrentItem(item),
+        item, index, rail, tail, pinnedItem(item, index), isCurrentItem(item) ? searchCurrent : null,
+        revealSearchText && isCurrentItem(item),
         cwd, live, activeTurnVisible, isLastTurn, settled,
         index === initialThinkingAt,
         !activeTurnVisible || index < foldedAt || (answering && !workStillRunning),
@@ -1505,6 +1511,7 @@ const Turn = memo(function Turn({
           <div
             data-transcript-search-item
             data-transcript-search-current={isCurrentItem(item) || undefined}
+            data-transcript-search-block={isCurrentItem(item) ? (searchCurrent ?? undefined) : undefined}
             className={
               rail
                 ? `flow-root ${tail ? "pb-0 zen-fold-tail" : "pb-1"} ps-5 zen-fold-rail`
@@ -1933,6 +1940,96 @@ function TurnDuration({
   const getText = useCallback(() => turnCopyText(turn), [turn]);
   const branch = useContext(TranscriptBranchContext);
   const branchBlocked = branch?.blockedReason(turn);
+  const replyTo = useContext(TranscriptReplyContext);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const handoff = useModelTargetMenu({
+    from: onHandoff ? fromHarness : undefined,
+    emptyText: t("Install another provider to hand off"),
+    idPrefix: "handoff:",
+    open: moreOpen,
+    onPick: (target) => onHandoff?.(target),
+  });
+  const secondOpinion = useModelTargetMenu({
+    from: onSecondOpinion ? fromHarness : undefined,
+    fromModel,
+    includeCurrent: true,
+    excludeFromModel: true,
+    emptyText: t("No different model available for a second opinion"),
+    idPrefix: "second-opinion:",
+    open: moreOpen,
+    onPick: (target) => onSecondOpinion?.(target),
+  });
+  const answerId = replyTo ? lastAnswerBlockId(turn) : undefined;
+  // The quote is read from the rendered answer in this row's own session, so its source jump resolves.
+  const reply =
+    replyTo && answerId
+      ? () => {
+          const session = rowRef.current?.closest("[data-chat-citation-session]");
+          const citation = session && answerReplyCitation(session, answerId, crypto.randomUUID());
+          return citation ? replyTo(serializeChatCitation(citation), "reply") : false;
+        }
+      : undefined;
+  const showMetrics = !!metrics && hasTurnMetrics(metrics);
+  const menuItems = (): DropdownMenuItem[] => [
+    ...(branch && hasOutput
+      ? [
+          {
+            kind: "item",
+            id: "branch",
+            label: t("Branch from here"),
+            icon: <GitBranch />,
+            disabled: !!branchBlocked,
+            disabledReason: branchBlocked ? branchBlockedText(t, branchBlocked) : undefined,
+          } satisfies DropdownMenuItem,
+        ]
+      : []),
+    ...(fromHarness && onHandoff
+      ? [
+          {
+            kind: "item",
+            id: "handoff",
+            label: t("Handoff"),
+            icon: <Replace />,
+            disabled: handoff.unavailable,
+            disabledReason: handoff.unavailable
+              ? t("Install another provider to hand off")
+              : undefined,
+            submenuLabel: t("Hand this session to another agent"),
+            submenu: handoff.items(),
+          } satisfies DropdownMenuItem,
+        ]
+      : []),
+    ...(fromHarness && onSecondOpinion
+      ? [
+          {
+            kind: "item",
+            id: "second-opinion",
+            label: t("Second opinion"),
+            icon: <MessageMultiple />,
+            disabled: secondOpinion.unavailable,
+            disabledReason: secondOpinion.unavailable
+              ? t("No different model available for a second opinion")
+              : undefined,
+            submenuLabel: t("Send this turn to another agent"),
+            submenu: secondOpinion.items(),
+          } satisfies DropdownMenuItem,
+        ]
+      : []),
+    ...(showMetrics
+      ? [
+          {
+            kind: "item",
+            id: "metrics",
+            label: t("Turn metrics"),
+            icon: <ChartBreakoutSquare />,
+            panel: <TurnMetricsDetail metrics={metrics} elapsedMs={elapsedMs} />,
+          } satisfies DropdownMenuItem,
+        ]
+      : []),
+  ];
+  const hasMenu =
+    (!!branch && hasOutput) || (!!fromHarness && (!!onHandoff || !!onSecondOpinion)) || showMetrics;
   const dot = (
     <span
       aria-hidden
@@ -1941,9 +2038,10 @@ function TurnDuration({
   );
   return (
     <div
+      ref={rowRef}
       aria-label={label}
       data-transcript-actions-row
-      className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2.5 pt-1 pb-3 font-sans text-ui-body text-(--transcript-ink-chrome)"
+      className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-x-2 gap-y-1 pt-1 font-sans text-ui-body text-(--transcript-ink-chrome)"
     >
       <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         {hasOutput ? null : stopped ||
@@ -1955,71 +2053,19 @@ function TurnDuration({
         <TurnOutputActions
           getText={hasOutput ? getText : undefined}
           onSave={onSaveNote}
-          extraItems={[
-            ...(branch && hasOutput
-              ? [
-                  {
-                    id: "branch",
-                    label: t("Branch from here"),
-                    icon: <GitBranch />,
-                    disabled: !!branchBlocked,
-                    tooltip: branchBlocked ? branchBlockedText(t, branchBlocked) : undefined,
-                    onSelect: () => branch.branch(turn),
-                  } satisfies FloatingButtonGroupAction,
-                ]
-              : []),
-            ...(fromHarness && onHandoff
-              ? [
-                  {
-                    id: "handoff",
-                    label: t("Handoff"),
-                    icon: <Replace />,
-                    render: (renderTrigger) => (
-                      <HandoffButton
-                        from={fromHarness}
-                        onPick={onHandoff}
-                        renderTrigger={renderTrigger}
-                      />
-                    ),
-                  } satisfies FloatingButtonGroupAction,
-                ]
-              : []),
-            ...(fromHarness && onSecondOpinion
-              ? [
-                  {
-                    id: "second-opinion",
-                    label: t("Second opinion"),
-                    icon: <MessageMultiple />,
-                    render: (renderTrigger) => (
-                      <SecondOpinionButton
-                        from={fromHarness}
-                        fromModel={fromModel}
-                        onPick={onSecondOpinion}
-                        includeCurrent
-                        excludeFromModel
-                        renderTrigger={renderTrigger}
-                      />
-                    ),
-                  } satisfies FloatingButtonGroupAction,
-                ]
-              : []),
-            ...(metrics && hasTurnMetrics(metrics)
-              ? [
-                  {
-                    id: "metrics",
-                    label: t("Turn metrics"),
-                    icon: <ChartBreakoutSquare />,
-                    render: (renderTrigger) => (
-                      <TurnMetricsBadge
-                        metrics={metrics}
-                        elapsedMs={elapsedMs}
-                        renderTrigger={renderTrigger}
-                      />
-                    ),
-                  } satisfies FloatingButtonGroupAction,
-                ]
-              : []),
-          ]}
+          onReply={hasOutput ? reply : undefined}
+          menu={
+            hasMenu
+              ? {
+                  items: menuItems,
+                  onOpenChange: setMoreOpen,
+                  onPick: (id) => {
+                    if (id === "branch") branch?.branch(turn);
+                    else if (!handoff.pick(id)) secondOpinion.pick(id);
+                  },
+                }
+              : undefined
+          }
         />
       </span>
       {labelHidden || !label ? null : (
@@ -2044,21 +2090,16 @@ function TurnDuration({
     </div>
   );
 }
-function TurnMetricsBadge({
+/** The More menu's turn metrics flyout: speed and cache first, token counts below. */
+function TurnMetricsDetail({
   metrics,
   elapsedMs,
-  renderTrigger,
 }: {
   metrics?: TurnMetrics;
   elapsedMs: number | null;
-  renderTrigger?: (props: FloatingButtonGroupTriggerProps) => ReactNode;
 }) {
   const t = useT();
   const format = useFormat();
-  const root = useRef<HTMLDivElement>(null);
-  const [button, setButton] = useState<HTMLButtonElement | null>(null);
-  const [hovered, setHovered] = useState(false);
-  const [open, setOpen] = useState(false);
   if (!metrics || !hasTurnMetrics(metrics)) return null;
   let outputRate: number | undefined;
   if (metrics.outputTokens != null && elapsedMs != null && elapsedMs > 0) {
@@ -2089,53 +2130,13 @@ function TurnMetricsBadge({
   const label = [headline, detail].filter(Boolean).join(". ");
   return (
     <div
-      ref={root}
-      className="relative shrink-0"
-      onMouseEnter={() => {
-        if (!renderTrigger) setHovered(true);
-      }}
-      onMouseLeave={() => setHovered(false)}
-      onFocus={() => {
-        if (!renderTrigger) setHovered(true);
-      }}
-      onBlur={() => setHovered(false)}
+      role="group"
+      aria-label={t("Turn metrics: {p0}", { p0: label })}
+      className="w-max px-2 py-1.5"
     >
-      {renderTrigger ? (
-        renderTrigger({
-          ref: setButton,
-          ariaLabel: t("Turn metrics: {p0}", { p0: label }),
-          "aria-haspopup": "dialog",
-          "aria-expanded": open,
-          onSelect: () => setOpen((value) => !value),
-        })
-      ) : (
-        <Button variant="ghost" iconOnly label={t("Turn metrics: {p0}", { p0: label })}>
-          <ChartBreakoutSquare className="icon-sm" strokeWidth={1.75} />
-        </Button>
-      )}
-      {(renderTrigger ? open : hovered) ? (
-        <Popover
-          anchor={renderTrigger ? button : root}
-          side="top"
-          align="start"
-          role={renderTrigger ? "dialog" : undefined}
-          aria-label={t("Turn metrics")}
-          onDismiss={
-            renderTrigger
-              ? (reason) => {
-                  setOpen(false);
-                  if (reason === "escape") button?.focus();
-                }
-              : undefined
-          }
-          variant="preview"
-          className="w-max"
-        >
-          <div className="text-ui-caption leading-4 text-(--ui-tone-neutral-fg)">{headline}</div>
-          {detail ? (
-            <div className="text-ui-caption leading-4 text-(--transcript-ink-chrome)">{detail}</div>
-          ) : null}
-        </Popover>
+      <div className="text-ui-caption leading-4 text-(--ui-tone-neutral-fg)">{headline}</div>
+      {detail ? (
+        <div className="text-ui-caption leading-4 text-(--transcript-ink-chrome)">{detail}</div>
       ) : null}
     </div>
   );
@@ -2313,6 +2314,7 @@ function MessageEditMenu({
 
 const TranscriptBlock = memo(function TranscriptBlock({
   block,
+  revealSearchText,
   revealOnMount,
   layout,
   underLine = false,
@@ -2339,6 +2341,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
   editing = false,
 }: {
   block: Block;
+  revealSearchText?: boolean;
   layout: TranscriptLayout;
   revealOnMount?: boolean;
   /** True when something already sits directly above this in the turn. */
@@ -2422,6 +2425,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
     return (
       <UserMessageBlock
         block={block}
+        revealSearchText={revealSearchText}
         layout={layout}
         busy={planBusy}
         cwd={cwd}
@@ -2642,6 +2646,7 @@ function ShellRunCard({ run, embedded }: { run: ShellRun; embedded?: boolean }) 
 
 function UserMessageBlock({
   block,
+  revealSearchText = false,
   layout,
   onEdit,
   canRewind = false,
@@ -2657,6 +2662,7 @@ function UserMessageBlock({
   questionAnswer = false,
 }: {
   block: Block;
+  revealSearchText?: boolean;
   layout: TranscriptLayout;
   onEdit?: () => void;
   canRewind?: boolean;
@@ -2672,7 +2678,11 @@ function UserMessageBlock({
   questionAnswer?: boolean;
 }) {
   const t = useT();
-  const [expanded, setExpanded] = useRetainedDisclosure<boolean>(`prompt:${block.id}`, false);
+  const [manuallyExpanded, setExpanded] = useRetainedDisclosure<boolean>(
+    `prompt:${block.id}`,
+    false,
+  );
+  const expanded = manuallyExpanded || revealSearchText;
   const [ciOpen, setCiOpen] = useRetainedDisclosure<boolean>(`ci:${block.id}`, false);
   const textRef = useRef<HTMLElement>(null);
   const card = block.secondOpinion;
@@ -2759,7 +2769,10 @@ function UserMessageBlock({
     if (overflows) setExpanded((value) => !value);
   };
 
-  // Time leads the hover actions under the bubble (the labelled menu variant keeps it last).
+  // Let the whole action group wrap below a wide prompt without shrinking its text.
+  const inlineActions =
+    hasActions && hasBubble && !questionAnswer && !block.draft && !attachmentFiles.length;
+  // Time leads the hover actions (the labelled menu variant keeps it last).
   const renderMessageActions = (dismiss?: () => void, showLabels = false) => (
     <>
       {block.startedAt != null && !showLabels ? (
@@ -2816,7 +2829,7 @@ function UserMessageBlock({
     <div
       data-prompt-anchor={block.id}
       data-editing-last-turn={editing ? "true" : undefined}
-      className={`user-message-row group/usermsg flex min-w-0 flex-col items-end overflow-visible ${questionAnswer ? "" : "pbs-1.5 pe-4 pbe-10 ps-14"}`}
+      className={`user-message-row flex min-w-0 flex-col items-end overflow-visible ${questionAnswer ? "" : "py-1 pe-4 ps-8"}`}
     >
       <SessionMessageAuthor
         author={block.author}
@@ -2843,7 +2856,7 @@ function UserMessageBlock({
       {/* Give actions the pane width while the bubble keeps its content width. */}
       <div
         data-steer-waiting={waitingSteer ? "true" : undefined}
-        className={`user-message-hover-zone flex w-full min-w-0 max-w-full flex-col items-end gap-1.5 overflow-visible ${waitingSteer ? "opacity-60" : ""}`}
+        className={`user-message-hover-zone flex w-full min-w-0 max-w-full overflow-visible ${inlineActions ? "flex-row-reverse flex-wrap items-center gap-x-2 gap-y-1" : "flex-col items-end gap-1.5"} ${waitingSteer ? "opacity-60" : ""}`}
       >
         {mediaAttachments.length ? (
           <div className="flex w-[30rem] min-w-0 max-w-full flex-col items-end gap-1.5 font-sans">
@@ -2861,13 +2874,13 @@ function UserMessageBlock({
           <div
             role="group"
             aria-label={t("Attachments")}
-            className="user-message-attachments flex min-w-0 max-w-full flex-wrap justify-end gap-1.5 font-sans"
+            className="user-message-attachments flex min-w-0 max-w-full flex-col items-end gap-2 font-sans"
           >
-            {attachmentFiles.map((file, index) =>
-              inlineMediaAttachmentPath(file) ? null : (
-                <AttachmentChip key={file.id} attachment={file} token={referencedTokens[index]} />
-              ),
-            )}
+            <UserAttachmentItems
+              files={attachmentFiles}
+              tokens={referencedTokens}
+              isInlineMedia={(file) => Boolean(inlineMediaAttachmentPath(file))}
+            />
           </div>
         ) : null}
         {hasBubble ? (
@@ -2899,6 +2912,7 @@ function UserMessageBlock({
             {compactText ? (
               <UserTextPreview
                 markdown
+                revealSearchText={revealSearchText}
                 parts={previewParts}
                 messageId={block.id}
                 cwd={cwd}
@@ -2937,7 +2951,8 @@ function UserMessageBlock({
                 ref={(element) => {
                   textRef.current = element;
                 }}
-                className={`min-w-0 ${expanded || questionAnswer ? "" : "line-clamp-4"}`}
+                data-prompt-overflow={overflows && !expanded && !questionAnswer ? "" : undefined}
+                className={`min-w-0 ${expanded || questionAnswer ? "" : "line-clamp-6"}`}
               >
                 <UserMessageMarkdown
                   text={text}
@@ -2948,7 +2963,7 @@ function UserMessageBlock({
                 />
               </div>
             ) : null}
-            {overflows && !compactText ? (
+            {overflows && !compactText && !revealSearchText ? (
               <div className="mt-1 flex justify-end">
                 <Button
                   motion="none"
@@ -3004,7 +3019,7 @@ function UserMessageBlock({
           />
         ) : null}
         {hasActions ? (
-          <div className="user-message-actions flex max-w-full flex-wrap items-center justify-end gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/usermsg:opacity-100 group-hover/usermsg:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
+          <div className="user-message-actions flex max-w-full flex-wrap items-center justify-end gap-0.5">
             {renderMessageActions()}
           </div>
         ) : null}
@@ -3094,7 +3109,9 @@ function WorkFoldWindow({
   return (
     <div ref={setScroller} className={bounded ? "zen-fold-window" : undefined}>
       <div className={bounded ? "pe-2" : undefined}>
-        <TranscriptVirtualRows rows={rows} listId={listId} />
+        <WorkFoldScrollerContext.Provider value={bounded ? scroller : null}>
+          <TranscriptVirtualRows rows={rows} listId={listId} />
+        </WorkFoldScrollerContext.Provider>
       </div>
     </div>
   );

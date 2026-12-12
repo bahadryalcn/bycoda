@@ -830,6 +830,25 @@ async function openSession(registry: SessionBrowserRegistry, sessionId: string) 
   return params;
 }
 
+it("observes only the session page without allocating slots or keeping it alive", async () => {
+  vi.useFakeTimers();
+  const { loader } = pooledChromium();
+  const registry = new SessionBrowserRegistry(loader);
+  try {
+    for (let i = 0; i < 20; i++) expect(registry.sessionActivity("p", String(i)).open).toBe(false);
+    await openSession(registry, "s");
+    expect(registry.sessionActivity("other", "s").open).toBe(false);
+    expect(registry.sessionActivity("p", "s")).not.toHaveProperty("leaseId");
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(registry.sessionActivity("p", "s")).toMatchObject({ open: true, heldBy: undefined });
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(registry.sessionActivity("p", "s").open).toBe(false);
+  } finally {
+    await registry.close();
+    vi.useRealTimers();
+  }
+});
+
 it("launches a fresh pooled Chromium after the shared process disconnects or a page crashes", async () => {
   const { loader, processes, pages } = pooledChromium();
   // The crash listener is attached with the runtime-log capture, as in the Host composition.

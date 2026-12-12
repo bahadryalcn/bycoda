@@ -139,6 +139,8 @@ export function createEnvironmentRuntime(
         "browser.sessionScopes.v1",
         "browser.ownerPresentationScopes.v1",
         "browser.holder.v1",
+        // `browser.status` with `activityOnly` is a passive read (see rpc-browser).
+        "browser.activityRead.v1",
         "devices.holder.v1",
         "assistant.v1",
         "desktop.control.v1",

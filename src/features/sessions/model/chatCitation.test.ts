@@ -133,7 +133,7 @@ describe("chat citations", () => {
   });
 
   it("places citation tokens at the caret so the quote can sit inside a sentence", () => {
-    const second = { ...citation, id: "citation-2" };
+    const second = { ...citation, id: "citation-2", text: "Some preceding text." };
     const first = consumeQuoteRequest(
       "Compare  with that",
       null,
@@ -150,6 +150,46 @@ describe("chat citations", () => {
       text: "Compare [quote1] with that [quote2] ",
       citations: [citation, second],
     });
+  });
+
+  it("keeps highlighted draft words when replying to an answer", () => {
+    const result = consumeQuoteRequest(
+      "Keep these words",
+      null,
+      { id: 1, text: serializeChatCitation(citation), mode: "reply" },
+      { start: 5, end: 16 },
+    );
+    expect(extractChatCitations(result.draft).text).toBe("Keep these words [quote1] ");
+  });
+
+  it("reuses a repeated passage instead of quoting it twice, and restores its deleted token", () => {
+    const first = consumeQuoteRequest("Look at", null, {
+      id: 1,
+      text: serializeChatCitation(citation),
+    });
+    const again = { ...citation, id: "citation-again" };
+    const repeated = consumeQuoteRequest(first.draft, 1, {
+      id: 2,
+      text: serializeChatCitation(again),
+    });
+    expect(repeated).toEqual({ draft: first.draft, consumedId: 2, changed: false, focus: true });
+
+    const tokenDeleted = withChatCitations("Look at it", [citation]);
+    const restored = consumeQuoteRequest(tokenDeleted, 2, {
+      id: 3,
+      text: serializeChatCitation(again),
+    });
+    expect(extractChatCitations(restored.draft)).toEqual({
+      text: "Look at it [quote1] ",
+      citations: [citation],
+    });
+
+    const commented = { ...again, comment: "Another thought" };
+    const distinct = consumeQuoteRequest(first.draft, 3, {
+      id: 4,
+      text: serializeChatCitation(commented),
+    });
+    expect(extractChatCitations(distinct.draft).citations).toEqual([citation, commented]);
   });
 
   it("tells providers which snapshot each inline quote token names", () => {

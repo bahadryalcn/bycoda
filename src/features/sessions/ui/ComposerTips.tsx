@@ -96,7 +96,7 @@ export const ComposerTips = memo(function ComposerTips({ active }: { active: boo
       <Button
         ref={anchor}
         variant="ghost"
-        size="sm"
+        size="xs"
         iconOnly
         motion="none"
         label={tipLabel}

@@ -245,7 +245,7 @@
       "feature-css-lines": 7
     },
     "src/features/sessions/ui/AttachmentChip.module.css": {
-      "feature-css-lines": 85
+      "feature-css-lines": 93
     },
     "src/features/sessions/ui/AttachmentTokenText.module.css": {
       "feature-css-lines": 32
@@ -293,7 +293,7 @@
       "feature-css-lines": 164
     },
     "src/features/sessions/ui/SubagentRow.module.css": {
-      "feature-css-lines": 403
+      "feature-css-lines": 317
     },
     "src/features/sessions/ui/SubagentSheet.module.css": {
       "feature-css-lines": 27
@@ -320,7 +320,7 @@
       "feature-css-lines": 36
     },
     "src/features/sessions/ui/chat-controls.css": {
-      "feature-css-lines": 423
+      "feature-css-lines": 432
     },
     "src/features/sessions/ui/crewClassicColor.css": {
       "feature-css-lines": 19
@@ -548,10 +548,10 @@
       "feature-css-lines": 65
     },
     "src/features/usage/ui/UsageAnalytics.css": {
-      "feature-css-lines": 427
+      "feature-css-lines": 429
     },
     "src/features/usage/ui/UsagePage.css": {
-      "feature-css-lines": 207
+      "feature-css-lines": 199
     },
     "src/features/usage/ui/UsageVisualizations.css": {
       "feature-css-lines": 59
@@ -1330,7 +1330,7 @@
       "style-tokens": 2
     },
     "src/styles/transcript-surface.css": {
-      "style-tokens": 32
+      "style-tokens": 31
     },
     "src/styles/working-row.css": {
       "style-tokens": 4

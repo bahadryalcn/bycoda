@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { transcriptMutationNeedsRepaint, transcriptWordRanges } from "./transcriptHighlights";
+import {
+  currentTranscriptRange,
+  transcriptMutationNeedsRepaint,
+  transcriptWordRanges,
+} from "./transcriptHighlights";
 
 describe("transcriptMutationNeedsRepaint", () => {
   function record(target: Node, extra: Partial<MutationRecord> = {}): MutationRecord {
@@ -75,9 +79,9 @@ describe("transcriptMutationNeedsRepaint", () => {
 
   it("uses the same unicode case folding as the highlighter", () => {
     const root = document.createElement("div");
-    root.innerHTML = `<div data-transcript-search-item><p>ſ</p></div>`;
+    root.innerHTML = `<div data-transcript-search-item><p>GÜL</p></div>`;
 
-    expect(transcriptMutationNeedsRepaint([record(root.firstChild!)], "s")).toBe(true);
+    expect(transcriptMutationNeedsRepaint([record(root.firstChild!)], "gul")).toBe(true);
   });
 
   it("does nothing without a query", () => {
@@ -133,5 +137,47 @@ describe("transcriptWordRanges", () => {
     expect(transcriptWordRanges(root, "foo.bar").matches.map((range) => range.toString())).toEqual([
       "foo.bar",
     ]);
+  });
+
+  it("selects the requested folded phrase across inline nodes and beyond the paint cap", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<div data-transcript-search-item data-transcript-search-current="true">
+      <p>${"gül bahçesi ".repeat(1001)}<b>GÜL</b> bahçesi</p></div>`;
+    const ranges = transcriptWordRanges(root, "gul bahcesi", undefined, 1001);
+    expect(ranges.matches).toHaveLength(1000);
+    expect(ranges.current?.toString()).toBe("GÜL bahçesi");
+    expect(ranges.current?.startContainer.parentElement?.tagName).toBe("B");
+    expect(currentTranscriptRange(root, "gul bahcesi", undefined, 1002)).toBeNull();
+    expect(currentTranscriptRange(root, "bahcesi gul", undefined, 0)?.toString()).toBe(
+      "bahçesi gül",
+    );
+  });
+
+  it("anchors an unordered multiword hit to its first matching word", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<div data-transcript-search-item data-transcript-search-current="true">
+      <p>Bağlantı</p><p>Yeniden kuruldu, bağlantı çalışıyor.</p></div>`;
+    const ranges = transcriptWordRanges(root, "yeniden baglanti");
+    expect(ranges.matches.map((range) => range.toString())).toEqual(["Bağlantı"]);
+    expect(ranges.current).toBe(ranges.matches[0]);
+  });
+
+  it("keeps a Markdown hard break from counting as part of a word", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<div data-transcript-search-item data-transcript-search-current="true">
+      <p>nee<br>dle <b>nee</b>dle</p></div>`;
+    const ranges = transcriptWordRanges(root, "needle");
+    expect(ranges.matches).toHaveLength(1);
+    expect(ranges.current?.startContainer.parentElement?.tagName).toBe("B");
+  });
+
+  it("scopes a grouped result to the selected virtualized block", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<div data-transcript-search-item data-transcript-search-current="true" data-transcript-search-block="two">
+      <div data-transcript-virtual-block-id="one">needle</div>
+      <div data-transcript-virtual-block-id="two">needle <b>needle</b></div></div>`;
+    const ranges = transcriptWordRanges(root, "needle", undefined, 1);
+    expect(ranges.matches).toHaveLength(3);
+    expect(ranges.current?.startContainer.parentElement?.tagName).toBe("B");
   });
 });

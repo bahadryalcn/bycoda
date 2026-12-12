@@ -3,9 +3,21 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AgentTranscript } from "./AgentTranscript";
-import { withChatCitations } from "../model/chatCitation";
+import { extractChatCitations, withChatCitations, type ChatCitation } from "../model/chatCitation";
+import { chatCitationRange } from "../model/chatCitationHighlight";
 import { terminalResultFixture } from "../model/terminalResult.fixture";
 import { messageFilesFromClipboard } from "../../../platform/tauri/clipboard";
+
+/** Opens the response's More menu and returns its row labels. */
+async function openMore(scope: Element): Promise<(string | null)[]> {
+  const more = scope.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!;
+  await act(async () => more.click());
+  return [
+    ...document.querySelectorAll('[role="menu"][aria-label="More actions"] [data-menu-id]'),
+  ].map((row) => row.getAttribute("aria-label"));
+}
+const menuRow = (id: string) =>
+  document.querySelector<HTMLButtonElement>(`[role="menu"] [data-menu-id="${id}"]`);
 
 vi.mock("../../../integrations/harness/core/availability", () => ({
   getHarnessAvailabilitySnapshot: () => 0,
@@ -103,26 +115,36 @@ it("awaits note saving in the response toolbar and prevents duplicate actions", 
   );
   const toolbar = container.querySelector('[role="toolbar"][aria-label="Message actions"]')!;
   expect(toolbar).not.toBeNull();
-  const save = toolbar.querySelector<HTMLButtonElement>('[aria-label="Save as note"]')!;
-  await act(async () => {
-    save.click();
-    save.click();
-  });
+  const more = toolbar.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!;
+  await openMore(toolbar);
+  await act(async () => menuRow("save-note")!.click());
+  // Picking closes the menu; More carries the save's pending and result state.
+  expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(onSaveNote).toHaveBeenCalledExactlyOnceWith("Keep this answer");
-  expect(save.getAttribute("aria-busy")).toBe("true");
+  expect(more.getAttribute("aria-busy")).toBe("true");
+  // A running save cannot start twice.
+  await act(async () => more.click());
+  expect(menuRow("save-note")).toBeNull();
+  expect(onSaveNote).toHaveBeenCalledOnce();
   // Saved is claimed only once the Notes write has settled.
-  expect(save.getAttribute("aria-label")).toBe("Save as note");
+  expect(
+    Array.from(container.querySelectorAll('[role="status"]')).some(
+      (status) => status.textContent === "Saved to Notes",
+    ),
+  ).toBe(false);
   await act(async () => finish());
-  expect(save.getAttribute("aria-label")).toBe("Saved to Notes");
-  expect(save.getAttribute("aria-busy")).toBeNull();
+  expect(more.getAttribute("aria-busy")).toBeNull();
+  expect(more.getAttribute("data-button-tone")).toBe("success");
   expect(
     Array.from(container.querySelectorAll('[role="status"]')).filter(
       (status) => status.textContent === "Saved to Notes",
     ),
   ).toHaveLength(1);
+  await openMore(toolbar);
+  expect(menuRow("save-note")!.getAttribute("aria-label")).toBe("Saved to Notes");
 });
 
-it("groups all five response actions and keeps their menus anchored and keyboard accessible", async () => {
+it("keeps Copy and Reply in reach and every secondary action in a keyboard-accessible More menu", async () => {
   const onSecondOpinion = vi.fn();
   const onHandoff = vi.fn();
   await act(async () =>
@@ -142,6 +164,7 @@ it("groups all five response actions and keeps their menus anchored and keyboard
         onSaveNote: vi.fn(),
         onSecondOpinion,
         onHandoff,
+        onReplyToAnswer: vi.fn(() => true),
       }),
     ),
   );
@@ -149,38 +172,152 @@ it("groups all five response actions and keeps their menus anchored and keyboard
   const items = () => [...toolbar.querySelectorAll<HTMLButtonElement>("[data-fbg-item]")];
   expect(items().map((item) => item.getAttribute("aria-label"))).toEqual([
     "Copy response",
+    "Reply to this answer",
+    "More actions",
+  ]);
+  const more = items()[2]!;
+  expect(more.getAttribute("aria-haspopup")).toBe("menu");
+  expect(await openMore(toolbar)).toEqual([
     "Save as note",
     "Handoff",
     "Second opinion",
-    expect.stringContaining("Turn metrics"),
+    "Turn metrics",
   ]);
-  for (const name of ["Handoff", "Second opinion"]) {
-    const trigger = toolbar.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
-    await act(async () => trigger.click());
-    expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelector('[role="menu"]')).not.toBeNull();
-    await act(async () =>
-      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
-    );
-    expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    expect(document.activeElement).toBe(trigger);
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  for (const [id, flyout] of [
+    ["handoff", '[role="menu"][aria-label="Hand this session to another agent"]'],
+    ["second-opinion", '[role="menu"][aria-label="Send this turn to another agent"]'],
+    ["metrics", '[role="dialog"][aria-label="Turn metrics"]'],
+  ] as const) {
+    const row = menuRow(id)!;
+    expect(row.getAttribute("aria-haspopup")).toBe("menu");
+    await act(async () => {
+      row.focus();
+      row.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    });
+    expect(document.querySelector(flyout)).not.toBeNull();
+    if (id === "metrics")
+      expect(document.querySelector(flyout)!.textContent).toContain("100 input");
   }
   expect(onSecondOpinion).not.toHaveBeenCalled();
   expect(onHandoff).not.toHaveBeenCalled();
-  const metrics = items()[4]!;
-  expect(metrics.getAttribute("aria-haspopup")).toBe("dialog");
-  await act(async () => metrics.click());
+  for (let i = 0; i < 3 && document.querySelector('[role="menu"]'); i++) {
+    await act(async () =>
+      (document.activeElement ?? document).dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      ),
+    );
+  }
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(more);
+  await act(async () =>
+    more.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
+  );
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Reply to this answer");
+});
+
+it("keeps a blocked branch visible in More with its reason", async () => {
+  const branch = {
+    blockedReason: () => "approval" as const,
+    branch: vi.fn(),
+    openSource: vi.fn(),
+  };
+  await act(async () =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [
+          { id: "prompt", role: "user", text: "Question", durationMs: 1200 },
+          { id: "answer", role: "assistant", text: "Answer" },
+        ],
+        branch,
+      }),
+    ),
+  );
+  const toolbar = container.querySelector('[role="toolbar"][aria-label="Message actions"]')!;
+  expect(await openMore(toolbar)).toEqual(["Branch from here"]);
+  const row = menuRow("branch")!;
+  expect(row.disabled).toBe(true);
+  expect(row.getAttribute("aria-description")).toBe(
+    "Answer the open approval before branching from this reply.",
+  );
+  await act(async () => row.click());
+  expect(branch.branch).not.toHaveBeenCalled();
+});
+
+it("replies with a compact quote of the final answer only, which still jumps to its source", async () => {
+  const onReplyToAnswer = vi.fn((_quote: string, _mode: "reply") => true);
+  await act(async () =>
+    root.render(
+      createElement(AgentTranscript, {
+        sessionId: "session-1",
+        blocks: [
+          { id: "prompt", role: "user", text: "Question", durationMs: 1200 },
+          { id: "thinking", role: "reasoning", text: "Hidden chain of thought" },
+          { id: "interim", role: "assistant", text: "Let me check." },
+          {
+            id: "tool",
+            role: "tool",
+            text: "Read file",
+            tool: { kind: "read", status: "completed" },
+          },
+          { id: "final", role: "assistant", text: "First point.\n\nSecond **point**." },
+        ],
+        onReplyToAnswer,
+      }),
+    ),
+  );
+  const reply = container.querySelector<HTMLButtonElement>(
+    '[role="toolbar"] [aria-label="Reply to this answer"]',
+  )!;
+  await act(async () => reply.click());
+  expect(onReplyToAnswer).toHaveBeenCalledOnce();
+  expect(onReplyToAnswer.mock.calls[0]![1]).toBe("reply");
+  const { text, citations } = extractChatCitations(onReplyToAnswer.mock.calls[0]![0]);
+  expect(text).toBe("");
+  expect(citations).toHaveLength(1);
+  const citation = citations[0] as ChatCitation;
+  expect(citation).toMatchObject({
+    sessionId: "session-1",
+    blockId: "final",
+    occurrence: 0,
+    comment: "",
+    text: "First point.\n\nSecond point.",
+  });
+  expect(citation.text).not.toContain("Hidden chain of thought");
+  expect(citation.text).not.toContain("Let me check.");
+  expect(chatCitationRange(citation, document)?.toString()).toContain("Second point.");
   expect(
-    document.querySelector('[role="dialog"][aria-label="Turn metrics"]')?.textContent,
-  ).toContain("100 input");
+    Array.from(container.querySelectorAll('[role="status"]')).filter(
+      (status) => status.textContent === "Answer added to your message",
+    ),
+  ).toHaveLength(1);
+});
+
+it("keeps a refused reply honest and lets it be retried", async () => {
+  const onReplyToAnswer = vi.fn<(quote: string) => boolean>().mockReturnValueOnce(false);
   await act(async () =>
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    root.render(
+      createElement(AgentTranscript, {
+        sessionId: "session-1",
+        blocks: [
+          { id: "prompt", role: "user", text: "Question", durationMs: 1200 },
+          { id: "answer", role: "assistant", text: "Answer" },
+        ],
+        onReplyToAnswer,
+      }),
+    ),
   );
-  expect(document.activeElement).toBe(metrics);
-  await act(async () =>
-    metrics.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })),
+  const reply = container.querySelector<HTMLButtonElement>('[aria-label="Reply to this answer"]')!;
+  await act(async () => reply.click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    "Could not add this answer to your message.",
   );
-  expect(document.activeElement?.getAttribute("aria-label")).toBe("Second opinion");
+  expect(reply.getAttribute("data-button-tone")).toBe("danger");
+  onReplyToAnswer.mockReturnValueOnce(true);
+  await act(async () => reply.click());
+  expect(onReplyToAnswer).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("shows response note failures without confirming success", async () => {
@@ -197,15 +334,19 @@ it("shows response note failures without confirming success", async () => {
       }),
     ),
   );
-  const save = container.querySelector<HTMLButtonElement>(
-    '[role="toolbar"] [aria-label="Save as note"]',
-  )!;
-  await act(async () => save.click());
+  const toolbar = container.querySelector('[role="toolbar"]')!;
+  await openMore(toolbar);
+  await act(async () => menuRow("save-note")!.click());
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("Storage unavailable");
-  // The failed action offers a retry instead of a confirmation.
-  expect(save.getAttribute("aria-label")).toBe("Retry save");
-  expect(save.getAttribute("aria-disabled")).toBeNull();
+  expect(
+    toolbar.querySelector('[aria-label="More actions"]')!.getAttribute("data-button-tone"),
+  ).toBe("danger");
   expect(container.querySelector('[role="status"]')?.textContent).toBe("");
+  // The failed action offers a retry instead of a confirmation.
+  await openMore(toolbar);
+  const save = menuRow("save-note")!;
+  expect(save.getAttribute("aria-label")).toBe("Retry save");
+  expect(save.disabled).toBe(false);
 });
 
 it("copies the full user prompt and confirms success", async () => {
@@ -234,7 +375,7 @@ it("lets keyboard users expand and collapse a truncated prompt", async () => {
           {
             id: "prompt",
             role: "user",
-            text: "First line\nSecond line\nThird line\nFourth line\nFifth line",
+            text: "First line\nSecond line\nThird line\nFourth line\nFifth line\nSixth line\nSeventh line",
           },
         ],
       }),
@@ -244,13 +385,17 @@ it("lets keyboard users expand and collapse a truncated prompt", async () => {
   const button = container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]');
   expect(button?.textContent).toBe("Show more");
   expect(button?.parentElement?.classList).toContain("justify-end");
+  const prompt = container.querySelector('[data-selectable-agent-response="prompt"]')!;
+  expect(prompt.classList).toContain("line-clamp-6");
+  expect(prompt.hasAttribute("data-prompt-overflow")).toBe(true);
 
   await act(async () => button!.click());
   expect(button!.getAttribute("aria-expanded")).toBe("true");
   expect(button!.textContent).toBe("Show less");
-  expect(
-    container.querySelector('[data-selectable-agent-response="prompt"]')?.classList,
-  ).not.toContain("line-clamp-4");
+  expect(prompt.classList).not.toContain("line-clamp-6");
+  expect(prompt.hasAttribute("data-prompt-overflow")).toBe(false);
+  await act(async () => button!.click());
+  expect(prompt.hasAttribute("data-prompt-overflow")).toBe(true);
 });
 
 it("keeps one prompt corner radius whatever the pane width", () => {
@@ -413,13 +558,16 @@ it("shows response actions on settled turns without durationMs (imported, recove
     const labels = [...toolbar!.querySelectorAll<HTMLButtonElement>("[data-fbg-item]")].map(
       (item) => item.getAttribute("aria-label"),
     );
-    expect(labels).toEqual([
-      "Copy response",
+    expect(labels).toEqual(["Copy response", "More actions"]);
+    expect(await openMore(toolbar!)).toEqual([
       "Save as note",
       "Branch from here",
       "Handoff",
       "Second opinion",
     ]);
+    await act(async () =>
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+    );
     // Untimed turns must not fabricate a duration label or completion timestamp.
     const row = container.querySelector("[data-transcript-actions-row]")!;
     expect(row.getAttribute("aria-label")).toBeNull();
@@ -476,13 +624,13 @@ it("shows response actions, metrics, and completion time on the final reply of a
   const labels = [...toolbar!.querySelectorAll<HTMLButtonElement>("[data-fbg-item]")].map((item) =>
     item.getAttribute("aria-label"),
   );
-  expect(labels).toEqual([
-    "Copy response",
+  expect(labels).toEqual(["Copy response", "More actions"]);
+  expect(await openMore(toolbar!)).toEqual([
     "Save as note",
     "Branch from here",
     "Handoff",
     "Second opinion",
-    expect.stringContaining("Turn metrics"),
+    "Turn metrics",
   ]);
   const completionTime = steeredTurn.querySelector("[data-transcript-actions-row] time");
   expect(completionTime?.getAttribute("datetime")).toBe(
@@ -521,7 +669,10 @@ it("keeps intermediate steered reply actions while placing run metrics and times
   );
   expect(firstRow).not.toBeNull();
   expect(firstRow!.querySelector('[aria-label="Copy response"]')).not.toBeNull();
-  expect(firstRow!.querySelector('[aria-label^="Turn metrics"]')).toBeNull();
+  expect(await openMore(firstRow!)).not.toContain("Turn metrics");
+  await act(async () =>
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
+  );
   expect(firstRow!.querySelector("time")).toBeNull();
 
   const finalRow = container.querySelector(
@@ -529,7 +680,7 @@ it("keeps intermediate steered reply actions while placing run metrics and times
   );
   expect(finalRow).not.toBeNull();
   expect(finalRow!.querySelector('[aria-label="Copy response"]')).not.toBeNull();
-  expect(finalRow!.querySelector('[aria-label^="Turn metrics"]')).not.toBeNull();
+  expect(await openMore(finalRow!)).toContain("Turn metrics");
   expect(finalRow!.querySelector("time")?.getAttribute("datetime")).toBe(
     new Date(startedAt + durationMs).toISOString(),
   );

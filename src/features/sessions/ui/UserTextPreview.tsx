@@ -13,6 +13,7 @@ import { CodeExecutionDisabled } from "./CodeExecutionContext";
 import type { Attachment } from "../model/session";
 import { AttachmentTokenText } from "./AttachmentTokenText";
 import { useRetainedDisclosure } from "./useRetainedDisclosure";
+import { useClampOverflow } from "./useClampOverflow";
 import type { ComposerCitation } from "../model/chatCitation";
 import { skillGroupRuns } from "../../skills/public/skillGroups";
 import { TranscriptSkillGroups } from "./SkillTokenText";
@@ -80,11 +81,13 @@ function FullText({ part, cwd, onOpenFile, attachments, citations, markdown }: T
 function TextCard({
   partIndex,
   messageId,
+  revealSearchText,
   renderActions,
   ...content
 }: TextContentProps & {
   partIndex: number;
   messageId: string;
+  revealSearchText?: boolean;
   renderActions: (dismiss: () => void, showLabels?: boolean) => ReactNode;
 }) {
   const { part, markdown, attachments, citations } = content;
@@ -92,10 +95,11 @@ function TextCard({
   const locale = useLocale();
   const expandButton = useRef<HTMLButtonElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [inlineOpen, setInlineOpen] = useRetainedDisclosure<boolean>(
+  const [manuallyOpened, setInlineOpen] = useRetainedDisclosure<boolean>(
     `long-text:${messageId}:${partIndex}`,
     false,
   );
+  const inlineOpen = manuallyOpened || revealSearchText;
   // The control that was pressed unmounts on toggle, so focus moves to the one that stays.
   const focusExpand = useStableCallback(() => expandButton.current?.focus());
   const label = part.kind === "json" ? t("JSON") : t("Long text");
@@ -103,6 +107,8 @@ function TextCard({
   const characters = t("{p0} characters", { p0: part.text.length.toLocaleString(locale) });
   const excerpt = boundedTextPreview(part.text, 800, 8);
   const json = part.kind === "json";
+  const preview = useRef<HTMLDivElement>(null);
+  const clipped = useClampOverflow(preview, !inlineOpen && !json, false, excerpt);
   const toggleInline = (next: boolean) => {
     setInlineOpen(next);
     focusExpand();
@@ -151,7 +157,9 @@ function TextCard({
           ) : json || !markdown ? (
             <ClampText
               expandable={false}
-              lines={4}
+              ref={preview}
+              data-prompt-overflow={clipped ? "" : undefined}
+              lines={json ? 4 : 6}
               inert
               size={json ? "caption" : "inherit"}
               tone={json ? "secondary" : "inherit"}
@@ -160,12 +168,18 @@ function TextCard({
               <AttachmentTokenText text={excerpt} attachments={attachments} citations={citations} />
             </ClampText>
           ) : (
-            <ClampText expandable={false} lines={4} inert>
+            <ClampText
+              ref={preview}
+              data-prompt-overflow={clipped ? "" : undefined}
+              expandable={false}
+              lines={6}
+              inert
+            >
               <UserMessageMarkdown text={excerpt} attachments={attachments} citations={citations} />
             </ClampText>
           )}
         </div>
-        {inlineOpen ? (
+        {inlineOpen && !revealSearchText ? (
           <div className="flex justify-end pe-1 pb-1">
             <Button
               motion="none"
@@ -207,6 +221,7 @@ export const UserTextPreview = memo(function UserTextPreview({
   attachments,
   citations,
   renderActions,
+  revealSearchText,
   markdown = false,
 }: {
   parts: UserTextPart[];
@@ -216,6 +231,7 @@ export const UserTextPreview = memo(function UserTextPreview({
   attachments?: Attachment[];
   citations?: readonly ComposerCitation[];
   renderActions: (dismiss: () => void, showLabels?: boolean) => ReactNode;
+  revealSearchText?: boolean;
   markdown?: boolean;
 }) {
   useLocale();
@@ -228,6 +244,7 @@ export const UserTextPreview = memo(function UserTextPreview({
             partIndex={index}
             part={part}
             messageId={messageId}
+            revealSearchText={revealSearchText}
             cwd={cwd}
             onOpenFile={onOpenFile}
             attachments={attachments}

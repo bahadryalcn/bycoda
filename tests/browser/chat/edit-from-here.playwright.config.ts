@@ -15,7 +15,7 @@ export default defineConfig({
   webServer: {
     cwd: fileURLToPath(new URL("../../..", import.meta.url)),
     command:
-      "pnpm exec vite build --config tests/browser/chat/edit-from-here.vite.config.ts && pnpm exec vite preview --config tests/browser/chat/edit-from-here.vite.config.ts",
+      "pnpm exec vp build --config tests/browser/chat/edit-from-here.vite.config.ts && pnpm exec vp preview --config tests/browser/chat/edit-from-here.vite.config.ts",
     url: "http://127.0.0.1:1549/tests/browser/chat/edit-from-here.html",
     reuseExistingServer: false,
     timeout: 180000,

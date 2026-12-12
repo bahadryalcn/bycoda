@@ -11,8 +11,8 @@ import styles from "./SubagentRow.module.css";
 
 /**
  * One delegated run as a card. Cards of a grid row share its tracks: the title (two lines at
- * most) with the card's actions beside it, the provider and model, a failure or retry line, the
- * state line and the progress bar each line up across the row, and its cards are equally tall.
+ * most) with the card's actions beside it, the provider and model, a failure or retry line and the
+ * state line each line up across the row, and its cards are equally tall.
  * The whole card is one button that opens the run in its workspace tab (or sheet). Actions sit
  * above it and keep their own clicks.
  */
@@ -46,7 +46,7 @@ export function SubagentCardFace({
   /** Model id; names the provider when `harness` is not known. */
   model?: string;
   details: readonly (string | undefined)[];
-  /** A `SubagentRunStatus` in its card layout: the state line and the progress bar. */
+  /** A `SubagentRunStatus` in its card layout: the state line. */
   status: ReactNode;
   description: string;
   /** A failed run's reason, on the card; every card keeps its track, so they stay aligned. */

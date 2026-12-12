@@ -607,7 +607,7 @@ it("keeps jump-pill clearance on resize when paused inside the bottom margin", (
 });
 
 describe("bounded activity and work-fold scroll windows", () => {
-  it("bounds settled opened activity groups with Show more / Show less and wraps expanded work folds", () => {
+  it("lets the expanded work fold own the scroll for opened activity groups", () => {
     const blocks: Block[] = [
       { id: "user", role: "user", text: "Check mobile files" },
       ...Array.from({ length: 6 }, (_, index) => ({
@@ -633,22 +633,15 @@ describe("bounded activity and work-fold scroll windows", () => {
     expect(phaseSummary).not.toBeNull();
     act(() => phaseSummary!.click());
 
-    expect(container.querySelector(".zen-phase-live")).not.toBeNull();
-    const showMore = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Show more",
+    // Inside the bounded work fold the fold is the one scroll owner: the phase grows
+    // with its steps and offers no Show more / Show less of its own.
+    const phaseLive = container.querySelector(".zen-phase-live");
+    expect(phaseLive).not.toBeNull();
+    expect(phaseLive!.closest(".zen-fold-window")).not.toBeNull();
+    const phaseButtons = [...container.querySelectorAll("button")].map(
+      (button) => button.textContent,
     );
-    expect(showMore).toBeDefined();
-
-    // Expanding in full removes the bounded phase window and offers Show less.
-    act(() => showMore!.click());
-    expect(container.querySelector(".zen-phase-live")).toBeNull();
-    const showLess = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Show less",
-    );
-    expect(showLess).toBeDefined();
-
-    // Collapsing back restores the bounded inner scroll window.
-    act(() => showLess!.click());
-    expect(container.querySelector(".zen-phase-live")).not.toBeNull();
+    expect(phaseButtons).not.toContain("Show more");
+    expect(phaseButtons).not.toContain("Show less");
   });
 });

@@ -26,6 +26,14 @@ Owner decision, 2026-11-07, switch history, source: owner chat:
 
 Recorded decision: provider, account and model picks no longer post "Continuing with …" status text. `recordModelSwitch` writes a `modelSwitch` system row (`modelSwitchHistory.ts`) showing provider icon, account and model before and after the latest switch. Picks with no message between fold into that row with a count and a timed history. A pick made during a running turn is recorded as waiting and is settled when it applies or dropped when it fails or is withdrawn. A ready handoff divider that the row already names is hidden; preparing, failed and cancelled handoffs still show.
 
+## Reply and selected passages
+
+Owner decision, 2026-12-12, chat transcript:
+
+> reply işini bizde yapalım ama seçerek yanıtlama işi de kalsın.
+
+Keep both entry points. Reply appends a reference to the settled answer without replacing a draft selection. Add citation uses the selected passage and the composer caret. Both use the same snapshots and reuse an identical source, passage and comment.
+
 ## Citations as inline quote tokens
 
 Owner decision, 2026-11-08, chat citations, source: owner chat:

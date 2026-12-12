@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Block } from "./session";
-import { findTranscriptBlocks } from "./transcriptFind";
+import { findTranscriptBlocks, findTranscriptOccurrences } from "./transcriptFind";
 import { withChatCitations } from "./chatCitation";
 import { terminalResultFixture } from "./terminalResult.fixture";
 
@@ -64,5 +64,70 @@ describe("findTranscriptBlocks", () => {
     const b: Block = { ...a, text: "ıstanbul değil" };
     expect(findTranscriptBlocks([b], "ISTANBUL degil")).toEqual(["a"]);
     expect(findTranscriptBlocks([b], "chip")).toEqual([]);
+  });
+});
+
+describe("findTranscriptOccurrences", () => {
+  it("counts rendered phrases in order, including Turkish and split Markdown text", () => {
+    const blocks: Block[] = [
+      {
+        id: "prompt",
+        role: "user",
+        text: "**GÜL** bahçesi, gül bahçesi, [gül bahçesi](https://gül.bahçesi/gül%20bahçesi)",
+      },
+      { id: "reply", role: "assistant", text: "Bahçesi çok güzel, gül var." },
+    ];
+    expect(findTranscriptOccurrences(blocks, "gul bahcesi")).toEqual([
+      { blockId: "prompt", occurrence: 0 },
+      { blockId: "prompt", occurrence: 1 },
+      { blockId: "prompt", occurrence: 2 },
+      { blockId: "reply", occurrence: 0 },
+    ]);
+    expect(findTranscriptOccurrences([blocks[0]], "gul")).toHaveLength(3);
+    expect(
+      findTranscriptOccurrences([{ id: "split", role: "user", text: "**nee**dle" }], "needle"),
+    ).toEqual([{ blockId: "split", occurrence: 0 }]);
+  });
+
+  it("counts the full body once and appends matches from a new streaming frame", () => {
+    const prompt: Block = { id: "prompt", role: "user", text: "needle needle" };
+    const preview: Block = {
+      id: "remote",
+      role: "assistant",
+      text: "needle preview",
+      remoteContent: { revision: 1, bytes: 50000 },
+    };
+    const stream: Block = { id: "live", role: "assistant", text: "needle", streaming: true };
+    expect(findTranscriptOccurrences([prompt, preview, stream], "needle")).toEqual([
+      { blockId: "prompt", occurrence: 0 },
+      { blockId: "prompt", occurrence: 1 },
+      { blockId: "live", occurrence: 0 },
+    ]);
+    const loaded = { ...preview, text: "needle needle", remoteContent: undefined };
+    expect(
+      findTranscriptOccurrences(
+        [prompt, loaded, { ...stream, text: "needle then needle" }],
+        "needle",
+      ),
+    ).toEqual([
+      { blockId: "prompt", occurrence: 0 },
+      { blockId: "prompt", occurrence: 1 },
+      { blockId: "remote", occurrence: 0 },
+      { blockId: "remote", occurrence: 1 },
+      { blockId: "live", occurrence: 0 },
+      { blockId: "live", occurrence: 1 },
+    ]);
+  });
+
+  it("projects inline Markdown in a long paragraph without counting link destinations", () => {
+    const block: Block = {
+      id: "long",
+      role: "user",
+      text: `**gül** ${"boring text ".repeat(600)}[gül](https://example.test/gül)`,
+    };
+    expect(findTranscriptOccurrences([block], "gul")).toEqual([
+      { blockId: "long", occurrence: 0 },
+      { blockId: "long", occurrence: 1 },
+    ]);
   });
 });

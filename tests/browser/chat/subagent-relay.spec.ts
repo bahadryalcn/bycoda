@@ -17,6 +17,8 @@ for (const theme of ["light", "dark"])
       await expect(
         page.getByRole("region", { name: "Turn activity" }).locator("[data-avatar-stack-overflow]"),
       ).toHaveText("+7");
+      // Ten runs sit behind one line; opened, it stays open while they settle.
+      await page.getByTestId("retained-cards").locator("[data-subagent-summary] > summary").click();
       await expect(
         page.getByTestId("retained-cards").locator('[data-subagent-lifecycle="running"]'),
       ).toHaveCount(10);
@@ -248,10 +250,10 @@ for (const theme of ["light", "dark"])
       const header = dock.locator("[data-activity-status-row]");
       await expect(header).not.toContainText(/running|done|failed|stopped|interrupted|background/i);
       for (const [key, tone] of [
-        ["done", "success"],
+        ["done", "muted"],
         ["failed", "danger"],
-        ["stopped", "warning"],
-        ["interrupted", "warning"],
+        ["stopped", "muted"],
+        ["interrupted", "muted"],
       ]) {
         const figure = header.locator(`[data-dock-figure="${key}"]`);
         await expect(figure).toHaveText("1");
@@ -640,6 +642,9 @@ for (const theme of ["light", "dark"])
         "2 subagents could not start: Choose an available worktree of this project",
         "Advisor could not start: Choose an available worktree of this project",
       ]);
+      // Closed, only the run that failed stays under the summary line.
+      await expect(page.locator("[data-subagent-card]")).toHaveCount(1);
+      await page.locator("[data-subagent-summary] > summary").click();
       await expect(page.locator("[data-subagent-card]")).toHaveCount(2);
       await expect(page.getByRole("button", { name: /^Details/ })).toHaveCount(0);
       await expect(page.locator("[data-subagent-reason]").last()).toHaveText("Model unavailable");
@@ -653,6 +658,7 @@ for (const theme of ["light", "dark"])
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/chat/subagent-relay.html?inline-status&theme=${theme}`);
       // Each subagent row is a direct open trigger (opens tab or sheet; never expands inline).
+      await page.locator("[data-subagent-summary] > summary").click();
       const row = page.locator("button[data-subagent-open]").first();
       await expect(row).toBeVisible();
       await row.hover();
@@ -683,6 +689,13 @@ for (const theme of ["light", "dark"])
         );
         const cards = page.locator("[data-subagent-card]");
         const list = page.locator("[data-subagent-list]");
+        const summary = page.locator("[data-subagent-summary] > summary");
+        await expect(page.getByText("The runs are underway", { exact: false })).toBeVisible();
+        await expect(summary).toHaveCount(Number(count) > 1 ? 1 : 0);
+        if (Number(count) > 1) {
+          await expect(summary).toContainText(/\d+\/\d+ done/);
+          if ((await summary.getAttribute("aria-expanded")) !== "true") await summary.click();
+        }
         if (columns) {
           await expect(cards).toHaveCount(Number(count));
           await expect(list).toHaveCount(0);
@@ -693,7 +706,6 @@ for (const theme of ["light", "dark"])
         } else {
           await expect(list.locator("[data-subagent-state]")).toHaveCount(Number(count));
           await expect(cards).toHaveCount(0);
-          await expect(list.getByText(/\d+\/\d+ done/)).toHaveCount(Number(count) > 1 ? 1 : 0);
           if (count === "1") {
             // A lone run is one step row: its mark on the prose edge, one line tall, no frame.
             const mark = await list
@@ -725,6 +737,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     // Claude Code's built-in advisor: one step that opens its advice in the side panel.
     const advisor = page.locator("[data-advisor-row]").filter({ hasText: "Fable 5.2" });
     await expect(advisor).toContainText("Consulted Fable 5.2");
+    for (const line of await page.locator("[data-subagent-summary] > summary").all())
+      await line.click();
     await expect(advisor.locator('[data-advisor-status="done"]')).toBeVisible();
     await expect(advisor).not.toContainText("Failed");
     await expect(advisor.locator("img")).toBeVisible();

@@ -15,7 +15,11 @@ import {
 } from "react";
 import { ChevronDown, ChevronUp, RefreshCw, Search, X } from "../../../shared/ui/icons";
 import type { Block } from "../model/session";
-import { findTranscriptBlocks } from "../model/transcriptFind";
+import {
+  findTranscriptOccurrences,
+  type TranscriptNavigate,
+  type TranscriptOccurrence,
+} from "../model/transcriptFind";
 import { peekTranscriptJump, subscribeTranscriptJump } from "../model/transcriptJump";
 import { keybindingPressed } from "../../settings/public/settings";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
@@ -26,7 +30,7 @@ type Props = {
   blocks: Block[];
   visible: boolean;
   focused: boolean;
-  onNavigate: (blockId: string | null, query?: string) => boolean;
+  onNavigate: TranscriptNavigate;
   historyPage?: string;
   historyLoading?: boolean;
   historyLoadError?: string;
@@ -67,7 +71,7 @@ export const TranscriptFind = memo(function TranscriptFind({
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<TranscriptOccurrence | null>(null);
   const searching = visible && open && query.trim() !== "";
   const preview =
     searching && historyPage === undefined
@@ -82,13 +86,20 @@ export const TranscriptFind = memo(function TranscriptFind({
   }
   const history = useTranscriptFindHistory(cursor, read, historyLoading);
   const incomplete = cursor !== undefined || historyLoading || !!historyLoadError;
-  const matches = searching && !incomplete ? findTranscriptBlocks(blocks, query) : [];
-  const active = activeId === null ? 0 : Math.max(0, matches.indexOf(activeId));
+  const matches = searching ? findTranscriptOccurrences(blocks, query) : [];
+  const active = Math.max(
+    0,
+    matches.findIndex(
+      (match) => match.blockId === selection?.blockId && match.occurrence === selection.occurrence,
+    ),
+  );
   useEffect(() => {
     onSearchingChange?.(searching);
     return () => onSearchingChange?.(false);
   }, [searching, onSearchingChange]);
-  const selected = matches[active] ?? null;
+  const selected = matches.length ? matches[active] : undefined;
+  const selectedId = selected?.blockId ?? null;
+  const occurrence = selected?.occurrence;
   const jump = useSyncExternalStore(
     subscribeTranscriptJump,
     () => peekTranscriptJump(sessionId ?? ""),
@@ -127,30 +138,41 @@ export const TranscriptFind = memo(function TranscriptFind({
     setOpen(false);
     onNavigate(null);
   };
+  const canStep = (direction: number) =>
+    matches.length > 0 && (!incomplete || !!matches[active + direction]);
   const step = (direction: number) => {
-    if (!matches.length) return;
-    setActiveId(matches[(active + direction + matches.length) % matches.length]);
+    if (!canStep(direction)) return;
+    setSelection(matches[(active + direction + matches.length) % matches.length]);
   };
 
   // A result opened from the cross-session search arrives as a jump carrying
   // its query: show it here, on the matching block, so next/previous work.
   // A query this find would not match is left to the jump's own highlight.
-  if (jump?.query && visible && adoptedJump !== jump.token) {
-    const jumpMatches = findTranscriptBlocks(blocks, jump.query);
-    const index = jumpMatches.indexOf(jump.blockId);
-    if (index >= 0) {
-      setAdoptedJump(jump.token);
-      setQuery(jump.query);
-      setOpen(true);
-      setActiveId(jump.blockId);
-    }
+  const jumpMatch =
+    jump?.query && visible && adoptedJump !== jump.token
+      ? findTranscriptOccurrences(blocks, jump.query).find(
+          (match) => match.blockId === jump.blockId,
+        )
+      : undefined;
+  if (jumpMatch && jump?.query) {
+    setAdoptedJump(jump.token);
+    setQuery(jump.query);
+    setOpen(true);
+    setSelection(jumpMatch);
+  } else if (
+    selected &&
+    (selection?.blockId !== selectedId || selection.occurrence !== occurrence)
+  ) {
+    // Preserve the initial hit too when earlier pages shift its position in the list.
+    setSelection(selected);
   }
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reveal the selected range after its transcript rows can mount
   useEffect(() => {
-    if (!open || !visible || incomplete) return;
-    const frame = requestAnimationFrame(() => onNavigate(selected, query));
+    if (!open || !visible) return;
+    const frame = requestAnimationFrame(() => onNavigate(selectedId, query, occurrence));
     return () => cancelAnimationFrame(frame);
-  }, [open, visible, selected, query, onNavigate, incomplete]);
+  }, [open, visible, selectedId, query, onNavigate, occurrence]);
 
   const onFindKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.isComposing) return;
@@ -225,12 +247,24 @@ export const TranscriptFind = memo(function TranscriptFind({
   let retry: (() => void) | undefined;
   if (searching) {
     if (historyLoadError || history.failed) {
-      countLabel = t("Search failed");
       retry = historyLoadError ? retryHistory : read && history.retry;
-    } else if (incomplete) countLabel = t("Searching…");
-    else if (matches.length) countLabel = t("{p0} of {p1}", { p0: active + 1, p1: matches.length });
+    }
+    if (matches.length)
+      countLabel = t("{p0} of {p1}", {
+        p0: active + 1,
+        p1: incomplete ? `${matches.length}+` : matches.length,
+      });
+    else if (historyLoadError || history.failed) countLabel = t("Search failed");
+    else if (incomplete) countLabel = t("Searching…");
     else countLabel = t("No results");
   }
+  const stepUnavailable = !searching
+    ? t("Enter text to search for first.")
+    : historyLoadError || history.failed
+      ? t("Search failed")
+      : incomplete
+        ? t("Searching…")
+        : t("No results");
 
   return (
     <>
@@ -258,7 +292,7 @@ export const TranscriptFind = memo(function TranscriptFind({
               autoCapitalize="off"
               onValueChange={(value) => {
                 setQuery(value);
-                setActiveId(null);
+                setSelection(null);
               }}
               onSubmit={(event) => step("shiftKey" in event && event.shiftKey ? -1 : 1)}
               className="w-44"
@@ -280,7 +314,7 @@ export const TranscriptFind = memo(function TranscriptFind({
                     label={t("Previous match")}
                     shortcut="Shift+Enter / Shift+F3"
                     onClick={() => step(-1)}
-                    disabled={!matches.length}
+                    disabledReason={canStep(-1) ? undefined : stepUnavailable}
                   >
                     <ChevronUp className="icon-sm" strokeWidth={1.75} />
                   </FindButton>
@@ -288,7 +322,7 @@ export const TranscriptFind = memo(function TranscriptFind({
                     label={t("Next match")}
                     shortcut="Enter / F3"
                     onClick={() => step(1)}
-                    disabled={!matches.length}
+                    disabledReason={canStep(1) ? undefined : stepUnavailable}
                   >
                     <ChevronDown className="icon-sm" strokeWidth={1.75} />
                   </FindButton>
@@ -309,16 +343,15 @@ function FindButton({
   label,
   shortcut,
   onClick,
-  disabled,
+  disabledReason,
   children,
 }: {
   label: string;
   shortcut?: string;
   onClick: () => void;
-  disabled?: boolean;
+  disabledReason?: string;
   children: React.ReactNode;
 }) {
-  const t = useT();
   return (
     <Button
       variant="ghost"
@@ -327,8 +360,8 @@ function FindButton({
       iconOnly
       label={label}
       shortcut={shortcut}
-      disabled={disabled}
-      disabledReason={t("No matches")}
+      disabled={!!disabledReason}
+      disabledReason={disabledReason}
       onClick={onClick}
     >
       {children}

@@ -93,20 +93,72 @@ it("saves to Notes only after persistence settles and keeps copy independent", a
   let fail!: (reason: Error) => void;
   const onSave = vi.fn(() => new Promise<void>((_, reject) => (fail = reject)));
   render({ getText: () => "Answer", onSave });
-  const save = button("Save as note")!;
-  await act(async () => {
-    save.click();
-    save.click();
-  });
+  const more = button("More actions")!;
+  const saveRow = () =>
+    document.querySelector<HTMLButtonElement>('[role="menu"] [data-menu-id="save-note"]');
+  await act(async () => more.click());
+  await act(async () => saveRow()!.click());
+  await act(async () => more.click());
+  expect(saveRow()).toBeNull();
   expect(onSave).toHaveBeenCalledExactlyOnceWith("Answer");
-  expect(save.getAttribute("aria-busy")).toBe("true");
+  expect(more.getAttribute("aria-busy")).toBe("true");
   expect(button("Copy response")!.getAttribute("aria-busy")).toBeNull();
   await act(async () => fail(new Error("Storage unavailable")));
-  expect(button("Saved to Notes")).toBeNull();
-  expect(button("Retry save")).toBe(save);
+  expect(more.getAttribute("data-button-tone")).toBe("danger");
   expect(container.querySelector('[role="alert"]')?.textContent).toBe(
     "Could not save note. Storage unavailable",
   );
+  await act(async () => more.click());
+  expect(saveRow()!.getAttribute("aria-label")).toBe("Retry save");
+});
+
+it("hands caller rows to More after Save, and their picks back to the caller", async () => {
+  const onPick = vi.fn();
+  const onOpenChange = vi.fn();
+  render({
+    getText: () => "Answer",
+    onSave: vi.fn(),
+    menu: {
+      items: () => [{ kind: "item", id: "branch", label: "Branch from here" }],
+      onPick,
+      onOpenChange,
+    },
+  });
+  await act(async () => button("More actions")!.click());
+  expect(onOpenChange).toHaveBeenLastCalledWith(true);
+  const rows = [...document.querySelectorAll('[role="menu"] [data-menu-id]')];
+  expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+    "Save as note",
+    "Branch from here",
+  ]);
+  await act(async () => (rows[1] as HTMLButtonElement).click());
+  expect(onPick).toHaveBeenCalledExactlyOnceWith("branch");
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+});
+
+it("replies in one click and keeps a refused reply visible until it succeeds", async () => {
+  const onReply = vi.fn<() => boolean>().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  render({ getText: () => "Answer", onReply });
+  const reply = button("Reply to this answer")!;
+  await act(async () => reply.click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toBe(
+    "Could not add this answer to your message.",
+  );
+  expect(reply.getAttribute("data-button-tone")).toBe("danger");
+  await act(async () => reply.click());
+  expect(onReply).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(status()).toBe("Answer added to your message");
+});
+
+it("offers no Reply or More without a reply target, note target or caller rows", () => {
+  render({ getText: () => "Answer" });
+  expect(
+    [...container.querySelectorAll("[data-fbg-item]")].map((item) =>
+      item.getAttribute("aria-label"),
+    ),
+  ).toEqual(["Copy response"]);
 });
 
 it("drops an outcome that belongs to replaced text and ignores its late result", async () => {

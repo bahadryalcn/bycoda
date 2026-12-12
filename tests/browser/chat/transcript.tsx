@@ -57,6 +57,7 @@ if (
   new URLSearchParams(location.search).has("streaming") ||
   new URLSearchParams(location.search).has("chat-layout") ||
   new URLSearchParams(location.search).has("image-gallery") ||
+  new URLSearchParams(location.search).has("user-images") ||
   new URLSearchParams(location.search).has("working-followup") ||
   new URLSearchParams(location.search).has("message-bubbles") ||
   new URLSearchParams(location.search).has("technical-errors") ||
@@ -112,6 +113,159 @@ function ImageGalleryFixture() {
         data,
       },
     })),
+  ];
+  return (
+    <main className="h-dvh min-w-0 bg-background-base text-content">
+      <AgentTranscript blocks={conversation} cwd="/fixture" />
+    </main>
+  );
+}
+
+function makeFixtureScreenshot(
+  width: number,
+  height: number,
+  title: string,
+  accent: string,
+): { previewUrl: string; data: string } {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#161922";
+  ctx.fillRect(0, 0, width, height);
+  ctx.fillStyle = "#202533";
+  ctx.fillRect(0, 0, width, Math.max(44, Math.round(height * 0.1)));
+  ctx.fillStyle = accent;
+  ctx.fillRect(24, Math.max(60, Math.round(height * 0.15)), width - 48, 8);
+  ctx.fillStyle = "#f4f6fb";
+  ctx.font = `600 ${Math.max(20, Math.round(Math.min(width, height) * 0.055))}px system-ui`;
+  ctx.fillText(title, 28, Math.max(110, Math.round(height * 0.25)));
+  ctx.fillStyle = "#9aa4b8";
+  ctx.font = `${Math.max(15, Math.round(Math.min(width, height) * 0.036))}px ui-monospace, monospace`;
+  ctx.fillText(`${width} × ${height}`, 28, Math.max(146, Math.round(height * 0.34)));
+  for (let row = 0; row < 4; row++) {
+    ctx.fillStyle = row % 2 === 0 ? "#242a3a" : "#1d2230";
+    const y = Math.round(height * (0.44 + row * 0.12));
+    ctx.fillRect(28, y, width - 56, Math.max(22, Math.round(height * 0.075)));
+  }
+  const previewUrl = canvas.toDataURL("image/png");
+  return { previewUrl, data: previewUrl.split(",")[1] };
+}
+
+function UserImageAttachmentsFixture() {
+  const [fixtures] = useState(() => {
+    const desktop = makeFixtureScreenshot(1280, 800, "Settings · Appearance", "#38bdf8");
+    const mobile = makeFixtureScreenshot(390, 844, "Mobile Session", "#a78bfa");
+    const remote = makeFixtureScreenshot(960, 540, "Remote Host Capture", "#34d399");
+    const pairA = makeFixtureScreenshot(800, 500, "Before Fix", "#fb923c");
+    const pairB = makeFixtureScreenshot(800, 500, "After Fix", "#4ade80");
+    const gallery = [
+      makeFixtureScreenshot(640, 400, "Panel 1", "#0284c7"),
+      makeFixtureScreenshot(640, 400, "Panel 2", "#7c3aed"),
+      makeFixtureScreenshot(640, 400, "Panel 3", "#d97706"),
+      makeFixtureScreenshot(640, 400, "Panel 4", "#059669"),
+    ];
+    let resolveRemote!: (data: string) => void;
+    const remotePromise = new Promise<string>((resolve) => {
+      resolveRemote = resolve;
+    });
+    (window as Window & { __resolveRemoteImage?: () => void }).__resolveRemoteImage = () =>
+      resolveRemote(remote.data);
+    return { desktop, mobile, pairA, pairB, gallery, remotePromise };
+  });
+  const conversation: Block[] = [
+    {
+      id: "single-desktop-user",
+      role: "user",
+      text: "Check the alignment on this settings screenshot.",
+      attachments: [
+        {
+          id: "single-desktop",
+          kind: "image",
+          mimeType: "image/png",
+          name: "settings-desktop.png",
+          size: 84_200,
+          previewUrl: fixtures.desktop.previewUrl,
+        },
+      ],
+    },
+    { id: "single-desktop-reply", role: "assistant", text: "Looks sharp and uncropped." },
+    {
+      id: "single-portrait-user",
+      role: "user",
+      text: "Here is the portrait phone view.",
+      attachments: [
+        {
+          id: "single-portrait",
+          kind: "image",
+          mimeType: "image/png",
+          name: "mobile-portrait.png",
+          size: 51_400,
+          previewUrl: fixtures.mobile.previewUrl,
+        },
+      ],
+    },
+    {
+      id: "single-remote-user",
+      role: "user",
+      text: "Remote preview from another host.",
+      attachments: [
+        {
+          id: "single-remote",
+          kind: "image",
+          mimeType: "image/png",
+          name: "remote-capture.png",
+          size: 62_100,
+          loadPreview: () => fixtures.remotePromise,
+        },
+      ],
+    },
+    {
+      id: "pair-user",
+      role: "user",
+      text: "Compare before and after.",
+      attachments: [
+        {
+          id: "pair-before",
+          kind: "image",
+          mimeType: "image/png",
+          name: "before.png",
+          size: 40_000,
+          previewUrl: fixtures.pairA.previewUrl,
+        },
+        {
+          id: "pair-after",
+          kind: "image",
+          mimeType: "image/png",
+          name: "after.png",
+          size: 40_000,
+          previewUrl: fixtures.pairB.previewUrl,
+        },
+      ],
+    },
+    {
+      id: "mixed-gallery-user",
+      role: "user",
+      text: "Logs and four screenshots from the run.",
+      attachments: [
+        {
+          id: "mixed-report",
+          kind: "file",
+          mimeType: "text/plain",
+          name: "report.txt",
+          size: 312,
+          data: btoa("Run summary log"),
+        },
+        ...fixtures.gallery.map(({ previewUrl }, index) => ({
+          id: `mixed-shot-${index}`,
+          kind: "image" as const,
+          mimeType: "image/png",
+          name: `panel-${index + 1}.png`,
+          size: 35_000,
+          previewUrl,
+        })),
+      ],
+    },
   ];
   return (
     <main className="h-dvh min-w-0 bg-background-base text-content">
@@ -617,6 +771,8 @@ createRoot(host).render(
     <MessageBubblesFixture />
   ) : new URLSearchParams(location.search).has("image-gallery") ? (
     <ImageGalleryFixture />
+  ) : new URLSearchParams(location.search).has("user-images") ? (
+    <UserImageAttachmentsFixture />
   ) : new URLSearchParams(location.search).has("chat-layout") ? (
     <ChatLayoutFixture />
   ) : new URLSearchParams(location.search).has("skill-group") ? (

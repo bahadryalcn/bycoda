@@ -37,8 +37,7 @@ export function SubagentRowContent({
   subtitle,
   details,
   status,
-  chevron,
-  layout = "transcript",
+  layout,
 }: {
   /** A role mark beside the name, such as the advisor's. */
   badge?: ReactNode;
@@ -55,9 +54,8 @@ export function SubagentRowContent({
   subtitle?: string;
   details: readonly (string | undefined)[];
   status?: ReactNode;
-  chevron?: ReactNode;
-  /** `dock` leaves the chevron and row actions to its host row; `list` puts the state, bar and counts in columns. */
-  layout?: "transcript" | "dock" | "list";
+  /** `dock` leaves the actions to its host row. `list` puts the state, bar and counts in columns. */
+  layout: "dock" | "list";
 }) {
   const detail = details.filter(Boolean).join(" · ");
   const nameClass = "min-w-0 text-start font-sans";
@@ -114,11 +112,6 @@ export function SubagentRowContent({
         ) : null}
       </span>
       {status}
-      {chevron ? (
-        <span className={styles.chevron} aria-hidden="true">
-          {chevron}
-        </span>
-      ) : null}
     </span>
   );
 }

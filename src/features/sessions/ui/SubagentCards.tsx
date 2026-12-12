@@ -30,7 +30,8 @@ import { runLabelWith } from "./SubagentAnatomy";
 import { requestViewSubagent } from "./subagentFocus";
 import { TranscriptVirtualRows } from "./TranscriptVirtualRows";
 import { useSubagentRunIdentity, type SubagentRunSession } from "./useSubagentRunIdentity";
-import { subagentGroupLayout, subagentGroupProgress } from "./subagentGroupLayout";
+import { subagentGroupLayout } from "./subagentGroupLayout";
+import { SubagentGroup } from "./SubagentGroup";
 import { SubagentCardFace } from "./SubagentCardFace";
 import { SubagentStartFailures } from "./SubagentStartFailure";
 import styles from "./SubagentRow.module.css";
@@ -61,12 +62,11 @@ type DelegatedCard = {
 };
 
 /**
- * Every delegated run in the turn. Two, three, four and six fill whole rows of cards (2, 3,
- * 2×2, 3×2); one, five and more show as one full-width row each, the group under a counter of
- * how many finished. The main transcript cycles — work
- * folds behind a line, messages stay visible — and a subagent you are watching must not move
- * while that happens, so these are never part of a fold and hold their place from the moment
- * the agents start.
+ * Every delegated run in the turn. Two or more sit behind one summary line that opens them: two,
+ * three, four and six fill whole rows of cards (2, 3, 2×2, 3×2); five and more, like a lone run,
+ * show as one full-width row each. The main transcript cycles — work folds behind a line,
+ * messages stay visible — and a subagent you are watching must not move while that happens, so
+ * these are never part of a fold and hold their place from the moment the agents start.
  *
  * A row is the provider, the run's name and detail, and what it is doing right now. Clicking a
  * row or card opens the subagent in its configured view (file-like tab or sheet) rather than
@@ -110,7 +110,6 @@ type SubagentStackProps = {
 };
 
 function SubagentCardStack({ blocks, live = false, embedded = false }: SubagentStackProps) {
-  const t = useT();
   useLocale();
   // Asks that never started have no run to show: their reason is one line, not a card.
   const unstarted = blocks.filter((block) => block.agentRun?.unstarted);
@@ -122,52 +121,54 @@ function SubagentCardStack({ blocks, live = false, embedded = false }: SubagentS
     <SubagentStartFailures blocks={unstarted} embedded />
   ) : null;
   const layout = subagentGroupLayout(runs.length);
-  if (layout.kind === "cards") {
-    return (
-      <div className={wrapper}>
-        {startFailures}
-        <div
-          className={styles.cards}
-          data-subagent-cards={runs.length}
-          data-subagent-columns={layout.columns}
-        >
-          {runs.map((block) => (
-            <SubagentRow key={block.id} block={block} live={live} variant="card" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-  const progress = subagentGroupProgress(runs.map((block) => blockLifecycle(block, live)));
   return (
     <div className={wrapper}>
       {startFailures}
-      <div
-        // A lone run is one step row; only a group of runs is framed as a list.
-        {...(runs.length > 1
-          ? surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.list)
-          : { className: styles.list })}
-        data-subagent-list={runs.length}
-      >
-        {runs.length > 1 ? (
-          <Text size="caption" tone="muted" className={`${styles.listHeader} tabular-nums`}>
-            {t("{p0}/{p1} done", { p0: progress.done, p1: progress.total })}
-            {progress.failed ? ` · ${t("{p0} failed", { p0: progress.failed })}` : ""}
-          </Text>
-        ) : null}
-        <TranscriptVirtualRows
-          listId={`agents:${runs[0]?.id}`}
-          rows={runs.map((block) => ({
-            id: block.id,
-            blockIds: [block.id],
-            pinned:
-              needsApproval(block) ||
-              !!block.streaming ||
-              ((live || !!delegatedChildIdOf(block.id)) && toolCallState(block) === "pending"),
-            render: () => <SubagentRow block={block} live={live} variant="list" />,
-          }))}
-        />
-      </div>
+      <SubagentGroup runs={runs} live={live}>
+        {(visible, stops) =>
+          layout.kind === "cards" ? (
+            <div
+              className={styles.cards}
+              data-subagent-cards={runs.length}
+              data-subagent-columns={layout.columns}
+            >
+              {visible.map((block) => (
+                <SubagentRow
+                  key={block.id}
+                  block={block}
+                  live={live}
+                  variant="card"
+                  stops={stops}
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              // A lone run is one step row; only a group of runs is framed as a list.
+              {...(runs.length > 1
+                ? surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.list)
+                : { className: styles.list })}
+              data-subagent-list={runs.length}
+            >
+              <TranscriptVirtualRows
+                listId={`agents:${runs[0]?.id}`}
+                rows={visible.map((block) => ({
+                  id: block.id,
+                  blockIds: [block.id],
+                  pinned:
+                    needsApproval(block) ||
+                    !!block.streaming ||
+                    ((live || !!delegatedChildIdOf(block.id)) &&
+                      toolCallState(block) === "pending"),
+                  render: () => (
+                    <SubagentRow block={block} live={live} variant="list" stops={stops} />
+                  ),
+                }))}
+              />
+            </div>
+          )
+        }
+      </SubagentGroup>
     </div>
   );
 }
@@ -182,6 +183,7 @@ export function SubagentRow({
   live = false,
   variant = "row",
   embedded = true,
+  stops: groupStops,
 }: {
   block: Block;
   cwd?: string;
@@ -190,6 +192,8 @@ export function SubagentRow({
   variant?: SubagentVariant;
   /** `advisor` only: inside the reply surface, which owns the gutter. */
   embedded?: boolean;
+  /** A group's stop requests, so a failed stop outlives the row. */
+  stops?: ReturnType<typeof useStopRequests>;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
 }) {
@@ -199,7 +203,8 @@ export function SubagentRow({
   const parentId = useContext(DelegatedRunOwner);
   const childId = delegatedChildIdOf(block.id);
   const child = useSession(childId);
-  const stops = useStopRequests();
+  const ownStops = useStopRequests();
+  const stops = groupStops ?? ownStops;
   const running = toolCallState(block) === "pending";
   const runId = child && delegationParentOf(child)?.runId;
   const resultReceived = useSessionsSelector((sessions) => {

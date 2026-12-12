@@ -695,7 +695,13 @@ function DockMark({ state }: { state: ActivityDockModel["state"] }) {
     );
   }
   if (state === "needs-input") {
-    return <CircleHelp className="icon-sm shrink-0" tone="feature" strokeWidth={1.75} />;
+    return (
+      <CircleHelp
+        className="icon-sm shrink-0 activity-dock-waiting"
+        tone="feature"
+        strokeWidth={1.75}
+      />
+    );
   }
   return (
     <StatusDot
@@ -707,18 +713,18 @@ function DockMark({ state }: { state: ActivityDockModel["state"] }) {
 }
 
 /**
- * The mark and tone of each header figure. Outcomes use the glyphs of the list rows' status, so
- * the header and the list read alike; whatever waits on the user has a tone of its own.
+ * Keep ordinary outcomes quiet in the summary. The glyphs and tooltips distinguish them.
+ * Reserve the strongest colors for a decision or a failure.
  */
 const FIGURE_MARK: Record<DockFigure["key"], { Icon: typeof Bot; tone: TextTone }> = {
   agents: { Icon: Bot, tone: "accent" },
   commands: { Icon: Terminal, tone: "accent" },
   tasks: { Icon: CircleDashed, tone: "accent" },
   waiting: { Icon: CircleHelp, tone: "feature" },
-  done: { Icon: Check, tone: "success" },
+  done: { Icon: Check, tone: "muted" },
   failed: { Icon: X, tone: "danger" },
-  stopped: { Icon: Square, tone: "warning" },
-  interrupted: { Icon: CircleAlert, tone: "warning" },
+  stopped: { Icon: Square, tone: "muted" },
+  interrupted: { Icon: CircleAlert, tone: "muted" },
 };
 
 /** Header numbers as a mark and a count; the list trigger's name reads their wording out. */

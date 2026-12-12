@@ -13,6 +13,7 @@ export function ComposerAction({
   label: labelProp,
   followUpAction,
   blockedReason,
+  refusedReason,
   onSend,
   onResume,
   onQueue,
@@ -36,6 +37,8 @@ export function ComposerAction({
   followUpAction?: "queue" | "steer";
   /** Shown instead of the label while Send cannot reach its destination. */
   blockedReason?: string;
+  /** Send and Queue cannot be accepted at all: both are disabled with this reason. */
+  refusedReason?: string;
   onSend: () => void;
   /** Replaces the idle Send action while an empty composer can resume a stopped turn. */
   onResume?: () => void;
@@ -59,7 +62,8 @@ export function ComposerAction({
   ) : (
     <ArrowUp className="icon-sm" strokeWidth={2} />
   );
-  if (disabled && !busy && !submitting && !sending) {
+  const refused = !!refusedReason;
+  if ((disabled || refused) && !busy && !submitting && !sending) {
     return (
       <Button
         variant="primary"
@@ -92,8 +96,8 @@ export function ComposerAction({
                 data-usage-guide="queue-button"
                 loading={submitting === "queue"}
                 loadingLabel={submittingLabel}
-                disabled={submitting === "send"}
-                disabledReason={t("Wait for the current action to finish.")}
+                disabled={refused || submitting === "send"}
+                disabledReason={refusedReason ?? t("Wait for the current action to finish.")}
                 onClick={onQueue}
               >
                 <ListEnd className="icon-sm" strokeWidth={1.75} />
@@ -104,17 +108,17 @@ export function ComposerAction({
               tone="accent"
               motion="none"
               iconOnly={!busyLabel}
-              label={queueIsPrimary ? (busyLabel ?? label) : label}
+              // The name is the visible text: "Steer" never announces itself as "Send".
+              label={busyLabel ?? label}
               shortcut={
                 queueIsPrimary && onQueue && queueShortcut ? `Enter / ${queueShortcut}` : "Enter"
               }
-              aria-description={queueIsPrimary ? undefined : busyLabel}
               data-usage-guide={queueIsPrimary ? "queue-button" : undefined}
               // A typed message can still be queued while the previous one is sent.
               loading={queueIsPrimary ? !!submitting : submitting === "send" || sending}
               loadingLabel={sending ? sendingLabel : submittingLabel}
-              disabled={!queueIsPrimary && submitting === "queue"}
-              disabledReason={t("Wait for the current action to finish.")}
+              disabled={refused || (!queueIsPrimary && submitting === "queue")}
+              disabledReason={refusedReason ?? t("Wait for the current action to finish.")}
               startIcon={
                 followUpAction === "steer" ? (
                   <span className="composer-steer-icon icon-sm" aria-hidden="true" />
@@ -125,7 +129,7 @@ export function ComposerAction({
               onClick={onSend}
             >
               {busyLabel ? (
-                <span>{busyLabel}</span>
+                <span className="composer-action-label">{busyLabel}</span>
               ) : (
                 <ArrowUp className="icon-sm" strokeWidth={2} />
               )}
@@ -152,11 +156,6 @@ export function ComposerAction({
           label={t("Stop")}
           shortcut={stopShortcut}
           data-usage-guide="stop-button"
-          data-composer-stop-optional={
-            showFollowUp && hasValue && onQueue && !queueIsPrimary && !submitting && !stopping
-              ? ""
-              : undefined
-          }
           loading={stopping}
           loadingLabel={t("Stopping…")}
           onClick={onStop}
@@ -169,7 +168,7 @@ export function ComposerAction({
 
   const idleDisabled = onResume
     ? !!blockedReason
-    : (!hasValue && !submitting) || submitting === "queue";
+    : refused || (!hasValue && !submitting) || submitting === "queue";
   return (
     <>
       {/* After the turn, delegated subagents may still run: Queue waits for them. */}
@@ -183,8 +182,8 @@ export function ComposerAction({
           data-usage-guide="queue-button"
           loading={submitting === "queue"}
           loadingLabel={submittingLabel}
-          disabled={submitting === "send"}
-          disabledReason={t("Wait for the current action to finish.")}
+          disabled={refused || submitting === "send"}
+          disabledReason={refusedReason ?? t("Wait for the current action to finish.")}
           onClick={onQueue}
         >
           <ListEnd className="icon-sm" strokeWidth={1.75} />

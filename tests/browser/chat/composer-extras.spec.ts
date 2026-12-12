@@ -514,7 +514,7 @@ test("composer attachment submission stays local and keeps Stop available", asyn
       ),
     )
     .toBe(true);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByRole("button", { name: "Steer", exact: true }).click();
   const pending = page.locator('.composer-send-controls button[data-button-loading="true"]');
   const stop = page.getByRole("button", { name: "Stop", exact: true });
   await expect(pending).toHaveCount(1);
@@ -982,7 +982,7 @@ test("busy composer keeps Send, Queue and Stop visible with shortcut hints", asy
   await initializeChatLayout(page);
   await page.goto("/tests/browser/chat/composer-extras.html?chat-layout&accounts");
   await page.getByRole("button", { name: "Toggle busy", exact: true }).click();
-  const send = page.getByRole("button", { name: "Send", exact: true });
+  const send = page.getByRole("button", { name: "Steer", exact: true });
   const queue = page.getByRole("button", {
     name: "Queue message",
     exact: true,
@@ -998,16 +998,8 @@ test("busy composer keeps Send, Queue and Stop visible with shortcut hints", asy
     );
     for (const width of [390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 800 });
-      // A narrow composer gives a draft's Queue and Send the room; Stop keeps its shortcut.
-      const narrow = await page
-        .locator(".composer-controls")
-        .first()
-        .evaluate(
-          (node) =>
-            getComputedStyle(node).getPropertyValue("--composer-settings-in-picker").trim() === "1",
-        );
-      const shown = narrow ? [queue, send] : [queue, send, stop];
-      if (narrow) await expect(stop).toHaveCount(0);
+      // Stop keeps its place beside a draft's follow-ups at every width.
+      const shown = [queue, send, stop];
       for (const control of shown) await expect(control).toBeInViewport();
       const bounds = await Promise.all(shown.map((control) => control.boundingBox()));
       for (let index = 1; index < bounds.length; index++)
@@ -1378,7 +1370,7 @@ test("chat busy actions explain steering and queuing without losing the draft", 
   await page.goto("/tests/browser/chat/composer-extras.html?chat-layout&accounts");
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   await page.getByRole("button", { name: "Toggle busy", exact: true }).click();
-  const send = page.getByRole("button", { name: "Send", exact: true });
+  const send = page.getByRole("button", { name: "Steer", exact: true });
   await expect(send).toContainText("Steer");
   await page.getByRole("button", { name: "Use queue", exact: true }).click();
   await expect(send).toContainText("Steer");

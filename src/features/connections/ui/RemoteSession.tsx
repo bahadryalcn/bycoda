@@ -388,6 +388,7 @@ export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
   /** The host recorded that this chat's last turn was lost; Continue is offered. */
   interruptedTurn: boolean;
   sendBlockedReason?: string;
+  sendRefusedReason?: string;
   /** A message is on its way to the Host; the Send button shows progress under this name. */
   sendingLabel?: string;
   draftUnconfirmed?: boolean;
@@ -6041,6 +6042,35 @@ function ConnectedRemoteSession({
           uploadProgress.size ? (uploadProgress.offset / uploadProgress.size) * 100 : 100,
         )}%`
       : t("Sending…");
+  // What `submit` refuses for every new message, whatever it holds. A message that only has
+  // to wait for the connection is not here: it is saved and sent after the reconnect.
+  const hostRefusal =
+    projectless && descriptor && !descriptor.capabilities.includes(PROJECTLESS_SESSIONS_CAPABILITY)
+      ? t("This host cannot start sessions without a project. Update it and try again.")
+      : deletedNotice
+        ? deletedNotice
+        : pageCacheOnly
+          ? // Opening from the saved preview while the host answers is loading, not a problem.
+            blocksSending(connection.status)
+            ? t("Showing a saved transcript preview. Reconnect to confirm the host before sending.")
+            : t("Loading conversation…")
+          : queue.error
+            ? queueRetrying
+              ? t(
+                  "Waiting for the bycoda Host to coordinate the queued messages. They send as soon as it answers.",
+                )
+              : t("Could not load queued messages.")
+            : snapshot?.historyLoading
+              ? t("Loading earlier messages…")
+              : undefined;
+  // Only a new turn needs the replay: other actions that reach the host stay available.
+  const sendRefusedReason =
+    hostRefusal ??
+    (descriptor &&
+    shell.pendingContextReplay &&
+    !descriptor.capabilities.includes("sessions.contextReplay.v1")
+      ? t("Update the Host to preserve this conversation's context before sending.")
+      : undefined);
   const paneOverrides: RemoteSessionOverrides = {
     questionDraftScope,
     session,
@@ -6089,37 +6119,16 @@ function ConnectedRemoteSession({
     sendingLabel,
     draftUnconfirmed: !!unconfirmed?.draft,
     fileEnvironmentId: machine.environmentId,
+    sendRefusedReason,
     sendBlockedReason:
-      projectless &&
-      descriptor &&
-      !descriptor.capabilities.includes(PROJECTLESS_SESSIONS_CAPABILITY)
-        ? t("This host cannot start sessions without a project. Update it and try again.")
-        : deletedNotice
-          ? deletedNotice
-          : pageCacheOnly
-            ? // Opening from the saved preview while the host answers is loading, not a problem.
-              blocksSending(connection.status)
-              ? t(
-                  "Showing a saved transcript preview. Reconnect to confirm the host before sending.",
-                )
-              : t("Loading conversation…")
-            : queue.error
-              ? queueRetrying
-                ? t(
-                    "Waiting for the bycoda Host to coordinate the queued messages. They send as soon as it answers.",
-                  )
-                : t("Could not load queued messages.")
-              : snapshot?.historyLoading
-                ? t("Loading earlier messages…")
-                : outboxIssues.length
-                  ? t("An unfinished request needs recovery.")
-                  : blocksSending(connection.status)
-                    ? needsSignIn(connection.status)
-                      ? t("{p0} needs you to sign in first.", {
-                          p0: hostLabel,
-                        })
-                      : t("Can’t reach {p0}. Send reconnects first.", { p0: hostLabel })
-                    : undefined,
+      hostRefusal ??
+      (outboxIssues.length
+        ? t("An unfinished request needs recovery.")
+        : blocksSending(connection.status)
+          ? needsSignIn(connection.status)
+            ? t("{p0} needs you to sign in first.", { p0: hostLabel })
+            : t("Can’t reach {p0}. Send reconnects first.", { p0: hostLabel })
+          : undefined),
     allowedModelHarnesses:
       hostSession && !descriptor?.capabilities.includes("sessions.harnessSwitch")
         ? [hostSession.harness]

@@ -73,7 +73,11 @@ Repeated Stop clicks share one pending request per target. After its unconfirmed
 
 Subagent rows in the transcript show status, elapsed time and step counts beside the name. Running and completed runs use a working mark or checkmark with progress. Runs that need input, fail, stop or are interrupted also show a text status. The status remains available to screen readers. Failed-step counts appear in red, independently of the run's outcome.
 
-Two or three subagents show as cards in a row. Select a card's title to open that run's work below the cards. A failed card shows its reason and opens itself. One subagent keeps its own row, and more than three show as aligned rows under a counter of how many are done.
+One subagent keeps its own row. Two or more share a summary that counts completed runs.
+Runs waiting for input, failures and interruptions stay visible below the closed summary.
+Select the summary to see every run. Groups of two, three, four or six use cards when
+space permits. Other groups use aligned rows. Select a run's title to inspect its work.
+In an expanded work history, the steps scroll together in one area.
 
 In wide chat panes, use the composer toolbar to change Access or Mode. In narrow panes,
 both controls move to the bottom of the model panel's **Settings** tab so the toolbar stays
@@ -202,6 +206,13 @@ network or application actions. A visual is an explanation or prototype, not an
 implemented change to your project. Unsupported clients retain the source result.
 
 ## Quote and translate selected text
+
+Use **Reply to this answer** beside **Copy response** to reference the final answer in your draft.
+The reference goes at the end of the draft and keeps any text you highlighted there.
+For long answers the reference quotes the opening passage, up to 4,000 characters.
+To respond to a specific passage, select it and choose **Add citation**.
+Repeating a citation with the same source, passage and comment reuses the existing reference.
+**More actions** holds the available note, branch, handoff, second opinion and turn metrics options.
 
 Select text in a message to open actions beside the selection. The menu uses frosted glass when blur is available. **Copy** copies the excerpt. **Reprompt** is available only for your own messages; translation remains available on replies too.
 

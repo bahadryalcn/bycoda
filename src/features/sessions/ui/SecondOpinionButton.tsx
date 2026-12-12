@@ -116,6 +116,178 @@ export function BuildTargetButton({
   );
 }
 
+/**
+ * The provider > model > effort rows of a model-target picker, shared by the picker button and by
+ * menus that hold the picker as a submenu. Availability is probed and catalogs refreshed while
+ * `open`. `pick` takes a row id from `items` and returns false for any other id.
+ */
+export function useModelTargetMenu({
+  from,
+  fromModel,
+  fromSettings,
+  includeCurrent = false,
+  excludeFromModel = false,
+  emptyText,
+  idPrefix = "",
+  open,
+  onPick,
+}: {
+  /** The turn's harness; without one there is nothing to pick. */
+  from: HarnessId | undefined;
+  fromModel?: string;
+  fromSettings?: Record<string, string>;
+  includeCurrent?: boolean;
+  excludeFromModel?: boolean;
+  /** Shown in place of rows, and the reason the picker is unavailable. */
+  emptyText: string;
+  /** Keeps row ids apart when one menu holds several pickers. */
+  idPrefix?: string;
+  open: boolean;
+  onPick: (target: ModelTarget) => void;
+}) {
+  const t = useT();
+  const availabilityVersion = useSyncExternalStore(
+    subscribeHarnessAvailability,
+    getHarnessAvailabilitySnapshot,
+    getHarnessAvailabilitySnapshot,
+  );
+  const visibilityVersion = useSyncExternalStore(
+    subscribePickerVisibility,
+    getPickerVisibilitySnapshot,
+    getPickerVisibilitySnapshot,
+  );
+  const catalog = useModelCatalog();
+
+  // The first probe finishing flips this once; `emitHarnessAvailability` follows the mark.
+  const probed = useSyncExternalStore(
+    subscribeHarnessAvailability,
+    hasProbedHarnessAvailability,
+    hasProbedHarnessAvailability,
+  );
+  const targets = useMemo(() => {
+    void availabilityVersion;
+    void visibilityVersion;
+    if (!from) return [];
+    return secondOpinionTargets(from, {
+      installed: isHarnessAvailable,
+      visible: isPickerProviderVisible,
+      probed,
+      includeCurrent,
+    });
+  }, [from, includeCurrent, probed, availabilityVersion, visibilityVersion]);
+
+  useEffect(() => {
+    if (!open) return;
+    void probeHarnessAvailability();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || targets.length === 0) return;
+    void refreshHarnessCatalogs(targets);
+  }, [open, targets]);
+
+  // With the current model hidden, a target harness only counts as usable
+  // if it still has a model left to offer once that exclusion is applied.
+  // A harness whose catalog has not loaded yet (e.g. Codex, which has no
+  // built-in fallback list) cannot be confirmed empty, so it gets the
+  // benefit of the doubt rather than disabling the button before the menu
+  // can even open to trigger `refreshHarnessCatalogs`.
+  const hasSelectableModel =
+    !excludeFromModel || !fromModel
+      ? true
+      : targets.some((harness) => {
+          if (!catalog.hasLiveCatalog(harness)) return true;
+          const list = catalog.modelsFor(harness);
+          return harness === from ? list.some((model) => model.id !== fromModel) : list.length > 0;
+        });
+  const noTargets = targets.length === 0 || !hasSelectableModel;
+
+  const modelsOf = (harness: HarnessId) => {
+    const list = catalog.modelsFor(harness);
+    // The current model is not a second opinion on itself, so it is not an
+    // option once the picker lets the turn's own harness back in.
+    return excludeFromModel && harness === from && fromModel
+      ? list.filter((model) => model.id !== fromModel)
+      : list;
+  };
+  const SEP = "\u0000";
+  const pick = (id: string): boolean => {
+    if (!id.startsWith(idPrefix)) return false;
+    const [harness, modelId, effortValue] = id.slice(idPrefix.length).split(SEP);
+    if (!targets.includes(harness as HarnessId)) return false;
+    const model = modelsOf(harness as HarnessId).find((item) => item.id === modelId);
+    if (!model) return false;
+    const effort = modelEffortSetting(model);
+    const modelSettings = mergeModelSettings(model, {
+      ...(model.id === fromModel ? fromSettings : undefined),
+      ...(effort && effortValue ? { [effort.id]: effortValue } : {}),
+    });
+    onPick({ harness: model.harness, model: model.id, modelSettings });
+    return true;
+  };
+  const items = (): DropdownMenuItem[] =>
+    targets.length === 0
+      ? [
+          {
+            kind: "content" as const,
+            id: `${idPrefix}empty`,
+            node: (
+              <Text as="div" size="caption" tone="secondary" className="px-1.5 py-1">
+                {emptyText}
+              </Text>
+            ),
+          },
+        ]
+      : targets.map((harness): DropdownMenuAction => {
+          const list = modelsOf(harness);
+          const preferred =
+            harness === from && fromModel && !excludeFromModel
+              ? fromModel
+              : preferredModelId(harness);
+          return {
+            kind: "item",
+            id: `${idPrefix}${harness}`,
+            label: HARNESS_TITLE[harness],
+            icon: <HarnessIcon harness={harness} size="sm" />,
+            disabled: !isHarnessAvailable(harness) && probed,
+            submenu: list.length
+              ? list.map((model): DropdownMenuAction => {
+                  const effort = modelEffortSetting(model);
+                  const current = effort
+                    ? model.id === fromModel
+                      ? (fromSettings?.[effort.id] ?? effort.value)
+                      : effort.value
+                    : undefined;
+                  return {
+                    kind: "item",
+                    id: idPrefix + [harness, model.id].join(SEP),
+                    label: model.name,
+                    checked: model.id === preferred,
+                    selectionRole: "radio",
+                    submenuWidth: SUBMENU_WIDTH,
+                    submenuMaxHeight: SUBMENU_MAX_HEIGHT,
+                    submenuLabel: t("{p0} effort", { p0: model.name }),
+                    submenu: effort?.options.length
+                      ? effort.options.map((option): DropdownMenuAction => ({
+                          kind: "item",
+                          id: idPrefix + [harness, model.id, option.value].join(SEP),
+                          label: option.label,
+                          checked: option.value === current,
+                          selectionRole: "radio",
+                        }))
+                      : undefined,
+                  };
+                })
+              : undefined,
+            submenuLabel: t("{p0} models", { p0: HARNESS_TITLE[harness] }),
+            submenuWidth: SUBMENU_WIDTH,
+            submenuMaxHeight: SUBMENU_MAX_HEIGHT,
+          };
+        });
+
+  return { unavailable: noTargets, items, pick };
+}
+
 export function SecondOpinionButton({
   from,
   fromModel,
@@ -139,46 +311,18 @@ export function SecondOpinionButton({
   const titleText = title ?? t("Second opinion");
   const disabledText = disabledTitle ?? t("No different model available for a second opinion");
   const menuLabelText = menuLabel ?? t("Send this turn to another agent");
-  const availabilityVersion = useSyncExternalStore(
-    subscribeHarnessAvailability,
-    getHarnessAvailabilitySnapshot,
-    getHarnessAvailabilitySnapshot,
-  );
-  const visibilityVersion = useSyncExternalStore(
-    subscribePickerVisibility,
-    getPickerVisibilitySnapshot,
-    getPickerVisibilitySnapshot,
-  );
-  const catalog = useModelCatalog();
   const [open, setOpen] = useState(false);
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
-
-  // The first probe finishing flips this once; `emitHarnessAvailability` follows the mark.
-  const probed = useSyncExternalStore(
-    subscribeHarnessAvailability,
-    hasProbedHarnessAvailability,
-    hasProbedHarnessAvailability,
-  );
-  const targets = useMemo(() => {
-    void availabilityVersion;
-    void visibilityVersion;
-    return secondOpinionTargets(from, {
-      installed: isHarnessAvailable,
-      visible: isPickerProviderVisible,
-      probed,
-      includeCurrent,
-    });
-  }, [from, includeCurrent, probed, availabilityVersion, visibilityVersion]);
-
-  useEffect(() => {
-    if (!open) return;
-    void probeHarnessAvailability();
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || targets.length === 0) return;
-    void refreshHarnessCatalogs(targets);
-  }, [open, targets]);
+  const menu = useModelTargetMenu({
+    from,
+    fromModel,
+    fromSettings,
+    includeCurrent,
+    excludeFromModel,
+    emptyText: disabledText,
+    open,
+    onPick,
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -187,108 +331,12 @@ export function SecondOpinionButton({
     return () => window.removeEventListener("resize", close);
   }, [open]);
 
-  // With the current model hidden, a target harness only counts as usable
-  // if it still has a model left to offer once that exclusion is applied.
-  // A harness whose catalog has not loaded yet (e.g. Codex, which has no
-  // built-in fallback list) cannot be confirmed empty, so it gets the
-  // benefit of the doubt rather than disabling the button before the menu
-  // can even open to trigger `refreshHarnessCatalogs`.
-  const hasSelectableModel =
-    !excludeFromModel || !fromModel
-      ? true
-      : targets.some((harness) => {
-          if (!catalog.hasLiveCatalog(harness)) return true;
-          const list = catalog.modelsFor(harness);
-          return harness === from ? list.some((model) => model.id !== fromModel) : list.length > 0;
-        });
-  const noTargets = targets.length === 0 || !hasSelectableModel;
-  const disabled = disabledByCaller || noTargets;
-  const label = noTargets
+  const disabled = disabledByCaller || menu.unavailable;
+  const label = menu.unavailable
     ? disabledText
     : disabledByCaller && disabledReason
       ? disabledReason
       : titleText;
-
-  const modelsOf = (harness: HarnessId) => {
-    const list = catalog.modelsFor(harness);
-    // The current model is not a second opinion on itself, so it is not an
-    // option once the picker lets the turn's own harness back in.
-    return excludeFromModel && harness === from && fromModel
-      ? list.filter((model) => model.id !== fromModel)
-      : list;
-  };
-  const SEP = "\u0000";
-  const pickEncoded = (id: string) => {
-    const [harness, modelId, effortValue] = id.split(SEP);
-    const model = modelsOf(harness as HarnessId).find((item) => item.id === modelId);
-    if (!model) return;
-    const effort = modelEffortSetting(model);
-    const modelSettings = mergeModelSettings(model, {
-      ...(model.id === fromModel ? fromSettings : undefined),
-      ...(effort && effortValue ? { [effort.id]: effortValue } : {}),
-    });
-    setOpen(false);
-    onPick({ harness: model.harness, model: model.id, modelSettings });
-  };
-  const menuItems = (): DropdownMenuItem[] =>
-    targets.length === 0
-      ? [
-          {
-            kind: "content" as const,
-            id: "empty",
-            node: (
-              <Text as="div" size="caption" tone="secondary" className="px-1.5 py-1">
-                {disabledText}
-              </Text>
-            ),
-          },
-        ]
-      : targets.map((harness): DropdownMenuAction => {
-          const list = modelsOf(harness);
-          const preferred =
-            harness === from && fromModel && !excludeFromModel
-              ? fromModel
-              : preferredModelId(harness);
-          return {
-            kind: "item",
-            id: harness,
-            label: HARNESS_TITLE[harness],
-            icon: <HarnessIcon harness={harness} size="sm" />,
-            disabled: !isHarnessAvailable(harness) && probed,
-            submenu: list.length
-              ? list.map((model): DropdownMenuAction => {
-                  const effort = modelEffortSetting(model);
-                  const current = effort
-                    ? model.id === fromModel
-                      ? (fromSettings?.[effort.id] ?? effort.value)
-                      : effort.value
-                    : undefined;
-                  return {
-                    kind: "item",
-                    id: [harness, model.id].join(SEP),
-                    label: model.name,
-                    checked: model.id === preferred,
-                    selectionRole: "radio",
-                    submenuWidth: SUBMENU_WIDTH,
-                    submenuMaxHeight: SUBMENU_MAX_HEIGHT,
-                    submenuLabel: t("{p0} effort", { p0: model.name }),
-                    submenu: effort?.options.length
-                      ? effort.options.map((option): DropdownMenuAction => ({
-                          kind: "item",
-                          id: [harness, model.id, option.value].join(SEP),
-                          label: option.label,
-                          checked: option.value === current,
-                          selectionRole: "radio",
-                        }))
-                      : undefined,
-                  };
-                })
-              : undefined,
-            submenuLabel: t("{p0} models", { p0: HARNESS_TITLE[harness] }),
-            submenuWidth: SUBMENU_WIDTH,
-            submenuMaxHeight: SUBMENU_MAX_HEIGHT,
-          };
-        });
 
   return (
     <>
@@ -328,11 +376,13 @@ export function SecondOpinionButton({
         <DropdownMenu
           anchor={button}
           label={menuLabelText}
-          items={menuItems()}
+          items={menu.items()}
           side="top"
           align="center"
           size="sm"
-          onPick={pickEncoded}
+          onPick={(id) => {
+            if (menu.pick(id)) setOpen(false);
+          }}
           onClose={() => setOpen(false)}
         />
       ) : null}

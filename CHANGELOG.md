@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.65]
+
+### Added
+
+- Reply to a finished answer from the conversation toolbar or select a passage to cite. Repeated replies reuse the same reference and leave the existing draft intact.
+- Find each occurrence within a message and keep the current match selected as earlier history loads.
+- Preview sent screenshots at their original proportions and open individual images from a gallery.
+
+### Changed
+
+- Group subagents under an expandable summary. Runs that need input or encounter a problem stay visible.
+- Shortened the workspace controls, tightened message spacing and moved secondary answer actions into a menu.
+- Added a read-only Host query for session browser activity that leaves browser slots and idle timeouts unchanged.
+
+### Fixed
+
+- Kept Stop and send controls reachable in narrow panels, explained blocked sends and prevented hidden actions from intercepting clicks.
+- Removed nested scrolling in expanded work history and kept status counts apart in narrow conversations.
+- Improved device focus and browser synchronization, reduced live stream flicker and corrected file identity checks on Windows.
+- Kept assistant briefings off phone notifications and updated older user-owned Bykit binaries on the search path.
+
 ## [0.7.59]
 
 ### Added

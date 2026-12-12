@@ -16,6 +16,7 @@ import {
   transcriptWordRanges,
 } from "../model/transcriptHighlights";
 import type { Block } from "../model/session";
+import type { TranscriptNavigate } from "../model/transcriptFind";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useStableValue } from "../../../shared/hooks/useStableValue";
 
@@ -32,9 +33,7 @@ type Options = {
   setOpenWork: Dispatch<SetStateAction<Record<string, boolean>>>;
   prepareReveal: (blockId: string, forSearch: boolean) => boolean;
   findTurn: (blockId: string) => Block[] | undefined;
-  onNavigateReady?: (
-    navigate: ((blockId: string | null, query?: string) => boolean) | null,
-  ) => void;
+  onNavigateReady?: (navigate: TranscriptNavigate | null) => void;
 };
 
 /** Scrolls the current result (or its turn) to just below the scroller's top edge. */
@@ -71,6 +70,7 @@ export function useTranscriptSearch({
 }: Options) {
   const [searchCurrent, setSearchCurrent] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const searchOccurrence = useRef(0);
   const [wasParked, setWasParked] = useState(parked);
   if (wasParked !== parked) {
     setWasParked(parked);
@@ -92,8 +92,8 @@ export function useTranscriptSearch({
   const alignFrame = useRef(0);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- discard the pending DOM alignment when this transcript unmounts
   useEffect(() => () => cancelAnimationFrame(alignFrame.current), []);
-  const navigateToBlock = useStableCallback(
-    (blockId: string | null, query: string = ""): boolean => {
+  const navigateToBlock: TranscriptNavigate = useStableCallback(
+    (blockId: string | null, query = "", occurrence = 0) => {
       if (!blockId) {
         cancelAnimationFrame(alignFrame.current);
         setSearchCurrent(null);
@@ -107,6 +107,7 @@ export function useTranscriptSearch({
       // before reading its position. Painting an intermediate old window stalls every jump.
       const found = flushSync(() => {
         if (!prepareReveal(blockId, !!query)) return false;
+        searchOccurrence.current = occurrence;
         if (!openWork[turnId]) {
           setOpenWork((current) => (current[turnId] ? current : { ...current, [turnId]: true }));
         }
@@ -118,15 +119,16 @@ export function useTranscriptSearch({
       const el = scroller.current;
       if (!el) return false;
       el.dispatchEvent(new WheelEvent("wheel", { deltaY: -1 }));
-      const word = query ? currentTranscriptRange(el, query) : null;
-      if (visible && background.current?.query === query) {
-        paintTranscriptHighlights(highlightOwner.current, background.current.matches, word);
-      }
-      alignSearchTarget(el, turnId, word);
+      const align = () => {
+        const word = query ? currentTranscriptRange(el, query, undefined, occurrence) : null;
+        if (visible && background.current?.query === query) {
+          paintTranscriptHighlights(highlightOwner.current, background.current.matches, word);
+        }
+        alignSearchTarget(el, turnId, word);
+      };
+      align();
       cancelAnimationFrame(alignFrame.current);
-      alignFrame.current = requestAnimationFrame(() => {
-        alignSearchTarget(el, turnId, query ? currentTranscriptRange(el, query) : null);
-      });
+      alignFrame.current = requestAnimationFrame(align);
       return true;
     },
   );
@@ -157,15 +159,16 @@ export function useTranscriptSearch({
       if (nextTail !== tail) history = undefined;
       tail = nextTail;
       let result: ReturnType<typeof transcriptWordRanges>;
+      const occurrence = searchOccurrence.current;
       if (tail) {
         if (resetHistory || !history) history = transcriptWordRanges(el, searchQuery, tail).matches;
-        const live = transcriptWordRanges(tail, searchQuery);
+        const live = transcriptWordRanges(tail, searchQuery, undefined, occurrence);
         result = {
           matches: [...history, ...live.matches],
-          current: live.current ?? currentTranscriptRange(el, searchQuery, tail),
+          current: live.current ?? currentTranscriptRange(el, searchQuery, tail, occurrence),
         };
       } else {
-        result = transcriptWordRanges(el, searchQuery);
+        result = transcriptWordRanges(el, searchQuery, undefined, occurrence);
       }
       background.current = { query: searchQuery, matches: result.matches };
       paintTranscriptHighlights(owner, result.matches, result.current);
@@ -193,5 +196,5 @@ export function useTranscriptSearch({
     };
   }, [scroller, visible, searchQuery, visibleTurnCount, searchHistory, lastTurnId, busy]);
 
-  return { searchCurrent };
+  return { searchCurrent, searching: !!searchQuery };
 }

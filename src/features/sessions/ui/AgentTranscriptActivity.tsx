@@ -25,7 +25,9 @@ import {
   ChatFailed,
 } from "../../../shared/ui/icons";
 import {
+  createContext,
   memo,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -235,6 +237,8 @@ function sameActivityPhaseGroup(a: ActivityPhaseGroupProps, b: ActivityPhaseGrou
   );
 }
 
+export const WorkFoldScrollerContext = createContext<HTMLElement | null>(null);
+
 const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
   phase,
   cwd,
@@ -261,15 +265,24 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
   const open = waiting || revealed || override === true;
   // An opened group stays a short scrolling window until the reader asks for all of it,
   // whether live or settled, so long tool trails never stretch the outer transcript.
+  // Inside a turn fold that window is the fold's, so the group shows no Show more control.
   const [full, setFull] = useRetainedDisclosure<boolean>(`phase-full:${phase.id}`, false);
   const boundedWindow = open && !full && !revealed && !needsAttention;
   const [phaseScroller, setPhaseScroller] = useState<HTMLDivElement | null>(null);
+  // Search and pending approvals can unbound the fold without remounting this phase.
+  const foldScroller = useContext(WorkFoldScrollerContext);
   // A step's own growth is followed by the hook's resize observer; the layout
   // pass is only needed when a step arrives, so a rebuilt array is not a trigger.
   const lastStepId = phase.steps[phase.steps.length - 1]?.id;
   const followKey = `${phase.steps.length}:${lastStepId ?? ""}`;
-  useFollowBottom(phaseScroller, active && boundedWindow, followKey, NEAR_BOTTOM_PX, true);
-  useVerticalScrollFade(phaseScroller, boundedWindow, followKey);
+  useFollowBottom(
+    foldScroller ?? phaseScroller,
+    active && boundedWindow,
+    followKey,
+    NEAR_BOTTOM_PX,
+    true,
+  );
+  useVerticalScrollFade(foldScroller ? null : phaseScroller, boundedWindow, followKey);
   // Steps already here when the group mounted, or that landed while it was
   // folded, are history: only a step you watch arrive gets the entrance.
   const settled = useRef<Set<Block["id"]> | null>(null);
@@ -445,7 +458,7 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
           ) : null}
         </div>
       </Disclosure>
-      {open && !revealed && !needsAttention && phase.steps.length > 3 ? (
+      {open && !revealed && !needsAttention && !foldScroller && phase.steps.length > 3 ? (
         boundedWindow ? (
           <Button variant="link" motion="none" onClick={() => setFull(true)}>
             {t("Show more")}

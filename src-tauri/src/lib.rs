@@ -19,6 +19,8 @@ pub mod control_cli;
 mod conversation_tools_bridge;
 mod cursor_store;
 mod debug_profile;
+#[cfg(debug_assertions)]
+mod demo;
 mod desktop_control_page;
 mod desktop_control_window;
 mod desktop_inbox_review;
@@ -419,6 +421,10 @@ fn webview_debug_context(mut context: tauri::Context<tauri::Wry>) -> tauri::Cont
 pub fn run() {
     #[cfg(windows)]
     windows::initialize().expect("Failed to initialize Windows process safety");
+    #[cfg(debug_assertions)]
+    if demo::requested() {
+        return demo::run(webview_debug_context(tauri::generate_context!()));
+    }
     let builder = tauri::Builder::default();
     let builder = builder.on_permission_request(system_permissions::webview_permissions::handle);
     // Reject duplicate GUI launches before stores, relays, hosts or trays start.

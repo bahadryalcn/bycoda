@@ -188,6 +188,7 @@ for (const width of [390, 1000]) {
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { lastRewind: unknown }).lastRewind))
       .toEqual({ blockId: "wrong-request", action: "edit" });
+    await prior.hover();
     await prior.getByRole("button", { name: "Edit from here", exact: true }).click();
     await expect
       .poll(() => page.evaluate(() => (window as unknown as { lastRewind: unknown }).lastRewind))
@@ -356,6 +357,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       theme === "light",
     );
     const message = page.locator('[data-prompt-anchor="second"]');
+    await message.hover();
     await message.getByRole("button", { name: "Edit from here", exact: true }).click();
     const preview = page.getByRole("dialog", { name: "Edit from here?", exact: true });
     await expect(preview).toBeVisible();
@@ -449,6 +451,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       theme === "light",
     );
     const message = page.locator('[data-prompt-anchor="second"]');
+    await message.hover();
     await message.getByRole("button", { name: "Edit from here", exact: true }).click();
     const preview = page.getByRole("dialog", { name: "Edit from here?", exact: true });
     await preview.getByRole("switch", { name: "Also revert file changes" }).click();
@@ -470,6 +473,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 test("conversation-only rewind does not require provider retirement", async ({ page }) => {
   await page.goto("/tests/browser/workspace/workspace-rewind.html?pane&retireUnknown");
   const message = page.locator('[data-prompt-anchor="second"]');
+  await message.hover();
   await message.getByRole("button", { name: "Edit from here", exact: true }).click();
   await page
     .getByRole("dialog")
@@ -489,6 +493,7 @@ test("older Host permits conversation rewind while disabling only file revert", 
 }) => {
   await page.goto("/tests/browser/workspace/workspace-rewind.html?remoteRewind&olderEditHost");
   const message = page.locator('[data-prompt-anchor="second"]');
+  await message.hover();
   await message.getByRole("button", { name: "Edit from here", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit from here?", exact: true });
   await expect(dialog.getByRole("switch", { name: "Also revert file changes" })).toBeDisabled();

@@ -8,8 +8,9 @@ come from the supplied recent-project list. Read the scope description before
 opening a result.
 
 Find in conversation reads earlier saved pages when you enter a search term.
-The match count appears once the search covers the conversation. Enter and
-Shift+Enter move between matching messages. Closing Find stops further page requests.
+A `+` after the count means history is still incomplete. Use Enter or F3 for the
+next occurrence and Shift+Enter or Shift+F3 for the previous one. The arrows wrap
+once the search covers the conversation. Closing Find stops further page requests.
 
 All excludes archived conversations from both title and message results. Use the
 archive filter in Conversations to include them.

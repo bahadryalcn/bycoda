@@ -43,7 +43,6 @@ describe("ComposerAction", () => {
     );
     expect(html.match(/data-usage-guide="queue-button"/g)).toHaveLength(1);
     expect(html).toContain('aria-label="Stop"');
-    expect(html).not.toContain("data-composer-stop-optional");
   });
 
   it("shows the send in progress on the Send button and keeps Stop and Queue", () => {
@@ -123,5 +122,42 @@ describe("ComposerAction", () => {
     const typed = renderAction(true, true, false);
     expect(typed).toContain('aria-label="Stop"');
     expect(typed).not.toContain('aria-label="Send"');
+  });
+
+  it("names the follow-up by its visible text", () => {
+    for (const [followUpAction, name] of [
+      ["steer", "Steer"],
+      ["queue", "Queue message"],
+    ] as const) {
+      const html = renderToStaticMarkup(
+        createElement(ComposerAction, {
+          busy: true,
+          hasValue: true,
+          followUpAction,
+          onSend: vi.fn(),
+          onStop: vi.fn(),
+        }),
+      );
+      expect(html).toContain(`aria-label="${name}"`);
+      expect(html).toContain(`>${name}<`);
+      expect(html).not.toContain('aria-label="Send"');
+    }
+  });
+
+  it.each([false, true])("disables a refused Send and Queue but not Stop (busy: %s)", (busy) => {
+    const html = renderToStaticMarkup(
+      createElement(ComposerAction, {
+        busy,
+        hasValue: true,
+        followUpAction: "steer",
+        refusedReason: "Loading conversation…",
+        blockedReason: "Loading conversation…",
+        onSend: vi.fn(),
+        onQueue: vi.fn(),
+        onStop: vi.fn(),
+      }),
+    );
+    expect(html.match(/aria-disabled="true"/g)).toHaveLength(busy ? 2 : 1);
+    expect(html).toContain('aria-description="Loading conversation…"');
   });
 });

@@ -269,7 +269,7 @@ for (const light of [false, true]) {
 }
 
 for (const light of [false, true]) {
-  test(`Stop yields to follow-up actions in a narrow composer (${light ? "light" : "dark"})`, async ({
+  test(`Stop stays beside the follow-up actions in a narrow composer (${light ? "light" : "dark"})`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -289,19 +289,167 @@ for (const light of [false, true]) {
     await composer.evaluate((element) => (element.style.maxInlineSize = "22rem"));
     await expect(queue).toBeVisible();
     await expect(steer).toBeVisible();
-    await expect(stop).toBeHidden();
+    await expect(stop).toBeVisible();
     await capture(page, `follow-up-${light ? "light" : "dark"}-800`);
 
     await field(page).fill("");
     await expect(stop).toBeVisible();
 
     await field(page).fill("Keep this draft");
-    await expect(stop).toBeHidden();
     await field(page).press("Escape");
     await expect.poll(async () => (await fixtureEvents(page)).stops).toBe(1);
     await expect(field(page)).toHaveValue("Keep this draft");
+    // Wait for the first turn to leave the DOM before starting the next one.
+    await expect(stop).toHaveCount(0);
+    await stream(page, 1);
+    await expect(stop).toBeInViewport({ ratio: 1 });
+    await stop.click();
+    await expect.poll(async () => (await fixtureEvents(page)).stops).toBe(2);
+    await expect(field(page)).toHaveValue("Keep this draft");
   });
 }
+
+/** The action row is inside the composer dock and the window without scrolling anything. */
+async function expectActionRowInView(page: Page) {
+  const layout = () =>
+    page.evaluate(() => {
+      const dock = document.querySelector<HTMLElement>("[data-session-composer]")!;
+      const row = dock.querySelector<HTMLElement>(".composer-controls")!;
+      const send = row.querySelector<HTMLElement>(".composer-send-controls")!;
+      const dockBox = dock.getBoundingClientRect();
+      const rows = [row, send].map((element) => element.getBoundingClientRect());
+      return {
+        inDock: rows.every(
+          (box) => box.top >= dockBox.top - 0.5 && box.bottom <= dockBox.bottom + 0.5,
+        ),
+        inWindow: rows.every((box) => box.bottom <= innerHeight + 0.5 && box.right <= innerWidth),
+        dockScroll: dock.scrollHeight - dock.clientHeight,
+        // Room the transcript keeps above the composer for the last message.
+        transcript: dockBox.top,
+      };
+    });
+  await expect.poll(async () => (await layout()).inDock).toBe(true);
+  const { inWindow, dockScroll, transcript } = await layout();
+  expect(inWindow).toBe(true);
+  expect(dockScroll).toBeLessThanOrEqual(1);
+  expect(transcript).toBeGreaterThanOrEqual(72);
+}
+
+for (const light of [false, true]) {
+  const theme = light ? "light" : "dark";
+  test(`a tall question keeps the answer row in view at 360x640 (${theme})`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto(
+      url({ "docked-question": "tall", goal: "", workspaceChips: "", split: "" }, light),
+    );
+    const composer = page.locator("[data-composer]");
+    await expect(composer.locator("[data-composer-question-dock]")).toBeVisible();
+    await expect(composer.getByRole("button", { name: "Stop", exact: true })).toBeInViewport();
+    await expectActionRowInView(page);
+    await capture(page, `question-360x640-${theme}`);
+  });
+
+  test(`a long draft with a file keeps Send and Stop in view at 420x360 (${theme})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 420, height: 360 });
+    await page.goto(
+      url(
+        { draft: "long", attach: "", goal: "", dictation: "", workspaceChips: "", split: "" },
+        light,
+      ),
+    );
+    const composer = page.locator("[data-composer]");
+    await expect(composer.getByRole("button", { name: "Stop", exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(composer.getByRole("button", { name: "Steer", exact: true })).toBeInViewport({
+      ratio: 1,
+    });
+    await expectActionRowInView(page);
+    // The file does not push the draft out: at least one line of it stays in sight.
+    const draftLine = () =>
+      page.evaluate(() => {
+        const body = document.querySelector("[data-composer-body]")!.getBoundingClientRect();
+        const editor = document.querySelector("[data-composer-editor]")!.getBoundingClientRect();
+        return Math.min(body.bottom, editor.bottom) - Math.max(body.top, editor.top);
+      });
+    await expect.poll(draftLine).toBeGreaterThanOrEqual(36);
+    await expect(
+      page.locator("[data-composer-chips] [data-attachment-chip]").first(),
+    ).toBeInViewport({
+      ratio: 1,
+    });
+    await capture(page, `long-draft-420x360-${theme}`);
+  });
+}
+
+for (const { width, density, light } of [
+  { width: 320, density: "compact", light: false },
+  { width: 320, density: "touch", light: true },
+  { width: 360, density: "touch", light: false },
+  { width: 390, density: "touch", light: true },
+]) {
+  test(`Turkish busy actions never overlap at ${width}px (${density})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 660 });
+    await page.goto(
+      url(
+        { lang: "tr", density, draft: "short", goal: "", dictation: "", attach: "", split: "" },
+        light,
+      ),
+    );
+    const composer = page.locator("[data-composer]");
+    const buttons = ["Mesajı sıraya al", "Yönlendir", "Durdur"].map((name) =>
+      composer.getByRole("button", { name, exact: true }),
+    );
+    for (const button of buttons) await expect(button).toBeInViewport({ ratio: 1 });
+    await expect(composer.locator("button.context-meter-summary")).toBeInViewport({ ratio: 1 });
+    await expect(composer.locator("[data-model-picker-presentation]")).toBeInViewport({ ratio: 1 });
+    const boxes = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>(".composer-controls button"))
+        .map((element) => element.getBoundingClientRect())
+        .filter((box) => box.width > 0)
+        .map(({ left, right, top, bottom }) => ({ left, right, top, bottom })),
+    );
+    const frame = (await composer.locator("[data-composer-box]").boundingBox())!;
+    for (const [index, box] of boxes.entries()) {
+      expect(box.left).toBeGreaterThanOrEqual(frame.x - 0.5);
+      expect(box.right).toBeLessThanOrEqual(frame.x + frame.width + 0.5);
+      for (const other of boxes.slice(0, index)) {
+        const x = Math.min(box.right, other.right) - Math.max(box.left, other.left);
+        const y = Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top);
+        expect(Math.min(x, y), "action buttons must not overlap").toBeLessThanOrEqual(0.5);
+      }
+    }
+    await expectActionRowInView(page);
+    await capture(page, `follow-up-tr-${width}-${density}`);
+    await buttons[2].click();
+    await expect.poll(async () => (await fixtureEvents(page)).stops).toBe(1);
+    await expect(field(page)).toHaveValue("Summarise the failing tests");
+  });
+}
+
+test("a refused send says why before the action, for click and Enter alike", async ({ page }) => {
+  await page.goto(url({ "send-refused": "", draft: "short", turns: "2" }));
+  const composer = page.locator("[data-composer]");
+  const send = composer.getByRole("button", { name: "Send", exact: true });
+  const reason = composer.getByRole("status").filter({ hasText: "latest messages" });
+  await expect(send).toHaveAttribute("aria-disabled", "true");
+  await expect(reason).toBeVisible();
+  await send.click({ force: true });
+  await field(page).press("Enter");
+  await expect(reason).toBeVisible();
+  await expect(field(page)).toHaveValue("Summarise the failing tests");
+  expect((await fixtureEvents(page)).sends).toBe(0);
+});
+
+test("an unreachable host still takes a send that can wait for it", async ({ page }) => {
+  await page.goto(url({ "send-blocked": "", draft: "short", turns: "2" }));
+  const send = page.locator("[data-composer]").getByRole("button", { name: "Send", exact: true });
+  await expect(send).not.toHaveAttribute("aria-disabled", "true");
+  await send.click();
+  await expect.poll(async () => (await fixtureEvents(page)).sends).toBe(1);
+});
 
 for (const { theme, width } of themeByWidth([800, 1280])) {
   const light = theme === "light";
@@ -1666,6 +1814,31 @@ for (const { theme, width } of PANE_MATRIX)
       },
     });
   });
+
+for (const [density, height] of [
+  ["compact", 28],
+  ["comfortable", 32],
+  ["touch", 48],
+] as const) {
+  test(`workspace row stays compact with readable controls (${density})`, async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 640 });
+    await page.goto(url({ workspaceChips: "1", turns: "0", density, draft: "short" }));
+    const row = page.locator("[data-composer-workspace]");
+    await expect(row.getByRole("button", { name: "Branch main" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Folders for this session" })).toBeVisible();
+    const chips = row.locator("[data-composer-chip]");
+    await expect(chips).toHaveCount(4);
+    // WebKit rounds the compact text line up by one pixel.
+    await expect.poll(() => row.evaluate((el) => el.clientHeight)).toBeLessThanOrEqual(height + 1);
+    for (const chip of await chips.all()) {
+      await expect(chip).toBeInViewport({ ratio: 1 });
+      expect((await chip.boundingBox())!.height).toBeGreaterThanOrEqual(
+        density === "touch" ? 44 : 24,
+      );
+      await chip.click({ trial: true });
+    }
+  });
+}
 
 // Composer contract: at 800 px the machine, checkout and branch chips show readable labels, and the
 // access shield names its mode only off the default. Chips are the buttons of the workspace controls.

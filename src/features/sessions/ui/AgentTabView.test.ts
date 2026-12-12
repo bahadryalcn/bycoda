@@ -208,11 +208,20 @@ it("saves worker prompts and responses with their source session and project", a
         }),
       ),
     );
-    const buttons = container.querySelectorAll<HTMLButtonElement>(
+    // The prompt saves from its own actions, the response from its More menu.
+    const prompt = container.querySelectorAll<HTMLButtonElement>(
       'button[aria-label="Save as note"]',
     );
-    expect(buttons).toHaveLength(2);
-    for (const button of buttons) await act(async () => button.click());
+    expect(prompt).toHaveLength(1);
+    await act(async () => prompt[0]!.click());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!.click(),
+    );
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('[role="menu"] [data-menu-id="save-note"]')!
+        .click(),
+    );
     for (const body of ["Check notifications", "Notifications work."]) {
       expect(localHostRequest).toHaveBeenCalledWith(
         "notes.upsert",

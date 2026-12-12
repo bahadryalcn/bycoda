@@ -1,33 +1,19 @@
-/* Placement of one delegated run's row. The row's own width picks the layout, so a split pane
-   and a full chat column each get the arrangement that fits them. */
-.row {
-  --subagent-row-action: var(--ui-control-height-compact);
-  position: relative;
-  min-inline-size: 0;
-  container: subagent-row / inline-size;
-}
-
+/* The dock owns its own actions. Lists choose their columns by the shared list width. */
 .content {
   display: grid;
   flex: 1;
   min-inline-size: 0;
-  grid-template-columns:
-    auto minmax(0, 1fr) 10.25rem var(--ui-icon-sm)
-    calc(2 * var(--subagent-row-action));
-  grid-template-areas: "mark identity status chevron actions";
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "mark identity";
   align-items: center;
   column-gap: var(--space-2);
 }
 
-.content[data-layout="dock"] {
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas: "mark identity";
-}
-
 /* One line: the name, then its detail on the same baseline. */
-.content[data-layout="dock"] .identity,
-.content[data-layout="list"] .identity {
-  flex-direction: row;
+.identity {
+  grid-area: identity;
+  display: flex;
+  min-inline-size: 0;
   align-items: baseline;
   gap: var(--space-2);
 }
@@ -49,13 +35,6 @@
   position: relative;
   display: inline-flex;
   margin-inline-end: var(--space-1);
-}
-
-.identity {
-  grid-area: identity;
-  display: flex;
-  min-inline-size: 0;
-  flex-direction: column;
 }
 
 .titleLine,
@@ -106,96 +85,10 @@
   gap: var(--space-1);
 }
 
-.chevron {
-  grid-area: chevron;
-  display: inline-flex;
-}
-
-/* The actions sit over the row's reserved column: buttons cannot nest inside its toggle. */
-.actions {
-  position: absolute;
-  inset-block: 0;
-  inset-inline-end: 0;
-  display: grid;
-  grid-template-columns: repeat(2, var(--subagent-row-action));
-  align-items: center;
-  pointer-events: none;
-}
-
-.actions > * {
-  pointer-events: auto;
-}
-
-.openSlot {
-  grid-column: 1;
-}
-
-.stopSlot {
-  grid-column: 2;
-}
-
-@container subagent-row (inline-size < 35rem) {
-  .content {
-    grid-template-columns:
-      auto minmax(0, 1fr) 9.5rem var(--ui-icon-sm)
-      calc(2 * var(--subagent-row-action));
-  }
-}
-
-/* Too narrow for two columns of text: the run's state takes its own line under the identity. */
-@container subagent-row (inline-size < 27.5rem) {
-  .content {
-    grid-template-columns: auto minmax(0, 1fr) var(--ui-icon-sm) calc(
-        2 * var(--subagent-row-action)
-      );
-    grid-template-areas:
-      "mark identity chevron actions"
-      ". status status status";
-    row-gap: var(--space-1);
-  }
-
-  .status {
-    flex-direction: row;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .statusLine {
-    flex: none;
-    inline-size: 9.5rem;
-  }
-
-  .rail {
-    flex: 1;
-  }
-
-  .actions {
-    inset-block-end: auto;
-    block-size: calc(2lh + var(--space-2));
-  }
-}
-
-/* The narrowest panes cannot fit the state and strip on one line: the strip goes below the state. */
-@container subagent-row (inline-size < 20rem) {
-  .status {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-1);
-  }
-
-  .statusLine {
-    inline-size: auto;
-  }
-
-  .rail {
-    flex: none;
-  }
-}
-
 /* Two, three, four or six runs as cards, `--subagent-card-columns` to a row across the full width.
    Each column is at least 11rem, so a narrow pane drops to fewer columns instead of squeezing the
-   cards. Each card spans the same five row tracks of the shared grid through a subgrid, so titles,
-   models, states and bars line up across a row and every card in it is as tall as the tallest. */
+   cards. Each card spans the same four row tracks of the shared grid through a subgrid, so titles,
+   models and states line up across a row and every card in it is as tall as the tallest. */
 .cards {
   --subagent-card-columns: 2;
   display: grid;
@@ -224,7 +117,7 @@
 .card {
   position: relative;
   display: grid;
-  grid-row: span 5;
+  grid-row: span 4;
   grid-template-rows: subgrid;
   row-gap: 0;
   align-items: start;
@@ -314,15 +207,20 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  margin-block-end: var(--space-1);
-}
-
-.card > .progress {
   align-self: end;
 }
 
+/* The summary line hangs out at the start only: the reply clips anything past its end edge. */
+.summary {
+  margin-inline-start: calc(-1 * var(--ui-space-2));
+}
+
+.summaryBody {
+  padding-inline-start: var(--ui-space-2);
+}
+
 /* One, five or more runs: one full-width row each, one line tall like the steps around it. Five
-   or more share a framed list. The tracks are the same in every row, so the states, bars and
+   or more share a framed list. The tracks are the same in every row, so the states and
    counts form columns without the rows sharing a grid. */
 .list {
   display: flex;
@@ -340,16 +238,9 @@
   padding: 0;
 }
 
-.listHeader {
-  padding-block: var(--space-1);
-  padding-inline: var(--space-2);
-}
-
 .content[data-layout="list"] {
-  grid-template-columns:
-    1rem minmax(0, 1fr) 6.5rem minmax(3.5rem, 7rem)
-    11rem;
-  grid-template-areas: "mark identity state progress meta";
+  grid-template-columns: 1rem minmax(0, 1fr) 6.5rem 11rem;
+  grid-template-areas: "mark identity state meta";
 }
 
 /* The same mark size as a card's, beside one line of text. */
@@ -368,22 +259,16 @@
   min-inline-size: 0;
 }
 
-.listProgress {
-  grid-area: progress;
-  min-inline-size: 0;
-}
-
 .listMeta {
   grid-area: meta;
   min-inline-size: 0;
   text-align: end;
 }
 
-/* Below about 640px of pane the bar goes; the other columns keep their tracks, so they stay aligned. */
+/* Below about 640px of pane the columns tighten and the detail moves under the name. */
 @container subagent-list (inline-size < 40rem) {
   .content[data-layout="list"] {
     grid-template-columns: 1rem minmax(0, 1fr) 5.5rem minmax(6rem, 8.5rem);
-    grid-template-areas: "mark identity state meta";
   }
 
   /* Too narrow for the name and its detail side by side: the detail goes under the name. */
@@ -396,8 +281,37 @@
   .content[data-layout="list"] .meta {
     max-inline-size: none;
   }
+}
 
-  .listProgress {
-    display: none;
+/* Narrow panes put the name and model across the full row and stack state, elapsed time and
+   step count onto a second line below, so similar task names stay distinguishable. */
+@container subagent-list (inline-size < 30rem) {
+  .content[data-layout="list"] {
+    grid-template-columns: 1rem minmax(0, 1fr);
+    grid-template-areas:
+      "mark identity"
+      ". status";
+    align-items: start;
+    row-gap: var(--space-1);
+    padding-block: var(--space-1);
+  }
+
+  .content[data-layout="list"] .mark {
+    margin-block-start: calc((1lh - 1rem) / 2);
+  }
+
+  .content[data-layout="list"] .statusParts {
+    grid-area: status;
+    display: flex;
+    min-inline-size: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: var(--space-2);
+    row-gap: var(--space-1);
+  }
+
+  .content[data-layout="list"] .listMeta {
+    text-align: start;
   }
 }

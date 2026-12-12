@@ -163,11 +163,19 @@ const initial: Session = {
               id: "choice",
               prompt: "Select a target",
               multiSelect: false,
-              allowCustom: false,
-              options: [
-                { id: "one", label: "First target" },
-                { id: "two", label: "Second target" },
-              ],
+              // ?docked-question=tall adds described options and a free-text answer.
+              allowCustom: params.get("docked-question") === "tall",
+              options:
+                params.get("docked-question") === "tall"
+                  ? ["First", "Second", "Third", "Fourth"].map((name) => ({
+                      id: name,
+                      label: `${name} target`,
+                      description: "Apply the change to every surface that shares this control.",
+                    }))
+                  : [
+                      { id: "one", label: "First target" },
+                      { id: "two", label: "Second target" },
+                    ],
             },
           ],
         },
@@ -340,6 +348,9 @@ function Fixture() {
     inSplit: params.has("split"),
     remoteSessionStarted: workspaceStatus,
     sendBlockedReason: params.has("send-blocked") ? "Host unavailable" : undefined,
+    sendRefusedReason: params.has("send-refused")
+      ? "The latest messages have not loaded from the machine yet."
+      : undefined,
     ...(params.has("sendingSteer") ? { sendingLabel: "Sending…" } : {}),
     onPaneDragStart: params.has("pane-grab")
       ? () => {

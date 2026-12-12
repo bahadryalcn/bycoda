@@ -121,6 +121,20 @@ export async function handleBrowserRpc(
 
     case "browser.close": {
       const browserParams = await resolveBrowserScope(dependencies, request.params);
+      if (
+        request.input.method === "browser.status" &&
+        browserParams.activityOnly === true &&
+        browserParams.ownerPresentationScope === undefined &&
+        browserParams.threadId === undefined &&
+        typeof browserParams.projectId === "string" &&
+        typeof browserParams.sessionId === "string"
+      ) {
+        request.result = dependencies.sharedBrowser.sessionActivity(
+          browserParams.projectId,
+          browserParams.sessionId,
+        );
+        break;
+      }
       // Only paired owner RPCs may explicitly take control. Conversation
       // tools use dispatchForSession and cannot enable this option.
       request.result = await dependencies.browserRuntime.describe(

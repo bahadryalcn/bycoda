@@ -251,12 +251,86 @@ html[data-performance-no-blur] [data-transcript-preview] {
 }
 
 .user-message-attachments {
-  --attachment-thumbnail-width: 88px;
-  max-inline-size: min(100%, calc(3 * var(--attachment-thumbnail-width) + 3 * var(--spacing)));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--ui-space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.user-message-attachments [data-user-attachment-files] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.user-message-attachments [data-user-attachment-images="single"] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.user-message-attachments [data-user-attachment-images="gallery"] {
+  display: grid;
+  gap: var(--ui-space-2);
+  inline-size: min(100%, 32rem);
+  min-inline-size: 0;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(6.75rem, calc((100% - 2 * var(--ui-space-2)) / 3))), 1fr)
+  );
+}
+
+.user-message-attachments [data-user-attachment-images="gallery"][data-image-count="2"] {
+  inline-size: min(100%, 26rem);
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(6.75rem, calc((100% - var(--ui-space-2)) / 2))), 1fr)
+  );
+}
+
+.user-message-attachments [data-user-image-item] {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--ui-space-1);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.user-message-attachments [data-user-attachment-images="single"] [data-attachment-chip="image"] {
+  inline-size: min(
+    100%,
+    28rem,
+    var(--attachment-image-natural-width, 22rem),
+    calc(min(45dvh, 20rem) * var(--attachment-image-aspect, 16 / 10))
+  );
+  min-inline-size: min(100%, 5.5rem);
+  min-block-size: 4rem;
+  max-block-size: min(45dvh, 20rem);
+  aspect-ratio: var(--attachment-image-aspect, 16 / 10);
+  block-size: auto;
+}
+
+.user-message-attachments [data-user-attachment-images="gallery"] [data-attachment-chip="image"] {
+  inline-size: 100%;
+  block-size: auto;
+  aspect-ratio: 16 / 10;
 }
 
 .user-message-attachments [data-attachment-chip="image"] img {
   object-fit: contain;
+}
+
+.user-message-attachments [data-attachment-chip="image"] button:focus-visible {
+  outline-offset: calc(var(--ui-focus-width) * -1);
 }
 
 /* Reserve one frame through generation, preview loading and display. */
@@ -315,7 +389,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
     --transcript-actions-pointer: auto;
   }
   .transcript-turn-live {
-    --transcript-actions-opacity: var(--transcript-actions-quiet-opacity);
+    --transcript-actions-opacity: 0.8;
     --transcript-actions-pointer: auto;
   }
   :is([data-transcript-reply]:hover, [data-transcript-reply]:focus-within) {
@@ -327,9 +401,30 @@ html[data-performance-no-blur] [data-transcript-preview] {
     pointer-events: var(--transcript-actions-pointer, auto);
     transition: opacity var(--ui-motion-fast, 120ms) ease;
   }
-  [data-transcript-actions-row]:focus-within {
+  [data-transcript-actions-row]:is(
+    :focus-within,
+    :has([aria-expanded="true"]),
+    :has([role="alert"])
+  ) {
     opacity: 1;
     pointer-events: auto;
+  }
+  /* Keep actions in flow beside or below the prompt, inert until revealed. */
+  .user-message-actions {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--ui-motion-fast, 120ms) ease;
+  }
+  :is(.user-message-row:hover, .user-message-row:focus-within) .user-message-actions,
+  .user-message-actions:is(:focus-within, :has([role="alert"]), :has([aria-expanded="true"])) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .user-message-actions {
+    transition: none;
   }
 }
 

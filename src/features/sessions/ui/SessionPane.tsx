@@ -238,6 +238,7 @@ import {
   streamingReplyLength,
 } from "./LiveSessionBlocks";
 import { LivePromptOutline, LiveTranscriptFind } from "./LiveTranscriptTools";
+import type { TranscriptNavigate } from "../model/transcriptFind";
 import type { HostSession } from "../../connections";
 import { useAdoptedSteerSupport } from "../../connections/public/remoteCapabilities";
 import { SharedQueueRecoveryNotice } from "../../connections/public/SharedQueueRecoveryNotice";
@@ -426,6 +427,8 @@ type Props = SessionPaneProps & {
   interruptedTurn?: boolean;
   /** Why a message to the host cannot be delivered now; Send still tries to reconnect. */
   sendBlockedReason?: string;
+  /** Why the host refuses every new message right now; Send and Queue are disabled. */
+  sendRefusedReason?: string;
   allowedModelHarnesses?: readonly HarnessId[];
 };
 
@@ -572,6 +575,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   managedWorkspaceCreationReady = false,
   interruptedTurn,
   sendBlockedReason,
+  sendRefusedReason,
   sendingLabel,
   draftUnconfirmed = false,
   fileEnvironmentId,
@@ -1097,19 +1101,14 @@ const LocalSessionPane = memo(function LocalSessionPane({
     (blockId: string) => revealBlockRef.current?.(blockId) ?? false,
     [],
   );
-  const navigateBlockRef = useRef<((blockId: string | null, query?: string) => boolean) | null>(
-    null,
-  );
+  const navigateBlockRef = useRef<TranscriptNavigate | null>(null);
   const [navigatorReady, setNavigatorReady] = useState(false);
-  const onNavigateReady = useCallback(
-    (navigate: ((blockId: string | null, query?: string) => boolean) | null) => {
-      navigateBlockRef.current = navigate;
-      setNavigatorReady(navigate !== null);
-    },
-    [],
-  );
-  const navigateBlock = useCallback(
-    (blockId: string | null, query?: string) => navigateBlockRef.current?.(blockId, query) ?? false,
+  const onNavigateReady = useCallback((navigate: TranscriptNavigate | null) => {
+    navigateBlockRef.current = navigate;
+    setNavigatorReady(navigate !== null);
+  }, []);
+  const navigateBlock = useCallback<TranscriptNavigate>(
+    (blockId, query, occurrence) => navigateBlockRef.current?.(blockId, query, occurrence) ?? false,
     [],
   );
   // The dock's rows: bring the run into view, and open it once it is there.
@@ -1935,6 +1934,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       }
       managedWorkspaceCreationReady={managedWorkspaceCreationReady}
       sendBlockedReason={sendBlockedReason}
+      sendRefusedReason={sendRefusedReason}
       sendingLabel={sendingLabel}
       onResumeStoppedTurn={
         ownerStopped && session.providerSessionId && !session.editingQueuedMessageId
@@ -2562,6 +2562,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       preparingTurn={!!session.worktreePreparing}
                       onApproval={session.worktreeRemoved ? undefined : approve}
                       onAddToChat={addSelectionToChat}
+                      onReplyToAnswer={showOwnerComposer ? addSelectionToChat : undefined}
                       onPickChoice={
                         showOwnerComposer && !managed
                           ? (text) => addSelectionToChat(text, "plain")
@@ -2677,9 +2678,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
         {dockComposer ? (
           <div
             ref={composerDockedRef}
-            data-session-composer
+            data-session-composer="docked"
             inert={btw.open}
-            className="mx-auto max-h-full min-h-0 w-full max-w-3xl shrink-0 overflow-y-auto"
+            // Flex: the composer shrinks into its share instead of scrolling as one piece. A question
+            // or a short pane gets a larger share; the last message keeps the rest.
+            className="mx-auto flex max-h-full min-h-0 w-full max-w-3xl shrink-0 flex-col overflow-y-auto has-[[data-composer-question-dock]]:[--composer-dock-share:70%] [@container_session-pane_(block-size<28rem)]:[--composer-dock-share:72%]"
             {...composerEngagement.handlers}
           >
             {composer}

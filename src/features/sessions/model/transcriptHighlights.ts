@@ -1,5 +1,9 @@
+import { foldSearchText } from "../../../shared/lib/searchFold";
+import { transcriptMatchOffsets, transcriptQuery } from "./transcriptFind";
+
 const MATCH_HIGHLIGHT = "bycoda-transcript-search-match";
 const CURRENT_HIGHLIGHT = "bycoda-transcript-search-current";
+const CURRENT_ITEM = '[data-transcript-search-item][data-transcript-search-current="true"]';
 const MATCH_CAP = 1000;
 const BLOCK_ELEMENTS = new Set([
   "blockquote",
@@ -20,15 +24,9 @@ const BLOCK_ELEMENTS = new Set([
 let highlightOwner: symbol | null = null;
 let paintedMatches: Range[] | null = null;
 
-function transcriptSearchPattern(query: string, flags: string): RegExp | null {
-  const needle = query.trim();
-  if (!needle) return null;
-  return new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), flags);
-}
-
 export function transcriptMutationNeedsRepaint(records: MutationRecord[], query: string): boolean {
-  const pattern = transcriptSearchPattern(query, "iu");
-  if (!pattern) return false;
+  const needle = transcriptQuery(query);
+  if (!needle.phrase) return false;
   const seen = new Set<HTMLElement>();
   for (const record of records) {
     if (record.removedNodes.length) return true;
@@ -43,37 +41,48 @@ export function transcriptMutationNeedsRepaint(records: MutationRecord[], query:
     if (!item) return true;
     if (seen.has(item)) continue;
     seen.add(item);
-    if (pattern.test(item.textContent ?? "")) return true;
+    if (!transcriptMatchOffsets([foldSearchText(item.textContent ?? "")], needle).next().done)
+      return true;
   }
   return false;
 }
 
-function* itemWordRanges(item: HTMLElement, pattern: RegExp): Generator<Range> {
+function* itemWordRanges(
+  item: HTMLElement,
+  needle: ReturnType<typeof transcriptQuery>,
+  skip = 0,
+): Generator<Range> {
   const content = item.querySelectorAll<HTMLElement>("[data-selectable-agent-response]");
-  const roots = content.length ? [...content] : [item];
-  for (const contentRoot of roots) {
-    for (const run of textRuns(contentRoot)) {
-      for (const hit of run.text.matchAll(pattern)) {
-        const range = toRange(run, hit.index, hit.index + hit[0].length, item.ownerDocument);
-        if (range) yield range;
-      }
+  const runs = content.length ? [...content].flatMap(textRuns) : textRuns(item);
+  const folded = runs.map(({ text }) => foldSearchText(text));
+  for (const { run, from, to } of transcriptMatchOffsets(folded, needle)) {
+    if (skip > 0) {
+      skip--;
+      continue;
     }
+    const range = toRange(runs[run], from, to, item.ownerDocument);
+    if (range) yield range;
   }
 }
 
-/** Navigation only needs the first matching word in the selected result. */
+function currentSearchContent(item: HTMLElement): HTMLElement {
+  const id = item.dataset.transcriptSearchBlock;
+  if (!id) return item;
+  const selector = `[data-transcript-virtual-block-id="${CSS.escape(id)}"]`;
+  return item.querySelector<HTMLElement>(selector) ?? item;
+}
+
+/** The selected occurrence can be beyond the background paint limit. */
 export function currentTranscriptRange(
   root: HTMLElement,
   query: string,
   exclude?: Element,
+  occurrence = 0,
 ): Range | null {
-  const item = root.querySelector<HTMLElement>(
-    '[data-transcript-search-item][data-transcript-search-current="true"]',
-  );
+  const item = root.querySelector<HTMLElement>(CURRENT_ITEM);
   if (!item || exclude?.contains(item)) return null;
-  const pattern = transcriptSearchPattern(query, "giu");
-  if (!pattern) return null;
-  for (const range of itemWordRanges(item, pattern)) return range;
+  const ranges = itemWordRanges(currentSearchContent(item), transcriptQuery(query), occurrence);
+  for (const range of ranges) return range;
   return null;
 }
 
@@ -81,21 +90,32 @@ export function transcriptWordRanges(
   root: HTMLElement,
   query: string,
   exclude?: Element,
+  occurrence = 0,
 ): { matches: Range[]; current: Range | null } {
-  const pattern = transcriptSearchPattern(query, "giu");
-  if (!pattern) return { matches: [], current: null };
+  const needle = transcriptQuery(query);
+  if (!needle.phrase) return { matches: [], current: null };
   const matches: Range[] = [];
   let current: Range | null = null;
+  const selectedItem = root.querySelector<HTMLElement>(CURRENT_ITEM);
+  const selectedContent =
+    selectedItem && !exclude?.contains(selectedItem) ? currentSearchContent(selectedItem) : null;
 
   for (const item of root.querySelectorAll<HTMLElement>("[data-transcript-search-item]")) {
     if (exclude?.contains(item)) continue;
-    for (const range of itemWordRanges(item, pattern)) {
+    let index = 0;
+    for (const range of itemWordRanges(item, needle)) {
       matches.push(range);
-      if (!current && item.dataset.transcriptSearchCurrent === "true") current = range;
+      if (item === selectedContent && index++ === occurrence) current = range;
       if (matches.length >= MATCH_CAP) {
-        return { matches, current: current ?? currentTranscriptRange(root, query, exclude) };
+        return {
+          matches,
+          current: current ?? currentTranscriptRange(root, query, exclude, occurrence),
+        };
       }
     }
+  }
+  if (selectedContent && selectedContent !== selectedItem) {
+    current = currentTranscriptRange(root, query, exclude, occurrence);
   }
   return { matches, current };
 }
@@ -129,15 +149,22 @@ type Segment = { node: Text; from: number; to: number };
 type TextRun = { text: string; segments: Segment[]; key: Element };
 
 function textRuns(root: HTMLElement): TextRun[] {
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walker = root.ownerDocument.createTreeWalker(
+    root,
+    NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT,
+  );
   const runs: TextRun[] = [];
+  let run: TextRun | undefined;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Element && node.localName === "br") {
+      run = undefined;
+      continue;
+    }
     if (!(node instanceof Text) || !node.data) continue;
     const parent = node.parentElement;
     if (!parent || parent.closest("script, style, noscript, [hidden], [aria-hidden='true']"))
       continue;
     const key = blockContainer(parent, root);
-    let run = runs[runs.length - 1];
     if (!run || run.key !== key) {
       run = { text: "", segments: [], key };
       runs.push(run);

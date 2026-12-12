@@ -371,6 +371,51 @@ for (const theme of ["light", "dark"] as const) {
     await open(page, { scene: "files", agents: "1", theme, queue: "0", jump: "0" });
     const transcript = page.locator(".agent-transcript");
     const group = transcript.locator('[data-subagent-list="7"]');
+    const summary = transcript.locator("[data-subagent-summary] > summary");
+    await scrollToAsReader(page, summary);
+    // Closed: the summary counts the group. Only runs needing attention appear below it.
+    await expect(summary).toContainText("7 subagents");
+    await expect(summary).toHaveAttribute("aria-expanded", "false");
+    await expect(transcript.locator("[data-subagent-summary]")).toHaveAttribute(
+      "data-subagent-summary",
+      "needsInput",
+    );
+    for (const text of ["Needs input", "1 failed", "1 interrupted", "1 stopped"]) {
+      await expect(summary).toContainText(text);
+    }
+    await expect(group.locator("[data-subagent-state]")).toHaveCount(3);
+    await expect(group.getByText("Failed", { exact: true })).toBeVisible();
+    await expect(group.getByText("Needs input", { exact: true })).toBeVisible();
+    const closedDirectory = "temp/verification/subagent-compact-states";
+    await mkdir(closedDirectory, { recursive: true });
+    for (const width of [1280, 800, 360, 320]) {
+      await page.setViewportSize({ width, height: 920 });
+      await scrollToAsReader(page, summary, true);
+      await expect(summary).toBeInViewport();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(0);
+      expect(
+        await summary.evaluate((node) => node.scrollWidth - node.clientWidth),
+      ).toBeLessThanOrEqual(1);
+      const dock = page.locator("[data-activity-status-row]");
+      const waiting = dock.locator('[data-dock-figure="waiting"]');
+      const outcomes = dock.locator('[data-dock-figures="outcomes"]');
+      await expect(waiting).toBeVisible();
+      await expect(outcomes).toBeVisible();
+      const end = await waiting.evaluate((node) => node.getBoundingClientRect().right);
+      const start = await outcomes.evaluate((node) => node.getBoundingClientRect().left);
+      expect(start - end, `gap between waiting and outcomes at ${width}px`).toBeGreaterThanOrEqual(
+        4,
+      );
+      await page.screenshot({ path: `${closedDirectory}/closed-${theme}-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 920 });
+    await summary.focus();
+    await page.keyboard.press("Enter");
+    await expect(summary).toHaveAttribute("aria-expanded", "true");
     await scrollToAsReader(page, group);
     await expect(group.locator("[data-subagent-state]")).toHaveCount(7);
     await expect(group.getByText("Running", { exact: true })).toHaveCount(0);
@@ -382,10 +427,14 @@ for (const theme of ["light", "dark"] as const) {
     await expect(
       group.locator("button[aria-description]").filter({ hasText: "Demo seed yolunu doğrula" }),
     ).toHaveAttribute("aria-description", /Running.*2 steps/);
-    const progress = group.locator('[role="progressbar"][aria-label="Running"]');
+    // No run has a known total, so there is no bar; the running row's own mark carries the motion.
+    await expect(group.getByRole("progressbar")).toHaveCount(0);
+    const running = group
+      .locator("button[data-subagent-open]")
+      .filter({ hasText: "Demo seed yolunu doğrula" });
     await expect
       .poll(() =>
-        progress.evaluate((node) => ({
+        running.evaluate((node) => ({
           preference: document.documentElement.dataset.decorativeMotion,
           reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
           moving: node
@@ -404,7 +453,14 @@ for (const theme of ["light", "dark"] as const) {
     }
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect
-      .poll(() => progress.evaluate((node) => node.getAnimations({ subtree: true }).length))
+      .poll(() =>
+        running.evaluate(
+          (node) =>
+            node
+              .getAnimations({ subtree: true })
+              .filter((animation) => animation.playState === "running").length,
+        ),
+      )
       .toBe(0);
   });
 
@@ -769,7 +825,12 @@ test.describe("trigger", () => {
     const reply = interleavedReply(page);
     const row = reply.getByText("Contrast check", { exact: true }).first();
     await expect(row).toBeAttached();
-    await expect(reply.locator("details > summary:has-text('Contrast check')")).toHaveCount(0);
+    // The group's own summary line may name the run; the run itself is not a disclosure.
+    await expect(
+      reply.locator("details:not([data-subagent-summary]) > summary:has-text('Contrast check')"),
+    ).toHaveCount(0);
+    for (const line of await reply.locator("[data-subagent-summary] > summary").all())
+      await line.click();
     const openBefore = await reply.locator("details[open]").count();
     // The card's one action covers its face (it opens the run's own panel), so the click lands on it.
     await reply
@@ -825,9 +886,8 @@ test.describe("surface modes", () => {
     const row = reply.locator("[data-transcript-actions-row]").first();
     await page.mouse.move(0, 0);
     await expect(row).toHaveCSS("opacity", "0");
-    await scrollToAsReader(page, row, true);
-    const target = (await row.boundingBox())!;
-    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+    await scrollToAsReader(page, reply, true);
+    await reply.hover();
     await expect(row).toHaveCSS("opacity", "1");
   });
 
@@ -837,9 +897,8 @@ test.describe("surface modes", () => {
     const row = reply.locator("[data-transcript-actions-row]").first();
     await page.mouse.move(0, 0);
     await expect(row).toHaveCSS("opacity", "0.4");
-    await scrollToAsReader(page, row, true);
-    const target = (await row.boundingBox())!;
-    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
+    await scrollToAsReader(page, reply, true);
+    await reply.hover();
     await expect(row).toHaveCSS("opacity", "1");
   });
 
@@ -870,10 +929,17 @@ test.describe("surface modes", () => {
       test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
       const reply = (page: Page) =>
         page.locator("[data-transcript-turn]").filter({ hasText: "The shop has filters now." });
-      const action = (page: Page) => reply(page).getByRole("button", { name: "Branch from here" });
+      // Branch is a secondary action: it sits in the reply's More menu.
+      const more = (page: Page) =>
+        reply(page).getByRole("button", { name: "More actions", exact: true });
+      const action = (page: Page) =>
+        page
+          .getByRole("menu", { name: "More actions" })
+          .getByRole("menuitem", { name: "Branch from here" });
       // An earlier reply's actions appear only while it is hovered, so point at it first.
       const clickAction = async (page: Page) => {
         await reply(page).locator("[data-transcript-reply]").hover();
+        await more(page).click();
         await action(page).click();
       };
       const origin = (page: Page) =>
@@ -888,7 +954,12 @@ test.describe("surface modes", () => {
 
       test("opens the history up to the reply and links back, by keyboard", async ({ page }) => {
         await open(page, { theme, scene: "branch" });
-        await action(page).focus();
+        await more(page).focus();
+        await page.keyboard.press("Enter");
+        await expect(action(page)).toBeVisible();
+        // Type-ahead reaches the row from the keyboard, then Enter picks it.
+        await page.keyboard.press("b");
+        await expect(action(page)).toBeFocused();
         await page.keyboard.press("Enter");
         await expectBranch(page);
         await origin(page).focus();
@@ -951,8 +1022,326 @@ test.describe("surface modes", () => {
 
       test("is unavailable while an approval before the reply is open", async ({ page }) => {
         await open(page, { theme, scene: "branch", approval: "open" });
+        await reply(page).locator("[data-transcript-reply]").hover();
+        await more(page).click();
         await expect(action(page)).toBeDisabled();
       });
     });
   }
 }
+
+test.describe("user message spacing and hidden action hit targets", () => {
+  for (const width of [320, 800, 1280]) {
+    test(`aligns consecutive prompts and unwraps a long prompt at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 960 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const excerpt = width !== 800;
+      await open(page, {
+        scene: "prompt-layout",
+        queue: "0",
+        jump: "0",
+        ...(excerpt ? { excerpt: "1" } : {}),
+      });
+      const bubble = (id: string) =>
+        page.locator(`[data-prompt-anchor="${id}"] .user-message-bubble`);
+      const brief = (await bubble("brief").boundingBox())!;
+      const next = (await bubble("next").boundingBox())!;
+      const gap = next.y - brief.y - brief.height;
+      expect(gap).toBeGreaterThanOrEqual(4);
+      if (width >= 800) expect(gap).toBeLessThanOrEqual(22);
+      const long = bubble("long");
+      const text = long.locator("[data-selectable-agent-response]");
+      const expand = long.getByRole("button", {
+        name: excerpt ? "Show full long text" : "Show more",
+        exact: true,
+      });
+      await expect(expand).toBeVisible();
+      await expect(long.locator("[data-prompt-overflow]")).not.toHaveCSS("mask-image", "none");
+      const collapsed = (await long.boundingBox())!;
+      expect(Math.abs(collapsed.x + collapsed.width - brief.x - brief.width)).toBeLessThanOrEqual(
+        1,
+      );
+      await expand.press("Enter");
+      await expect(text).toHaveCSS("mask-image", "none");
+      expect((await long.boundingBox())!.height).toBeGreaterThan(collapsed.height);
+      for (const row of await page.locator(".user-message-row").all()) {
+        const actions = (await row.locator(".user-message-actions").boundingBox())!;
+        const box = (await row.locator(".user-message-bubble").boundingBox())!;
+        expect(actions.x + actions.width <= box.x || actions.y >= box.y + box.height).toBe(true);
+        expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      }
+      await long.getByRole("button", { name: "Show less", exact: true }).press("Enter");
+      await expect(expand).toBeVisible();
+      expect((await long.boundingBox())!.height).toBe(collapsed.height);
+    });
+  }
+
+  test("scrolls a long list of steps only inside the expanded work fold", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, { scene: "prompt-layout", queue: "0", jump: "0" });
+    await page.getByLabel("Show the work", { exact: true }).click();
+    const fold = page.locator(".zen-fold-window");
+    await fold.locator('summary[aria-label^="Show the steps for"]').first().click();
+    const phase = fold.locator(".zen-phase-live").first();
+    await expect(phase).toHaveCSS("overflow-y", "visible");
+    await expect(phase).toHaveCSS("mask-image", "none");
+    await expect(fold.getByRole("button", { name: "Show more", exact: true })).toHaveCount(0);
+    await expect
+      .poll(() => fold.evaluate((el) => el.scrollHeight - el.clientHeight))
+      .toBeGreaterThan(10);
+    await fold.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    expect(await fold.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    expect(await phase.evaluate((el) => el.scrollTop)).toBe(0);
+  });
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`keeps short user rows compact without hover jump and blocks hidden action clicks (${theme})`, async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize({ width: 900, height: 800 });
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+      await open(page, { scene: "files", agents: "1", theme, queue: "0", jump: "0" });
+      const row = page.locator('[data-prompt-anchor="agent-states-user"]');
+      const bubble = row.locator(".user-message-bubble");
+      const actions = row.locator(".user-message-actions");
+      const nextReply = page
+        .locator('[data-transcript-turn="agent-states-user"] [data-transcript-reply]')
+        .first();
+      await scrollToAsReader(page, row, true);
+      await page.mouse.move(0, 0);
+
+      await expect(actions).toHaveCSS("opacity", "0");
+      await expect(actions).toHaveCSS("pointer-events", "none");
+
+      const restMetrics = await row.evaluate((node) => {
+        const rowRect = node.getBoundingClientRect();
+        const bubbleRect = node.querySelector(".user-message-bubble")!.getBoundingClientRect();
+        const actionButtons = [
+          ...node.querySelectorAll<HTMLButtonElement>(".user-message-actions button"),
+        ];
+        const hitActionAtRest = actionButtons.some((button) => {
+          const rect = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+          );
+          return !!hit?.closest(".user-message-actions button");
+        });
+        return {
+          rowHeight: rowRect.height,
+          bubbleHeight: bubbleRect.height,
+          bubbleTop: bubbleRect.top,
+          buttonCount: actionButtons.length,
+          hitActionAtRest,
+        };
+      });
+      const replyTopBefore = (await nextReply.boundingBox())!.y;
+      expect(restMetrics.buttonCount).toBeGreaterThan(0);
+      expect(restMetrics.hitActionAtRest).toBe(false);
+      expect(restMetrics.rowHeight - restMetrics.bubbleHeight).toBeLessThanOrEqual(10);
+      const actionBox = (await actions.boundingBox())!;
+      const bubbleBox = (await bubble.boundingBox())!;
+      expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(bubbleBox.x - 4);
+      expect(
+        Math.abs(actionBox.y + actionBox.height / 2 - bubbleBox.y - bubbleBox.height / 2),
+      ).toBeLessThanOrEqual(1);
+
+      // Hover reveals actions with pointer-events enabled and zero vertical shift.
+      await bubble.hover();
+      await expect(actions).toHaveCSS("opacity", "1");
+      await expect(actions).toHaveCSS("pointer-events", "auto");
+      const hoverBubbleTop = (await bubble.boundingBox())!.y;
+      const replyTopAfter = (await nextReply.boundingBox())!.y;
+      expect(Math.abs(hoverBubbleTop - restMetrics.bubbleTop)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(replyTopAfter - replyTopBefore)).toBeLessThanOrEqual(0.5);
+
+      const copy = actions.getByRole("button", { name: "Copy message", exact: true });
+      const copyBox = (await copy.boundingBox())!;
+      const hitWhileHovered = await copy.evaluate(
+        (button, point) => {
+          const hit = document.elementFromPoint(point.x, point.y);
+          return hit === button || button.contains(hit);
+        },
+        { x: copyBox.x + copyBox.width / 2, y: copyBox.y + copyBox.height / 2 },
+      );
+      expect(hitWhileHovered).toBe(true);
+
+      // Keyboard focus reveals actions even when the pointer is outside the row.
+      await page.mouse.move(0, 0);
+      await expect(actions).toHaveCSS("opacity", "0");
+      await copy.focus();
+      await expect(copy).toBeFocused();
+      await expect(actions).toHaveCSS("opacity", "1");
+      await expect(actions).toHaveCSS("pointer-events", "auto");
+
+      const directory = process.env.BYCODA_TRANSCRIPT_EVIDENCE;
+      if (directory && browserName === "chromium") {
+        await mkdir(directory, { recursive: true });
+        for (const width of [1280, 800]) {
+          await page.setViewportSize({ width, height: 800 });
+          await scrollToAsReader(page, row, true);
+          await page.mouse.move(0, 0);
+          await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+          await expect(actions).toHaveCSS("opacity", "0");
+          await page.screenshot({
+            path: `${directory}/user-spacing-rest-${theme}-${width}.png`,
+            animations: "disabled",
+          });
+          await bubble.hover();
+          await expect(actions).toHaveCSS("opacity", "1");
+          await page.screenshot({
+            path: `${directory}/user-spacing-hover-${theme}-${width}.png`,
+            animations: "disabled",
+          });
+        }
+      }
+    });
+  }
+
+  test("touch keeps user message actions visible and interactive without hover", async ({
+    browser,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "Touch device emulation is Chromium-only");
+    const context = await browser.newContext({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 390, height: 844 },
+    });
+    const page = await context.newPage();
+    await open(page, { scene: "files", agents: "1", theme: "light", queue: "0", jump: "0" });
+    const row = page.locator('[data-prompt-anchor="agent-states-user"]');
+    const actions = row.locator(".user-message-actions");
+    const copy = actions.getByRole("button", { name: "Copy message", exact: true });
+    await scrollToAsReader(page, row, true);
+    await expect(actions).toHaveCSS("opacity", "1");
+    await expect(actions).toHaveCSS("pointer-events", "auto");
+    const box = (await copy.boundingBox())!;
+    const hitOnTouch = await copy.evaluate(
+      (button, point) => {
+        const hit = document.elementFromPoint(point.x, point.y);
+        return hit === button || button.contains(hit);
+      },
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+    );
+    expect(hitOnTouch).toBe(true);
+    await context.close();
+  });
+});
+
+test.describe("narrow subagent list responsive layout", () => {
+  for (const { theme, width } of [
+    { theme: "light" as const, width: 360 },
+    { theme: "dark" as const, width: 360 },
+    { theme: "dark" as const, width: 320 },
+  ]) {
+    test(`preserves distinguishable names, metadata, status and stop action at ${width}px (${theme})`, async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize({ width, height: 920 });
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+      await open(page, { scene: "files", agents: "1", theme, queue: "0", jump: "0" });
+      const group = page.locator('[data-subagent-list="7"]');
+      const summary = page.locator("[data-subagent-summary] > summary");
+      await scrollToAsReader(page, summary, true);
+      await summary.click();
+      await scrollToAsReader(page, group, true);
+      await page.mouse.move(0, 0);
+      await expect(group.locator("[data-subagent-state]")).toHaveCount(7);
+
+      const measurements = await group.evaluate((root) => {
+        const listRect = root.getBoundingClientRect();
+        const rows = [...root.querySelectorAll<HTMLButtonElement>("button[data-subagent-open]")];
+        return {
+          listRight: listRect.right,
+          docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          rows: rows.map((button) => {
+            const identity = button.querySelector<HTMLElement>("[data-subagent-identity]")!;
+            const title = button.querySelector<HTMLElement>("[data-subagent-title]")!;
+            const titleNode = title.firstElementChild as HTMLElement;
+            // WorkingIndicator nests its truncated label inside a wrapper with an aria-hidden sweep copy.
+            const titleLabel =
+              titleNode.querySelector<HTMLElement>(":scope > span:not([aria-hidden])") ?? titleNode;
+            const name = [...titleLabel.childNodes]
+              .filter((child) => child.nodeType === Node.TEXT_NODE)
+              .map((child) => child.textContent ?? "")
+              .join("")
+              .trim();
+            const state = button.querySelector<HTMLElement>("[data-subagent-state]")!;
+            const stop = button.parentElement?.querySelector<HTMLButtonElement>(
+              ":scope > button:not([data-subagent-open])",
+            );
+            const idRect = identity.getBoundingClientRect();
+            const titleRect = title.getBoundingClientRect();
+            const stateRect = state.getBoundingClientRect();
+            const stopRect = stop?.getBoundingClientRect();
+            return {
+              name,
+              titleWidth: titleRect.width,
+              titleOverflowPx: titleLabel.scrollWidth - titleLabel.clientWidth,
+              identityBottom: idRect.bottom,
+              stateTop: stateRect.top,
+              stateRight: stateRect.right,
+              stateText: state.textContent?.trim() ?? "",
+              hasStop: !!stop,
+              stopRight: stopRect?.right ?? 0,
+              stopOverlapsTitle: stopRect ? stopRect.left < titleRect.right - 1 : false,
+            };
+          }),
+        };
+      });
+
+      expect(measurements.docOverflow).toBeLessThanOrEqual(0);
+      expect(measurements.rows).toHaveLength(7);
+      expect(measurements.rows.some((row) => row.hasStop)).toBe(true);
+      for (const row of measurements.rows) {
+        expect(row.titleWidth, `${row.name} width`).toBeGreaterThanOrEqual(
+          width === 360 ? 200 : 165,
+        );
+        expect(row.stateTop, `${row.name} status below identity`).toBeGreaterThanOrEqual(
+          row.identityBottom - 1,
+        );
+        expect(row.stateRight, `${row.name} status inside list`).toBeLessThanOrEqual(
+          measurements.listRight + 1,
+        );
+        expect(row.stateText, `${row.name} keeps elapsed/step metadata`).toMatch(/\d/);
+        if (row.hasStop) {
+          expect(row.stopOverlapsTitle, `${row.name} stop does not overlap title`).toBe(false);
+          expect(row.stopRight, `${row.name} stop inside list`).toBeLessThanOrEqual(
+            measurements.listRight + 1,
+          );
+        }
+      }
+
+      // Similar names stay fully legible at 360px instead of collapsing to "Önce...".
+      if (width === 360) {
+        for (const name of [
+          "Önceki derlemeyi izle",
+          "Önceki bağlantıyı denetle",
+          "Yayın hedefini denetle",
+          "Şema değişikliğini uygula",
+        ]) {
+          const entry = measurements.rows.find((row) => row.name === name);
+          expect(entry, name).toBeDefined();
+          expect(
+            entry!.titleOverflowPx,
+            `${name} should not truncate at 360px`,
+          ).toBeLessThanOrEqual(1);
+        }
+      }
+
+      const directory = process.env.BYCODA_TRANSCRIPT_EVIDENCE;
+      if (directory && browserName === "chromium") {
+        await mkdir(directory, { recursive: true });
+        await page.screenshot({
+          path: `${directory}/subagent-list-${theme}-${width}.png`,
+          animations: "disabled",
+        });
+      }
+    });
+  }
+});

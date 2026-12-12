@@ -15,7 +15,7 @@ function typeFind(container: HTMLElement, query: string) {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-it("reads missing history only for an active query, retries failures and waits for the whole result", async () => {
+it("reads missing history only for an active query and retries failures", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("requestAnimationFrame", () => 1);
   vi.stubGlobal("cancelAnimationFrame", vi.fn());
@@ -62,6 +62,71 @@ it("reads missing history only for an active query, retries failures and waits f
     await act(async () => finish(1));
     await render(undefined);
     expect(status()).toBe("1 of 1");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("lets loaded occurrences be navigated and retains selection as older results arrive", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const recent: Block = { id: "recent", role: "user", text: "needle needle" };
+  const earlier: Block = { id: "early", role: "user", text: "needle" };
+  const first: Block = { id: "first", role: "assistant", text: "needle" };
+  const read = () => new Promise<number>(() => {});
+  const navigate = () => true;
+  const render = (blocks: Block[], historyPage?: string) =>
+    act(async () =>
+      root.render(
+        createElement(TranscriptFind, {
+          blocks,
+          historyPage,
+          loadHistory: read,
+          visible: true,
+          focused: true,
+          onNavigate: navigate,
+        }),
+      ),
+    );
+  const status = () => container.querySelector('[role="status"]')?.textContent;
+  const button = (name: string) =>
+    container.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!;
+  const press = (key: string, shiftKey = false) =>
+    act(async () => {
+      container
+        .querySelector("input")!
+        .dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true }));
+    });
+  try {
+    await render([recent], "p1");
+    await act(async () => button("Find in conversation").click());
+    await act(async () => typeFind(container, "needle"));
+    expect(status()).toBe("1 of 2+");
+    expect(button("Previous match").getAttribute("aria-disabled")).toBe("true");
+    await act(async () => button("Previous match").click());
+    expect(status()).toBe("1 of 2+");
+    await press("Enter");
+    expect(button("Previous match").hasAttribute("aria-disabled")).toBe(false);
+    expect(status()).toBe("2 of 2+");
+    await press("F3");
+    expect(status()).toBe("2 of 2+");
+    await render([earlier, recent], "p2");
+    expect(status()).toBe("3 of 3+");
+    await press("Enter", true);
+    await press("F3", true);
+    expect(status()).toBe("1 of 3+");
+    await render([first, earlier, recent]);
+    expect(status()).toBe("2 of 4");
+    await press("F3", true);
+    expect(status()).toBe("1 of 4");
+    await press("F3", true);
+    expect(status()).toBe("4 of 4");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -252,7 +317,7 @@ it("adopts a cross-session jump in one pass: query, open find and the matching b
   const root = createRoot(container);
   const blocks: Block[] = [
     { id: "a1", role: "assistant", text: "needle one" },
-    { id: "a2", role: "assistant", text: "needle two" },
+    { id: "a2", role: "assistant", text: "needle two, needle again" },
     { id: "a3", role: "assistant", text: "needle three" },
   ];
   const onNavigate = vi.fn(() => true);
@@ -272,7 +337,9 @@ it("adopts a cross-session jump in one pass: query, open find and the matching b
     await act(async () => requestTranscriptJump("jump-session", "a2", "needle"));
     expect(container.querySelector('[role="search"]')).not.toBeNull();
     expect(container.querySelector<HTMLInputElement>("input")!.value).toBe("needle");
-    expect(container.querySelector('[role="status"]')!.textContent).toBe("2 of 3");
+    expect(container.querySelector('[role="status"]')!.textContent).toBe("2 of 4");
+    await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "F3" })));
+    expect(container.querySelector('[role="status"]')!.textContent).toBe("3 of 4");
   } finally {
     await act(async () => root.unmount());
     container.remove();

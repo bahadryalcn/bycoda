@@ -324,6 +324,7 @@ export function SessionDirsPicker({
     <div ref={root} className="relative min-w-0 max-w-40">
       <Button
         variant="chip"
+        data-composer-chip="directories"
         type="button"
         tooltip={(worktreeMode ? chosenRepos : [project, ...extras]).map(shown).join("\n")}
         aria-label={

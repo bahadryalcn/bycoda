@@ -641,4 +641,83 @@ describe("AttachmentChip image preview", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector('[aria-label="Open diagram.png full screen"]')).not.toBeNull();
   });
+
+  it("renders a sent single transcript image with quiet card surface and remembers natural dimensions", () => {
+    const sent: Attachment = {
+      ...attachment,
+      id: "sent-single-1",
+      name: "desktop-screenshot.png",
+      size: 98_765,
+    };
+    act(() =>
+      root.render(
+        createElement(AttachmentChip, {
+          attachment: sent,
+          transcriptImage: "single",
+        }),
+      ),
+    );
+    const item = container.querySelector<HTMLElement>("[data-user-image-item]");
+    const card = container.querySelector<HTMLElement>('[data-attachment-chip="image"]')!;
+    expect(item).not.toBeNull();
+    expect(card.getAttribute("data-surface-variant")).toBe("card");
+    expect(card.getAttribute("data-surface-frame")).toBe("card");
+    expect(card.style.getPropertyValue("--attachment-image-aspect")).toBe("");
+
+    const img = card.querySelector("img")!;
+    Object.defineProperty(img, "naturalWidth", { value: 1440, configurable: true });
+    Object.defineProperty(img, "naturalHeight", { value: 900, configurable: true });
+    act(() => img.dispatchEvent(new Event("load")));
+
+    expect(card.style.getPropertyValue("--attachment-image-aspect")).toBe("1440 / 900");
+    expect(card.style.getPropertyValue("--attachment-image-natural-width")).toBe("1440px");
+
+    // Virtualized remount reuses the measured dimensions on initial render.
+    act(() => root.render(null));
+    act(() =>
+      root.render(
+        createElement(AttachmentChip, {
+          attachment: sent,
+          transcriptImage: "single",
+        }),
+      ),
+    );
+    const remounted = container.querySelector<HTMLElement>('[data-attachment-chip="image"]')!;
+    expect(remounted.style.getPropertyValue("--attachment-image-aspect")).toBe("1440 / 900");
+    expect(remounted.style.getPropertyValue("--attachment-image-natural-width")).toBe("1440px");
+  });
+
+  it("keeps composer/default image chips on the attachment surface without transcript wrappers", () => {
+    act(() =>
+      root.render(
+        createElement(AttachmentChip, {
+          attachment,
+          draft: { projectRoot: "/workspace" },
+          onRemove: vi.fn(),
+        }),
+      ),
+    );
+    expect(container.querySelector("[data-user-image-item]")).toBeNull();
+    const card = container.querySelector<HTMLElement>('[data-attachment-chip="image"]')!;
+    expect(card.getAttribute("data-surface-variant")).toBe("attachment");
+    expect(card.getAttribute("data-surface-frame")).toBeNull();
+    expect(card.style.getPropertyValue("--attachment-image-aspect")).toBe("");
+  });
+
+  it("keeps a gallery item and its preview error inside one grid item wrapper", async () => {
+    const loadPreview = vi.fn().mockRejectedValueOnce(new Error("offline"));
+    act(() =>
+      root.render(
+        createElement(AttachmentChip, {
+          attachment: { ...attachment, id: "gallery-err", previewUrl: undefined, loadPreview },
+          transcriptImage: "gallery",
+        }),
+      ),
+    );
+    const item = container.querySelector<HTMLElement>("[data-user-image-item]")!;
+    expect(item).not.toBeNull();
+    await act(async () => item.querySelector<HTMLButtonElement>("button")!.click());
+    expect(item.querySelector('[role="alert"]')?.textContent).toContain("Try again");
+    expect(container.children).toHaveLength(1);
+  });
 });

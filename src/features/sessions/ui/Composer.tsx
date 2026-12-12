@@ -250,6 +250,7 @@ import { ModelControlPills, ModelPicker } from "./ModelPicker";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
+import { LiveText } from "../../../shared/ui/LiveText";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
 import { composeChoiceMessage } from "../model/inlineChoiceOptions";
 import {
@@ -449,6 +450,9 @@ type Props = {
   };
   /** Why Send cannot reach its destination right now; Send stays usable and tries again. */
   sendBlockedReason?: string;
+  /** The destination refuses every new message right now (not one that can wait for a
+   *  reconnect): Send and Queue are disabled and the reason is shown before the action. */
+  sendRefusedReason?: string;
   /** The last message is on its way to the Host: Send shows progress under this name. */
   sendingLabel?: string;
   onResumeStoppedTurn?: () => void;
@@ -698,6 +702,7 @@ export const Composer = memo(function Composer({
   runsHere = !remoteSession,
   adoptedSteerSupported,
   sendBlockedReason,
+  sendRefusedReason,
   sendingLabel,
   onResumeStoppedTurn,
   sendHeldReason,
@@ -1493,6 +1498,10 @@ export const Composer = memo(function Composer({
     orchestratorAvailable &&
     (orchestrationSelected || leadingModeName === ORCHESTRATOR_COMMAND.name);
   const draftActive = draftSelected || leadingModeName === DRAFT_COMMAND.name;
+  // A command can run here without the destination, and saving a draft keeps its own checks.
+  const commandDraft = useDraftValue(draftText, (text) => text.trimStart().startsWith("/"));
+  const refusedReason =
+    sendHeldReason ?? (draftActive || commandDraft ? undefined : sendRefusedReason);
   // Remote draft saving can also create a Host session, so it needs the same bridge.
   const workspaceActionBlocked =
     remoteWorkspaceCreationBlocked || (!draftActive && workspaceSendBlocked);
@@ -1980,6 +1989,8 @@ export const Composer = memo(function Composer({
       setMention(null);
       const caret = result.caret ?? incoming.text.length;
       el.setSelectionRange(caret, caret);
+      el.focus();
+    } else if (result.focus) {
       el.focus();
     }
     onQuoteRequestConsumed?.(quoteRequest.id);
@@ -2676,6 +2687,8 @@ export const Composer = memo(function Composer({
       );
       return;
     }
+    // The reason is already on screen above the action row; the draft stays.
+    if (refusedReason) return;
     const admitted = parentChanged.admit();
     if (!admitted) return;
     const rawAction = mountedClosure.admitAction();
@@ -2748,7 +2761,7 @@ export const Composer = memo(function Composer({
     finishing ?? (submission?.sessionId === sessionId ? submission?.action : null);
   const actionDisabled = disabled || workspaceActionBlocked;
   const actionBlockedReason =
-    sendHeldReason ??
+    refusedReason ??
     sendBlockedReason ??
     (workspaceActionBlocked
       ? workspaceCreationError || t("Checking workspace policy…")
@@ -2784,7 +2797,7 @@ export const Composer = memo(function Composer({
       !disabled &&
       !worktreeRemoved &&
       !workspaceActionBlocked &&
-      !sendHeldReason;
+      !refusedReason;
     if (!finishing) sendAwaitsFilesRef.current = !!pasteFlightRef.current;
     // Wait before the submit lock: it can make the draft refuse the final text.
     if (canStart && waitForDictation(queue)) return;
@@ -4313,7 +4326,9 @@ export const Composer = memo(function Composer({
       data-usage-guide-active={hotkeys ? "true" : undefined}
       data-composer-reading={reading ? "true" : undefined}
       style={{ "--composer-draft-max-height": `${COMPOSER_MAX_HEIGHT}px` } as CSSProperties}
-      className={`relative shrink-0 ${shell || compact ? "" : "p-1.5 pt-0"}`}
+      // In the docked pane the chain down to the draft is a shrinking column, so the action row
+      // stays in view and only what sits above it gives way.
+      className={`relative shrink-0 in-data-[session-composer=docked]:flex in-data-[session-composer=docked]:min-h-0 in-data-[session-composer=docked]:shrink in-data-[session-composer=docked]:flex-col ${shell || compact ? "" : "p-1.5 pt-0"}`}
       onMouseDown={disabled ? undefined : onFocus}
       onKeyDownCapture={disabled ? undefined : onComposerKeyDown}
     >
@@ -4477,7 +4492,11 @@ export const Composer = memo(function Composer({
         onSteer={onSteerQueuedMessage}
         onResume={onResumeQueue}
       />
-      <div className="relative overflow-visible">
+      <div
+        data-composer-frame=""
+        // The minimum keeps two draft lines and the action row.
+        className="relative overflow-visible in-data-[session-composer=docked]:flex in-data-[session-composer=docked]:min-h-[7rem] in-data-[session-composer=docked]:flex-col [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:min-h-[9.5rem]"
+      >
         {mcpPickerOpen ? (
           <ComposerSuggestions
             anchor={boxRef}
@@ -4695,315 +4714,340 @@ export const Composer = memo(function Composer({
           // z-10: in-pane stacking above sibling layers; no in-pane layer scale exists, so the literal stays.
           {...surfaceAttributes(
             { variant: "floating" },
-            `relative z-(--layer-pane-sheet) rounded-xl border ${resendEdited || editingQueuedMessage ? "edit-last-turn-composer" : ""}`,
+            `relative z-(--layer-pane-sheet) rounded-xl border in-data-[session-composer=docked]:flex in-data-[session-composer=docked]:min-h-0 in-data-[session-composer=docked]:flex-col ${resendEdited || editingQueuedMessage ? "edit-last-turn-composer" : ""}`,
           )}
         >
-          {liveQuestionActive ? (
-            <ComposerQuestionDock
-              mode="live"
-              controller={liveQuestion}
-              onFocusComposer={() => requestAnimationFrame(() => ref.current?.focus())}
-            />
-          ) : inlineChoices && !editingQueuedMessage && !resendEdited ? (
-            <ComposerQuestionDock
-              mode="inline"
-              choices={inlineChoices}
-              selectedValue={activeChoiceValue}
-              disabled={disabled || parentClosed}
-              onSelect={(value) => {
-                setChoicePick({ blockId: inlineChoices.blockId, value });
-              }}
-              onDismiss={
-                onInlineChoicesDismiss
-                  ? () => {
-                      setChoicePick(null);
-                      onInlineChoicesDismiss();
-                      requestAnimationFrame(() => ref.current?.focus());
-                    }
-                  : undefined
-              }
-              onFocusComposer={() => requestAnimationFrame(() => ref.current?.focus())}
-              onSubmitSelected={() => submit(ref.current?.value ?? "")}
-            />
-          ) : null}
-          {editingQueuedMessage ? (
-            <Text
-              as="div"
-              size="caption"
-              tone="secondary"
-              data-composer-queued-edit-bar=""
-              className="flex items-center gap-1.5 px-3 pt-2 font-medium"
-            >
-              <Pencil className="icon-xs shrink-0" aria-hidden="true" />
-              <span className="truncate">{t("Edit queued message")}</span>
-            </Text>
-          ) : null}
-          <ComposerCitations
-            citations={citations}
-            disabled={parentClosed || !!submission || finishing !== null}
-            onChange={changeCitations}
-            drafts={citationCommentDrafts}
-          />
-          {liveQuestionActive &&
-          liveQuestion.question &&
-          (liveQuestion.selectedChips.length > 0 ||
-            (liveQuestion.canAttach && liveQuestion.files.length > 0)) ? (
-            <div className="flex items-start px-3 pt-1.5">
-              <div className="flex min-w-0 flex-1 flex-wrap gap-1.5 pt-0.5">
-                {liveQuestion.selectedChips.map((chip) => (
-                  <Badge
-                    key={chip.id}
-                    tone="accent"
-                    size="xs"
-                    truncate
-                    className="max-w-full"
-                    removeLabel={t("Clear selection")}
-                    onRemove={() => {
-                      liveQuestion.removeSelectedOption(chip.id);
-                      requestAnimationFrame(() => ref.current?.focus());
-                    }}
-                  >
-                    {chip.label}
-                  </Badge>
-                ))}
-                {liveQuestion.canAttach && liveQuestion.files.length > 0 ? (
-                  <QuestionAttachmentList
-                    files={liveQuestion.files}
-                    held={liveQuestion.held}
-                    questionId={liveQuestion.question.id}
-                    update={liveQuestion.updateDraft}
-                    busy={liveQuestion.setReadingAttachments}
-                    error={liveQuestion.setAttachmentNotice}
-                    flight={liveQuestionAttachmentFlight}
-                  />
-                ) : null}
-              </div>
-            </div>
-          ) : !liveQuestionActive && (attachments.length > 0 || selectedChoice) ? (
-            // Draft actions take the chip row's top-right corner so the text keeps its full width.
-            <div className={`flex items-start ps-3 pt-1.5 ${draftActions ? "" : "pe-3"}`}>
-              <div className="flex min-w-0 flex-1 flex-wrap gap-1.5 pt-0.5">
-                {selectedChoice && inlineChoices ? (
-                  <Badge
-                    tone="accent"
-                    size="xs"
-                    truncate
-                    className="max-w-full"
-                    removeLabel={t("Clear selection")}
-                    onRemove={() => {
-                      setChoicePick({
-                        blockId: inlineChoices.blockId,
-                        value: COMPOSER_CHOICE_OTHER,
-                      });
-                      requestAnimationFrame(() => ref.current?.focus());
-                    }}
-                  >
-                    {selectedChoice.insertText}
-                  </Badge>
-                ) : null}
-                {attachments.map((file, index) => (
-                  <AttachmentChip
-                    key={file.id}
-                    attachment={file}
-                    token={tokens[index]}
-                    draft={{ projectRoot: executionCwd }}
-                    onInsertToken={
-                      !shell && inlineAttachments?.has(file.id)
-                        ? undefined
-                        : () => insertAttachmentToken(file.id)
-                    }
-                    onRemove={() => removeAttachment(file.id)}
-                  />
-                ))}
-              </div>
-              {draftActions}
-            </div>
-          ) : null}
-
-          {inboxCard ? (
-            <InboxMiniCard
-              card={inboxCard}
-              onDismiss={
-                onInboxCardDismiss
-                  ? () => mutateParentInput(parentChanged, onInboxCardDismiss)
-                  : undefined
-              }
-            />
-          ) : null}
-
-          {noteCard ? (
-            <NoteMiniCard
-              card={noteCard}
-              onDismiss={
-                onNoteCardDismiss
-                  ? () => mutateParentInput(parentChanged, onNoteCardDismiss)
-                  : undefined
-              }
-            />
-          ) : null}
-
-          {handoffCard ? (
-            <HandoffMiniCard
-              card={handoffCard}
-              onDismiss={
-                onHandoffCardDismiss
-                  ? () => mutateParentInput(parentChanged, onHandoffCardDismiss)
-                  : undefined
-              }
-            />
-          ) : null}
-
+          {/* Everything above the action row. In a short docked pane this part scrolls, so
+              Send and Stop never leave it. */}
+          {/* A question scrolls by itself, so the answer field below it stays in view. In a short
+              pane the draft gives up its spare line first, then the files scroll. */}
           <div
-            className={
-              liveQuestionActive && !liveQuestion.acceptsExternalText
-                ? "hidden"
-                : "flex items-start"
-            }
+            data-composer-body=""
+            className="in-data-[session-composer=docked]:flex in-data-[session-composer=docked]:min-h-0 in-data-[session-composer=docked]:flex-col in-data-[session-composer=docked]:overflow-y-auto in-data-[session-composer=docked]:overscroll-contain *:shrink-0 [&>[data-composer-question-dock]]:min-h-12 [&>[data-composer-question-dock]]:shrink [&>[data-composer-question-dock]]:overflow-y-auto [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:[--composer-draft-max-height:4rem] [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:[--composer-field-min:calc(1lh_+_1.5rem)] [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:[&_.cm-content]:min-h-0! [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:[&>[data-composer-chips]]:min-h-13 [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:[&>[data-composer-chips]]:shrink [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:[&>[data-composer-chips]]:overflow-y-auto"
           >
-            <div className="relative min-w-0 flex-1">
-              <ComposerDraftPaint
-                draftText={draftText}
-                painted={!liveQuestionActive && !plainDraft && !inlineActive}
-                shell={!!shell}
-                cwd={cwd}
-                highlightRef={highlightRef}
-                syncHighlightScroll={syncHighlightScroll}
-                publishDraft={publishDraft}
-                field={ref}
-                attachmentProjectRoot={executionCwd}
-                references={{
-                  names: skillNames,
-                  skillParts: skillTextParts,
-                  skillGroups,
-                  skillDetails,
-                  mentions: mentionIndex.labels,
-                  mcpTags: selectedMcp,
-                  attachments,
-                  citations: citations.length,
-                  citationSources: citations,
-                  onOpenFile,
-                }}
-                label={inputAriaLabel ?? t("Message")}
-                placeholder={composerPlaceholder}
-                readOnly={parentClosed || (liveQuestionActive && liveQuestion.held)}
-                disabled={disabled}
-                spellCheck={spelling}
-                onInlineAttachments={setInlineAttachments}
-                onRemoveAttachment={removeAttachment}
-                citationCommentDrafts={citationCommentDrafts}
-                onChangeCitations={changeCitations}
+            {liveQuestionActive ? (
+              <ComposerQuestionDock
+                mode="live"
+                controller={liveQuestion}
+                onFocusComposer={() => requestAnimationFrame(() => ref.current?.focus())}
               />
-              {/* ui-drift-ignore: raw-native-control -- bespoke composer editor: overlay highlight, auto-resize, mention/skill keyboard */}
-              <textarea
-                ref={ref}
-                hidden={inlineActive}
-                aria-hidden={inlineActive || undefined}
-                readOnly={parentClosed || (liveQuestionActive && liveQuestion.held)}
-                data-ui-focus="group"
-                data-composer-empty={navigationEmpty ? "true" : undefined}
-                data-composer-plain={liveQuestionActive || plainDraft ? "true" : undefined}
-                style={{ textIndent: liveQuestionActive ? undefined : modeIndent }}
-                rows={reading ? 1 : 2}
-                // A group chip hides its source slug, which the spellchecker would still underline.
-                spellCheck={spelling && !hasGroupToken}
-                autoCorrect={spelling ? "on" : "off"}
-                defaultValue={mountDraft}
-                placeholder={composerPlaceholder}
-                aria-label={
-                  liveQuestionActive ? composerPlaceholder : (inputAriaLabel ?? t("Message"))
+            ) : inlineChoices && !editingQueuedMessage && !resendEdited ? (
+              <ComposerQuestionDock
+                mode="inline"
+                choices={inlineChoices}
+                selectedValue={activeChoiceValue}
+                disabled={disabled || parentClosed}
+                onSelect={(value) => {
+                  setChoicePick({ blockId: inlineChoices.blockId, value });
+                }}
+                onDismiss={
+                  onInlineChoicesDismiss
+                    ? () => {
+                        setChoicePick(null);
+                        onInlineChoicesDismiss();
+                        requestAnimationFrame(() => ref.current?.focus());
+                      }
+                    : undefined
                 }
-                disabled={disabled}
-                className={`composer-field relative max-h-(--composer-draft-max-height) w-full resize-none overflow-x-hidden whitespace-pre-wrap wrap-break-word bg-transparent px-3 text-ui-body leading-5.5 placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap font-sans ${
-                  shell ? "py-4" : "py-3"
-                }`}
-                onFocus={onFocus}
-                onKeyDown={onKeyDown}
-                onCopy={(event) => copySelection(event, false)}
-                onCut={(event) => copySelection(event, true)}
-                onPaste={onPaste}
-                onScroll={(e) => syncHighlightScroll(e.currentTarget)}
-                onClick={(e) => syncTokensFromTextarea(e.currentTarget)}
-                onKeyUp={(e) => syncTokensFromTextarea(e.currentTarget, true)}
-                onSelect={(e) => syncTokensFromTextarea(e.currentTarget, true)}
-                onInput={(e) => {
-                  const el = e.currentTarget;
-                  if (liveQuestionActive) {
-                    if (!liveQuestion.applyExternalText(el.value)) {
-                      el.value = liveQuestion.externalTextValue;
-                      liveQuestion.onRejectedInput();
+                onFocusComposer={() => requestAnimationFrame(() => ref.current?.focus())}
+                onSubmitSelected={() => submit(ref.current?.value ?? "")}
+              />
+            ) : null}
+            {editingQueuedMessage ? (
+              <Text
+                as="div"
+                size="caption"
+                tone="secondary"
+                data-composer-queued-edit-bar=""
+                className="flex items-center gap-1.5 px-3 pt-2 font-medium"
+              >
+                <Pencil className="icon-xs shrink-0" aria-hidden="true" />
+                <span className="truncate">{t("Edit queued message")}</span>
+              </Text>
+            ) : null}
+            <ComposerCitations
+              citations={citations}
+              disabled={parentClosed || !!submission || finishing !== null}
+              onChange={changeCitations}
+              drafts={citationCommentDrafts}
+            />
+            {liveQuestionActive &&
+            liveQuestion.question &&
+            (liveQuestion.selectedChips.length > 0 ||
+              (liveQuestion.canAttach && liveQuestion.files.length > 0)) ? (
+              <div data-composer-chips="" className="flex items-start px-3 pt-1.5">
+                <div className="flex min-w-0 flex-1 flex-wrap gap-1.5 pt-0.5">
+                  {liveQuestion.selectedChips.map((chip) => (
+                    <Badge
+                      key={chip.id}
+                      tone="accent"
+                      size="xs"
+                      truncate
+                      className="max-w-full"
+                      removeLabel={t("Clear selection")}
+                      onRemove={() => {
+                        liveQuestion.removeSelectedOption(chip.id);
+                        requestAnimationFrame(() => ref.current?.focus());
+                      }}
+                    >
+                      {chip.label}
+                    </Badge>
+                  ))}
+                  {liveQuestion.canAttach && liveQuestion.files.length > 0 ? (
+                    <QuestionAttachmentList
+                      files={liveQuestion.files}
+                      held={liveQuestion.held}
+                      questionId={liveQuestion.question.id}
+                      update={liveQuestion.updateDraft}
+                      busy={liveQuestion.setReadingAttachments}
+                      error={liveQuestion.setAttachmentNotice}
+                      flight={liveQuestionAttachmentFlight}
+                    />
+                  ) : null}
+                </div>
+              </div>
+            ) : !liveQuestionActive && (attachments.length > 0 || selectedChoice) ? (
+              // Draft actions take the chip row's top-right corner so the text keeps its full width.
+              <div
+                data-composer-chips=""
+                className={`flex items-start ps-3 pt-1.5 ${draftActions ? "" : "pe-3"}`}
+              >
+                <div className="flex min-w-0 flex-1 flex-wrap gap-1.5 pt-0.5">
+                  {selectedChoice && inlineChoices ? (
+                    <Badge
+                      tone="accent"
+                      size="xs"
+                      truncate
+                      className="max-w-full"
+                      removeLabel={t("Clear selection")}
+                      onRemove={() => {
+                        setChoicePick({
+                          blockId: inlineChoices.blockId,
+                          value: COMPOSER_CHOICE_OTHER,
+                        });
+                        requestAnimationFrame(() => ref.current?.focus());
+                      }}
+                    >
+                      {selectedChoice.insertText}
+                    </Badge>
+                  ) : null}
+                  {attachments.map((file, index) => (
+                    <AttachmentChip
+                      key={file.id}
+                      attachment={file}
+                      token={tokens[index]}
+                      draft={{ projectRoot: executionCwd }}
+                      onInsertToken={
+                        !shell && inlineAttachments?.has(file.id)
+                          ? undefined
+                          : () => insertAttachmentToken(file.id)
+                      }
+                      onRemove={() => removeAttachment(file.id)}
+                    />
+                  ))}
+                </div>
+                {draftActions}
+              </div>
+            ) : null}
+
+            {inboxCard ? (
+              <InboxMiniCard
+                card={inboxCard}
+                onDismiss={
+                  onInboxCardDismiss
+                    ? () => mutateParentInput(parentChanged, onInboxCardDismiss)
+                    : undefined
+                }
+              />
+            ) : null}
+
+            {noteCard ? (
+              <NoteMiniCard
+                card={noteCard}
+                onDismiss={
+                  onNoteCardDismiss
+                    ? () => mutateParentInput(parentChanged, onNoteCardDismiss)
+                    : undefined
+                }
+              />
+            ) : null}
+
+            {handoffCard ? (
+              <HandoffMiniCard
+                card={handoffCard}
+                onDismiss={
+                  onHandoffCardDismiss
+                    ? () => mutateParentInput(parentChanged, onHandoffCardDismiss)
+                    : undefined
+                }
+              />
+            ) : null}
+
+            <div
+              data-composer-editor=""
+              className={
+                liveQuestionActive && !liveQuestion.acceptsExternalText
+                  ? "hidden"
+                  : "flex items-start"
+              }
+            >
+              <div className="relative min-w-0 flex-1">
+                <ComposerDraftPaint
+                  draftText={draftText}
+                  painted={!liveQuestionActive && !plainDraft && !inlineActive}
+                  shell={!!shell}
+                  cwd={cwd}
+                  highlightRef={highlightRef}
+                  syncHighlightScroll={syncHighlightScroll}
+                  publishDraft={publishDraft}
+                  field={ref}
+                  attachmentProjectRoot={executionCwd}
+                  references={{
+                    names: skillNames,
+                    skillParts: skillTextParts,
+                    skillGroups,
+                    skillDetails,
+                    mentions: mentionIndex.labels,
+                    mcpTags: selectedMcp,
+                    attachments,
+                    citations: citations.length,
+                    citationSources: citations,
+                    onOpenFile,
+                  }}
+                  label={inputAriaLabel ?? t("Message")}
+                  placeholder={composerPlaceholder}
+                  readOnly={parentClosed || (liveQuestionActive && liveQuestion.held)}
+                  disabled={disabled}
+                  spellCheck={spelling}
+                  onInlineAttachments={setInlineAttachments}
+                  onRemoveAttachment={removeAttachment}
+                  citationCommentDrafts={citationCommentDrafts}
+                  onChangeCitations={changeCitations}
+                />
+                {/* ui-drift-ignore: raw-native-control -- bespoke composer editor: overlay highlight, auto-resize, mention/skill keyboard */}
+                <textarea
+                  ref={ref}
+                  hidden={inlineActive}
+                  aria-hidden={inlineActive || undefined}
+                  readOnly={parentClosed || (liveQuestionActive && liveQuestion.held)}
+                  data-ui-focus="group"
+                  data-composer-empty={navigationEmpty ? "true" : undefined}
+                  data-composer-plain={liveQuestionActive || plainDraft ? "true" : undefined}
+                  style={{ textIndent: liveQuestionActive ? undefined : modeIndent }}
+                  rows={reading ? 1 : 2}
+                  // A group chip hides its source slug, which the spellchecker would still underline.
+                  spellCheck={spelling && !hasGroupToken}
+                  autoCorrect={spelling ? "on" : "off"}
+                  defaultValue={mountDraft}
+                  placeholder={composerPlaceholder}
+                  aria-label={
+                    liveQuestionActive ? composerPlaceholder : (inputAriaLabel ?? t("Message"))
+                  }
+                  disabled={disabled}
+                  className={`composer-field relative max-h-(--composer-draft-max-height) w-full resize-none overflow-x-hidden whitespace-pre-wrap wrap-break-word bg-transparent px-3 text-ui-body leading-5.5 placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap font-sans ${
+                    shell ? "py-4" : "py-3"
+                  }`}
+                  onFocus={onFocus}
+                  onKeyDown={onKeyDown}
+                  onCopy={(event) => copySelection(event, false)}
+                  onCut={(event) => copySelection(event, true)}
+                  onPaste={onPaste}
+                  onScroll={(e) => syncHighlightScroll(e.currentTarget)}
+                  onClick={(e) => syncTokensFromTextarea(e.currentTarget)}
+                  onKeyUp={(e) => syncTokensFromTextarea(e.currentTarget, true)}
+                  onSelect={(e) => syncTokensFromTextarea(e.currentTarget, true)}
+                  onInput={(e) => {
+                    const el = e.currentTarget;
+                    if (liveQuestionActive) {
+                      if (!liveQuestion.applyExternalText(el.value)) {
+                        el.value = liveQuestion.externalTextValue;
+                        liveQuestion.onRejectedInput();
+                        return;
+                      }
+                      inputResize.schedule(el);
+                      setDraft(el.value);
+                      syncHasText(el.value);
+                      syncTokensFromTextarea(el);
                       return;
                     }
+                    if (!parentChanged.canMutate()) {
+                      parentChanged();
+                      return;
+                    }
+                    const history = currentTranslationHistory();
+                    if (history && el.value !== history.original && el.value !== history.translated)
+                      translationHistoryRef.current = null;
+                    // A user edit that took a token out of the text takes its
+                    // attachment with it; the rest renumber like a chip removal.
+                    const before = userEditBeforeRef.current;
+                    userEditBeforeRef.current = null;
+                    const { inputType } = e.nativeEvent as InputEvent;
+                    const undo = inputType === "historyUndo";
+                    const cut =
+                      (undo || inputType === "historyRedo") &&
+                      findAttachmentCut(undo, before ?? draftTextRef.current, el.value);
+                    if (cut) {
+                      const version = undo ? cut.before : cut.after;
+                      restoreCutAttachments(version.attachments, cut.borrowed);
+                      el.setSelectionRange(version.start, version.end);
+                    } else if (before !== null && !applyingAttachmentCut.current) {
+                      const files = attachmentsRef.current;
+                      for (const index of attachmentsDroppedByEdit(before, el.value, files)) {
+                        removeAttachment(files[index].id);
+                      }
+                    }
+                    // A file comment goes with its last token and returns when undo restores it.
+                    if (before !== null)
+                      replaceCitations(citationsAfterEdit(before, el.value, citationsRef.current));
+                    if (enterBtwFromPrefix(el)) return;
                     inputResize.schedule(el);
+                    draftRevisionRef.current += 1;
                     setDraft(el.value);
+                    setSelectedMcp((current) => {
+                      const retained = current.filter(
+                        (tag) => taggedMcpServers(el.value, [tag]).length > 0,
+                      );
+                      return retained.length === current.length ? current : retained;
+                    });
+                    const btwBlockedByAttachments =
+                      Boolean(onBtwCommand) &&
+                      consumeBtwPrefix(el.value) != null &&
+                      (Boolean(inboxCard || noteCard || handoffCard) ||
+                        attachmentsRef.current.length > 0 ||
+                        liveCitations(citationsRef.current).length > 0);
+                    setPasteError(
+                      btwBlockedByAttachments
+                        ? t(
+                            "Side questions take text only. Remove the attachments or card, or send this without /btw.",
+                          )
+                        : null,
+                    );
+                    if (sessionFolderSelected && !consumeSessionFolderCommand(el.value).matched) {
+                      setSessionFolderSelected(false);
+                    }
                     syncHasText(el.value);
                     syncTokensFromTextarea(el);
-                    return;
-                  }
-                  if (!parentChanged.canMutate()) {
-                    parentChanged();
-                    return;
-                  }
-                  const history = currentTranslationHistory();
-                  if (history && el.value !== history.original && el.value !== history.translated)
-                    translationHistoryRef.current = null;
-                  // A user edit that took a token out of the text takes its
-                  // attachment with it; the rest renumber like a chip removal.
-                  const before = userEditBeforeRef.current;
-                  userEditBeforeRef.current = null;
-                  const { inputType } = e.nativeEvent as InputEvent;
-                  const undo = inputType === "historyUndo";
-                  const cut =
-                    (undo || inputType === "historyRedo") &&
-                    findAttachmentCut(undo, before ?? draftTextRef.current, el.value);
-                  if (cut) {
-                    const version = undo ? cut.before : cut.after;
-                    restoreCutAttachments(version.attachments, cut.borrowed);
-                    el.setSelectionRange(version.start, version.end);
-                  } else if (before !== null && !applyingAttachmentCut.current) {
-                    const files = attachmentsRef.current;
-                    for (const index of attachmentsDroppedByEdit(before, el.value, files)) {
-                      removeAttachment(files[index].id);
-                    }
-                  }
-                  // A file comment goes with its last token and returns when undo restores it.
-                  if (before !== null)
-                    replaceCitations(citationsAfterEdit(before, el.value, citationsRef.current));
-                  if (enterBtwFromPrefix(el)) return;
-                  inputResize.schedule(el);
-                  draftRevisionRef.current += 1;
-                  setDraft(el.value);
-                  setSelectedMcp((current) => {
-                    const retained = current.filter(
-                      (tag) => taggedMcpServers(el.value, [tag]).length > 0,
-                    );
-                    return retained.length === current.length ? current : retained;
-                  });
-                  const btwBlockedByAttachments =
-                    Boolean(onBtwCommand) &&
-                    consumeBtwPrefix(el.value) != null &&
-                    (Boolean(inboxCard || noteCard || handoffCard) ||
-                      attachmentsRef.current.length > 0 ||
-                      liveCitations(citationsRef.current).length > 0);
-                  setPasteError(
-                    btwBlockedByAttachments
-                      ? t(
-                          "Side questions take text only. Remove the attachments or card, or send this without /btw.",
-                        )
-                      : null,
-                  );
-                  if (sessionFolderSelected && !consumeSessionFolderCommand(el.value).matched) {
-                    setSessionFolderSelected(false);
-                  }
-                  syncHasText(el.value);
-                  syncTokensFromTextarea(el);
-                }}
-              />
-              <ComposerDictationPreview field={ref} chat={sessionId} />
+                  }}
+                />
+                <ComposerDictationPreview field={ref} chat={sessionId} />
+              </div>
+              {draftActions &&
+              !liveQuestionActive &&
+              attachments.length === 0 &&
+              !selectedChoice ? (
+                <div className="mt-1.5">{draftActions}</div>
+              ) : null}
             </div>
-            {draftActions && !liveQuestionActive && attachments.length === 0 && !selectedChoice ? (
-              <div className="mt-1.5">{draftActions}</div>
-            ) : null}
           </div>
+
+          {refusedReason && hasValue && !liveQuestionActive && !editingQueuedMessage ? (
+            <LiveText
+              text={refusedReason}
+              size="caption"
+              tone="warning"
+              className="block px-3 pt-1"
+            />
+          ) : null}
 
           <div
             ref={composerControls}
@@ -5352,6 +5396,7 @@ export const Composer = memo(function Composer({
                         : "steer"
                   }
                   blockedReason={actionBlockedReason}
+                  refusedReason={refusedReason}
                   onSend={() => submit(ref.current?.value ?? "")}
                   onResume={showResume ? resumeTurn : undefined}
                   onQueue={queueable ? () => submit(ref.current?.value ?? "", true) : undefined}
@@ -5370,7 +5415,7 @@ export const Composer = memo(function Composer({
             data-composer-attention={workspaceNeedsAttention ? "" : undefined}
             role="group"
             aria-label={t("Chat workspace")}
-            className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 px-2 pb-1 pt-1.5"
+            className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1 px-2 py-0.5 in-data-[session-composer=docked]:min-h-0 in-data-[session-composer=docked]:overflow-y-auto [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:flex-nowrap [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:overflow-x-auto"
           >
             {machinePicker?.(!!submission || finishing !== null || busy)}
             {projectContextPicker}
@@ -5387,11 +5432,11 @@ export const Composer = memo(function Composer({
             onPointerDown={focusFromComposerSpace}
             role="group"
             aria-label={t("Chat workspace")}
-            className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 px-2 pb-1 pt-1.5"
+            className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1 px-2 py-0.5 in-data-[session-composer=docked]:min-h-0 in-data-[session-composer=docked]:overflow-y-auto [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:flex-nowrap [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:overflow-x-auto"
           >
             <div
               data-composer-workspace-controls
-              className="flex min-w-0 flex-1 flex-wrap items-center justify-start gap-x-3 gap-y-1"
+              className="flex min-w-0 flex-1 flex-wrap items-center justify-start gap-x-1 gap-y-1 [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:flex-nowrap [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:overflow-x-auto"
             >
               {machinePicker?.(!!submission || finishing !== null || busy)}
               {projectContextPicker}
@@ -5505,7 +5550,7 @@ export const Composer = memo(function Composer({
             </div>
             <ComposerTips active={focused && !disabled} />
             {hasProject && draftWorkspace ? (
-              <div className="basis-full pb-1">
+              <div className="basis-full pb-1 empty:hidden">
                 <WorkspaceCreationStatus
                   progressId={creationProgressId}
                   context={{ cwd: cwd ?? executionCwd }}

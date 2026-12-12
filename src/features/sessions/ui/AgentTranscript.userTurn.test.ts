@@ -69,6 +69,15 @@ describe("user turn layout", () => {
     expect(markup.indexOf("<time")).toBeLessThan(markup.indexOf('aria-label="Copy message"'));
   });
 
+  it("lets the action group wrap beside a prompt without reserving a second row", () => {
+    const withActions = render([{ id: "u", role: "user", text: "Hello" }]);
+    const waitingSteer = render([{ id: "u", role: "user", text: "Steer me", steerWaiting: true }]);
+
+    expect(withActions).toMatch(/class="user-message-hover-zone [^"]*flex-row-reverse flex-wrap/);
+    expect(waitingSteer).toMatch(/class="user-message-hover-zone [^"]*flex-col/);
+    expect(waitingSteer).not.toContain("user-message-actions");
+  });
+
   it.each([undefined, "interrupt"] as const)(
     "shows the stop once after the latest reply, with notice tag %s",
     (notice) => {
@@ -100,5 +109,47 @@ describe("user turn layout", () => {
     ]);
     expect(draft).toContain("May have been delivered");
     expect(draft.indexOf("Later")).toBeLessThan(draft.indexOf("May have been delivered"));
+  });
+
+  it("groups sent user images into single or gallery layouts while keeping files separate", () => {
+    const makeImage = (id: string) => ({
+      id,
+      name: `${id}.png`,
+      kind: "image" as const,
+      mimeType: "image/png",
+      size: 1024,
+      previewUrl: `blob:${id}`,
+    });
+
+    const single = render([{ id: "u1", role: "user", text: "", attachments: [makeImage("shot")] }]);
+    expect(single).toContain('data-user-attachment-images="single"');
+    expect(single).not.toContain("data-user-attachment-files");
+
+    const pair = render([
+      { id: "u2", role: "user", text: "", attachments: [makeImage("a"), makeImage("b")] },
+    ]);
+    expect(pair).toContain('data-user-attachment-images="gallery"');
+    expect(pair).toContain('data-image-count="2"');
+
+    const mixed = render([
+      {
+        id: "u3",
+        role: "user",
+        text: "See both",
+        attachments: [
+          file,
+          makeImage("one"),
+          makeImage("two"),
+          makeImage("three"),
+          { ...makeImage("gone"), previewUrl: undefined, missing: true },
+        ],
+      },
+    ]);
+    expect(mixed).toContain("data-user-attachment-files");
+    expect(mixed).toContain('data-user-attachment-images="gallery"');
+    expect(mixed).not.toContain('data-image-count="2"');
+    expect(mixed.indexOf("data-user-attachment-files")).toBeLessThan(
+      mixed.indexOf('data-user-attachment-images="gallery"'),
+    );
   });
 });

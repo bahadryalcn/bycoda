@@ -1,4 +1,10 @@
-import { chatCitationToken, extractChatCitations, withChatCitations } from "./chatCitation";
+import {
+  chatCitationToken,
+  extractChatCitations,
+  isChipCitation,
+  withChatCitations,
+  type ComposerCitation,
+} from "./chatCitation";
 import { insertAtSelection, type TextSelection } from "./attachmentTokens";
 
 export const ADD_TO_CHAT_EVENT = "bycoda:add-to-chat";
@@ -13,7 +19,7 @@ export type AddToChatRequest = {
 export type QuoteRequest = {
   id: number;
   text: string;
-  mode?: AddToChatMode;
+  mode?: AddToChatMode | "reply";
 };
 
 /**
@@ -51,7 +57,21 @@ export type QuoteConsumption = {
   changed: boolean;
   /** Caret in the draft's editable text after inserting citation tokens. */
   caret?: number;
+  /** The request repeated a citation the draft already shows: nothing changed, but the composer takes focus. */
+  focus?: true;
 };
+
+function sameMessageQuote(a: ComposerCitation, b: ComposerCitation): boolean {
+  return (
+    !isChipCitation(a) &&
+    !isChipCitation(b) &&
+    a.sessionId === b.sessionId &&
+    a.blockId === b.blockId &&
+    a.occurrence === b.occurrence &&
+    a.text === b.text &&
+    a.comment === b.comment
+  );
+}
 
 export function isMarkdownBlockquotePosition(text: string, position: number): boolean {
   const index = Math.max(0, Math.min(position, text.length));
@@ -93,16 +113,35 @@ export function consumeQuoteRequest(
   const incoming = extractChatCitations(request.text);
   if (incoming.citations.length) {
     const existing = extractChatCitations(draft);
+    // The same passage with the same comment is one citation: a repeated Reply or quote reuses
+    // it, and only brings its token back when the user had deleted it from the prose.
+    const added: ComposerCitation[] = [];
+    const tokens = incoming.citations
+      .flatMap((citation) => {
+        const same = existing.citations.findIndex((item) => sameMessageQuote(item, citation));
+        if (same < 0) {
+          added.push(citation);
+          return [chatCitationToken(existing.citations.length + added.length - 1)];
+        }
+        const token = chatCitationToken(same);
+        return existing.text.includes(token) ? [] : [token];
+      })
+      .join(" ");
+    if (!tokens && !incoming.text) {
+      return { draft, consumedId: request.id, changed: false, focus: true };
+    }
     const prose = incoming.text
       ? appendComposerInsert(existing.text, incoming.text)
       : existing.text;
-    const tokens = incoming.citations
-      .map((_, index) => chatCitationToken(existing.citations.length + index))
-      .join(" ");
-    const edit = insertAtSelection(prose, incoming.text ? null : selection, tokens);
+    // Reply is initiated outside the editor. A stale selection must never replace draft words.
+    const edit = insertAtSelection(
+      prose,
+      incoming.text || request.mode === "reply" ? null : selection,
+      tokens,
+    );
     // A token at the end gets a space so the next typed word stays separate.
     const text = edit.caret === edit.text.length ? `${edit.text} ` : edit.text;
-    const next = withChatCitations(text, [...existing.citations, ...incoming.citations]);
+    const next = withChatCitations(text, [...existing.citations, ...added]);
     return {
       draft: next,
       consumedId: request.id,

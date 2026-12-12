@@ -8,6 +8,7 @@ import { ProjectQuickActions } from "../../../src/features/projects/ui/ProjectQu
 import type { ExpandingButtonGroupItem } from "../../../src/shared/ui/ButtonGroup";
 import { File, X } from "../../../src/shared/ui/icons";
 import type { Block } from "../../../src/features/sessions/model/session";
+import type { TranscriptNavigate } from "../../../src/features/sessions/model/transcriptFind";
 import "../../../src/styles/index.css";
 import { SessionProviderGoal } from "../../../src/features/sessions/ui/SessionProviderGoal";
 import type { SessionGoal } from "../../../src/features/sessions/model/providerGoal";
@@ -51,29 +52,56 @@ const transcriptBlocks: Block[] = Array.from({ length: 90 }, (_, i): Block[] => 
   },
 ]).flat();
 
+const repeatedFindBlocks: Block[] = [
+  {
+    id: "repeated-prompt",
+    role: "user",
+    text: ["**needle**", "`needle`", "*needle*", "End of prompt."].join(
+      `\n\n${"A paragraph between the matches.\n\n".repeat(24)}`,
+    ),
+  },
+];
+
 /** The real transcript behind the rail, so a jump meets real turns, paging and virtual rows. */
 function TranscriptFixture() {
   const scope = useRef<HTMLDivElement>(null);
   const reveal = useRef<((id: string) => boolean) | null>(null);
+  const navigate = useRef<TranscriptNavigate | null>(null);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const find = params.has("find-occurrences");
+  const blocks = find ? repeatedFindBlocks : transcriptBlocks;
   return (
     <main className="flex h-dvh flex-col bg-(--ui-surface) text-(--ui-text-primary)">
       <div ref={scope} className="@container relative flex min-h-0 flex-1 flex-col">
         <AgentTranscript
           sessionId="fixture-outline"
-          blocks={transcriptBlocks}
+          blocks={blocks}
           busy={false}
           onScrollerChange={setScroller}
           onRevealReady={(next) => {
             reveal.current = next;
           }}
+          onNavigateReady={(next) => {
+            navigate.current = next;
+          }}
         />
-        <PromptOutline
-          blocks={transcriptBlocks}
-          scope={scope}
-          scroller={scroller}
-          revealBlock={(id) => reveal.current?.(id) ?? false}
-        />
+        {find ? (
+          <TranscriptFind
+            blocks={blocks}
+            visible
+            focused
+            onNavigate={(id, query, occurrence) =>
+              navigate.current?.(id, query, occurrence) ?? false
+            }
+          />
+        ) : (
+          <PromptOutline
+            blocks={blocks}
+            scope={scope}
+            scroller={scroller}
+            revealBlock={(id) => reveal.current?.(id) ?? false}
+          />
+        )}
       </div>
     </main>
   );

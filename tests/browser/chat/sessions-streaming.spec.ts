@@ -24,10 +24,23 @@ for (const width of [390, 1000])
     );
     const actions = scroller.getByRole("toolbar", { name: "Message actions", exact: true }).last();
     await expect(actions).toBeVisible();
-    const save = actions.getByRole("button", { name: "Save as note", exact: true });
-    await save.focus();
+    // Save as note is a secondary action in More; the keyboard opens it and picks the row.
+    const more = actions.getByRole("button", { name: "More actions", exact: true });
+    await more.focus();
+    await expect(more).toBeFocused();
+    await more.press("Enter");
+    const save = page
+      .getByRole("menu", { name: "More actions" })
+      .getByRole("menuitem", { name: "Save as note", exact: true });
+    await expect(save).toBeVisible();
+    await page.screenshot({
+      path: `temp/verification/answer-reply/more-menu-${width}-${test.info().project.name}.png`,
+    });
+    await page.keyboard.press("Home");
     await expect(save).toBeFocused();
-    await save.press("Enter");
+    await page.keyboard.press("Enter");
+    await expect(save).toHaveCount(0);
+    await expect(more).toBeFocused();
     await expect
       .poll(() =>
         page.evaluate(

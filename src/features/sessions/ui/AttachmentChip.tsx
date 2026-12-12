@@ -25,7 +25,8 @@ import { usePointContextMenu, type ContextMenuActions } from "../../../shared/ui
 import { BrowserAnnotationDetails } from "../../host-tools/BrowserAnnotationDetails";
 import { useAttachmentPreview } from "./useAttachmentPreview";
 import { useNearViewport } from "./useNearViewport";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
+import { attachmentPreviewSrc } from "../model/attachments";
 import {
   AttachmentFilePreview,
   canOpenFileAttachment,
@@ -41,7 +42,36 @@ type Props = {
   token?: string;
   /** Puts the token into the message text again. */
   onInsertToken?: () => void;
+  /** Sent user transcript image presentation; unset keeps compact composer chips. */
+  transcriptImage?: "single" | "gallery";
 };
+
+const knownImageDimensions = new Map<string, { width: number; height: number }>();
+const KNOWN_IMAGE_DIMENSION_LIMIT = 200;
+
+function imageDimensionKey(attachment: Attachment): string {
+  return `${attachment.id}\0${attachment.path ?? ""}\0${attachment.size}`;
+}
+
+function rememberImageDimensions(key: string, width: number, height: number) {
+  knownImageDimensions.delete(key);
+  knownImageDimensions.set(key, { width, height });
+  if (knownImageDimensions.size > KNOWN_IMAGE_DIMENSION_LIMIT) {
+    knownImageDimensions.delete(knownImageDimensions.keys().next().value!);
+  }
+}
+
+/** True when `AttachmentChip` renders this attachment as an interactive image frame. */
+export function isTranscriptImageAttachment(attachment: Attachment): boolean {
+  if (attachment.kind !== "image" || attachment.missing || attachment.browserAnnotation)
+    return false;
+  const canReadPath =
+    Boolean(attachment.path) &&
+    Number.isSafeInteger(attachment.size) &&
+    attachment.size >= 0 &&
+    attachment.size <= 25 * 1024 * 1024;
+  return Boolean(attachmentPreviewSrc(attachment) || attachment.loadPreview || canReadPath);
+}
 
 /** The translated type name of an attachment kind, through literal keys. */
 function attachmentTypeLabel(
@@ -74,12 +104,20 @@ function attachmentTypeLabel(
   }
 }
 
-export function AttachmentChip({ attachment, onRemove, draft, token, onInsertToken }: Props) {
+export function AttachmentChip({
+  attachment,
+  onRemove,
+  draft,
+  token,
+  onInsertToken,
+  transcriptImage,
+}: Props) {
   const t = useT();
   const presentation = attachmentPresentation(attachment);
   const pastedText = isPastedTextAttachment(attachment);
   const displayName = pastedText ? t("Pasted text") : attachment.name;
   const [failedThumbnail, setFailedThumbnail] = useState<string>();
+  const [measured, setMeasured] = useState<{ src: string; width: number; height: number }>();
   const size = formatAttachmentSize(attachment.size);
   const [openedFile, setOpenedFile] = useState<Attachment | null>(null);
   const fileOpen = sameFilePreviewSource(openedFile, attachment);
@@ -131,6 +169,24 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
   const canPreview = canOpen || canOpenFile;
   // A gone image has no picture worth showing; it reads as a marked file chip.
   const image = attachment.kind === "image" && canOpen;
+  const transcriptImageCard = Boolean(transcriptImage && image);
+  const singleTranscriptImage = transcriptImage === "single" && image;
+  const dimensionKey = imageDimensionKey(attachment);
+  const activeDimensions = singleTranscriptImage
+    ? preview &&
+      failedThumbnail !== preview &&
+      measured?.src === preview &&
+      measured.width > 0 &&
+      measured.height > 0
+      ? measured
+      : knownImageDimensions.get(dimensionKey)
+    : undefined;
+  const imageFrameStyle = activeDimensions
+    ? ({
+        "--attachment-image-aspect": `${activeDimensions.width} / ${activeDimensions.height}`,
+        "--attachment-image-natural-width": `${activeDimensions.width}px`,
+      } as CSSProperties)
+    : undefined;
   const imageSize = draft && size;
   const imageContent =
     preview && failedThumbnail !== preview ? (
@@ -138,12 +194,27 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
         src={preview}
         alt=""
         draggable={false}
+        onLoad={
+          singleTranscriptImage
+            ? (event) => {
+                const { naturalWidth, naturalHeight } = event.currentTarget;
+                if (naturalWidth > 0 && naturalHeight > 0) {
+                  rememberImageDimensions(dimensionKey, naturalWidth, naturalHeight);
+                  setMeasured({ src: preview, width: naturalWidth, height: naturalHeight });
+                }
+              }
+            : undefined
+        }
         onError={() => {
           setFailedThumbnail(preview);
           recover(preview, true);
         }}
         className="size-full object-cover"
       />
+    ) : transcriptImageCard ? (
+      <span className="grid size-full place-items-center">
+        <AttachmentIdentity attachment={attachment} />
+      </span>
     ) : (
       <AttachmentIdentity attachment={attachment} />
     );
@@ -201,15 +272,22 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
         data-attachment-kind={presentation.kind}
         data-attachment-name={attachment.name}
         data-pasted-text-attachment={pastedText ? "" : undefined}
+        style={imageFrameStyle}
         {...contextMenu.trigger}
         {...actionContentScopeAttributes()}
         {...surfaceAttributes(
-          { radius: pastedText ? "popup" : "card", variant: "attachment" },
+          transcriptImageCard
+            ? { variant: "card", frame: "card", radius: "card" }
+            : { radius: pastedText ? "popup" : "card", variant: "attachment" },
           `group ${styles.card} ${image ? styles.image : styles.file}`,
         )}
       >
         {image ? (
-          <span className="relative flex size-full shrink-0">
+          <span
+            className={
+              transcriptImageCard ? "absolute inset-0 flex" : "relative flex size-full shrink-0"
+            }
+          >
             <Button
               motion="none"
               layout="media"
@@ -296,7 +374,11 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
             {...motionAttributes({ transition: "opacity" })}
             {...actionContentAttributes(
               { phase: pastedText ? "always" : "interaction", hide: "opacity", focus: "within" },
-              pastedText ? `flex ${styles.pastedAction}` : "absolute end-0 top-1 flex",
+              pastedText
+                ? `flex ${styles.pastedAction}`
+                : transcriptImageCard
+                  ? "absolute end-1 top-1 flex"
+                  : "absolute end-0 top-1 flex",
             )}
           >
             {!draft && token && onInsertToken ? (
@@ -404,7 +486,56 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
   );
   return attachment.browserAnnotation ? (
     <div className="browser-annotation-attachment">{chip}</div>
+  ) : transcriptImage ? (
+    <div data-user-image-item="">{chip}</div>
   ) : (
     chip
+  );
+}
+
+export function UserAttachmentItems({
+  files,
+  tokens,
+  isInlineMedia,
+}: {
+  files: Attachment[];
+  tokens: (string | undefined)[];
+  isInlineMedia: (file: Attachment) => boolean;
+}) {
+  const items = files.flatMap((file, index) =>
+    isInlineMedia(file) ? [] : [{ file, token: tokens[index] }],
+  );
+  const fileItems = items.filter(({ file }) => !isTranscriptImageAttachment(file));
+  const imageItems = items.filter(({ file }) => isTranscriptImageAttachment(file));
+  const imageMode = imageItems.length === 1 ? "single" : "gallery";
+
+  return (
+    <>
+      {fileItems.length ? (
+        <div
+          data-user-attachment-files=""
+          className="flex min-w-0 max-w-full flex-wrap justify-end gap-1.5"
+        >
+          {fileItems.map(({ file, token }) => (
+            <AttachmentChip key={file.id} attachment={file} token={token} />
+          ))}
+        </div>
+      ) : null}
+      {imageItems.length ? (
+        <div
+          data-user-attachment-images={imageMode}
+          data-image-count={imageItems.length === 2 ? "2" : undefined}
+        >
+          {imageItems.map(({ file, token }) => (
+            <AttachmentChip
+              key={file.id}
+              attachment={file}
+              token={token}
+              transcriptImage={imageMode}
+            />
+          ))}
+        </div>
+      ) : null}
+    </>
   );
 }

@@ -220,6 +220,10 @@ function Fixture() {
           harness="claude"
           model="claude:sonnet-5"
           onAddToChat={(text) => setQuoteRequest({ id: ++requestId.current, text })}
+          onReplyToAnswer={(text, mode) => {
+            setQuoteRequest({ id: ++requestId.current, text, mode });
+            return true;
+          }}
           onSaveSelectionNote={() => {}}
         />
       </div>

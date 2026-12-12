@@ -52,6 +52,7 @@ export function createWebsocketRuntime(
     capabilities: [
       TUNNEL_CAPABILITY,
       "browser.sessionScopes.v1",
+      "browser.activityRead.v1",
       "browser.ownerPresentationScopes.v1",
       "transport.ws.models.v1",
       HOST_MODEL_ROUTING,

@@ -488,6 +488,73 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
   });
 }
 
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`Reply quotes the answer once as a removable reference that jumps to it: ${theme} ${width}`, async ({
+    page,
+  }) => {
+    const directory = "temp/verification/answer-reply";
+    await mkdir(directory, { recursive: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const draft = page.locator("[data-composer] textarea");
+    await expect(draft).toHaveValue("Keep my existing draft.");
+    const answer = page.locator("[data-transcript-turn]").filter({
+      has: page.locator('[data-selectable-agent-response="citation-assistant"]'),
+    });
+    await answer.locator('[data-selectable-agent-response="citation-assistant"]').hover();
+    const actions = answer.getByRole("toolbar", { name: "Message actions", exact: true });
+    // Copy and Reply sit side by side; this fixture has no secondary actions, so no More.
+    const items = actions.locator("[data-fbg-item]");
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toHaveAccessibleName("Copy response");
+    await expect(items.nth(1)).toHaveAccessibleName("Reply to this answer");
+    const reply = actions.getByRole("button", { name: "Reply to this answer", exact: true });
+    await actions.screenshot({ path: `${directory}/${theme}-${width}-actions.png` });
+    await reply.click();
+
+    // The existing draft stays; the answer arrives as one compact token, not pasted text.
+    await expect(draft).toHaveValue("Keep my existing draft. [quote1] ");
+    const composer = page.getByTestId("composer-pane");
+    const quoted = composer.getByRole("group", { name: "Quoted reply" });
+    await expect(quoted).toHaveCount(1);
+    await expect(composer.getByRole("button", { name: quote, exact: true })).toHaveText(
+      "quote1Seçilen metni kaynak mesajıyla birlikte alıntı…",
+    );
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeFocused();
+    await composer.screenshot({ path: `${directory}/${theme}-${width}-draft.png` });
+
+    // A second Reply to the same answer adds nothing.
+    await answer.locator('[data-selectable-agent-response="citation-assistant"]').hover();
+    await reply.click();
+    await expect(draft).toHaveValue("Keep my existing draft. [quote1] ");
+    await expect(quoted).toHaveCount(1);
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__chatCitationFixture.draft().split("bycoda-citation:").length),
+      )
+      .toBe(2);
+
+    // The reference still points at the exact answer, then removes cleanly.
+    const reference = composer.getByRole("button", { name: quote, exact: true });
+    await reference.hover();
+    await expect
+      .poll(() => page.evaluate(() => CSS.highlights?.has("bycoda-chat-citation")))
+      .toBe(true);
+    await reference.click();
+    await expect(
+      composer.getByText("Source changed or unavailable. The saved quote is preserved.", {
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await composer.getByRole("button", { name: "Remove citation", exact: true }).click();
+    await expect(quoted).toHaveCount(0);
+    await expect(draft).toHaveValue("Keep my existing draft.");
+  });
+}
+
 test("citation submit retains exact quote and comment, changed source remains readable", async ({
   page,
 }) => {

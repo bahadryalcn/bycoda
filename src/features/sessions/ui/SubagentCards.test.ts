@@ -9,6 +9,10 @@ import {
 import { delegatedCardBlock } from "../model/delegatedCards";
 import { newSession, type Block, type Session } from "../model/session";
 import { DelegatedRunOwner, SubagentRow, SubagentStack } from "./SubagentCards";
+import {
+  TranscriptVirtualization,
+  TranscriptVirtualizationContext,
+} from "./transcriptVirtualization";
 
 const fake = vi.hoisted(() => ({
   open: vi.fn(),
@@ -16,11 +20,16 @@ const fake = vi.hoisted(() => ({
   retry: vi.fn(() => Promise.resolve()),
   received: false,
   child: undefined as unknown,
+  sessions: [] as unknown[],
 }));
 
 vi.mock("../model/sessionsStore", () => ({
   useSession: () => fake.child,
-  useSessionsSelector: () => fake.received,
+  // A row asks whether its result arrived (a flag); the group asks which children wait.
+  useSessionsSelector: (select: (sessions: unknown[]) => unknown) => {
+    const selected = select(fake.sessions);
+    return typeof selected === "boolean" ? fake.received : selected;
+  },
 }));
 vi.mock("./delegatedFocus", () => ({
   requestViewDelegated: fake.open,
@@ -68,6 +77,7 @@ beforeEach(() => {
   fake.stop.mockClear();
   fake.retry.mockClear();
   fake.received = false;
+  fake.sessions = [];
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -205,11 +215,105 @@ function renderStack(statuses: string[]) {
   });
 }
 
+const summaryLine = () =>
+  container.querySelector<HTMLElement>("[data-subagent-summary] > summary")!;
+const summaryState = () =>
+  container.querySelector("[data-subagent-summary]")!.getAttribute("data-subagent-summary");
+
+function openGroup() {
+  if (summaryLine().getAttribute("aria-expanded") !== "true") act(() => summaryLine().click());
+}
+
+it("keeps a group behind one summary line, with only the runs that need the reader under it", () => {
+  renderStack(["in_progress", "completed", "failed"]);
+  expect(summaryLine().getAttribute("aria-expanded")).toBe("false");
+  expect(summaryState()).toBe("failed");
+  expect(summaryLine().textContent).toContain("3 subagents");
+  expect(summaryLine().textContent).not.toContain("r2");
+  expect(container.querySelector("[data-subagent-card]")?.textContent).toContain("r2");
+  expect(summaryLine().textContent).toContain("1 failed");
+  expect(summaryLine().textContent).toContain("1/3 done");
+  expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(1);
+  openGroup();
+  expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(3);
+  // The reader's choice outlives the next streamed update.
+  renderStack(["completed", "completed", "completed"]);
+  expect(summaryLine().getAttribute("aria-expanded")).toBe("true");
+  expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(3);
+  act(() => summaryLine().click());
+  expect(container.querySelector("[data-subagent-card]")).toBeNull();
+});
+
+it("does not take a surfaced row away when its state settles", () => {
+  renderStack(["failed", "completed"]);
+  renderStack(["in_progress", "completed"]);
+  expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(1);
+});
+
+it("keeps a child that waits for input and a failed stop visible while closed", async () => {
+  const waiting = { ...child(true), pendingQuestion: { requestId: 1, questions: [] } };
+  fake.child = waiting;
+  fake.sessions = [waiting];
+  const stack = () =>
+    createElement(
+      DelegatedRunOwner.Provider,
+      { value: "parent-1" },
+      createElement(SubagentStack, {
+        blocks: [delegatedCardBlock(waiting), nativeRun("r1", "completed")],
+        live: true,
+      }),
+    );
+  act(() => root.render(stack()));
+  expect(summaryState()).toBe("needsInput");
+  expect(summaryLine().textContent).toContain("Needs input");
+  expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(1);
+
+  fake.stop.mockImplementationOnce(() => Promise.reject(new Error("offline")));
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button[aria-label="Stop Reviewer"]')!.click();
+  });
+  openGroup();
+  act(() => summaryLine().click());
+  fake.child = child(true);
+  fake.sessions = [fake.child];
+  act(() => root.render(stack()));
+  expect(container.textContent).toContain("Stop failed. Retry");
+});
+
+it("opens for a find or jump target inside it and keeps that choice", () => {
+  const virtualization = new TranscriptVirtualization("r1");
+  act(() => {
+    root.render(
+      createElement(
+        TranscriptVirtualizationContext.Provider,
+        { value: virtualization },
+        createElement(SubagentStack, {
+          blocks: [nativeRun("r0", "completed"), nativeRun("r1", "completed")],
+        }),
+      ),
+    );
+  });
+  expect(summaryLine().getAttribute("aria-expanded")).toBe("true");
+  act(() => virtualization.reveal(null));
+  expect(summaryLine().getAttribute("aria-expanded")).toBe("true");
+  // The choice is kept for a released and remounted row.
+  expect(virtualization.disclosures.get("subagents:r0")).toBe(true);
+});
+
+it("never reads a finished group with a stopped run as all done", () => {
+  renderStack(["completed", "stopped"]);
+  expect(summaryState()).toBe("stopped");
+  expect(summaryLine().textContent).toContain("1 stopped");
+  expect(summaryLine().textContent).toContain("1/2 done");
+});
+
 it("lays up to three runs out as cards that open their own panel", () => {
   renderStack(["in_progress", "completed", "failed"]);
+  openGroup();
   expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(3);
   expect(container.querySelector("[data-subagent-list]")).toBeNull();
-  expect(container.querySelector('[data-subagent-card] [role="progressbar"]')).not.toBeNull();
+  // No run has a known total, so no card draws a bar that could read as complete.
+  expect(container.querySelector('[role="progressbar"]')).toBeNull();
 });
 
 it("opens a card's run from a click anywhere on the card while it has no work to show", () => {
@@ -217,6 +321,7 @@ it("opens a card's run from a click anywhere on the card while it has no work to
   const listen = (event: Event) => opened.push(String((event as CustomEvent).detail ?? ""));
   window.addEventListener("bycoda:view-subagent", listen);
   renderStack(["in_progress", "completed"]);
+  openGroup();
   const actions = container.querySelectorAll<HTMLButtonElement>(
     "button[data-subagent-card-action]",
   );
@@ -229,6 +334,7 @@ it("opens a card's run from a click anywhere on the card while it has no work to
 
 it("lays four runs out as two rows of two cards and six as two rows of three", () => {
   renderStack(["in_progress", "completed", "failed", "completed"]);
+  openGroup();
   expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(4);
   expect(
     container.querySelector("[data-subagent-columns]")?.getAttribute("data-subagent-columns"),
@@ -240,16 +346,19 @@ it("lays four runs out as two rows of two cards and six as two rows of three", (
   ).toBe("3");
 });
 
-it("lays five runs out as full-width rows under a finished counter", () => {
+it("lays five runs out as full-width rows under the summary line", () => {
   renderStack(["in_progress", "completed", "failed", "completed", "completed"]);
+  openGroup();
+  expect(container.querySelectorAll("button[data-subagent-open]")).toHaveLength(5);
   expect(container.querySelector("[data-subagent-card]")).toBeNull();
   expect(container.querySelector("[data-subagent-list]")).not.toBeNull();
   expect(container.textContent).toContain("3/5 done");
   expect(container.textContent).toContain("1 failed");
 });
 
-it("shows a lone run as one full-width row without the counter", () => {
+it("shows a lone run as one full-width row without a summary line", () => {
   renderStack(["in_progress"]);
+  expect(container.querySelector("[data-subagent-summary]")).toBeNull();
   expect(container.querySelector("[data-subagent-card]")).toBeNull();
   expect(container.querySelector("[data-subagent-list]")).not.toBeNull();
   expect(container.textContent).not.toContain("done");
@@ -293,6 +402,7 @@ it("keeps started runs as cards beside a line for the asks that never started", 
       }),
     );
   });
+  openGroup();
   expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(2);
   expect(container.querySelector("[data-subagent-start-failure]")?.textContent).toBe(
     "Advisor could not start: Limit reached",
@@ -323,6 +433,7 @@ it("shows a failed card's short reason on the card once, without a Details popov
       }),
     );
   });
+  openGroup();
   const reasons = container.querySelectorAll("[data-subagent-reason]");
   expect(reasons[1].textContent).toBe("Boom");
   expect(container.textContent).not.toContain("Details");
@@ -353,6 +464,7 @@ it("never expands a trail inline inside the chat; clicking any card or row with 
     );
   });
   expect(container.textContent).toContain("Provider fell over");
+  openGroup();
   expect(container.querySelector("[data-subagent-trail]")).toBeNull();
   const cards = container.querySelectorAll<HTMLButtonElement>("button[data-subagent-card-action]");
   expect(cards).toHaveLength(2);

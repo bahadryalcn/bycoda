@@ -11,7 +11,7 @@
   color: var(--chip-ink);
 }
 .image {
-  width: var(--attachment-thumbnail-width, 88px);
+  width: 88px;
   height: 64px;
   padding: 0;
   overflow: clip;
@@ -22,6 +22,14 @@
   min-width: min(88px, 100%);
   min-height: 64px;
   padding: 0;
+}
+@container session-pane (block-size < 28rem) {
+  [data-composer-chips] .file {
+    min-height: 2.75rem;
+  }
+  [data-composer-chips] .image {
+    height: 2.75rem;
+  }
 }
 .thumbnail {
   width: 100%;

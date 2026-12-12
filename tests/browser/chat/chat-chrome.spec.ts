@@ -259,6 +259,61 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
   });
 }
 
+test("transcript find steps to each exact range in a long folded Markdown prompt", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/chat/chat-chrome.html?transcript&find-occurrences");
+  const fullPrompt = page.locator('[data-selectable-agent-response="repeated-prompt"]');
+  await expect(page.getByRole("button", { name: "Show full long text" })).toBeVisible();
+  await expect(fullPrompt).toHaveCount(0);
+  const find = page.getByRole("search", { name: "Find in conversation" });
+  await page.getByRole("button", { name: "Find in conversation", exact: true }).click();
+  const field = find.getByRole("textbox");
+  await field.fill("needle");
+
+  async function expectMatch(index: number) {
+    await expect(find.getByRole("status")).toHaveText(`${index} of 3`);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const range = [...(CSS.highlights.get("bycoda-transcript-search-current") ?? [])][0];
+          const matches = [...(CSS.highlights.get("bycoda-transcript-search-match") ?? [])];
+          const scroller = range?.startContainer.parentElement?.closest(".agent-transcript");
+          if (!range || !scroller) return null;
+          const distance = range.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          return {
+            text: range.toString(),
+            index:
+              matches.findIndex(
+                (match) =>
+                  match.startContainer === range.startContainer &&
+                  match.startOffset === range.startOffset &&
+                  match.endContainer === range.endContainer &&
+                  match.endOffset === range.endOffset,
+              ) + 1,
+            aligned: distance >= 0 && distance < 100,
+            matches: matches.length,
+          };
+        }),
+      )
+      .toEqual({ text: "needle", index, aligned: true, matches: 3 });
+  }
+
+  await expectMatch(1);
+  await field.press("Enter");
+  await expectMatch(2);
+  await field.press("F3");
+  await expectMatch(3);
+  await field.press("Shift+Enter");
+  await expectMatch(2);
+  await field.press("Shift+F3");
+  await expectMatch(1);
+  await field.press("Shift+Enter");
+  await expectMatch(3);
+  await field.press("Escape");
+  await expect(fullPrompt).toHaveCount(0);
+});
+
 for (const { theme, width } of themeByWidth([800, 1280])) {
   const dark = theme === "dark";
   test(`transcript find surface ${dark ? "dark" : "light"} ${width}`, async ({ page }) => {

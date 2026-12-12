@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { newSession, type Block } from "../model/session";
 import { AgentTranscript } from "./AgentTranscript";
+import { TranscriptRetentionContext } from "./TranscriptPool";
 
 function tool(id: string, approval?: Block["approval"]): Block {
   return {
@@ -671,43 +672,47 @@ describe("AgentTranscript collapsed work", () => {
   });
 
   it("gives each running subagent its own row above the work that folds", () => {
-    const markup = render(
-      [
-        { id: "user", role: "user", text: "Review this", startedAt: 1_000 },
-        { id: "lead", role: "assistant", text: "I will run two reviews." },
-        {
-          id: "a1",
-          role: "tool",
-          text: "Correctness review",
-          tool: { callId: "agent-1", kind: "agent", status: "in_progress" },
-          agentRun: {
-            name: "Correctness review",
-            model: "claude-haiku-4-5",
-            steps: [
-              {
-                id: "s1",
-                kind: "tool",
-                text: "Read src/App.tsx",
-                status: "completed",
-              },
-            ],
-          },
+    const blocks: Block[] = [
+      { id: "user", role: "user", text: "Review this", startedAt: 1_000 },
+      { id: "lead", role: "assistant", text: "I will run two reviews." },
+      {
+        id: "a1",
+        role: "tool",
+        text: "Correctness review",
+        tool: { callId: "agent-1", kind: "agent", status: "in_progress" },
+        agentRun: {
+          name: "Correctness review",
+          model: "claude-haiku-4-5",
+          steps: [{ id: "s1", kind: "tool", text: "Read src/App.tsx", status: "completed" }],
         },
+      },
+      {
+        id: "a2",
+        role: "tool",
+        text: "Quality review",
+        tool: { callId: "agent-2", kind: "agent", status: "in_progress" },
+        agentRun: { name: "Quality review", model: "custom-review-model", steps: [] },
+      },
+      tool("t1"),
+      { id: "answer", role: "assistant", text: "Both reviewers agree." },
+    ];
+    // Closed, the two runs are one summary line, still outside the work fold.
+    const closed = render(blocks, true);
+    expect(closed).toContain("0/2 done");
+    expect(closed).toContain("Correctness review");
+    expect(closed).not.toContain("Open Correctness review in its own panel");
+
+    const markup = renderToStaticMarkup(
+      createElement(
+        TranscriptRetentionContext.Provider,
         {
-          id: "a2",
-          role: "tool",
-          text: "Quality review",
-          tool: { callId: "agent-2", kind: "agent", status: "in_progress" },
-          agentRun: {
-            name: "Quality review",
-            model: "custom-review-model",
-            steps: [],
-          },
+          value: {
+            read: () => ({ disclosures: { "subagents:a1": true } }),
+            setDisclosure: () => {},
+          } as never,
         },
-        tool("t1"),
-        { id: "answer", role: "assistant", text: "Both reviewers agree." },
-      ],
-      true,
+        createElement(AgentTranscript, { blocks, busy: true }),
+      ),
     );
 
     // A row each, named, with a project sigil — no grouped header.

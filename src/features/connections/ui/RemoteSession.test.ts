@@ -3335,6 +3335,8 @@ it("keeps a message sent while disconnected in the outbox and sends it once the 
   await render();
   await type("Fix the tests");
   expect(await tooltipText(byLabel("Send")!)).toContain("Can’t reach Home server");
+  // An unreachable host only delays the message: Send stays usable.
+  expect(byLabel("Send")!.getAttribute("aria-disabled")).not.toBe("true");
   await act(async () => byLabel("Send")!.click());
   await settle();
   await settle();
@@ -4983,6 +4985,8 @@ it("uses one connection recovery for blocked conversation and queue reads withou
   await vi.waitFor(() =>
     expect(remoteOverrides.sendBlockedReason).toContain("Could not load queued messages"),
   );
+  // `submit` refuses every new message here, so Send says so before the action.
+  expect(remoteOverrides.sendRefusedReason).toContain("Could not load queued messages");
   expectNoReadNotice();
   expect(document.body.textContent).not.toContain(
     "Could not load queued messages. Sending is held",
@@ -5441,6 +5445,20 @@ it("does not start a content read when a recovered control channel reports delet
       return input?.method === "sessions.sync" || input?.method === "sessions.page";
     }),
   ).toHaveLength(contentReads);
+
+  // A deleted conversation refuses every message: Send says so first and keeps the draft.
+  await type("Still here");
+  expect(byLabel("Send")!.getAttribute("aria-disabled")).toBe("true");
+  expect(byLabel("Send")!.getAttribute("aria-description")).toContain("deleted on the host");
+  const sent = commands.length;
+  await act(async () => byLabel("Send")!.click());
+  await act(async () => {
+    container
+      .querySelector("textarea")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(commands).toHaveLength(sent);
+  expect(container.querySelector("textarea")!.value).toBe("Still here");
 });
 
 /** Shows only the saved preview: the Host answers, but its page does not arrive. */
@@ -7233,7 +7251,7 @@ slow("redirects a running host turn when steering is supported", async () => {
   await render();
   await whenStopShown();
   await type("Please change direction");
-  await act(async () => byLabel("Send")!.click());
+  await act(async () => byLabel("Steer")!.click());
   await settle();
   expect(commands.filter((command) => command.type === "steer")).toHaveLength(1);
   expect(commands.find((command) => command.type === "steer")).toMatchObject({
@@ -7930,7 +7948,7 @@ slow("returns a refused steer's text to the composer with the reason", async () 
   await render();
   await whenStopShown();
   await type("Do not lose me");
-  await act(async () => byLabel("Send")!.click());
+  await act(async () => byLabel("Steer")!.click());
   await vi.waitFor(() => expect(container.querySelector("textarea")!.value).toBe("Do not lose me"));
   expect(hostQueue.messages).toHaveLength(0);
   expect(document.body.textContent).toContain("This turn was stopped");
@@ -7944,7 +7962,9 @@ slow(
     openRunningChat();
     await render();
     await whenStopShown();
-    await send("Verify before sending again");
+    await type("Verify before sending again");
+    await act(async () => byLabel("Steer")!.click());
+    await settle();
     expect(queueCard()).toBeNull();
     const held = (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell"))
       .command;
@@ -8154,7 +8174,7 @@ slow("sends Stop while a steering acknowledgement is pending", async () => {
     release = resolve;
   });
   await type("Please change direction");
-  await act(async () => byLabel("Send")!.click());
+  await act(async () => byLabel("Steer")!.click());
   await settle();
   await act(async () => byLabel("Stop")!.click());
   await settle();

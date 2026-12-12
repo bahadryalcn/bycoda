@@ -55,9 +55,11 @@ for (const { theme, width } of themeByWidth([800, 1000])) {
       document.documentElement.classList.toggle("theme-light", light);
     }, theme === "light");
 
+    const row = page.locator(".user-message-row");
     const actions = page.locator(".user-message-actions");
     const copy = actions.locator('button[aria-label="Copy message"]');
     const originalIcon = await copy.locator("svg").innerHTML();
+    await row.hover();
     await copy.click();
     const alert = actions.getByRole("alert");
     await expect(alert).toBeVisible();
@@ -139,17 +141,16 @@ for (const { theme, width } of themeByWidth([390, 1000])) {
     await expect(strip.locator('[data-attachment-chip="image"]')).toHaveCount(7);
     const fileBox = await file.boundingBox();
     const imageBox = await image.boundingBox();
-    // File cards are one content-width row at least as wide as an image tile; both share the tile height.
-    expect(imageBox!.width).toBe(88);
-    expect(fileBox!.width).toBeGreaterThanOrEqual(imageBox!.width);
+    // File cards stay a compact content-width row above the responsive image gallery.
     expect(fileBox!.height).toBe(64);
-    expect(imageBox!.height).toBe(fileBox!.height);
+    expect(imageBox!.width).toBeGreaterThan(88);
+    expect(imageBox!.y).toBeGreaterThanOrEqual(fileBox!.y + fileBox!.height - 1);
+    expect(await strip.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     expect(
       await file
         .getByText("notes.txt", { exact: true })
         .evaluate((element) => element.scrollWidth <= element.clientWidth),
     ).toBe(true);
-    expect(fileBox!.x + fileBox!.width).toBeLessThanOrEqual(imageBox!.x);
     await scrollToAsReader(page, file);
     await file.getByText("notes.txt", { exact: true }).click();
     const dialog = page.getByRole("dialog");
@@ -173,5 +174,133 @@ for (const { theme, width } of themeByWidth([390, 1000])) {
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await expect(reference).toBeFocused();
+  });
+}
+
+for (const { theme, width } of themeByWidth([320, 360, 800, 1280])) {
+  test(`sent user image attachments scale cleanly without overflow in ${theme} at ${width}px`, async ({
+    page,
+  }, info) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+    await page.goto("/tests/browser/chat/transcript.html?user-images");
+    await page.evaluate((light) => {
+      document.documentElement.classList.toggle("theme-light", light);
+    }, theme === "light");
+
+    const desktopCard = page.locator('[data-attachment-name="settings-desktop.png"]');
+    await expect(desktopCard.locator("img")).toBeVisible();
+    await expect(desktopCard.locator("img")).toHaveCSS("object-fit", "contain");
+    await expect
+      .poll(async () => {
+        const box = await desktopCard.boundingBox();
+        return box ? box.width / box.height : 0;
+      })
+      .toBeCloseTo(1280 / 800, 1);
+    const desktopBox = (await desktopCard.boundingBox())!;
+    expect(desktopBox.width).toBeGreaterThanOrEqual(width >= 800 ? 380 : 200);
+    expect(desktopBox.height).toBeLessThanOrEqual(322);
+
+    const portraitCard = page.locator('[data-attachment-name="mobile-portrait.png"]');
+    await scrollToAsReader(page, portraitCard);
+    await expect(portraitCard.locator("img")).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await portraitCard.boundingBox();
+        return box ? box.width / box.height : 0;
+      })
+      .toBeCloseTo(390 / 844, 1);
+    const portraitBox = (await portraitCard.boundingBox())!;
+    expect(portraitBox.height).toBeLessThanOrEqual(322);
+
+    // Remote image reserves stable dimensions before load, then settles to its 16:9 aspect ratio.
+    const remoteCard = page.locator('[data-attachment-name="remote-capture.png"]');
+    await scrollToAsReader(page, remoteCard);
+    const pendingRemoteBox = (await remoteCard.boundingBox())!;
+    expect(pendingRemoteBox.width).toBeGreaterThanOrEqual(180);
+    expect(pendingRemoteBox.height).toBeGreaterThanOrEqual(100);
+    await page.evaluate(() => {
+      (window as Window & { __resolveRemoteImage?: () => void }).__resolveRemoteImage?.();
+    });
+    await expect(remoteCard.locator("img")).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await remoteCard.boundingBox();
+        return box ? box.width / box.height : 0;
+      })
+      .toBeCloseTo(960 / 540, 1);
+
+    // 2-image pair stays side-by-side even at 320px without overflow.
+    const pairBefore = page.locator('[data-attachment-name="before.png"]');
+    const pairAfter = page.locator('[data-attachment-name="after.png"]');
+    await scrollToAsReader(page, pairBefore);
+    const [beforeBox, afterBox] = await Promise.all([
+      pairBefore.boundingBox(),
+      pairAfter.boundingBox(),
+    ]);
+    expect(beforeBox!.y).toBeCloseTo(afterBox!.y, 0);
+    expect(beforeBox!.x).toBeLessThan(afterBox!.x);
+
+    // Mixed file + 4-image gallery keeps file readable and wraps images cleanly without overflow.
+    const mixedRow = page.locator('[data-prompt-anchor="mixed-gallery-user"]');
+    await scrollToAsReader(page, mixedRow);
+    const reportChip = mixedRow.locator('[data-attachment-chip="file"]');
+    const mixedImages = mixedRow.locator('[data-attachment-chip="image"]');
+    await expect(mixedImages).toHaveCount(4);
+    const reportBox = (await reportChip.boundingBox())!;
+    const mixedBoxes = await Promise.all(
+      (await mixedImages.all()).map((item) => item.boundingBox()),
+    );
+    expect(reportBox.height).toBe(64);
+    expect(mixedBoxes[0]!.y).toBeGreaterThanOrEqual(reportBox.y + reportBox.height - 1);
+    if (width >= 800) {
+      expect(mixedBoxes[0]!.y).toBeCloseTo(mixedBoxes[2]!.y, 0);
+      expect(mixedBoxes[3]!.y).toBeGreaterThan(mixedBoxes[2]!.y);
+    } else {
+      expect(mixedBoxes[0]!.y).toBeCloseTo(mixedBoxes[1]!.y, 0);
+      expect(mixedBoxes[2]!.y).toBeGreaterThan(mixedBoxes[1]!.y);
+    }
+
+    // No horizontal overflow anywhere in the transcript or attachment containers.
+    const overflow = await page.evaluate(() => {
+      const nodes = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          ".agent-transcript, .user-message-attachments, [data-user-attachment-images]",
+        ),
+      );
+      return nodes
+        .filter((node) => node.scrollWidth > node.clientWidth + 1)
+        .map((node) => ({
+          cls: node.className,
+          scrollWidth: node.scrollWidth,
+          clientWidth: node.clientWidth,
+        }));
+    });
+    expect(overflow).toEqual([]);
+
+    if (info.project.name === "chromium") {
+      await scrollToAsReader(page, desktopCard);
+      await page.screenshot({
+        path: `temp/verification/user-image-attachments/single-${theme}-${width}.png`,
+      });
+      await scrollToAsReader(page, mixedRow);
+      await page.screenshot({
+        path: `temp/verification/user-image-attachments/gallery-${theme}-${width}.png`,
+      });
+    }
+
+    // Keyboard open, lightbox zoom, and Escape focus return.
+    const trigger = mixedRow.getByRole("button", { name: "Open panel-1.png full screen" });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Image preview: panel-1.png" });
+    await expect(dialog.getByRole("img")).toBeVisible();
+    await dialog.getByRole("button", { name: "Zoom in" }).click();
+    await expect(dialog.getByText("150%")).toBeVisible();
+    await dialog.getByRole("button", { name: "Reset zoom" }).click();
+    await expect(dialog.getByText("100%")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
   });
 }

@@ -1,6 +1,5 @@
 import { useT } from "../../../shared/i18n";
 import { CircleHelp } from "../../../shared/ui/icons";
-import { Progress } from "../../../shared/ui/Progress";
 import { StepStrip } from "../../../shared/ui/StepStrip";
 import { Text, type TextTone } from "../../../shared/ui/Text";
 import type { DockAgentStatus } from "../model/activityDock";
@@ -37,34 +36,6 @@ export function subagentRunDescription(
     .join(", ");
 }
 
-const PROGRESS_TONE: Record<
-  DockAgentStatus,
-  "accent" | "success" | "danger" | "warning" | "neutral"
-> = {
-  running: "accent",
-  done: "success",
-  failed: "danger",
-  stopped: "warning",
-  interrupted: "warning",
-  unanswered: "neutral",
-};
-
-/**
- * A run has no known total, so the bar only states where it stands: moving while it runs
- * (never a made-up percentage), full once it ended, in the role of how it ended.
- */
-function SubagentProgress({ status, label }: { status: DockAgentStatus; label: string }) {
-  return (
-    <Progress
-      compact
-      tone={PROGRESS_TONE[status]}
-      value={status === "running" ? undefined : 100}
-      aria-label={label}
-      className={styles.progress}
-    />
-  );
-}
-
 /** "12 steps", with the failed ones apart from the run's own outcome. */
 function StepCount({ strip, status }: { strip: SubagentStepStrip; status: DockAgentStatus }) {
   const t = useT();
@@ -83,9 +54,9 @@ function StepCount({ strip, status }: { strip: SubagentStepStrip; status: DockAg
 }
 
 /**
- * A run's state, clock and recent steps, on the row's trailing side. `list` lays the state,
- * progress bar and elapsed time and steps into the columns of the row list; `card` lays the state
- * line and bar into the last two tracks of a card.
+ * A run's state, clock and recent steps, on the row's trailing side. `list` lays the state and
+ * the elapsed time and steps into the columns of the row list; `card` is the card's last line.
+ * A run has no known total, so there is no progress bar: its mark says where it stands.
  */
 export function SubagentRunStatus({
   status,
@@ -137,9 +108,6 @@ export function SubagentRunStatus({
         {layout === "list" ? (
           <>
             <span className={styles.listState}>{state}</span>
-            <span className={styles.listProgress}>
-              <SubagentProgress status={status} label={label} />
-            </span>
             <Text
               size="caption"
               tone="muted"
@@ -152,17 +120,14 @@ export function SubagentRunStatus({
             </Text>
           </>
         ) : (
-          <>
-            <span className={styles.cardState}>
-              {state}
-              <Text size="caption" tone="muted" truncate className="tabular-nums">
-                {clock}
-                {strip.total ? " · " : null}
-                <StepCount strip={strip} status={status} />
-              </Text>
-            </span>
-            <SubagentProgress status={status} label={label} />
-          </>
+          <span className={styles.cardState}>
+            {state}
+            <Text size="caption" tone="muted" truncate className="tabular-nums">
+              {clock}
+              {strip.total ? " · " : null}
+              <StepCount strip={strip} status={status} />
+            </Text>
+          </span>
         )}
       </span>
     );

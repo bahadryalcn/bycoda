@@ -25,7 +25,7 @@ Own input preparation and its UI state. Provider/account policy belongs to featu
 
 ## Preserve
 
-- The shared text-selection menu sizes to its contents, with actions on one row in composer, transcript, preview and terminal. Its action rail scrolls on narrow viewports without dismissing the selection; page scrolling dismisses it.
+- The shared selection menu fits one row. Its rail scrolls on narrow screens without clearing selection. Page scrolling dismisses it.
 - Drafts survive remount and provider/model/account changes; keep caret, selection, IME and shortcuts.
 - A saved draft card offers Edit only for local chats: it removes the block and returns its text/files through composer recall. Host-bound drafts keep Send/Remove, because removing a host session's only draft discards that session.
 - Preserve queue order, edit/reorder/cancel, held messages and lease ownership. Unknown delivery is held, never automatically resent.
@@ -37,9 +37,9 @@ Own input preparation and its UI state. Provider/account policy belongs to featu
 - Handoff budgets may trim earlier history but keep an archive reference and the current request; optional handoff context never rejects a send.
 - Keep attachment owning-Host identity, recovered context, permission gates and cleanup. Failed or cancelled handoffs settle their visible state and clean the source.
 - Thumbnails, pasted/dropped blobs (path saved before admission, skipped names via `attachmentsFromFiles({ onSkipped })`), the total embed budget (`MAX_TOTAL_EMBED_BYTES`) and question-answer files follow [attachment contracts](references/attachments.md); never silently drop, reject or reorder a draft for them.
-- Stop/cancel remains usable during preparation. Question drafts retain exact input and separate semantic lineages; bounded admission must not evict pending/unknown data.
-- Citation snapshots persist with the draft outside the textarea, which holds only `[quoteN]` tokens (`citationTokens.ts`). Preserve them through remount, rejection and retained input; removing a quote drops its token and renumbers. A file comment or terminal result (`isChipCitation`) goes with its last token, renumbers on save and survives undo/cut/paste. Providers get expanded input plus literal snapshots tagged with `ref`, so quotes never trigger file or skill expansion.
-- Citation previews: 6 words/80 graphemes.
+- Stop stays usable during preparation, visible at any size. Question drafts retain exact input and separate semantic lineages; bounded admission must not evict pending/unknown data.
+- Keep citation snapshots in drafts through remount, rejection and retained input. Only `[quoteN]` tokens enter text (`citationTokens.ts`). Removal drops tokens and renumbers. A file comment or terminal result (`isChipCitation`) follows its last token, renumbers on save and survives undo/cut/paste. Providers get expanded input plus literal `ref` snapshots. Never expand files or skills in quotes.
+- Reply appends the final answer reference. Selection inserts at caret. Reuse identical quotes and comments. Previews fit 6 words/80 graphemes.
 - A draft with a line of 16,000+ characters moves from inline CodeMirror, which cannot measure it, to the native field (`composerInlineLongLine.ts`), with its undo/redo history (`composerInlineHistory.ts`). It returns when every line is under 8,000; a composition in the editor finishes first.
 
 ## Focused checks

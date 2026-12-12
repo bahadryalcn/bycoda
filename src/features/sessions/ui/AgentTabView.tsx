@@ -6,6 +6,7 @@ import { useT } from "../../../shared/i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AgentTranscript } from "./AgentTranscript";
 import { TranscriptFind } from "./TranscriptFind";
+import type { TranscriptNavigate } from "../model/transcriptFind";
 import {
   clearTranscriptJump,
   peekTranscriptJump,
@@ -91,19 +92,15 @@ function LocalAgentTabView({
   // A hidden tab follows the shell and skips streamed frames.
   const live = usePaneSession(shellSession?.id, visible);
   const session = remoteSession ? shellSession : (live ?? shellSession);
-  const navigateBlockRef = useRef<((blockId: string | null, query?: string) => boolean) | null>(
-    null,
-  );
+  const navigateBlockRef = useRef<TranscriptNavigate | null>(null);
   const [navigatorReady, setNavigatorReady] = useState(false);
   const [findTriggerContainer, setFindTriggerContainer] = useState<HTMLSpanElement | null>(null);
-  const onNavigateReady = (
-    navigate: ((blockId: string | null, query?: string) => boolean) | null,
-  ) => {
+  const onNavigateReady = (navigate: TranscriptNavigate | null) => {
     navigateBlockRef.current = navigate;
     setNavigatorReady(navigate !== null);
   };
-  const navigateBlock = (blockId: string | null, query?: string) =>
-    navigateBlockRef.current?.(blockId, query) ?? false;
+  const navigateBlock: TranscriptNavigate = (blockId, query, occurrence) =>
+    navigateBlockRef.current?.(blockId, query, occurrence) ?? false;
   const jumpRequest = useSyncExternalStore(
     subscribeTranscriptJump,
     () => peekTranscriptJump(session?.id ?? ""),

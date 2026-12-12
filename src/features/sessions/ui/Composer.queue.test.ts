@@ -597,7 +597,7 @@ describe("Shift+Tab queues while a turn runs", () => {
     );
     await type(textarea, "send now");
     await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+      container.querySelector<HTMLButtonElement>('[aria-label="Steer"]')!.click(),
     );
     expect(onSubmit).toHaveBeenLastCalledWith(
       "send now",
