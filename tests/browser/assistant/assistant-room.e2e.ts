@@ -98,15 +98,20 @@ for (const { theme, width } of [
     await open();
     await expect(all).not.toBeChecked();
     // Reopen a previous grant where the six critical actions still ask.
-    for (const name of ["Physical input", "Commands", "File changes"]) {
-      await permission(name).check();
+    const allowed = ["Physical input", "Commands", "File changes"];
+    for (const name of allowed) {
+      const control = permission(name);
+      await expect(control).not.toBeChecked();
+      // The folder and computer sections report their controlled drafts back after the click.
+      await control.click();
+      await expect(control).toBeChecked();
     }
     await save();
     await dialog.getByRole("button", { name: tr.Close, exact: true }).first().click();
     await open();
     await expect(all).toHaveAttribute("aria-checked", "mixed");
     await expect(permission("Computer use")).not.toBeChecked();
-    await expect(permission("Physical input")).toBeChecked();
+    for (const name of allowed) await expect(permission(name)).toBeChecked();
     await capture("limited");
     await all.click();
     await save();

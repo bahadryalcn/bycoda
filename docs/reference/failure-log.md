@@ -33,6 +33,10 @@ Check loading states by their accessible names, including skeletons without
 visible text. Populate the actual job arrays and Git file index in fixtures
 before testing the surrounding controls.
 
+The Room access test read a controlled checkbox before its section reported
+the updated draft. Assert the initial state, click once, wait for the checked
+state and verify each grant again after saving and reopening the dialog.
+
 ## Composer alignment after integration
 
 Read-only workspace labels kept their old size when the neighboring buttons
