@@ -123,7 +123,7 @@ export type CrewAssignment = {
   requestFingerprint?: string;
 };
 export type CrewRun = {
-  attachments?: import("../../connections/model/protocol").RemoteAttachment[];
+  attachments?: import("../../connections/public/protocol").RemoteAttachment[];
   /** Short work title from the delivery's first line; older runs derive it from their launch. */
   title?: string;
   sourceTaskId?: string;

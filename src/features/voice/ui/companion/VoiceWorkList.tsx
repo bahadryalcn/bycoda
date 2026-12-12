@@ -10,7 +10,7 @@ import { formatNumber, t, useLocale } from "../../../../shared/i18n";
 import { projectKey } from "../../../../shared/lib/paths";
 import { HARNESS_TITLE } from "../../../../shared/model/harnessIdentity";
 import type { AssistantJob } from "../../../../shared/model/host-contracts/assistant";
-import { jobStatusLabel } from "../../../assistant/ui/room/assistantRoomHelpers";
+import { jobStatusLabel } from "../../../assistant/public/jobStatus";
 import { Badge } from "../../../../shared/ui/Badge";
 import { CollectionRow } from "../../../../shared/ui/CollectionRow";
 import { Disclosure } from "../../../../shared/ui/Disclosure";

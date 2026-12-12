@@ -6,6 +6,7 @@ export {
   type RemoteErrorView,
   isConnectionFailure,
   isHostAuthorizationRefusal,
+  isLocalRefusal,
   isTransientTransportError,
   isUnsupportedRemoteRoute,
   isWorkspaceNotRegisteredRefusal,

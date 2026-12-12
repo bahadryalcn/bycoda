@@ -54,7 +54,7 @@ export function SoundsButton() {
         aria-pressed={enabled}
         onClick={toggle}
       >
-        <Icon className="icon-sm" />
+        <Icon className="icon-md" />
       </Button>
       {notice}
     </>

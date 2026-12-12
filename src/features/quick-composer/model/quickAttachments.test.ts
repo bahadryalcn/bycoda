@@ -4,7 +4,7 @@ import { parseQuickLaunch } from "./quickComposer";
 import { quickLaunchAttachments, storeQuickAttachments } from "./quickAttachments";
 import type { Attachment } from "../../sessions/model/session";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
 const image: Attachment = {
   id: "shot",
   name: "Screenshot.png",

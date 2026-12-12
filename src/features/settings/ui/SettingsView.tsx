@@ -115,6 +115,7 @@ type Props = {
   /** Shows a maximize/restore action in the page header when the host can resize the surface. */
   onToggleMaximize?: () => void;
   headerAction?: React.ReactNode;
+  windowControls?: React.ReactNode;
   onClose: () => void;
   /** Lets search jump to a setting that lives on another page. */
   onSelectSection?: (section: SettingsSectionId) => void;
@@ -148,6 +149,7 @@ export function SettingsView({
   maximized = false,
   onToggleMaximize,
   headerAction,
+  windowControls,
   onClose,
   onSelectSection,
   onOpenSession,
@@ -464,7 +466,13 @@ export function SettingsView({
         "bycoda-settings bycoda-settings-workbench flex min-h-0 min-w-0 flex-1 flex-col",
       )}
     >
-      {embedded ? null : <SettingsPageHeader besideRail={besideRail} onClose={onClose} />}
+      {embedded ? null : (
+        <SettingsPageHeader
+          besideRail={besideRail}
+          onClose={onClose}
+          windowControls={windowControls}
+        />
+      )}
 
       <div className="bycoda-settings-body">
         <Tabs

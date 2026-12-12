@@ -146,7 +146,12 @@ it("keeps a large tool block folded without a Load button and loads it when expa
     expect(toggle).toBeDefined();
     await act(async () => toggle!.click());
     expect(load).toHaveBeenCalledExactlyOnceWith("tool-big", 12);
-    expect(container.textContent).toContain("Loading full output…");
+    const loading = () =>
+      container.querySelector('[role="status"][aria-label="Loading full output…"]');
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(loading()).not.toBeNull();
+    });
     expect(container.textContent).toContain("Preview line…");
 
     // On failure, keep the summary visible and offer an inline Retry.
@@ -171,5 +176,5 @@ it("keeps a large tool block folded without a Load button and loads it when expa
     });
     expect(container.textContent).toContain("Full test log output");
     expect(container.textContent).not.toContain("Could not load the full output.");
-    expect(container.textContent).not.toContain("Loading full output…");
+    expect(loading()).toBeNull();
   }));

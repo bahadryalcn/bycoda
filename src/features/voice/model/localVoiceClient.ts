@@ -1,4 +1,4 @@
-import { hostToolRequest } from "../../connections/model/hostFeatureClient";
+import { hostToolRequest } from "../../connections/public/hostFeatureClient";
 import { nativeConnectionFailureCode } from "../../connections/model/remoteFailure";
 import type { CloudDictationProvider } from "./dictationModels";
 import type { VoiceSettings } from "./voiceSettings";

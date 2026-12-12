@@ -88,8 +88,14 @@ it("uses a different Settings provider without carrying the conversation account
   expect(result.modelSettings).not.toHaveProperty("sessionOnly");
 });
 
-it("never carries an account pin into a provider without account support", () => {
+it("uses the Antigravity account default instead of the conversation pin", () => {
   stubStorage();
   saveLastModelChoice("antigravity", "antigravity:flash");
+  expect(translationContextWithDefault(context).providerAccountId).toBe("default");
+});
+
+it("never carries an account pin into a provider without account support", () => {
+  stubStorage();
+  saveLastModelChoice("opencode", "opencode:test");
   expect(translationContextWithDefault(context).providerAccountId).toBeUndefined();
 });

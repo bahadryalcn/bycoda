@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { Composer } from "./Composer";
 import { attachDeviceImage, type DeviceImageDraft } from "../../devices/deviceImageComposer";
 import { clearComposerDraft, getComposerAttachments } from "../model/draftCache";
+import { extractChatCitations } from "../model/chatCitation";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => []), isTauri: () => false }));
 vi.mock("@tauri-apps/api/webview", () => ({
@@ -36,6 +37,7 @@ it("preserves the current draft and adds an image, its comment and device contex
   document.body.append(container);
   const root = createRoot(container);
   const submit = vi.fn();
+  const onDraftChange = vi.fn<(text: string) => void>();
   clearComposerDraft("device-image-session");
   try {
     await act(async () =>
@@ -50,6 +52,7 @@ it("preserves the current draft and adds an image, its comment and device contex
           runtimeMode: "supervised",
           hideTopBar: true,
           initialDraft: "Please adjust this",
+          onDraftChange,
           onFocus: vi.fn(),
           onCwdChange: vi.fn(),
           onModelChange: vi.fn(),
@@ -60,10 +63,15 @@ it("preserves the current draft and adds an image, its comment and device contex
     );
     await act(async () => attachDeviceImage("/project", "device-image-session", image));
     const text = container.querySelector("textarea")!.value;
-    expect(text).toMatch(/^Please adjust this\n\n\[Image 1 · device-screen\.png · 68 B\]/);
-    expect(text).toContain(image.comment);
-    expect(text).toContain("iPhone · iOS 27 simulator");
-    expect(text).toContain("on MacBook (machine mac)");
+    expect(text).toBe("Please adjust this [Image 1 · device-screen.png · 68 B] [quote1] ");
+    const { citations } = extractChatCitations(onDraftChange.mock.lastCall?.[0] ?? "");
+    expect(citations).toHaveLength(1);
+    expect(citations[0]).toMatchObject({
+      comment: image.comment,
+      tool: { kind: "device", label: "iPhone" },
+    });
+    expect(citations[0].text).toContain("iPhone · iOS 27 simulator");
+    expect(citations[0].text).toContain("on MacBook (machine mac)");
     expect(getComposerAttachments("device-image-session")).toEqual([
       expect.objectContaining({
         name: "device-screen.png",

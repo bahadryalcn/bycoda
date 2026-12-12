@@ -33,7 +33,7 @@ import { voiceError } from "../model/voiceAssistantNotices";
 import { VOICE_HOST_STEP_MS, voiceConnectionStep } from "../model/voiceConnectionStep";
 import { voiceInterruptedTurnNotice } from "../../../shared/model/voice-realtime/voiceInstructions";
 import { invalidateFeatureHosts } from "../../connections/model/hostFeatureClient";
-import { isTransientTransportError } from "../../connections/model/remoteFailure";
+import { isTransientTransportError } from "../../connections/public/remoteFailure";
 import { useVoiceSessionProgress } from "../model/voiceSessionProgress";
 import { VoiceToolActivity, type VoiceToolActivityEntry } from "../model/voiceToolActivity";
 import { VoiceCompanionView } from "./companion/VoiceCompanionView";

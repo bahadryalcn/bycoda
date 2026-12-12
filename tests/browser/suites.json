@@ -1009,7 +1009,7 @@
     {
       "id": "settings",
       "config": "tests/browser/settings/playwright.settings.config.ts",
-      "files": ["settings.e2e.ts"],
+      "files": ["settings.e2e.ts", "settings-account.e2e.ts", "settings-secrets.e2e.ts"],
       "fixture": {
         "config": "tests/browser/settings/vite.settings.config.ts",
         "mode": "preview",
@@ -1019,7 +1019,7 @@
         {
           "name": "chromium",
           "browser": "chromium",
-          "files": ["settings.e2e.ts"]
+          "files": ["settings-account.e2e.ts", "settings-secrets.e2e.ts", "settings.e2e.ts"]
         }
       ]
     },
@@ -1934,7 +1934,9 @@
         "settings-subviews.e2e.ts",
         "settings-skills.e2e.ts",
         "settings-notifications.e2e.ts",
+        "settings-account.e2e.ts",
         "settings-layout.e2e.ts",
+        "settings-secrets.e2e.ts",
         "settings-ui-details.e2e.ts",
         "voice-settings.e2e.ts"
       ],

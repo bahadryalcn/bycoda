@@ -53,14 +53,14 @@ it.each(["chat", "focus"] as const)(
     expect(questions[1].textContent).toContain("Any details?");
     const card = container.querySelector("[data-question-answer]")!;
     expect(card.getAttribute("aria-label")).toBe("Question and answer");
-    expect(card.querySelectorAll(".user-message-bubble")).toHaveLength(2);
+    expect(card.querySelectorAll(".user-message-bubble")).toHaveLength(0);
     expect(card.querySelectorAll('[data-selectable-agent-response="reply"]')[0].textContent).toBe(
       "Fix tests first",
     );
     expect(card.querySelectorAll('[data-selectable-agent-response="reply"]')[1].textContent).toBe(
       "Keep the API",
     );
-    expect(card.querySelectorAll('[aria-label="Copy message"]')).toHaveLength(2);
+    expect(card.querySelectorAll('[aria-label="Copy message"]')).toHaveLength(1);
     expect(card.textContent).toContain("Answered");
     expect(card.querySelectorAll('section[aria-label="Your answer"]')).toHaveLength(2);
   },

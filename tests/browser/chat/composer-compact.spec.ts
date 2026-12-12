@@ -246,7 +246,7 @@ for (const light of [false, true]) {
     const panelAccess = panel.locator("[data-access-picker-trigger]");
     const accessOptions = page.getByRole("dialog", { name: "Access options" });
     const add = composer.getByRole("button", { name: "Upload file" });
-    const steer = composer.getByText("Steer", { exact: true });
+    const steer = composer.getByRole("button", { name: "Steer", exact: true });
     const theme = light ? "light" : "dark";
 
     await expect(directAccess).toBeVisible();
@@ -330,7 +330,7 @@ for (const light of [false, true]) {
     const composer = page.locator("[data-composer]");
     const stop = composer.getByRole("button", { name: "Stop", exact: true });
     const queue = composer.getByRole("button", { name: "Queue message", exact: true });
-    const steer = composer.getByText("Steer", { exact: true });
+    const steer = composer.getByRole("button", { name: "Steer", exact: true });
     await expect(queue).toBeVisible();
     await expect(steer).toBeVisible();
     await expect(stop).toBeVisible();
@@ -2014,7 +2014,7 @@ for (const { theme, width } of PANE_MATRIX) {
     if (width === 800) {
       await composer.evaluate((element) => (element.style.maxInlineSize = "22rem"));
     }
-    const action = composer.getByText("Steer", { exact: true });
+    const action = composer.locator("button:has(.composer-action-label)");
     const upload = composer.getByRole("button", { name: "Upload file" });
     const box = composer.locator("[data-composer-box]");
     const layout = async () =>
@@ -2026,7 +2026,7 @@ for (const { theme, width } of PANE_MATRIX) {
     for (const label of ["Uploading attachment: 100%", "Sending…", undefined]) {
       await page.evaluate((value) => window.compactFixture.setSendingLabel(value), label);
       await expect(
-        composer.getByRole("button", { name: label ?? "Send", exact: true }),
+        composer.getByRole("button", { name: label ?? "Steer", exact: true }),
       ).toBeVisible();
       await expect.poll(layout).toEqual(before);
     }

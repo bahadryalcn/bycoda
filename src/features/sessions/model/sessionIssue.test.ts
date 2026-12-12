@@ -81,7 +81,8 @@ it("keeps failures distinct from Done and overlays existing history until a new 
     applyHarnessEvent(working, { type: "session.error", message: "Service unavailable" }),
   );
   expect(sessionIssue(failed)).toBe("failed");
-  expect(liveAgentsFromSessions([failed])[0]).toMatchObject({
+  expect(liveAgentsFromSessions([failed])).toEqual([]);
+  expect(liveAgentsFromSessions([failed], new Set([failed.id]))[0]).toMatchObject({
     issue: "failed",
     activity: "Failed",
     done: true,

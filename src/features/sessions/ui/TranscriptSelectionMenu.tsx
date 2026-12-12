@@ -325,12 +325,11 @@ export function TranscriptSelectionMenu({
   for (const extra of extraActions ?? [])
     items.push(action(extra.id, extra.label, extra.icon, () => extra.onSelect(selection.text)));
   if (onTranslate) {
-    items.push(
-      action("translate", t("Translate"), <Languages />, () => {
-        const captured = resolveTranscriptSelection(selection) ?? selection;
-        onTranslate(loadLastTranslationLanguage(), captured);
-      }),
-    );
+    const handleTranslate = () => {
+      const captured = resolveTranscriptSelection(selection) ?? selection;
+      onTranslate(loadLastTranslationLanguage(), captured);
+    };
+    items.push(action("translate", t("Translate"), <Languages />, handleTranslate));
     if (allowReprompt)
       items.push(
         action("reprompt", t("Reprompt"), <Sparkles />, () => {

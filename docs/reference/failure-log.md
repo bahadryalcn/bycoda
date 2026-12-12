@@ -7,6 +7,25 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Work attachments and older clients
+
+New attachment fields changed the result schemas of several work methods.
+Verify the Host strips them for older mobile peers before bulk encoding and
+compare the projected results against the frozen hashes. Keep the original
+hashes until a new mobile build ships.
+
+## Composer alignment after integration
+
+Read-only workspace labels kept their old size when the neighboring buttons
+became compact. Apply the same scale to both, measure a started conversation
+as well as a fresh draft, and test icon actions by their accessible names.
+
+## Browser suite ownership
+
+Adding settings tests to Playwright alone blocked all browser suites. Register
+each new file in the suite, its browser project and the configuration inventory
+in `tests/browser/suites.json` before running the owning suite.
+
 ## Session work
 
 A workflow prompt looked like chat but only saved text. Test a real file through

@@ -1,4 +1,4 @@
-import type { Attachment } from "../../sessions/model/session";
+import type { Attachment } from "../../sessions/public/attachments";
 import type {
   ModelRoutingItemChoice,
   ModelRoutingTarget,

@@ -142,7 +142,7 @@ it("sends the exact selected text, trimming only to decide whether anything is s
       Array.from(document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button'));
     expect(toolbarButtons().length).toBeGreaterThan(0);
     const notesButton = toolbarButtons().find((button) =>
-      /notes/i.test(button.getAttribute("aria-label") ?? button.textContent ?? ""),
+      /^Note$/i.test(button.getAttribute("aria-label") ?? button.textContent ?? ""),
     )!;
     await act(async () => notesButton.click());
     expect(notes.createNote).toHaveBeenCalledWith(

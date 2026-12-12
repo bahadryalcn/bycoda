@@ -1,4 +1,5 @@
 import { t } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
 import type {
   AssistantJob,
   AssistantRequest,
@@ -463,7 +464,7 @@ export class AssistantJobBatch {
     } catch (error) {
       return error instanceof AssistantJobRefusedError
         ? failure("refused", error.message)
-        : failure("unconfirmed", error instanceof Error ? error.message : String(error));
+        : failure("unconfirmed", errorText(error));
     }
     if (!result.job) return failure("unconfirmed", unknownStatus());
     return receiptMatches(result.job, input) ? result.job : failure("mismatch", identityChanged());

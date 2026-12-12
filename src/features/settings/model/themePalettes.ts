@@ -1,5 +1,10 @@
 import { t } from "../../../shared/i18n";
 import { themePalette } from "../../../shared/theme/palette";
+import {
+  THEME_DARK_LIGHTNESS_DEFAULT,
+  THEME_HUE_DEFAULT,
+  THEME_SATURATION_DEFAULT,
+} from "./appearance";
 
 /** A theme palette: the surface tint (hue, saturation, dark lightness) and its accent. */
 export type ThemePalettePreset = {
@@ -16,9 +21,9 @@ export const THEME_PALETTE_PRESETS: readonly ThemePalettePreset[] = [
   {
     name: "bycoda",
     note: () => t("Cool silver, quiet surfaces"),
-    hue: 216,
-    saturation: 24,
-    lightness: 4,
+    hue: THEME_HUE_DEFAULT,
+    saturation: THEME_SATURATION_DEFAULT,
+    lightness: THEME_DARK_LIGHTNESS_DEFAULT,
     accent: themePalette.hexA3ACB8,
   },
   {

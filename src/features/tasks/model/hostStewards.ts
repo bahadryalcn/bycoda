@@ -1,5 +1,5 @@
 import { parseWorkFiles } from "../public/workFileRefs";
-import type { RemoteAttachment } from "../../connections/model/protocol";
+import type { RemoteAttachment } from "../../connections/public/protocol";
 import { errorText } from "../../../shared/lib/errors";
 import { parseProviderAccountId } from "../../providers/public/providerAccountId";
 import {

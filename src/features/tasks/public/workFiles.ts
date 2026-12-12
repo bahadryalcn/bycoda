@@ -1,18 +1,18 @@
 import { t } from "../../../shared/i18n";
-import { machineCapabilities } from "../../automations/model/machineSnapshot";
-import type { RemoteAttachment, RemoteMachine } from "../../connections/model/protocol";
-import { uploadRemoteAttachments } from "../../connections/model/remoteAttachments";
-import { remoteRequest } from "../../connections/model/connections";
+import { machineCapabilities } from "../../automations/public/hostMachines";
+import type { RemoteAttachment, RemoteMachine } from "../../connections/public/protocol";
+import { uploadRemoteAttachments } from "../../connections/public/remoteAttachments";
+import { remoteRequest } from "../../connections/public/connections";
 import {
   isHostAuthorizationRefusal,
   isLocalRefusal,
   isUnsupportedRemoteRoute,
-} from "../../connections/model/remoteFailure";
+} from "../../connections/public/remoteFailure";
 import {
   ATTACHMENT_OWNERSHIP_CAPABILITY,
   attachmentOwnerId,
   attachmentOwnershipScope,
-} from "../../connections/model/attachmentOwnership";
+} from "../../connections/public/remoteAttachments";
 import type { Attachment } from "../../sessions/public/attachments";
 
 /** Local bytes stay in the draft until the save target is known. A reference that came from

@@ -21,7 +21,7 @@ import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { UsageMeter } from "../../../shared/ui/UsageMeter";
-import { useLockSnapshot } from "../../group-lock/hooks/useGroupLock";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import { isProjectLockedIn } from "../../group-lock/model/lockState";
 import {
   loadProjectGroupAssignments,

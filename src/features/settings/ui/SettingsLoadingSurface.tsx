@@ -4,8 +4,7 @@ import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
 import { ArrowLeft } from "../../../shared/ui/icons";
-import { WindowControls } from "../../../app/shell/WindowControls";
-import { IS_MAC } from "../../../platform/tauri/platform";
+import type { ReactNode } from "react";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { settingsSectionLabel, type SettingsSectionId } from "../model/settings";
 import { SettingsShellSkeleton } from "./SettingsSkeleton";
@@ -14,9 +13,11 @@ import "./SettingsLoadingSurface.css";
 export function SettingsPageHeader({
   besideRail,
   onClose,
+  windowControls,
 }: {
   besideRail?: boolean;
   onClose: () => void;
+  windowControls?: ReactNode;
 }) {
   const t = useT();
   return (
@@ -40,7 +41,7 @@ export function SettingsPageHeader({
           </Text>
         </Button>
       }
-      trailing={IS_MAC ? null : <WindowControls />}
+      trailing={windowControls}
     />
   );
 }

@@ -12,7 +12,10 @@ const mocks = vi.hoisted(() => ({
   prepare: vi.fn(),
   open: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => false,
+  convertFileSrc: (path: string) => `asset:${path}`,
+}));
 vi.mock("../../../platform/tauri/platform", async (original) => ({
   ...(await original<typeof import("../../../platform/tauri/platform")>()),
   IS_MAC: false,

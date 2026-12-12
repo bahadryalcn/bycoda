@@ -2000,7 +2000,9 @@ describe("settings pages", () => {
     );
     expect(document.body.textContent).toContain("Could not open the CLI location.");
     await act(async () =>
-      document.querySelector<HTMLButtonElement>('button[aria-label^="Details"]')!.click(),
+      document
+        .querySelector<HTMLButtonElement>('#codex-binary-popover button[aria-label^="Details"]')!
+        .click(),
     );
     expect(document.body.querySelector('[aria-label="Error details"]')?.textContent).toContain(
       "File manager unavailable",

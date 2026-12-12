@@ -1,4 +1,4 @@
-import type { Attachment } from "../../sessions/model/session";
+import type { Attachment } from "../../sessions/public/attachments";
 import { workFileRefs } from "../public/workFileRefs";
 import { withWorkFiles } from "../public/workFiles";
 import type { ModelRoutingItemChoice } from "../../../shared/model/host-contracts/model-routing";

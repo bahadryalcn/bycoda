@@ -1,7 +1,7 @@
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Text } from "../../../shared/ui/Text";
 import { useRef, useState } from "react";
-import type { RemoteMachine } from "../../connections/model/protocol";
+import type { RemoteMachine } from "../../connections/public/protocol";
 import type { Attachment } from "../../sessions/public/attachments";
 import { withWorkFiles } from "../../tasks/public/workFiles";
 import { workFileRefs } from "../../tasks/public/workFileRefs";

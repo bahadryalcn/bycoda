@@ -1,3 +1,5 @@
+@layer properties, theme, base, components, utilities;
+
 /* Selected values render outside `.bycoda-arc` roots, so Arc spacing tokens carry fallbacks.
    Selected values of a multiple choice read as the same removable chips as TagInput:
    a quiet framed surface, a truncating label and an independent remove action. */

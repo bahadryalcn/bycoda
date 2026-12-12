@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { useWorkPromptFiles, type WorkFileControl } from "./WorkPromptFiles";
 import { PromptField } from "../../../shared/ui/PromptField";
-import type { HarnessId } from "../../sessions/model/session";
+import type { HarnessId } from "../../sessions/public/session";
 import { SkillPromptField } from "../../skills/public/SkillPromptField";
 
 /** Use the workspace canvas inside creation dialogs, including the native popup host. */

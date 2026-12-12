@@ -15,7 +15,7 @@ import { getSession } from "../../sessions/data/sessionStore";
 import type { Session } from "../../sessions/model/session";
 import { loadUsageBudgets } from "./usageBudgetStore";
 import { isProjectLocked } from "../../group-lock/model/groupLock";
-import { getSessions } from "../../sessions/model/sessionsStore";
+import { getSessions } from "../../sessions/public/sessionsStore";
 import {
   accountBudgetReading,
   budgetMatches,

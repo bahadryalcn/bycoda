@@ -11,6 +11,8 @@ import { t, useLocale } from "../../../shared/i18n/git";
 import type { WorktreeManagementRequest } from "../../../features/source-control/model/worktreeManagement";
 import { SettingsView } from "../surfaces/lazySurfaces";
 import { NavigationBoundary } from "../../shell/NavigationBoundary";
+import { WindowControls } from "../../shell/WindowControls";
+import { IS_MAC } from "../../../platform/tauri/platform";
 import { RecoveryBoundary } from "../../../shared/ui/RecoveryBoundary";
 import {
   SettingsLoadingSurface,
@@ -115,8 +117,10 @@ function WorkspaceSettingsSurfaceComponent({
   // Every way out of Settings asks first while an editor holds unsaved changes.
   const leave = useLeaveGuard();
   const closeSettings = () => leave.guard(onCloseSettings);
+  const windowControls = IS_MAC ? null : <WindowControls />;
   const settingsView = (embedded: boolean) => (
     <SettingsView
+      windowControls={windowControls}
       section={settingsSection}
       anchor={settingsAnchor}
       notificationProjectPath={notificationProjectPath}
@@ -225,7 +229,7 @@ function WorkspaceSettingsSurfaceComponent({
           onBack={onCloseSettings}
           fallback={
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              <SettingsPageHeader onClose={closeSettings} />
+              <SettingsPageHeader onClose={closeSettings} windowControls={windowControls} />
               <SettingsLoadingSurface section={settingsSection} />
             </div>
           }

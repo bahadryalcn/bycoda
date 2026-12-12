@@ -246,7 +246,7 @@ fall. Suppress one line only, always with a reason.
 - `focus-outline-removed` (`CSS and TSX in src/app and src/features (excluding tests)`)
   - feature code removes the focus outline or paints a shared control on pointer focus (use the shared focus-visible and input-modality contract)
 - `font-weight` (`src/app, src/features, shared stylesheets`)
-  - font-semibold/font-bold or CSS font-weight above 500 (the type scale uses 400 and 500 only)
+  - font-bold or CSS font-weight above 600 (the type scale uses 400, 500 and 600 only)
 - `hand-rolled-disclosure` (`src/app, src/features, shared stylesheets`)
   - element with aria-expanded wrapping a Chevron icon (use Disclosure from src/shared/ui)
 - `hover-bg` (`src/app, src/features, shared stylesheets`)
@@ -258,7 +258,7 @@ fall. Suppress one line only, always with a reason.
 - `icon-size-class` (`src/app, src/features, shared stylesheets`)
   - size-3/3.5/4/5 on a shared icon component (use icon-* sizes)
 - `icon-stroke-width` (`src/app, src/features, shared stylesheets`)
-  - strokeWidth other than 1.75 or 2
+  - strokeWidth other than 1.5 or 2
 - `inline-help-text` (`TSX in src/app, src/features, src/shared (excluding tests)`)
   - settings label repeated as description or optional caption beside a field (use the info slot or InfoPopover for distinct optional help)
 - `inline-style-layout` (`TSX in src/app and src/features (excluding tests)`)
@@ -280,7 +280,7 @@ fall. Suppress one line only, always with a reason.
 - `manual-error-truncation` (`TS and TSX in src/app and src/features (excluding tests)`)
   - Feature code truncates error text with truncateGraphemes. Pass the full text to ErrorNotice or resolveErrorPresentation to choose truncation and disclosure.
 - `modal-padded-child` (`src/app, src/features, shared stylesheets`)
-  - \<Modal>/\<Sheet> without padding="none" or scroll="none" whose first child adds its own padding (the body already pads; drop the child padding or set padding="none")
+  - \<Modal>/\<Sheet> without padding="none" or scroll="none" whose first child adds its own padding, or \<Modal minimalHeader> without padding="none" (use a standard header or own the chrome and --modal-close-clearance with padding="none")
 - `motion-literal` (`src/app, src/features, shared stylesheets`)
   - literal cubic-bezier( or Nms transition/animation outside :root tokens (use var(--motion-duration-*) / var(--motion-ease-*))
 - `native-date-input` (`src/app, src/features, shared stylesheets`)
@@ -303,6 +303,8 @@ fall. Suppress one line only, always with a reason.
   - floating surface outside canonical shared overlay owners (use Popover, Modal, Sheet or Tooltip)
 - `radius-size` (`CSS and TSX in src/app and src/features (excluding tests); radius literals in src/shared/ui/arc CSS`)
   - literal radius or private size (use a shared component size or a semantic radius token)
+- `rail-section-caption` (`TSX in src/app/shell and src/features (excluding tests)`)
+  - rail section header on caption type: SectionLabel variant="rail" or RailSectionHeader with size="caption", or caption Text inside a data-rail-section-header row (rail headers use size="secondary", 14px, like All sessions, Standalone chats, Projects, Pinned and Crews)
 - `raw-anchor` (`src/app, src/features, shared stylesheets`)
   - raw \<a href> in feature code (use Link for a real anchor in prose or a chip, Button variant=link for an action, openExternal() from code)
 - `raw-aria-live` (`src/app, src/features, shared stylesheets`)
@@ -325,8 +327,12 @@ fall. Suppress one line only, always with a reason.
   - scrollbar styled in feature code: scrollbar-* properties, ::-webkit-scrollbar or scrollbar-* classes (use ScrollArea)
 - `segmented-options` (`TSX in src/app, src/features, src/shared (excluding tests)`)
   - SegmentedControl takes up to four fixed options; use Select for longer or data-driven lists.
+- `settings-row-saving-feedback` (`TSX in src/features (excluding tests)`)
+  - Settings Row renders Saving/loading feedback in unsavedNote or feedback (inserts a second line and shifts rows below; place the spinner/Saving indicator inline beside the row control instead)
 - `shared-internal-selector` (`CSS in src/app and src/features, including CSS-module and locally imported global classes applied to shared UI slots (excluding tests)`)
   - feature CSS selects shared UI internals or restyles a shared control through a locally imported stylesheet (use a public prop or variant, or change the shared owner)
+- `shell-chrome-icon-size` (`src/app/shell/SidebarTools.tsx, SidebarAccountFooter.tsx and TitleBar.tsx`)
+  - undersized shell chrome icon in SidebarTools, SidebarAccountFooter or TitleBar: icon-xs/size-3/size-3.5 on an icon, or icon-sm on the icon of an icon-only Button/IconButton (chrome icons are icon-md, 16px, strokeWidth 1.5)
 - `spacing-step` (`CSS and TSX in src/app and src/features (excluding tests)`)
   - gap, padding, margin or inset off the spacing scale (use a semantic --ui-space-* token for component spacing)
 - `specificity-doubling` (`src/app, src/features, shared stylesheets`)

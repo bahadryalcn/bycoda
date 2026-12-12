@@ -1,4 +1,5 @@
 /** Public types and optional surface loaders. Runtime contracts are declared below. */
+export type * as attachmentChipApi from "./public/AttachmentChip";
 export type {
   PersistenceDrainRegistry,
   PersistenceProducer,

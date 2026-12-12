@@ -137,8 +137,8 @@ for (const [theme, width] of [
     for (const [index, box] of boxes.entries()) {
       expect(box.width).toBe(28);
       expect(box.height).toBe(28);
-      expect(box.iconWidth).toBe(14);
-      expect(box.iconHeight).toBe(14);
+      expect(box.iconWidth).toBe(16);
+      expect(box.iconHeight).toBe(16);
       if (index > 0) expect(box.x - boxes[index - 1].x - boxes[index - 1].width).toBe(4);
     }
     expect(bellBox.x).toBeLessThan(boxes[0].x);

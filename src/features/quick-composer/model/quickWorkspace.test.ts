@@ -5,7 +5,7 @@ import type { Worktree } from "../../source-control/model/worktrees";
 import { parseQuickLaunch } from "./quickComposer";
 import { applyQuickWorkspace, quickWorkspaceLaunch, workspaceForProject } from "./quickWorkspace";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
 const tree: Worktree = {
   path: "/tmp/project-feature",
   branch: "feature",

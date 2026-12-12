@@ -633,7 +633,6 @@ function DevicePanelSurface({
       requestId,
       requestedDevice,
       annotating,
-      t,
       autoLive,
       transferScope?.cwd,
       transferScope?.sessionId,

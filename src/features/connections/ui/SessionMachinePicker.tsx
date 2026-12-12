@@ -132,6 +132,7 @@ export function SessionMachinePicker({
     return (
       <Text
         as="div"
+        data-composer-identity="machine"
         size="secondary"
         tone="secondary"
         className="flex min-h-(--ui-control-height-compact) min-w-0 max-w-52 items-center gap-1.5 px-2"

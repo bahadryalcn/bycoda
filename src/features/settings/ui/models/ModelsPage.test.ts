@@ -802,11 +802,10 @@ describe("model defaults scope inheritance", () => {
     );
     await render("work");
     await vi.waitFor(() => expect(finish).toBeDefined());
-    await vi.waitFor(() =>
-      expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toContain(
-        "Loading",
-      ),
-    );
+    await vi.waitFor(() => {
+      const status = container.querySelector('[data-setting-id="models-order"] [role="status"]');
+      expect(status?.getAttribute("aria-label") ?? status?.textContent).toContain("Loading");
+    });
     expect(container.textContent).not.toContain("unavailable on this Host");
     await act(async () => finish(["models.routing.v1"]));
   });

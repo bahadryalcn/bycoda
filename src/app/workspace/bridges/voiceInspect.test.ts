@@ -5,7 +5,7 @@ import { APP_UI_SETTINGS, APP_UI_VIEWS, registerAppUiControl } from "../../model
 import type { VoiceWorkspaceActionsDeps } from "../../../features/voice/model/voiceWorkspaceActions";
 import type { Session } from "../../../features/sessions/model/session";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false, invoke: vi.fn() }));
 
 function setup(inspect: VoiceWorkspaceActionsDeps["inspect"] = {}) {
   const deps: VoiceWorkspaceActionsDeps = {

@@ -1,5 +1,5 @@
 import { parseWorkFiles } from "../../tasks/public/workFileRefs";
-import type { RemoteAttachment } from "../../connections/model/protocol";
+import type { RemoteAttachment } from "../../connections/public/protocol";
 import { isRemoteProvider, type RemoteProvider } from "../../connections/model/protocol";
 import { RUNTIME_MODES, type RuntimeMode } from "../../sessions/model/session";
 import {

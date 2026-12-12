@@ -85,7 +85,7 @@ it("defers decoration and selection listeners on distant working-tree summaries 
   expect(toggle.textContent).toContain(files[149].label);
   await vi.waitFor(async () => {
     await act(async () => {});
-    expect(last.querySelector('[aria-label="Loading…"]')).not.toBeNull();
+    expect(last.querySelector('[role="status"]')?.textContent).toContain("Loading…");
   });
   expect(last.querySelector("button svg")).toBeNull();
   expect(last.querySelector("[data-selectable-agent-response]")).toBeNull();

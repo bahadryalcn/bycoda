@@ -1,5 +1,5 @@
 import { WorkAttachmentsSchema } from "../../../shared/model/host-contracts/session-commands";
-import type { RemoteAttachment } from "../../connections/model/protocol";
+import type { RemoteAttachment } from "../../connections/public/protocol";
 
 /** Strict Host input. Omission leaves existing files alone, an empty array clears them. */
 export function parseWorkFiles(value: unknown): { attachments?: RemoteAttachment[] } {

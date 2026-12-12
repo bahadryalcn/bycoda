@@ -26,6 +26,7 @@ export function QuestionAnswerCard({
   const t = useT();
   const [savedNote, setSavedNote] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
+  const [noteFailed, setNoteFailed] = useState(false);
   const entries = block.questionAnswers ?? [];
   if (entries.length === 0) return null;
 
@@ -38,12 +39,16 @@ export function QuestionAnswerCard({
   const saveAsNote = async () => {
     if (!onSaveNote || savingNote) return;
     setSavingNote(true);
+    setNoteFailed(false);
+    const note = block.text || copyText;
     try {
-      await onSaveNote(block.text || copyText);
+      await onSaveNote(note);
       setSavedNote(true);
-    } finally {
-      setSavingNote(false);
+    } catch {
+      setSavedNote(false);
+      setNoteFailed(true);
     }
+    setSavingNote(false);
   };
 
   return (
@@ -97,6 +102,11 @@ export function QuestionAnswerCard({
             ) : null}
           </div>
         </header>
+        {noteFailed ? (
+          <Text role="alert" size="caption" tone="danger">
+            {t("Could not save note")}
+          </Text>
+        ) : null}
 
         <div
           {...surfaceAttributes(
@@ -130,7 +140,7 @@ export function QuestionAnswerCard({
                   />
                   <div
                     className="flex min-w-0 flex-1 flex-col gap-1"
-                    data-selectable-agent-response={index === 0 ? block.id : undefined}
+                    data-selectable-agent-response={block.id}
                   >
                     {primary ? (
                       <Text

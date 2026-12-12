@@ -28,13 +28,30 @@ type Manifest = {
 
 const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+// Legacy mobile peers never receive work files. The Host strips them after result
+// validation, before bulk encoding (host/transport/ws/server.test.ts). Compare that
+// shape too, removing only the exact work-file schema. Required keys stay frozen.
+const workFilesHash = "52028e609e5dcbdc0ecf700629e5626c3c455f8f5e27fa896ed9e3947f9c476c";
+
+function matchesLegacyWorkResult(method: string, result: unknown, hash: string) {
+  if (!/^(tasks|automations|epics|stewards|crews)\./.test(method)) return false;
+  const legacy = JSON.stringify(result, (key, value: unknown) =>
+    key === "attachments" && sha256(value) === workFilesHash ? undefined : value,
+  );
+  return createHash("sha256").update(legacy).digest("hex") === hash;
+}
+
 function drift() {
   const manifest = exportHostContractManifest() as Manifest;
   const changed: string[] = [];
   for (const [method, hash] of Object.entries(released.results)) {
     const current = manifest.methods[method];
     if (!current) changed.push(`${method}: removed`);
-    else if (sha256(current.result) !== hash) changed.push(`${method}: result changed`);
+    else if (
+      sha256(current.result) !== hash &&
+      !matchesLegacyWorkResult(method, current.result, hash)
+    )
+      changed.push(`${method}: result changed`);
   }
   for (const [name, hash] of Object.entries(released.schemas)) {
     const current = manifest.schemas[name];

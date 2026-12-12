@@ -281,6 +281,7 @@ export function WorkspaceIdentity({ worktree }: { worktree: boolean }) {
     <Tooltip label={label} when="overflow">
       <Text
         as="div"
+        data-composer-identity="checkout"
         size="secondary"
         tone="secondary"
         aria-label={t("Workspace {p0}", { p0: label })}

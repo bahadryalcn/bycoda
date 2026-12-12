@@ -1,5 +1,5 @@
 import { parseWorkFiles } from "../public/workFileRefs";
-import type { RemoteAttachment } from "../../connections/model/protocol";
+import type { RemoteAttachment } from "../../connections/public/protocol";
 import {
   ModelRoutingItemChoiceSchema,
   type ModelRoutingItemChoice,

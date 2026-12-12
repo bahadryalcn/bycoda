@@ -127,8 +127,8 @@ it("shows loading while the first local Host inventory is being discovered", asy
   await act(async () => {
     vi.advanceTimersByTime(LOADING_DELAY_MS);
   });
-  expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toContain(
-    "Loading…",
+  await vi.waitFor(() =>
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("Loading…"),
   );
   expect(container.textContent).not.toContain("Could not load");
 });

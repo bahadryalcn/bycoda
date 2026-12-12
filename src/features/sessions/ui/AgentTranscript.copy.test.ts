@@ -50,6 +50,36 @@ it("saves a message with the name of its terminal result, not its raw marker", a
   expect(onSaveNote).toHaveBeenCalledWith("Why does pnpm test fail?");
 });
 
+it("lets a failed answer note be retried without losing the answer", async () => {
+  const onSaveNote = vi.fn().mockRejectedValueOnce(new Error("Storage unavailable"));
+  act(() =>
+    root.render(
+      createElement(AgentTranscript, {
+        blocks: [
+          {
+            id: "answer",
+            role: "user",
+            text: "Scope: Desktop",
+            questionAnswers: [{ prompt: "Scope", answers: ["Desktop"] }],
+          },
+        ],
+        onSaveNote,
+      }),
+    ),
+  );
+  const save = () =>
+    container.querySelector<HTMLButtonElement>(
+      '[data-question-answer] [aria-label="Save as note"]',
+    )!;
+  await act(async () => save().click());
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Could not save note");
+  await act(async () => save().click());
+  expect(onSaveNote).toHaveBeenCalledTimes(2);
+  expect(onSaveNote).toHaveBeenLastCalledWith("Scope: Desktop");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Saved to Notes"]')).not.toBeNull();
+});
+
 it("shows the user's send time next to the message actions", () => {
   act(() =>
     root.render(

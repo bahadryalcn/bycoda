@@ -6528,6 +6528,7 @@ describe("commands the app handles itself", () => {
     expect(appWork.openAutomationProposal).toHaveBeenCalledWith(
       expect.objectContaining({ cwd: shell().cwd }),
       "daily report",
+      [],
     );
     appWork.openAutomationProposal.mockReturnValue(false);
     await act(async () =>

@@ -80,8 +80,8 @@
   row-gap: var(--ui-space-1);
 }
 
-/* Only the workspace triggers use caption scale. Menus retain their normal density. */
-[data-composer-secondary] [data-composer-chip] {
+/* Keep fixed identities aligned with the workspace buttons. Menus keep their normal density. */
+[data-composer-secondary] :is([data-composer-chip], [data-composer-identity]) {
   --ui-font-secondary: var(--ui-font-caption);
   --ui-icon-sm: var(--ui-icon-xs);
   min-block-size: var(--ui-control-height-xs);

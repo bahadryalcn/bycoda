@@ -5,6 +5,7 @@ export type {
   HostModelCatalog,
   HostDirectory,
   HostProject,
+  RemoteAttachment,
   RemoteMachine,
   RemoteProvider,
 } from "../model/protocol";
