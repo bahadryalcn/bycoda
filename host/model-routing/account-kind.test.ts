@@ -21,6 +21,8 @@ it("preserves explicit kind and defaults known legacy accounts to Personal", () 
   expect(providerAccountKind(accounts, "codex", "missing")).toBeUndefined();
   expect(providerAccountKind(accounts, "gemini", "a")).toBeUndefined();
   expect(providerAccountKind(accounts, "antigravity", undefined)).toBe("personal");
+  expect(providerAccountKind(accounts, "antigravity", "missing")).toBeUndefined();
+  expect(providerAccountKind({ antigravity: accounts.codex }, "antigravity", "d")).toBe("work");
   expect(
     providerAccountKind(accounts, "antigravity", undefined, {
       antigravity: { default: { kind: "work" } },

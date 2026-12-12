@@ -12,14 +12,20 @@ export function providerAccountKind(
   providerAccountId: string | undefined,
   styles?: ProviderAccountStyles,
 ): ModelRoutingScope | undefined {
+  // Older catalogs predate named Antigravity profiles and only expose the default style.
+  if (
+    harness === "opencode" ||
+    (harness === "antigravity" &&
+      !accounts.antigravity &&
+      (providerAccountId ?? "default") === "default")
+  ) {
+    const kind = styles?.[harness]?.default?.kind ?? "personal";
+    return kind === "shared" ? undefined : kind;
+  }
   if (isProfileProvider(harness)) {
     const account = accounts[harness]?.find((item) => item.id === (providerAccountId ?? "default"));
     if (!account) return undefined;
     const kind = account.kind ?? "personal";
-    return kind === "shared" ? undefined : kind;
-  }
-  if (harness === "opencode" || harness === "antigravity") {
-    const kind = styles?.[harness]?.default?.kind ?? "personal";
     return kind === "shared" ? undefined : kind;
   }
   return undefined;

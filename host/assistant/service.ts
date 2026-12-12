@@ -491,6 +491,7 @@ type ChiefIntent = {
 const DAY = 86400000;
 const HOUR = 3600000;
 const EPIC_MISSING_TICK_LIMIT = 3;
+class AssistantProjectUnavailable extends Error {}
 /** A narration claim that never settles stops suppressing the phone push after this long. */
 const NARRATION_CLAIM_GRACE_MS = 90_000;
 /** A job request refused before anything ran: clients see "not sent", never an unknown outcome. */
@@ -5434,7 +5435,7 @@ export class HostAssistant {
   private async assertProject(id: string) {
     if (!this.ports.listProjects) throw new Error("Project discovery is unavailable.");
     if (!(await this.ports.listProjects()).some((project) => project.id === id))
-      throw new Error("Project is not available on this Host.");
+      throw new AssistantProjectUnavailable("Project is not available on this Host.");
   }
   private async assertNote(id: string) {
     const note = this.ports.getNote
@@ -6058,6 +6059,7 @@ export class HostAssistant {
   private countEpicMissing(
     job: AssistantProjectJob,
     cause: "missing" | "unsent" | "unknown" = "missing",
+    projectUnavailable = false,
   ) {
     const ticks = (job.epicMissingTicks ?? 0) + 1;
     const summary =
@@ -6070,7 +6072,9 @@ export class HostAssistant {
       if (ticks < EPIC_MISSING_TICK_LIMIT) {
         const message =
           cause === "unsent"
-            ? "Planner submission did not start. The job is queued for retry."
+            ? projectUnavailable
+              ? "Project is not available on this Host. The job is queued for retry."
+              : "Planner submission did not start. The job is queued for retry."
             : cause === "unknown"
               ? "Planner submission is still unconfirmed."
               : "The job's epic row is unavailable.";
@@ -6961,7 +6965,13 @@ export class HostAssistant {
               (!entered || isPreEffectError(error)) &&
               !(error instanceof AssistantModelsHeldError)
             ) {
-              events.push(await this.countEpicMissing(job, "unsent"));
+              events.push(
+                await this.countEpicMissing(
+                  job,
+                  "unsent",
+                  error instanceof AssistantProjectUnavailable,
+                ),
+              );
               continue;
             }
             await modelHold.handleJobSubmitFailure({

@@ -217,7 +217,7 @@ export function workDestination(
   return shape === "plan" ? "goal" : "task";
 }
 export const WORK_COMPOSE_CAPABILITY = "work.compose.v1";
-export const WORK_ATTACHMENTS_CAPABILITY = "workAttachments";
+export const WORK_ATTACHMENTS_CAPABILITY = "work.attachments.v1";
 export {
   SESSION_WORK_CAPABILITY,
   SessionWorkParamsSchema,

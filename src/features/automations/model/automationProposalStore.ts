@@ -3,6 +3,7 @@ import type { Attachment } from "../../sessions/public/attachments";
 import { workFileRefs } from "../../tasks/public/workFileRefs";
 import { withWorkFiles } from "../../tasks/public/workFiles";
 import { SESSION_WORK_CAPABILITY } from "../../../shared/model/host-contracts/session-work";
+import { WORK_ATTACHMENTS_CAPABILITY } from "../../../shared/model/host-contracts/work-draft";
 import { remoteRequest } from "../../connections/public/connections";
 import type { HostProject, RemoteMachine } from "../../connections/public/protocol";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
@@ -207,7 +208,10 @@ async function prepare(original: ProposalState) {
     throw new Error("Update this Host to support the proposed automation output.");
   if (original.attachments?.length && proposal.outputTarget === "room")
     throw new Error("Choose a project to continue.");
-  if (original.attachments?.length && !description.capabilities.includes("workAttachments"))
+  if (
+    original.attachments?.length &&
+    !description.capabilities.includes(WORK_ATTACHMENTS_CAPABILITY)
+  )
     throw new Error("Update this project's Host to create work from here.");
   if (state?.operationId === original.operationId)
     publish({

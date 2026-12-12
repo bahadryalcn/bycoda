@@ -14,6 +14,17 @@ Verify the Host strips them for older mobile peers before bulk encoding and
 compare the projected results against the frozen hashes. Keep the original
 hashes until a new mobile build ships.
 
+The client hello flag `workAttachments` is a boolean. Advertising its name as a
+Host capability broke WebSocket handshakes. Use the shared dotted capability
+`work.attachments.v1` and verify it through both HTTP discovery and a real hello.
+
+## Host integration checks
+
+When adding work actions, include every dispatch literal in the diagnostics
+allowlist. Measure the combined startup guidance for every role and provider
+after adding tool routes. Keep specific pre-dispatch project errors visible
+while retrying a job that never reached the planner.
+
 ## Composer alignment after integration
 
 Read-only workspace labels kept their old size when the neighboring buttons

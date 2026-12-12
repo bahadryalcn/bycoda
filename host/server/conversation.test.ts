@@ -65,6 +65,8 @@ describe("crews in the owner's message", () => {
       undefined,
       undefined,
       true,
+      undefined,
+      undefined,
     );
     expect(t.turns[0].input.text).toContain("(run run-1)");
     t.turns[0].finish();

@@ -64,7 +64,10 @@ it("uploads an epic's image to the executing Host and sends only its reference",
   };
   await expect(composeWork([local], draft)).rejects.toThrow(/Host/);
   expect(remoteRequest).not.toHaveBeenCalled();
-  vi.mocked(machineCapabilities).mockResolvedValue([WORK_COMPOSE_CAPABILITY, "workAttachments"]);
+  vi.mocked(machineCapabilities).mockResolvedValue([
+    WORK_COMPOSE_CAPABILITY,
+    "work.attachments.v1",
+  ]);
   vi.mocked(remoteRequest).mockImplementation(async (_, method) =>
     method === "attachments.upload" ? { offset: 3 } : { kind: "goal", id: "work-1" },
   );

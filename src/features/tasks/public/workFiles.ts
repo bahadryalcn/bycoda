@@ -1,4 +1,5 @@
 import { t } from "../../../shared/i18n";
+import { WORK_ATTACHMENTS_CAPABILITY } from "../../../shared/model/host-contracts/work-draft";
 import { machineCapabilities } from "../../automations/public/hostMachines";
 import type { RemoteAttachment, RemoteMachine } from "../../connections/public/protocol";
 import { uploadRemoteAttachments } from "../../connections/public/remoteAttachments";
@@ -26,7 +27,7 @@ export async function withWorkFiles<T>(
 ) {
   if (!files?.length) return save();
   const supported = capabilities ?? (await machineCapabilities(machine));
-  if (!supported.includes("workAttachments"))
+  if (!supported.includes(WORK_ATTACHMENTS_CAPABILITY))
     throw new Error(t("Update this project's Host to create work from here."));
   const pending = [...new Map(files.map((file) => [file.id, file])).values()].filter((file) => {
     if (file.hostEnvironmentId && file.hostEnvironmentId !== machine.environmentId)

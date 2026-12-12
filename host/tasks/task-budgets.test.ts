@@ -377,11 +377,15 @@ describe("durable task/epic family budgets", () => {
     await s.finish("claude", { metrics: reported });
     expect((await s.budgets.read({ taskId: "task" })).tokens).toBe(218);
   });
-  it("keeps unsupported provider token metrics unknown", async () => {
+  it("counts reported Cursor usage but keeps missing token metrics unknown", async () => {
     const s = await setup();
     await s.save("cursor", "run", { provider: "cursor" });
     await s.register("cursor", "run");
     await s.finish("cursor", { metrics: reported });
+    expect((await s.budgets.read({ taskId: "task" })).tokens).toBe(129);
+    await s.save("unreported", "other", { provider: "cursor" });
+    await s.register("unreported", "other");
+    await s.finish("unreported", {});
     expect((await s.budgets.read({ taskId: "task" })).tokens).toBeNull();
   });
   it("enforces summed time and known token caps during active runs but reserves the last allowed run", async () => {

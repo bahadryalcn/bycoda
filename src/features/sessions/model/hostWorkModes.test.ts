@@ -30,7 +30,7 @@ it("keeps a message that the Host cannot take", () => {
   expect(hostWorkModeRefusal(orchestrate, [])).toMatch(/Orchestrator/);
   const withFile = { ...orchestrate, attachments: true };
   expect(hostWorkModeRefusal(withFile, both)).toMatch(/Update/);
-  expect(hostWorkModeRefusal(withFile, [...both, "workAttachments"])).toBeUndefined();
+  expect(hostWorkModeRefusal(withFile, [...both, "work.attachments.v1"])).toBeUndefined();
   expect(hostWorkModeRefusal({ ...orchestrate, cards: true }, both)).toMatch(/attached cards/);
   expect(hostWorkModeRefusal({ ...orchestrate, text: " " }, both)).toMatch(/Add a request/);
   for (const text of ["/clear", "/compact", "/task Fix it", "/operator Fix it", "$review"])

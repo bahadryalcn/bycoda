@@ -7,7 +7,7 @@ import { withWorkFiles } from "./workFiles";
 
 vi.mock("../../connections/model/connections", () => ({ remoteRequest: vi.fn() }));
 const host = { id: "local", environmentId: "env", localHost: true } as RemoteMachine;
-const capabilities = ["workAttachments", ATTACHMENT_OWNERSHIP_CAPABILITY];
+const capabilities = ["work.attachments.v1", ATTACHMENT_OWNERSHIP_CAPABILITY];
 const file = {
   id: crypto.randomUUID(),
   kind: "image" as const,

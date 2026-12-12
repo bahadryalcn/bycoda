@@ -304,6 +304,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "automations.propose",
   "automations.runNow",
   "automations.runs",
+  "automations.stopRun",
   "automations.save",
   "browser.annotation.cancel",
   "browser.annotation.clear",
@@ -803,6 +804,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "workspaces.resume",
   "workspaces.storage.status",
   "work.compose",
+  "work.forSession",
 ];
 // The parts of one `sessions.desktopLive` heartbeat, so a slow part is visible on its own.
 const DESKTOP_LIVE_PART_NAMES: readonly string[] = ["desktopLive.inbox"];

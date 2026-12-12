@@ -166,6 +166,8 @@ it("advertises the same complete finite Native catalog through HTTP discovery an
     for (const method of descriptor.methods) expect(getHostRpcMethod(method), method).toBeDefined();
     expect(descriptor.capabilities).toContain("native.delivery.epochs.v2");
     expect(hello.capabilities).toContain("native.delivery.epochs.v2");
+    expect(descriptor.capabilities).toContain("work.attachments.v1");
+    expect(hello.capabilities).toContain("work.attachments.v1");
   } finally {
     clearTimeout(timer);
     socket.terminate();
