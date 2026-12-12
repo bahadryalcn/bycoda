@@ -75,6 +75,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### A macOS stop checks the directory lease too early
+
+- **What happened:** Shutdown removed `running.json` before the database closed. A single ownership check during that interval reported a failed stop.
+- **Rule:** After an accepted stop, wait within the existing deadline for both the original record and the directory lease to be released before unloading the service. A replacement or unreadable record cannot confirm shutdown.
+
 ### A second desktop entry point duplicates the macOS property list
 
 - **What happened:** The debug demo expanded `tauri::generate_context!` separately. Both expansions defined `_EMBED_INFO_PLIST` in the macOS test build.

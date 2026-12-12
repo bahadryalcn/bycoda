@@ -70,6 +70,11 @@ export function readHostRecord(directory: string): RunningHost | undefined {
   return result.value;
 }
 
+/** During normal shutdown the Host removes running.json before the store finishes closing. */
+export async function hostShutdownComplete(directory: string, pid: number): Promise<boolean> {
+  return hostStateReleased(directory, pid) && (await probeHostOwner(directory)) === "stopped";
+}
+
 /** An unreachable endpoint or missing lifecycle file is not proof that work stopped. */
 export async function verifyHostStopped(directory: string): Promise<void> {
   const owner = await probeHostOwner(directory);

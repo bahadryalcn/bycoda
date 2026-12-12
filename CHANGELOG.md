@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Kept Stop and send controls reachable in narrow panels, explained blocked sends and prevented hidden actions from intercepting clicks.
 - Removed nested scrolling in expanded work history and kept status counts apart in narrow conversations.
 - Improved device focus and browser synchronization, reduced live stream flicker and corrected file identity checks on Windows.
+- Fixed a macOS shutdown race that could report a failed Host stop while the database was still closing.
 - Kept assistant briefings off phone notifications and updated older user-owned Bykit binaries on the search path.
 
 ## [0.7.59]

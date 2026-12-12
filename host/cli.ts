@@ -24,6 +24,7 @@ import { createNativeAuthorityBootstrap } from "./native-authority/bootstrap";
 import { writeFileAtomic } from "./storage/atomic-write";
 import {
   HOST_STOP_WAIT_MS,
+  hostShutdownComplete,
   hostStateReleased,
   readHostRecord,
   readRunningHost,
@@ -465,12 +466,9 @@ Connect another computer using an SSH forward to the loopback port.`);
         await stopHostWithServicePolicy(state.pid, async () => {
           await lifecycle(state, "stop");
           if (process.platform !== "darwin") return;
-          // cleanup removes this state only after all provider work has drained.
+          // The record can disappear while the store still holds the directory lease.
           for (let i = 0; i < 200; i++) {
-            if (readRunning()?.pid !== state.pid) {
-              await verifyHostStopped(directory);
-              return;
-            }
+            if (await hostShutdownComplete(directory, state.pid)) return;
             await new Promise((resolve) => setTimeout(resolve, 100));
           }
           throw new Error(

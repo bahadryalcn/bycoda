@@ -6,6 +6,7 @@ import { acquireHostOwner } from "./owner";
 import {
   HOST_SHUTDOWN_DEADLINE_MS,
   HOST_STOP_WAIT_MS,
+  hostShutdownComplete,
   hostStateReleased,
   readRunningHost,
   verifyHostStopped,
@@ -65,6 +66,23 @@ it("treats lifecycle state of a force-exited Host as released, without deleting 
   expect(hostStateReleased(directory, departedPid)).toBe(false);
   rmSync(join(directory, "running.json"));
   expect(hostStateReleased(directory, process.pid)).toBe(true);
+});
+
+it("waits for the store lease after the stopping Host removes its record", async () => {
+  const record = join(directory, "running.json");
+  const state = { pid: process.pid, port: 3776, secret: "fixture-only" };
+  release = await acquireHostOwner(directory);
+  writeFileSync(record, JSON.stringify(state));
+  rmSync(record);
+  expect(hostStateReleased(directory, state.pid)).toBe(true);
+  expect(await hostShutdownComplete(directory, state.pid)).toBe(false);
+  release();
+  release = undefined;
+  expect(await hostShutdownComplete(directory, state.pid)).toBe(true);
+  writeFileSync(record, JSON.stringify({ ...state, pid: 2_147_483_647 }));
+  expect(await hostShutdownComplete(directory, state.pid)).toBe(false);
+  writeFileSync(record, "{broken");
+  expect(await hostShutdownComplete(directory, state.pid)).toBe(false);
 });
 
 it("certifies stopped only when no owner remains", async () => {
