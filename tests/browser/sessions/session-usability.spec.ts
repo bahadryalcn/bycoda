@@ -450,9 +450,12 @@ for (const light of [false, true]) {
     expect(await page.evaluate(() => window.sessionUsability.events.sends)).toBe(1);
     await page.evaluate(() => window.sessionUsability.mode("working"));
     await page.setViewportSize({ width: 320, height: 800 });
-    // With a draft, a narrow pane shows Queue and Send; the Stop shortcut still interrupts.
-    await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Queue message", exact: true })).toBeInViewport();
+    // Stop remains reachable beside Queue with a draft, including without a keyboard.
+    const stop = page.getByRole("button", { name: "Stop", exact: true });
+    const queue = page.getByRole("button", { name: "Queue message", exact: true });
+    await expect(stop).toBeEnabled();
+    await expect(stop).toBeInViewport({ ratio: 1 });
+    await expect(queue).toBeInViewport({ ratio: 1 });
     await page.screenshot({
       path: info.outputPath("integrated-working-320.png"),
     });

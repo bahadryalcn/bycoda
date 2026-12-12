@@ -75,6 +75,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### A narrow session still expects Stop to disappear
+
+- **What happened:** The integrated session test retained the earlier keyboard-only behavior after the compact composer made Stop visible.
+- **Rule:** Check that Stop and Queue both fit with a draft at 320 px. Keep the separate Escape and draft recovery checks.
+
 ### Inbox badge fixtures age out of the seen history
 
 - **What happened:** Fixed September records crossed the 90-day retention boundary. The badge test lost its baseline and failed even though muting still worked.
