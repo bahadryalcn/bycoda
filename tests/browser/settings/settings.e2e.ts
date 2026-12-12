@@ -546,13 +546,21 @@ test("custom background sandbox denies network, self navigation, bridge and pare
   expect(attempted).toEqual([]);
 });
 
-for (const { theme, width } of themeByWidth([1280, 800, 390])) {
+for (const { theme, width } of [
+  ...themeByWidth([1280, 800, 390]),
+  ...themeByWidth([1280, 800], "dark"),
+]) {
   test(`browser profiles and viewport presets ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(
       `/tests/browser/settings/settings.html?section=tools&theme=${theme}&lang=en&browserProfiles`,
     );
     const grant = page.getByRole("switch", { name: "Allow agents to use Work" });
+    await expect(grant).toBeVisible();
+    await expect(page.getByText("For regular websites.")).toBeVisible();
+    const captures = "temp/verification/browser-profiles";
+    mkdirSync(captures, { recursive: true });
+    await page.screenshot({ path: `${captures}/overview-${theme}-${width}.png` });
     await expect(grant).not.toBeChecked();
     await grant.click();
     await expect(grant).toBeChecked();
@@ -585,18 +593,39 @@ for (const { theme, width } of themeByWidth([1280, 800, 390])) {
   });
 }
 
-test("browser profile import explains Brave app-bound encryption", async ({ page }) => {
-  await page.goto("/tests/browser/settings/settings.html?section=tools&lang=en&browserProfiles");
-  await page.getByRole("button", { name: "Import", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Import browser profile" });
-  await expect(dialog.getByRole("radio", { name: /^Brave/ })).toBeChecked();
-  await dialog.getByRole("button", { name: "Import", exact: true }).click();
-  await expect(
-    page.getByText(
-      "Brave protects its cookies with app-bound encryption. Open brave://inspect/#remote-debugging in Brave, enable remote debugging, keep Brave open, and try again.",
-    ),
-  ).toBeVisible();
-});
+for (const { theme, width } of [
+  ...themeByWidth([1280, 800]),
+  ...themeByWidth([1280, 800], "dark"),
+]) {
+  test(`browser profile import helps with selected browser ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/settings/settings.html?section=tools&theme=${theme}&lang=en&browserProfiles`,
+    );
+    await page.getByRole("button", { name: "Import", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Import browser profile" });
+    await expect(dialog.getByRole("radio", { name: /^Brave/ })).toBeChecked();
+    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    const open = dialog.getByRole("button", { name: "Open settings" });
+    await open.click();
+    await expect(page.locator("body")).toHaveAttribute("data-settings-source", "brave-default");
+    await dialog.getByRole("radio", { name: /^Microsoft Edge/ }).click();
+    await expect(dialog.getByText(/Brave protects/)).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Import", exact: true }).click();
+    await expect(dialog.getByText(/edge:\/\/inspect/)).toBeVisible();
+    const directory = "temp/verification/browser-profiles";
+    mkdirSync(directory, { recursive: true });
+    await page.screenshot({ path: `${directory}/help-${theme}-${width}.png` });
+    await open.click();
+    await expect(page.locator("body")).toHaveAttribute("data-settings-source", "edge-work");
+    await expect(dialog.getByText(/Could not open the link/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Copy URL" })).toBeVisible();
+    await dialog.getByRole("button", { name: "Retry" }).click();
+    await expect(dialog.getByRole("radio", { name: /^Microsoft Edge/ })).toBeChecked();
+    await dialog.getByRole("button", { name: "Sign in to create a profile" }).click();
+    await expect(page.getByRole("textbox", { name: "Profile name" })).toBeVisible();
+  });
+}
 
 for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`browser sign-in saves a private profile ${theme} ${width}`, async ({ page }) => {

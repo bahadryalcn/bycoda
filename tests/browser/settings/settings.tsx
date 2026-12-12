@@ -505,10 +505,23 @@ mockIPC(
                 profileName: "Default",
                 isDefault: true,
               },
+              {
+                id: "edge-work",
+                browser: "edge",
+                browserName: "Microsoft Edge",
+                profileName: "Work",
+                isDefault: false,
+              },
             ],
           };
         if (args.method === "browser.profiles.update") {
           const input = args.params as { action: string; value: unknown };
+          if (input.action === "openProfileSettings") {
+            const { sourceId } = input.value as { sourceId: string };
+            document.body.dataset.settingsSource = sourceId;
+            if (sourceId === "edge-work") throw "Unavailable";
+            return null;
+          }
           if (input.action === "startSignIn") {
             fixtureBrowserSignIn = (input.value as { name: string }).name;
             return { signInId: "fixture-sign-in" };

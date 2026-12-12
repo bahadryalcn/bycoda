@@ -24,10 +24,15 @@ it("checks browser session scope through the authority row and classifies a stal
   expect(store.session).not.toHaveBeenCalled();
 });
 
-it.each(["startSignIn", "finishSignIn", "cancelSignIn"] as const)(
-  "rejects remote browser profile %s before calling the sign-in service",
+it.each(["startSignIn", "finishSignIn", "cancelSignIn", "openProfileSettings"] as const)(
+  "rejects remote browser profile %s before calling the local service",
   async (action) => {
-    const profiles = { startSignIn: vi.fn(), finishSignIn: vi.fn(), cancelSignIn: vi.fn() };
+    const profiles = {
+      startSignIn: vi.fn(),
+      finishSignIn: vi.fn(),
+      cancelSignIn: vi.fn(),
+      openProfileSettings: vi.fn(),
+    };
     const dependencies = { sharedBrowser: { profiles } } as unknown as Parameters<
       typeof handleBrowserRpc
     >[0];

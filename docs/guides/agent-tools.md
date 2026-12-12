@@ -255,15 +255,18 @@ A recording can request its own supported frame
 rate. Browser recordings default to 10 frames per second.
 
 Use **Import browser profile** to choose an installed browser profile (Chrome, Edge,
-Brave, Vivaldi, Opera, Chromium, Helium, Firefox or Zen). The row shows your default
-browser, and its profile is preselected. Bycoda copies the profile's cookie files to a
+Brave, Vivaldi, Opera, Chromium, Helium, Firefox or Zen). The picker preselects your
+default browser's profile. Bycoda copies the profile's cookie files to a
 temporary folder, lets the browser itself decrypt them in a hidden run, and stores
 the cookies on the computer; the temporary copy is deleted. Close the source browser
 first, because an open browser can lock its cookie file. On Windows, Chrome, Edge,
 Brave and some other Chromium browsers may protect cookies with app-bound encryption.
-To import a protected Chromium profile directly, open its remote debugging page
+For a protected profile, the picker keeps your selection. Choose **Sign in to create
+a profile** for a separate sign-in window. **Open settings** asks the selected browser
+to show its remote debugging page without changing permissions. If it does not open,
+use **Copy URL** and paste it into that browser. Its remote debugging page
 (`chrome://inspect/#remote-debugging`, `edge://inspect/#remote-debugging` or
-`brave://inspect/#remote-debugging`), enable remote debugging, keep the browser open,
+`brave://inspect/#remote-debugging`) lets you enable remote debugging. Keep the browser open,
 run **Import** (or **Retry**), and approve the browser's prompt; Bycoda reads the
 decrypted cookies over local DevTools without copying locked profile files. Firefox and Zen cookies
 import directly. **From file…** in the same dialog imports a Playwright storage-state

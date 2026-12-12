@@ -256,7 +256,9 @@ it("imports a detected browser profile by id, names it uniquely and rejects unkn
     const load = vi.fn(async () => {
       throw new Error("must not launch");
     });
+    const openSettings = vi.fn(async () => {});
     const profiles = new BrowserProfiles(directory, {
+      openSettings,
       detect: async () => ({
         defaultBrowser: { browser: "chrome", name: "Google Chrome" },
         sources: [source],
@@ -275,6 +277,16 @@ it("imports a detected browser profile by id, names it uniquely and rejects unkn
         },
       ],
     });
+    await profiles.openProfileSettings({
+      sourceId: source.id,
+      url: "https://invalid.example",
+      executable: "other.exe",
+    });
+    expect(openSettings).toHaveBeenCalledWith("chrome.exe", "chrome://inspect/#remote-debugging");
+    await expect(profiles.openProfileSettings({ sourceId: "gone" })).rejects.toThrow(
+      "no longer available",
+    );
+    expect(openSettings).toHaveBeenCalledTimes(1);
     await expect(profiles.update("importBrowser", { sourceId: "../../etc" })).rejects.toThrow(
       "no longer available",
     );
