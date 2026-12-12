@@ -13,6 +13,10 @@ names and switch to icons at the smallest width. Choose the project and worktree
 in the sidebar header, then the repository and branch below the tabs. At narrow
 widths, **Branch actions** also contains refresh and worktree management.
 
+The active checkout shares its local file list with the Changes counter. You can
+open a diff while branch and sync information is still loading. Push, pull and
+publish actions appear once Git confirms the branch and upstream state.
+
 Click a changed file to preview its diff in the editor, double-click to pin it,
 or use **Open File** in the context menu to edit the file. The filter and list/tree
 switch apply to both **Staged** and **Unstaged** files. The commit draft stays above the

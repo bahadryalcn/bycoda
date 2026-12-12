@@ -3,7 +3,7 @@ import { Activity, act, createElement } from "react";
 import { PullRequestOpenContext } from "./PullRequestOpenContext";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetGitIndexStore } from "../model/gitIndexStore";
+import { fetchGitIndex, resetGitIndexStore } from "../model/gitIndexStore";
 import { resetGitResourceCache } from "../hooks/useGitResource";
 import { useProjectsDiffStats } from "../hooks/useProjectDiffStats";
 import { resetGitPanelState, withGitOperation } from "../model/gitPanelState";
@@ -36,6 +36,7 @@ vi.mock("../../../platform/tauri/fs", () => ({
   saveGeneratedImage: vi.fn(),
   deleteGeneratedImages: vi.fn(),
   gitDiffIndex: vi.fn(),
+  gitDiffFiles: vi.fn(async () => index()),
   gitDiffStats: vi.fn(async () => ({ files: 0, additions: 0, deletions: 0 })),
   gitTrustRepository: vi.fn(async () => {}),
   gitInit: vi.fn(async () => {}),
@@ -136,6 +137,7 @@ import {
   gitStashList,
   gitStashAction,
   gitDiffIndex,
+  gitDiffFiles,
   gitDiffStats,
   gitTrustRepository,
   gitInit,
@@ -2244,6 +2246,47 @@ describe("GitChangesPanel loading and publication recovery", () => {
     );
     expect(container.textContent).not.toContain("Couldn’t load Git changes");
     expect(container.textContent).toContain("No uncommitted changes");
+  });
+
+  it("shows local files before sync information without offering a premature publish", async () => {
+    const files = [changedFile("local-first.ts")];
+    vi.mocked(gitDiffFiles).mockResolvedValueOnce(index({ files }));
+    let finish!: (value: GitDiffIndex) => void;
+    vi.mocked(gitDiffIndex).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await renderPanel("/repo-local-first");
+    expect(container.textContent).toContain("local-first.ts");
+    expect(container.textContent).not.toContain("Publish Branch");
+    expect(container.textContent).not.toContain("Loading changes…");
+    await act(async () => finish(index({ remote: "origin", files: [changedFile("latest.ts")] })));
+    expect(container.textContent).toContain("latest.ts");
+    expect(container.textContent).not.toContain("local-first.ts");
+  });
+
+  it("uses a newer badge file list when reopening a previously clean checkout", async () => {
+    const cwd = "/repo-reopen-local-first";
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    await renderPanel(cwd);
+    expect(container.textContent).toContain("No uncommitted changes");
+    await act(async () => root.render(null));
+    resetGitIndexStore();
+    const latest = index({ files: [changedFile("badge.ts")] });
+    vi.mocked(gitDiffFiles).mockResolvedValueOnce(latest);
+    await fetchGitIndex(cwd);
+    let finish!: (value: GitDiffIndex) => void;
+    vi.mocked(gitDiffIndex).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await renderPanel(cwd);
+    expect(container.textContent).toContain("badge.ts");
+    await act(async () => finish(latest));
   });
 
   it("shows loading instead of a stale empty list while a refresh reads", async () => {

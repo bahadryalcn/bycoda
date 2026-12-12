@@ -16,6 +16,7 @@ import { sameConflicts } from "../model/conflictSection";
 import { gitPanelRuntime } from "../model/gitPanelState";
 import {
   fetchGitIndex,
+  peekGitIndex,
   peekFullGitIndex,
   notifyGitChangedWith,
   type GitChangeHint,
@@ -59,8 +60,10 @@ export function useDiffIndex(
   wanted: boolean,
   polling: boolean,
   panel: RefObject<HTMLDivElement | null>,
+  previewFiles = false,
 ): {
   index: GitDiffIndex | null;
+  fileIndex: GitDiffIndex | null;
   reload: () => void;
   /** Rereads fresh and announces only a change it finds. */
   recheck: () => void;
@@ -77,6 +80,7 @@ export function useDiffIndex(
   const available = useMachineAvailability(cwd).available;
   const enabled = wanted && available;
   const [index, setIndex] = useState<GitDiffIndex | null>(() => peekDiffIndex(cwd));
+  const [preview, setPreview] = useState<GitDiffIndex | null>(null);
   const [nonce, setNonce] = useState(0);
   const [failure, setFailure] = useState<{ cwd: string; cause: unknown } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -112,6 +116,7 @@ export function useDiffIndex(
   const showOptimistic = useCallback(
     (predicted: GitDiffIndex, options?: { publishStats: boolean }) => {
       holdRef.current = true;
+      setPreview(null);
       const next = reuseFiles(indexRef.current, predicted);
       indexByCwd.set(cwd, next);
       indexRef.current = next;
@@ -153,13 +158,29 @@ export function useDiffIndex(
       inFlight = true;
       setLoading(!indexRef.current);
       try {
+        const since = fresh ? Date.now() : Date.now() - maxAgeMs + 1;
+        // On first entry share the badge's local read. Only the full read can
+        // enable branch actions or publish upstream state to other views.
+        const cachedFiles = peekGitIndex(cwd);
+        const recent = cachedFiles && cachedFiles.at >= since ? cachedFiles : null;
+        if (previewFiles && !fresh && (recent ? !recent.full : !indexRef.current)) {
+          try {
+            const local = await fetchGitIndex(cwd, { since });
+            if (!cancelled && !holdRef.current && !pending && peekGitIndex(cwd)?.value === local)
+              setPreview(local);
+          } catch {
+            // Older hosts may only support the full read, which owns error recovery.
+          }
+          if (cancelled || holdRef.current) return;
+        }
         // Reopening may reuse a recent full index; explicit refresh and known
         // changes always read beyond the shared cache.
         const read = await fetchGitIndex(cwd, {
           full: true,
-          since: fresh ? Date.now() : Date.now() - maxAgeMs + 1,
+          since,
         });
         if (cancelled || holdRef.current) return;
+        setPreview(null);
         failedRead.current = null;
         setFailure(null);
         if (remote) reportRemoteLoad(cwd, "changes");
@@ -257,7 +278,7 @@ export function useDiffIndex(
       unsubGit();
       releaseCache();
     };
-  }, [cwd, enabled, available, nonce, remote, polling, panel]);
+  }, [cwd, enabled, available, nonce, remote, polling, panel, previewFiles]);
 
   const { visibleError, pending } = useGracedFailure({
     error: enabled && failure?.cwd === cwd ? failure.cause : undefined,
@@ -268,7 +289,8 @@ export function useDiffIndex(
     scope: cwd,
   });
   return {
-    index,
+    index: preview ? null : index,
+    fileIndex: preview ?? index,
     reload,
     recheck,
     showOptimistic,

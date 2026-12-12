@@ -7,7 +7,12 @@ import {
   type GitDiffIndex,
   type GitDiffStats,
 } from "../../../platform/tauri/fs";
-import { currentGitChangeHint, fetchGitIndex, peekFullGitIndex } from "../model/gitIndexStore";
+import {
+  currentGitChangeHint,
+  fetchGitIndex,
+  peekFullGitIndex,
+  peekGitIndex,
+} from "../model/gitIndexStore";
 import {
   readMachineAvailability,
   subscribeAvailability,
@@ -158,7 +163,7 @@ function shouldRead(entry: Entry) {
     schedule(entry);
     return false;
   }
-  const cached = peekFullGitIndex(entry.cwd);
+  const cached = peekGitIndex(entry.cwd);
   if (!force && cached && Date.now() - cached.at < interval(entry)) {
     applyProjectIndexStats(entry.cwd, cached.value, cached.at);
     return false;
@@ -174,9 +179,13 @@ async function read(entry: Entry) {
     // The Changes badge and panel can share both an in-flight read and its result.
     // Keep rail, picker and nested repository reads summary-only.
     if (entry.indexListeners > 0) {
-      const index = await fetchGitIndex(entry.cwd, { full: true });
-      if (epoch === entry.epoch && !entry.pending) applyProjectIndexStats(entry.cwd, index);
-      return;
+      const index = await fetchGitIndex(entry.cwd).catch(() => null);
+      if (epoch !== entry.epoch || entry.pending) return;
+      if (index) {
+        applyProjectIndexStats(entry.cwd, index);
+        return;
+      }
+      // Keep the badge available on hosts that only support the summary command.
     }
     const stats = await gitDiffStats(entry.cwd);
     if (epoch === entry.epoch) {
@@ -259,7 +268,7 @@ function subscribeEntry(
   if (mode !== "background") entry.activeListeners.add(listener);
   if (mode === "changes" && ++entry.indexListeners === 1) {
     // A recent rail summary alone cannot answer the first panel read.
-    const cached = peekFullGitIndex(cwd);
+    const cached = peekGitIndex(cwd);
     if (!cached || Date.now() - cached.at >= GIT_PANEL_ENTRY_FRESH_MS) entry.pending = true;
   }
   if (entry.listeners.size === 1) start(entry);

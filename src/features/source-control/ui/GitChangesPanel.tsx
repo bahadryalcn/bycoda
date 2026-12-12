@@ -253,13 +253,14 @@ export function GitChangesPanel({
   }, [grouped]);
   const {
     index,
+    fileIndex,
     reload,
     recheck,
     showOptimistic,
     error: reportedError,
     loading,
     checking,
-  } = useDiffIndex(cwd, enabled, !repository || repository.expanded === true, paneRef);
+  } = useDiffIndex(cwd, enabled, !repository || repository.expanded === true, paneRef, true);
   // A checkout deleted from elsewhere fails every read with not-found: the owner confirms it is
   // gone and falls back to the default checkout, so no error is shown for the vanished path.
   // A not-found read of a folder that still exists is a genuine failure and stays visible.
@@ -279,8 +280,8 @@ export function GitChangesPanel({
     enabled && gitActions && needsLegacyConflictPoll(index),
   );
   const conflictState = useMemo(
-    () => resolveConflictState(cwd, index, legacyConflicts),
-    [cwd, index, legacyConflicts],
+    () => resolveConflictState(cwd, fileIndex, legacyConflicts),
+    [cwd, fileIndex, legacyConflicts],
   );
   const { files, conflicts, operation } = conflictState;
   // A collapsed repository row shows only its summary; its hidden list stays

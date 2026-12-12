@@ -6,12 +6,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   stats: vi.fn(),
   full: vi.fn(),
+  files: vi.fn(),
   listeners: new Set<() => void>(),
 }));
 vi.mock("../../../platform/tauri/fs", () => ({
   gitDiffStats: api.stats,
   gitDiffIndex: api.full,
-  gitDiffFiles: vi.fn(),
+  gitDiffFiles: api.files,
   notifyGitChanged: () => api.listeners.forEach((listener) => listener()),
   subscribeGitChanged: (listener: () => void) => {
     api.listeners.add(listener);
@@ -48,6 +49,7 @@ beforeEach(() => {
   cwd = `/stats-policy-${serial++}`;
   api.stats.mockReset().mockResolvedValue(original);
   api.full.mockReset();
+  api.files.mockReset();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -123,7 +125,7 @@ it("opens Changes from the badge read without scanning the active checkout twice
   const child = cwd + "/nested";
   const index = { files: [{ path: "one" }], conflicts: [{}], additions: 8, deletions: 0 };
   let finish!: (value: typeof index) => void;
-  api.full.mockImplementation(
+  api.files.mockImplementation(
     () =>
       new Promise((resolve) => {
         finish = resolve;
@@ -135,18 +137,19 @@ it("opens Changes from the badge read without scanning the active checkout twice
   }
   await act(async () => root.render(createElement(Badge)));
   expect(api.stats.mock.calls).toEqual([[child]]);
-  const opening = fetchGitIndex(cwd, { full: true });
+  const opening = fetchGitIndex(cwd);
   await act(async () => finish(index));
   expect(await opening).toBe(index);
   expect(container.textContent).toBe("2:1");
-  expect(await fetchGitIndex(cwd, { full: true })).toBe(index);
-  expect(api.full.mock.calls).toEqual([[cwd]]);
+  expect(await fetchGitIndex(cwd)).toBe(index);
+  expect(api.files.mock.calls).toEqual([[cwd]]);
+  expect(api.full).not.toHaveBeenCalled();
 });
 
 it("prepares the file list even when the project rail already has fresh totals", async () => {
   await act(async () => root.render(createElement(View, { foreground: false })));
   expect(container.textContent).toBe("1:2");
-  api.full.mockResolvedValue({ files: [{}], additions: 5, deletions: 0 });
+  api.files.mockResolvedValue({ files: [{}], additions: 5, deletions: 0 });
   function Badge() {
     const [stats] = useProjectsDiffStats([cwd], true, cwd);
     return String(stats?.additions);
@@ -154,7 +157,17 @@ it("prepares the file list even when the project rail already has fresh totals",
   await act(async () => root.render(createElement(Badge)));
   expect(container.textContent).toBe("5");
   expect(api.stats).toHaveBeenCalledTimes(1);
-  expect(api.full).toHaveBeenCalledTimes(1);
+  expect(api.files).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the badge readable when the host cannot return a local file list", async () => {
+  api.files.mockRejectedValue(new Error("unsupported"));
+  function Badge() {
+    return String(useProjectsDiffStats([cwd], true, cwd)[0]?.files);
+  }
+  await act(async () => root.render(createElement(Badge)));
+  expect(container.textContent).toBe("1");
+  expect(api.stats.mock.calls).toEqual([[cwd]]);
 });
 
 it("uses fresh full indexes and observed updates without a second summary read", async () => {

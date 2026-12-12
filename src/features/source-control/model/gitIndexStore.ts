@@ -54,9 +54,14 @@ export type GitIndexRequest = {
   since?: number;
 };
 
+/** Both local and full reads contain the complete file list and totals. */
+export function peekGitIndex(cwd: string) {
+  return entries.get(cwd)?.result ?? null;
+}
+
 /** A completed full index can also supply summary counts without another read. */
 export function peekFullGitIndex(cwd: string) {
-  const result = entries.get(cwd)?.result;
+  const result = peekGitIndex(cwd);
   return result?.full ? result : null;
 }
 
