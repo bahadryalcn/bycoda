@@ -561,7 +561,9 @@ for (const layout of ["chat", "full"] as const) {
         expect(shortBox.x + shortBox.width).toBeCloseTo(row.x + row.width - 16, 0);
         expect(longBox.x + longBox.width).toBeCloseTo(shortBox.x + shortBox.width, 0);
         expect(longBox.width).toBeGreaterThan(shortBox.width);
-        expect(longBox.width).toBeLessThanOrEqual(row.width - 70);
+        // The bubble uses the pane between its 32px leading and 16px trailing insets.
+        expect(longBox.x - row.x).toBeGreaterThanOrEqual(32);
+        if (layout === "chat") expect(longBox.width).toBeLessThanOrEqual(36 * 16);
         // One bubble shape for every message length; a draft differs by fill.
         await expect(short).toHaveCSS("border-radius", "12px");
         await expect(long).toHaveCSS("border-radius", "12px");

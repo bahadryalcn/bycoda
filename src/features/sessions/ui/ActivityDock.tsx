@@ -539,7 +539,7 @@ function DockBody({
               onClick={() => setExpanded(!open)}
               className="activity-dock-toggle col-span-full row-start-1 w-full"
             />
-            <div className="pointer-events-none relative col-start-1 row-start-1 flex min-w-0 items-center gap-x-2 py-1 ps-3 pe-2">
+            <div className="pointer-events-none relative col-start-1 row-start-1 flex min-w-0 items-center gap-x-2 py-1 ps-3 pe-2 [@container_activity-dock_(inline-size<18rem)]:ps-1.5">
               {summary}
             </div>
             {hasRightCluster ? (

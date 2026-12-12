@@ -75,6 +75,16 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### A narrow activity dock loses the gap between counters on Linux
+
+- **What happened:** The waiting count and outcome figures had only 1 px between them at 320 px with the Linux runner fonts.
+- **Rule:** Reduce leading padding in the tightest docks. Measure the gap between the figures themselves on both themes, even when the page has no overflow.
+
+### Message geometry still reserves space for the old action column
+
+- **What happened:** A narrow message used the available width after actions began wrapping below it, but the test still subtracted 70 pixels.
+- **Rule:** Assert both message insets and the chat reading width directly, alongside action alignment and horizontal overflow.
+
 ### A narrow session still expects Stop to disappear
 
 - **What happened:** The integrated session test retained the earlier keyboard-only behavior after the compact composer made Stop visible.
