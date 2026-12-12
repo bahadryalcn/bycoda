@@ -500,7 +500,7 @@ async function installNavigationFixture(page: Page) {
             return new URLSearchParams(location.search).has("railPolish")
               ? { files: 3, additions: 364, deletions: 12 }
               : { files: 0, additions: 0, deletions: 0 };
-          if (command === "git_diff_index")
+          if (command === "git_diff_index" || command === "git_diff_files")
             return {
               repository: true,
               branch: compact && args?.cwd?.endsWith("-wt") ? "ai-features" : "main",

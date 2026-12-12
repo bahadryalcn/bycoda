@@ -130,8 +130,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     );
     await capture("task-edit");
     await editForm.getByRole("button", { name: "Cancel", exact: true }).click();
-    await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-    await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
+    await page.getByRole("button", { name: "Select tasks", exact: true }).click();
     await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
     const bulk = page.getByRole("region", { name: "Selected task actions", exact: true });
     await expect(bulk.getByRole("button", { name: /^Start\b/ })).toBeEnabled();
@@ -174,8 +173,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     ).toBeVisible();
     await capture("sprint-selected-empty");
     await page.getByRole("button", { name: "Browse tasks", exact: true }).click();
-    await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-    await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
+    await page.getByRole("button", { name: "Select tasks", exact: true }).click();
     await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
     const planning = page.getByRole("region", { name: "Planning", exact: true });
     await planning.getByRole("button", { name: /^Sprint:/ }).click();
@@ -190,8 +188,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       page.getByRole("article", { name: "Repair standalone packaging", exact: true }),
     ).toBeVisible();
     await capture("sprint-selected");
-    await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-    await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
+    await page.getByRole("button", { name: "Select tasks", exact: true }).click();
     await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
     await bulk.getByRole("button", { name: /^Delete\b/ }).click();
     await page
@@ -1096,8 +1093,7 @@ for (const { width, theme } of [
       evaluation: { accepted: true, reviewMinutes: 2.5, corrections: 1 },
     });
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-    await page.getByRole("menuitem", { name: "Compare accepted results", exact: true }).click();
+    await page.getByRole("button", { name: "Compare accepted results", exact: true }).click();
     const comparison = page.getByRole("dialog", { name: "Compare accepted results", exact: true });
     await expect(comparison).toContainText("Demo agent");
     const help = comparison.getByRole("button", { name: "Help", exact: true });
@@ -1340,8 +1336,7 @@ test("bulk cleanup uses one confirmation, preserves code and retries only failed
 }) => {
   await page.setViewportSize({ width: 768, height: 900 });
   await openTasks(page, `${fixture}?boardControls&bulk&bulkFailure`);
-  await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-  await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
+  await page.getByRole("button", { name: "Select tasks", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
   await expect(page.getByText("102 selected", { exact: true })).toBeVisible();
   const actions = page.getByRole("region", { name: "Selected task actions" });
@@ -1374,8 +1369,7 @@ test("bulk cleanup uses one confirmation, preserves code and retries only failed
 test("search-scoped selection never includes hidden tasks", async ({ page }) => {
   await openTasks(page, `${fixture}?boardControls&bulk`);
   await page.getByRole("searchbox", { name: "Search tasks", exact: true }).fill("Cleanup task 99");
-  await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-  await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
+  await page.getByRole("button", { name: "Select tasks", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select all results", exact: true }).check();
   await expect(page.getByText("1 selected", { exact: true })).toBeVisible();
   await page.getByRole("searchbox", { name: "Search tasks", exact: true }).fill("Protected");
@@ -1753,7 +1747,7 @@ test("an explicit remote task discovers remote projects and sends the remote pro
   const form = await start(page, "task");
   await choose(page, machine(form), "Demo MacBook");
   await expect(machine(form)).toHaveAccessibleName("Machine: Demo MacBook");
-  await choose(page, project(form), "remote-api");
+  await choose(page, project(form), "remote-api /fixture");
   await expect(machine(form)).toHaveAccessibleName("Machine: Demo MacBook");
   await fillTask(form);
   await form.getByRole("button", { name: "Start", exact: true }).click();
@@ -1772,7 +1766,7 @@ test("an epic defaults locally and changing machines clears its projects before 
   await expect(project(form)).toHaveAccessibleName(/local-project/);
   await fillEpic(form);
   await choose(page, machine(form), "Demo MacBook");
-  await choose(page, project(form), "remote-api");
+  await choose(page, project(form), "remote-api /fixture");
   await expect(project(form)).toHaveAccessibleName(/remote-api/);
   await form.getByRole("button", { name: "Plan", exact: true }).click();
   await expect.poll(() => mutations(page)).toHaveLength(1);
@@ -1806,7 +1800,7 @@ test("an unavailable local host does not silently start a task remotely", async 
   await form.getByRole("radio", { name: "Now", exact: true }).click();
   expect(await mutations(page)).toEqual([]);
   await choose(page, machine(form), "Demo MacBook");
-  await choose(page, project(form), "remote-api");
+  await choose(page, project(form), "remote-api /fixture");
   await form.getByRole("button", { name: "Start", exact: true }).click();
   await expect.poll(() => mutations(page)).toHaveLength(1);
   expect((await mutations(page))[0].args.machineId).toBe("machine-remote");
@@ -1845,7 +1839,7 @@ test("project discovery errors have an in-form retry", async ({ page }) => {
   );
   await form.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(form.getByRole("alert")).toHaveCount(0);
-  await choose(page, project(form), "remote-api");
+  await choose(page, project(form), "remote-api /fixture");
   await expect(project(form)).toHaveAccessibleName("Project: remote-api");
 });
 
@@ -1941,13 +1935,7 @@ test("task details use the narrow panel and retain the desktop board", async ({
     const form = await start(page, "task");
     await fillTask(form);
     // One primary action: Later names it "Add to To do".
-    // The choice folds into a Select when the panel is too narrow for joined buttons.
-    if (width < 400) {
-      await form.getByRole("button", { name: /^When:/ }).click();
-      await page.getByRole("option", { name: "Later", exact: true }).click();
-    } else {
-      await form.getByRole("radio", { name: "Later", exact: true }).click();
-    }
+    await form.getByRole("radio", { name: "Later", exact: true }).click();
     await form.getByRole("button", { name: "Add to To do", exact: true }).click();
     await expect.poll(() => mutations(page)).toHaveLength(1);
     expect((await mutations(page))[0].args).toMatchObject({

@@ -406,8 +406,15 @@ test("keeps note controls compact and confirms deletion in a focused dialog", as
   const title = await page.getByLabel("Note title", { exact: true }).boundingBox();
   const actions = await page.locator(".note-detail-actions").boundingBox();
   expect(actions!.x).toBeGreaterThan(title!.x + title!.width);
-  // Delete belongs to the library row, outside the editor's Details controls.
-  await expect(page.getByRole("button", { name: "Delete", exact: true })).toHaveCount(0);
+  const editorDelete = page.getByRole("button", { name: "Delete", exact: true });
+  await editorDelete.click();
+  const editorConfirmation = page.getByRole("dialog", { name: "Delete note permanently?" });
+  await expect(
+    editorConfirmation.getByRole("button", { name: "Cancel", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(editorConfirmation).toBeHidden();
+  await expect(editorDelete).toBeFocused();
   const menu = page.getByRole("button", { name: "Actions for Release planning", exact: true });
   await page.screenshot({
     path: `temp/verification/2026-10-13-notes-controls/${testInfo.project.name}-wide.png`,
@@ -892,7 +899,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       path: `temp/verification/notes-session-writing/blank-${theme}-${width}.png`,
     });
     await page.goto(`/tests/browser/notes/notes.html?panel&pendingNotes&theme=${theme}`);
-    await expect(page.getByText("Loading notes…")).toBeVisible();
+    await expect(page.getByRole("status", { name: "Loading notes…" })).toBeVisible();
     await page.screenshot({ path: info.outputPath(`notes-loading-${theme}-${width}.png`) });
     await page.goto(`/tests/browser/notes/notes.html?panel&failedNotes&theme=${theme}`);
     const failure = page.getByRole("alert").filter({ hasText: "Could not load or update notes." });

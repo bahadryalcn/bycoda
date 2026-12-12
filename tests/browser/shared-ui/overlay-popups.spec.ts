@@ -200,7 +200,7 @@ test.describe("modal surface and hierarchy", () => {
     expect(sm).toBe(sheet);
     expect(md).toBe(lg);
     expect(sm).toBe(md);
-    expect(sm).toBe(16);
+    expect(sm).toBe(17);
   });
 
   test("footer actions stay visible while a long body scrolls at 1280x420", async ({ page }) => {

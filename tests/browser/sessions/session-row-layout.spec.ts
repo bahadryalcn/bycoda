@@ -143,12 +143,14 @@ test("folder appearance changes and resets the card background and icon", async 
       await iconDisclosure.press("Enter");
       await expect(iconDisclosure).toHaveAttribute("aria-expanded", "true");
       await menu.getByRole("radio", { name: "Database / Analytics", exact: true }).click();
-      await expect(
-        folder.locator('[data-project-icon-label="Database / Analytics"]'),
-      ).toBeVisible();
       await expect(page.locator('[data-session-folder="closed"] [data-ground]')).toHaveCount(0);
       await page.screenshot({ path: path.join(directory, `folder-menu-${theme}-${width}.png`) });
       await page.keyboard.press("Escape");
+      await page.mouse.click(width - 12, 12);
+      // The folder swaps its resting icon for a chevron during pointer interaction.
+      await expect(
+        folder.locator('[data-project-icon-label="Database / Analytics"]'),
+      ).toBeVisible();
       await page.screenshot({ path: path.join(directory, `folder-card-${theme}-${width}.png`) });
       await folder.locator("[data-folder-row]").click({ button: "right" });
       await iconDisclosure.press("Space");
@@ -796,7 +798,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(footer).toContainText("18m 39s");
     await expect(footer.locator('[aria-label="18m 39s worked"]')).toHaveCount(1);
     await expect(footer.locator("[data-session-provider]")).toHaveCount(6);
-    await expect(footer.locator('[data-provider-active="true"]')).toHaveCount(1);
+    await expect(
+      footer.locator('[data-session-provider][data-provider-active="true"]'),
+    ).toHaveCount(1);
     await expect(footer.locator("button")).toHaveCount(0);
     for (const mark of await footer.locator("[data-session-provider]").all()) {
       await expect(mark).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

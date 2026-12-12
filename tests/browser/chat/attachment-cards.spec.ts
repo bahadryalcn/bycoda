@@ -509,10 +509,10 @@ test("real Composer shows pasted files in cards and inline and renumbers removal
       });
       await expect(firstImageCard.getByRole("button")).toHaveCount(2);
       await page.mouse.move(0, 0);
-      for (const card of await cards.all()) {
-        // The shared action group owns the reveal; its buttons inherit the group opacity.
+      // Image actions appear on hover. The file row keeps its inline remove action visible.
+      for (const [index, card] of (await cards.all()).entries()) {
         const remove = card.getByRole("button", { name: /^Remove / }).locator("xpath=..");
-        await expect(remove).toHaveCSS("opacity", "0");
+        await expect(remove).toHaveCSS("opacity", index === 2 ? "1" : "0");
       }
       for (const card of await cards.all()) {
         await card.hover();

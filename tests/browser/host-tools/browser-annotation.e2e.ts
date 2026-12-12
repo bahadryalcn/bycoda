@@ -347,7 +347,7 @@ test("real DOM hit-test blocks button/link actions and binds a reviewable draft 
     await page.getByRole("button", { name: "Add selection to composer", exact: true }).click();
     const composer = page.getByRole("region", { name: "Target composer" });
     await composer.getByText("Inspect browser element", { exact: true }).click();
-    await expect(composer.getByText("Please reduce the padding.")).toBeVisible();
+    await expect(composer.getByRole("group").getByText("Please reduce the padding.")).toBeVisible();
     await expect(composer.locator("textarea")).toHaveValue(
       /^Please adjust this \[Image\s1\s·\sbrowser-element\.jpg\s·\s[\d.]+\sKB\] $/,
     );

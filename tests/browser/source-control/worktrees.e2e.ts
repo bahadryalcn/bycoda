@@ -328,8 +328,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const surface = page.getByTestId("workspace-policy-settings");
     await expectInfo(page, surface, "Cleanup", "Cleanup blocked");
     await expect(surface.getByRole("img", { name: "Pinned", exact: true }).first()).toBeVisible();
-    // The save bar is always present; Save stays disabled until the policy is edited.
-    await expect(surface.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
+    await expect(surface.locator('[data-settings-save-bar="workspace-policy"]')).toHaveCount(0);
     await expect(surface.getByText("New workspaces are paused.", { exact: false })).toBeVisible();
     mkdirSync("temp/verification/2026-11-06-worktrees", { recursive: true });
     await page.screenshot({

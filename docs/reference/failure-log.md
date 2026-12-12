@@ -25,6 +25,14 @@ allowlist. Measure the combined startup guidance for every role and provider
 after adding tool routes. Keep specific pre-dispatch project errors visible
 while retrying a job that never reached the planner.
 
+## Browser recovery checks
+
+A modal blocked the automation connection retry behind the draft. Keep the
+notice inside an open creation dialog and exercise recovery with a real click.
+Check loading states by their accessible names, including skeletons without
+visible text. Populate the actual job arrays and Git file index in fixtures
+before testing the surrounding controls.
+
 ## Composer alignment after integration
 
 Read-only workspace labels kept their old size when the neighboring buttons

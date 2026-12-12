@@ -711,7 +711,11 @@ function AgentTranscriptComponent({
                   "mt-2 inline-flex h-fit items-center px-2.5 py-1 font-sans",
                 )}
               >
-                <LoadingText delay={false} size="caption">
+                <LoadingText
+                  delay={false}
+                  size="caption"
+                  aria-label={t("Loading earlier messages…")}
+                >
                   {t("Loading earlier messages…")}
                 </LoadingText>
               </div>

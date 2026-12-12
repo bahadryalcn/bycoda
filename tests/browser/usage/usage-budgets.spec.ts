@@ -47,13 +47,14 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(accounts.nth(2).getByText("85%", { exact: true })).toBeVisible();
     await expect(accounts.nth(3).getByText("0%", { exact: true })).toBeVisible();
     const legend = page.locator(".usage-quota-legend-item");
-    await expect(legend).toHaveCount(5);
+    await expect(legend).toHaveCount(6);
     for (const account of [
       "codex:default",
       "claude:default",
       "claude:work",
       "claude:shared",
       "grok:default",
+      "antigravity:default",
     ])
       await expect(
         page.locator(`.usage-quota-legend-item[data-account="${account}"]`),
@@ -188,9 +189,15 @@ for (const [theme, width] of [
     await page.getByRole("button", { name: "Add budget", exact: true }).click();
     const draft = page.getByLabel("Token capacity", { exact: true });
     await draft.fill("12345");
+    await expect(draft).toHaveValue("12345");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("dialog").locator(":focus")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(draft).toBeHidden();
     await cost.click();
     await page.getByRole("tab", { name: "Limits", exact: true }).click();
-    await expect(draft).toHaveValue("12345");
+    await expect(page.getByRole("button", { name: "Add budget", exact: true })).toBeVisible();
+    await expect(draft).toBeHidden();
     expect(errors).toEqual([]);
   });
 }
@@ -331,7 +338,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       if (view === "account")
         await expect(page.getByText("No announcements right now.", { exact: true })).toBeVisible();
       if (view === "decision")
-        await expect(page.getByRole("status").filter({ hasText: "Loading" }).first()).toBeVisible();
+        await expect(page.getByRole("status", { name: "Loading…" }).first()).toBeVisible();
       if (view === "api")
         await expect(
           page.getByRole("dialog", { name: "API provider", exact: true }).getByRole("status"),
@@ -348,9 +355,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
         ).toBeVisible();
       }
       if (view === "grok")
-        await expect(
-          page.getByRole("status").filter({ hasText: "Loading account limits" }),
-        ).toBeVisible();
+        await expect(page.getByRole("status", { name: "Loading account limits…" })).toBeVisible();
       if (view === "contribution")
         await expect(page.getByText("No records", { exact: true })).toBeVisible();
       await shot(view);

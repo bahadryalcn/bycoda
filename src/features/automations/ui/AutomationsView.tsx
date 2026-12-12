@@ -369,6 +369,17 @@ function AutomationsContent({
   const showCreate = hasAutomations && !creating;
   const headerAssistant = creating ? null : assistantAction;
   const showHeader = showListControls || !!headerAssistant || showCreate || showFilter;
+  const connectionNotice =
+    unreachableNames.length && !unreachableShownCentrally ? (
+      <UnreachableMachinesNotice
+        className="shrink-0 px-2 py-1"
+        message={unreachableNotice(unreachableNames)}
+        detail={host.unreachableDetail}
+        disabled={!queryVisible}
+        retrying={host.fetching}
+        onRetry={() => void refreshHost(true)}
+      />
+    ) : null;
 
   return (
     <Text
@@ -467,16 +478,7 @@ function AutomationsContent({
           ) : null}
         </div>
       ) : null}
-      {unreachableNames.length && !unreachableShownCentrally ? (
-        <UnreachableMachinesNotice
-          className="shrink-0 px-2 py-1"
-          message={unreachableNotice(unreachableNames)}
-          detail={host.unreachableDetail}
-          disabled={!queryVisible}
-          retrying={host.fetching}
-          onRetry={() => void refreshHost(true)}
-        />
-      ) : null}
+      {editorDraft && !editorDraft.id ? null : connectionNotice}
       <div className="automation-body flex min-h-0 min-w-0 flex-1">
         {showList ? (
           <AutomationList
@@ -602,6 +604,7 @@ function AutomationsContent({
             >
               <AutomationEditor
                 key={editorDraft.id ? selectedId : "new"}
+                connectionNotice={connectionNotice}
                 assistantAction={creating ? assistantAction : null}
                 machines={machines}
                 machine={machine}

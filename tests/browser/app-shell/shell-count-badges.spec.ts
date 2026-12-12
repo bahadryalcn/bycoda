@@ -107,7 +107,13 @@ test("shell counts stay compact and follow custom accents in both rail presentat
         }, light);
         for (const width of [1280, 800]) {
           await page.setViewportSize({ width, height: 900 });
+          const pane = page.locator('aside[data-side-pane="workspace"]');
+          await pane.evaluate((el) => el.style.setProperty("inline-size", "245px", "important"));
+          await expect(sessionsTab.locator(".workspace-tab-dot")).toBeVisible();
+          await expect(working).toBeHidden();
+          await pane.evaluate((el) => el.style.setProperty("inline-size", "420px", "important"));
           await compactAccentCounter(working);
+          await expect(sessionsTab.locator(".workspace-tab-dot")).toBeHidden();
           const owner = page.getByRole("button", {
             name: `Recovered sessions (${count})`,
             exact: true,
@@ -115,8 +121,8 @@ test("shell counts stay compact and follow custom accents in both rail presentat
           await expect(owner).toBeVisible();
           const recoveryCount = owner.locator("[data-count-badge]");
           await expect(recoveryCount).toHaveText(count > 99 ? "99+" : String(count));
-          await expect(recoveryCount).toHaveCSS("height", "14px");
-          await expect(recoveryCount).toHaveCSS("font-size", "12px");
+          await expect(recoveryCount).toHaveCSS("height", "13px");
+          await expect(recoveryCount).toHaveCSS("font-size", "10px");
           await expect(recoveryCount).toHaveAttribute("data-count-badge-tone", "accent");
           const accent = await recoveryCount.evaluate((element) => {
             const probe = document.createElement("span");
@@ -139,7 +145,9 @@ test("shell counts stay compact and follow custom accents in both rail presentat
           const icon = (await owner.boundingBox())!;
           const badge = (await recoveryCount.boundingBox())!;
           const glyph = (await owner.locator("svg").boundingBox())!;
-          expect(badge.y + badge.height / 2).toBeLessThan(glyph.y);
+          expect(badge.y).toBeGreaterThanOrEqual(icon.y);
+          expect(badge.y + badge.height / 2).toBeLessThan(glyph.y + glyph.height / 2);
+          expect(badge.x + badge.width).toBeLessThanOrEqual(icon.x + icon.width + 0.5);
           expect(badge.x + badge.width).toBeLessThanOrEqual(width);
           const settingsBox = (await settings.boundingBox())!;
           if (expanded) {

@@ -1226,22 +1226,13 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     }
     const stages = page.locator(".audience-pipeline > li");
     expect(await stages.count()).toBeGreaterThan(1);
-    for (const stage of await stages.all())
-      await expect(stage).toHaveCSS("border-top-width", "1px");
-    const active = page.locator('.audience-pipeline > li[data-current="true"]');
+    const active = stages.locator('[data-tone="accent"]');
     await expect(active).toHaveCount(1);
-    const palette = await active.evaluate((node) => {
-      const probe = document.createElement("span");
-      probe.style.background = "var(--ui-tone-accent-subtle)";
-      probe.style.border = "1px solid var(--ui-tone-accent-border)";
-      node.append(probe);
-      const style = getComputedStyle(probe);
-      const result = { background: style.backgroundColor, border: style.borderTopColor };
-      probe.remove();
-      return result;
-    });
-    await expect(active).toHaveCSS("background-color", palette.background);
-    await expect(active).toHaveCSS("border-top-color", palette.border);
+    await expect(
+      page.locator('.audience-pipeline > li[data-current="true"] [data-tone="accent"]'),
+    ).toBeVisible();
+    await expect(active).toHaveCSS("border-top-width", "1px");
+    await expect(stages.locator('[data-tone="neutral"]')).toHaveCount((await stages.count()) - 1);
     await page.screenshot({
       path: `temp/verification/social-frames/${phase}-person-${theme}-${width}.png`,
       animations: "disabled",

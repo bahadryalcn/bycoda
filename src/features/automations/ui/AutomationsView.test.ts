@@ -269,11 +269,11 @@ it("keeps creation available when one remote machine is offline and retries with
     )!;
     await changeInput(name, "Offline-safe draft");
     lists.mockResolvedValue([]);
-    const retry = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (button) => button.textContent === "Retry",
-    )!;
+    const retry = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+    ).find((button) => button.textContent === "Retry")!;
     await act(async () => retry.click());
-    await vi.waitFor(() => expect(container.textContent).not.toContain("tailm"));
+    await vi.waitFor(() => expect(document.body.textContent).not.toContain("tailm"));
     expect(probe).toHaveBeenLastCalledWith("automations", true);
     expect(name.value).toBe("Offline-safe draft");
     expect(fakeHost.save).not.toHaveBeenCalled();

@@ -78,6 +78,7 @@ const WORKTREE_OPTIONS = [
  */
 export function AutomationEditor({
   assistantAction,
+  connectionNotice,
   machines,
   machine,
   draft,
@@ -99,6 +100,7 @@ export function AutomationEditor({
   onOpenSession,
 }: {
   assistantAction?: ReactNode;
+  connectionNotice?: ReactNode;
   machines: readonly RemoteMachine[];
   /** The machine whose Host runs this draft in the background. */
   machine?: RemoteMachine;
@@ -553,6 +555,7 @@ export function AutomationEditor({
       closeDisabled={saving}
       onClose={onClose}
     >
+      {connectionNotice}
       {form}
     </Modal>
   );

@@ -150,6 +150,8 @@ if (params.has("control"))
     id: "control-job",
     title: "Recovery",
     projectId: "fixture-project",
+    sessionIds: [],
+    taskIds: [],
     version: 1,
     status: "running",
   });
