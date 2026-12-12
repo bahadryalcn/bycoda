@@ -119,6 +119,44 @@ it("keeps the last successful counts after a failure and throttles focus retries
   expect(api.stats).toHaveBeenCalledTimes(3);
 });
 
+it("opens Changes from the badge read without scanning the active checkout twice", async () => {
+  const child = cwd + "/nested";
+  const index = { files: [{ path: "one" }], conflicts: [{}], additions: 8, deletions: 0 };
+  let finish!: (value: typeof index) => void;
+  api.full.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  function Badge() {
+    const [active, nested] = useProjectsDiffStats([cwd, child], true, cwd);
+    return `${active?.files}:${nested?.files}`;
+  }
+  await act(async () => root.render(createElement(Badge)));
+  expect(api.stats.mock.calls).toEqual([[child]]);
+  const opening = fetchGitIndex(cwd, { full: true });
+  await act(async () => finish(index));
+  expect(await opening).toBe(index);
+  expect(container.textContent).toBe("2:1");
+  expect(await fetchGitIndex(cwd, { full: true })).toBe(index);
+  expect(api.full.mock.calls).toEqual([[cwd]]);
+});
+
+it("prepares the file list even when the project rail already has fresh totals", async () => {
+  await act(async () => root.render(createElement(View, { foreground: false })));
+  expect(container.textContent).toBe("1:2");
+  api.full.mockResolvedValue({ files: [{}], additions: 5, deletions: 0 });
+  function Badge() {
+    const [stats] = useProjectsDiffStats([cwd], true, cwd);
+    return String(stats?.additions);
+  }
+  await act(async () => root.render(createElement(Badge)));
+  expect(container.textContent).toBe("5");
+  expect(api.stats).toHaveBeenCalledTimes(1);
+  expect(api.full).toHaveBeenCalledTimes(1);
+});
+
 it("uses fresh full indexes and observed updates without a second summary read", async () => {
   api.full.mockResolvedValue({
     files: [{ path: "one" }],

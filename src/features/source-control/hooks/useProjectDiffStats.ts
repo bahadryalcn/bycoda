@@ -7,7 +7,7 @@ import {
   type GitDiffIndex,
   type GitDiffStats,
 } from "../../../platform/tauri/fs";
-import { currentGitChangeHint, peekFullGitIndex } from "../model/gitIndexStore";
+import { currentGitChangeHint, fetchGitIndex, peekFullGitIndex } from "../model/gitIndexStore";
 import {
   readMachineAvailability,
   subscribeAvailability,
@@ -17,6 +17,7 @@ import { parseRemotePath } from "../../connections/public/remoteProjects";
 import {
   ACTIVE_PROJECT_REFRESH_MS,
   BACKGROUND_PROJECT_REFRESH_MS,
+  GIT_PANEL_ENTRY_FRESH_MS,
 } from "../model/gitRefreshPolicy";
 import { syncWorktreeCheckoutStatus } from "./useProjectWorktrees";
 
@@ -26,6 +27,7 @@ type Entry = {
   stats: GitDiffStats | null;
   listeners: ReturnType<typeof createStore<[]>>;
   activeListeners: Set<() => void>;
+  indexListeners: number;
   inFlight: boolean;
   /** An explicit refresh or Git change still needs a read, even after unsubscription. */
   pending: boolean;
@@ -71,6 +73,7 @@ function entryFor(cwd: string): Entry {
     stats: null,
     listeners: createStore(),
     activeListeners: new Set(),
+    indexListeners: 0,
     inFlight: false,
     pending: false,
     epoch: 0,
@@ -168,6 +171,13 @@ async function read(entry: Entry) {
   entry.inFlight = true;
   const epoch = entry.epoch;
   try {
+    // The Changes badge and panel can share both an in-flight read and its result.
+    // Keep rail, picker and nested repository reads summary-only.
+    if (entry.indexListeners > 0) {
+      const index = await fetchGitIndex(entry.cwd, { full: true });
+      if (epoch === entry.epoch && !entry.pending) applyProjectIndexStats(entry.cwd, index);
+      return;
+    }
     const stats = await gitDiffStats(entry.cwd);
     if (epoch === entry.epoch) {
       entry.loadedAt = Date.now();
@@ -239,15 +249,25 @@ function stop(entry: Entry) {
   entry.unsubscribeGit = null;
 }
 
-function subscribeEntry(cwd: string, listener: () => void, foreground = false): () => void {
+function subscribeEntry(
+  cwd: string,
+  listener: () => void,
+  mode: "background" | "foreground" | "changes" = "background",
+): () => void {
   const entry = entryFor(cwd);
   const unsubscribe = entry.listeners.subscribe(listener);
-  if (foreground) entry.activeListeners.add(listener);
+  if (mode !== "background") entry.activeListeners.add(listener);
+  if (mode === "changes" && ++entry.indexListeners === 1) {
+    // A recent rail summary alone cannot answer the first panel read.
+    const cached = peekFullGitIndex(cwd);
+    if (!cached || Date.now() - cached.at >= GIT_PANEL_ENTRY_FRESH_MS) entry.pending = true;
+  }
   if (entry.listeners.size === 1) start(entry);
   else requestLoad(entry);
   return () => {
     unsubscribe();
     entry.activeListeners.delete(listener);
+    if (mode === "changes") entry.indexListeners--;
     if (entry.listeners.size === 0) stop(entry);
     else schedule(entry);
   };
@@ -263,7 +283,9 @@ export function useProjectDiffStats(
   const readable = useMachineAvailability(cwd).available;
   const subscribe = useCallback(
     (listener: () => void) =>
-      active && readable ? subscribeEntry(cwd, listener, foreground) : () => undefined,
+      active && readable
+        ? subscribeEntry(cwd, listener, foreground ? "foreground" : "background")
+        : () => undefined,
     [active, readable, cwd, foreground],
   );
   const getSnapshot = useCallback(() => {
@@ -281,6 +303,7 @@ export function useProjectDiffStats(
 export function useProjectsDiffStats(
   cwds: readonly string[],
   enabled: boolean,
+  activeCheckout?: string,
 ): (GitDiffStats | null)[] {
   // Reads only machines that can be asked; a list of many projects checks each one. The
   // subscription re-renders when one of them changes, so its reads stop or resume with it.
@@ -291,12 +314,14 @@ export function useProjectsDiffStats(
   const key = JSON.stringify(paths);
   const subscribe = useCallback(
     (listener: () => void) => {
-      const unsubscribers = Array.from(new Set(paths), (cwd) => subscribeEntry(cwd, listener));
+      const unsubscribers = Array.from(new Set(paths), (cwd) =>
+        subscribeEntry(cwd, listener, cwd === activeCheckout ? "changes" : "background"),
+      );
       return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
     },
     // `key` stands in for `paths`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
+    [key, activeCheckout],
   );
   // The overview totals all three fields. Equal values preserve its snapshot.
   const getSnapshot = useCallback(

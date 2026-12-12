@@ -2262,12 +2262,15 @@ describe("GitChangesPanel loading and publication recovery", () => {
         .querySelector<HTMLButtonElement>('button[aria-label="Refresh source control"]')!
         .click(),
     );
-    expect(
-      container.querySelector('[role="status"][aria-label="Loading changes…"]'),
-    ).not.toBeNull();
+    const loading = () =>
+      Array.from(container.querySelectorAll('[role="status"]')).some(
+        (status) =>
+          (status.getAttribute("aria-label") ?? status.textContent) === "Loading changes…",
+      );
+    expect(loading()).toBe(true);
     expect(container.textContent).not.toContain("No uncommitted changes");
     await act(async () => finish(index()));
-    expect(container.querySelector('[role="status"][aria-label="Loading changes…"]')).toBeNull();
+    expect(loading()).toBe(false);
     expect(container.textContent).toContain("No uncommitted changes");
   });
 

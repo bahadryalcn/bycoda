@@ -59,10 +59,8 @@ export function useCheckoutChangeStats({
       : undefined) ??
     worktrees?.find((entry) => entry.isMain) ??
     worktrees?.[0];
-  const totals = useChangeTotals(
-    repositoryPaths?.length ? repositoryPaths : [tree?.path ?? gitRoot],
-    active,
-  );
+  const roots = repositoryPaths?.length ? repositoryPaths : [tree?.path ?? gitRoot];
+  const totals = useChangeTotals(roots, active, false, roots.length === 1 ? roots[0] : undefined);
   const changeStats = totals.ready ? totals.stats : null;
   const changeScope = ((): ChangeScope | null => {
     if (!tree) return null;

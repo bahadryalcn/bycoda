@@ -16,6 +16,7 @@ export function useChangeTotals(
   roots: readonly string[],
   enabled: boolean,
   includeRepositories = false,
+  activeCheckout?: string,
 ) {
   const { modules: discovered } = useGitSubmodules(
     roots,
@@ -29,7 +30,11 @@ export function useChangeTotals(
     modules[root] = cached ? [...new Set([...cached, ...links])] : links;
   }
   const repositories = checkoutRepositoryPaths(roots, modules);
-  const stats = useProjectsDiffStats(repositories, enabled && repositories.length > 0);
+  const stats = useProjectsDiffStats(
+    repositories,
+    enabled && repositories.length > 0,
+    activeCheckout,
+  );
   const ready = stats.length === repositories.length && stats.every(Boolean);
   const byRoot = new Map<string, number>();
   const sum = { files: 0, additions: 0, deletions: 0 };
