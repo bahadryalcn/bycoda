@@ -39,12 +39,7 @@ export function createLiveBackgroundScene(
       return createDotGridScene(palette);
     case "code-rain":
       return createCodeRainScene(palette);
-    case "trace":
-    case "contour":
-    case "flux":
-    case "orbit":
-    case "hive":
-    case "helix":
+    default:
       return createEdgeScene(kind, palette);
   }
 }

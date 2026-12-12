@@ -72,6 +72,14 @@ describe("live background preference", () => {
     "orbit",
     "hive",
     "helix",
+    "starmap",
+    "spectrum",
+    "ripples",
+    "bloom",
+    "cubes",
+    "meteor",
+    "tide",
+    "eclipse",
   ] as const)("persists %s and notifies open panes once", (effect) => {
     const listener = vi.fn();
     window.addEventListener(LIVE_BACKGROUND_CHANGE_EVENT, listener);

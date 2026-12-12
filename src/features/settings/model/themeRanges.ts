@@ -36,7 +36,22 @@ export const APPEARANCE_RANGES = {
   transcriptChromeInk: { min: 50, max: 100 },
 } as const;
 
-export const EDGE_SCENES = ["trace", "contour", "flux", "orbit", "hive", "helix"] as const;
+export const EDGE_SCENES = [
+  "trace",
+  "contour",
+  "flux",
+  "orbit",
+  "hive",
+  "helix",
+  "starmap",
+  "spectrum",
+  "ripples",
+  "bloom",
+  "cubes",
+  "meteor",
+  "tide",
+  "eclipse",
+] as const;
 
 /** Enumerated choices a generated theme may set; drift tests check each against its normalizer. */
 export const APPEARANCE_CHOICES = {

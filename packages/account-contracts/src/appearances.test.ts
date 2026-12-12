@@ -437,6 +437,14 @@ describe("appearance workbench preview", () => {
       "orbit",
       "hive",
       "helix",
+      "starmap",
+      "spectrum",
+      "ripples",
+      "bloom",
+      "cubes",
+      "meteor",
+      "tide",
+      "eclipse",
     ] as const;
     const tints = scenes.map(
       (scene) =>

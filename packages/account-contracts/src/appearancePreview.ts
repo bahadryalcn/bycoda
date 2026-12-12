@@ -309,6 +309,14 @@ function liveTint(
     orbit: `radial-gradient(ellipse at 0% 100%, transparent 8%, ${glow} 18%, transparent 30%)`,
     hive: `radial-gradient(circle at 90% 20%, ${glow}, transparent 24%), radial-gradient(circle at 5% 70%, ${shade}, transparent 22%)`,
     helix: `linear-gradient(80deg, transparent, ${glow} 12%, transparent 28%, transparent 72%, ${shade} 88%, transparent)`,
+    starmap: `radial-gradient(circle at 13% 32%, ${glow}, transparent 18%), radial-gradient(circle at 87% 68%, ${shade}, transparent 20%)`,
+    spectrum: `linear-gradient(90deg, ${shade}, ${glow} 8%, transparent 23%, transparent 77%, ${glow} 92%, ${shade})`,
+    ripples: `radial-gradient(ellipse at 9% 65%, transparent 5%, ${glow} 9%, transparent 12%, ${shade} 15%, transparent 19%)`,
+    bloom: `radial-gradient(circle at 6% 62%, ${glow}, ${shade} 13%, transparent 25%)`,
+    cubes: `linear-gradient(120deg, ${glow}, transparent 29%, transparent 71%, ${shade})`,
+    meteor: `linear-gradient(135deg, transparent 8%, ${glow} 10%, transparent 16%, transparent 80%, ${shade} 84%, transparent 90%)`,
+    tide: `radial-gradient(ellipse at 0% 110%, ${glow}, transparent 36%), radial-gradient(ellipse at 100% -10%, ${shade}, transparent 36%)`,
+    eclipse: `radial-gradient(circle at 10% 50%, transparent 7%, ${glow} 8%, ${shade} 11%, transparent 20%)`,
   } satisfies Record<Exclude<LiveScene, "none">, string>;
   return tints[scene];
 }

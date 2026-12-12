@@ -160,7 +160,7 @@ export function analyzeBackdropPixels(
   };
 }
 
-// All six patterns share the same fade and leave the middle third unpainted.
+// Edge patterns share the same fade and leave the middle third unpainted.
 const edgeStats: BackdropStats = {
   kind: "live",
   meanLuminance: 0.07,
@@ -180,6 +180,14 @@ export const LIVE_SCENE_BACKDROP_STATS: Record<Exclude<LiveBackground, "none">, 
   orbit: edgeStats,
   hive: edgeStats,
   helix: edgeStats,
+  starmap: edgeStats,
+  spectrum: edgeStats,
+  ripples: edgeStats,
+  bloom: edgeStats,
+  cubes: edgeStats,
+  meteor: edgeStats,
+  tide: edgeStats,
+  eclipse: edgeStats,
   threads: {
     kind: "live",
     meanLuminance: 0.08,

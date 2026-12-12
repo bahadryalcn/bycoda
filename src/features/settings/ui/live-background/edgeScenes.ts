@@ -10,6 +10,7 @@ type Pattern = (
   content: Ink,
   accent: Ink,
   strength: number,
+  aspect: number,
 ) => void;
 const TAU = 2 * Math.PI;
 
@@ -208,7 +209,286 @@ const helix: Pattern = (ctx, time, content, accent, strength) => {
   }
 };
 
-const patterns: Record<EdgeScene, Pattern> = { trace, contour, flux, orbit, hive, helix };
+const starmap: Pattern = (ctx, time, content, accent, strength) => {
+  // A fixed graph drifts as a whole without reconnecting stars on each frame.
+  const stars = [
+    [10, 67],
+    [42, 84],
+    [83, 53],
+    [115, 69],
+    [177, 33],
+    [150, 108],
+    [104, 127],
+    [51, 153],
+    [18, 139],
+    [80, 207],
+    [126, 186],
+    [172, 220],
+  ] as const;
+  const points = stars.map(
+    ([x, y], i) =>
+      [x + 5 * Math.sin(i * 2 + time * 0.33), y + 6 * Math.cos(i * 3 + time * 0.28)] as const,
+  );
+  ctx.strokeStyle = content;
+  ctx.globalAlpha = 0.39 * strength;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (const [i, j] of [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [3, 4],
+    [3, 5],
+    [5, 6],
+    [6, 1],
+    [6, 7],
+    [7, 8],
+    [7, 9],
+    [9, 10],
+    [10, 11],
+    [10, 6],
+  ] as const) {
+    ctx.moveTo(...points[i]!);
+    ctx.lineTo(...points[j]!);
+  }
+  ctx.stroke();
+  for (const [i, [x, y]] of points.entries()) {
+    const pulse = (0.5 + 0.5 * Math.cos(time * 1.2 - i * 2.1)) ** 4;
+    dot(ctx, x, y, 6 + 6 * pulse, accent, (0.09 + 0.17 * pulse) * strength);
+    dot(ctx, x, y, 2.2 + 2 * pulse, content, strength);
+  }
+  for (let i = 0; i < 42; i++) {
+    dot(
+      ctx,
+      (i * 73 + 11) % 200,
+      (i * i * 13 + 47 * i + 23) % 239,
+      0.7 + (i % 3) * 0.35,
+      content,
+      0.45 * strength,
+    );
+  }
+};
+
+const spectrum: Pattern = (ctx, time, content, accent, strength) => {
+  ctx.lineWidth = 4.5;
+  for (let i = 0; i < 24; i++) {
+    const x = 4 + i * 8.4;
+    const wave = 0.5 + 0.5 * Math.cos(i * 0.48 - time * 1.36);
+    const peak = 0.5 + 0.5 * Math.sin(i * 2.6 + time * 2.2);
+    const amplitude = 5 + (wave * 56 + peak * 34) * (1 - i / 40);
+    ctx.strokeStyle = i % 4 === 0 ? accent : content;
+    ctx.globalAlpha = (0.36 + 0.48 * wave) * strength;
+    ctx.beginPath();
+    ctx.moveTo(x, 120 - amplitude);
+    ctx.lineTo(x, 120 + amplitude);
+    ctx.stroke();
+    dot(ctx, x, 110 - amplitude, 2.25, accent, strength * 0.88);
+  }
+};
+
+const ripples: Pattern = (ctx, time, content, accent, strength) => {
+  for (const [x, y, offset] of [
+    [49, 162, 0],
+    [137, 62, 1.2],
+    [177, 221, 2.6],
+  ] as const) {
+    for (let i = 0; i < 4; i++) {
+      const progress = (time * 0.14 + offset + i / 4) % 1;
+      const radius = 1 + 102 * progress;
+      ctx.beginPath();
+      ctx.ellipse(x, y, radius, radius * 0.42, -0.09, 0, TAU);
+      ctx.lineWidth = 2.7 - 1.8 * progress;
+      ctx.strokeStyle = i % 2 ? content : accent;
+      ctx.globalAlpha = strength * Math.sin(Math.PI * progress ** 0.6) * (1 - progress);
+      ctx.stroke();
+    }
+    const fall = (time * 0.56 + offset * 4) % 1;
+    dot(ctx, x, y - 42 * (1 - fall ** 2), 3.6, content, strength * Math.sin(fall * Math.PI));
+  }
+};
+
+const bloom: Pattern = (ctx, time, content, accent, strength, aspect) => {
+  const x = 75;
+  const y = 143;
+  for (let ring = 0; ring < 3; ring++) {
+    const openness = 0.5 + 0.5 * Math.sin(time * 0.68 - ring * 0.85);
+    const radius = (98 - ring * 23) * (0.82 + 0.18 * openness);
+    for (let i = 0; i < 12; i++) {
+      const angle = (i * TAU) / 12 + ring * 0.26 + time * (ring % 2 ? -0.06 : 0.06);
+      const dx = Math.cos(angle) * radius;
+      const dy = Math.sin(angle) * radius;
+      const width = 0.24 + openness * 0.15;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.bezierCurveTo(
+        x + dx * 0.2 - dy * width,
+        y + (dy * 0.2 + dx * width) * aspect,
+        x + dx * 0.78 - dy * width,
+        y + (dy * 0.78 + dx * width) * aspect,
+        x + dx,
+        y + dy * aspect,
+      );
+      ctx.bezierCurveTo(
+        x + dx * 0.78 + dy * width,
+        y + (dy * 0.78 - dx * width) * aspect,
+        x + dx * 0.2 + dy * width,
+        y + (dy * 0.2 - dx * width) * aspect,
+        x,
+        y,
+      );
+      ctx.strokeStyle = ring === 1 ? accent : content;
+      ctx.globalAlpha = strength * (0.32 + ring * 0.16);
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+  }
+  dot(ctx, x, y, 6, accent, strength);
+};
+
+const cubes: Pattern = (ctx, time, content, accent, strength, aspect) => {
+  // Draw back to front so the raised tiles overlap in projection.
+  for (let row = 0; row < 7; row++) {
+    for (let col = 0; col < 5; col++) {
+      const x = 6 + col * 44 + (row % 2) * 22;
+      const lift = (0.5 + 0.5 * Math.cos(row * 0.92 + col * 1.25 - time * 1.1)) ** 3;
+      const h = (11 + 27 * lift) * aspect;
+      const y = 133 + (row - 3) * 22 * aspect - h;
+      const half = 10 * aspect;
+      ctx.beginPath();
+      ctx.moveTo(x - 20, y);
+      ctx.lineTo(x, y - half);
+      ctx.lineTo(x + 20, y);
+      ctx.lineTo(x, y + half);
+      ctx.closePath();
+      ctx.fillStyle = lift > 0.66 ? accent : content;
+      ctx.globalAlpha = (0.16 + 0.48 * lift) * strength;
+      ctx.fill();
+      ctx.strokeStyle = content;
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = 0.5 * strength;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 20, y);
+      ctx.lineTo(x - 20, y + h);
+      ctx.lineTo(x, y + h + half);
+      ctx.lineTo(x + 20, y + h);
+      ctx.lineTo(x + 20, y);
+      ctx.moveTo(x, y + half);
+      ctx.lineTo(x, y + h + half);
+      ctx.stroke();
+    }
+  }
+};
+
+const meteor: Pattern = (ctx, time, content, accent, strength) => {
+  for (let i = 0; i < 65; i++) {
+    const x = (i * 71 + 21) % 201;
+    const y = (i * i * 17 + i * 5 + 16) % 239;
+    dot(
+      ctx,
+      x,
+      y,
+      0.6 + (i % 5) * 0.3,
+      content,
+      (0.45 + 0.23 * Math.sin(time + i * 21)) * strength,
+    );
+  }
+  for (let i = 0; i < 9; i++) {
+    const phase = (time * (0.13 + (i % 3) * 0.03) + i * 0.381) % 1;
+    const x = 145 + ((i * 53) % 125) - phase * 295;
+    const y = ((i * 89) % 220) - 67 + phase * 175;
+    for (let j = 0; j < 14; j++) {
+      ctx.globalAlpha = strength * (1 - j / 14) ** 2;
+      ctx.lineWidth = 2.6 - j * 0.14;
+      ctx.strokeStyle = j < 4 ? content : accent;
+      ctx.beginPath();
+      ctx.moveTo(x + j * 5, y - j * 3);
+      ctx.lineTo(x + (j + 1) * 5, y - (j + 1) * 3);
+      ctx.stroke();
+    }
+    dot(ctx, x, y, 6, accent, 0.17 * strength);
+    dot(ctx, x, y, 2.4, content, strength);
+  }
+};
+
+const tide: Pattern = (ctx, time, content, accent, strength) => {
+  for (let i = 0; i < 6; i++) {
+    const phase = 1.4 * i + time * (0.22 + i * 0.05);
+    const y = 99 + 24 * i;
+    ctx.beginPath();
+    ctx.moveTo(0, y - 21 * Math.sin(phase));
+    ctx.bezierCurveTo(
+      64,
+      y - 82 * Math.cos(phase),
+      112,
+      y + 65 * Math.sin(phase),
+      202,
+      y - 22 * Math.cos(phase),
+    );
+    ctx.strokeStyle = i % 2 ? accent : content;
+    ctx.globalAlpha = strength * (0.32 + 0.07 * i);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.lineTo(202, 240);
+    ctx.lineTo(0, 240);
+    ctx.fillStyle = i % 2 ? accent : content;
+    ctx.globalAlpha = 0.065;
+    ctx.fill();
+  }
+};
+
+const eclipse: Pattern = (ctx, time, content, accent, strength, aspect) => {
+  const x = 78;
+  const y = 122;
+  const radius = 60;
+  const angle = Math.PI + 0.82 * Math.sin(time * 0.43);
+  for (let i = 0; i < 15; i++) {
+    const r = radius + i * 2.6;
+    ctx.strokeStyle = i === 0 ? content : accent;
+    ctx.lineWidth = i === 0 ? 2 : 3.2;
+    ctx.globalAlpha = strength * (i === 0 ? 0.76 : 0.36 * (1 - i / 15) ** 3);
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * aspect, 0, 0, TAU);
+    ctx.stroke();
+  }
+  for (let i = 0; i < 10; i++) {
+    const arc = 1.4 * (1 - i / 10) ** 2;
+    ctx.beginPath();
+    ctx.ellipse(x, y, radius, radius * aspect, 0, angle - arc, angle + arc);
+    ctx.lineWidth = 1.5 + i * 0.58;
+    ctx.globalAlpha = 0.23 * strength;
+    ctx.strokeStyle = content;
+    ctx.stroke();
+  }
+  const px = x + radius * Math.cos(angle);
+  const py = y + radius * Math.sin(angle) * aspect;
+  ctx.fillStyle = content;
+  for (let i = 18; i > 0; i--) {
+    const size = i * 1.4;
+    ctx.globalAlpha = (strength * 0.66) / (i + 1);
+    ctx.beginPath();
+    ctx.ellipse(px, py, size, size * aspect, 0, 0, TAU);
+    ctx.fill();
+  }
+  dot(ctx, px, py, 1.8, content, strength);
+};
+
+const patterns: Record<EdgeScene, Pattern> = {
+  trace,
+  contour,
+  flux,
+  orbit,
+  hive,
+  helix,
+  starmap,
+  spectrum,
+  ripples,
+  bloom,
+  cubes,
+  meteor,
+  tide,
+  eclipse,
+};
 
 /** One enlarged motif for square picker tiles, mirrored margins for the conversation. */
 export function drawEdgePattern(
@@ -244,7 +524,9 @@ export function drawEdgePattern(
     ctx.scale(span / units, height / 240);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    patterns[scene](ctx, time + side * 2.65, ink, light, strength);
+    // Compensate for the margin's nonuniform scale in circular and isometric patterns.
+    const aspect = span / units / (height / 240);
+    patterns[scene](ctx, time + side * 2.65, ink, light, strength, aspect);
     ctx.restore();
   }
 }

@@ -83,6 +83,22 @@ export function liveBackgroundLabel(value: LiveBackground): string {
       return "Hive";
     case "helix":
       return "Helix";
+    case "starmap":
+      return "Starmap";
+    case "spectrum":
+      return "Spectrum";
+    case "ripples":
+      return "Ripples";
+    case "bloom":
+      return "Bloom";
+    case "cubes":
+      return "Cubes";
+    case "meteor":
+      return "Meteor";
+    case "tide":
+      return "Tide";
+    case "eclipse":
+      return "Eclipse";
   }
 }
 
@@ -128,6 +144,22 @@ export function liveBackgroundDescription(value: LiveBackground): string {
       return t("Clusters of hexagons light up as the AI replies.");
     case "helix":
       return t("A double helix of dots turns slowly.");
+    case "starmap":
+      return t("Stars drift along fine connecting lines.");
+    case "spectrum":
+      return t("Bars rise and fall with each reply.");
+    case "ripples":
+      return t("Expanding rings fade like ripples on water.");
+    case "bloom":
+      return t("Overlapping petals slowly unfold.");
+    case "cubes":
+      return t("Isometric cubes rise in waves.");
+    case "meteor":
+      return t("Shooting stars leave fading trails.");
+    case "tide":
+      return t("Layers of waves roll across the corners.");
+    case "eclipse":
+      return t("Light moves around the rim of a dark moon.");
   }
 }
 

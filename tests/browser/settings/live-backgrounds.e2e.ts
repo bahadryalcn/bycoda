@@ -11,7 +11,11 @@ async function openLiveLayer(page: Page) {
     .click();
 }
 
-const edgeScenes = ["trace", "contour", "flux", "orbit", "hive", "helix"] as const;
+const edgeGroups = [
+  ["trace", "contour", "flux", "orbit", "hive", "helix"],
+  ["starmap", "spectrum", "ripples", "bloom", "cubes", "meteor", "tide", "eclipse"],
+] as const;
+const edgeScenes = edgeGroups.flat();
 const otherScenes = [
   "neural-tree",
   "latent-face",
@@ -110,6 +114,14 @@ for (const theme of ["dark", "light"]) {
         {
           // Every scene fills the pane, including narrow and full-width chats.
           await expect(canvas).toBeVisible();
+          // During resizing the last frame stretches until the canvas buffer is refitted.
+          await expect
+            .poll(() =>
+              canvas.evaluate((el: HTMLCanvasElement) =>
+                Math.abs(el.width - (el.height * el.clientWidth) / el.clientHeight),
+              ),
+            )
+            .toBeLessThan(2);
           // Code figures keep the quiet chat empty; every other scene paints its resting artwork.
           if (!restsEmpty.includes(effect))
             await expect.poll(async () => (await pixels(canvas)).visible).toBeGreaterThan(100);
@@ -188,7 +200,7 @@ async function openPicker(page: Page) {
   return page.getByRole("radiogroup", { name: "Live background scene", exact: true });
 }
 
-for (const group of [["none", ...ambientEffects], otherScenes, edgeScenes]) {
+for (const group of [["none", ...ambientEffects], otherScenes, ...edgeGroups]) {
   test(`the scene picker persists ${group.join(", ")} across reloads`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/tests/browser/settings/settings.html?section=appearance&lang=en");
