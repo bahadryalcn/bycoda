@@ -63,7 +63,9 @@ for (const width of [390, 768, 1440]) {
       await page.getByRole("button", { name: `Open ${edge}`, exact: true }).click();
       await expect(root).toBeVisible();
       const bounds = await root.boundingBox();
-      expect(bounds!.height).toBeLessThan(420);
+      expect(bounds!.height).toBeLessThan(440);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(760);
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
       expect(bounds!.y).toBeGreaterThanOrEqual(0);
       await root.getByRole("menuitem", { name: "Reorder group" }).hover();

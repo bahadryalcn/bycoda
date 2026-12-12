@@ -88,8 +88,7 @@ async function assignTasks(page: Page) {
   await page.keyboard.press("Escape");
   // Selection checkboxes exist only in the list view; createSprint left the board view on.
   await page.getByRole("radio", { name: "List view", exact: true }).check();
-  await page.getByRole("button", { name: "More actions", exact: true }).first().click();
-  await page.getByRole("menuitemcheckbox", { name: "Select tasks", exact: true }).click();
+  await page.getByRole("button", { name: "Select tasks", exact: true }).click();
   await page.getByRole("checkbox", { name: "Select task: PC onboarding", exact: true }).check();
   await page.getByRole("checkbox", { name: "Select task: MacBook checkout", exact: true }).check();
   const planning = page.getByRole("region", { name: "Planning", exact: true });
@@ -331,8 +330,8 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       path: `${captures}/collection-${theme}-${width}.png`,
       animations: "disabled",
     });
-    await page.getByRole("button", { name: /^Sprint status:/ }).click();
-    await page.getByRole("option", { name: "Active", exact: true }).click();
+    const status = page.getByRole("region", { name: "Sprint status", exact: true });
+    await status.getByRole("button", { name: /^Active · / }).click();
     await expect(completed).toHaveCount(0);
     await active.getByRole("button", { name: /^Sprint 43/ }).click();
     await expect(page.getByRole("button", { name: "Edit sprint", exact: true })).toBeVisible();

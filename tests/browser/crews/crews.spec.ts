@@ -770,13 +770,13 @@ for (const theme of ["light", "dark"] as const) {
       "Data Engineer",
     );
     await team.getByRole("button", { name: /^Database Administrator \(DBA\) / }).click();
-    await expect(team.getByRole("textbox", { name: "Instructions", exact: true })).toHaveValue(
+    await expect(team.getByRole("combobox", { name: "Instructions", exact: true })).toHaveValue(
       /measured query performance/,
     );
     // Rows open in place: opening another member closes the first and nothing navigates away.
     await expect(team.getByRole("button", { name: "Back to team" })).toHaveCount(0);
     await team.getByRole("button", { name: /^Mobile Engineer / }).click();
-    await expect(team.getByRole("textbox", { name: "Instructions", exact: true })).toHaveValue(
+    await expect(team.getByRole("combobox", { name: "Instructions", exact: true })).toHaveValue(
       /lifecycle and connectivity behavior/,
     );
     await team
@@ -1470,7 +1470,7 @@ test("a long roster scrolls under an opaque header and keeps the footer actions"
   await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeInViewport();
   await expect(dialog.getByText("All changes saved", { exact: true })).toBeInViewport();
   await dialog.getByRole("button", { name: "UI", exact: true }).click();
-  await expect(dialog.getByRole("textbox", { name: "Instructions", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("combobox", { name: "Instructions", exact: true })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeInViewport();
   await expect(dialog.getByText("All changes saved", { exact: true })).toBeInViewport();
 });
@@ -1683,7 +1683,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .click();
     await expect(dialog.getByRole("textbox", { name: /^Handle/ })).toBeVisible();
     await dialog
-      .getByRole("textbox", { name: "Instructions", exact: true })
+      .getByRole("combobox", { name: "Instructions", exact: true })
       .scrollIntoViewIfNeeded();
     await shot("member-form");
     await shot("member-detail");
@@ -1784,7 +1784,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await member.scrollIntoViewIfNeeded();
     await shot("member-identity");
     await dialog
-      .getByRole("textbox", { name: "Instructions", exact: true })
+      .getByRole("combobox", { name: "Instructions", exact: true })
       .scrollIntoViewIfNeeded();
     await shot("member-form");
     // Reviews load when the member's More options first open.
