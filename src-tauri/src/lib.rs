@@ -418,12 +418,17 @@ fn webview_debug_context(mut context: tauri::Context<tauri::Wry>) -> tauri::Cont
     context
 }
 
+// Each macro expansion embeds a macOS Info.plist symbol. Both startup paths must share it.
+fn desktop_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 pub fn run() {
     #[cfg(windows)]
     windows::initialize().expect("Failed to initialize Windows process safety");
     #[cfg(debug_assertions)]
     if demo::requested() {
-        return demo::run(webview_debug_context(tauri::generate_context!()));
+        return demo::run(webview_debug_context(desktop_context()));
     }
     let builder = tauri::Builder::default();
     let builder = builder.on_permission_request(system_permissions::webview_permissions::handle);
@@ -1112,7 +1117,7 @@ pub fn run() {
             project_logo::detect::detect_project_logo,
         ])
         .build(window_glass_state::apply_to_context(webview_debug_context(
-            package_smoke::context(debug_profile::context(tauri::generate_context!()))
+            package_smoke::context(debug_profile::context(desktop_context()))
                 .expect("invalid isolated package smoke profile"),
         )))
         .expect("error while building bycoda");

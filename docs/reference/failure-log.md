@@ -75,6 +75,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### A second desktop entry point duplicates the macOS property list
+
+- **What happened:** The debug demo expanded `tauri::generate_context!` separately. Both expansions defined `_EMBED_INFO_PLIST` in the macOS test build.
+- **Rule:** Use the shared `desktop_context()` function for each startup path. Check the macOS build even when Windows tests pass.
+
 ### A short composer test requires Send to be clipped
 
 - **What happened:** The compact layout kept Send visible at 400 × 200, but the test required it to start outside the viewport. The notice stack had shrunk to a third of the Goal button, so keyboard focus could never reveal the whole button.
