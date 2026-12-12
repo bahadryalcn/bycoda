@@ -160,8 +160,26 @@ export function analyzeBackdropPixels(
   };
 }
 
+// All six patterns share the same fade and leave the middle third unpainted.
+const edgeStats: BackdropStats = {
+  kind: "live",
+  meanLuminance: 0.07,
+  p10Luminance: 0.02,
+  p90Luminance: 0.2,
+  readingLuminance: 0.05,
+  busyness: 0.16,
+  readingBusyness: 0.06,
+  dominantChroma: 0.1,
+};
+
 /** Built-in live scene descriptors: avoids canvas pixel reads while calibrating chat legibility. */
 export const LIVE_SCENE_BACKDROP_STATS: Record<Exclude<LiveBackground, "none">, BackdropStats> = {
+  trace: edgeStats,
+  contour: edgeStats,
+  flux: edgeStats,
+  orbit: edgeStats,
+  hive: edgeStats,
+  helix: edgeStats,
   threads: {
     kind: "live",
     meanLuminance: 0.08,

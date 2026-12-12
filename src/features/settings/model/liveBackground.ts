@@ -13,21 +13,7 @@ export const LIVE_BACKGROUND_KEY = "bycoda.liveBackground.v1";
 export const LIVE_BACKGROUND_INTENSITY_KEY = "bycoda.liveBackgroundIntensity.v1";
 export const LIVE_BACKGROUND_CHANGE_EVENT = "bycoda:livebackgroundchange";
 
-export type LiveBackground =
-  | "none"
-  | "threads"
-  | "silk"
-  | "dark-veil"
-  | "soft-aurora"
-  | "floating-lines"
-  | "neural-tree"
-  | "latent-face"
-  | "code-visage"
-  | "serene-face"
-  | "thought-weaver"
-  | "ascii-mask"
-  | "dot-grid"
-  | "code-rain";
+export type LiveBackground = (typeof APPEARANCE_CHOICES.liveScene)[number];
 
 export const LIVE_BACKGROUNDS: readonly LiveBackground[] = APPEARANCE_CHOICES.liveScene;
 
@@ -85,6 +71,18 @@ export function liveBackgroundLabel(value: LiveBackground): string {
       return t("Dot grid");
     case "code-rain":
       return t("Code rain");
+    case "trace":
+      return "Trace";
+    case "contour":
+      return "Contour";
+    case "flux":
+      return "Flux";
+    case "orbit":
+      return "Orbit";
+    case "hive":
+      return "Hive";
+    case "helix":
+      return "Helix";
   }
 }
 
@@ -118,6 +116,18 @@ export function liveBackgroundDescription(value: LiveBackground): string {
       return t("A grid of dots that ripples outward while the AI replies.");
     case "code-rain":
       return t("Flickering characters drift down behind the conversation.");
+    case "trace":
+      return t("Light travels along circuit traces.");
+    case "contour":
+      return t("Contour lines slowly expand and contract.");
+    case "flux":
+      return t("Tiny needles turn with the current.");
+    case "orbit":
+      return t("Lights glide along elliptical orbits.");
+    case "hive":
+      return t("Clusters of hexagons light up as the AI replies.");
+    case "helix":
+      return t("A double helix of dots turns slowly.");
   }
 }
 

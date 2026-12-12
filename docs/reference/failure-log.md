@@ -236,6 +236,12 @@ existing chat, set `remoteSessionStarted` and seed the session store with its
 workspace identity or retained worktree path. The draft path reads creation
 policy before a workspace has been selected.
 
+### Live background checks
+
+Changing every cell at once exceeded the reply pixel budget. Keep the grid
+fixed and light only local groups. Group picker reload checks by scene family
+so adding options keeps full persistence coverage within the test timeout.
+
 ### A transcript fixture had the wrong subagent approval and window state
 
 A pending approval on a parent tool call renders an approval card. Model a

@@ -36,6 +36,8 @@ export const APPEARANCE_RANGES = {
   transcriptChromeInk: { min: 50, max: 100 },
 } as const;
 
+export const EDGE_SCENES = ["trace", "contour", "flux", "orbit", "hive", "helix"] as const;
+
 /** Enumerated choices a generated theme may set; drift tests check each against its normalizer. */
 export const APPEARANCE_CHOICES = {
   diffPalette: ["default", "colorblind", "high-contrast"],
@@ -56,6 +58,7 @@ export const APPEARANCE_CHOICES = {
     "ascii-mask",
     "dot-grid",
     "code-rain",
+    ...EDGE_SCENES,
   ],
   crewTheme: ["classic", "star-wars", "lotr", "matrix"],
   workingMascot: ["follow-crew", "off", "classic", "star-wars", "lotr", "matrix"],

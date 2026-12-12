@@ -431,6 +431,12 @@ describe("appearance workbench preview", () => {
       "ascii-mask",
       "dot-grid",
       "code-rain",
+      "trace",
+      "contour",
+      "flux",
+      "orbit",
+      "hive",
+      "helix",
     ] as const;
     const tints = scenes.map(
       (scene) =>

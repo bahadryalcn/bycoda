@@ -11,7 +11,8 @@ async function openLiveLayer(page: Page) {
     .click();
 }
 
-const effects = [
+const edgeScenes = ["trace", "contour", "flux", "orbit", "hive", "helix"] as const;
+const otherScenes = [
   "neural-tree",
   "latent-face",
   "code-visage",
@@ -21,6 +22,7 @@ const effects = [
   "dot-grid",
   "code-rain",
 ] as const;
+const effects = [...otherScenes, ...edgeScenes] as const;
 /** Code figures leave the pane untouched at rest and only appear while a reply streams. */
 const restsEmpty: readonly string[] = ["latent-face", "code-visage", "serene-face"];
 const preferenceKey = "bycoda.liveBackground.v1";
@@ -102,7 +104,8 @@ for (const theme of ["dark", "light"]) {
       );
       const pane = page.locator("[data-preview-pane]");
       const canvas = pane.locator("[data-live-background-rail] canvas");
-      for (const width of [390, 768, 1440]) {
+      const edgeScene = edgeScenes.some((name) => name === effect);
+      for (const width of edgeScene ? [390, 800, 1280, 1440] : [390, 768, 1440]) {
         await page.setViewportSize({ width, height: 1100 });
         {
           // Every scene fills the pane, including narrow and full-width chats.
@@ -120,6 +123,18 @@ for (const theme of ["dark", "light"]) {
           );
           expect(artwork!.y).toBeCloseTo(paneBox!.y, 0);
           expect(artwork!.height).toBeCloseTo(paneBox!.height, 0);
+          if (edgeScene) {
+            const bands = await canvas.evaluate((el: HTMLCanvasElement) => {
+              const ctx = el.getContext("2d")!;
+              const third = Math.floor(el.width / 3);
+              return [0, 1, 2].map((index) =>
+                ctx
+                  .getImageData(index * third, 0, third, el.height)
+                  .data.some((v, i) => i % 4 === 3 && v > 2),
+              );
+            });
+            expect(bands).toEqual([true, false, true]);
+          }
           // Behind the reading column, never over it.
           const rail = pane.locator("[data-live-background-rail]");
           expect(await rail.evaluate((el) => getComputedStyle(el).zIndex)).toBe("-1");
@@ -164,36 +179,42 @@ test("none leaves both artwork and chat clear", async ({ page }) => {
   await expect(page.locator("[data-preview-pane] canvas")).toHaveCount(0);
 });
 
-test("the scene picker persists canonical scenes and supports keyboard selection", async ({
-  page,
-}) => {
+async function openPicker(page: Page) {
+  await page
+    .getByRole("tablist", { name: "Appearance", exact: true })
+    .getByRole("tab", { name: "Background", exact: true })
+    .click();
+  await openLiveLayer(page);
+  return page.getByRole("radiogroup", { name: "Live background scene", exact: true });
+}
+
+for (const group of [["none", ...ambientEffects], otherScenes, edgeScenes]) {
+  test(`the scene picker persists ${group.join(", ")} across reloads`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/tests/browser/settings/settings.html?section=appearance&lang=en");
+    const radios = (await openPicker(page)).getByRole("radio");
+    for (const effect of group) {
+      const radio = radios.nth(sceneChoices.indexOf(effect));
+      await radio.click();
+      await expect
+        .poll(() => page.evaluate((key) => localStorage.getItem(key), preferenceKey))
+        .toBe(effect);
+      await page.reload();
+      await openPicker(page);
+      await expect(radio).toBeChecked();
+    }
+  });
+}
+
+test("the scene picker supports keyboard selection", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/settings/settings.html?section=appearance&lang=en");
-  // The scene picker lives in the collapsed "Live" layer of the Background tab; a reload
-  // returns to the default tab with every layer closed.
-  const openPicker = async () => {
-    await page
-      .getByRole("tablist", { name: "Appearance", exact: true })
-      .getByRole("tab", { name: "Background", exact: true })
-      .click();
-    await openLiveLayer(page);
-  };
-  await openPicker();
-  const picker = page.getByRole("radiogroup", { name: "Live background scene", exact: true });
+  const picker = await openPicker(page);
   const radios = picker.getByRole("radio");
   await expect(radios).toHaveCount(sceneChoices.length);
   await expect(picker.getByRole("radio", { name: /prism|scanner|hyperspeed|glitch/i })).toHaveCount(
     0,
   );
-  for (const [index, effect] of sceneChoices.entries()) {
-    await radios.nth(index).click();
-    await expect
-      .poll(() => page.evaluate((key) => localStorage.getItem(key), preferenceKey))
-      .toBe(effect);
-    await page.reload();
-    await openPicker();
-    await expect(radios.nth(index)).toBeChecked();
-  }
   await radios.last().focus();
   await radios.last().press("ArrowRight");
   await expect(radios.nth(0)).toBeFocused();
@@ -239,15 +260,11 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    await page
-      .getByRole("tablist", { name: "Appearance", exact: true })
-      .getByRole("tab", { name: "Background", exact: true })
-      .click();
-    await openLiveLayer(page);
-    const picker = page.getByRole("radiogroup", { name: "Live background scene", exact: true });
+    const picker = await openPicker(page);
     await expect(picker).toBeVisible();
     await expect(picker.getByRole("radio")).toHaveCount(sceneChoices.length);
-    await page.screenshot({
+    await expect(picker.locator("img")).toHaveCount(sceneChoices.length - 1);
+    await picker.screenshot({
       path: `temp/verification/component-families/scene-strip-${theme}-${width}.png`,
     });
   });

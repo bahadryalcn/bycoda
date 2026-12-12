@@ -303,6 +303,12 @@ function liveTint(
     "ascii-mask": `radial-gradient(ellipse at 45% 55%, ${glow}, transparent 50%)`,
     "dot-grid": `radial-gradient(circle at 22% 24%, ${shade}, transparent 58%)`,
     "code-rain": `linear-gradient(180deg, ${glow}, ${shade} 35%, transparent 90%)`,
+    trace: `linear-gradient(90deg, ${glow}, transparent 25%, transparent 75%, ${shade})`,
+    contour: `radial-gradient(ellipse at 0% 100%, ${glow}, transparent 32%), radial-gradient(ellipse at 100% 0%, ${shade}, transparent 32%)`,
+    flux: `radial-gradient(ellipse at 8% 60%, ${shade}, transparent 26%), radial-gradient(ellipse at 92% 40%, ${glow}, transparent 26%)`,
+    orbit: `radial-gradient(ellipse at 0% 100%, transparent 8%, ${glow} 18%, transparent 30%)`,
+    hive: `radial-gradient(circle at 90% 20%, ${glow}, transparent 24%), radial-gradient(circle at 5% 70%, ${shade}, transparent 22%)`,
+    helix: `linear-gradient(80deg, transparent, ${glow} 12%, transparent 28%, transparent 72%, ${shade} 88%, transparent)`,
   } satisfies Record<Exclude<LiveScene, "none">, string>;
   return tints[scene];
 }
