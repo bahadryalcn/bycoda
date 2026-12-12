@@ -254,6 +254,8 @@ describe("refusal diagnostics", () => {
       reason: "no-carried-request",
       next: expect.stringContaining("restate"),
     });
+    if (!job || !("next" in job) || !session || !("next" in session))
+      throw new Error("Expected both refusals to explain the next step");
     expect(job?.next).toBe(session?.next);
     expect(createSession(speech, speech)).toMatchObject({ reason: "no-carried-request" });
   });

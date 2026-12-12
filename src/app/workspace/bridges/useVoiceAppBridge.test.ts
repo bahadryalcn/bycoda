@@ -55,7 +55,7 @@ vi.mock("../../../features/sessions/data/sessionStore", async (importOriginal) =
 const standingConsentMock = vi.hoisted(() => ({
   read: vi.fn(async (_environmentId?: string) => ({
     fullAccess: false,
-    excludes: (_key: string) => true,
+    excludes: (_key: string): boolean => true,
   })),
 }));
 vi.mock("../../../features/assistant/public/standingConsent", () => ({
@@ -821,6 +821,7 @@ describe("voice autonomy per-tool consent and remote session targeting", () => {
       // A remote Host without an environment id cannot borrow local standing permission.
       remoteBridgeMock.featureHost.mockResolvedValueOnce({
         machine: { id: "remote-m1", environmentId: "" },
+        projectId: "remote-proj-1",
       });
       standingConsentMock.read.mockClear();
       await value.workspace.execute("workspace.sessions.delete", {

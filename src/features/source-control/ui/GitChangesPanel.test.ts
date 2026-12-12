@@ -1810,17 +1810,16 @@ describe("GitChangesPanel loading and publication recovery", () => {
     vi.mocked(gitDiffIndex).mockResolvedValue(index());
     const render = (mode: "visible" | "hidden") =>
       root.render(
-        createElement(
-          Activity,
-          { mode },
-          createElement(GitChangesPanel, {
+        createElement(Activity, {
+          mode,
+          children: createElement(GitChangesPanel, {
             cwd: "/repo-retained-entry",
             enabled: true,
             onOpenFile: vi.fn(),
             onOpenAllChanges: vi.fn(),
             onOpenCommit: vi.fn(),
           }),
-        ),
+        }),
       );
     await act(async () => render("visible"));
     await act(async () =>
@@ -1980,7 +1979,7 @@ describe("GitChangesPanel loading and publication recovery", () => {
       root.render(
         createElement(
           PullRequestOpenContext.Provider,
-          { value: () => false },
+          { value: () => false as const },
           createElement(GitChangesPanel, {
             cwd: "/no-pr-session",
             enabled: true,

@@ -507,7 +507,10 @@ it("never sends another handoff after an uncertain one, even with changed argume
     .mockResolvedValueOnce('{"type":"tool","name":"submit_work","args":{"text":"Fix login"}}')
     .mockResolvedValueOnce(pendingWrite)
     .mockResolvedValueOnce("not json");
-  const execute = vi.fn(async () => ({ status: "uncertain", next: "Check the Room." }));
+  const execute = vi.fn(async (_name: string) => ({
+    status: "uncertain",
+    next: "Check the Room.",
+  }));
   const result = await converseWithAssistant(
     input({
       transcript: "Fix login",
@@ -556,7 +559,7 @@ it("never creates a quick note or automation as the cap handoff", async () => {
         }),
       )
       .mockResolvedValueOnce("not json");
-    const execute = vi.fn(async () => ({ ok: true }));
+    const execute = vi.fn(async (_name: string) => ({ ok: true }));
     const result = await converseWithAssistant(
       input({ maxToolCalls: 1, tools: handoffTools, execute }),
     );

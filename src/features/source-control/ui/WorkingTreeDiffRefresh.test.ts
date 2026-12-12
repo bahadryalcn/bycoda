@@ -59,6 +59,7 @@ function row(name: string, additions = 1) {
 type ViewModel = {
   id: string;
   emptyMessage?: string;
+  loadingLabel?: string;
   additions?: number;
   canStage?: boolean;
   canDiscard?: boolean;

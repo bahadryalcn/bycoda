@@ -33,7 +33,7 @@ vi.mock("../../account", () => ({
 vi.mock("../../../shared/ui/Modal", () => ({
   Modal: ({ children }: { children: unknown }) => children,
   ModalFooter: ({ children }: { children: unknown }) => children,
-  ModalActions: ({ start, children }: { start?: unknown; children?: unknown }) =>
+  ModalActions: ({ start, children }: { start?: React.ReactNode; children?: React.ReactNode }) =>
     createElement("div", { "data-modal-actions": "" }, start, children),
 }));
 vi.mock("../../connections/ui/ConnectionsSettings", () => ({ ConnectionsSettings: () => null }));

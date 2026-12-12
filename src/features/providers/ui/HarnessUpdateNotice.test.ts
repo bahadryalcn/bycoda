@@ -220,7 +220,7 @@ describe("HarnessUpdateNotice", () => {
       );
       const notice = document.body.querySelector('[aria-label="Harness updates"]')!;
       expect(notice.textContent).toContain("Harness update available");
-      await act(async () => notice.querySelector("article button")!.click());
+      await act(async () => notice.querySelector<HTMLButtonElement>("article button")!.click());
       const version = Array.from(notice.querySelectorAll("article span")).find(
         (element) => element.textContent === "2.0.18 → 2.0.26",
       );
@@ -331,7 +331,7 @@ describe("HarnessUpdateNotice", () => {
       // Failure surfaces inline error + Retry.
       bykitMock.installHostBykitUpdate.mockRejectedValueOnce(new Error("checksum mismatch"));
       const updateButton = () =>
-        Array.from(notice.querySelectorAll("article:last-of-type button")).find(
+        Array.from(notice.querySelectorAll<HTMLButtonElement>("article:last-of-type button")).find(
           (button) => button.textContent === "Update" || button.textContent === "Retry",
         )!;
       await act(async () => {
@@ -360,7 +360,9 @@ describe("HarnessUpdateNotice", () => {
       expect(notice.textContent).toContain("Updated to 0.4.9");
       expect(notice.textContent).not.toContain("Model discovery can be retried in Providers.");
       if (withHarness) {
-        await act(async () => notice.querySelector("article:first-of-type button")!.click());
+        await act(async () =>
+          notice.querySelector<HTMLButtonElement>("article:first-of-type button")!.click(),
+        );
         expect(document.body.querySelector('[aria-label="Harness updates"]')).toBeNull();
         expect(document.body.querySelector('[data-toast-tone="success"]')?.textContent).toContain(
           "Updated to 0.4.9",

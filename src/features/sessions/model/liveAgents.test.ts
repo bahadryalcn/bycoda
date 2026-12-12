@@ -317,8 +317,8 @@ describe("failed and usage-limited agents", () => {
     const failed = chat("/repo", {
       id: "failed",
       blocks: [
-        { id: "u1", role: "user", text: "Fix it", ts: 1 },
-        { id: "e1", role: "system", notice: "error", text: "Provider error", ts: 2 },
+        { id: "u1", role: "user", text: "Fix it" },
+        { id: "e1", role: "system", notice: "error", text: "Provider error" },
       ],
     });
     const limited = chat("/repo", {

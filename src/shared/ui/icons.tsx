@@ -96,7 +96,6 @@ import {
   ListEnd as LucideListEnd,
   ListFilter as LucideListFilter,
   ListTree as LucideListTree,
-  Loader as LucideLoader,
   KeyRound as LucideKeyRound,
   Lock as LucideLock,
   LockOpen as LucideLockOpen,
@@ -505,11 +504,6 @@ export const LayoutGrid = wrap(LucideLayoutGrid, "LayoutGrid");
 export const ListEnd = wrap(LucideListEnd, "ListEnd");
 export const ListFilter = wrap(LucideListFilter, "ListFilter");
 export const ListTree = wrap(LucideListTree, "ListTree");
-/**
- * @deprecated Pending state uses `Spinner` (`./Spinner`): token sizes, `currentColor` and a
- * reduced-motion fallback. A spinning icon with `animate-spin` ignores reduced motion.
- */
-export const Loader = wrap(LucideLoader, "Loader");
 /**
  * @deprecated Pending state uses `Spinner` (`./Spinner`), or `LoadingText` for a status line.
  */

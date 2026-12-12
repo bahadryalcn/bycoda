@@ -1233,8 +1233,8 @@ describe("phone realtime voice relay", () => {
       connect: () => {
         const fake = new EventEmitter() as EventEmitter & {
           readyState: number;
-          send: ReturnType<typeof vi.fn>;
-          close: ReturnType<typeof vi.fn>;
+          send: RelaySocket["send"];
+          close: RelaySocket["close"];
         };
         fake.readyState = 1;
         fake.send = vi.fn();
@@ -1347,7 +1347,7 @@ describe("phone realtime voice relay", () => {
       await relays.start(
         {
           threadId: "room-1",
-          provider: action === "provider switch" ? "grok" : "openai",
+          provider: action === "provider switch" ? "xai" : "openai",
         },
         context(),
       );

@@ -544,7 +544,7 @@ it("keeps collapsed workspace monogram icons full color while muting only the ro
       id: "wallet",
       name: "Wallet",
       collapsed: true,
-      color: "#2563eb",
+      customColor: "#2563eb",
       workspaceFile: "G:/wallet/wallet.code-workspace",
     },
   ]);

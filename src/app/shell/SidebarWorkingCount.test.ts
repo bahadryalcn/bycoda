@@ -469,8 +469,8 @@ it("shows the Organize with AI action for both local and remote projects", async
 it("keeps the All sessions project scope inside the View popover and clears it with Clear filters", async () => {
   props.lastSessionsOpen = true;
   props.recents = [
-    { path: "/workspace/alpha", name: "alpha" },
-    { path: "/workspace/beta", name: "beta" },
+    { path: "/workspace/alpha", openedAt: 2 },
+    { path: "/workspace/beta", openedAt: 1 },
   ];
   await render();
 

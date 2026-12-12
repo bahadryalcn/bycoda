@@ -2464,7 +2464,7 @@ describe("epic merging and work limits", () => {
     expect(f.turns).toHaveLength(4);
     for (const { input } of f.turns) {
       expect(input.attachments).toMatchObject([image]);
-      expect(readFileSync(input.attachments![0].path)).toEqual(bytes);
+      expect(readFileSync(input.attachments![0].path!)).toEqual(bytes);
     }
   });
   it("defaults newly planned epic tasks to the current checkout", async () => {

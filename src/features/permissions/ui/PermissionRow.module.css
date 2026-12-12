@@ -3,54 +3,33 @@
 .page {
   --permission-action-column: minmax(8rem, auto);
 }
-
-/* Trailing status badges and optional action button for a permission or file-access row. */
-.trailing {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--ui-space-2);
-  min-inline-size: 0;
-  max-inline-size: 100%;
-}
-
+.trailing,
 .badges,
 .actions {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--ui-space-2);
   min-inline-size: 0;
 }
-
+.trailing,
 .badges {
   flex-wrap: wrap;
-  justify-content: flex-end;
 }
-
-.actions {
-  flex-wrap: nowrap;
-  justify-content: flex-end;
+.trailing {
+  max-inline-size: 100%;
 }
-
 @container settings-row (inline-size >= 35rem) {
   .page .trailing {
     display: grid;
     grid-template-columns: minmax(0, auto) var(--permission-action-column);
-    align-items: center;
     justify-content: end;
     column-gap: var(--ui-space-3);
   }
-
   .page .trailing .badges {
     justify-self: end;
   }
-
-  .page .trailing .actions {
-    justify-self: stretch;
-  }
 }
-
 @container settings-row (inline-size < 35rem) {
   .trailing,
   .badges,

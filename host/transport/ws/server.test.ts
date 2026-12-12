@@ -901,9 +901,12 @@ describe("WebSocket read admission and safe disclosure", () => {
   it("expires a stuck query, aborts its work and releases a slot on a healthy socket", async () => {
     const abandoned = deferred<unknown>();
     let signal: AbortSignal | undefined;
+    let firstRequest = true;
     const dispatch = vi.fn<HostWebSocketOptions["dispatch"]>(async (_method, _params, context) => {
       signal = context.signal;
-      return dispatch.mock.calls.length === 1 ? abandoned.promise : [];
+      if (!firstRequest) return [];
+      firstRequest = false;
+      return abandoned.promise;
     });
     const host = await fixture({
       dispatch,

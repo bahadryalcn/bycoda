@@ -559,7 +559,7 @@ it("opens the automation linked by a chat on its own host and project", async ()
     machineId: "machine-local",
     environmentId: "env-local",
     projectId: "project-1",
-    resetFilters: true,
+    resetFilters: true as const,
   };
   await act(async () =>
     root.render(

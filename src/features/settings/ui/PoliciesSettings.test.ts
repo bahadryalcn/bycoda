@@ -28,9 +28,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function openPolicy(id = POLICIES[0].id) {
+async function openPolicy(id: (typeof POLICIES)[number]["id"] = POLICIES[0].id) {
   await act(async () =>
-    root.render(createElement(PoliciesSettings, { key: id, initialPolicyId: id })),
+    root.render(
+      createElement<{ initialPolicyId?: string }>(PoliciesSettings, {
+        key: id,
+        initialPolicyId: id,
+      }),
+    ),
   );
 }
 it("opens privacy by default and replaces the inline reader with each full offline document", async () => {

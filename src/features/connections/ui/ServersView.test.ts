@@ -256,6 +256,8 @@ it("prevents double-click connection when the target cannot connect", async () =
         onSelect: vi.fn(),
         onConnect,
         onMenu: vi.fn(),
+        onFavorite: vi.fn(),
+        onOrganize: vi.fn(),
       }),
     ),
   );
@@ -921,7 +923,7 @@ it("saves a custom color once after edits settle and flushes on dismiss", async 
   };
   vi.useFakeTimers();
   try {
-    updateServerMetadata.mockClear();
+    vi.mocked(updateServerMetadata).mockClear();
     act(() => type("#112233"));
     act(() => type("#445566"));
     expect(updateServerMetadata).not.toHaveBeenCalled();
@@ -981,6 +983,8 @@ it.each(["list", "cards"] as const)(
           onSelect: vi.fn(),
           onConnect: connect,
           onMenu: vi.fn(),
+          onFavorite: vi.fn(),
+          onOrganize: vi.fn(),
         }),
       );
     await act(async () => draw());
