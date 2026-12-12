@@ -75,6 +75,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### Inbox badge fixtures age out of the seen history
+
+- **What happened:** Fixed September records crossed the 90-day retention boundary. The badge test lost its baseline and failed even though muting still worked.
+- **Rule:** Pin the test clock near the fixture dates when checking badge and mute behavior. Test expiry separately.
+
 ### A macOS stop checks the directory lease too early
 
 - **What happened:** Shutdown removed `running.json` before the database closed. A single ownership check during that interval reported a failed stop.
