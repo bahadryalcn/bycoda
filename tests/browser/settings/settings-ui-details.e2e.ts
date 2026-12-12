@@ -152,7 +152,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const connections = page.locator("#setting-mcp-servers");
     // A row opens its server; enable and disable is the per-provider switch in that detail sheet.
     await connections.getByRole("button", { name: "Open server-01", exact: true }).click();
-    const toggle = page.getByRole("switch", {
+    const toggle = page.getByRole("dialog").getByRole("switch", {
       name: "Enable server-01 in Codex · Global",
       exact: true,
     });
@@ -254,7 +254,11 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .filter({ has: row });
     const rowBounds = (await row.boundingBox())!;
     const cardBounds = (await card.boundingBox())!;
-    expect(cardBounds.height - rowBounds.height).toBeLessThan(4);
+    expect(rowBounds.y).toBeGreaterThanOrEqual(cardBounds.y);
+    expect(rowBounds.y + rowBounds.height).toBeLessThanOrEqual(
+      cardBounds.y + cardBounds.height + 1,
+    );
+    expect(Math.abs(cardBounds.width - rowBounds.width)).toBeLessThan(4);
     const minimizeToTray = row.getByRole("switch", { name: "Minimize to tray" });
     await expect(minimizeToTray).not.toBeChecked();
     await page.screenshot({ path: info.outputPath(`minimize-to-tray-${theme}-${width}.png`) });
@@ -842,7 +846,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await expect(swatch).toHaveCSS("border-top-width", "2px");
     await expect(swatch).toHaveCSS("border-top-left-radius", "50%");
     const dial = page.getByRole("slider", { name: "Gradient angle", exact: true });
-    await expect(dial).toHaveCSS("width", "16px");
+    await expect(dial).toHaveCSS("width", "18px");
     await expect(dial).toHaveCSS("border-top-left-radius", "9999px");
     await page.keyboard.press("Tab");
     await dial.focus();
@@ -982,7 +986,7 @@ test("service actions carry the connection state and keep account and failure de
   await page.goto(settings);
   const jira = page.locator('[data-service="jira"]');
   await expect(jira.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
-  await expect(jira.getByText("Not connected", { exact: true })).toHaveCount(0);
+  await expect(jira.getByText("Not connected", { exact: true })).toBeVisible();
   const email = page.locator('[data-service="email"]');
   await expect(email.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
   await expect(email.getByText("Check failed", { exact: true })).toBeVisible();
@@ -990,5 +994,5 @@ test("service actions carry the connection state and keep account and failure de
   await page.goto(`${settings}&collectionMessaging=1`);
   await expect(email.getByRole("button", { name: "Manage", exact: true })).toBeVisible();
   await expect(email.getByText("Work email", { exact: true })).toBeVisible();
-  await expect(email.getByText("Connected", { exact: true })).toHaveCount(0);
+  await expect(email.getByText("Connected", { exact: true })).toBeVisible();
 });

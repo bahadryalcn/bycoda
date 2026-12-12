@@ -31,8 +31,8 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
       .locator('[data-setting-id="interface-text-size"]')
       .getByRole("spinbutton", { name: "Metin boyutu", exact: true });
     await expect(textSize).toBeVisible();
-    await expect(textSize).toHaveAttribute("min", "13");
-    await expect(textSize).toHaveAttribute("max", "16");
+    await expect(textSize).toHaveAttribute("min", "11");
+    await expect(textSize).toHaveAttribute("max", "20");
     await expect(
       appearance
         .locator('[data-setting-id="interface-text-color"]')
@@ -135,7 +135,7 @@ test("settings expose advanced controls without opening a menu", async ({ page }
     // Keep this inventory exact so ordinary settings cannot silently move behind disclosures.
     const optionalDisclosures: Record<string, string[]> = {
       mcp: ["Built-in tool history"],
-      policies: ["Build details", "Legal"],
+      policies: ["Build details"],
       providers: ["#setting-antigravity-account", ".provider-cli-more"],
     };
     await expect

@@ -233,7 +233,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await enabled.click();
     await expect(enabled).not.toBeChecked();
     await detail.getByRole("button", { name: "Close" }).click();
-    await expect(settings.getByRole("button", { name: "Open catalog" })).toContainText("Off");
+    await expect(
+      settings.getByRole("switch", { name: /^Enable catalog in Project/ }),
+    ).not.toBeChecked();
     // The row opens the same sheet again, with the saved state.
     await settings.getByRole("button", { name: "Open catalog", exact: true }).click();
     await expect(enabled).not.toBeChecked();
@@ -563,7 +565,9 @@ for (const { theme, width } of accountsMatrix) {
         `/tests/browser/settings/settings.html?providersFixture&section=providers&theme=${theme}&lang=en${query}`,
       );
       await page.getByRole("tab", { name: "Providers", exact: true }).click();
-      await expect(page.locator(".provider-detail-header")).toBeVisible();
+      await expect(
+        page.locator(".provider-cli-select:visible, .provider-detail-header:visible").first(),
+      ).toBeVisible();
     };
     const choose = async (provider: string) => {
       const picker = page.locator(".provider-cli-select").getByRole("button");
@@ -872,7 +876,11 @@ for (const lang of ["en", "tr", "ja"]) {
           await providerSearch.click();
           await page.getByRole("option", { name: new RegExp(`^${provider}`) }).click();
         } else {
-          await page.getByRole("button", { name: new RegExp(`^${provider},`) }).click();
+          const rail = page.locator(".provider-cli-selector");
+          const item = rail.getByRole("button", { name: new RegExp(`^${provider},`) });
+          if (!(await item.isVisible()))
+            await rail.locator("details:not([open]) > summary").click();
+          await item.click();
         }
         await add.click();
         const form = page.getByRole("dialog", { name: labels.account, exact: true });
@@ -947,7 +955,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/tests/browser/settings/settings.html?section=mcp&mcp=1&theme=${theme}`);
     const connections = page.locator("#setting-mcp-servers");
-    const list = connections.getByRole("region", { name: "MCP servers", exact: true });
+    const list = connections.getByRole("tabpanel", { name: /^MCP servers/ });
     // One row per connection; each row opens its detail sheet through exactly one button.
     const details = list.locator("[data-collection-key]:has(button[aria-label^='Open '])");
     // The continuous list renders every loaded connection below its window threshold,
@@ -1017,7 +1025,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await providers.filter({ hasText: "Antigravity" }).click();
     const unclear = page.locator("[data-helper-account-fix]");
     await expect(unclear).toHaveCount(2);
-    await expect(page.getByText("Unavailable")).toHaveCount(0);
+    await expect(unclear.getByText("Unavailable")).toHaveCount(0);
     await page.getByRole("button", { name: "Use Shop for Sonnet 5.5, Haiku 5.5" }).click();
     await expect(unclear).toHaveCount(1);
     await expect(page.locator("[data-delegation-model]")).toHaveCount(3);

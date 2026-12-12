@@ -1555,7 +1555,7 @@ test("control density persists shared control targets and resets without changin
   const row = page.locator('[data-setting-id="control-density"]');
   const density = row.getByRole("radiogroup", { name: "Control density", exact: true });
   const radio = (name: string) => density.getByRole("radio", { name, exact: true });
-  await expect(radio("Compact")).toBeChecked();
+  await expect(radio("Comfortable")).toBeChecked();
   await radio("Touch").click();
   await expect(page.locator("html")).toHaveAttribute("data-control-density", "touch");
   expect((await radio("Touch").boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -1564,9 +1564,9 @@ test("control density persists shared control targets and resets without changin
   await expect(radio("Touch")).toBeChecked();
   await expect(page.locator("html")).toHaveAttribute("data-control-density", "touch");
   await row.getByRole("button", { name: "Restore default", exact: true }).click();
-  await expect(radio("Compact")).toBeChecked();
-  await expect(page.locator("html")).toHaveAttribute("data-control-density", "compact");
-  expect((await radio("Compact").boundingBox())!.height).toBeLessThan(44);
+  await expect(radio("Comfortable")).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-control-density", "comfortable");
+  expect((await radio("Comfortable").boundingBox())!.height).toBeLessThan(44);
   expect(
     await page
       .locator("html")

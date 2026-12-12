@@ -7,47 +7,52 @@ const captures = join(process.cwd(), "temp/verification/2026-10-24-voice-setup")
 const recoveryCaptures = join(process.cwd(), "temp/verification/voice-setup-recovery");
 
 async function assertVoiceRows(region: Locator) {
-  const problems = await region.evaluate((root) => {
-    const issues: string[] = [];
-    const bounds = root.getBoundingClientRect();
-    for (const row of root.querySelectorAll<HTMLElement>(".settings-row")) {
-      const box = row.getBoundingClientRect();
-      if (!box.width || !box.height || !row.checkVisibility()) continue;
-      const name = row.dataset.settingId ?? row.textContent?.trim().slice(0, 40);
-      if (box.left < bounds.left - 1 || box.right > bounds.right + 1)
-        issues.push(`${name}: row outside content`);
-      const label = row.querySelector(":scope > .settings-row-label")?.getBoundingClientRect();
-      const control = row.querySelector(":scope > .settings-row-control")?.getBoundingClientRect();
-      if (
-        label &&
-        control &&
-        Math.min(label.right, control.right) > Math.max(label.left, control.left) + 1 &&
-        Math.min(label.bottom, control.bottom) > Math.max(label.top, control.top) + 1
-      )
-        issues.push(`${name}: overlapping label and control`);
-      for (const field of row.querySelectorAll<HTMLElement>(
-        "button,input,textarea,[role='radiogroup']",
-      )) {
-        const rect = field.getBoundingClientRect();
+  const problems = () =>
+    region.evaluate((root) => {
+      const issues: string[] = [];
+      const bounds = root.getBoundingClientRect();
+      for (const row of root.querySelectorAll<HTMLElement>(".settings-row")) {
+        const box = row.getBoundingClientRect();
+        if (!box.width || !box.height || !row.checkVisibility()) continue;
+        const name = row.dataset.settingId ?? row.textContent?.trim().slice(0, 40);
+        if (box.left < bounds.left - 1 || box.right > bounds.right + 1)
+          issues.push(`${name}: row outside content`);
+        const label = row.querySelector(":scope > .settings-row-label")?.getBoundingClientRect();
+        const control = row
+          .querySelector(":scope > .settings-row-control")
+          ?.getBoundingClientRect();
         if (
-          !rect.width ||
-          !rect.height ||
-          getComputedStyle(field).opacity === "0" ||
-          !field.checkVisibility()
+          label &&
+          control &&
+          Math.min(label.right, control.right) > Math.max(label.left, control.left) + 1 &&
+          Math.min(label.bottom, control.bottom) > Math.max(label.top, control.top) + 1
         )
-          continue;
-        if (
-          rect.left < box.left - 1 ||
-          rect.right > box.right + 1 ||
-          rect.top < box.top - 1 ||
-          rect.bottom > box.bottom + 1
-        )
-          issues.push(`${name}: ${field.getAttribute("aria-label") ?? field.tagName} outside row`);
+          issues.push(`${name}: overlapping label and control`);
+        for (const field of row.querySelectorAll<HTMLElement>(
+          "button,input,textarea,[role='radiogroup']",
+        )) {
+          const rect = field.getBoundingClientRect();
+          if (
+            !rect.width ||
+            !rect.height ||
+            getComputedStyle(field).opacity === "0" ||
+            !field.checkVisibility({ visibilityProperty: true })
+          )
+            continue;
+          if (
+            rect.left < box.left - 1 ||
+            rect.right > box.right + 1 ||
+            rect.top < box.top - 1 ||
+            rect.bottom > box.bottom + 1
+          )
+            issues.push(
+              `${name}: ${field.getAttribute("aria-label") ?? field.tagName} outside row`,
+            );
+        }
       }
-    }
-    return issues;
-  });
-  expect(problems).toEqual([]);
+      return issues;
+    });
+  await expect.poll(problems).toEqual([]);
 }
 
 /** The one-word status in the Setup row. */
@@ -102,9 +107,13 @@ for (const { theme, width } of themeByWidth([1280, 800, 560], "dark")) {
       await capture(name);
     }
     // Speaking appearance offers an Orb too; this is the last option of the visual style chooser.
-    const last = region
-      .locator('[data-setting-id="voice-visual-style"]')
-      .getByRole("radio", { name: "Orb", exact: true });
+    const style = region.locator('[data-setting-id="voice-visual-style"]');
+    const picker = style.getByRole("button", { name: /^Visual style:/ });
+    const collapsed = await picker.isVisible();
+    if (collapsed) await picker.click();
+    const last = collapsed
+      ? page.getByRole("option", { name: "Orb", exact: true })
+      : style.getByRole("radio", { name: "Orb", exact: true });
     await last.scrollIntoViewIfNeeded();
     expect(
       await last.evaluate((element) => {
@@ -113,6 +122,7 @@ for (const { theme, width } of themeByWidth([1280, 800, 560], "dark")) {
         return !!hit && (hit === element || element.contains(hit));
       }),
     ).toBe(true);
+    if (collapsed) await page.keyboard.press("Escape");
     await region.getByRole("button", { name: /^Reply voice:/ }).click();
     await expect(page.getByRole("listbox")).toBeVisible();
     const popup = (await page.getByRole("listbox").boundingBox())!;
@@ -166,6 +176,7 @@ for (const { theme, width } of themeByWidth([1280, 800, 560], "dark")) {
     await region.getByRole("button", { name: "Assistant settings", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: /^Settings/ });
     await expect(dialog).toBeVisible();
+    await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
     await expect(
       dialog.getByRole("textbox", { name: "Assistant name", exact: true }),
     ).toBeVisible();
@@ -180,8 +191,8 @@ for (const { theme, width } of themeByWidth([1280, 800, 560], "dark")) {
       dialog.getByRole("switch", { name: "Physical input", exact: true }),
     ).not.toBeVisible();
     await capture("assistant-access");
-    // The 24/7 readiness checklist is a closed fold on the Advanced tab.
-    await dialog.getByRole("tab", { name: "Advanced", exact: true }).click();
+    // The 24/7 readiness checklist is a closed fold on the Work tab.
+    await dialog.getByRole("tab", { name: "Work", exact: true }).click();
     await dialog.locator("summary").filter({ hasText: "Ready for 24/7" }).click();
     const footer = dialog.getByRole("button", { name: "Save", exact: true });
     await expect(footer).toBeVisible();
@@ -342,10 +353,9 @@ for (const { theme, width } of themeByWidth([390, 800, 1280])) {
     const saved = await page.evaluate(() => localStorage.getItem("bycoda.voice"));
     await expect(group.getByRole("button", { name: /^Wait before replying:/ })).toBeVisible();
     await expect(group.getByRole("switch", { name: "Memory", exact: true })).toBeVisible();
-    const visualStyle =
-      width === 390
-        ? group.getByRole("button", { name: /^Visual style:/ })
-        : group.getByRole("radiogroup", { name: "Visual style", exact: true });
+    const visualStyle = group
+      .getByRole("button", { name: /^Visual style:/ })
+      .or(group.getByRole("radiogroup", { name: "Visual style", exact: true }));
     await expect(visualStyle).toBeVisible();
     await expect(group.getByRole("radiogroup", { name: "Processing", exact: true })).toBeVisible();
     // Settings owns an inner scroller: viewport captures at both ends show every row.

@@ -156,11 +156,10 @@ test("Turkish policies and usage limits remain usable at intermediate widths", a
   for (const width of [1280, 768]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/tests/browser/settings/settings.html?section=policies&theme=dark&lang=tr");
-    await page.getByText("Yasal belgeler", { exact: true }).click();
     await expect(
       page
-        .locator(".policies-settings")
-        .getByRole("button", { name: "Politika belgeleri: Gizlilik politikası", exact: true }),
+        .getByRole("region", { name: "Yasal belgeler", exact: true })
+        .getByRole("button", { name: "Aç: Gizlilik politikası", exact: true }),
     ).toBeVisible();
     const categoryPicker = page.locator(".bycoda-settings-category-picker");
     if (await categoryPicker.isVisible()) {
