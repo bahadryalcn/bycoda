@@ -244,19 +244,19 @@ test("native Goal states preserve drafts and long objectives remain readable", a
       path: testInfo.outputPath("native-goal-dark-800-rtl-200pct-equivalent.png"),
       scale: "device",
     });
-    // Intentionally too short for the stack: the composer must scroll, and focus plus scrolling
-    // must still reach Send and the Goal without moving the transcript.
+    // At minimal height Send may already fit. Both controls must remain reachable
+    // by keyboard even when their combined height exceeds the dock.
     await zoomPage.setViewportSize({ width: 400, height: 200 });
     await composer.evaluate((node) => {
       node.scrollTop = 0;
     });
-    expect(await composer.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
-    await expect(send).not.toBeInViewport({ ratio: 1 });
-    await send.blur();
+    await zoomGoal.focus();
+    await expect(zoomGoal).toBeFocused();
+    await expect(zoomGoal).toBeInViewport({ ratio: 1 });
     await send.focus();
     await expect(send).toBeFocused();
     await expect(send).toBeInViewport({ ratio: 1 });
-    expect(await composer.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+    await expect(zoomBox).toHaveValue(draft);
     expect(await body.evaluate((node) => node.scrollTop)).toBe(0);
     // The Goal lives in the scrolling composer stack and stays reachable by scrolling back up.
     await zoomGoal.scrollIntoViewIfNeeded();
@@ -264,6 +264,7 @@ test("native Goal states preserve drafts and long objectives remain readable", a
     // ...and back down: scrolling alone, without focus, reaches Send again.
     await send.scrollIntoViewIfNeeded();
     await expect(send).toBeInViewport({ ratio: 1 });
+    expect(await body.evaluate((node) => node.scrollTop)).toBe(0);
   } finally {
     await zoomContext.close();
   }

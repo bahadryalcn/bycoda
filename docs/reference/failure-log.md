@@ -75,6 +75,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## CI
 
+### A short composer test requires Send to be clipped
+
+- **What happened:** The compact layout kept Send visible at 400 × 200, but the test required it to start outside the viewport. The notice stack had shrunk to a third of the Goal button, so keyboard focus could never reveal the whole button.
+- **Rule:** Keep room for one row of controls in the notice stack. Focus Goal and Send in turn. Check full visibility, the preserved draft and the transcript position. Allow both controls to fit.
+
 ### Browser tests expect a disclosure for short errors
 
 - **What happened:** The shared error notice began rendering short reasons directly, but several browser tests still waited for a Details button.
