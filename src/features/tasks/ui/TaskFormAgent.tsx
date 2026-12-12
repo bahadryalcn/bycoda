@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { useT } from "../../../shared/i18n";
 import { carryCrossDelegation } from "../../../shared/model/host-contracts/delegation";
-import { TextareaField } from "../../../shared/ui/TextareaField";
+import { WorkflowPrompt } from "../public/WorkflowPrompt";
 import {
   isRemoteProvider,
   REMOTE_PROVIDERS,
@@ -130,17 +130,15 @@ export function TaskReviewerFields({ draft, update }: { draft: TaskDraft; update
         />
       </TaskFormRow>
       <TaskFormRow label={t("Reviewer instructions")}>
-        <TextareaField
+        <WorkflowPrompt
           label={t("Reviewer instructions")}
-          hideLabel
-          rows={2}
+          minRows={2}
           maxLength={8000}
           disabled={!reviewer}
           placeholder={reviewer ? t("Optional") : t("Choose a reviewer model")}
           value={reviewer?.instructions ?? ""}
-          onChange={(event) => {
-            if (reviewer)
-              update("reviewerConfig", { ...reviewer, instructions: event.target.value });
+          onChange={(instructions) => {
+            if (reviewer) update("reviewerConfig", { ...reviewer, instructions });
           }}
         />
       </TaskFormRow>

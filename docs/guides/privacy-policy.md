@@ -202,6 +202,10 @@ The optional YouTube integration uses YouTube API Services. [Google's Privacy Po
 
 Connecting an email account (Gmail through Google sign-in or an app password, or any IMAP/SMTP server) or a Slack workspace lets bycoda list your conversations, show messages in the Messages view and send a reply when you press Send. Sign-in happens in your browser; the resulting tokens or passwords are stored in local application data on your device and are never shown in the interface. Messages, contacts and tokens are exchanged directly between your device and Google, Slack or your mail server. They are not sent to the maintainer or to any bycoda server, including when you use a bycoda account. bycoda does not mark email as read.
 
+For faster reopening, bycoda can keep encrypted Mail and Slack summaries and recently opened messages on this device for up to 14 days. The system credential store protects the encryption key. These copies exclude attachment bytes and inline images. Disconnecting the account removes its copies. See [Refresh and local copies](integrations.md#refresh-and-local-copies) to disable disk caching.
+
+When you open Messages on a paired phone, your computer's Host passes account labels and identities, conversation text, attachment names and sizes, and replies between the devices. Provider credentials stay on the desktop. The Host keeps message payloads in memory for delivery and stores job receipts without message text. Recent conversations on the phone are held in memory.
+
 bycoda's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Gmail data is used only to provide the Messages feature you request; it is not used for advertising, not sold or transferred to others, not read by people, and not used to train AI models.
 
 The Mail reader displays embedded images from the message and blocks remote image

@@ -62,6 +62,7 @@ pub(super) struct Conn {
     buf: Vec<u8>,
     start: usize,
     deadline: Instant,
+    read_timeout: Duration,
     host: String,
 }
 
@@ -145,6 +146,7 @@ impl Conn {
             buf: Vec::new(),
             start: 0,
             deadline,
+            read_timeout: IO_TIMEOUT,
             host: host.to_string(),
         };
         if tls {
@@ -212,6 +214,24 @@ impl Conn {
         }
     }
 
+    pub(super) fn cancellation_socket(&self) -> Result<TcpStream, String> {
+        self.stream
+            .as_ref()
+            .ok_or("The connection is closed.")?
+            .socket()
+            .try_clone()
+            .map_err(|err| self.io_error(err))
+    }
+
+    pub(super) fn idle_timeout(&mut self, active: bool) {
+        self.read_timeout = if active {
+            Duration::from_secs(15 * 60)
+        } else {
+            IO_TIMEOUT
+        };
+        self.deadline = Instant::now() + self.read_timeout;
+    }
+
     fn fill(&mut self) -> Result<(), String> {
         self.check_deadline()?;
         // Drop consumed bytes so a long FETCH response does not accumulate in the buffer.
@@ -221,9 +241,9 @@ impl Conn {
         }
         let remaining = self.deadline.saturating_duration_since(Instant::now());
         let stream = self.stream.as_mut().ok_or("The connection is closed.")?;
-        let _ = stream
-            .socket()
-            .set_read_timeout(Some(remaining.clamp(Duration::from_millis(1), IO_TIMEOUT)));
+        let _ = stream.socket().set_read_timeout(Some(
+            remaining.clamp(Duration::from_millis(1), self.read_timeout),
+        ));
         let len = self.buf.len();
         self.buf.resize(len + READ_CHUNK, 0);
         let read = match stream {

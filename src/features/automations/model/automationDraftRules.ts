@@ -1,4 +1,4 @@
-import { truncateGraphemes } from "../../../shared/lib/text/truncate";
+import { provisionalTitle, recipeName } from "../../../shared/model/automationTitles";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { resolveTaskTitle } from "../../tasks/public/taskTitle";
 import {
@@ -83,11 +83,15 @@ export function backgroundTriggerReady(
   );
 }
 
-type ProjectFields = Pick<AutomationDraft, "cwd" | "workRecipe" | "hostTrigger" | "hostTemplate">;
+type ProjectFields = Pick<
+  AutomationDraft,
+  "cwd" | "workRecipe" | "hostTrigger" | "hostTemplate" | "attachments"
+>;
 
 /** Steps, an event and Project scan run in one project; a General automation has none. */
 export function projectRequired(draft: ProjectFields): boolean {
   return (
+    Boolean(draft.attachments?.length) ||
     draft.workRecipe !== undefined ||
     draft.hostTrigger?.kind === "event" ||
     draft.hostTemplate !== undefined
@@ -156,7 +160,6 @@ export function automationName(
 ): string {
   const explicit = draft.name.trim();
   if (explicit) return explicit;
-  // A recipe has no single prompt; its first step names it.
-  const source = draft.workRecipe ? (draft.workRecipe.steps[0]?.title ?? "") : draft.prompt;
-  return truncateGraphemes(resolveTaskTitle("", source), DERIVED_NAME_LIMIT, "").trim();
+  if (draft.workRecipe) return recipeName(draft.workRecipe);
+  return provisionalTitle(resolveTaskTitle("", draft.prompt) || draft.prompt, DERIVED_NAME_LIMIT);
 }

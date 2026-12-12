@@ -1963,6 +1963,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       remoteFeatures={stableRemoteFeatures}
       allowedModelHarnesses={stableAllowedHarnesses}
       enabled={visible}
+      sessionTitle={title}
       focused={focused && composerFocused && !btw.open}
       focusToken={composerFocusToken}
       hotkeys={focused && !btw.open}

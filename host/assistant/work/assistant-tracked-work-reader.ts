@@ -40,6 +40,8 @@ export type TrackedWork = {
   state: TrackedState;
   stateAt: number;
   terminalAt?: number;
+  /** First missing session poll. Preserve the last observed turn across index outages. */
+  missingSince?: number;
   /** Set for followed sessions. */
   requestedBy?: TrackedRequester;
   /** Followed sessions report finishes and anything needing the owner. */
@@ -48,6 +50,8 @@ export type TrackedWork = {
 export type TrackedObservation = {
   /** `tracked` leaves the follow unchanged: nothing has started yet. */
   state: TrackedState;
+  /** Current execution evidence for keep-awake. Queued items also display as active. */
+  running?: true;
   /** Distinguishes repeated notable states of one followed session (one per turn). */
   turn?: string;
   summary?: string;
@@ -90,7 +94,7 @@ function sessionObservation(
   if (summary.needsInput) return { state: "waiting", waitingReason: "owner", turn };
   if (summary.status === "running") {
     const silentFor = confirmedSilence(store, activityAt ?? summary.updatedAt, now);
-    return { state: silentFor >= stallMs ? "stalled" : "active", turn };
+    return { state: silentFor >= stallMs ? "stalled" : "active", turn, running: true };
   }
   const progressed =
     item.state === "active" ||
@@ -167,7 +171,8 @@ async function observationOf(
       state: "waiting",
       waitingReason: options.planApproval ? "planApproval" : "owner",
     };
-  return { state: phase === "running" && (await options.quiet()) ? "stalled" : "active" };
+  if (phase !== "running") return { state: "active" };
+  return { state: (await options.quiet()) ? "stalled" : "active", running: true };
 }
 
 const row = async (store: HostStore, sql: string, id: string) => {
@@ -262,6 +267,7 @@ export function storeTrackedWorkReader(
     if (run.status === "paused") return { state: "waiting", waitingReason: "owner" };
     return {
       state: (await silent(store, [run.coordinatorSessionId], now, stallMs)) ? "stalled" : "active",
+      ...(run.status === "active" ? { running: true } : {}),
     };
   };
   return reader;

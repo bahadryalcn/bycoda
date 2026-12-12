@@ -304,6 +304,45 @@ fn a_page_that_takes_too_long_shows_a_note_for_the_rest() {
 }
 
 #[test]
+fn warm_scan_reconciles_flags_and_only_fetches_unknown_headers() {
+    let mail = |uid, subject: &str| Fetched {
+        uid,
+        sections: vec![(
+            "BODY[HEADER]".into(),
+            format!("Subject: {subject}\r\n\r\n").into_bytes(),
+        )],
+        ..Default::default()
+    };
+    let cached = HashMap::from([(1, mail(1, "gone")), (2, mail(2, "kept"))]);
+    let mut calls = vec![];
+    let result = read_window(1, 2, &cached, |command| {
+        calls.push(command.to_owned());
+        Ok(if command.starts_with("UID FETCH") {
+            vec![mail(3, "new")]
+        } else {
+            vec![
+                Fetched {
+                    uid: 2,
+                    flags: vec!["\\Seen".into()],
+                    ..Default::default()
+                },
+                Fetched {
+                    uid: 3,
+                    ..Default::default()
+                },
+            ]
+        })
+    })
+    .unwrap();
+    assert_eq!(calls[0], "FETCH 1:2 (UID FLAGS)");
+    assert!(calls[1].starts_with("UID FETCH 3 ("));
+    assert_eq!(result.len(), 2);
+    assert_eq!(result[0].uid, 2);
+    assert!(result[0].seen());
+    assert_eq!(result[1].uid, 3);
+}
+
+#[test]
 fn finished_previews_are_not_fetched_again() {
     let (summaries, indexes) = numbered(3);
     let scan = Scan {

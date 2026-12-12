@@ -94,12 +94,30 @@ pub(crate) fn verify(_config: &Value, secret: &mut Secret) -> Result<String, Str
     run(secret, verify_with)
 }
 
+#[cfg(test)]
 pub(crate) fn list_threads(
     account: &Account,
     secret: &mut Secret,
     limit: usize,
 ) -> Result<Vec<Thread>, String> {
     run(secret, |http| list_threads_with(http, &account.id, limit))
+}
+
+pub(crate) fn refresh_threads(
+    account: &Account,
+    secret: &mut Secret,
+    limit: usize,
+    previous: &[Thread],
+) -> Result<Vec<Thread>, String> {
+    run(secret, |http| {
+        refresh_threads_with(
+            http,
+            &account.id,
+            limit,
+            previous,
+            super::types::now_ms() / 60_000,
+        )
+    })
 }
 
 pub(crate) fn thread_messages(
@@ -643,12 +661,12 @@ pub(super) fn user_display_name(user: &Value) -> Option<String> {
         .or_else(|| non_empty(user.get("name")))
 }
 
-/// Paginates users.conversations; a rate limit after the first page keeps what was read.
+/// A failed page must not replace the last complete workspace with a partial list.
 fn conversations(http: &mut dyn Http) -> Result<Vec<Value>, String> {
     let mut all = Vec::new();
     let mut cursor = String::new();
     let mut seen = HashSet::new();
-    for page in 0..MAX_PAGES {
+    for _ in 0..MAX_PAGES {
         let mut params = vec![
             ("types", "public_channel,private_channel,im,mpim"),
             ("exclude_archived", "true"),
@@ -659,7 +677,6 @@ fn conversations(http: &mut dyn Http) -> Result<Vec<Value>, String> {
         }
         let value = match call(http, "users.conversations", &params, None, true) {
             Ok((value, _)) => value,
-            Err(ApiError::RateLimited(_)) if page > 0 => break,
             Err(error) => return Err(error.text()),
         };
         if let Some(channels) = value.get("channels").and_then(Value::as_array) {
@@ -704,78 +721,139 @@ pub(super) fn group_dm_title(name: &str) -> String {
     }
 }
 
+#[cfg(test)]
 pub(super) fn list_threads_with(
     http: &mut dyn Http,
     account_id: &str,
     limit: usize,
 ) -> Result<Vec<Thread>, String> {
+    refresh_threads_with(http, account_id, limit, &[], 0)
+}
+
+fn refresh_threads_with(
+    http: &mut dyn Http,
+    account_id: &str,
+    limit: usize,
+    previous: &[Thread],
+    minute: u64,
+) -> Result<Vec<Thread>, String> {
     let mut conversations = conversations(http)?;
+    let mut seen = HashSet::new();
     conversations.retain(|conversation| {
         conversation
             .get("id")
             .and_then(Value::as_str)
-            .is_some_and(|id| valid_conversation_id(id).is_ok())
+            .is_some_and(|id| valid_conversation_id(id).is_ok() && seen.insert(id.to_owned()))
     });
-    conversations
-        .sort_by_key(|conversation| std::cmp::Reverse(conversation_activity(conversation)));
+    let prior: HashMap<_, _> = previous
+        .iter()
+        .filter(|thread| thread.account_id == account_id && thread.provider == Provider::Slack)
+        .map(|thread| (thread.id.as_str(), thread))
+        .collect();
+    conversations.sort_by_key(|conversation| {
+        let cached = conversation["id"].as_str().and_then(|id| prior.get(id));
+        std::cmp::Reverse(
+            conversation_activity(conversation).max(cached.map_or(0, |t| t.updated_at)),
+        )
+    });
     conversations.truncate(limit);
+
+    // Rotate bounded preview reads. Opening a conversation still fetches its own page.
+    const BUDGET: usize = 6;
+    let count = conversations.len().max(1);
+    let start = (minute % count as u64) as usize * BUDGET % count;
 
     let mut users = Users::default();
     let mut threads = Vec::new();
     let mut newest = Vec::new();
-    let mut history_open = true;
-    let mut history_ok = 0usize;
-    let mut history_error: Option<String> = None;
-    for conversation in &conversations {
+    let mut info_open = true;
+    for (index, conversation) in conversations.iter().enumerate() {
         let id = conversation["id"].as_str().unwrap_or_default().to_string();
-        let mut latest: Option<Value> = None;
-        if history_open {
+        let cached = prior.get(id.as_str());
+        let mut latest = conversation
+            .get("latest")
+            .filter(|m| m["ts"].is_string())
+            .cloned();
+        let mut use_cached = latest.is_none();
+        let mut info = None;
+        // Leave the history quota for explicit conversation reads.
+        if info_open && latest.is_none() && (index + count - start) % count < BUDGET {
             match call(
                 http,
-                "conversations.history",
-                &[("channel", id.as_str()), ("limit", "1")],
+                "conversations.info",
+                &[("channel", id.as_str())],
                 None,
                 false,
             ) {
                 Ok((value, _)) => {
-                    history_ok += 1;
-                    latest = value
-                        .get("messages")
-                        .and_then(Value::as_array)
-                        .and_then(|messages| messages.first())
+                    info = value.get("channel").cloned();
+                    latest = info
+                        .as_ref()
+                        .and_then(|channel| channel.get("latest"))
+                        .filter(|message| message["ts"].is_string())
                         .cloned();
+                    use_cached = info
+                        .as_ref()
+                        .is_none_or(|channel| channel.get("latest").is_none());
                 }
-                Err(ApiError::RateLimited(_)) => history_open = false,
+                Err(ApiError::RateLimited(_)) => info_open = false,
                 Err(error) => {
-                    history_error.get_or_insert(error.text());
+                    let reason = error.text();
+                    if reason == BOT_REJECTED || reason.starts_with("The Slack app is missing ") {
+                        return Err(reason);
+                    }
+                    if reason == BOT_NOT_MEMBER {
+                        continue;
+                    }
+                    info_open = false;
                 }
             }
         }
-        let title = conversation_title(http, &mut users, conversation);
+        let mut title = conversation_title(http, &mut users, conversation);
+        if title == "Direct message" {
+            if let Some(previous) = cached {
+                title.clone_from(&previous.title);
+            }
+        }
+        let fallback = cached.filter(|_| use_cached);
         let updated_at = latest
             .as_ref()
             .and_then(|message| message.get("ts"))
             .and_then(Value::as_str)
             .and_then(ts_to_ms)
-            .unwrap_or_else(|| conversation_activity(conversation));
+            .unwrap_or_else(|| {
+                fallback.map_or_else(
+                    || conversation_activity(conversation),
+                    |thread| thread.updated_at,
+                )
+            });
         threads.push(Thread {
             id,
             account_id: account_id.to_string(),
             provider: Provider::Slack,
             title,
             participants: Vec::new(),
-            preview: String::new(),
+            preview: fallback
+                .map(|thread| thread.preview.clone())
+                .unwrap_or_default(),
             updated_at,
-            unread: false,
+            unread: info
+                .as_ref()
+                .and_then(|channel| {
+                    channel
+                        .get("unread_count_display")
+                        .or_else(|| channel.get("unread_count"))
+                })
+                .or_else(|| conversation.get("unread_count_display"))
+                .or_else(|| conversation.get("unread_count"))
+                .and_then(Value::as_u64)
+                .map_or_else(
+                    || fallback.is_some_and(|thread| thread.unread),
+                    |count| count > 0,
+                ),
             url: None,
         });
         newest.push(latest);
-    }
-    // Every history call failing (usually a missing *:history scope) is an error, not empty threads.
-    if history_ok == 0 {
-        if let Some(message) = history_error {
-            return Err(message);
-        }
     }
     // Titles come first in the lookup budget, then the names the previews mention.
     for (thread, message) in threads.iter_mut().zip(&newest) {

@@ -4,6 +4,7 @@ import { BrandMark } from "../../shared/ui/BrandMark";
 import { Button } from "../../shared/ui/Button";
 import { Text } from "../../shared/ui/Text";
 import { Search } from "../../shared/ui/icons";
+import { Spinner } from "../../shared/ui/Spinner";
 import { IS_MAC } from "../../platform/tauri/platform";
 import { useKeybindingShortcut } from "../../features/settings/model/useKeybindingShortcut";
 import { toggleAppMenuAt } from "./MenuBar";
@@ -63,12 +64,21 @@ export function TitleBarBrand({ wordmark }: { wordmark: boolean }) {
  * The global Search in the window title bar. A full field while the bar has room; the label
  * and shortcut drop below the title bar's narrow width (see bycoda.css) and the icon stays.
  */
-export function TitleBarSearch({ active, onClick }: { active: boolean; onClick: () => void }) {
+export function TitleBarSearch({
+  active,
+  pending,
+  onClick,
+}: {
+  active: boolean;
+  pending?: boolean;
+  onClick: () => void;
+}) {
   const t = useT();
   const shortcut = useKeybindingShortcut("App: Search");
   return (
     <Button
       data-title-search
+      aria-busy={pending || undefined}
       tooltip={t("Search")}
       tooltipWhen="overflow"
       aria-label={t("Search")}
@@ -81,7 +91,11 @@ export function TitleBarSearch({ active, onClick }: { active: boolean; onClick: 
       onClick={onClick}
       className="bycoda-title-search flex shrink-0 items-center gap-2"
     >
-      <Search className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
+      {pending ? (
+        <Spinner tone="secondary" />
+      ) : (
+        <Search className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
+      )}
       <Text
         data-title-search-label
         size="caption"

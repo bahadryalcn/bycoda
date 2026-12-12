@@ -9,7 +9,7 @@ import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Group, SettingsFeedback } from "../../../shared/ui/settings";
-import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { looksLikeProject } from "../../projects/public/recents";
@@ -17,6 +17,32 @@ import type { SessionSummary } from "../../sessions";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { sessionDisplayTitle } from "../../sessions/public/session";
 import { CollectionToolbar } from "./SettingsCollection";
+
+function ArchiveRows({ rows }: { rows: number }) {
+  const t = useT();
+  return (
+    <Skeleton
+      label={t("Loading…")}
+      placeholder={
+        <div className="archive-settings-list">
+          {Array.from({ length: rows }, (_, index) => (
+            <div key={index} className="settings-collection-row">
+              <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
+                <SkeletonBar shape="square" height="var(--ui-icon-sm)" />
+                <SkeletonBar width={index % 2 ? "38%" : "56%"} />
+              </div>
+              <SkeletonBar width="4rem" height="0.625rem" />
+              <div className="settings-collection-actions">
+                <SkeletonBar width="4rem" height="var(--ui-control-height-compact)" />
+                <SkeletonBar shape="square" height="var(--ui-icon-sm)" />
+              </div>
+            </div>
+          ))}
+        </div>
+      }
+    />
+  );
+}
 
 export type ArchiveConversationProps = {
   cwd: string;
@@ -96,16 +122,7 @@ export function ArchivedConversations({
           {t("Open a project to see its archived conversations.")}
         </SettingsFeedback>
       ) : sessionsStatus?.state === "loading" && archived.length === 0 ? (
-        <div className="px-2 py-1">
-          <SkeletonList
-            rows={3}
-            leading="icon"
-            lines={1}
-            trailing="control"
-            density="default"
-            label={t("Loading…")}
-          />
-        </div>
+        <ArchiveRows rows={3} />
       ) : sessionsStatus?.state === "unavailable" && archived.length === 0 ? (
         <SettingsFeedback
           state="error"
@@ -143,14 +160,7 @@ export function ArchivedConversations({
           {!sessionsReady ? (
             <div className="archive-settings-partial">
               {sessionsStatus?.state === "loading" ? (
-                <SkeletonList
-                  rows={2}
-                  leading="icon"
-                  lines={1}
-                  trailing="control"
-                  density="compact"
-                  label={t("Loading…")}
-                />
+                <ArchiveRows rows={2} />
               ) : (
                 <SettingsFeedback
                   state="warning"

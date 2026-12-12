@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bycodaToolGuidance } from "../../src/shared/model/bycoda-tool-guidance";
 import { CONVERSATION_READ_ACTIONS } from "./conversation-read-actions";
 import {
   createManagedToolCatalog,
@@ -29,6 +30,29 @@ function tool(
 const text = { type: "string" };
 
 describe("managed tool discovery", () => {
+  it("gives creation guidance only to owner sessions with the conversation tools", () => {
+    const groups = { conversation: true };
+    for (const tool of ["automations.create", "epics.create", "tasks.create"]) {
+      expect(bycodaToolGuidance(groups, "owner")).toContain("conversation:" + tool);
+      expect(bycodaToolGuidance(groups, "advisor")).not.toContain(tool);
+      expect(bycodaToolGuidance(groups, "child")).not.toContain(tool);
+      expect(bycodaToolGuidance({ externalHub: true })).not.toContain(tool);
+    }
+  });
+  it("finds project work by intent without slash commands", () => {
+    const catalog = createManagedToolCatalog("conversation", [
+      tool("epics.create", false),
+      tool("automations.create", false),
+      tool("tasks.create", false),
+    ]);
+    for (const [query, action] of [
+      ["workflow", "epics.create"],
+      ["otomasyon", "automations.create"],
+      ["görev", "tasks.create"],
+    ]) {
+      expect(searchHubTools(catalog, { query }).tools[0]?.id).toBe(`conversation:${action}`);
+    }
+  });
   it("ranks exact IDs first and favors headless page access for comparable matches", () => {
     const tools = [
       ...createManagedToolCatalog("conversation", [

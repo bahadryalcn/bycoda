@@ -72,7 +72,6 @@ async function setup(
     | "jobs"
     | "budget"
     | "permissions"
-    | "workmode"
     | "cost"
     | "presence"
     | "identity"

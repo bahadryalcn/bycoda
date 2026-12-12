@@ -12,6 +12,7 @@ const ownerQuestions = new Map<string, AssistantOwnerQuestion>();
 export const fixtureVoice = {
   callbacks: null as any,
   connects: 0,
+  projectListFailures: 0,
   speakerMuted: false,
   audioLevel: { current: 0 },
   finishTool: null as null | ((value: unknown) => void),
@@ -607,6 +608,31 @@ export const fixtureAssistant = {
   presence: { state: "present" },
   briefing: null,
 };
+const trackedWorkFixture = {
+  id: "room-release-checks",
+  version: 1,
+  title: "Release checks",
+  request: "Run release checks",
+  createdAt: Date.now(),
+  updatedAt: Date.now(),
+  status: "running",
+  projectId: "fixture-project",
+  taskIds: ["lint", "tests", "build", "package"],
+  sessionIds: ["fixture"],
+  progress: { done: 1, total: 4 },
+  dispatchState: "submitted",
+  summary: "",
+  tokens: 0,
+  idempotencyKey: "room-release-checks",
+} as const;
+if (new URLSearchParams(location.search).has("tracked-work")) {
+  fixtureVoice.jobs.push(trackedWorkFixture, {
+    ...trackedWorkFixture,
+    id: "room-hidden-checks",
+    projectIds: ["fixture-project", "outside-directory"],
+    title: "Hidden release checks",
+  });
+}
 if (new URLSearchParams(location.search).has("availability-away"))
   fixtureAssistant.presence.state = "away";
 // Job review before starting is opt-in through the profile; scenarios ask with ?confirm-jobs.
@@ -843,17 +869,32 @@ export async function assistantRequest(input: any, expectedEnvironmentId?: strin
   }
   if (input.op === "snapshot")
     return { snapshot: { ...fixtureAssistant, jobs: fixtureVoice.jobs } };
+  if (input.op === "projects.list" && fixtureVoice.projectListFailures > 0) {
+    fixtureVoice.projectListFailures--;
+    throw Object.assign(new Error("Host busy"), { code: "RPC_WS_OVERLOAD" });
+  }
   if (input.op === "projects.list")
     return {
       projects: [
         { id: "fixture-project", path: "/fixture", name: "Fixture project" },
+        ...(fixtureVoice.jobs.some((job) => job.projectId === "reimported")
+          ? [{ id: "reimported", path: "/fixture", name: "Reimported project" }]
+          : []),
         ...(new URLSearchParams(location.search).has("navigation")
           ? [{ id: "fixture-next-project", path: "/fixture-next", name: "Second fixture project" }]
           : []),
       ],
     };
   if (input.op === "jobs.create") {
-    const job = { ...input, id: input.idempotencyKey, status: "queued", version: 1 };
+    const job = {
+      ...input,
+      id: input.idempotencyKey,
+      status: "queued",
+      version: 1,
+      createdAt: Date.now(),
+      sessionIds: [],
+      progress: { done: 0, total: 0 },
+    };
     fixtureVoice.jobs.push(job);
     return { job };
   }

@@ -128,5 +128,7 @@ describe("createEnvironmentRuntime", () => {
     expect(described.capabilities).toContain("decisionModels.v1");
     expect(described.capabilities).toContain("inbox.providers.desktop");
     expect(described.capabilities).toContain("inbox.bundle.v1");
+    // Desktops gate SSH device sources on this exact wire string.
+    expect(described.capabilities).toContain("devices.sources.ssh.v1");
   });
 });

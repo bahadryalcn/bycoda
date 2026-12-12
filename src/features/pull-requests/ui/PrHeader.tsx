@@ -12,7 +12,7 @@ import { CopyButton } from "../../../shared/ui/CopyButton";
 import { DiffStat } from "../../../shared/ui/DiffStat";
 import { Heading } from "../../../shared/ui/Heading";
 import { ExternalLink, GitCompare, Terminal } from "../../../shared/ui/icons";
-import { SkeletonBar } from "../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import { playCue } from "../../settings/public/sounds";
@@ -100,10 +100,15 @@ export function PrHeader({
       </Heading>
       {!detail ? (
         // Holds the author, branch and size lines until the read arrives, so the tabs below never move.
-        <div className="flex min-w-0 flex-col gap-2 py-1" aria-hidden="true" data-pr-header-pending>
-          <SkeletonBar width="30%" />
-          <SkeletonBar width="46%" />
-        </div>
+        <Skeleton
+          aria-hidden
+          placeholder={
+            <div className="flex min-w-0 flex-col gap-2 py-1" aria-hidden data-pr-header-pending>
+              <SkeletonBar width="min(45%, 12rem)" />
+              <SkeletonBar width="min(72%, 20rem)" />
+            </div>
+          }
+        />
       ) : null}
       {detail ? (
         <Text

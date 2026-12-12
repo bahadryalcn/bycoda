@@ -20,7 +20,6 @@ import { withQueryClient } from "../../../../tests/browser/support/queryTest";
 import {
   button,
   buttonName,
-  buttonText,
   isDisabled,
   openAgentSettings,
   openTaskProblem,
@@ -492,15 +491,15 @@ it("opens New epic in the work composer on Plan first, with its plan options", a
   host([], ["tasks", "tasks.todo", "epics", "tasks.workspaces", WORK_COMPOSE_CAPABILITY]);
   await render();
   await pickAction(container, "New epic");
-  expect(document.body.textContent).not.toContain("New epic");
+  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("New epic");
   const form = document.querySelector('[role="dialog"] form[aria-label="New plan"]')!;
   expect(form).toBeTruthy();
   expect(taskSwitch(form, "Review the plan before starting").getAttribute("aria-checked")).toBe(
     "false",
   );
   expect(form.querySelector('input[aria-label="Concurrent tasks in this epic"]')).toBeTruthy();
-  // A plan may span more projects; a task runs in one.
-  expect(form.textContent).toContain("Other projects");
+  // Only one project is available on this Host.
+  expect(form.textContent).not.toContain("Other projects");
   expect(button(form.closest('[role="dialog"]')!, "Plan")).toBeTruthy();
   await act(async () => button(form.closest('[role="dialog"]')!, "Cancel")!.click());
   await act(async () => button(container, "New work")!.click());
@@ -552,7 +551,32 @@ it("starts across all projects and creates in the explicitly selected project", 
   expect(saved[0].projectId).toBe("project-2");
 });
 
-it("opens the exact automation after scheduling it from New work", async () => {
+it("opens the automation linked by a chat on its own host and project", async () => {
+  host([], ["tasks", "tasks.todo", WORK_COMPOSE_CAPABILITY]);
+  const onOpenAutomation = vi.fn();
+  const automation = {
+    id: "daily",
+    machineId: "machine-local",
+    environmentId: "env-local",
+    projectId: "project-1",
+    resetFilters: true,
+  };
+  await act(async () =>
+    root.render(
+      createElement(TasksView, {
+        cwd: "/work/project",
+        recents: [],
+        onClose: vi.fn(),
+        onOpenBackgroundSession: vi.fn(),
+        onOpenAutomation,
+      }),
+    ),
+  );
+  await act(async () => openWorkBoardAt({ automation }));
+  expect(onOpenAutomation).toHaveBeenCalledExactlyOnceWith(automation);
+});
+
+it("opens a repeat from the empty board and reveals the exact automation after scheduling", async () => {
   host([], ["tasks", "tasks.todo", WORK_COMPOSE_CAPABILITY]);
   const original = invoke.getMockImplementation()!;
   invoke.mockImplementation((command: string, args?: unknown) =>
@@ -570,11 +594,18 @@ it("opens the exact automation after scheduling it from New work", async () => {
       }),
     ),
   );
-  await act(async () => button(container, "New work")!.click());
+  await act(async () => button(container, "New automation")!.click());
   const dialog = document.querySelector('[role="dialog"]')!;
+  expect(
+    dialog.querySelector("[data-work-destination]")?.getAttribute("data-work-destination"),
+  ).toBe("automation");
   await act(async () =>
     type(dialog.querySelector("textarea")!, "Check this project every morning"),
   );
+  await act(async () => button(dialog, "Now")!.click());
+  expect(
+    dialog.querySelector("[data-work-destination]")?.getAttribute("data-work-destination"),
+  ).toBe("task");
   await act(async () => button(dialog, "Repeat")!.click());
   await act(async () => button(dialog, "Schedule")!.click());
   expect(onOpenAutomation).toHaveBeenCalledExactlyOnceWith({
@@ -879,14 +910,21 @@ it("explains a genuinely empty board once, with the one New task action inside i
   host([]);
   await render(vi.fn(), "backlog");
   const empty = container.querySelector('[data-kind="empty"]');
-  expect(empty?.textContent).toContain("No tasks yet");
+  expect(empty?.textContent).toContain("What should get done?");
   // The empty state carries the only New task action; the toolbar leaves it out.
   expect(empty && button(empty, "New work")).toBeTruthy();
+  expect(button(container, "New automation")).toBeUndefined();
   expect(
     Array.from(container.querySelectorAll("button")).filter(
-      (entry) => buttonText(entry) === "New work",
+      (entry) => buttonName(entry) === "New work",
     ),
   ).toHaveLength(1);
+  expect(empty?.querySelectorAll("button")).toHaveLength(2);
+  expect(
+    empty?.querySelectorAll('button[data-work-start] svg[aria-hidden="true"] use[href$="#guide"]'),
+  ).toHaveLength(2);
+  expect(empty?.textContent).not.toContain("Sprints");
+  expect(empty?.textContent).not.toContain("Crews");
   expect(container.querySelector('ol[aria-label="How it works"]')).toBeNull();
   expect(button(container, "Select tasks")).toBeUndefined();
   expect(button(container, "Filter")).toBeUndefined();
@@ -1219,6 +1257,7 @@ it("offers the branch, check and review options on a new task", async () => {
   expect(form.querySelector<HTMLInputElement>('input[aria-label="Check command"]')!.value).toBe("");
   await act(async () => review.click());
   const instructions = textbox(form, "Reviewer instructions");
+  expect(instructions.closest("[data-workflow-prompt]")).toBeTruthy();
   expect(instructions.disabled).toBe(true);
   expect(button(form, "Same as worker")).toBeTruthy();
 });
@@ -2570,15 +2609,26 @@ it("opens a steward form with auto-start off and warns when it is turned on", as
   host([], CAPABILITIES);
   await render();
   await pickAction(container, "Automations");
-  await act(async () => button(container, "Add steward")!.click());
+  expect(container.querySelector('section[aria-label="Stewards"]')).toBeNull();
+  expect(container.textContent).not.toContain("No stewards yet.");
+  const toolbar = container.querySelector("header.task-board-toolbar")!;
+  await act(async () => button(toolbar, "Add steward")!.click());
   const form = document.querySelector('form[aria-label="New steward"]')!;
+  const prompt = form.querySelector("[data-workflow-prompt]")!;
+  expect(prompt.querySelector("[data-prompt-toolbar] button")).not.toBeNull();
+  await act(async () => type(textbox(prompt, "Focus"), "Find missing tests"));
+  await chooseOption(form, "Frequency", "Weekly");
+  expect(form.querySelector('button[aria-label^="Day of week:"]')).not.toBeNull();
+  await chooseOption(form, "Frequency", "Hourly");
+  expect(form.querySelector('button[aria-label^="Day of week:"]')).toBeNull();
+  expect(form.textContent).toContain("Minute");
+  expect(textbox(prompt, "Focus").value).toBe("Find missing tests");
   const auto = taskSwitch(form, "Start suggestions automatically");
   expect(auto.getAttribute("aria-checked")).toBe("false");
   expect(form.textContent).not.toContain("without you reviewing the idea");
   await act(async () => auto.click());
   expect(auto.getAttribute("aria-checked")).toBe("true");
   expect(form.textContent).toContain("without you reviewing the idea");
-  expect(textbox(form, "Focus")).toBeTruthy();
 });
 
 it("marks a steward's suggestion and declines it instead of deleting it", async () => {
@@ -3016,6 +3066,41 @@ it("shows no daily notice while time is left", async () => {
   host([], LIMIT_CAPABILITIES, [], [], LIMITS);
   await render();
   expect(container.textContent).not.toContain("is used up");
+});
+
+it("surfaces decisions inside a running plan and a crew without duplicating their ordinary rows", async () => {
+  host(
+    [
+      task({ id: "r", title: "Review the endpoint", status: "review", epicId: "launch" }),
+      task({
+        id: "parent",
+        title: "Build the site",
+        status: "running",
+        crewExecutionId: "crew-run",
+      }),
+      task({
+        id: "reply",
+        title: "Choose a layout",
+        status: "running",
+        crewRunId: "crew-run",
+        stop: stopOf({ code: "input_required", message: "Choose layout." }),
+      }),
+    ],
+    ["tasks", "epics"],
+    [epic({ status: "running", taskIds: ["r"] })],
+  );
+  await render();
+  const counts = container.querySelector<HTMLElement>('[aria-label="Task counts"]')!;
+  expect(card("Review the endpoint")).toBeNull();
+  expect(card("Choose a layout")).toBeNull();
+  expect(button(counts, "Needs you · 2")).toBeTruthy();
+  await act(async () => button(counts, "Needs you · 2")!.click());
+  expect(card("Review the endpoint")).toBeTruthy();
+  expect(card("Choose a layout")).toBeTruthy();
+  expect(card("Build the site")).toBeNull();
+  await act(async () => button(counts, "Needs you · 2")!.click());
+  expect(card("Build the site")).toBeTruthy();
+  expect(card("Choose a layout")).toBeNull();
 });
 
 it("counts searched work by group before applying the selected chip", async () => {

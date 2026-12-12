@@ -8,7 +8,7 @@ import { formatDate, formatNumber, t, useLocale } from "../../../shared/i18n";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { Heading } from "../../../shared/ui/Heading";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Select } from "../../../shared/ui/Select";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
@@ -348,7 +348,14 @@ export function QuotaHistory({
           </Disclosure>
         </>
       ) : historyState === "loading" ? (
-        <Skeleton label={t("Loading…")} lines={3} />
+        <Skeleton
+          label={t("Loading…")}
+          placeholder={
+            <div className="usage-quota-plot">
+              <SkeletonBar height="100%" />
+            </div>
+          }
+        />
       ) : historyState === "unavailable" || historyState === "error" ? (
         <FailureState
           size="inline"

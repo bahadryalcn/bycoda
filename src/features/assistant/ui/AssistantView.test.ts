@@ -347,18 +347,22 @@ it("keeps one compact identity and reveals health metadata only on owner request
 it("keeps every settings field mounted while switching settings pages", async () => {
   await render({ initialTab: "settings" });
   const groups = [...document.querySelectorAll<HTMLElement>("[data-settings-page]")];
+  expect(
+    groups.filter((group) => !group.hidden).map((group) => group.dataset.settingsPage),
+  ).toEqual(["access"]);
+  expect(groups).toHaveLength(3);
   const cost = groups.find(
     (group) =>
-      group.dataset.settingsPage === "advanced" && group.textContent?.includes("Cost and context"),
+      group.dataset.settingsPage === "work" && group.textContent?.includes("Cost and context"),
   )!;
   expect(cost).toBeDefined();
   expect(cost.hidden).toBe(true);
   const fields = cost.querySelectorAll("input,button,select");
   expect(fields.length).toBeGreaterThan(0);
-  const advanced = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
-    (tab) => tab.textContent === "Advanced",
+  const work = [...document.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    (tab) => tab.textContent === "Work",
   )!;
-  await act(async () => advanced.click());
+  await act(async () => work.click());
   expect(cost.hidden).toBe(false);
   expect(cost.querySelectorAll("input,button,select").length).toBe(fields.length);
   expect(mock.request.mock.calls.some(([input]) => input.op === "profile.update")).toBe(false);
@@ -1555,7 +1559,7 @@ it("withholds ready status and refresh for a summary whose saved contributors ar
   );
 });
 
-it("retains the chosen retention draft after failure and retries with the acknowledged profile version", async () => {
+it("retries retention without replaying the acknowledged profile update", async () => {
   const base = mock.request.getMockImplementation()!;
   let savedVersion = 3,
     retentionCalls = 0;
@@ -1569,6 +1573,7 @@ it("retains the chosen retention draft after failure and retries with the acknow
     return base(input);
   });
   await render({ initialTab: "settings" });
+  await click("Allow profanity");
   await click("Keep conversation messages: Forever");
   await click("30 days");
   await click("Save");
@@ -1579,7 +1584,7 @@ it("retains the chosen retention draft after failure and retries with the acknow
     mock.request.mock.calls
       .filter(([input]) => input.op === "profile.update")
       .map(([input]) => input.expectedVersion),
-  ).toEqual([3, 4]);
+  ).toEqual([3]);
   expect(
     mock.request.mock.calls
       .filter(([input]) => input.op === "conversations.retention")
@@ -1825,16 +1830,12 @@ it("preserves explicit assistant role providers and nullable inheritance in sett
   expect(mock.request).toHaveBeenCalledWith(
     expect.objectContaining({
       op: "profile.update",
-      patch: expect.objectContaining({
-        chiefExecution: mock.snapshot!.profile.chiefExecution,
-        replyExecution: null,
-        planningExecution: mock.snapshot!.profile.planningExecution,
-      }),
+      patch: { allowProfanity: true },
     }),
     "room-fixture",
   );
 });
-it("submits every existing policy field from Settings without forwarding profile authority metadata", async () => {
+it("sends only the changed field without replaying policies that interrupt active work", async () => {
   const policy = {
     idleMinutes: 7,
     awayMinutes: 83,
@@ -1858,14 +1859,7 @@ it("submits every existing policy field from Settings without forwarding profile
   )!;
   expect(environment).toBe("room-fixture");
   expect(input.expectedVersion).toBe(3);
-  expect(input.patch).toMatchObject({
-    ...policy,
-    name: "Emir",
-    quietStart: 22,
-    quietEnd: 8,
-    dailyTokenBudget: 200000,
-    perWakeTokenCap: 8000,
-  });
+  expect(input.patch).toEqual({ allowProfanity: true });
   for (const key of ["enabled", "setupComplete", "voiceSetupComplete", "version", "updatedAt"])
     expect(input.patch).not.toHaveProperty(key);
   AssistantRequestSchema.parse(input);
@@ -2030,6 +2024,7 @@ it("keeps the settings source across profile-to-retention awaits while emergency
     return base(input, environment);
   });
   await render({ initialTab: "settings" });
+  await click("Allow profanity");
   await click("Keep conversation messages: Forever");
   await click("30 days");
   await click("Save");

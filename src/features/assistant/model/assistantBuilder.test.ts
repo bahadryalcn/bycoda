@@ -25,6 +25,9 @@ it("sends only proposable, valid draft fields as the current profile", () => {
     name: "Ada",
     tone: "blunt",
     autonomy: "chief",
+    confirmJobs: false,
+    allowRoutineQuestions: true,
+    planApproval: "never",
     avatar: "preset:fox",
     execution: null,
     enabled: true,
@@ -79,4 +82,13 @@ it("merges only checked fields, the edited persona and the generated avatar", ()
       tone: "casual",
     },
   );
+});
+
+it("ignores access settings from legacy proposals in preview and apply", () => {
+  const entries = builderEntries(
+    { confirmJobs: true, allowRoutineQuestions: false, planApproval: "always" },
+    { name: "Nova", confirmJobs: false, allowRoutineQuestions: true, planApproval: "never" },
+  );
+  expect(entries.map(({ key }) => key)).toEqual(["name"]);
+  expect(builderPatch(entries, new Set<BuilderFieldKey>(["name"]))).toEqual({ name: "Nova" });
 });

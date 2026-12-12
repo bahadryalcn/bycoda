@@ -1,3 +1,5 @@
+import { parseWorkFiles } from "../../tasks/public/workFileRefs";
+import type { RemoteAttachment } from "../../connections/model/protocol";
 import { isRemoteProvider, type RemoteProvider } from "../../connections/model/protocol";
 import { RUNTIME_MODES, type RuntimeMode } from "../../sessions/model/session";
 import {
@@ -43,6 +45,7 @@ export type HostAutomationInput = HostAutomationSchedule & {
   id: string;
   name: string;
   prompt: string;
+  attachments?: RemoteAttachment[];
   /** The host's ID for the project folder. */
   projectId: string;
   harness: RemoteProvider;
@@ -271,6 +274,7 @@ export function parseHostAutomation(input: unknown): HostAutomationInput {
     id: v.id,
     name: v.name.trim(),
     prompt,
+    ...parseWorkFiles(v.attachments),
     projectId: typeof v.projectId === "string" ? v.projectId : "",
     harness: v.harness,
     ...(v.providerAccountId === undefined

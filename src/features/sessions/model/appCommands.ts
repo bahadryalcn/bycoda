@@ -19,12 +19,6 @@ export function readAppCommand(
   if (name === "automation") {
     if (options.plan || options.edited)
       return { refusal: t("Use /automation from a regular session turn outside Plan mode.") };
-    if (options.attachments)
-      return {
-        refusal: t(
-          "Automation proposals do not support attachments. Your draft and attachments were kept.",
-        ),
-      };
     if (!request) return { refusal: t("Add a recurring request after /automation.") };
     return { name, request };
   }
@@ -37,9 +31,5 @@ export function readAppCommand(
     };
   if (!request) return { refusal: t("Add a request after /{p0}.", { p0: name }) };
   if (name !== "task") return null;
-  if (options.attachments)
-    return {
-      refusal: t("/task does not take attachments. Your draft and attachments were kept."),
-    };
   return { name, request };
 }

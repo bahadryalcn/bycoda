@@ -88,7 +88,9 @@ tools; bridge cannot invent management sessions.
 ## Dictation and microphone permissions
 
 Dictation uses composer draft/selection owner, preserving IME, attachments and cancellation;
-no implicit send. Partial text replaces only its own unedited range with the same utterance id,
+no implicit send. Only the explicit Windows push-to-talk send preference authorizes
+the normal composer send on a valid release. The selected session owns the draft
+even when minimized. External dictation never sends Enter. Partial text replaces only its own unedited range with the same utterance id,
 keeps the owner's caret and is never announced. After an edit, only final words that match
 safely and were never shown are added (`dictatedText.ts`); otherwise the full final text is
 kept for Insert or Dismiss. Text waits during IME input. Cloud dictation

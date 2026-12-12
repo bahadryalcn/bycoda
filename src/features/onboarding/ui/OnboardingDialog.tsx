@@ -446,7 +446,7 @@ function Projects({
               <LoadingText delay={false}>
                 {t("Scanning this computer’s conversation history…")}
               </LoadingText>
-              <SkeletonList rows={4} framed leading="icon" trailing="text" seed={5} />
+              <SkeletonList rows={4} framed leading="icon" lines={1} trailing="text" seed={5} />
             </div>
           ) : null}
           {listing && folders.length > 0 ? (

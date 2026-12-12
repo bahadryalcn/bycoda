@@ -119,6 +119,7 @@ export async function runOwnerTask(
     /** The command's id, which the sending client waits for. */
     blockId: string;
     request: string;
+    attachments?: WorkDraft["attachments"];
   },
 ): Promise<Block> {
   if (isProjectlessScope(input.projectId))
@@ -132,6 +133,7 @@ export async function runOwnerTask(
       "Task startup is in progress. Try /task again in a moment.",
     );
   const draft = ownerTaskDraft(input.session, input.projectId, input.messageId, input.request);
+  if (input.attachments?.length) draft.attachments = input.attachments;
   await compose(draft, { sameMessage: true });
   return {
     id: input.blockId,

@@ -391,6 +391,7 @@ export class SessionWorkAdapter {
         value.workspaceId,
         value.worktreeCwd,
         value.resumeSessionId,
+        value.attachments,
       ]);
     let existing = await this.work.findBySource(source);
     // Retain each accepted receipt forever. Only exact known-zero proof plus
@@ -452,6 +453,7 @@ export class SessionWorkAdapter {
       runtimeMode: spec.runtimeMode,
       title: spec.title,
       prompt: spec.prompt,
+      attachments: spec.attachments,
       savedWords: spec.savedWords,
       intent: spec.intent,
       workspaceId: spec.workspaceId,

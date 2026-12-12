@@ -9,7 +9,7 @@ import { CrewMemberTable, crewSections } from "./CrewMemberTable";
 vi.mock("../model/crewModelPools", () => ({
   useCrewModelPools: () => ({ supported: false, pools: [], loading: false, error: null }),
 }));
-vi.mock("./MemberModelPicker", () => ({ MemberModelPicker: () => null }));
+vi.mock("./MemberModelPicker", () => ({ MemberModelPicker: () => "Row model picker" }));
 vi.mock("./MemberAvatar", () => ({ MemberAvatar: () => null }));
 
 const specialist: CrewAgent = {
@@ -21,7 +21,7 @@ const specialist: CrewAgent = {
   candidates: [],
 };
 
-function render(issues: CrewRosterIssues) {
+function render(issues: CrewRosterIssues, expandedId: string | null = null) {
   const agents = [specialist];
   return renderToStaticMarkup(
     createElement(CrewMemberTable, {
@@ -38,16 +38,23 @@ function render(issues: CrewRosterIssues) {
       onSelectedChange: vi.fn(),
       onChange: vi.fn(),
       onRemove: vi.fn(),
-      expandedId: null,
+      expandedId,
       onExpandedChange: vi.fn(),
       onAdd: vi.fn(),
       onStarter: vi.fn(),
-      renderDetail: () => null,
+      renderDetail: () => "Member composer",
       query: "",
       onQueryChange: vi.fn(),
     }),
   );
 }
+
+it("leaves model editing to the member composer while the row is expanded", () => {
+  expect(render({ members: {} })).toContain("Row model picker");
+  const expanded = render({ members: {} }, specialist.id);
+  expect(expanded).toContain("Member composer");
+  expect(expanded).not.toContain("Row model picker");
+});
 
 // #561: roster validation errors are assertive InlineError alerts, never polite role="status" text.
 it("announces a missing-role issue as an assertive alert", () => {

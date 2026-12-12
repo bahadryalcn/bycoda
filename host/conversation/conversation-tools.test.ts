@@ -1366,6 +1366,9 @@ describe("Conversation tool schema accuracy and validator diagnostics", () => {
     for (const action of ["tasks.create", "epics.create", "automations.create"] as const) {
       expect(propsOf(roomCatalog.get(action)), action).toContain("execution");
       expect(propsOf(sessionCatalog.get(action)), action).not.toContain("execution");
+      expect(propsOf(sessionCatalog.get(action)), action).toContain("includeAttachments");
+      expect(propsOf(roomCatalog.get(action)), action).not.toContain("includeAttachments");
+      expect(propsOf(sessionCatalog.get(action)), action).not.toContain("attachments");
     }
 
     for (const action of ["crews.start", "crews.save", "servers.ssh.save", "servers.ssh.remove"]) {

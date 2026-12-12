@@ -167,7 +167,7 @@ export type AssistantProjectJob = AssistantJobBase & {
   projectId: string;
   projectIds?: string[];
   epicId?: string;
-  /** Consecutive maintenance ticks that found the epic row gone; the job fails at 3. */
+  /** Attempts before submission, or negative lookups in the current dispatch state. */
   epicMissingTicks?: number;
   quickAction?: never;
   quickResult?: never;
@@ -477,6 +477,8 @@ export const AssistantRequestValidationSchema = z.union([
       sessionId: id,
       projectPath: text(4096),
       title: text(200).optional(),
+      requestId: id.optional(),
+      elapsedMs: z.number().int().min(0).max(600000).optional(),
     }),
     z.strictObject({ op: z.literal("tracked.unfollow"), sessionId: id, projectPath: text(4096) }),
     z.strictObject({

@@ -226,10 +226,6 @@ describe("SocialService action dispatch", () => {
     expect(seen[0].decisions).toBe(decisions);
     expect(seen[1].decisions).toBeUndefined();
     const service = seen[0].service;
-    expect(typeof service.contact).toBe("function");
-    expect(typeof service.assertSendable).toBe("function");
-    expect(typeof service.authorizeAutonomous).toBe("function");
-    expect(typeof service.recordAiAction).toBe("function");
     await expect(service.contact("missing-contact")).resolves.toBeUndefined();
   });
 

@@ -99,8 +99,8 @@ export function ContentScreen({
     ? selectedAccount
     : "";
   const entries = useMemo(
-    () => calendarEntries(data.scheduledJobs, accounts),
-    [data.scheduledJobs, accounts],
+    () => calendarEntries(data.scheduledJobs, snapshot?.accounts ?? []),
+    [data.scheduledJobs, snapshot?.accounts],
   );
   const findCampaign = (campaignId: string) =>
     snapshot?.campaigns.find((item) => item.id === campaignId) ??
@@ -191,6 +191,8 @@ export function ContentScreen({
   const youtubeAccount =
     youtubeAccounts.find((account) => account.id === accountFilter) ?? youtubeAccounts[0];
   const days = view === "week" ? weekDays(anchor) : monthCells(anchor);
+  const calendarPlaceholder =
+    view === "list" ? null : <ContentCalendar view={view} anchor={anchor} loading />;
   const shift = (step: number) =>
     updateView({ anchor: view === "week" ? shiftWeek(anchor, step) : shiftMonth(anchor, step) });
   const rangeLabel =
@@ -221,7 +223,7 @@ export function ContentScreen({
     <section className="content-screen">
       {!isEmpty || youtubeAccount ? (
         <div className="content-toolbar">
-          {!isEmpty && projectId && !data.error && !loading ? (
+          {!isEmpty && projectId && !data.error ? (
             <SegmentedControl
               label={t("View")}
               selectionRole="radio"
@@ -234,7 +236,7 @@ export function ContentScreen({
               onValueChange={(value) => updateView({ view: value as CalendarView })}
             />
           ) : null}
-          {!isEmpty && projectId && !data.error && !loading && view !== "list" ? (
+          {!isEmpty && projectId && !data.error && view !== "list" ? (
             <div className="content-range">
               <Button
                 variant="ghost"
@@ -342,7 +344,11 @@ export function ContentScreen({
           label={t("Loading posts…")}
           className="flex-1"
           placeholder={
-            <SkeletonList leading="icon" lines={2} rows={5} trailing="text" framed seed={9} />
+            view === "list" ? (
+              <SkeletonList leading="icon" lines={2} rows={5} trailing="text" framed seed={9} />
+            ) : (
+              calendarPlaceholder
+            )
           }
         />
       ) : isEmpty ? (
@@ -377,7 +383,7 @@ export function ContentScreen({
               }}
             />
           ) : data.scheduledLoading ? (
-            <Skeleton delay={false} label={t("Loading…")} lines={4} />
+            <Skeleton delay={false} label={t("Loading…")} placeholder={calendarPlaceholder} />
           ) : data.scheduledUnavailable ? null : (
             <ContentCalendar
               view={view}

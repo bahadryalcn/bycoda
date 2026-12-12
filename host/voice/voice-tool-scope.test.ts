@@ -5,7 +5,10 @@ import {
   voiceThreadToolAllowed,
 } from "../../src/shared/model/voiceToolScope";
 import { roomManagementToolAllowed } from "../assistant/management/assistant-management-dispatch";
-import { isRoomOnlyConversationAction } from "../conversation/conversation-tools";
+import {
+  isRoomOnlyConversationAction,
+  sessionConversationToolCatalog,
+} from "../conversation/conversation-tools";
 import { isLiveStreamConversationTool } from "../live-stream/tools";
 import { voiceToolsForScope } from "./voice-tool-scope";
 import { voiceToolCatalog } from "./voice-tools";
@@ -155,6 +158,29 @@ it("keeps focused-session tools except Room-only actions", () => {
   for (const tool of listed)
     if (tool.family === "conversation")
       expect(isRoomOnlyConversationAction(tool.action)).toBe(false);
+});
+
+it("uses coding-session schemas only for actions routed through the session", () => {
+  const session = voiceToolsForScope({ projectId: "project", sessionId: "session" });
+  const mixed = voiceToolsForScope({
+    projectId: "project",
+    sessionId: "session",
+    threadId: "room",
+  });
+  const room = voiceToolCatalog();
+  for (const action of ["terminals.create", "files.read", "tasks.create"]) {
+    const codingTool = sessionConversationToolCatalog().find((tool) => tool.action === action);
+    expect(codingTool).toBeDefined();
+    expect(session.find((tool) => tool.action === action)?.inputSchema).toEqual(
+      codingTool?.inputSchema,
+    );
+    const expected = voiceThreadToolAllowed("conversation", action)
+      ? room.find((tool) => tool.action === action)
+      : codingTool;
+    expect(mixed.find((tool) => tool.action === action)?.inputSchema).toEqual(
+      expected?.inputSchema,
+    );
+  }
 });
 
 it("lists focused desktop tools alongside Room operations when both sources are verified", () => {

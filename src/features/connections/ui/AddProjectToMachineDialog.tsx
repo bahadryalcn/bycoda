@@ -9,7 +9,7 @@ import { ArrowRight, FolderOpen } from "../../../shared/ui/icons";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Progress } from "../../../shared/ui/Progress";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
@@ -266,7 +266,7 @@ export function AddProjectToMachineDialog({
           machinesError ? (
             <InlineError details={machinesError}>{t("Could not load the computers.")}</InlineError>
           ) : (
-            <Skeleton lines={3} label={t("Loading…")} />
+            <LoadingText />
           )
         ) : (
           <>
@@ -307,7 +307,7 @@ export function AddProjectToMachineDialog({
               onChange={(event) => setParent(event.target.value)}
             />
             {ignored === undefined ? (
-              <Skeleton lines={2} label={t("Looking for ignored files…")} />
+              <LoadingText>{t("Looking for ignored files…")}</LoadingText>
             ) : ignored.length > 0 ? (
               <div className="flex flex-col gap-1">
                 <Text tone="muted">{t("Copy ignored files")}</Text>

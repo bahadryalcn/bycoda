@@ -127,7 +127,11 @@ it("does not reuse another project scope or late pre-clear responses", async () 
   await githubWorkItemDetails("/first", "org/repo", "pr", 1);
   expect(peekGithubWorkItemDetails("org/repo", "pr", 1, "/other")).toBeNull();
   await githubWorkItemDetails("/other", "org/repo", "pr", 1, { maxAgeMs: 30_000 });
-  expect(invoke).toHaveBeenCalledTimes(3);
+  // The clear also purges the protected list snapshots; only detail reads count here.
+  const reads = vi
+    .mocked(invoke)
+    .mock.calls.filter(([command]) => command === "git_github_work_item_details");
+  expect(reads).toHaveLength(3);
 });
 
 it("invalidates summaries after comments and retries rejected preloads", async () => {

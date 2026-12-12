@@ -83,6 +83,13 @@ Take the first option that fully works:
   screenshot), grep every caller of the code you touch, then fix the root cause once
   in the shared code, not at each call site.
 - New logic with a branch, loop, parser, money, security or persistence leaves a test.
+  Name the failure a user or maintainer would notice. Extend an existing case when
+  it already exercises that path. Prefer observable results with real local state
+  over mocks of internal calls. Avoid tests that only repeat types, constants,
+  incidental CSS classes or wording. Keep explicit accessibility and layout contracts.
+  Before pruning, identify the surviving guard or explain why the assertion has no
+  behavioral value. Preserve unique regressions, security, data safety and performance
+  checks. Fix timing races at the event they depend on.
   A known shortcut gets `// shortcut: <limit>, <when to upgrade>`.
 - Never cut validation at trust boundaries, security, accessibility, error handling
   that prevents data loss, or the user's drafts, persistence, async state and recovery.

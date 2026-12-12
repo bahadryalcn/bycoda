@@ -71,7 +71,7 @@ export async function runOwnerEpic(
     /** The command's id, which the sending client waits for. */
     blockId: string;
     request: string;
-    attachments: boolean;
+    attachments: WorkDraft["attachments"];
     cards: boolean;
   },
 ): Promise<Block> {
@@ -80,8 +80,7 @@ export async function runOwnerEpic(
     throw refusal(t("Orchestrator needs a project. Open the chat in a project and try again."));
   if (await ownedByOtherWork(input.store, value))
     throw refusal(t("Orchestrator works only in your own chats."));
-  if (input.attachments || input.cards)
-    throw refusal(t("Orchestrator takes only text. Remove the attached files and cards."));
+  if (input.cards) throw refusal(t("Remove the attached cards to use Orchestrator."));
   if (!request.trim()) throw refusal(t("Add a request for Orchestrator."));
   if (startsWithCommand(request))
     throw refusal(t("Orchestrator does not take another command. Remove it and send again."));
@@ -98,6 +97,7 @@ export async function runOwnerEpic(
   let draft: WorkDraft;
   try {
     draft = ownerEpicDraft(value.session, value.projectId, input.messageId, request);
+    if (input.attachments?.length) draft.attachments = input.attachments;
   } catch (error) {
     throw refusal(error instanceof Error ? error.message : String(error));
   }

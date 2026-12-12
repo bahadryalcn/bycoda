@@ -1,4 +1,5 @@
 import { hostToolRequest } from "../../connections/model/hostFeatureClient";
+import { nativeConnectionFailureCode } from "../../connections/model/remoteFailure";
 import type { CloudDictationProvider } from "./dictationModels";
 import type { VoiceSettings } from "./voiceSettings";
 export type { CloudDictationProvider } from "./dictationModels";
@@ -53,6 +54,29 @@ function request<T>(method: string, params: Record<string, unknown> = {}) {
   // Microphone processing stays on this desktop even when the active project is remote.
   return hostToolRequest<T>("", "voice.local.v1", method, params, { kind: "local" });
 }
+
+const HEARTBEAT_RETRY_DELAY_MS = 500;
+const heartbeats = new Map<string, Promise<{ ready: boolean }>>();
+
+function keepAlive(lease: string): Promise<{ ready: boolean }> {
+  const pending = heartbeats.get(lease);
+  if (pending) return pending;
+
+  const send = () => request<{ ready: boolean }>("voice.local.keepAlive", { lease });
+  const heartbeat: Promise<{ ready: boolean }> = send()
+    .catch(async (error: unknown) => {
+      if (nativeConnectionFailureCode(error) !== "RPC_WS_OVERLOAD") throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, HEARTBEAT_RETRY_DELAY_MS));
+      if (heartbeats.get(lease) !== heartbeat) throw error;
+      return send();
+    })
+    .finally(() => {
+      if (heartbeats.get(lease) === heartbeat) heartbeats.delete(lease);
+    });
+  heartbeats.set(lease, heartbeat);
+  return heartbeat;
+}
+
 export const localVoiceBackend = {
   setup: (config: VoiceRuntimeConfig) =>
     hostToolRequest<VoiceSetupStatus>(
@@ -88,19 +112,21 @@ export const localVoiceBackend = {
   speechNext: (lease: string, id: string) =>
     request<VoiceChunk>("voice.local.speechNext", { lease, id }),
   speechCancel: (lease: string, id: string) => request("voice.local.speechCancel", { lease, id }),
-  transcribe: (lease: string, audio: string, language?: string) =>
+  transcribe: (lease: string, audio: string, language?: string, languageLock?: string) =>
     request<LocalVoiceTranscript>("voice.local.transcribe", {
       lease,
       audio,
       ...(language ? { language } : {}),
+      ...(languageLock ? { languageLock } : {}),
     }),
   /** At a pause: text only when the sentence sounds finished, else `complete: false`. */
-  endpoint: (lease: string, audio: string, language?: string) =>
+  endpoint: (lease: string, audio: string, language?: string, languageLock?: string) =>
     request<LocalVoiceTranscript | { complete: false }>("voice.local.transcribe", {
       lease,
       audio,
       ...(language ? { language } : {}),
       endpoint: true,
+      ...(languageLock ? { languageLock } : {}),
     }),
   /** Whether a cloud voice key is stored on this computer's Host; never the key itself. */
   cloudStatus: () => cloudRequest<VoiceCloudStatus>("voice.cloud.status"),
@@ -137,6 +163,10 @@ export const localVoiceBackend = {
       model,
     }),
   cancelDictationCleanup: (runId: string) => cloudRequest("voice.dictation.cancel", { runId }),
-  keepAlive: (lease: string) => request<{ ready: boolean }>("voice.local.keepAlive", { lease }),
-  release: (lease: string) => request("voice.local.release", { lease }),
+  keepAlive,
+  release: (lease: string) => {
+    // Closing invalidates any delayed heartbeat even when the release RPC fails.
+    heartbeats.delete(lease);
+    return request("voice.local.release", { lease });
+  },
 };

@@ -32,7 +32,7 @@ export function useVoiceWorkAnnouncements<
   projects?: readonly { path: string }[];
   open: boolean;
   deliver: (update: VoiceUpdate) => boolean;
-  /** Entries another announcer already reports. */
+  /** Entries another announcer reports or whose current scope must stay private. */
   skip?: (entry: VoiceWorkEntry) => boolean;
 }) {
   const [queue] = useState(() => new VoiceWorkUpdates());
@@ -71,9 +71,22 @@ export function useVoiceWorkAnnouncements<
     // The gate opened or an update arrived: speak held updates on the client that is live now.
     if (!open || !pending) return;
     const due = queue.take();
-    const undelivered = due.filter((update) => !deliver(update));
+    const undelivered = due.filter((update) => {
+      if (update.work) {
+        const work = update.work;
+        const current = ledger.entries().find((entry) => entry.id === work.id);
+        if (
+          !current ||
+          current.status !== work.status ||
+          current.progress !== work.progress ||
+          skip(current)
+        )
+          return false;
+      }
+      return !deliver(update);
+    });
     if (undelivered.length) queue.restore(undelivered);
     setPending(queue.size);
-  }, [open, pending, queue]);
+  }, [ledger, open, pending, queue]);
   return (update: VoiceUpdate) => setPending(queue.add([update]));
 }

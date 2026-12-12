@@ -273,6 +273,29 @@ test("application menu keeps navigation in reach and groups secondary actions", 
   await expect(menu.getByRole("menuitem", { name: /^Notes/ })).toHaveText("Notes");
 });
 
+test("compact rail rotates one quota at a time and pauses during interaction", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/tests/browser/app-shell/compact-navigation.html?statusBand=limit&titleBar");
+  const chip = page.locator('[data-sidebar-usage="rail"] button');
+  await expect(chip).toHaveAccessibleName("Codex usage details");
+  const icon = await chip.locator("svg, img").first().boundingBox();
+  const percent = await chip.locator("[data-compact]").boundingBox();
+  expect(percent!.y).toBeGreaterThanOrEqual(icon!.y + icon!.height - 1);
+  await chip.hover();
+  await page.clock.fastForward(12_000);
+  await expect(chip).toHaveAccessibleName("Codex usage details");
+  await page.mouse.move(400, 400);
+  await page.clock.fastForward(12_000);
+  await expect(chip).toHaveAccessibleName("Claude Code usage details");
+  await expect(chip.locator('[data-compact][data-tone="warning"]')).toBeVisible();
+  await chip.focus();
+  await page.clock.fastForward(12_000);
+  await expect(chip).toBeFocused();
+  await expect(chip).toHaveAccessibleName("Claude Code usage details");
+});
+
 test("the window has no status band: controls join the title bar and usage the navigation", async ({
   page,
 }) => {
@@ -290,7 +313,7 @@ test("the window has no status band: controls join the title bar and usage the n
   for (const width of [1280, 800]) {
     await page.setViewportSize({ width, height: 800 });
 
-    // Compact rail with the session pane: percentages in the pane, toned at 80 and 90 percent.
+    // Opening the session pane must not cost a row for usage.
     await page.goto(base);
     await expect(controls.locator('[data-usage-guide="terminal-toggle"]')).toBeVisible();
     await expect(band).toBeHidden();
@@ -309,10 +332,13 @@ test("the window has no status band: controls join the title bar and usage the n
     expect(orderXs[1]!.x).toBeLessThan(orderXs[2]!.x);
     expect(orderXs[2]!.x).toBeLessThan(orderXs[3]!.x);
     await expect(chips(controls)).toHaveCount(0);
-    const pane = page.locator('[data-sidebar-usage="pane"]');
-    await expect(chips(pane)).toHaveCount(2);
-    await expect(pane.locator('[data-compact][data-tone="warning"]')).toBeVisible();
-    await expect(pane.locator('[data-compact][data-tone="danger"]')).toBeVisible();
+    const rail = page.locator('[data-sidebar-usage="rail"]');
+    await expect(page.locator('[data-sidebar-usage="pane"]')).toHaveCount(0);
+    await expect(chips(rail)).toHaveCount(1);
+    await expect(rail.locator('[data-compact][data-tone="danger"]')).toBeVisible();
+    expect(await rail.evaluate((node) => node.scrollWidth <= node.parentElement!.clientWidth)).toBe(
+      true,
+    );
     await controls.locator('[data-workspace-control="more"]').click();
     const menu = page.getByRole("menu", { name: "Workspace controls", exact: true });
     for (const name of ["Refresh current view", "Sounds", "Full screen"])
@@ -353,7 +379,6 @@ test("the window has no status band: controls join the title bar and usage the n
 
     // Compact rail alone: one button, for the provider at its limit, opening its details.
     await page.goto(`${base}&closed`);
-    const rail = page.locator('[data-sidebar-usage="rail"]');
     await expect(chips(rail)).toHaveCount(1);
     await expect(rail.locator('[data-usage-attention="danger"]')).toBeVisible();
     await expect(chips(controls)).toHaveCount(0);

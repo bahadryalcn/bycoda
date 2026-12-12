@@ -99,7 +99,7 @@
   color: var(--ui-text-muted);
   -webkit-text-fill-color: var(--ui-text-muted);
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: var(--prompt-placeholder-wrap, nowrap);
 }
 .input:disabled {
   cursor: not-allowed;

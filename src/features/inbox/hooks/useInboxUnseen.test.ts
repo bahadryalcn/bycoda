@@ -242,6 +242,9 @@ describe("Inbox activity polling", () => {
   });
 
   it("badges only unmuted projects while muted activity stays unread", async () => {
+    // Keep the fixture's read markers inside the 90-day retention window.
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-14T12:00:00Z"));
     const other: InboxItem = {
       ...remote,
       repo: "acme/other",

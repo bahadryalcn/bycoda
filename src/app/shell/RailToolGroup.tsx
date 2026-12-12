@@ -11,6 +11,7 @@ export type RailTool = {
   icon: ReactNode;
   active: boolean;
   onSelect?: () => void;
+  onIntent?: () => void;
   disabledReason?: string;
   shortcut?: string | null;
   /** Unseen items: a dot on the icon and an extra tooltip line. */
@@ -58,6 +59,8 @@ export function RailToolGroup({
             !tool.onSelect ? (tool.disabledReason ?? t("Not available yet.")) : undefined
           }
           onClick={tool.onSelect}
+          onPointerEnter={tool.onIntent}
+          onFocus={tool.onIntent}
           data-usage-guide={tool.guide}
           className="min-w-0 flex-1"
           onContextMenu={

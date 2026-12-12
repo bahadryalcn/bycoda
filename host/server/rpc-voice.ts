@@ -192,6 +192,7 @@ export async function handleVoiceRpc(
         request.params.audio,
         request.params.language,
         request.params.endpoint,
+        request.params.languageLock,
       );
       break;
 

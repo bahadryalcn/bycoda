@@ -5,7 +5,7 @@ mod imap;
 mod mime;
 mod net;
 mod outgoing;
-mod previews;
+pub(super) mod previews;
 mod repair;
 mod smtp;
 mod threads;
@@ -80,7 +80,7 @@ pub(crate) fn list_threads(
     let window = (limit.saturating_mul(4) as u32).clamp(1, SCAN_MAX);
     let (config, mut imap) = signed_in(account, secret)?;
     let result = (|| {
-        let scan = scan(&mut imap, window)?;
+        let scan = scan(&mut imap, window, Some(account), Some(previews_version))?;
         let groups: Vec<_> = threads::group(&scan.summaries)
             .into_iter()
             .take(limit)
@@ -126,7 +126,7 @@ pub(crate) fn thread_messages(
     };
     let (config, mut imap) = signed_in(account, secret)?;
     let result = (|| {
-        let scan = scan(&mut imap, SCAN_MAX)?;
+        let scan = scan(&mut imap, SCAN_MAX, Some(account), None)?;
         let all = threads::members_of(&scan.summaries, thread_id);
         if all.is_empty() {
             return Err(gone());
@@ -227,7 +227,7 @@ pub(crate) fn send(
         let mut imap = Imap::connect(&config, deadline).map_err(incoming)?;
         let result = (|| {
             imap.login(&credential, config.sign_in_hint())?;
-            let scan = scan(&mut imap, SCAN_MAX)?;
+            let scan = scan(&mut imap, SCAN_MAX, None, None)?;
             let members = threads::members_of(&scan.summaries, thread_id);
             let own = |summary: &&Summary| is_own(&config, summary.from.as_ref());
             let parent = members
@@ -351,8 +351,86 @@ struct Scan {
     uid_validity: Option<u32>,
 }
 
+/// Finish credential rotation before the long wait, outside the account store lock.
+pub(super) fn prepare_watch(
+    account: &Account,
+    secret: &mut Secret,
+) -> Result<Option<MailboxWatch>, String> {
+    let (_, mut imap) = signed_in(account, secret)?;
+    if !imap.has_capability("IDLE") {
+        imap.logout();
+        return Ok(None);
+    }
+    imap.examine_inbox()?;
+    Ok(Some(MailboxWatch(imap)))
+}
+
+pub(super) struct MailboxWatch(Imap);
+
+impl MailboxWatch {
+    pub(super) fn socket(&self) -> Result<std::net::TcpStream, String> {
+        self.0.cancellation_socket()
+    }
+
+    pub(super) fn wait(mut self) -> Result<bool, String> {
+        self.0.wait_for_change()
+    }
+}
+
+/// Always reconcile flags and membership in the requested window. Only headers are immutable.
+fn read_window(
+    start: u32,
+    exists: u32,
+    cached: &HashMap<u32, Fetched>,
+    mut fetch: impl FnMut(&str) -> Result<Vec<Fetched>, String>,
+) -> Result<Vec<Fetched>, String> {
+    let fields =
+        format!("(UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})])");
+    let full = format!("FETCH {start}:{exists} {fields}");
+    if cached.is_empty() {
+        return fetch(&full);
+    }
+    let mut rows = fetch(&format!("FETCH {start}:{exists} (UID FLAGS)"))?;
+    rows.sort_unstable_by_key(|row| row.uid);
+    if rows.len() != (exists - start + 1) as usize
+        || rows.first().is_some_and(|row| row.uid == 0)
+        || rows.windows(2).any(|pair| pair[0].uid == pair[1].uid)
+    {
+        return fetch(&full);
+    }
+    let missing: Vec<_> = rows
+        .iter()
+        .map(|row| row.uid)
+        .filter(|uid| !cached.contains_key(uid))
+        .collect();
+    let mut fresh = HashMap::new();
+    if !missing.is_empty() {
+        for mail in fetch(&format!("UID FETCH {} {fields}", uid_set(&missing)))? {
+            if mail.section("BODY[HEADER").is_some() {
+                fresh.insert(mail.uid, mail);
+            }
+        }
+    }
+    for row in &mut rows {
+        if let Some(mut header) = cached.get(&row.uid).cloned() {
+            header.flags = std::mem::take(&mut row.flags);
+            *row = header;
+        } else if let Some(mail) = fresh.remove(&row.uid) {
+            *row = mail;
+        } else {
+            return fetch(&full);
+        }
+    }
+    Ok(rows)
+}
+
 /// Header scan of the newest `window` messages. EXAMINE + BODY.PEEK never set \Seen.
-fn scan(imap: &mut Imap, window: u32) -> Result<Scan, String> {
+fn scan(
+    imap: &mut Imap,
+    window: u32,
+    account: Option<&Account>,
+    write_version: Option<u64>,
+) -> Result<Scan, String> {
     let (exists, uid_validity) = imap.examine_inbox()?;
     if exists == 0 {
         return Ok(Scan {
@@ -362,9 +440,21 @@ fn scan(imap: &mut Imap, window: u32) -> Result<Scan, String> {
         });
     }
     let start = exists.saturating_sub(window.saturating_sub(1)).max(1);
-    let fetched = imap.fetch(&format!(
-        "FETCH {start}:{exists} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS ({HEADER_FIELDS})])"
-    ))?;
+    let scope = account
+        .zip(uid_validity.filter(|id| *id != 0))
+        .map(|(account, uid_validity)| Folder {
+            account_id: account.id.clone(),
+            updated_at: account.updated_at,
+            uid_validity,
+        });
+    let cached = scope
+        .as_ref()
+        .map(|key| previews::cache().headers(key))
+        .unwrap_or_default();
+    let fetched = read_window(start, exists, &cached, |command| imap.fetch(command))?;
+    if let Some((folder, version)) = scope.zip(write_version) {
+        previews::cache().remember_headers(folder, &fetched, version);
+    }
     let mut summaries = Vec::with_capacity(fetched.len());
     let mut headers = Vec::with_capacity(fetched.len());
     for message in fetched {

@@ -38,7 +38,7 @@
   container: usage-accounts / inline-size;
 }
 
-/* Identity column, then the quota columns; loading and error lines span the row. */
+/* Identity column, then the quota columns in both pending and loaded rows. */
 .usage-account {
   display: grid;
   grid-template-columns: minmax(12rem, 17rem) minmax(0, 1fr);
@@ -49,7 +49,7 @@
   padding: var(--ui-space-3);
 }
 
-.usage-account > :not(.usage-account-heading, .usage-quota-list) {
+.usage-account > :not(.usage-account-heading, .usage-quota-list, .usage-account-loading) {
   grid-column: 1 / -1;
 }
 

@@ -25,6 +25,11 @@ export type CrewRosterIssues = {
 
 export const CREW_ROLES: CrewRole[] = ["coordinator", "specialist", "reviewer", "advisor"];
 
+/** Changing a member's primary model in the roster or composer keeps its other fallbacks. */
+export function withPrimaryCandidate(candidates: readonly CrewCandidate[], next: CrewCandidate) {
+  return [next, ...candidates.slice(1).filter((candidate) => candidate.id !== next.id)];
+}
+
 export function crewRosterIssues(definition: CrewDefinition): CrewRosterIssues {
   const count = (role: CrewRole) => definition.agents.filter((a) => a.role === role).length;
   const issues: CrewRosterIssues = { members: {} };

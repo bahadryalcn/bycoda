@@ -1,4 +1,6 @@
 import { createCrewTaskRunner } from "./crew-task-runner";
+import { combineWorkAttachments } from "../work/attachment-refs";
+import { parseRemoteAttachments } from "../attachments/attachments";
 import { taskNeedsInput } from "../../src/shared/model/host-contracts/task-stop";
 import { taskStopSummary } from "../../src/shared/model/taskStopSummary";
 import { crewTaskCanStart, crewTaskAdmitted } from "./crew-task-admission";
@@ -389,8 +391,9 @@ export class HostCrews {
               ? await this.coordinatorStatus(stored.coordinatorSessionId, projectId)
               : undefined;
           const run = managedOnly ? stored : await this.reconcileCoordinator(stored, status);
+          const { attachments: _attachments, ...visible } = run;
           return {
-            ...run,
+            ...visible,
             coordinatorStatus: status,
             title: run.title ?? crewWorkTitle(run.launch?.prompt),
             launch: undefined,
@@ -635,6 +638,7 @@ export class HostCrews {
     principal?: Principal,
     newConversation = false,
     sourceTaskId?: string,
+    attachments?: CrewRun["attachments"],
   ) {
     message(prompt, sourceTaskId ? 270000 : 12000);
     if (principal && principal.projectId !== projectId)
@@ -650,6 +654,7 @@ export class HostCrews {
       prompt,
       ...(newConversation ? [principal?.sessionId, "new"] : []),
       ...(sourceTaskId ? [sourceTaskId] : []),
+      ...(attachments?.length ? [attachments] : []),
     ]);
     const existing = (await this.read()).runs.find((r) => r.id === requestId);
     if (existing) {
@@ -749,6 +754,7 @@ export class HostCrews {
       principal,
       newConversation,
       sourceTaskId,
+      attachments,
       signature,
       definition,
       mode,
@@ -897,6 +903,7 @@ export class HostCrews {
           occurrence: String(launchGeneration(run) ?? run.id),
         },
         runtimeMode: launch.runtimeMode,
+        attachments: run.attachments,
         requestId: launchGeneration(run)
           ? `crew-${run.id}-${launchGeneration(run)}`
           : `crew-${run.id}`,
@@ -999,6 +1006,10 @@ export class HostCrews {
   async assign(projectId: string, input: Record<string, unknown>, principal?: Principal) {
     let run = await this.run(String(input.runId), projectId);
     this.lead(run, principal);
+    const localFiles = parseRemoteAttachments(input.attachments);
+    if (principal && localFiles.length)
+      throw new Error("Only the owner can add assignment attachments.");
+    const attachments = combineWorkAttachments(run.attachments, localFiles);
     const id = message(input.requestId, 100);
     const signature = fingerprint([
       input.memberId,
@@ -1009,6 +1020,7 @@ export class HostCrews {
       input.verifyCommand ?? "",
       input.files ?? ["."],
       input.integration === true,
+      ...(localFiles.length ? [localFiles] : []),
     ]);
     const previous = run.assignments.find((a) => a.id === id);
     if (previous) {
@@ -1117,6 +1129,7 @@ export class HostCrews {
           id: taskId,
           projectId,
           title,
+          ...(attachments.length ? { attachments } : {}),
           prompt: crewTaskPrompt({
             request: prompt,
             instructions: agent.instructions,
@@ -1162,16 +1175,20 @@ export class HostCrews {
     input: Record<string, unknown>,
     projectId: string,
     principal?: Principal,
+    trustedAttachments?: CrewRun["attachments"],
   ): Promise<unknown> {
     if (this.closing && action !== "crews.stop")
       return Promise.reject(new Error("Crew service is closing."));
-    return this.track(() => this.callOwned(action, input, projectId, principal));
+    return this.track(() =>
+      this.callOwned(action, input, projectId, principal, trustedAttachments),
+    );
   }
   private async callOwned(
     action: string,
     input: Record<string, unknown>,
     projectId: string,
     principal?: Principal,
+    trustedAttachments?: CrewRun["attachments"],
   ): Promise<unknown> {
     await this.ready;
     await this.store.db.checkAuthorization();
@@ -1193,6 +1210,7 @@ export class HostCrews {
       );
     }
     if (action === "crews.member.ask") {
+      const memberInput = ask.memberAskInput(input, projectId, principal);
       return ask.askCrewMember(
         {
           store: this.store,
@@ -1202,7 +1220,9 @@ export class HostCrews {
           parentRuntimeMode: async (id) =>
             (await this.coordinatorSession(id, projectId)).session.runtimeMode,
         },
-        ask.memberAskInput(input, projectId, principal),
+        trustedAttachments?.length
+          ? { ...memberInput, attachments: trustedAttachments }
+          : memberInput,
       );
     }
     if (action === "crews.list") {
@@ -1404,7 +1424,10 @@ export class HostCrews {
         input.expectedUpdatedAt as number | undefined,
         principal,
       );
-    if (action === "crews.start")
+    if (action === "crews.start") {
+      // Conversation tools can inherit the owner's uploads, never select their own file IDs.
+      if (principal && input.attachments !== undefined)
+        throw new Error("Only the owner can add crew attachments.");
       return await this.startRun(
         projectId,
         String(input.definitionId),
@@ -1413,7 +1436,10 @@ export class HostCrews {
         undefined,
         principal,
         input.newConversation === true,
+        undefined,
+        parseRemoteAttachments(trustedAttachments ?? input.attachments),
       );
+    }
     if (action === "crews.assign") return await this.assign(projectId, input, principal);
     const run = await this.run(String(input.runId), projectId);
     if (principal) await this.member(run, principal);

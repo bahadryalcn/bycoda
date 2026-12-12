@@ -14,6 +14,7 @@ import { HostStore } from "../store";
 import { DatabaseSync } from "node:sqlite";
 import { AttachmentOwnership, ATTACHMENT_GRACE_MS } from "./attachment-ownership";
 import { attachmentPath, writeAttachmentChunk } from "./attachments";
+import { currentWorkFiles, legacyWorkResult, validateWorkFiles } from "./work-attachments";
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -48,6 +49,62 @@ function setup() {
   };
   return { store, clock, ownership, upload };
 }
+it("never carries files from a previous or agent-authored turn into new work", () => {
+  const file = {
+    id: ids[0],
+    size: 6,
+    name: "brief.txt",
+    mimeType: "text/plain",
+    kind: "file" as const,
+  };
+  const turn = {
+    id: "u",
+    text: "use it",
+    role: "user" as const,
+    attachments: [{ ...file, path: "/private" }],
+  };
+  expect(currentWorkFiles([turn])).toEqual([file]);
+  expect(() => currentWorkFiles([turn, { ...turn, id: "next", attachments: [] }])).toThrow(
+    /No owner/,
+  );
+  expect(() => currentWorkFiles([{ ...turn, agentText: true }])).toThrow(/No owner/);
+});
+it("keeps released recipe uploads until the last recorded reference disappears", async () => {
+  const { store, ownership, upload, clock } = setup();
+  await upload();
+  const file = { id: ids[0], size: 6, name: "brief.txt", mimeType: "text/plain", kind: "file" };
+  const record = { recipe: { steps: [{ kind: "task", attachments: [file] }] } };
+  await validateWorkFiles({ engine: { store }, attachmentOwnership: ownership }, record);
+  expect(legacyWorkResult(record)).toEqual({ recipe: { steps: [{ kind: "task" }] } });
+  expect(record.recipe.steps[0].attachments).toEqual([file]);
+  await store.db.exec("CREATE TABLE work_fixture (data TEXT)");
+  await store.db.prepare("INSERT INTO work_fixture VALUES (?)").run(JSON.stringify(record));
+  await ownership.release("device-A", { ids: [file.id], ownerId: "draft-A" });
+  clock.now += ATTACHMENT_GRACE_MS + 10000;
+  expect(await ownership.collect()).toEqual([]);
+  await store.db.exec("DELETE FROM work_fixture");
+  clock.now += ATTACHMENT_GRACE_MS + 10000;
+  expect(await ownership.collect()).toEqual([file.id]);
+});
+it("refuses incomplete, duplicate, path-injected and question-bound work attachments", async () => {
+  const { store, ownership, upload } = setup();
+  const ports = { engine: { store }, attachmentOwnership: ownership };
+  const file = { id: ids[0], size: 6, name: "brief.txt", mimeType: "text/plain", kind: "file" };
+  await upload();
+  await expect(validateWorkFiles(ports, { attachments: [{ ...file, size: 7 }] })).rejects.toThrow(
+    /incomplete/,
+  );
+  await expect(
+    validateWorkFiles(ports, { attachments: [{ ...file, path: "/foreign" }] }),
+  ).rejects.toThrow();
+  await expect(
+    validateWorkFiles(ports, { attachments: [file], recipe: { steps: [{ attachments: [file] }] } }),
+  ).rejects.toThrow(/distinct/);
+  await ownership.bindQuestion("device-A", ids[1], "session", "run", 1, "occurrence");
+  await expect(
+    validateWorkFiles(ports, { attachments: [{ ...file, id: ids[1] }] }),
+  ).rejects.toThrow(/original binding/);
+});
 it("automatically expires abandoned partial uploads, preserving complete offline drafts indefinitely", async () => {
   const { ownership, clock, upload, store } = setup();
   await upload(ids[0], "partial", false);

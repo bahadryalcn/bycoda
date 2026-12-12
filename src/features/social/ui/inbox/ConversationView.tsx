@@ -8,6 +8,7 @@ import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../../shared/ui/Heading";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { StatusDot } from "../../../../shared/ui/StatusDot";
 import { TextField } from "../../../../shared/ui/TextField";
 import type { SocialClient } from "../../model/socialClient";
@@ -93,7 +94,18 @@ export function ConversationView({
         description={t("Choose a conversation to read and reply.")}
       />
     );
-  if (thread.isPending) return <Skeleton label={t("Loading conversation…")} avatar lines={5} />;
+  if (thread.isPending)
+    return (
+      <Skeleton
+        label={t("Loading conversation…")}
+        placeholder={
+          <div className="inbox-conversation">
+            <SkeletonList leading="avatar" rows={1} density="comfortable" />
+            <SkeletonList rows={3} trailing="text" seed={2} />
+          </div>
+        }
+      />
+    );
   if (!thread.data)
     return (
       <FailureState
@@ -349,8 +361,8 @@ export function ConversationView({
       ) : null}
 
       {lines.length > 0 ? <MessageTimeline lines={lines} /> : null}
-      {item?.person && timeline.isPending ? (
-        <Skeleton label={t("Loading conversation…")} lines={3} />
+      {item?.person && timeline.isPending && !lines.length ? (
+        <SkeletonList label={t("Loading conversation…")} rows={3} trailing="text" />
       ) : null}
       {lines.length === 0 && (!item?.person || (timeline.isSuccess && !timeline.isError)) ? (
         <div className="inbox-timeline-empty">

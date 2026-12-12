@@ -3,6 +3,7 @@ import {
   applyEmailPreset,
   emailDraftFromAccount,
   emailPresetChoices,
+  emailPresetLabel,
   emailSaveInput,
   type EmailDraft,
 } from "./emailPresets";
@@ -29,6 +30,16 @@ const savedAccount = (config: Record<string, unknown>): MessagingAccount => ({
 });
 
 describe("email presets", () => {
+  it("distinguishes personal Microsoft submission from work mail", () => {
+    for (const address of ["ada@outlook.com", "ada@Hotmail.com", "ada@live.co.uk"]) {
+      expect(applyEmailPreset({ ...blank(), address }, "outlook").smtpHost).toBe(
+        "smtp-mail.outlook.com",
+      );
+    }
+    expect(applyEmailPreset({ ...blank(), address: "ada@contoso.com" }, "outlook").smtpHost).toBe(
+      "smtp.office365.com",
+    );
+  });
   it("prefills each preset's servers", () => {
     expect(applyEmailPreset(blank(), "outlook")).toMatchObject({
       imapHost: "outlook.office365.com",
@@ -71,10 +82,18 @@ describe("email presets", () => {
     expect(saved("other").auth).toBe("google");
   });
 
-  it("offers Outlook only to an account that already uses it", () => {
-    expect(emailPresetChoices()).toEqual(["gmail", "yahoo", "icloud", "custom"]);
-    expect(emailPresetChoices("gmail")).not.toContain("outlook");
-    expect(emailPresetChoices("outlook")).toContain("outlook");
+  it("offers Outlook / Hotmail / Microsoft 365 for new accounts without a password fallback", () => {
+    expect(emailPresetChoices()).toEqual(["gmail", "outlook", "yahoo", "icloud", "custom"]);
+    expect(emailPresetChoices("gmail")).toContain("outlook");
+    expect(emailPresetLabel("outlook")).toContain("Outlook");
+    expect(emailPresetLabel("outlook")).toContain("Hotmail");
+    expect(emailPresetLabel("outlook")).toContain("Microsoft 365");
+    expect(emailDraftFromAccount(savedAccount({ preset: "outlook", auth: "password" })).auth).toBe(
+      "microsoft",
+    );
+    expect(emailSaveInput({ ...applyEmailPreset(filled(), "outlook"), auth: "password" }).ok).toBe(
+      false,
+    );
   });
 
   it("keeps typed servers when switching to Other", () => {

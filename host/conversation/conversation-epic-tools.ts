@@ -91,7 +91,7 @@ export const isEpicWriteTool = (action: string): action is EpicWriteTool =>
   Object.hasOwn(EPIC_WRITE_TOOLS, action);
 export function describeEpicWriteTool(action: string): string | undefined {
   if (action === "epics.create")
-    return "Create a planned Epic split into board tasks for owner approval in this project. Call only when the owner explicitly asks for an Epic, planned board tasks or /epic; never use for /goal. Uses this session's provider, model and permissions; rejects reused epic IDs and never auto-approves, merges or pushes.";
+    return "Create a planned Epic split into board tasks for owner approval in this project. Use for an owner request to set up a managed multi-step workflow, planned board tasks or /epic, even without naming an Epic. Never for /goal, CI configuration, questions or plan-only turns. Uses this session's provider, model and permissions; rejects reused epic IDs and never auto-approves, merges or pushes.";
   if (action === "epics.replan")
     return "Start a new planner run for an existing singleton-project Epic with optional feedback. Requires expectedUpdatedAt from epics.get and matching safe execution settings. An epic's own planner, workers or reviewers cannot replan it; never approves or starts tasks automatically.";
   if (action === "epics.cancel")
@@ -136,6 +136,7 @@ export class ConversationEpicTools {
         id: input.epicId,
         title: input.title,
         prompt: input.prompt,
+        ...(input.attachments ? { attachments: input.attachments } : {}),
         origin: { kind: "session", sessionId: principal.sessionId },
         projectIds: [principal.projectId],
         leadProjectId: principal.projectId,

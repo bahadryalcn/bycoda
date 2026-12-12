@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
-import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../../shared/ui/Text";
 import { Toast } from "../../../../../shared/ui/ToastRegion";
 import { closeAiStudio, openAiStudio, useAiStudio } from "../../../model/aiStudio";
@@ -30,7 +29,8 @@ export function AppearanceStudioHost() {
   useEffect(() => recoverAppearanceJobs(), []);
   if (!target) return <GenerationToast />;
   return (
-    <Suspense fallback={<SkeletonList rows={4} framed heading lines={2} label={t("Loading…")} />}>
+    // The studio is a dialog: until its chunk arrives nothing is shown, never a list in the shell.
+    <Suspense fallback={null}>
       <Studio
         target={target}
         onClose={() => {

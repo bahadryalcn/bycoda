@@ -33,19 +33,23 @@ export function CrewEditorHeader({
 }) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <div className="flex min-w-0 items-start gap-2">
-        <div className="shrink-0">{look}</div>
-        <TextField
-          label={t("Crew name")}
-          hideLabel
-          placeholder={t("Crew name")}
-          value={draft.name}
-          fieldClassName="min-w-0 flex-1"
-          autoFocus={isNew && !draft.name}
-          error={nameError}
-          onChange={(event) => onChange({ name: event.target.value })}
-        />
-        <div className="shrink-0 empty:hidden">{access}</div>
+      <div className="flex min-w-0 flex-wrap items-start gap-2">
+        <div className="flex min-w-0 flex-1 basis-60 items-start gap-1">
+          {look}
+          <TextField
+            label={t("Crew name")}
+            hideLabel
+            appearance="quiet"
+            weight="medium"
+            placeholder={t("Crew name")}
+            value={draft.name}
+            fieldClassName="min-w-0 flex-1"
+            autoFocus={isNew && !draft.name}
+            error={nameError}
+            onChange={(event) => onChange({ name: event.target.value })}
+          />
+        </div>
+        <div className="min-w-0 max-w-full empty:hidden">{access}</div>
       </div>
       {isNew ? (
         <RadioGroup

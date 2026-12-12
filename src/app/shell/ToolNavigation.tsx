@@ -60,6 +60,8 @@ export const ToolNavigationContext = createContext<{
   cwd: string;
   notesEnabled: boolean;
   grouped?: boolean;
+  rail?: "compact" | "expanded";
+  onToggleSidebar?: () => void;
   includeServers?: boolean;
   includeAuxiliaryTools?: boolean;
   onSelect: (tool: WorkspaceToolId) => void;
@@ -160,6 +162,7 @@ export function ToolNavigation() {
   const [error, setError] = useState("");
   const tabRefs = useRef(new Map<WorkspaceToolId, HTMLButtonElement>());
   const pickerRef = useRef<HTMLButtonElement>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- restore DOM focus to the selected tab or picker after the destination header mounts.
   useLayoutEffect(() => {
     if (pendingKeyboardFocus && pendingKeyboardFocus === navigation?.active) {
       (pendingPickerFocus ? pickerRef.current : tabRefs.current.get(pendingKeyboardFocus))?.focus();
@@ -169,6 +172,7 @@ export function ToolNavigation() {
   if (!navigation?.active) return null;
   // Automations and Crews are tabs inside Workflows, not top-level tools of their own.
   const shown = workTool(navigation.active);
+  const ActiveIcon = icons[shown];
   const sshReviewCount = sshReviews.intents.length;
   const actionableSshReviews =
     navigation.active === "servers" && openSshReviews && sshReviewCount > 0;
@@ -206,75 +210,86 @@ export function ToolNavigation() {
       tone="inherit"
       leading="inherit"
       className="tool-navigation"
-      data-tool-picker={tools.length > 1 || undefined}
+      data-tool-picker={(!navigation.rail && tools.length > 1) || undefined}
       data-tauri-drag-region="deep"
     >
-      {tools.length > 1 ? (
-        <div className="tool-picker" data-tauri-drag-region="false">
-          <SearchableSelect
-            hideLabel
-            label={t("Workspace tools")}
+      {navigation.rail ? (
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <ActiveIcon className="icon-sm shrink-0" aria-hidden tone="muted" />
+          <Text size="body" tone="inherit" truncate>
+            {label(shown)}
+          </Text>
+        </div>
+      ) : (
+        <>
+          {tools.length > 1 ? (
+            <div className="tool-picker" data-tauri-drag-region="false">
+              <SearchableSelect
+                hideLabel
+                label={t("Workspace tools")}
+                value={shown}
+                options={tools.map((tool) => ({
+                  value: tool,
+                  label: label(tool),
+                  description:
+                    tool === "servers" && sshReviews.intents.length
+                      ? t("Pending SSH reviews")
+                      : undefined,
+                }))}
+                triggerProps={{ ref: pickerRef }}
+                onChange={(value) => {
+                  const tool = tools.find((id) => id === value);
+                  if (!tool || tool === shown) return;
+                  requestKeyboardFocus(tool, true);
+                  navigation.onSelect(tool);
+                }}
+              />
+            </div>
+          ) : null}
+          <Tabs
             value={shown}
-            options={tools.map((tool) => ({
-              value: tool,
-              label: label(tool),
-              description:
-                tool === "servers" && sshReviews.intents.length
-                  ? t("Pending SSH reviews")
-                  : undefined,
-            }))}
-            triggerProps={{ ref: pickerRef }}
-            onChange={(value) => {
+            panels="none"
+            onValueChange={(value) => {
               const tool = tools.find((id) => id === value);
-              if (!tool || tool === shown) return;
-              requestKeyboardFocus(tool, true);
+              if (!tool) return;
+              requestKeyboardFocus(tool);
               navigation.onSelect(tool);
             }}
-          />
-        </div>
-      ) : null}
-      <Tabs
-        value={shown}
-        panels="none"
-        onValueChange={(value) => {
-          const tool = tools.find((id) => id === value);
-          if (!tool) return;
-          requestKeyboardFocus(tool);
-          navigation.onSelect(tool);
-        }}
-      >
-        <TabList className="tool-tabs" scroll="auto" label={t("Workspace tools")}>
-          {tools.map((tool) => {
-            const Icon = icons[tool];
-            return (
-              <Tab
-                value={tool}
-                key={tool}
-                data-tauri-drag-region="false"
-                ref={(node) => {
-                  if (node) tabRefs.current.set(tool, node);
-                  else tabRefs.current.delete(tool);
-                }}
-                onPointerEnter={() => preloadToolSurface(tool)}
-                onFocus={() => preloadToolSurface(tool)}
-              >
-                <Icon className="icon-sm shrink-0" aria-hidden />
-                <span>{label(tool)}</span>
-                {tool === "servers" && sshReviewCount > 0 && !actionableSshReviews ? (
-                  <Badge
-                    variant="count"
-                    size="xs"
-                    tone="warning"
-                    aria-label={t("Pending SSH reviews")}
+          >
+            <TabList className="tool-tabs" scroll="auto" label={t("Workspace tools")}>
+              {tools.map((tool) => {
+                const Icon = icons[tool];
+                return (
+                  <Tab
+                    value={tool}
+                    key={tool}
+                    data-tauri-drag-region="false"
+                    ref={(node) => {
+                      if (node) tabRefs.current.set(tool, node);
+                      else tabRefs.current.delete(tool);
+                    }}
+                    onPointerEnter={() => preloadToolSurface(tool)}
+                    onFocus={() => preloadToolSurface(tool)}
                   >
-                    {sshReviewCount}
-                  </Badge>
-                ) : null}
-              </Tab>
-            );
-          })}
-        </TabList>
-      </Tabs>
+                    <Icon className="icon-sm shrink-0" aria-hidden />
+                    <span>{label(tool)}</span>
+                    {tool === "servers" && sshReviewCount > 0 && !actionableSshReviews ? (
+                      <Badge
+                        variant="count"
+                        size="xs"
+                        tone="warning"
+                        aria-label={t("Pending SSH reviews")}
+                      >
+                        {sshReviewCount}
+                      </Badge>
+                    ) : null}
+                  </Tab>
+                );
+              })}
+            </TabList>
+          </Tabs>
+        </>
+      )}
       <div className="tool-window-actions">
         {actionableSshReviews ? (
           <Button

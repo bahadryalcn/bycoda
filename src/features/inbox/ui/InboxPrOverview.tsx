@@ -193,6 +193,7 @@ export function InboxPrChangesGlance({
           leading="icon"
           trailing="text"
           density="compact"
+          framed
           seed={3}
           label={t("Loading diff…")}
         />

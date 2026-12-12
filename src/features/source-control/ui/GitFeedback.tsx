@@ -2,7 +2,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { Text } from "../../../shared/ui/Text";
 import { LiveText } from "../../../shared/ui/LiveText";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
@@ -19,7 +19,7 @@ import { isDivergedPull } from "../model/commitActions";
 
 export function GitLoading({ text }: { text: string }) {
   useLocale();
-  return <Skeleton label={text} lines={3} className="px-3 py-2" />;
+  return <LoadingText inset="row">{text}</LoadingText>;
 }
 
 export function GitCommitGenerationNotice({

@@ -93,9 +93,15 @@ type TaskToolbarProps = {
   problem: TaskBoardProblemProps | null;
   create: { visible: boolean; disabled: boolean; onCreate: () => void };
   epic: { disabled: boolean; onCreate: () => void };
+  onCreateRepeat?: () => void;
+  addSteward?: { disabled: boolean; onCreate: () => void };
 };
 
-export function TaskCreationSplit({ create, epic }: Pick<TaskToolbarProps, "create" | "epic">) {
+export function TaskCreationSplit({
+  create,
+  epic,
+  onCreateRepeat,
+}: Pick<TaskToolbarProps, "create" | "epic" | "onCreateRepeat">) {
   const t = useT();
   return (
     <SplitButton
@@ -107,15 +113,28 @@ export function TaskCreationSplit({ create, epic }: Pick<TaskToolbarProps, "crea
       startIcon={<Plus className="icon-sm" />}
       onClick={create.onCreate}
       disabled={create.disabled}
-      menuDisabled={epic.disabled}
+      menuDisabled={epic.disabled && (!onCreateRepeat || create.disabled)}
       actions={[
         {
           id: "epic",
           label: t("New epic"),
+          disabled: epic.disabled,
           icon: <Sparkles className="icon-sm" />,
           popup: "dialog",
           onSelect: epic.onCreate,
         },
+        ...(onCreateRepeat
+          ? [
+              {
+                id: "automation",
+                label: t("New automation"),
+                icon: <Clock className="icon-sm" />,
+                popup: "dialog" as const,
+                disabled: create.disabled,
+                onSelect: onCreateRepeat,
+              },
+            ]
+          : []),
       ]}
     />
   );
@@ -134,6 +153,8 @@ export function TaskToolbar({
   problem,
   create,
   epic,
+  onCreateRepeat,
+  addSteward,
 }: TaskToolbarProps) {
   const t = useT();
   return (
@@ -178,6 +199,23 @@ export function TaskToolbar({
           ]}
           onValueChange={onSection}
         />
+        {section === "repeats" && addSteward ? (
+          <div className="task-board-commands">
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              aria-haspopup="dialog"
+              onClick={addSteward.onCreate}
+              disabled={addSteward.disabled}
+              disabledReason={t("Finish or close the open steward form first.")}
+              tooltip={t("A steward scans its project on a schedule and suggests work.")}
+              startIcon={<Plus className="icon-sm" />}
+            >
+              {t("Add steward")}
+            </Button>
+          </div>
+        ) : null}
         {section !== "repeats" && section !== "crews" ? (
           <div className="task-board-commands">
             {select.visible ? (
@@ -206,7 +244,9 @@ export function TaskToolbar({
             >
               <ChartBreakoutSquare className="icon-sm" />
             </Button>
-            {create.visible ? <TaskCreationSplit create={create} epic={epic} /> : null}
+            {create.visible ? (
+              <TaskCreationSplit create={create} epic={epic} onCreateRepeat={onCreateRepeat} />
+            ) : null}
           </div>
         ) : null}
       </div>

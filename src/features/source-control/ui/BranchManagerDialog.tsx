@@ -22,7 +22,7 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal } from "../../../shared/ui/Modal";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import {
   gitCheckout,
@@ -369,7 +369,16 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
           </InlineError>
         ) : null}
         {!settled && !branches ? (
-          <Skeleton label={t("Loading branches…")} lines={5} className="px-1 py-2" />
+          <SkeletonList
+            rows={5}
+            heading
+            leading="icon"
+            lines={1}
+            trailing="text"
+            density="compact"
+            label={t("Loading branches…")}
+            className="px-1 py-2"
+          />
         ) : listed.length === 0 ? (
           <EmptyState
             size="inline"

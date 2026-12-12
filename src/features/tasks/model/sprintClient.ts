@@ -46,6 +46,7 @@ const PLAN_FRESH_MS = 45_000;
 type BoardState = {
   key: string;
   data: SprintBoard;
+  answered: boolean;
   supported: boolean;
   error: string | null;
   syncErrors: string[];
@@ -58,6 +59,7 @@ const boardKeyOf = (coordinatorId: string | undefined, environment: string) =>
 const emptyBoardState = (key: string): BoardState => ({
   key,
   data: EMPTY_BOARD,
+  answered: false,
   supported: false,
   error: null,
   syncErrors: EMPTY_SYNC_ERRORS,
@@ -163,7 +165,7 @@ export function useSprintBoard(
   const effectiveEnvironment = environmentId || coordinator?.environmentId || "";
   const boardKey = boardKeyOf(coordinatorId, effectiveEnvironment);
   const [boardState, setBoardState] = useState<BoardState>(() => emptyBoardState(boardKey));
-  const { data, supported, error, syncErrors, syncFailures } =
+  const { data, answered, supported, error, syncErrors, syncFailures } =
     boardState.key === boardKey ? boardState : emptyBoardState(boardKey);
   const dataRef = useRef(data);
   // Handlers and queued reads see the committed values. Declared before the other
@@ -225,7 +227,7 @@ export function useSprintBoard(
           const board = await remoteRequest<SprintBoard>(coordinatorId, "sprints.list");
           if (current() && revision === publication.current) {
             dataRef.current = board;
-            patchBoard({ data: board, error: null });
+            patchBoard({ data: board, answered: true, error: null });
             await refs.current.onRead?.(machine, board);
           }
           return board;
@@ -786,6 +788,7 @@ export function useSprintBoard(
     /** Sprint intents that could not land, by `sprintTaskKey`; an older planning Host sends none. */
     intentFailures,
     loading,
+    initialLoading: loading && !answered,
     error,
     syncErrors,
     syncFailures,

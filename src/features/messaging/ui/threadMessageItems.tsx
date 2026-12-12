@@ -155,9 +155,17 @@ function messageItem(
           </Disclosure>
         ) : null}
       </>
-    ) : (
+    ) : plainBody ? (
       plainBody
-    ),
+    ) : layout === "timeline" ? (
+      <Text as="span" size="caption" tone="muted">
+        {message.attachments.length === 1
+          ? t("Shared 1 attachment")
+          : message.attachments.length > 1
+            ? t("Shared {p0} attachments", { p0: message.attachments.length })
+            : t("No preview")}
+      </Text>
+    ) : null,
     attachments:
       message.attachments.length === 0 ? undefined : layout === "document" ? (
         <AttachmentList chips={chips} others={others} />

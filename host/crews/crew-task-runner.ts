@@ -19,6 +19,7 @@ type CrewTaskRunnerPorts = {
     principal: undefined,
     newConversation: boolean,
     sourceTaskId: string,
+    attachments?: CrewTask["attachments"],
   ): Promise<CrewRun>;
   readRun(id: string, projectId: string): Promise<CrewRun>;
   call(action: "crews.stop", input: { runId: string }, projectId: string): Promise<unknown>;
@@ -59,6 +60,7 @@ export function createCrewTaskRunner(ports: CrewTaskRunnerPorts): TaskCrewRunner
         undefined,
         false,
         task.id,
+        task.attachments,
       );
       if (run.routingWait) throw new CrewRoutingWait(run.routingWait.nextResetAt);
       if (run.error) throw new Error(run.error);

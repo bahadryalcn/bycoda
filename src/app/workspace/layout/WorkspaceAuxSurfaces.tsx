@@ -91,30 +91,28 @@ function WorkspaceAuxSurfacesComponent({
 }: WorkspaceAuxSurfacesProps) {
   return (
     <>
-      {searchViewOpen || searchDialogOpen ? (
-        <LiveSearchView
-          open
-          presentation={searchDialogOpen ? "dialog" : "page"}
-          request={searchRequest}
-          onExpand={onExpandSearch}
-          onCompact={onCompactSearch}
-          cwd={gitCwd}
-          recents={visibleRecents}
-          history={projectHistory}
-          lockSnapshot={lockSnapshot}
-          focusToken={searchViewFocusToken}
-          besideRail={projectRailOpen || compactProjectRail}
-          compactRail={compactRailActive}
-          onClose={onLeaveSearch}
-          onToggleSidebar={onToggleSidebar}
-          onOpenFile={onOpenFile}
-          onOpenSession={(sessionId, blockId, query) => {
-            if (blockId) requestTranscriptJump(sessionId, blockId, query);
-            void onSelectHistorySession(sessionId);
-          }}
-          onOpenProject={onSelectProject}
-        />
-      ) : null}
+      <LiveSearchView
+        open={searchViewOpen || searchDialogOpen}
+        presentation={searchDialogOpen ? "dialog" : "page"}
+        request={searchRequest}
+        onExpand={onExpandSearch}
+        onCompact={onCompactSearch}
+        cwd={gitCwd}
+        recents={visibleRecents}
+        history={projectHistory}
+        lockSnapshot={lockSnapshot}
+        focusToken={searchViewFocusToken}
+        besideRail={projectRailOpen || compactProjectRail}
+        compactRail={compactRailActive}
+        onClose={onLeaveSearch}
+        onToggleSidebar={onToggleSidebar}
+        onOpenFile={onOpenFile}
+        onOpenSession={(sessionId, blockId, query) => {
+          if (blockId) requestTranscriptJump(sessionId, blockId, query);
+          void onSelectHistorySession(sessionId);
+        }}
+        onOpenProject={onSelectProject}
+      />
       <div className="hidden" aria-hidden>
         {sessions
           .filter(

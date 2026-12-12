@@ -16,7 +16,13 @@ export function threadPreview(thread: MessageThread): string {
 }
 
 /** Last-good threads of one account plus the error of its newest load, if it failed. */
-export type AccountThreads = { threads: MessageThread[]; error: string | null; loaded: boolean };
+export type AccountThreads = {
+  threads: MessageThread[];
+  error: string | null;
+  loaded: boolean;
+  successAt?: number;
+  retryAt?: number;
+};
 
 export type AccountThreadsResult =
   | { ok: true; threads: MessageThread[] }

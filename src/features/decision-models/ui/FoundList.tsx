@@ -45,7 +45,10 @@ export function FoundList({
   return (
     <>
       {found === null && !scanning && scanError === null ? (
-        <Skeleton placeholder={<SkeletonList rows={1} leading="icon" trailing="control" />} />
+        <Skeleton
+          className="px-2"
+          placeholder={<SkeletonList rows={1} leading="icon" lines={2} trailing="badge" />}
+        />
       ) : null}
       {incomplete && !scanning ? (
         <div className="px-4 py-2.5">

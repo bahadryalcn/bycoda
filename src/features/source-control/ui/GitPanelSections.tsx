@@ -18,7 +18,7 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { Popover } from "../../../shared/ui/Popover";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Text } from "../../../shared/ui/Text";
 import { Archive, Clock, GitGraph, GitPullRequest, RefreshCw } from "../../../shared/ui/icons";
 import { gitStashList, type GitHistoryCommit } from "../../../platform/tauri/fs";
@@ -337,7 +337,7 @@ export function GitPanelSections({
                   {translate("Update bycoda Host to see pull requests.")}
                 </InlineMessage>
               ) : prLoading ? (
-                <Skeleton lines={2} className="px-3 py-2" label={t("Checking pull request…")} />
+                <LoadingText inset="row">{t("Checking pull request…")}</LoadingText>
               ) : prError ? (
                 <GitFeedback
                   title={t("Couldn’t check pull request")}

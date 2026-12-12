@@ -43,6 +43,7 @@ export function SourcesList({
   if (sources === null) {
     return (
       <Skeleton
+        className="px-2"
         placeholder={<SkeletonList rows={2} leading="icon" lines={2} trailing="control" />}
       />
     );

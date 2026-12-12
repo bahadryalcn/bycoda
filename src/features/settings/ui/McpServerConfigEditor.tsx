@@ -3,7 +3,7 @@ import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { RotateCcw } from "../../../shared/ui/icons";
@@ -173,7 +173,13 @@ function ServerConfigForm({ server, cwd, globalOnly, remote, disabled, onSaved }
         {t("Configuration could not be read.")}
       </InlineError>
     );
-  if (!loaded) return <Skeleton lines={5} label={t("Loading configuration…")} />;
+  if (!loaded)
+    return (
+      <Skeleton
+        label={t("Loading configuration…")}
+        placeholder={<SkeletonBar height="calc(6lh + var(--ui-space-4))" />}
+      />
+    );
   const dirty = draft !== loaded.config;
   return (
     <div className="grid w-full min-w-0 gap-2">

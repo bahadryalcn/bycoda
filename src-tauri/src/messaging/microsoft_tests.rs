@@ -303,3 +303,235 @@ fn device_start_rejects_bad_input_before_network() {
         .unwrap_err()
         .contains("purpose"));
 }
+
+#[test]
+fn outlook_device_flow_uses_common_tenant_custom_client_id_without_secret() {
+    let start = device_start_with(Some(GUID), None, None, "outlook", |url, fields| {
+        assert_eq!(
+            url,
+            "https://login.microsoftonline.com/common/oauth2/v2.0/devicecode"
+        );
+        assert!(fields.contains(&("client_id", GUID)));
+        assert!(fields.contains(&("scope", OUTLOOK_SCOPE)));
+        assert!(!fields.iter().any(|(key, _)| *key == "client_secret"));
+        Ok((
+            true,
+            json!({
+                "device_code": "dc-outlook",
+                "user_code": "WXYZ-1234",
+                "verification_uri": "https://microsoft.com/devicelogin",
+                "expires_in": 900,
+                "interval": 5,
+                "message": "Enter WXYZ-1234"
+            }),
+        ))
+    })
+    .unwrap();
+    assert_eq!(start.user_code, "WXYZ-1234");
+
+    // Pending then slow_down increases interval and keeps early polls local.
+    let pending_reply = device_poll_with(&start.handle, |url, fields| {
+        assert_eq!(
+            url,
+            "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+        );
+        assert!(fields.contains(&("grant_type", DEVICE_GRANT)));
+        assert!(fields.contains(&("client_id", GUID)));
+        assert!(fields.contains(&("device_code", "dc-outlook")));
+        assert!(!fields.iter().any(|(key, _)| *key == "client_secret"));
+        Ok((false, json!({ "error": "slow_down" })))
+    })
+    .unwrap();
+    assert_eq!(pending_reply.status, "pending");
+    let local_pending = device_poll_with(&start.handle, |_, _| {
+        panic!("early poll after slow_down should not hit the network")
+    })
+    .unwrap();
+    assert_eq!(local_pending.status, "pending");
+
+    // Advance next_poll into the past to complete the mocked flow.
+    PENDING
+        .lock()
+        .unwrap()
+        .get_mut(&start.handle)
+        .unwrap()
+        .next_poll = Instant::now() - Duration::from_secs(1);
+    let done = device_poll_with(&start.handle, |_, _| {
+        Ok((
+            true,
+            json!({
+                "access_token": "outlook-at",
+                "refresh_token": "outlook-rt",
+                "expires_in": 3600
+            }),
+        ))
+    })
+    .unwrap();
+    assert_eq!(done.status, "done");
+
+    let record = device_tokens(&start.handle).unwrap();
+    assert_eq!(record["accessToken"], "outlook-at");
+    assert_eq!(record["refreshToken"], "outlook-rt");
+    assert_eq!(record["clientId"], GUID);
+    assert_eq!(record["tenant"], "common");
+    assert_eq!(record["scope"], OUTLOOK_SCOPE);
+    assert_eq!(record["purpose"], "outlook");
+    forget_device_flow(&start.handle);
+}
+
+#[test]
+fn outlook_device_start_fails_without_custom_or_built_in_client_id() {
+    let error = device_start_with(None, None, None, "outlook", |_, _| {
+        panic!("missing client ID must fail before network")
+    })
+    .unwrap_err();
+    assert_eq!(error, MISSING_CLIENT_ID);
+}
+
+#[test]
+fn device_poll_reports_blocked_device_flow_and_admin_consent_as_errors() {
+    let start_one = |code: &str| {
+        let handle = format!("test-policy-{code}");
+        let mut entry = pending(Instant::now() + Duration::from_secs(60), None);
+        entry.next_poll = Instant::now() - Duration::from_secs(1);
+        entry.purpose = "outlook".into();
+        entry.scope = OUTLOOK_SCOPE.into();
+        PENDING.lock().unwrap().insert(handle.clone(), entry);
+        handle
+    };
+
+    let h_ca = start_one("ca");
+    let ca_err = device_poll_with(&h_ca, |_, _| {
+        Ok((
+            false,
+            json!({
+                "error": "invalid_grant",
+                "error_description": "AADSTS53003: Access has been blocked by Conditional Access policies."
+            }),
+        ))
+    })
+    .unwrap_err();
+    assert!(ca_err.contains("AADSTS53003"));
+    assert!(ca_err.contains("Conditional Access"));
+    assert_eq!(device_poll(&h_ca).unwrap().status, "expired");
+
+    let h_consent = start_one("consent");
+    let consent_err = device_poll_with(&h_consent, |_, _| {
+        Ok((
+            false,
+            json!({
+                "error": "access_denied",
+                "error_description": "AADSTS90094: This operation can only be performed by an administrator."
+            }),
+        ))
+    })
+    .unwrap_err();
+    assert!(consent_err.contains("AADSTS90094"));
+    assert!(consent_err.contains("administrator"));
+
+    let h_tenant = start_one("tenant");
+    let tenant_err = device_poll_with(&h_tenant, |_, _| {
+        Ok((
+            false,
+            json!({
+                "error": "unauthorized_client",
+                "error_description": "AADSTS50194: Application is not configured as a multi-tenant application."
+            }),
+        ))
+    })
+    .unwrap_err();
+    assert!(tenant_err.contains("AADSTS50194"));
+    assert!(tenant_err.contains("account type"));
+}
+
+#[test]
+fn refresh_rotates_tokens_and_handles_revocation_and_policy_errors() {
+    let mut secret = Secret::new();
+    secret.insert(
+        "microsoft".into(),
+        json!({
+            "accessToken": "old-at",
+            "refreshToken": "rt-1",
+            "expiresAt": 0,
+            "clientId": GUID,
+            "tenant": "common",
+            "scope": OUTLOOK_SCOPE,
+            "purpose": "outlook"
+        }),
+    );
+
+    // Renewal updates access token and rotated refresh token without client_secret.
+    let renewed = refresh_access_token_with(&mut secret, |url, fields| {
+        assert_eq!(
+            url,
+            "https://login.microsoftonline.com/common/oauth2/v2.0/token"
+        );
+        assert!(fields.contains(&("grant_type", "refresh_token")));
+        assert!(fields.contains(&("client_id", GUID)));
+        assert!(fields.contains(&("refresh_token", "rt-1")));
+        assert!(fields.contains(&("scope", OUTLOOK_SCOPE)));
+        assert!(!fields.iter().any(|(key, _)| *key == "client_secret"));
+        Ok((
+            true,
+            json!({ "access_token": "new-at", "refresh_token": "rt-2", "expires_in": 3600 }),
+        ))
+    })
+    .unwrap();
+    assert_eq!(renewed, "new-at");
+    assert_eq!(secret["microsoft"]["refreshToken"], "rt-2");
+
+    // Conditional Access block during refresh surfaces policy hint and keeps refresh token.
+    let ca_err = refresh_access_token_with(&mut secret, |_, _| {
+        Ok((
+            false,
+            json!({
+                "error": "invalid_grant",
+                "error_description": "AADSTS53003: Access has been blocked by Conditional Access policies."
+            }),
+        ))
+    })
+    .unwrap_err();
+    assert!(ca_err.contains("Conditional Access"));
+    assert_eq!(secret["microsoft"]["refreshToken"], "rt-2");
+
+    // Transient transport failure keeps stored tokens intact.
+    let net_err = refresh_access_token_with(&mut secret, |_, _| {
+        Err("Could not reach Microsoft sign-in (Io).".into())
+    })
+    .unwrap_err();
+    assert!(net_err.contains("Could not reach"));
+    assert_eq!(secret["microsoft"]["refreshToken"], "rt-2");
+
+    // Revoked session clears dead tokens and asks to reconnect.
+    let revoked_err = refresh_access_token_with(&mut secret, |_, _| {
+        Ok((
+            false,
+            json!({
+                "error": "invalid_grant",
+                "error_description": "AADSTS50173: The provided grant has expired due to it being revoked."
+            }),
+        ))
+    })
+    .unwrap_err();
+    assert_eq!(revoked_err, REVOKED_RECONNECT);
+    assert_eq!(secret["microsoft"]["accessToken"], "");
+    assert_eq!(secret["microsoft"]["refreshToken"], "");
+    assert_eq!(secret["microsoft"]["expiresAt"], 0);
+
+    // Revoked consent (AADSTS65001) also clears dead tokens and includes consent + reconnect hints.
+    secret["microsoft"]["refreshToken"] = json!("rt-3");
+    let consent_revoked = refresh_access_token_with(&mut secret, |_, _| {
+        Ok((
+            false,
+            json!({
+                "error": "invalid_grant",
+                "error_description": "AADSTS65001: The user or administrator has not consented to use the application."
+            }),
+        ))
+    })
+    .unwrap_err();
+    assert!(consent_revoked.contains("AADSTS65001"));
+    assert!(consent_revoked.contains("administrator"));
+    assert!(consent_revoked.contains("Reconnect"));
+    assert_eq!(secret["microsoft"]["refreshToken"], "");
+}

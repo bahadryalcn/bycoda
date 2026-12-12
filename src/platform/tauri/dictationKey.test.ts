@@ -98,6 +98,75 @@ it("renews the key only while it is wanted", async () => {
   expect(calls().slice(3)).toEqual(["unwatch"]);
 });
 
+it("reclaims an expired global watch from a background window", async () => {
+  const options = { global: true, tap: true, active: true };
+  const stop = watchDictationKey("mod+meta", 1_000, vi.fn(), vi.fn(), options);
+  stops.push(stop);
+  await settle();
+  vi.mocked(document.hasFocus).mockReturnValue(false);
+  native.invoke.mockResolvedValueOnce(false);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(calls()).toEqual(["watch mod+meta", "watch mod+meta renew", "watch mod+meta"]);
+  expect(native.invoke).toHaveBeenLastCalledWith("dictation_key_watch", {
+    id: idOf(0),
+    trigger: "mod+meta",
+    holdMs: 1_000,
+    renew: false,
+    options,
+  });
+});
+
+it("can pin an in-progress shortcut to its workspace without replacing its gesture", async () => {
+  const signals = vi.fn();
+  const options = { global: true, pushToTalk: true };
+  const stop = watchDictationKey("mod+shift+m", 1_000, signals, vi.fn(), options);
+  stops.push(stop);
+  await settle();
+  const id = idOf(0);
+  send(id, "press");
+  send(id, "hold");
+  const subscribed = [...native.handlers];
+  stop();
+  stops.push(
+    watchDictationKey("mod+shift+m", 1_000, signals, vi.fn(), { ...options, active: true }),
+  );
+  expect([...native.handlers]).toEqual(subscribed);
+  await settle();
+  expect(idOf(1)).toBe(id);
+  expect(calls()).toEqual(["watch mod+shift+m", "watch mod+shift+m"]);
+  send(id, "release");
+  expect(signals.mock.calls).toEqual([["press"], ["hold"], ["release"]]);
+});
+
+it("delivers push-to-talk release only after a fresh hold and converts late release to cancellation", async () => {
+  const signals = vi.fn();
+  stops.push(watchDictationKey("mod+shift+m", 1_000, signals, vi.fn(), { pushToTalk: true }));
+  await settle();
+  const id = idOf(0);
+  send(id, "release");
+  send(id, "hold", Date.now() - 10_000);
+  send(id, "release");
+  send(id, "press", Date.now() - 10_000);
+  send(id, "press");
+  send(id, "hold");
+  send(id, "release");
+  send(id, "release");
+  send(id, "hold");
+  send(id, "release", Date.now() - 10_000);
+  send(id, "hold");
+  send(id, "cancel");
+  send(id, "release");
+  expect(signals.mock.calls).toEqual([
+    ["press"],
+    ["hold"],
+    ["release"],
+    ["hold"],
+    ["cancel"],
+    ["hold"],
+    ["cancel"],
+  ]);
+});
+
 it("asks again for a lost key only while its window has the focus", async () => {
   watch("CapsLock");
   await settle();

@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import type { AssistantProfilePatch } from "../../../../shared/model/host-contracts/assistant";
 import {
+  accessExceptionChange,
+  accessExceptions,
   assistantAccessMode,
   assistantAccessPatch,
   computerPermissionMode,
@@ -55,21 +57,31 @@ it("does not call mixed or unloaded grants full access", () => {
   const profile = assistantAccessPatch({ execution }, "full");
   const granted = consentFor(everything);
   expect(assistantAccessMode(profile, undefined, true, true, granted)).toBe("loading");
-  expect(
-    assistantAccessMode(
-      profile,
-      { enabled: true, permissionMode: "full", allowPhysicalInput: false },
-      true,
-      true,
-      granted,
-    ),
-  ).toBe("custom");
-  expect(assistantAccessMode(profile, full, false, true, granted)).toBe("custom");
-  expect(assistantAccessMode(profile, full, true, false, granted)).toBe("custom");
+  expect(assistantAccessMode(profile, full, undefined, true, granted)).toBe("loading");
+  expect(assistantAccessMode(profile, { ...full, enabled: false }, true, true, granted)).toBe(
+    "custom",
+  );
+  // Computer use asking while the grant has no Computer use exception is a mixed draft.
+  expect(assistantAccessMode(profile, asking, true, true, granted)).toBe("custom");
+  expect(assistantAccessMode({ ...profile, confirmJobs: true }, full, true, true, granted)).toBe(
+    "custom",
+  );
+  expect(assistantAccessMode({ ...profile, execution: undefined }, full, true, true, granted)).toBe(
+    "custom",
+  );
   expect(assistantAccessMode(profile, full, true, true, granted)).toBe("full");
 });
 
-it("full access needs an active native grant of everything with no exclusions", () => {
+it("keeps Full access while the owner re-checks physical input, commands or file changes", () => {
+  const profile = assistantAccessPatch({ execution }, "full");
+  const granted = consentFor(everything);
+  const noInput = { ...full, allowPhysicalInput: false };
+  expect(assistantAccessMode(profile, noInput, true, true, granted)).toBe("full");
+  expect(assistantAccessMode(profile, full, false, true, granted)).toBe("full");
+  expect(assistantAccessMode(profile, full, true, false, granted)).toBe("full");
+});
+
+it("full access needs an active native grant of everything", () => {
   const profile = assistantAccessPatch({ execution }, "full");
   const label = (native: NativeConsent, draft = {}, changed = false) =>
     assistantAccessMode(profile, full, true, true, consentFor(native, draft, changed));
@@ -80,14 +92,14 @@ it("full access needs an active native grant of everything with no exclusions", 
   );
   expect(label({ state: "loading" })).toBe("loading");
   expect(label({ state: "failed" })).toBe("loading");
+  // A scoped grant stays custom and editable; it is never read as full.
   expect(label({ ...everything, permissionLevel: "projects" })).toBe("custom");
-  expect(label({ ...everything, criticalExclusions: ["spend"] })).toBe("custom");
   expect(label(everything)).toBe("full");
+  // An exception is listed under Full access, not hidden as "custom".
+  expect(label({ ...everything, criticalExclusions: ["spend"] })).toBe("full");
   // An unsaved owner choice shows what Save will grant.
   expect(label({ state: "missing" }, profile, true)).toBe("full");
-  expect(label({ state: "missing" }, { ...profile, criticalExclusions: ["spend"] }, true)).toBe(
-    "custom",
-  );
+  expect(label({ state: "missing" }, { ...profile, permissionLevel: "ask" }, true)).toBe("custom");
 });
 
 it("full access removes job confirmations without changing the model", () => {
@@ -167,26 +179,74 @@ it("derives the computer use mode from the standing permission and its Computer 
   expect(computerPermissionMode({})).toBe("ask");
 });
 
-it("Full autonomy is its own access label and patch", () => {
-  const profile = { execution, ...assistantAccessPatch({ execution }, "autonomy") };
-  expect(profile.permissionLevel).toBe("everything");
-  expect(profile.criticalExclusions).not.toContain("spend");
-  expect(profile.criticalExclusions).toHaveLength(5);
-  const granted = consentFor({
-    ...everything,
-    criticalExclusions: profile.criticalExclusions ?? [],
-  });
-  expect(assistantAccessMode(profile, asking, false, false, granted)).toBe("autonomy");
-  // Full access (no exclusions) and Work and ask never read as autonomy.
+it("reads a legacy Full autonomy grant as Full access with its exceptions, never upgrading it", () => {
+  const legacy = {
+    execution: { ...execution, runtimeMode: "full-access" },
+    autonomy: "chief",
+    planApproval: "never",
+    confirmJobs: false,
+    allowRoutineQuestions: true,
+    permissionLevel: "everything",
+    criticalExclusions: [
+      "pushMain",
+      "deleteProject",
+      "deleteSession",
+      "sendMessages",
+      "computerUse",
+    ],
+  } satisfies AssistantProfilePatch;
+  const native: NativeConsent = { ...everything, criticalExclusions: legacy.criticalExclusions };
+  expect(assistantAccessMode(legacy, asking, false, false, consentFor(native))).toBe("full");
   expect(
-    assistantAccessMode(
-      assistantAccessPatch({ execution }, "full"),
-      full,
-      true,
-      true,
-      consentFor(everything),
-    ),
-  ).toBe("full");
-  // Leaving restores spend through the other choices.
-  expect(assistantAccessPatch(profile, "ask").criticalExclusions).toContain("spend");
+    accessExceptions({
+      computer: asking,
+      commands: false,
+      changes: false,
+      exclusions: legacy.criticalExclusions,
+    }),
+  ).toEqual([...legacy.criticalExclusions, "commands", "fileChanges"]);
+});
+
+it("changes only the named exception and keeps the grant everything", () => {
+  const state = { computer: full, commands: true, changes: true, exclusions: [] };
+  expect(accessExceptions(state)).toEqual([]);
+  const computerAsks = accessExceptionChange(state, "computerUse", true);
+  expect(computerAsks).toEqual({
+    profile: {
+      permissionLevel: "everything",
+      permissionProjectIds: [],
+      criticalExclusions: ["computerUse"],
+    },
+    computer: { permissionMode: "ask", allowPhysicalInput: true },
+    commands: true,
+    changes: true,
+  });
+  const inputAsks = accessExceptionChange(
+    { ...state, exclusions: ["computerUse"] },
+    "physicalInput",
+    true,
+  );
+  expect(inputAsks.computer).toEqual({ permissionMode: "ask", allowPhysicalInput: false });
+  expect(inputAsks.profile.criticalExclusions).toEqual(["computerUse"]);
+  // Clearing Computer use again never turns physical input back on.
+  expect(
+    accessExceptionChange(
+      { ...state, computer: { ...asking, allowPhysicalInput: false }, exclusions: ["computerUse"] },
+      "computerUse",
+      false,
+    ).computer,
+  ).toEqual({ permissionMode: "full", allowPhysicalInput: false });
+  expect(accessExceptionChange(state, "commands", true)).toMatchObject({
+    commands: false,
+    changes: true,
+  });
+  expect(accessExceptionChange(state, "fileChanges", true)).toMatchObject({
+    commands: true,
+    changes: false,
+  });
+  expect(accessExceptionChange(state, "spend", true).profile.criticalExclusions).toEqual(["spend"]);
+  expect(
+    accessExceptionChange({ ...state, exclusions: ["spend"] }, "spend", false).profile
+      .criticalExclusions,
+  ).toEqual([]);
 });

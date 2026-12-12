@@ -77,9 +77,64 @@ test("adds another Gmail mailbox without replacing saved accounts", async ({ pag
   await expect(panel.getByText("work@example.com · Outlook")).toBeVisible();
 });
 
-for (const { theme, width } of themeByWidth(widths)) {
+for (const { theme, width } of [...themeByWidth(widths), ...themeByWidth(widths, "dark")]) {
+  test(`Slack workspace and search (${theme}-${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${fixture}?view=messages&source=slack&theme=${theme}&state=multi-slack`);
+    const list = page.getByRole("list", { name: "Conversations" });
+    const design = list.getByRole("button", { name: /#design-reviews/ });
+    const launch = list.getByRole("button", { name: /#launch/ });
+    await expect(launch).toBeVisible();
+    await design.click();
+    await expect(page.getByText("🟢 Build passed")).toBeVisible();
+    await capture(page, `slack-workspaces-${theme}-${width}`, false);
+    if (width === 800) await page.getByRole("button", { name: "Back", exact: true }).click();
+    await capture(page, `slack-list-${theme}-${width}`, false);
+    const search = page.getByPlaceholder("Search channels and DMs");
+    await search.fill("launch");
+    await expect(design).toHaveCount(0);
+    await search.clear();
+    await expect(design).toBeVisible();
+    await page.getByRole("button", { name: "Workspace: All workspaces" }).click();
+    await page.getByRole("option", { name: /Studio/ }).click();
+    await expect(launch).toBeVisible();
+    await expect(design).toHaveCount(0);
+  });
   const suffix = `${theme}-${width}`;
 
+  test(`Outlook device sign-in and cancellation (${suffix})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `${fixture}?view=settings&tab=email&theme=${theme}&state=account-setup&customId=${width === 800}`,
+    );
+    const panel = servicePanel(page, "email");
+    await panel.getByRole("button", { name: "Add account" }).click();
+    await panel.getByRole("button", { name: /Provider: Gmail/ }).click();
+    await page.getByRole("option", { name: /Outlook/ }).click();
+    const address = panel.getByLabel("Email address");
+    await address.fill("new.person@outlook.com");
+    await expect(panel.locator('input[type="password"]')).toHaveCount(0);
+    const signIn = panel.getByRole("button", { name: "Sign in with Microsoft" });
+    await signIn.click();
+    if (width === 800) {
+      const clientId = panel.getByRole("textbox", { name: "Microsoft app client ID" });
+      await expect(panel.getByRole("textbox", { name: "SMTP server" })).toHaveValue(
+        "smtp-mail.outlook.com",
+      );
+      await clientId.fill("12345678-1234-1234-1234-123456789abc");
+      await signIn.click();
+    }
+    await expect(panel.getByText("K7QF2MXP")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Save and test connection" })).toBeDisabled();
+    await capture(page, `outlook-device-${suffix}`);
+    await panel.getByRole("button", { name: "Cancel", exact: true }).first().click();
+    await expect(signIn).toBeVisible();
+    await expect(address).toHaveValue("new.person@outlook.com");
+  });
+}
+
+for (const { theme, width } of themeByWidth(widths)) {
+  const suffix = `${theme}-${width}`;
   test(`integrations email accounts and form (${suffix})`, async ({ page }) => {
     await openSettings(page, "email", theme, width);
     const panel = servicePanel(page, "email");
@@ -108,12 +163,13 @@ for (const { theme, width } of themeByWidth(widths)) {
     await panel.getByRole("button", { name: "Add workspace" }).click();
     await expect(panel.getByRole("button", { name: "Sign in with Slack" })).toBeVisible();
     await panel.getByRole("switch", { name: "Use a bot token instead" }).click();
+    await panel.getByText("How to get a bot token").click();
     await expect(panel.getByText("channels:read", { exact: false })).toBeVisible();
     await capture(page, `c-slack-${suffix}`);
   });
 
   test(`services list shows every service at once (${suffix})`, async ({ page }) => {
-    // No tab names a service, so every row starts closed.
+    // With no requested service the first enabled row opens by default.
     await openSettings(page, "none", theme, width);
     const services = messageServices(page);
     await expect(services.locator('[data-service="email"]')).toBeVisible();

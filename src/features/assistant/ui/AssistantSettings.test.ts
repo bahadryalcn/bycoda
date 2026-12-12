@@ -16,6 +16,9 @@ const mock = vi.hoisted(() => ({
   grant: null as Record<string, unknown> | null,
   readFails: false,
   consentSets: [] as Record<string, unknown>[],
+  failFolders: true,
+  computer: { full: false, physical: true },
+  folders: { commands: false, changes: false },
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -129,21 +132,25 @@ vi.mock("../../host-tools/DesktopControlSettings", async () => {
       showPermissionControls,
     }: any) => {
       const [full, setFull] = useState(mock.full);
+      const [physical, setPhysical] = useState(true);
       const [dirty, setDirty] = useState(false);
       useEffect(() => {
+        mock.computer = { full, physical };
         onDraftStateChange?.({
           dirty,
           pending: false,
           access: {
             enabled: true,
             permissionMode: full ? "full" : "ask",
-            allowPhysicalInput: true,
+            allowPhysicalInput: physical,
           },
         });
-      }, [dirty, full, onDraftStateChange]);
+      }, [dirty, full, physical, onDraftStateChange]);
       useEffect(() => {
-        accessRef.current = (choice: string) => {
+        accessRef.current = (choice: string, preset?: boolean, allowPhysicalInput?: boolean) => {
           setFull(choice === "full");
+          if (allowPhysicalInput !== undefined) setPhysical(allowPhysicalInput);
+          else if (preset || choice === "full") setPhysical(true);
           setDirty(true);
         };
         saveRef.current = async () => {
@@ -174,24 +181,31 @@ vi.mock("./settings/folders/AssistantFoldersSettings", async () => {
       onDraftStateChange,
       showPermissionControls,
     }: any) => {
-      const [full, setFull] = useState(mock.full);
+      const [commands, setCommands] = useState(mock.full);
+      const [changes, setChanges] = useState(mock.full);
       const [dirty, setDirty] = useState(false);
       const [error, setError] = useState("");
       useEffect(() => {
+        mock.folders = { commands, changes };
         onDraftStateChange?.({
           dirty,
           pending: false,
-          runWithoutAsking: full,
-          allowChangesWithoutAsking: full,
+          runWithoutAsking: commands,
+          allowChangesWithoutAsking: changes,
         });
-      }, [dirty, full, onDraftStateChange]);
+      }, [dirty, commands, changes, onDraftStateChange]);
       useEffect(() => {
-        accessRef.current = (value: boolean) => {
-          setFull(value);
+        accessRef.current = (value: boolean, allowChanges = value) => {
+          setCommands(value);
+          setChanges(allowChanges);
           setDirty(true);
         };
         saveRef.current = async () => {
           mock.calls.push("folders");
+          if (!mock.failFolders) {
+            setDirty(false);
+            return;
+          }
           setError("Folder rejected");
           throw new Error("Folder rejected");
         };
@@ -245,6 +259,7 @@ beforeEach(() => {
   mock.grant = null;
   mock.readFails = false;
   mock.consentSets = [];
+  mock.failFolders = true;
   mock.request = vi.fn(async (input: any) => {
     if (input.op === "profile.update") {
       mock.calls.push("profile");
@@ -441,11 +456,12 @@ function titles(id: string) {
   return [...page(id).querySelectorAll("h2")].map((node) => node.textContent);
 }
 
-it("offers four tabs: Personal, Work, Access and Advanced", async () => {
+it("opens Access first and keeps personal and work settings together", async () => {
   await render();
   const tabs = [...document.querySelectorAll('[role="tab"]')];
-  expect(tabs.map((node) => node.textContent)).toEqual(["Personal", "Work", "Access", "Advanced"]);
-  expect(document.querySelectorAll("[data-settings-page]")).toHaveLength(4);
+  expect(tabs.map((node) => node.textContent)).toEqual(["Access", "Personal", "Work"]);
+  expect(document.querySelectorAll("[data-settings-page]")).toHaveLength(3);
+  expect(page("access").hidden).toBe(false);
   for (const tab of tabs) {
     const panel = document.getElementById(tab.getAttribute("aria-controls")!);
     expect(panel?.getAttribute("role")).toBe("tabpanel");
@@ -460,8 +476,14 @@ it("groups every setting under the tab that answers its question", async () => {
   await render();
   expect(titles("personal")).toEqual(["Identity", "Conversation"]);
   expect(sections("personal")).toEqual(["language", "personality", "persona", "behavior"]);
-  expect(titles("work")).toEqual(["Work limits", "Presence and hours", "Notifications"]);
-  expect(sections("work")).toEqual(["budget", "presence", "notifications"]);
+  expect(titles("work")).toEqual([
+    "Work limits",
+    "Presence and hours",
+    "Notifications",
+    "Retention and usage",
+    "Cost and context",
+  ]);
+  expect(sections("work")).toEqual(["budget", "presence", "notifications", "cost"]);
   expect(titles("access")).toEqual([
     "Access presets",
     "Permission",
@@ -470,10 +492,9 @@ it("groups every setting under the tab that answers its question", async () => {
     "Computer use",
     "Manual session supervision",
   ]);
-  expect(titles("advanced")).toEqual(["Retention and usage", "Cost and context"]);
   // Collapsed disclosures keep their sections mounted, so drafts survive.
   expect(page("access").textContent).toContain("Customize access");
-  expect(page("advanced").textContent).toContain("Ready for 24/7");
+  expect(page("work").textContent).toContain("Ready for 24/7");
   expect(page("personal").textContent).toContain("Conversation");
 });
 
@@ -531,7 +552,7 @@ it("reveals the hidden tab and nested details before focusing an invalid field",
   const advanced = document.createElement("section");
   advanced.innerHTML =
     '<details><summary>Additional limits</summary><input type="number" min="1" value="0" required></details>';
-  page("advanced").append(advanced);
+  page("work").append(advanced);
   const details = advanced.querySelector("details")!;
   const input = advanced.querySelector("input")!;
   const focus = vi.spyOn(input, "focus");
@@ -543,7 +564,7 @@ it("reveals the hidden tab and nested details before focusing an invalid field",
     input.dispatchEvent(invalid);
   });
   expect(invalid.defaultPrevented).toBe(true);
-  expect(page("advanced").hidden).toBe(false);
+  expect(page("work").hidden).toBe(false);
   expect(details.open).toBe(true);
   expect(frames).toHaveLength(1);
   await act(async () => {
@@ -620,11 +641,19 @@ it("Work and ask replaces a broad native grant with ask", async () => {
   expect(page("access").textContent).not.toContain("On this computer");
 });
 
-it("Full autonomy grants everything without spend only on Save, and Work and ask restores spend", async () => {
+it("offers one Full access choice and Work and ask as its reversible fallback", async () => {
   mock.grant = { revision: 9, active: true, permissionLevel: "ask", criticalExclusions: [] };
   await render(withExecution());
   await press("Access");
-  await chooseAccessPreset("Full autonomy");
+  await act(async () => accessPresets().click());
+  expect(control("Work and ask")).toBeDefined();
+  expect(control("Full access")).toBeDefined();
+  expect(control("Full autonomy")).toBeUndefined();
+  await press("Full access");
+  await chooseAccessPreset("Work and ask");
+  await chooseAccessPreset("Full access");
+  expect(mock.consentSets).toEqual([]);
+  mock.failFolders = false;
   await press("Save");
   expect(mock.consentSets).toEqual([
     {
@@ -632,15 +661,11 @@ it("Full autonomy grants everything without spend only on Save, and Work and ask
       expectedRevision: 9,
       permissionLevel: "everything",
       projectIds: [],
-      criticalExclusions: [
-        "pushMain",
-        "deleteProject",
-        "deleteSession",
-        "sendMessages",
-        "computerUse",
-      ],
+      criticalExclusions: [],
     },
   ]);
+  expect(mock.computer).toEqual({ full: true, physical: true });
+  expect(mock.folders).toEqual({ commands: true, changes: true });
   await chooseAccessPreset("Work and ask");
   await press("Save");
   expect(mock.consentSets[1]).toMatchObject({
@@ -654,6 +679,23 @@ it("Full autonomy grants everything without spend only on Save, and Work and ask
       "spend",
     ],
   });
+  expect(mock.computer).toEqual({ full: false, physical: true });
+  expect(mock.folders).toEqual({ commands: false, changes: false });
+});
+
+it("does not present a stale native grant as full when the Host has narrower access", async () => {
+  mock.full = true;
+  mock.grant = { revision: 4, active: true, permissionLevel: "everything", criticalExclusions: [] };
+  await render(() => {
+    const current = snapshot();
+    Object.assign(current.profile, { criticalExclusions: ["sendMessages"] });
+    return current;
+  });
+  expect(accessPresets().getAttribute("aria-label")).not.toBe("Access presets: Full access");
+  await setAccessDetails(true);
+  expect(exception("Send messages").checked).toBe(false);
+  expect(control("Renew on Save")).toBeDefined();
+  expect(mock.consentSets).toEqual([]);
 });
 
 it("a Host mirror of everything never shows Full access without an active native grant", async () => {
@@ -691,19 +733,115 @@ it("blocks presets and says so when the native grant cannot be read", async () =
   expect(accessPresets().disabled).toBe(true);
 });
 
-it("keeps owner-selected critical exclusions when Full access is chosen first", async () => {
+function exception(label: string) {
+  const found = [
+    ...page("access").querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+  ].filter((input) => input.closest("label")?.textContent === label);
+  // One control per exception, even with Customize access open.
+  expect(found, label).toHaveLength(1);
+  return found[0];
+}
+
+it("grants and withdraws all nine permissions together without changing the worker", async () => {
+  mock.full = true;
+  mock.failFolders = false;
+  mock.grant = { revision: 4, active: true, permissionLevel: "everything", criticalExclusions: [] };
+  await render();
+  await press("Access");
+  const all = () => exception("Allow all without asking");
+  expect(all().checked).toBe(true);
+  await act(async () => all().click());
+  expect(mock.computer).toEqual({ full: false, physical: false });
+  expect(mock.folders).toEqual({ commands: false, changes: false });
+  expect(mock.consentSets).toEqual([]);
+  await press("Save");
+  expect(mock.consentSets[0].criticalExclusions).toEqual([
+    "pushMain",
+    "deleteProject",
+    "deleteSession",
+    "sendMessages",
+    "computerUse",
+    "spend",
+  ]);
+  await act(async () => exception("Send messages").click());
+  expect(all().indeterminate).toBe(true);
+  await act(async () => all().click());
+  expect(mock.computer).toEqual({ full: true, physical: true });
+  expect(mock.folders).toEqual({ commands: true, changes: true });
+  await press("Save");
+  expect(mock.consentSets[1]).toMatchObject({
+    permissionLevel: "everything",
+    criticalExclusions: [],
+  });
+});
+
+it("checks permitted actions and saves only the unchecked exceptions", async () => {
   mock.grant = null;
   await render(withExecution());
   await press("Access");
+  // Exceptions belong to Full access only.
+  expect(page("access").textContent).not.toContain("Allow all without asking");
   await chooseAccessPreset("Full access");
   await setAccessDetails(true);
-  const spend = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
-    (input) => input.closest("label")?.textContent === "Spend money",
-  )!;
-  await act(async () => spend.click());
-  expect(accessPresets().getAttribute("aria-label")).not.toBe("Access presets: Full access");
+  const labels = [
+    "Push to main",
+    "Delete projects",
+    "Delete conversations",
+    "Send messages",
+    "Computer use",
+    "Spend money",
+    "Physical input",
+    "Commands",
+    "File changes",
+  ];
+  for (const label of labels) expect(exception(label).checked, label).toBe(true);
+  for (const label of ["Spend money", "Physical input", "Commands"])
+    await act(async () => exception(label).click());
+  expect(accessPresets().getAttribute("aria-label")).toBe("Access presets: Full access");
+  expect(exception("Spend money").checked).toBe(false);
+  expect(exception("Physical input").checked).toBe(false);
+  expect(exception("Commands").checked).toBe(false);
+  expect(exception("File changes").checked).toBe(true);
+  // Re-enabling Computer use never turns physical input back on.
+  await act(async () => exception("Computer use").click());
+  expect(mock.computer).toEqual({ full: false, physical: false });
+  await act(async () => exception("Computer use").click());
+  expect(mock.computer).toEqual({ full: true, physical: false });
+  mock.failFolders = false;
   await press("Save");
   expect(mock.consentSets).toMatchObject([
-    { permissionLevel: "everything", criticalExclusions: ["spend"] },
+    { permissionLevel: "everything", projectIds: [], criticalExclusions: ["spend"] },
   ]);
+  expect(mock.folders).toEqual({ commands: false, changes: true });
+  expect(mock.calls).toEqual(["profile", "computer", "folders"]);
+});
+
+it("leaves a scoped custom grant readable and unchanged when other settings are saved", async () => {
+  mock.grant = {
+    revision: 5,
+    active: true,
+    permissionLevel: "projects",
+    projectIds: ["p1"],
+    criticalExclusions: ["spend"],
+  };
+  await render(() => {
+    const value = withExecution()();
+    Object.assign(value.profile, {
+      permissionLevel: "projects",
+      permissionProjectIds: ["p1"],
+      criticalExclusions: ["spend"],
+    });
+    return value;
+  });
+  await press("Access");
+  expect(accessPresets().getAttribute("aria-label")).not.toBe("Access presets: Full access");
+  expect(page("access").textContent).toContain("Custom");
+  await setAccessDetails(true);
+  expect(exception("Spend money").checked).toBe(false);
+  await press("Rename assistant");
+  await press("Save");
+  expect(mock.consentSets).toEqual([]);
+  const update = mock.request.mock.calls.find(([input]) => input.op === "profile.update")![0];
+  // Re-sending grant or schedule fields aborts the Host's running turns.
+  expect(update.patch).toEqual({ name: "Ada" });
 });

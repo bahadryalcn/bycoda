@@ -7,6 +7,43 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Session work
+
+A workflow prompt looked like chat but only saved text. Test a real file through
+the editor, Host storage and worker launch. Cover queued retries, recipe steps
+and older clients that omit attachments when saving.
+
+The Assistant access panel used checked boxes for restrictions and clearing
+them granted access. Keep checked permissions positive in both full and
+scoped views. Verify the saved native exceptions, computer mode and folder
+permissions after toggling the whole list and reopening settings.
+
+Workflow shortcut buttons contain both an illustration and an arrow. Test the
+named button for keyboard access and target the SVG containing `use` for pointer
+activation of the artwork. A generic SVG locator matches both.
+
+The New automation dialog covered the page's assistant action. Place the
+action inside the active dialog and verify a real click, then check that
+returning from the assistant preserves the draft.
+
+An interrupted planner reply let Resume submit the same job twice. Retry only
+proven pre-dispatch failures. Reconcile unknown outcomes by job ID. Test both
+paths across restart and verify that a lost follow receipt cannot rearm a
+completed or unfollowed session.
+
+An epic's children appeared as standalone chat tasks. SQL reads the stored field
+`$.goalId` even though the task model exposes `epicId`. Test queries against a
+persisted parent and child together.
+
+Session fixtures with work controls enabled need a `QueryClientProvider` for
+the session's work query. Exercise the visible row and notification together.
+
+Older event runs can lack event metadata. Use the run's trigger before falling
+back to current automation settings, or event rows can appear scheduled.
+
+If Chromium reports `net::ERR_NO_BUFFER_SPACE` during fixture navigation, retry
+the affected case with one worker before changing page readiness checks.
+
 ## Mail reader
 
 Following the chat timeline to the bottom hid the sender and opening lines of tall

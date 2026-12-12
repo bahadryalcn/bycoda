@@ -1,6 +1,6 @@
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Text } from "../../../shared/ui/Text";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Modal } from "../../../shared/ui/Modal";
 import { Alert } from "../../../shared/ui/Alert";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
@@ -302,7 +302,13 @@ function UsageBudgetsContent({ refresh, hidden, extra }: { refresh: number } & B
         </Modal>
       ) : null}
       {pending && !visible.length ? (
-        <Skeleton label={t("Checking budget usage…")} lines={3} />
+        <SkeletonList
+          label={t("Checking budget usage…")}
+          rows={1}
+          framed
+          trailing="text"
+          density="comfortable"
+        />
       ) : null}
       {visible.map((budget) => {
         const reading =

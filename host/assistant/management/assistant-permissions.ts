@@ -77,7 +77,18 @@ export function assistantCriticalApprovalRequired(
     exclusion = "sendMessages";
   else if (action === "projects.delete") exclusion = "deleteProject";
   else if (action === "sessions.delete") exclusion = "deleteSession";
-  else if (action === "desktop.act") exclusion = "computerUse";
+  else if (
+    typeof action === "string" &&
+    [
+      "desktop.act",
+      "desktop.click",
+      "desktop.setValue",
+      "desktop.press",
+      "desktop.launch",
+      "desktop.clipboard",
+    ].includes(action)
+  )
+    exclusion = "computerUse";
   else if (action === "git.push" || action === "git.merge") {
     const review = operation.input?.review as
       | { targetRef?: unknown; currentBranch?: unknown }

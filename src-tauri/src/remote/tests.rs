@@ -1264,6 +1264,8 @@ fn sprint_methods_are_bounded_and_preserve_existing_request_routing() {
         "sprints.ingest",
         "sprints.epicContext",
         "work.compose",
+        "work.forSession",
+        "automations.stopRun",
     ] {
         assert!(supported_remote_method(method), "{method}");
         assert!(!shareable_remote_read(method, &json!({})), "{method}");

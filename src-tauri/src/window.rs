@@ -639,6 +639,7 @@ pub fn is_workspace_window(label: &str) -> bool {
         && label != QUICK_COMPOSER_GIT_LABEL
         && !crate::voice_overlay::is_voice_overlay(label)
         && !crate::desktop_control_window::is_indicator(label)
+        && !crate::dictation_island::is_island(label)
 }
 
 /// Every workspace window, sorted by label.

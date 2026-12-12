@@ -699,7 +699,7 @@ export function InboxDetail({
                   />
                 </PrTimelineTab>
               ) : loading && !details ? (
-                <InboxDetailSkeleton />
+                <InboxDetailSkeleton header={false} />
               ) : error && !details ? (
                 <ErrorNotice
                   title={t("Could not load this item.")}
@@ -1016,7 +1016,7 @@ export function InboxDetail({
               ) : isPr && tab === "checks" ? (
                 checksBody
               ) : loading && !details ? (
-                <InboxDetailSkeleton />
+                <InboxDetailSkeleton header={false} />
               ) : error && !details ? (
                 <ErrorNotice
                   title={t("Could not load this item.")}

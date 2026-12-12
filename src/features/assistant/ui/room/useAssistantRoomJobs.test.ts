@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { AssistantJobBatchError } from "../../model/assistantJobs";
 import { useAssistantRoomJobs } from "./useAssistantRoomJobs";
 import type { AssistantRoomCore } from "./useAssistantRoomState";
 
@@ -92,6 +93,56 @@ it.each([false, true])("clears only the submitted job brief (newer edit=%s)", as
     expect(text).toBe(edited ? "New unsent brief" : "");
   } finally {
     await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("refreshes confirmed jobs and retains the frozen review after a partial start", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const failure = new AssistantJobBatchError([
+    { idempotencyKey: "second", title: "Second", reason: "unconfirmed", message: "Receipt lost" },
+  ]);
+  const accepted: { id: string }[] = [];
+  const batch = {
+    accepted,
+    start: vi.fn(async () => {
+      accepted.push({ id: "first" });
+      throw failure;
+    }),
+  };
+  const refresh = vi.fn(async () => {});
+  const clear = vi.fn();
+  const core = {
+    environmentId: "host",
+    projects: [],
+    selected: new Set(),
+    jobBatch: { current: batch },
+    jobReviewEnvironment: { current: undefined },
+    jobReviewWriter: { cancel: vi.fn(), clear },
+    setJobReviewFrozen: vi.fn(),
+    visibleDraft: () => true,
+    reviewedDraft: (row: unknown) => row,
+    run: (_id: string, _label: string, action: () => Promise<void>) => action(),
+    refresh,
+  } as unknown as AssistantRoomCore;
+  let jobs!: ReturnType<typeof useAssistantRoomJobs>;
+  function Harness() {
+    jobs = useAssistantRoomJobs(core);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    const review = { source: "jobs", rows: [{ id: "first" }, { id: "second" }], frozen: false };
+    await expect(jobs.submitJobs(review as Parameters<typeof jobs.submitJobs>[0])).rejects.toBe(
+      failure,
+    );
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(clear).not.toHaveBeenCalled();
+    expect(core.jobBatch.current).toBe(batch);
+  } finally {
+    await act(async () => root.unmount());
+    localStorage.removeItem("bycoda.assistant.job-review");
     vi.unstubAllGlobals();
   }
 });

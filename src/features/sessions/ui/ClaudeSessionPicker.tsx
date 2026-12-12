@@ -57,7 +57,7 @@ export function ClaudeSessionPicker({ cwd, providerAccountId, onPick, onClose }:
           {t("Could not read Claude Code conversations.")}
         </InlineError>
       ) : sessions === null ? (
-        <SkeletonList rows={4} lines={2} trailing="text" label={t("Reading…")} />
+        <SkeletonList rows={4} lines={2} label={t("Reading…")} />
       ) : sessions.length === 0 ? (
         <EmptyState
           size="inline"

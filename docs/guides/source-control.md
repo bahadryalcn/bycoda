@@ -39,6 +39,10 @@ account for the current provider or editing a model setting saves the model and
 its options for the selected checkout. **Automatic** clears the commit-specific
 choice. Remote checkouts list accounts and models from their own Host.
 
+The model arrow and the conflict comparison button show progress in place
+while their controls load. Press Escape to cancel opening either one. During
+commit message generation, click the spinning wand button to stop generation.
+
 Linked workspace repository lists include every declared folder, including `.`
 when the containing folder is itself a repository. Root and nested repositories
 keep separate changes, commit drafts and action targets.

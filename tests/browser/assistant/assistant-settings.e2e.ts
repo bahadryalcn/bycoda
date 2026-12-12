@@ -87,7 +87,7 @@ for (const { theme, width } of themeByWidth([1280, 800, 560]))
     );
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const dialog = page.getByRole("dialog").first();
-    for (const tab of ["Personal", "Work", "Access", "Advanced"]) {
+    for (const tab of ["Personal", "Work", "Access"]) {
       await dialog.getByRole("tab", { name: tab, exact: true }).click();
       const region = dialog.getByRole("tabpanel", { name: tab, exact: true });
       const capture = async (state: string) => {
@@ -147,7 +147,8 @@ for (const { theme, width } of themeByWidth([1280, 800, 560]))
           .getByRole("textbox", { name: "Helper file", exact: true })
           .scrollIntoViewIfNeeded();
         await capture("helper");
-      } else if (tab === "Advanced") {
+      } else if (tab === "Work") {
+        await region.locator("summary").getByText("Advanced", { exact: true }).click();
         await region.locator("summary").getByText("Ready for 24/7", { exact: true }).click();
         await region.locator("summary").getByText("All checks", { exact: true }).click();
       }
@@ -241,7 +242,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
         animations: "disabled",
       });
     };
-    await expect(dialog.getByRole("tab")).toHaveCount(4);
+    await expect(dialog.getByRole("tab")).toHaveCount(3);
+    await tab("Personal").click();
     await dialog
       .getByRole("textbox", { name: tr("Assistant name"), exact: true })
       .fill("Settings fixture");
@@ -310,7 +312,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await capture("computer-helper-expanded");
     await sectionCapture("Computer use", "computer-all");
 
-    await tab("Advanced").click();
+    await tab("Work").click();
+    await dialog.locator("summary").getByText(tr("Advanced"), { exact: true }).click();
     const supervisorLimits = dialog.locator("summary").getByText(tr("Supervisor limits"), {
       exact: true,
     });
@@ -341,7 +344,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
         /profile.update|manual.policy|configure|resume|prepare/.test(r.input.op),
       ),
     ).toEqual(writesBefore);
-    await tab("Advanced").click();
+    await tab("Work").click();
     const reservation = dialog.getByRole("spinbutton", {
       name: tr("Reserve per review"),
       exact: true,
@@ -350,7 +353,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await supervisorLimits.click();
     await tab("Personal").click();
     await dialog.getByRole("button", { name: tr("Save"), exact: true }).click();
-    await expect(tab("Advanced")).toHaveAttribute("aria-selected", "true");
+    await expect(tab("Work")).toHaveAttribute("aria-selected", "true");
     await expect(reservation).toBeVisible();
     expect((await requests(page)).filter((r) => r.input.op === "profile.update")).toHaveLength(0);
     await reservation.fill("9000");
@@ -409,6 +412,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     );
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const dialog = page.getByRole("dialog").first();
+    await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
     await dialog.getByRole("textbox", { name: "Assistant name", exact: true }).fill("Emir updated");
     await dialog.getByRole("tab", { name: "Work", exact: true }).click();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();

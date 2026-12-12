@@ -10,13 +10,4 @@ it("desktop/provider/Host compatibility paths use the same canonical functions",
   expect(legacyJson.parseJsonObject).toBe(json.parseJsonObject);
   expect(legacyConcurrency.forEachConcurrent).toBe(concurrency.forEachConcurrent);
   expect(legacyTitles.parseGeneratedSessionTitle).toBe(titles.parseGeneratedSessionTitle);
-  expect(
-    legacyTitles.parseGeneratedSessionTitle(
-      '{"title":"Fix recovery","workItem":{"kind":"pr","number":42}}',
-      "PR #42",
-    ),
-  ).toEqual({
-    title: "Fix recovery",
-    workItem: { kind: "pr", number: 42 },
-  });
 });

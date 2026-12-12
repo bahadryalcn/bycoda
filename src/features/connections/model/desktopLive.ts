@@ -6,6 +6,7 @@ import type {
 } from "../../group-lock/public/remoteGroupLock";
 import {
   REMOTE_INBOX_VERSION,
+  isMessageOperation,
   safeInboxError,
   type DesktopInboxJob,
   type DesktopInboxPayload,
@@ -193,6 +194,7 @@ export async function runDesktopLiveTick(deps: {
       ? {
           inbox: {
             version: REMOTE_INBOX_VERSION,
+            messaging: true,
             ...(inboxReplies.length ? { replies: inboxReplies } : {}),
           },
         }
@@ -283,7 +285,13 @@ export async function runDesktopLiveTick(deps: {
       // Provider HTTP may be slow. Keep heartbeating while native inbox work runs;
       // never repeat a claimed send.
       void Promise.resolve()
-        .then(() => executeDesktopInboxOperation(job.operation, runner, job.deadline))
+        .then(async () => {
+          if (isMessageOperation(job.operation)) {
+            const { runMobileMessage } = await import("../../messaging/public/mobileMessages");
+            return runMobileMessage(job.operation, job.id, runner.invoke, job.deadline);
+          }
+          return executeDesktopInboxOperation(job.operation, runner, job.deadline);
+        })
         .then((value) => {
           runner.results.set(job.id, { id: job.id, result: jsonSafe(value ?? null) });
         })

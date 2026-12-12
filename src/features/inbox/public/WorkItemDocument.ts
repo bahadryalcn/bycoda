@@ -1,1 +1,1 @@
-export { WorkItemDocument } from "../ui/LinkedWorkItemPanel";
+export { WorkItemDocument } from "../ui/WorkItemDocument";

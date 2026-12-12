@@ -59,10 +59,16 @@ export const SETTINGS_PROFILE_FIELDS = [
   "observationTaskNeedsInput",
 ] as const satisfies readonly (keyof AssistantProfilePatch)[];
 
-/** The profile patch for one Save, drawn only from the whitelist above. */
-export function settingsProfilePatch(draft: AssistantProfilePatch): AssistantProfilePatch {
+/** Replaying an unchanged permission or schedule can interrupt work on the Host. */
+export function settingsProfilePatch(
+  draft: AssistantProfilePatch,
+  saved?: AssistantProfilePatch,
+): AssistantProfilePatch {
   const patch: Record<string, unknown> = {};
-  for (const key of SETTINGS_PROFILE_FIELDS) patch[key] = draft[key];
+  for (const key of SETTINGS_PROFILE_FIELDS) {
+    if (saved && JSON.stringify(draft[key]) === JSON.stringify(saved[key])) continue;
+    patch[key] = draft[key];
+  }
   return patch as AssistantProfilePatch;
 }
 

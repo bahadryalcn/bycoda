@@ -25,6 +25,7 @@ export type TaskSend = {
   session: Session;
   text: string;
   request: string;
+  attachments: OptimisticTurn["attachments"];
   /** Deletions before this send do not count: a tab can start over with the same id. */
   deletions: number;
   /** The owner agreed to lose it and closed its tab. */
@@ -39,6 +40,7 @@ export function beginTaskSend(
   shellId: string,
   text: string,
   request: string,
+  attachments: readonly OptimisticTurn["attachments"][number][] = [],
 ): TaskSend | undefined {
   const project =
     hostExecutionProject({ ...session, id: shellId }) ?? remoteSessionProject(session);
@@ -49,6 +51,7 @@ export function beginTaskSend(
     session,
     text,
     request,
+    attachments: [...attachments],
     deletions: chatDeletionMark(),
   };
   running.add(send);
@@ -71,8 +74,12 @@ export function discardRunningTasks(shellId: string): void {
 
 /** The request of an unsent message that is only a `/task`. */
 export function keptTaskRequest(turn: OptimisticTurn): string | undefined {
-  if (!isPlainMessage(turn)) return undefined;
-  const command = readAppCommand(turn.text, { plan: false, edited: false, attachments: false });
+  if (!isPlainMessage({ ...turn, attachments: [] })) return undefined;
+  const command = readAppCommand(turn.text, {
+    plan: false,
+    edited: false,
+    attachments: turn.attachments.length > 0,
+  });
   return command && "name" in command && command.name === "task" ? command.request : undefined;
 }
 
@@ -88,7 +95,13 @@ function keptCopies(send: TaskSend): UnsentMessage[] {
   const chats = new Set([chatOf(send), send.session.id, send.shellId]);
   return [...chats]
     .flatMap((chat) => unsentMessages(send.environmentId, chat))
-    .filter(({ turn, returning }) => !returning && keptTaskRequest(turn) === send.request);
+    .filter(
+      ({ turn, returning }) =>
+        !returning &&
+        keptTaskRequest(turn) === send.request &&
+        turn.attachments.length === send.attachments.length &&
+        turn.attachments.every((file, index) => file.id === send.attachments[index].id),
+    );
 }
 
 export const hasKeptTask = (send: TaskSend): boolean => keptCopies(send).length > 0;
@@ -117,7 +130,7 @@ export function keepTask(send: TaskSend, reason: string, open: boolean): boolean
   const turn = keptCopies(send)[0]?.turn ?? {
     commandId: crypto.randomUUID(),
     text: send.text,
-    attachments: [],
+    attachments: send.attachments,
     intent: "default" as const,
     startedAt: Date.now(),
     turnModel: { harness, id: model, name: modelDisplayName(model, harness) },

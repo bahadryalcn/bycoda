@@ -66,7 +66,20 @@ describe("phone voice call over the native socket", () => {
     await expect(
       operations["voice.local.transcribe"]({ lease: "lease-a", audio: "AAAA" }, context()),
     ).resolves.toEqual({ text: "hello" });
-    expect(localVoice.transcribe).toHaveBeenCalledWith("lease-a", "AAAA", undefined, undefined);
+    expect(localVoice.transcribe).toHaveBeenCalledWith(
+      "lease-a",
+      "AAAA",
+      undefined,
+      undefined,
+      undefined,
+    );
+    await expect(
+      operations["voice.local.transcribe"](
+        { lease: "lease-a", audio: "AAAA", language: "en", endpoint: true, languageLock: "tr" },
+        context(),
+      ),
+    ).resolves.toEqual({ text: "hello" });
+    expect(localVoice.transcribe).toHaveBeenLastCalledWith("lease-a", "AAAA", "en", true, "tr");
   });
   it("refuses a device whose grant was revoked before touching the recognizer", async () => {
     const { localVoice, operations } = setup();
@@ -125,6 +138,14 @@ describe("phone voice call over the native socket", () => {
     ).rejects.toThrow();
     expect(voiceRelays.audio).not.toHaveBeenCalled();
   });
+  it("preserves HostDomainAuthorizationError if authorization revokes mid-operation", async () => {
+    const { operations, voiceRelays } = setup();
+    vi.mocked(voiceRelays.start).mockRejectedValueOnce(new HostDomainAuthorizationError());
+    await expect(
+      operations["voice.realtime.start"]({ threadId: "room-1", provider: "openai" }, context()),
+    ).rejects.toBeInstanceOf(HostDomainAuthorizationError);
+  });
+
   it("reads and changes call settings for the paired phone, validating the patch first", async () => {
     const { operations, voiceCallSettings } = setup();
     await expect(operations["voice.call.settings.get"]({}, context())).resolves.toMatchObject({

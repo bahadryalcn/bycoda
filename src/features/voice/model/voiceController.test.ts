@@ -379,6 +379,16 @@ it("discovers workspace tools before a project or session needs to exist", async
   expect(mock.discover).not.toHaveBeenCalled();
 });
 
+it("filters and pages workspace-only discovery", async () => {
+  const { controller } = setup();
+  expect(
+    await controller.execute("app_tools_list", { family: "workspace", query: "unmatched" }),
+  ).toMatchObject({ total: 0, tools: [], nextOffset: null });
+  expect(
+    await controller.execute("app_tools_list", { family: "workspace", offset: 1, limit: 1 }),
+  ).toMatchObject({ total: 1, tools: [], nextOffset: null });
+});
+
 it("retains global workspace discovery when no project/session or Host catalog is available", async () => {
   const f = setup();
   f.state.projects = [];
@@ -451,11 +461,12 @@ it("discovers both Room and focused-session tools from the captured project scop
   const f = setup();
   f.ports.getScope = () => "project";
   f.ports.getThreadId = () => "thread";
+  f.ports.causalContext = async () => ({ id: "context", environmentId: "host", receive: vi.fn() });
   f.controller.captureTurn();
   f.state.active = "b";
   await f.controller.execute("app_tools_list", { category: "conversation:desktop" });
   expect(mock.discover).toHaveBeenCalledExactlyOnceWith(
-    { cwd: "/a", sessionId: "a", threadId: "thread" },
+    { cwd: "/a", sessionId: "a", threadId: "thread", environmentId: "host" },
     { category: "conversation:desktop" },
   );
 });

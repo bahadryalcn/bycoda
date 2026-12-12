@@ -28,6 +28,72 @@ for field in ['no_speech_prob', 'avg_logprob', 'compression_ratio']:
 print(json.dumps(results))
 `;
 
+const languageHarness = String.raw`
+import ast, base64, io, json, sys, time
+from types import SimpleNamespace
+request = json.load(sys.stdin)
+tree = ast.parse(request['worker'])
+loop = next(node for node in tree.body if isinstance(node, ast.For))
+for case in request['cases']:
+    calls = []
+    def transcribe(audio, **options):
+        language = options.get('language')
+        calls.append([language, options.get('beam_size'), bool(options.get('hotwords'))] if case.get('details') else language)
+        return [], SimpleNamespace(language=language or 'en', language_probability=case['confidence'])
+    scope = dict(sys=sys, json=json, base64=base64, time=time, turn=None, HOTWORDS='code',
+                 np=SimpleNamespace(frombuffer=lambda *a, **k: SimpleNamespace(astype=lambda *a: 0), float32=float),
+                 model=SimpleNamespace(transcribe=transcribe), accepted_transcript=lambda segments: '',
+                 config=dict(dictationLanguage=case.get('dictationLanguage')))
+    payload = dict(id='id', audio=base64.b64encode(bytes(case.get('bytes', 3200))).decode(), **case['params'])
+    sys.stdin = io.StringIO(json.dumps(payload) + '\n')
+    output = io.StringIO()
+    sys.stdout = output
+    exec(compile(ast.Module(body=[loop], type_ignores=[]), '<voice-worker>', 'exec'), scope)
+    sys.stdout = sys.__stdout__
+    print(json.dumps([calls, json.loads(output.getvalue()).get('language')]))
+`;
+
+it.skipIf(!available)(
+  "forces the conversation lock on the first decode and preserves legacy hints",
+  () => {
+    const cases = [
+      { params: { language: "en", languageLock: "tr" }, dictationLanguage: "de", confidence: 0.99 },
+      { params: { language: "tr", languageLock: "tr", endpoint: true }, confidence: 0.99 },
+      { params: { language: "tr" }, confidence: 0.99 },
+      { params: { language: "tr" }, confidence: 0.5 },
+      { params: { language: "tr" }, dictationLanguage: "de", confidence: 0.5 },
+      { params: {}, confidence: 0.5 },
+      { params: { languageLock: "tr" }, confidence: 1, details: true, bytes: 37280 },
+      { params: { languageLock: "tr" }, confidence: 1, details: true, bytes: 64002 },
+      { params: { language: "tr" }, confidence: 1, details: true, bytes: 37280 },
+    ];
+    const result = spawnSync(python, ["-X", "utf8", "-c", languageHarness], {
+      input: JSON.stringify({ worker: localVoicePython, cases }),
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 10_000,
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+    expect(
+      result.stdout
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toEqual([
+      [["tr"], "tr"],
+      [["tr"], "tr"],
+      [[null], "en"],
+      [[null, "tr"], "tr"],
+      [["de"], "de"],
+      [[null], "en"],
+      [[["tr", 5, false]], "tr"],
+      [[["tr", 1, true]], "tr"],
+      [[[null, 1, true]], "en"],
+    ]);
+  },
+);
+
 function segment(text: string, overrides: Record<string, number> = {}) {
   return {
     text,

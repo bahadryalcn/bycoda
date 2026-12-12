@@ -7,7 +7,7 @@ import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { Meter, type MeterTone } from "../../../shared/ui/Meter";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import { StatusText } from "../../../shared/ui/StatusText";
@@ -236,9 +236,18 @@ function ManagedSessionRow({
       <div className={sessionStyles.jobMeter}>
         {initialLoad ? (
           <Skeleton
-            lines={2}
             label={t("Loading context usage")}
             className={sessionStyles.skeleton}
+            placeholder={
+              <div className="grid w-full gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <SkeletonBar width="5.5rem" height="0.625rem" />
+                  <SkeletonBar width="2rem" height="0.625rem" />
+                </div>
+                <SkeletonBar width="100%" height="0.375rem" shape="pill" />
+                <SkeletonBar width="60%" height="0.625rem" />
+              </div>
+            }
           />
         ) : (
           <>

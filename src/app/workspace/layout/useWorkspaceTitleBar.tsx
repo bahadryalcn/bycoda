@@ -23,6 +23,7 @@ export interface WorkspaceTitleBarDeps {
   compactProjectRail: boolean;
   spansWindow: boolean;
   searchActive: boolean;
+  searchPending: boolean;
   onSearch: TitleBarProps["onSearch"];
   tabVisitNav: ReturnType<typeof useTabVisitState>["tabVisitNav"];
   surfaceForward: ReturnType<typeof useRailNavigation>["surfaceForward"];
@@ -69,6 +70,7 @@ export function useWorkspaceTitleBar({
   compactProjectRail,
   spansWindow,
   searchActive,
+  searchPending,
   onSearch,
   tabVisitNav,
   surfaceForward,
@@ -126,6 +128,7 @@ export function useWorkspaceTitleBar({
       compactProjectRail={compactProjectRail}
       spansWindow={spansWindow}
       searchActive={searchActive}
+      searchPending={searchPending}
       onSearch={onSearch}
       canGoBack={tabVisitNav.canBack}
       canGoForward={surfaceForward.canForward || tabVisitNav.canForward}

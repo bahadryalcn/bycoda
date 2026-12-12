@@ -10,7 +10,8 @@ import { HostAutomations } from "../automations/automations";
 import { HostTasks } from "../tasks/service";
 import { ProviderInboxBridge } from "../providers/provider-inbox";
 import { ConversationWorkspaceTools } from "./conversation-workspace-tools";
-import { validateConversationTool, type ConversationTool } from "./conversation-tools";
+import { validateSessionConversationTool, type ConversationTool } from "./conversation-tools";
+import { sessionWorkReader } from "../work/session-items";
 import { writerWorkspaces } from "../workspaces/writer-workspaces.test-support";
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -84,7 +85,7 @@ async function setup(managed = false) {
   );
   let authorized = true;
   const call = async (action: ConversationTool, input: Record<string, unknown> = {}) => {
-    validateConversationTool(action, input);
+    validateSessionConversationTool(action, input);
     return await service.call(
       action,
       input,
@@ -131,6 +132,94 @@ const automation = {
 const item = { provider: "github", kind: "pr", number: 7, repo: "owner/project" };
 
 describe("direct application workspace tools", () => {
+  it("keeps the chat account only for the same provider", async () => {
+    const s = await setup();
+    const session = {
+      ...(await s.store.session(s.created.sessionId)).session,
+      providerAccountId: "personal",
+    };
+    const create = (input: Record<string, unknown>) =>
+      s.service.call("automations.create", input, s.principal, session, () => true);
+    expect(await create(automation)).toMatchObject({ providerAccountId: "personal" });
+    expect(
+      await create({
+        ...automation,
+        automationId: "different",
+        harness: "antigravity",
+        model: "gemini",
+      }),
+    ).not.toHaveProperty("providerAccountId", "personal");
+  });
+  it("links scheduled workflows to the creating session and only returns visible work", async () => {
+    const s = await setup();
+    const params = { projectId: s.project.id, sessionId: s.created.sessionId };
+    const context = { authorized: async () => true };
+    await s.store.db.exec(
+      "CREATE TABLE IF NOT EXISTS goals(id TEXT PRIMARY KEY,value TEXT NOT NULL)",
+    );
+    const read = sessionWorkReader(s.store, [s.tasks.ready, s.automations.ready], async () => ({
+      projectIds: new Set([params.projectId]),
+      folders: new Set<string>(),
+    }));
+    const input = {
+      ...automation,
+      scheduleKind: "event",
+      event: "github.pull_request_opened",
+      shape: "plan",
+    };
+    const saved = await s.call("automations.create", input);
+    expect(saved).toMatchObject({ trigger: { kind: "event", event: input.event }, action: "plan" });
+    expect(await read(params, context)).toEqual([
+      expect.objectContaining({ id: "daily", kind: "automation", status: "paused" }),
+    ]);
+    expect(await read({ ...params, sessionId: "another" }, context)).toEqual([]);
+    await expect(read({ ...params, projectId: s.other.id }, context)).rejects.toThrow();
+    await expect(read(params, { authorized: async () => false })).rejects.toThrow();
+    await expect(
+      s.call("automations.create", { ...input, automationId: "invalid", event: undefined }),
+    ).rejects.toThrow();
+    await s.automations.delete("daily");
+    expect(await read(params, context)).toEqual([]);
+    const once = await s.call("automations.create", {
+      ...automation,
+      scheduleKind: "once",
+      runAt: 60000,
+    });
+    expect(once).toMatchObject({ runAt: 60000 });
+    await s.automations.delete("daily");
+    const origin = { kind: "session", sessionId: params.sessionId };
+    const plan = {
+      id: "plan",
+      title: "Plan",
+      status: "planning",
+      updatedAt: 3,
+      leadProjectId: params.projectId,
+      projectIds: [params.projectId],
+      origin,
+    };
+    const goal = s.store.db.prepare("INSERT INTO goals(id,value) VALUES (?,?)");
+    await goal.run(plan.id, JSON.stringify(plan));
+    await goal.run(
+      "private",
+      JSON.stringify({ ...plan, id: "private", projectIds: [params.projectId, s.other.id] }),
+    );
+    const task = {
+      id: "task",
+      title: "Review",
+      status: "todo",
+      updatedAt: 2,
+      projectId: params.projectId,
+      origin,
+      prompt: "private prompt",
+    };
+    const insert = s.store.db.prepare("INSERT INTO tasks(id,value) VALUES (?,?)");
+    await insert.run(task.id, JSON.stringify(task));
+    await insert.run("child", JSON.stringify({ ...task, id: "child", epicId: plan.id }));
+    expect(await read(params, context)).toEqual([
+      { kind: "goal", id: "plan", title: "Plan", status: "planning", updatedAt: 3 },
+      { kind: "task", id: "task", title: "Review", status: "todo", updatedAt: 2 },
+    ]);
+  });
   it("creates, reads, edits and deletes project notes with atomic scope and stale edit protection", async () => {
     const s = await setup();
     const note: any = await s.call("notes.create", {
@@ -176,6 +265,11 @@ describe("direct application workspace tools", () => {
   it("manages automations using the session's permission mode, scheduler and version controls", async () => {
     const s = await setup();
     const saved: any = await s.call("automations.create", automation);
+    const source = () =>
+      s.store.db
+        .prepare("SELECT session_id FROM automation_sessions WHERE automation_id=?")
+        .get(saved.id);
+    expect(await source()).toEqual({ session_id: s.created.sessionId });
     expect(saved).toMatchObject({
       projectId: s.project.id,
       runtimeMode: "supervised",
@@ -205,6 +299,12 @@ describe("direct application workspace tools", () => {
     expect(changed.time).toBe("09:30");
     expect(changed.prompt).toBe("New instructions");
     await s.automations.save({ ...saved, id: "foreign", projectId: s.other.id });
+    expect(await source()).toEqual({ session_id: s.created.sessionId });
+    expect(
+      await s.store.db
+        .prepare("SELECT session_id FROM automation_sessions WHERE automation_id=?")
+        .get("foreign"),
+    ).toBeFalsy();
     await expect(s.call("automations.runNow", { automationId: "foreign" })).rejects.toThrow(
       "another project",
     );
@@ -605,6 +705,6 @@ describe("direct application workspace tools", () => {
       ["inbox.comment", { requestId: "r", item, body: "comment", confirm: "SEND_COMMENT" }],
       ["inbox.details", { requestId: "r", item: { ...item, projectPath: "/other" } }],
     ] as const)
-      expect(() => validateConversationTool(action, input)).toThrow();
+      expect(() => validateSessionConversationTool(action, input)).toThrow();
   });
 });

@@ -1,6 +1,7 @@
 import { VOICE_RPC_SCHEMAS, type VoiceMethod } from "../../src/shared/model/host-contracts/voice";
 import {
   assertDomainAuthority,
+  HostDomainAuthorizationError,
   HostDomainOutcomeError,
   type HostDomainContext,
 } from "../domains/context";
@@ -48,7 +49,13 @@ export function voiceSocketOperations(dependencies: {
       });
     },
     "voice.local.transcribe": (params) =>
-      localVoice.transcribe(params.lease, params.audio, params.language, params.endpoint),
+      localVoice.transcribe(
+        params.lease,
+        params.audio,
+        params.language,
+        params.endpoint,
+        params.languageLock,
+      ),
     "voice.cloud.transcribe": (params) =>
       transcribeCloudDictation(
         params.provider,
@@ -79,6 +86,7 @@ export function voiceSocketOperations(dependencies: {
       try {
         return await handlers[method](parsed as never, context);
       } catch (error) {
+        if (error instanceof HostDomainAuthorizationError) throw error;
         throw new HostDomainOutcomeError(
           error instanceof Error ? error.message : "Voice is unavailable on this computer.",
           "not-sent",

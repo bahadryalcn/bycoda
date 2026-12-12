@@ -12,6 +12,7 @@ export type VoiceToolDescriptor = {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  requiresProject?: boolean;
   annotations?: {
     readOnlyHint?: boolean;
     destructiveHint?: boolean;
@@ -68,6 +69,7 @@ export function readVoiceToolCatalog(value: unknown): VoiceToolDescriptor[] {
       typeof entry.description !== "string" ||
       entry.description.length > 16000 ||
       !record(entry.inputSchema) ||
+      (entry.requiresProject !== undefined && typeof entry.requiresProject !== "boolean") ||
       (entry.annotations !== undefined && !record(entry.annotations))
     )
       throw new Error("The voice tool catalog contains an invalid tool.");
@@ -85,32 +87,57 @@ export function voiceToolCategory(tool: VoiceToolDescriptor): string {
 /** Largest page `selectVoiceTools` returns; the realtime tool schema should not advertise more. */
 export const VOICE_TOOL_MAX_LIMIT = 40;
 
-function matchesToolAction(tool: VoiceToolDescriptor, parts: string[], action: string) {
-  return parts.includes(action) || (tool.action === "crews.save" && action === "create");
+/** Catalog verb synonyms: discovery only, ranked after exact action-part matches. */
+const ACTION_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+  create: ["save", "compose"],
+  read: ["get", "details", "inspect", "status", "describe", "snapshot"],
+  start: ["run", "runnow", "execute", "launch", "boot"],
+  delete: ["remove"],
+  update: ["patch", "save", "configure", "setvalue", "setenabled", "setstatus"],
+  stop: ["stoprun", "interrupt"],
+  write: ["setvalue", "clipboard"],
+  list: ["open"],
+};
+
+function matchesActionSynonym(parts: string[], action: string) {
+  return ACTION_SYNONYMS[action]?.some((synonym) => parts.includes(synonym)) === true;
 }
 
-/** Lower is better: exact action > action word/prefix > family/category > description only. */
+function matchesToolAction(parts: string[], action: string) {
+  return parts.includes(action) || matchesActionSynonym(parts, action);
+}
+
+function matchesFeatureCategory(tool: VoiceToolDescriptor, parts: string[], feature: string) {
+  return (
+    parts[0] === feature ||
+    tool.family === feature ||
+    (feature === "logs" && tool.family === "runtime-logs") ||
+    (feature === "settings" && parts[0] === "preferences")
+  );
+}
+
+/** Lower is better: exact action > exact action word / canonical feature > prefix / verb synonym > description only. */
 function rankVoiceTool(tool: VoiceToolDescriptor, clauses: ReturnType<typeof voiceSearchClauses>) {
   const action = tool.action.toLowerCase();
   const parts = action.split(/[._-]/);
   if (clauses.length && clauses.map((term) => term.text).join(" ") === parts.join(" ")) return -1;
   let score = 0;
   for (const term of clauses) {
+    const feature = term.feature?.toLowerCase();
     if (action === term.text) score += 0;
     else if (
-      (term.action !== undefined && matchesToolAction(tool, parts, term.action)) ||
+      (term.action !== undefined && parts.includes(term.action)) ||
       parts.includes(term.text) ||
-      action.startsWith(term.text) ||
-      parts.some((part) => part.startsWith(term.text))
+      (feature !== undefined && matchesFeatureCategory(tool, parts, feature))
     )
       score += 1;
     else if (
-      tool.family === term.feature ||
-      tool.family === term.text ||
-      (term.feature !== undefined && parts[0] === term.feature) ||
-      parts[0] === term.text
+      action.startsWith(term.text) ||
+      parts.some((part) => part.startsWith(term.text)) ||
+      (term.action !== undefined && matchesActionSynonym(parts, term.action))
     )
-      score += 2;
+      score += 1.5;
+    else if (tool.family === term.text || parts[0] === term.text) score += 2;
     else score += 3;
   }
   return score;
@@ -131,18 +158,17 @@ export function selectVoiceTools(
       `${tool.family} ${tool.action} ${tool.name} ${tool.description}`,
     );
     const parts = tool.action.toLowerCase().split(/[._-]/);
-    return clauses.every(
-      (term) =>
-        (term.feature !== undefined &&
-          (parts.includes(term.feature) ||
-            tool.family === term.feature ||
-            (term.feature === "logs" && tool.family === "runtime-logs") ||
-            searchable.includes(term.feature))) ||
-        (term.action !== undefined &&
-          (matchesToolAction(tool, parts, term.action) ||
-            (term.action === "list" && parts.includes("open")))) ||
-        searchable.includes(term.text),
-    );
+    return clauses.every((term) => {
+      const feature = term.feature?.toLowerCase();
+      return (
+        (feature !== undefined &&
+          (parts.includes(feature) ||
+            matchesFeatureCategory(tool, parts, feature) ||
+            searchable.includes(feature))) ||
+        (term.action !== undefined && matchesToolAction(parts, term.action)) ||
+        searchable.includes(term.text)
+      );
+    });
   };
   let filtered = catalog.filter((tool) => matches(tool, terms));
   // Spoken queries carry filler words ("ekip yönetimi", "manage my crew"). When the full

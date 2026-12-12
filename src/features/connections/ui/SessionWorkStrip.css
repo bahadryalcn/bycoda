@@ -1,0 +1,16 @@
+.session-work {
+  container: session-work / inline-size;
+}
+
+.session-work-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+@container session-work (min-width: 43rem) {
+  .session-work-row {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 1fr) fit-content(45%);
+    justify-items: start;
+  }
+}

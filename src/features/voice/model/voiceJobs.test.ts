@@ -288,3 +288,53 @@ it("reports a refused proposal as definite so no operation state is read for it"
   expect(draft([note], { quickNotes: true })).toMatchObject({ jobs: [{ kind: "quick" }] });
   expect(draft([{ title: "x", request: "y" }])).toMatchObject({ jobs: [{ projectId: "a" }] });
 });
+const second = {
+  ...drafts[0],
+  id: "second-row",
+  title: "Second",
+  idempotencyKey: "second-key",
+};
+function twoJobs(fail: () => Error | undefined) {
+  const request = vi.fn(async (input: AssistantRequest): Promise<any> => {
+    if (input.op === "snapshot") return { snapshot: { jobs: [] } };
+    if (input.op === "jobs.create" && input.idempotencyKey === "second-key") {
+      const error = fail();
+      if (error) throw error;
+    }
+    if (input.op !== "jobs.create") return {};
+    return { job: { ...input, id: `id-${input.idempotencyKey}`, status: "queued" } };
+  });
+  return request;
+}
+it("links the jobs a partly failed start did create, then links only the late one on retry", async () => {
+  let down = true;
+  const request = twoJobs(() => (down ? new Error("Transient outage") : undefined));
+  const link = vi.fn(async () => undefined);
+  const batch = new VoiceJobBatch(request, link);
+  await expect(batch.start([drafts[0], second])).rejects.toThrow("Transient outage");
+  expect(link.mock.calls.map(([job]: any[]) => job.idempotencyKey)).toEqual(["original-key"]);
+  down = false;
+  const result = await batch.start([drafts[0], second]);
+  expect(result.map((job) => job.idempotencyKey)).toEqual(["original-key", "second-key"]);
+  expect(link.mock.calls.map(([job]: any[]) => job.idempotencyKey)).toEqual([
+    "original-key",
+    "second-key",
+  ]);
+});
+it("keeps linking the other accepted jobs when one link is unconfirmed and retries only that one", async () => {
+  const request = twoJobs(() => undefined);
+  const link = vi
+    .fn<(job: AssistantJob) => Promise<void>>()
+    .mockRejectedValueOnce(new Error("Link acknowledgement lost"))
+    .mockResolvedValue(undefined);
+  const batch = new VoiceJobBatch(request, link);
+  await expect(batch.start([drafts[0], second])).rejects.toThrow("acknowledgement lost");
+  expect(link).toHaveBeenCalledTimes(2);
+  await batch.start([drafts[0], second]);
+  expect(link.mock.calls.map(([job]) => job.idempotencyKey)).toEqual([
+    "original-key",
+    "second-key",
+    "original-key",
+  ]);
+  expect(request.mock.calls.filter(([input]) => input.op === "jobs.create")).toHaveLength(2);
+});

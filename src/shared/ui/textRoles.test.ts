@@ -1,14 +1,11 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { Code } from "./Code";
 import { DiffStat } from "./DiffStat";
-import { LiveText } from "./LiveText";
-import { MiddleTruncate } from "./MiddleTruncate";
-import { OutputBlock } from "./OutputBlock";
+import { Heading } from "./Heading";
+import { scrollAreaAttributes } from "./ScrollArea";
 import { Text, optionalTextAttributes, textAttributes } from "./Text";
-import { Timestamp } from "./Timestamp";
 
 async function render(node: ReturnType<typeof createElement>) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -54,35 +51,6 @@ it("textAttributes inherits every unset role and optionalTextAttributes adds not
   });
 });
 
-it("Code is monospaced code that inherits its type unless a role is set", async () => {
-  const plain = await render(createElement(Code, null, "--force"));
-  expect(plain.element?.tagName).toBe("CODE");
-  expect(plain.element?.dataset).toMatchObject({
-    variant: "plain",
-    size: "inherit",
-    tone: "inherit",
-  });
-  plain.done();
-  const chip = await render(createElement(Code, { variant: "chip", size: "caption" }, "pnpm"));
-  expect(chip.element?.dataset).toMatchObject({ variant: "chip", size: "caption" });
-  chip.done();
-});
-
-it("OutputBlock is a wrapping pre with caption type, mono face and no frame by default", async () => {
-  const { element, done } = await render(createElement(OutputBlock, null, "line 1\nline 2"));
-  expect(element?.tagName).toBe("PRE");
-  expect(element?.dataset).toMatchObject({
-    size: "caption",
-    tone: "secondary",
-    face: "mono",
-    density: "compact",
-    frame: "none",
-  });
-  expect(element?.dataset.scroll).toBeUndefined();
-  expect(element?.textContent).toBe("line 1\nline 2");
-  done();
-});
-
 it("DiffStat leaves out a zero side, renders nothing for an empty change and groups digits", async () => {
   const both = await render(createElement(DiffStat, { additions: 1200, deletions: 3 }));
   expect(both.element?.querySelector('[data-side="added"]')?.textContent).toBe("+1,200");
@@ -101,54 +69,64 @@ it("DiffStat leaves out a zero side, renders nothing for an empty change and gro
   zero.done();
 });
 
-it("components that render their own text take size and tone and are unchanged without them", async () => {
-  const bare = await render(createElement(LiveText, { text: "Saved", className: "placed" }));
-  expect(bare.element?.className).toBe("placed");
-  expect(bare.element?.dataset.tone).toBeUndefined();
-  bare.done();
-  const live = await render(createElement(LiveText, { text: "Saved", tone: "muted" }));
-  expect(live.element?.dataset).toMatchObject({ tone: "muted", size: "inherit" });
-  live.done();
-  const path = await render(
-    createElement(MiddleTruncate, {
-      size: "caption",
-      tone: "secondary",
-      children: "src/app/App.tsx",
-    }),
+it("Text renders b and mark, sets tracking, and takes a ref to a div", async () => {
+  const ref = createRef<HTMLDivElement>();
+  const view = await render(
+    createElement(
+      "div",
+      null,
+      createElement(Text, { as: "b", tracking: "wide" }, "7"),
+      createElement(Text, { as: "mark" }, "hit"),
+      createElement(Text, { as: "div", ref }, "block"),
+      createElement(Text, null, "plain"),
+    ),
   );
-  expect(
-    path.container.querySelector('[data-size="caption"][data-tone="secondary"]'),
-  ).not.toBeNull();
-  path.done();
-  const time = await render(createElement(Timestamp, { value: 1_700_000_000_000, tone: "muted" }));
-  const stamp = time.container.querySelector("time");
-  expect(stamp?.dataset.tone).toBe("muted");
-  expect(stamp?.className).toContain("tabular-nums");
-  time.done();
+  const [b, mark, block, plain] = Array.from(view.container.firstElementChild!.children);
+  expect(b!.tagName).toBe("B");
+  expect((b as HTMLElement).dataset.tracking).toBe("wide");
+  expect(mark!.tagName).toBe("MARK");
+  expect(ref.current).toBe(block);
+  expect((plain as HTMLElement).dataset.tracking).toBeUndefined();
+  expect(textAttributes({})["data-tracking"]).toBeUndefined();
+  view.done();
 });
 
-it("Text renders semantic containers with inherited type roles", async () => {
-  for (const as of ["section", "ul", "ol", "header", "footer", "nav", "aside", "main"] as const) {
-    const view = await render(createElement(Text, { as, tone: "inherit" }, "Content"));
-    expect(view.element?.tagName).toBe(as.toUpperCase());
-    expect(view.element?.dataset.tone).toBe("inherit");
-    view.done();
-  }
+it("Heading clamps lines and takes a tone, and renders as before without them", async () => {
+  const view = await render(
+    createElement(
+      "div",
+      null,
+      createElement(Heading, { lines: 2, tone: "danger" }, "A"),
+      createElement(Heading, null, "B"),
+    ),
+  );
+  const [clamped, plain] = Array.from(view.container.firstElementChild!.children) as HTMLElement[];
+  expect(clamped!.dataset.lines).toBe("2");
+  expect(clamped!.style.getPropertyValue("--clamp-lines")).toBe("2");
+  expect(clamped!.dataset.tone).toBe("danger");
+  expect(plain!.dataset).toMatchObject({ size: "section" });
+  expect(plain!.dataset.lines).toBeUndefined();
+  expect(plain!.dataset.tone).toBeUndefined();
+  expect(plain!.getAttribute("style")).toBeNull();
+  expect(plain!.className.split(" ")).toHaveLength(1);
+  view.done();
 });
 
-it("OutputBlock exposes inherited and relaxed leading", async () => {
-  for (const leading of ["inherit", "relaxed"] as const) {
-    const view = await render(createElement(OutputBlock, { leading }, "output"));
-    expect(view.element?.dataset.leading).toBe(leading);
-    view.done();
-  }
-});
-
-it("exposes glyph ink and title-only hover underline roles", () => {
-  const attrs = textAttributes({ size: "glyph", tone: "background-base", hoverUnderline: true });
-  expect(attrs).toMatchObject({
-    "data-size": "glyph",
-    "data-tone": "background-base",
-    "data-hover-underline": true,
+it("removes an optional clamp without losing the inline layout and keeps virtualizer overflow", async () => {
+  expect(scrollAreaAttributes({ gutter: "stable" }, "list")).toMatchObject({
+    "data-axis": undefined,
+    "data-gutter": "stable",
   });
+  expect(scrollAreaAttributes({ scrollbar: "hidden" })).toMatchObject({
+    "data-scrollbar": "hidden",
+  });
+  const style = { maxWidth: 100 };
+  const clamped = await render(createElement(Text, { lines: 2, style }, "Full text"));
+  expect(clamped.element?.getAttribute("style")).toContain("--clamp-lines: 2");
+  clamped.done();
+  const plain = await render(createElement(Text, { style }, "Full text"));
+  expect(plain.element?.hasAttribute("data-lines")).toBe(false);
+  expect(plain.element?.textContent).toBe("Full text");
+  expect(plain.element?.getAttribute("style")).toContain("max-width: 100px");
+  plain.done();
 });

@@ -185,7 +185,7 @@ export function AccountDevices({
             trailing="control"
             density="comfortable"
             label={t("Loading devices…")}
-            className="px-4 py-3"
+            className="px-2"
           />
         ) : (
           rows(desktops)

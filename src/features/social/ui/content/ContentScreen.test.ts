@@ -132,6 +132,11 @@ describe("ContentScreen states", () => {
     state.data = { snapshot: undefined, programs: [], loading: true, refetch: vi.fn() };
     render(props());
     expect(element.querySelector('[role="status"][aria-label="Loading posts…"]')).not.toBeNull();
+    expect(element.querySelectorAll(".content-day")).toHaveLength(7);
+    act(() => buttonWith("Month")?.click());
+    expect(element.querySelectorAll(".content-day").length).toBeGreaterThanOrEqual(28);
+    act(() => buttonWith("List")?.click());
+    expect(element.querySelector(".content-day")).toBeNull();
   });
 
   it("waits for programs before reporting an empty project", () => {
@@ -224,7 +229,8 @@ describe("ContentScreen scheduled range", () => {
       scheduledLoading: true,
     } as DataState;
     render(props());
-    expect(element.querySelector(".content-calendar")).toBeNull();
+    expect(element.querySelectorAll(".content-day")).toHaveLength(7);
+    expect(element.querySelector(".content-calendar button")).toBeNull();
     expect(element.querySelector('[role="status"][aria-label="Loading…"]')).not.toBeNull();
   });
 

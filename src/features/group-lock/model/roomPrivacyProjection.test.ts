@@ -429,8 +429,12 @@ async function startBusy(transition: (n: number) => unknown) {
   return model;
 }
 
-it("retries a transient Host overload automatically under the same operation", async () => {
-  const model = await startBusy((n) => (n < 3 ? new Error(BUSY) : { revision: 5 }));
+it.each([
+  BUSY,
+  "Host rejected request: Room visibility change is not settled",
+  "RPC_WS_REMOTE: Room visibility change is not settled. The operation outcome is unknown; refresh state before retrying.",
+])("retries %s automatically under the same operation", async (failure) => {
+  const model = await startBusy((n) => (n < 3 ? new Error(failure) : { revision: 5 }));
   try {
     await vi.advanceTimersByTimeAsync(0);
     expect(model.getRoomPrivacyStatus()).toEqual({ pending: true, error: null });
@@ -449,17 +453,20 @@ it("retries a transient Host overload automatically under the same operation", a
   }
 });
 
-it("holds a non-transient failure without retrying", async () => {
-  const model = await startBusy(() => new Error("unknown"));
-  try {
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(model.getRoomPrivacyStatus().error).toBe("unknown");
-    expect(transitions()).toHaveLength(1);
-  } finally {
-    model.deactivateRoomPrivacyProjection();
-    vi.useRealTimers();
-  }
-});
+it.each(["unknown", "Host rejected request: Room visibility authority revoked."])(
+  "holds %s without retrying",
+  async (failure) => {
+    const model = await startBusy(() => new Error(failure));
+    try {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(model.getRoomPrivacyStatus().error).toBe(failure);
+      expect(transitions()).toHaveLength(1);
+    } finally {
+      model.deactivateRoomPrivacyProjection();
+      vi.useRealTimers();
+    }
+  },
+);
 
 it("holds the overload once automatic retries are exhausted", async () => {
   const model = await startBusy(() => new Error(BUSY));

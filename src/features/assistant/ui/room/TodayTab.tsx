@@ -62,7 +62,7 @@ export function TodayTab({ snapshot, jobs }: { snapshot: AssistantSnapshot; jobs
           onOpenSession={props.onOpenSession}
           onOpenEpic={props.onOpenEpic}
           onSetupVoice={() => setSetup("voice")}
-          onChooseLanguage={() => setSettings(true)}
+          onChooseLanguage={() => setSettings("personal")}
         />
       )}
       <div className={styles.workspace}>

@@ -1,11 +1,9 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
-import { EmptyState } from "../../../shared/ui/EmptyState";
-import { Button } from "../../../shared/ui/Button";
+import { workflowDialogClass } from "../public/WorkflowPrompt";
 import { Modal } from "../../../shared/ui/Modal";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Pencil, Plus, Trash2 } from "../../../shared/ui/icons";
+import { Pencil, Trash2 } from "../../../shared/ui/icons";
 import type { TaskProjectScope } from "../model/taskBoardScope";
 import { HostModelSource } from "../../connections/public/HostModelSource";
 import { t, useLocale } from "../../../shared/i18n";
@@ -51,7 +49,6 @@ function StewardsPanel({
   error,
   acting,
   now,
-  onAdd,
   onEdit,
   onChange,
   onCancel,
@@ -72,7 +69,6 @@ function StewardsPanel({
   error: string | null;
   acting: string | null;
   now: number;
-  onAdd: () => void;
   onEdit: (steward: BoardSteward) => void;
   onChange: (draft: StewardDraft) => void;
   onCancel: () => void;
@@ -91,47 +87,14 @@ function StewardsPanel({
     : undefined;
   const menuBusy = !menuSteward || menuSteward.stale || acting != null;
   return (
-    <section
-      aria-label={t("Stewards")}
-      data-collapsed={!expanded || undefined}
-      {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-ops-panel max-h-[45%]")}
-    >
-      <div className="task-ops-head">
-        <div className="task-ops-head-text">
-          <SectionLabel
-            count={stewards.length}
-            collapsible
-            expanded={expanded}
-            controls={listId}
-            onExpandedChange={(open) => {
-              setExpanded(open);
-              setMenu(null);
-            }}
-            actions={
-              <InfoPopover>
-                {t("A steward scans its project on a schedule and suggests work.")}
-              </InfoPopover>
-            }
-          >
-            {t("Stewards")}
-          </SectionLabel>
-        </div>
-        <Button
-          variant="secondary"
-          size="xs"
-          type="button"
-          onClick={onAdd}
-          disabled={draft != null}
-          disabledReason={t("Finish or close the open steward form first.")}
-          startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
-        >
-          {t("Add steward")}
-        </Button>
-      </div>
+    <>
       {draft ? (
         <Modal
           key={draft.id ?? "new"}
           padding="none"
+          size="lg"
+          className={workflowDialogClass}
+          fitViewport={false}
           title={draft.id ? t("Edit steward") : t("New steward")}
           scroll="none"
           closeDisabled={saving}
@@ -150,66 +113,82 @@ function StewardsPanel({
           />
         </Modal>
       ) : null}
-      <div id={listId} hidden={!expanded}>
-        {stewards.length > 0 ? (
-          <ul
-            aria-label={t("Steward list")}
-            {...surfaceAttributes({ dividers: "pane" }, "task-ops-frame")}
+      {stewards.length ? (
+        <section
+          aria-label={t("Stewards")}
+          data-collapsed={!expanded || undefined}
+          {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-ops-panel max-h-[45%]")}
+        >
+          <SectionLabel
+            count={stewards.length}
+            collapsible
+            expanded={expanded}
+            controls={listId}
+            onExpandedChange={(open) => {
+              setExpanded(open);
+              setMenu(null);
+            }}
           >
-            {stewards.map((steward) => {
-              const key = `${steward.machineId}:${steward.id}`;
-              return (
-                <li key={key}>
-                  <StewardRow
-                    steward={steward}
-                    acting={acting}
-                    now={now}
-                    menuOpen={menu?.key === key}
-                    onToggle={onToggle}
-                    onRunNow={onRunNow}
-                    onBrowseSuggestions={onBrowseSuggestions}
-                    onOpenMenu={(target, anchor) =>
-                      setMenu({ key: `${target.machineId}:${target.id}`, anchor })
-                    }
-                  />
-                </li>
-              );
-            })}
-          </ul>
-        ) : !draft ? (
-          <EmptyState size="inline" description={t("No stewards yet.")} />
-        ) : null}
-      </div>
-      {menu && menuSteward ? (
-        <DropdownMenu
-          anchor={menu.anchor}
-          label={t("More actions")}
-          items={[
-            {
-              kind: "item",
-              id: "edit",
-              label: t("Edit"),
-              disabled: menuBusy,
-              icon: <Pencil className="icon-xs" />,
-            },
-            {
-              kind: "item",
-              id: "delete",
-              label: t("Delete"),
-              danger: true,
-              disabled: menuBusy,
-              icon: <Trash2 className="icon-xs" />,
-            },
-          ]}
-          onClose={() => setMenu(null)}
-          onPick={(id) => {
-            if (menuBusy) return;
-            if (id === "edit") onEdit(menuSteward);
-            else if (id === "delete") onDelete(menuSteward);
-          }}
-        />
+            {t("Stewards")}
+          </SectionLabel>
+          <div id={listId} hidden={!expanded}>
+            <ul
+              aria-label={t("Steward list")}
+              {...surfaceAttributes({ dividers: "pane" }, "task-ops-frame")}
+            >
+              {stewards.map((steward) => {
+                const key = `${steward.machineId}:${steward.id}`;
+                return (
+                  <li key={key}>
+                    <StewardRow
+                      steward={steward}
+                      acting={acting}
+                      now={now}
+                      menuOpen={menu?.key === key}
+                      onToggle={onToggle}
+                      onRunNow={onRunNow}
+                      onBrowseSuggestions={onBrowseSuggestions}
+                      onOpenMenu={(target, anchor) =>
+                        setMenu({ key: `${target.machineId}:${target.id}`, anchor })
+                      }
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          {menu && menuSteward ? (
+            <DropdownMenu
+              anchor={menu.anchor}
+              label={t("More actions")}
+              items={[
+                {
+                  kind: "item",
+                  id: "edit",
+                  label: t("Edit"),
+                  disabled: menuBusy,
+                  icon: <Pencil className="icon-xs" />,
+                },
+                {
+                  kind: "item",
+                  id: "delete",
+                  label: t("Delete"),
+                  danger: true,
+                  disabled: menuBusy,
+                  icon: <Trash2 className="icon-xs" />,
+                },
+              ]}
+              onClose={() => setMenu(null)}
+              onPick={(id) => {
+                if (menuBusy) return;
+                if (id === "edit") onEdit(menuSteward);
+                else if (id === "delete") onDelete(menuSteward);
+              }}
+            />
+          ) : null}
+        </section>
       ) : null}
-    </section>
+    </>
   );
 }
 
@@ -364,7 +343,6 @@ export function StewardsSection({
         error={stewards.saveError}
         acting={acting}
         now={now}
-        onAdd={stewards.begin}
         onEdit={stewards.startEditing}
         onChange={stewards.change}
         onCancel={stewards.cancel}

@@ -395,7 +395,19 @@ export function useAppControlRequests({
               workspaceRequestId: payload.id,
             });
           if (payload.action === "workspace.sessions.submit")
-            return submitRoomSession(payload.input, targetContext, context.authorize, openForRoom);
+            return submitRoomSession(
+              payload.input,
+              targetContext,
+              context.authorize,
+              openForRoom,
+              (sessionId, projectPath) =>
+                workspaceActions.followCreated({
+                  sessionId,
+                  projectPath,
+                  prompt: "",
+                  environmentId: payload.environmentId,
+                }),
+            );
           if (payload.action === "workspace.sessions.submit.status")
             return readRoomSubmission(payload.input, targetContext, context.authorize);
           if (isSubmittedRoomCreate(payload.action, payload.input))

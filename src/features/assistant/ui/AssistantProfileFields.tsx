@@ -11,7 +11,6 @@ import { Row } from "../../../shared/ui/settings";
 import { ProfileSegmented, ProfileSelect } from "./settings/ProfileControls";
 import { ProfileRow, ProfileSwitch, useProfileRows } from "./settings/SettingsProfileRow";
 import { AssistantWorkFields } from "./settings/AssistantWorkFields";
-import { AssistantWorkModeField } from "./settings/AssistantWorkModeField";
 import { AssistantScheduleFields } from "./settings/AssistantScheduleFields";
 import { AssistantCostFields } from "./settings/AssistantCostFields";
 import { AssistantAvatarPicker } from "./AssistantAvatar";
@@ -24,7 +23,6 @@ export type ProfileSection =
   | "personality"
   | "persona"
   | "behavior"
-  | "workmode"
   | "jobs"
   | "budget"
   | "permissions"
@@ -208,7 +206,6 @@ export function AssistantProfileFields({
         />
       </>
     );
-  if (section === "workmode") return <AssistantWorkModeField value={value} onChange={onChange} />;
   if (section === "jobs" || section === "budget" || section === "permissions")
     return <AssistantWorkFields value={value} onChange={onChange} part={section} />;
   if (section === "presence" || section === "notifications")

@@ -1,5 +1,14 @@
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { normalizeVoiceSearch } from "../../../shared/model/voice-realtime/voiceFeatureLexicon";
+import { voiceDesktopInputAction } from "../../../shared/model/voiceToolScope";
+import {
+  voiceDelegationPreference,
+  voiceDelegationRequested,
+  voiceDeliberation,
+  voiceWorkConsideration,
+  voiceWorkStateQuestion,
+  voiceWorkWithdrawn,
+} from "./voiceWorkDelegation";
 
 const usageSubject = /\b(?:tokens?|kullanim\w*|usage|tuketim\w*)\b/;
 const usageDimension =
@@ -76,6 +85,8 @@ const sendSessionWork =
   /\b(?:send|submit|start|run|execute|investigate|research|arastir\w*|gonder\w*|calistir\w*|baslat\w*)\b/;
 const keepDraft = /\b(?:draft|unsent|taslak\w*|gonderme|(?:do not|don.t|without) send\w*)\b/;
 const doNotOpen = /\b(?:acma|acmayin|do not open|don.t open)\b/;
+const declinedInput =
+  /\b(?:ac|tikla|bas|sil|kapat|yapistir|kopyala|gonder|calistir|yaz)m[ae](?:y[ai]n(?:iz)?)?\b|\b(?:do not|don['’]?t|never) (?:open|launch|click|press|type|paste|copy|close|delete|send|run)\b|^(?:lutfen )?(?:dur|durdur|vazgec|stop)[.!?]*$/;
 const voiceDrawerRequest =
   /\b(?:(?:voice|assistant\w*|asistan\w*|sesli asistan\w*)\b.{0,35}\b(?:drawer|panel\w*|right|side)|(?:drawer|right panel|sag panel\w*) beside (?:the )?(?:call|voice))\b/;
 const usageViewRequest =
@@ -87,6 +98,10 @@ function sessionRequested(speech: string) {
     !noWorkRequested.test(speech) &&
     !asksHow.test(speech) &&
     !doNotOpen.test(speech) &&
+    !voiceWorkWithdrawn(speech) &&
+    !askedAboutPast.test(speech) &&
+    !voiceWorkStateQuestion.test(speech) &&
+    !voiceWorkConsideration.test(speech) &&
     ((normalSession.test(speech) && sessionAction.test(speech)) ||
       sessionOpen.test(speech) ||
       sessionHandoff.test(speech))
@@ -94,18 +109,29 @@ function sessionRequested(speech: string) {
 }
 
 export function voiceSessionNeedsProject(utterance: string) {
-  return sessionRequested(normalizeVoiceSearch(utterance).replace(/"[^"]*"|“[^”]*”/g, ""));
+  return sessionRequested(spokenText(utterance));
 }
 
 export function voiceSessionOpenSurface(utterance: string, requested: unknown) {
-  const speech = normalizeVoiceSearch(utterance).replace(/"[^"]*"|“[^”]*”/g, "");
+  const speech = spokenText(utterance);
   return sessionRequested(speech) && !voiceDrawerRequest.test(speech) ? "project" : requested;
 }
 
 // Match requests and their objects. An app name or noun alone confers no work authority.
+// "discussion" asks whether to do work; it never authorizes work and never continues a carried
+// request, but it keeps that request for the owner's answer.
 function acceptedIntent(speech: string) {
   if (readOnlyCorrection.test(speech) || noWorkRequested.test(speech) || asksHow.test(speech))
     return "display";
+  if (voiceWorkWithdrawn(speech) || /^(?:hayir|no|nope)(?:[, ]+thanks)?[.!?\s]*$/.test(speech))
+    return "declined";
+  if (
+    askedAboutPast.test(speech) ||
+    voiceWorkStateQuestion.test(speech) ||
+    voiceWorkConsideration.test(speech)
+  )
+    return "non_work";
+  if (voiceDeliberation.test(speech) && !declined.test(speech)) return "discussion";
   const read =
     readRequest.test(speech) ||
     (usageSubject.test(speech) && usageDimension.test(speech) && chartRequest.test(speech));
@@ -115,6 +141,7 @@ function acceptedIntent(speech: string) {
     sessionRequested(speech) ||
     trackedHandoff.test(speech) ||
     creationRequested(speech) ||
+    voiceDelegationRequested(speech) ||
     (persistentArtifact.test(speech) && artifactChange.test(speech));
   // An explicit implementation request can include instructions to show a result afterward.
   if (explicitWork) return "work";
@@ -194,7 +221,10 @@ function sameSpokenContent(utterance: string, brief: unknown): boolean {
 }
 
 const spokenText = (utterance: string) =>
-  normalizeVoiceSearch(utterance).replace(/"[^"]*"|“[^”]*”/g, "");
+  normalizeVoiceSearch(utterance)
+    .replace(/"[^"]*"|“[^”]*”/g, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
 
 // A short answer to a pending question or choice: a project name, "yeni proje oluştur",
 // "evet", "başlat" or an ordinal. It continues the request it answers.
@@ -225,6 +255,7 @@ export function voiceCarriedWorkSpeech(utterance: string, carried = "") {
   const speech = spokenText(utterance);
   const intent = acceptedIntent(speech);
   if (intent === "work") return utterance;
+  if (intent === "discussion") return carried;
   return continuesWork(speech, intent, spokenText(carried)) ? carried : "";
 }
 
@@ -251,8 +282,13 @@ export function voiceWorkRefusal(
 ) {
   const speech = spokenText(utterance);
   const carried = previous ? spokenText(previous) : "";
-  const intent = acceptedIntent(speech);
-  const continues = continuesWork(speech, intent, carried);
+  const accepted = acceptedIntent(speech);
+  // Deliberation is refused like an unclear request, with its own reason and next step.
+  const intent =
+    accepted === "discussion" || accepted === "declined" || accepted === "non_work"
+      ? "ambiguous"
+      : accepted;
+  const continues = continuesWork(speech, accepted, carried);
   const sessionSpeech = sessionRequested(speech)
     ? speech
     : continues && sessionRequested(carried)
@@ -262,6 +298,22 @@ export function voiceWorkRefusal(
   const refused = <T extends object>(reason: VoiceRefusalReason, body: T) =>
     ({ accepted: false, status: "refused", ...body, reason, heard }) as const;
   const args = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+  // An earlier command cannot authorize a desktop gesture after a withdrawal.
+  // Observation and explicit stop tools remain available.
+  if (
+    !ownerPressedView &&
+    tool === "app_tool_call" &&
+    typeof action === "string" &&
+    (voiceDesktopInputAction(action) || action === "workspace.sessions.delete") &&
+    (accepted === "declined" ||
+      accepted === "discussion" ||
+      accepted === "non_work" ||
+      declinedInput.test(speech))
+  )
+    return refused(accepted === "discussion" ? "discussion" : "declined", {
+      intent: "ambiguous" as const,
+      error: "The current speech does not authorize this action. Nothing was dispatched.",
+    });
   const usageView = args.view === "usage" || (args.view === "settings" && args.section === "usage");
   const openingUsage =
     tool === "app_tool_call" &&
@@ -328,11 +380,29 @@ export function voiceWorkRefusal(
     tool === "give_jobs" || (typeof action === "string" && startsTrackedWork.has(action));
   // A continuation keeps the carried request's authority, never more: tracked work still needs
   // an utterance that asked for it.
-  if (continues && (amendWork.test(speech) || !tracked || trackedHandoff.test(carried)))
+  // A spoken delegation preference ("arka planda", "one after another") answering a question
+  // about the carried request lets that request become tracked work.
+  if (
+    continues &&
+    (amendWork.test(speech) ||
+      !tracked ||
+      trackedHandoff.test(carried) ||
+      voiceDelegationRequested(carried) ||
+      voiceDelegationPreference(speech))
+  )
     return undefined;
   const bare = !carried && intent === "ambiguous" && isBareFollowUp(speech);
   const typed = tool !== "submit_work" && handoffText(tool, action, input) === undefined;
   const missing = bare && (!typed || urgesCarried.test(speech) || amendWork.test(speech));
+  if (accepted === "discussion")
+    return refused("discussion", { intent: "ambiguous" as const, ...discussionDetails });
+  if (accepted === "declined")
+    return refused("declined", {
+      intent: "ambiguous" as const,
+      error: "The owner declined or withdrew work. No work was submitted.",
+    });
+  if (accepted === "non_work")
+    return refused("ambiguous", { intent: "ambiguous" as const, ...refusalDetails.ambiguous });
   if (intent === "ambiguous" && speech.trim() && !tracked && !missing) {
     // Unrecognized phrasing can use existing typed operation admission. A free-text
     // handoff may carry the owner's words, but cannot expand them without review.
@@ -370,6 +440,7 @@ export type VoiceRefusalReason =
   | "ambiguous"
   | "declined"
   | "empty-speech"
+  | "discussion"
   | "no-carried-request"
   | "target-mismatch";
 
@@ -400,10 +471,16 @@ const refusalDetails = {
   },
 };
 
+const discussionDetails = {
+  error:
+    "The owner is asking whether or how to do this work, not asking for it. No work was submitted.",
+  next: "Answer the question conversationally and give your recommendation. Start work only after the owner asks for it; a short yes to your proposal continues the request it answers.",
+};
+
 const ambiguousJobDetails = {
   error:
     "The latest accepted request does not ask for tracked, followed-up, background or scheduled work. No job was saved.",
-  next: "For an ordinary build or fix, call app_tool_call with family workspace and workspace.sessions.create in the matching project, with the owner's own words as prompt and submit true. Use give_jobs only when the owner explicitly asks for tracked, followed-up, background or scheduled work. If it is unclear whether they want a change at all, ask one short question.",
+  next: "For an ordinary build or fix, call app_tool_call with family workspace and workspace.sessions.create in the matching project, with the owner's own words as prompt and submit true. Use give_jobs when the owner asks for several separate pieces of work, background, long-running, followed-up or scheduled work. If it is unclear whether they want a change at all, ask one short question.",
 };
 
 const missingRequestDetails = {

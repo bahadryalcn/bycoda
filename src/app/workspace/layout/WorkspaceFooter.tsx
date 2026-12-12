@@ -220,7 +220,7 @@ function WorkspaceFooterComponent({
       ) : null}
       {controlsSlot && usageHost && !settingsOpen ? (
         <Portal target={usageHost.element}>
-          <UsageFooter embedded single={usageHost.single} {...usageProps} />
+          <UsageFooter embedded rail={usageHost.single} {...usageProps} />
         </Portal>
       ) : null}
     </>

@@ -71,11 +71,15 @@
   min-inline-size: 0;
 }
 /* Four tiles in one row, or two by two in a narrow column; never three and an orphan. */
-.glance > [role="group"] {
+.placeholderTiles {
+  display: grid;
+  gap: var(--ui-space-2);
+}
+.glance > :is([role="group"], .placeholderTiles) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 @container (max-width: 34rem) {
-  .glance > [role="group"] {
+  .glance > :is([role="group"], .placeholderTiles) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

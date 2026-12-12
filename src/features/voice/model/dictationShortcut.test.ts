@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-type Signal = "press" | "hold";
+type Signal = "press" | "hold" | "release" | "cancel";
+type Options = { global?: boolean; pushToTalk?: boolean; tap?: boolean; active?: boolean };
 const native = vi.hoisted(() => ({
   watches: [] as {
     trigger: string;
@@ -9,6 +10,7 @@ const native = vi.hoisted(() => ({
     signal: (signal: Signal) => void;
     fail: (error: unknown) => void;
     stop: () => void;
+    options?: Options;
   }[],
   sleep: undefined as (() => void) | undefined,
   locked: vi.fn(async () => false),
@@ -28,9 +30,10 @@ vi.mock("../../../platform/tauri/dictationKey", () => ({
     holdMs: number,
     signal: (signal: Signal) => void,
     fail: (error: unknown) => void,
+    options?: Options,
   ) => {
     const stop = vi.fn();
-    native.watches.push({ trigger, holdMs, signal, fail, stop });
+    native.watches.push({ trigger, holdMs, signal, fail, stop, options });
     return stop;
   },
   watchSleep: (onSleep: () => void) => {
@@ -48,6 +51,7 @@ import {
   DICTATION_COMMAND,
   dictationFieldFocused,
   registerDictationKey,
+  registerExternalDictationTarget,
   type DictationKeyTarget,
 } from "./dictationShortcut";
 import { loadVoiceSettings, saveVoiceSettings } from "./voiceSettings";
@@ -225,12 +229,18 @@ it.each(["CapsLock", "Command+Control"])("uses the Windows dictation hold for %s
   expect(native.watches).toHaveLength(0);
   state.ready = true;
   focusChanged();
-  expect(native.watches).toMatchObject([{ trigger, holdMs: loadVoiceSettings().dictationHoldMs }]);
-  const [watch] = native.watches;
-  watch.signal("press");
+  expect(native.watches).toMatchObject([
+    { trigger, holdMs: loadVoiceSettings().dictationHoldMs, options: { active: false } },
+  ]);
+  native.watches[0].signal("press");
   expect(start).not.toHaveBeenCalled();
-  watch.signal("hold");
+  native.watches[0].signal("hold");
   expect(start).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(1);
+  // The running dictation is pinned by replacing the watch with the same key.
+  expect(native.watches).toHaveLength(2);
+  expect(native.watches[1]).toMatchObject({ trigger, options: { active: true } });
+  const watch = native.watches[1];
   // Still needed for the second press, wherever the focus is in this window.
   state.ready = false;
   focusChanged();
@@ -240,6 +250,7 @@ it.each(["CapsLock", "Command+Control"])("uses the Windows dictation hold for %s
   reportDictation(owner, undefined);
   focusChanged();
   expect(watch.stop).toHaveBeenCalledOnce();
+  expect(native.watches).toHaveLength(2);
 });
 
 it("releases the listener when the window loses focus or the key is turned off", () => {
@@ -303,6 +314,227 @@ it("closes the microphone on sleep, on a locked computer and after a long gap", 
   reportDictation(owner, undefined);
   vi.advanceTimersByTime(1);
   expect(native.sleep).toBeUndefined();
+});
+
+/** A session message box; it starts unfocused but selected unless told otherwise. */
+function sessionBox({ ready = false, selected = true } = {}) {
+  const state = { ready, selected };
+  const cancel = vi.fn();
+  const start = vi.fn(() =>
+    reportDictation(owner, { state: "listening", visible: true, stop, cancel }),
+  );
+  const release = vi.fn();
+  const target: DictationKeyTarget = {
+    ready: () => state.ready,
+    selected: () => state.selected,
+    start,
+    release,
+    error: vi.fn(),
+  };
+  disposers.push(registerDictationKey(target));
+  return { state, start, release, cancel };
+}
+function externalBox(ready = true) {
+  const start = vi.fn(() => reportDictation(owner, { state: "listening", visible: true, stop }));
+  disposers.push(registerExternalDictationTarget({ ready: () => ready, start, error: vi.fn() }));
+  return { start };
+}
+const appWide = (settings: Partial<ReturnType<typeof loadVoiceSettings>> = {}) =>
+  saveVoiceSettings({
+    ...loadVoiceSettings(),
+    dictationEnabled: true,
+    dictationGlobal: true,
+    dictationDestination: "session",
+    ...settings,
+  });
+const latestWatch = () => native.watches[native.watches.length - 1];
+const unfocused = () => {
+  vi.mocked(document.hasFocus).mockReturnValue(false);
+  window.dispatchEvent(new Event("blur"));
+  vi.advanceTimersByTime(1);
+};
+const gesture = (...signals: Signal[]) => {
+  for (const signal of signals) {
+    latestWatch().signal(signal);
+    vi.advanceTimersByTime(1);
+  }
+};
+
+it("app-wide: keeps the key while minimized and starts the selected session in the background", () => {
+  appWide();
+  const session = sessionBox();
+  focusChanged();
+  expect(latestWatch()).toMatchObject({ options: { global: true, active: false } });
+  unfocused();
+  expect(latestWatch().stop).not.toHaveBeenCalled();
+  gesture("press", "hold");
+  expect(session.start).toHaveBeenCalledExactlyOnceWith({ background: true });
+});
+
+it("app-wide: the focused box wins over the selected session and the external target", () => {
+  appWide({ dictationDestination: "copy" });
+  const external = externalBox();
+  const selected = sessionBox();
+  const focused = sessionBox({ ready: true, selected: false });
+  focusChanged();
+  gesture("press", "hold");
+  expect(focused.start).toHaveBeenCalledExactlyOnceWith({ background: false });
+  expect(selected.start).not.toHaveBeenCalled();
+  expect(external.start).not.toHaveBeenCalled();
+});
+
+it("app-wide: copy and insert go to the external target while another app has the focus", () => {
+  appWide({ dictationDestination: "insert" });
+  const external = externalBox();
+  const session = sessionBox();
+  focusChanged();
+  unfocused();
+  gesture("press", "hold");
+  expect(external.start).toHaveBeenCalledOnce();
+  expect(session.start).not.toHaveBeenCalled();
+});
+
+it("app-wide: falls back to the external target instead of guessing a session", () => {
+  appWide();
+  const external = externalBox();
+  const first = sessionBox();
+  const second = sessionBox();
+  focusChanged();
+  unfocused();
+  // Two selected boxes and neither had the focus: nothing is guessed.
+  gesture("press", "hold");
+  expect(external.start).toHaveBeenCalledOnce();
+  expect(first.start).not.toHaveBeenCalled();
+  expect(second.start).not.toHaveBeenCalled();
+  reportDictation(owner, undefined);
+  vi.advanceTimersByTime(1);
+  // The one that had the focus last is the session the owner works in.
+  vi.mocked(document.hasFocus).mockReturnValue(true);
+  second.state.ready = true;
+  focusChanged();
+  second.state.ready = false;
+  unfocused();
+  gesture("press", "hold");
+  expect(second.start).toHaveBeenCalledExactlyOnceWith({ background: true });
+  expect(first.start).not.toHaveBeenCalled();
+});
+
+it("app-wide: no selected session and no ready external target starts nothing", () => {
+  appWide();
+  externalBox(false);
+  const session = sessionBox({ selected: false });
+  focusChanged();
+  unfocused();
+  gesture("press", "hold");
+  expect(session.start).not.toHaveBeenCalled();
+});
+
+it("push-to-talk: records while held and asks the box to send on release only when enabled", () => {
+  appWide({ dictationMode: "pushToTalk", dictationSendOnRelease: true });
+  const session = sessionBox({ ready: true });
+  focusChanged();
+  expect(latestWatch()).toMatchObject({ options: { pushToTalk: true, tap: false } });
+  gesture("press", "hold");
+  expect(session.start).toHaveBeenCalledOnce();
+  // The running pin replaced the watch; the gesture continues on the new one.
+  expect(latestWatch()).toMatchObject({ options: { active: true } });
+  gesture("release");
+  expect(session.release).toHaveBeenCalledExactlyOnceWith(true);
+  expect(stop).not.toHaveBeenCalled();
+
+  reportDictation(owner, undefined);
+  appWide({ dictationMode: "pushToTalk", dictationSendOnRelease: false });
+  vi.advanceTimersByTime(1);
+  gesture("press", "hold", "release");
+  expect(session.release).toHaveBeenLastCalledWith(false);
+});
+
+it("push-to-talk: a release before the hold or a cancelled gesture starts and sends nothing", () => {
+  appWide({ dictationMode: "pushToTalk", dictationSendOnRelease: true });
+  const session = sessionBox({ ready: true });
+  focusChanged();
+  gesture("press", "cancel");
+  expect(session.start).not.toHaveBeenCalled();
+  gesture("press", "hold", "cancel");
+  expect(session.cancel).toHaveBeenCalledOnce();
+  gesture("release");
+  expect(session.release).not.toHaveBeenCalled();
+});
+
+it("push-to-talk: the external target is stopped on release, never sent", () => {
+  appWide({
+    dictationMode: "pushToTalk",
+    dictationSendOnRelease: true,
+    dictationDestination: "copy",
+  });
+  const external = externalBox();
+  focusChanged();
+  unfocused();
+  gesture("press", "hold");
+  expect(external.start).toHaveBeenCalledOnce();
+  gesture("release");
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it("uses a deliberate key finish for external insertion, never a sleep notice", () => {
+  appWide({ dictationMode: "pushToTalk", dictationDestination: "insert" });
+  const finishFromKey = vi.fn();
+  disposers.push(
+    registerExternalDictationTarget({
+      ready: () => true,
+      start: () =>
+        reportDictation(owner, { state: "listening", visible: false, stop, finishFromKey }),
+      error: vi.fn(),
+    }),
+  );
+  unfocused();
+  gesture("press", "hold", "release");
+  expect(finishFromKey).toHaveBeenCalledOnce();
+  native.sleep!();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(finishFromKey).toHaveBeenCalledOnce();
+});
+
+it("does not send after the owner turns off release sending during recording", () => {
+  appWide({ dictationMode: "pushToTalk", dictationSendOnRelease: true });
+  const session = sessionBox();
+  unfocused();
+  gesture("press", "hold");
+  appWide({ dictationMode: "pushToTalk", dictationSendOnRelease: false });
+  gesture("release");
+  expect(session.release).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+it("push-to-talk without the app-wide key: losing the window stops without sending", () => {
+  saveVoiceSettings({
+    ...loadVoiceSettings(),
+    dictationMode: "pushToTalk",
+    dictationSendOnRelease: true,
+  });
+  const session = sessionBox({ ready: true });
+  focusChanged();
+  expect(latestWatch()).toMatchObject({ options: { global: false, pushToTalk: true } });
+  gesture("press", "hold");
+  expect(session.start).toHaveBeenCalledOnce();
+  window.dispatchEvent(new Event("blur"));
+  expect(session.release).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+it("tap: the Windows listener reports ordinary keys and a tap toggles dictation", () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationMode: "tap" });
+  const { start } = box();
+  focusChanged();
+  expect(latestWatch()).toMatchObject({ options: { tap: true, global: false } });
+  // The page never handles the key itself.
+  expect(down().defaultPrevented).toBe(true);
+  vi.advanceTimersByTime(5_000);
+  expect(start).not.toHaveBeenCalled();
+  // A clean tap is reported as press and hold.
+  gesture("press", "hold");
+  expect(start).toHaveBeenCalledOnce();
+  gesture("press", "hold");
+  expect(stop).toHaveBeenCalledOnce();
+  expect(start).toHaveBeenCalledOnce();
 });
 
 it("counts the rich editor beside the textarea as the focused message box", () => {

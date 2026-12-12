@@ -1,6 +1,6 @@
 import { Badge } from "../../../../shared/ui/Badge";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
-import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../../shared/ui/Skeleton";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { useEffect, useState } from "react";
@@ -77,6 +77,7 @@ export function PersonPanel({
     setError(undefined);
   }
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Read the selected person from the Host and discard a late response after the sheet closes or changes person.
   useEffect(() => {
     let active = true;
     client.people
@@ -121,7 +122,25 @@ export function PersonPanel({
       size="sm"
     >
       {loading && !detail ? (
-        <Skeleton delay={false} label={t("Loading person…")} avatar lines={5} />
+        <Skeleton
+          label={t("Loading person…")}
+          placeholder={
+            <div className="audience-panel-body">
+              <div className="audience-person">
+                <SkeletonBar shape="pill" width="2.5rem" height="2.5rem" />
+              </div>
+              <div className="audience-panel-section">
+                <SkeletonBar width="4rem" />
+                <div className="flex flex-wrap gap-1">
+                  {PIPELINE_STAGES.map((stage) => (
+                    <SkeletonBar key={stage} shape="pill" width="3rem" height="1.25rem" />
+                  ))}
+                </div>
+                <SkeletonBar height="var(--ui-control-height)" />
+              </div>
+            </div>
+          }
+        />
       ) : null}
       {error ? (
         <InlineError details={error}>{t("Could not save this change. Try again.")}</InlineError>

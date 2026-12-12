@@ -222,16 +222,16 @@ fn list_threads_titles_previews_and_sorts() {
         .ok("users.conversations", conversations_page())
         .ok(
             "channel=D0000000002",
-            json!({ "ok": true, "messages": [{ "ts": "1700000000.000100", "user": "U111", "text": "hey <@U111>" }] }),
+            json!({ "ok": true, "channel": {"latest": { "ts": "1700000000.000100", "user": "U111", "text": "hey <@U111>" }} }),
         )
         .ok("users.info", json!({ "ok": true, "user": { "name": "ana.k", "profile": { "display_name": "Ana" } } }))
         .ok(
             "channel=G0000000003",
-            json!({ "ok": true, "messages": [{ "ts": "1700000500.000000", "text": "group" }] }),
+            json!({ "ok": true, "channel": {"latest": { "ts": "1700000500.000000", "text": "group" }} }),
         )
         .ok(
             "channel=C0000000001",
-            json!({ "ok": true, "messages": [{ "ts": "1600000000.000000", "text": "a &amp; b" }] }),
+            json!({ "ok": true, "channel": {"latest": { "ts": "1600000000.000000", "text": "a &amp; b" }} }),
         );
     let threads = list_threads_with(&mut fake, "acct", 10).unwrap();
     let titles: Vec<&str> = threads.iter().map(|thread| thread.title.as_str()).collect();
@@ -256,10 +256,8 @@ fn previews_resolve_mentioned_users_and_channels() {
             json!({ "ok": true, "channels": [{ "id": "C0000000001", "name": "shop" }] }),
         )
         .ok(
-            "conversations.history",
-            json!({ "ok": true, "messages": [
-                { "ts": "1.0", "text": "<@U0000009> joined <#C0000000007> :tada:" }
-            ]}),
+            "conversations.info",
+            json!({ "ok": true, "channel": {"latest": { "ts": "1.0", "text": "<@U0000009> joined <#C0000000007> :tada:" }}}),
         )
         .ok(
             "users.info?user=U0000009",
@@ -274,10 +272,42 @@ fn previews_resolve_mentioned_users_and_channels() {
 }
 
 #[test]
-fn list_threads_stops_history_when_rate_limited() {
+fn slack_refresh_keeps_only_visible_previews_and_limits_requests() {
+    let channels: Vec<_> = (0..10)
+        .map(|i| json!({"id":format!("C000000000{i}"),"name":format!("room{i}"),"updated":1000}))
+        .collect();
+    let mut first = Fake::default().ok(
+        "users.conversations",
+        json!({"ok":true,"channels":channels}),
+    );
+    for _ in 0..6 {
+        first = first.ok(
+            "conversations.info",
+            json!({"ok":true,"channel":{"latest":{"ts":"1700000000.000100","text":"old"}}}),
+        );
+    }
+    let old = refresh_threads_with(&mut first, "acct", 50, &[], 0).unwrap();
+    assert_eq!(first.count("conversations.info"), 6);
+    assert_eq!(first.count("conversations.history"), 0);
+    assert_eq!(old.len(), 10);
+    let mut second = Fake::default().ok("users.conversations", json!({"ok":true,"channels":[
+        channels[0], channels[0], {"id":"C0000000009","name":"new","unread_count_display":1,"latest":{"ts":"1700000001.000100","text":"new"}}
+    ]})).raw("conversations.info", rate_limited(90.0));
+    let updated = refresh_threads_with(&mut second, "acct", 50, &old, 1).unwrap();
+    assert_eq!(updated.len(), 2);
+    assert_eq!(updated[0].preview, "new");
+    assert!(updated[0].unread);
+    assert_eq!(updated[1].preview, "old");
+}
+
+#[test]
+fn list_threads_stops_info_when_rate_limited() {
     let mut fake = Fake::default()
         .ok("users.conversations", conversations_page())
-        .ok("channel=D0000000002", json!({ "ok": true, "messages": [] }))
+        .ok(
+            "channel=D0000000002",
+            json!({ "ok": true, "channel": {"latest": null} }),
+        )
         .ok(
             "users.info",
             json!({ "ok": true, "user": { "name": "ana" } }),
@@ -285,7 +315,7 @@ fn list_threads_stops_history_when_rate_limited() {
         .raw("channel=G0000000003", rate_limited(1.0));
     let threads = list_threads_with(&mut fake, "acct", 10).unwrap();
     assert_eq!(threads.len(), 3);
-    assert_eq!(fake.count("conversations.history"), 2);
+    assert_eq!(fake.count("conversations.info"), 2);
     assert!(fake.waits.is_empty());
     // Without a latest message, the conversation's own activity time is used.
     assert_eq!(
@@ -296,6 +326,14 @@ fn list_threads_stops_history_when_rate_limited() {
             .updated_at,
         1_000
     );
+}
+
+#[test]
+fn partial_workspace_does_not_replace_the_cached_list() {
+    let mut fake = Fake::default()
+        .ok("users.conversations", json!({"ok":true,"channels":[{"id":"C0000000001","name":"general"}],"response_metadata":{"next_cursor":"next"}}))
+        .raw("cursor=next", rate_limited(90.0));
+    assert!(conversations(&mut fake).is_err());
 }
 
 #[test]
@@ -313,8 +351,8 @@ fn list_threads_respects_limit_and_cursor_cap() {
     }
     for _ in 0..2 {
         fake = fake.ok(
-            "conversations.history",
-            json!({ "ok": true, "messages": [] }),
+            "conversations.info",
+            json!({ "ok": true, "channel": {"latest": null} }),
         );
     }
     let threads = list_threads_with(&mut fake, "acct", 2).unwrap();
@@ -325,18 +363,18 @@ fn list_threads_respects_limit_and_cursor_cap() {
 }
 
 #[test]
-fn list_threads_surfaces_history_scope_error() {
+fn list_threads_surfaces_info_scope_error() {
     let mut fake = Fake::default()
         .ok(
             "users.conversations",
             json!({ "ok": true, "channels": [{ "id": "C0000000001", "name": "general" }] }),
         )
         .ok(
-            "conversations.history",
-            json!({ "ok": false, "error": "missing_scope", "needed": "channels:history" }),
+            "conversations.info",
+            json!({ "ok": false, "error": "missing_scope", "needed": "channels:read" }),
         );
     let error = list_threads_with(&mut fake, "acct", 10).unwrap_err();
-    assert!(error.contains("channels:history"));
+    assert!(error.contains("channels:read"));
 }
 
 #[test]

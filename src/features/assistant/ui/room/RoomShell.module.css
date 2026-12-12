@@ -97,11 +97,11 @@
   min-block-size: 0;
   padding: var(--ui-space-4);
 }
-/* First load: the room's list shape sits where Today's jobs will appear, not centered. */
+/* First load: the room's Today workspace shape sits at the top, not centered. */
 .stageSkeleton {
   align-self: start;
-  inline-size: min(48rem, 100%);
-  padding-block-start: var(--ui-space-4);
+  inline-size: 100%;
+  padding-block-start: var(--ui-space-2);
   min-inline-size: 0;
 }
 

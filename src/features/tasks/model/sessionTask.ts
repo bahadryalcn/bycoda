@@ -4,6 +4,7 @@ import { withTimeout } from "../../../shared/lib/withTimeout";
 import { WORK_REQUEST_USED } from "../../../shared/model/host-contracts/work-draft";
 import { classifyCommandFailure } from "../../connections/public/connections";
 import type { Session } from "../../sessions";
+import type { Attachment } from "../../sessions/public/attachments";
 import { withTaskLock, type TaskAttempt } from "./sessionTaskLock";
 import {
   cleanReceipts,
@@ -75,6 +76,7 @@ export type SessionTaskResult =
   | { kind: "ask"; reason: "deleted" | "unknown"; answer: TaskAnswer };
 
 type Options = {
+  attachments?: readonly Attachment[];
   /** The chat's id before its first message, when it had another one. */
   earlierId?: string;
   /** The owner's answer to `ask` or `existing`. Only this replaces an id that may be in use. */
@@ -99,8 +101,11 @@ async function create(
 ): Promise<SessionTaskResult> {
   cleanReceipts();
   const { earlierId } = options;
-  const keys = [await receiptKey(session.id, request)];
-  if (earlierId && earlierId !== session.id) keys.push(await receiptKey(earlierId, request));
+  const receipt = options.attachments?.length
+    ? JSON.stringify([request, options.attachments.map((file) => file.id)])
+    : request;
+  const keys = [await receiptKey(session.id, receipt)];
+  if (earlierId && earlierId !== session.id) keys.push(await receiptKey(earlierId, receipt));
   // Read before the wait: what another window finishes meanwhile answers this send too.
   const before = options.createNew ?? readRequestState(keys);
   // Not per chat, because a tab gets its chat's id during an attempt.
@@ -112,7 +117,7 @@ async function create(
 async function createLocked(
   session: TaskSession,
   request: string,
-  { createNew, clearUnsent, stillUnsent }: Options,
+  { createNew, clearUnsent, stillUnsent, attachments }: Options,
   keys: readonly string[],
   before: RequestState,
   attempt: TaskAttempt,
@@ -148,6 +153,7 @@ async function createLocked(
   if (saved?.kind === "unknown") return ask("unknown");
 
   const draft = newComposerDraft(sessionTaskDraft(session, request), { when: "later" });
+  if (attachments?.length) draft.attachments = [...attachments];
   const creation = saved
     ? // It may have landed, so `composeWork` looks for its task on the same target first.
       {
@@ -227,7 +233,7 @@ export function createSessionTask(
   request: string,
   options: Options = {},
 ): Promise<SessionTaskResult> {
-  const key = JSON.stringify([session.id, request]);
+  const key = JSON.stringify([session.id, request, options.attachments?.map((file) => file.id)]);
   const current = running.get(key);
   if (current) return current;
   const chats = [session.id, ...(options.earlierId ? [options.earlierId] : [])];

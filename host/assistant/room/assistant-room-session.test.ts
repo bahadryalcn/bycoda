@@ -295,6 +295,48 @@ it("follows the session a Room submit starts as the assistant's own work, never 
   ).resolves.toMatchObject({ state: "accepted" });
   expect(failing).toHaveBeenCalledOnce();
 });
+it("still follows an accepted submit when Room authority ends before its acknowledgement", async () => {
+  const f = await fixture();
+  const created = await f.call("sessions.create", create);
+  const session = await f.store.session(created.sessionId);
+  let allowed = true;
+  const original = f.engine.withCommandAdmission.bind(f.engine);
+  // The voice call closes the instant the Host durably accepts the run.
+  vi.spyOn(f.engine, "withCommandAdmission").mockImplementation((admission, run) =>
+    original(
+      {
+        ...admission,
+        onAccepted: async (receipt) => {
+          await admission.onAccepted?.(receipt);
+          allowed = false;
+        },
+      },
+      run,
+    ),
+  );
+  const follow = vi.fn(async () => undefined);
+  await expect(
+    executeRoomSessionAction(
+      "sessions.submit",
+      {
+        requestId: "closing-voice",
+        sessionId: created.sessionId,
+        expectedRevision: session.revision,
+        text: "Keep working after I hang up",
+      },
+      f.source,
+      async () => allowed,
+      f.store,
+      f.engine,
+      follow,
+    ),
+  ).rejects.toThrow("authority revoked");
+  // The run was accepted and keeps going; the owner must still hear when it finishes.
+  await f.started.promise;
+  expect(follow).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ kind: "session", id: created.sessionId, requestedBy: "assistant" }),
+  );
+});
 it("follows and unfollows a project session on the owner's request without native review", async () => {
   const follow = vi.fn(async () => undefined);
   const unfollow = vi.fn(async () => true);

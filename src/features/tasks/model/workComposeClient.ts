@@ -1,6 +1,8 @@
+import { withWorkFiles } from "../public/workFiles";
 import { t } from "../../../shared/i18n";
 import {
   WORK_COMPOSE_CAPABILITY,
+  workDestination,
   workRecordId,
   type WorkComposeResult,
 } from "../../../shared/model/host-contracts/work-draft";
@@ -107,13 +109,15 @@ export async function composeWork(
   beforeSend?: (target: string, environmentId: string) => void,
 ): Promise<ComposedWork> {
   const machine = taskMachineFor(machines, draft.cwd, draft.machineId);
-  if (!(await machineCapabilities(machine)).includes(WORK_COMPOSE_CAPABILITY))
+  const capabilities = await machineCapabilities(machine);
+  if (!capabilities.includes(WORK_COMPOSE_CAPABILITY))
     throw new Error(t("Update this project's Host to create work from here."));
   const project = await hostProjectFor(machine, draft.cwd);
   // Only a plan that is not a repeat runs in more than one project (K11); every one is on the
   // lead's machine.
+  const destination = workDestination(draft.shape, draft.when);
   const others =
-    draft.shape === "plan" && draft.when !== "repeat"
+    destination === "goal"
       ? await Promise.all(
           (draft.planCwds ?? []).map((cwd) => {
             if (taskMachineFor(machines, cwd, machine.id).id !== machine.id)
@@ -133,23 +137,31 @@ export async function composeWork(
     const recovered = await findCreated(machine, project.id, creation);
     if (recovered) return recovered;
   }
-  beforeSend?.(target, machine.environmentId);
-  creation.target = target;
-  creation.attempted = true;
-  creation.sent = sent;
-  creation.via = draft.when === "repeat" ? "automation" : draft.shape === "plan" ? "goal" : "task";
-  try {
-    const result = await taskHostRequest<WorkComposeResult>(
-      machine.id,
-      "work.compose",
-      { draft: wire },
-      false,
-      true,
-    );
-    return withAutomationTarget(result, machine, project.id);
-  } finally {
-    if (creation.via === "automation") invalidateHostAutomationReads(machine.id);
-  }
+  return withWorkFiles(
+    machine,
+    draft.attachments,
+    async () => {
+      beforeSend?.(target, machine.environmentId);
+      creation.target = target;
+      creation.attempted = true;
+      creation.sent = sent;
+      creation.via = destination;
+      try {
+        const result = await taskHostRequest<WorkComposeResult>(
+          machine.id,
+          "work.compose",
+          { draft: wire },
+          false,
+          true,
+        );
+        return withAutomationTarget(result, machine, project.id);
+      } finally {
+        if (creation.via === "automation") invalidateHostAutomationReads(machine.id);
+      }
+    },
+    [],
+    capabilities,
+  );
 }
 
 /**

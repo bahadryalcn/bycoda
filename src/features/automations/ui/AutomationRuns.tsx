@@ -1,18 +1,21 @@
+import { useState } from "react";
 import { RecipeRunSteps } from "./RecipeRunSteps";
-import { t, useLocale } from "../../../shared/i18n";
+import { t, useFormat, useLocale } from "../../../shared/i18n";
+import { DonutChart } from "../../../shared/ui/Charts";
+import { WorkFilter } from "../../tasks/public/WorkFilter";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
+import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { CircleAlert } from "../../../shared/ui/icons";
+import { CircleAlert, Zap } from "../../../shared/ui/icons";
 import { findTriggerEvent, triggerName } from "../model/automationTriggerCatalog";
 import { hostEvent } from "../model/hostEvents";
 import {
-  automationScheduleLabel,
   formatAutomationRunAt,
   formatAutomationRunDuration,
   type AutomationDraft,
@@ -22,9 +25,23 @@ import {
 import { TriggerMark } from "./TriggerEditor";
 
 const RUN_GRID =
-  "grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1";
+  "grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_minmax(2rem,auto)] items-center gap-x-2 gap-y-1";
 /** Matches the bounded native run read; a full page means older runs may exist beyond it. */
 const RUN_HISTORY_LIMIT = 100;
+
+const runColors = {
+  input: "warning",
+  failed: "danger",
+  running: "accent",
+  pending: "info",
+  succeeded: "success",
+  skipped: "secondary",
+  cancelled: "muted",
+} as const;
+
+function runGroup(run: AutomationRun) {
+  return run.status === "running" && run.needsInput ? "input" : run.status;
+}
 
 /** The saved automation's latest runs. A failed read is never shown as an empty history. */
 export function AutomationRuns({
@@ -48,21 +65,64 @@ export function AutomationRuns({
   onDecide?: (runId: string, approve: boolean) => Promise<void>;
 }) {
   useLocale();
+  const { formatNumber } = useFormat();
+  const [filter, setFilter] = useState<string | null>(null);
+  const recent = runs.slice(0, RUN_HISTORY_LIMIT);
+  const totals = new Map<keyof typeof runColors, number>();
+  for (const run of recent) {
+    const key = runGroup(run);
+    totals.set(key, (totals.get(key) ?? 0) + 1);
+  }
+  const data = (Object.keys(runColors) as (keyof typeof runColors)[]).flatMap((key) => {
+    const value = totals.get(key);
+    const tone = runColors[key];
+    const color =
+      tone === "secondary" || tone === "muted"
+        ? `var(--ui-text-${tone})`
+        : `var(--ui-tone-${tone}-fg)`;
+    return value
+      ? [
+          {
+            key,
+            value,
+            label: key === "input" ? t("Needs input") : runStatusLabel(key),
+            tone,
+            color,
+          },
+        ]
+      : [];
+  });
+  const selected = data.length > 1 ? data.find((item) => item.key === filter) : undefined;
+  const visible = selected ? recent.filter((run) => runGroup(run) === selected.key) : recent;
   return (
-    <section>
+    <section aria-label={t("Recent runs")}>
       <SectionLabel as="h2" className="px-1">
         {t("Recent runs")}
       </SectionLabel>
       {loading && !runs.length ? (
         <Skeleton
-          className="mt-2 px-3"
+          className="mt-2"
+          label={t("Loading…")}
           placeholder={
-            <div className="grid gap-2">
-              <span className="sr-only">{t("Loading…")}</span>
-              <SkeletonBar width="70%" />
-              <SkeletonBar width="55%" />
-              <SkeletonBar width="65%" />
-            </div>
+            <Surface variant="card" padding="none">
+              <div {...surfaceAttributes({ dividers: "pane" })}>
+                {[
+                  { trigger: "68%", when: "62%", status: "4rem", duration: "2.25rem" },
+                  { trigger: "56%", when: "70%", status: "3.5rem", duration: "2.5rem" },
+                  { trigger: "74%", when: "58%", status: "4rem", duration: "2rem" },
+                ].map((row, index) => (
+                  <div key={index} className={`${RUN_GRID} px-3 py-2.5`}>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <SkeletonBar shape="square" height="var(--ui-icon-sm)" />
+                      <SkeletonBar width={row.trigger} height="0.75rem" />
+                    </div>
+                    <SkeletonBar width={row.when} height="0.75rem" />
+                    <SkeletonBar shape="pill" width={row.status} height="1.125rem" />
+                    <SkeletonBar width={row.duration} height="0.75rem" />
+                  </div>
+                ))}
+              </div>
+            </Surface>
           }
         />
       ) : null}
@@ -78,8 +138,46 @@ export function AutomationRuns({
       ) : null}
       {runs.length > 0 ? (
         <Surface variant="card" padding="none" className="mt-2">
-          <ul {...surfaceAttributes({ dividers: "pane" })}>
-            {runs.slice(0, RUN_HISTORY_LIMIT).map((run) => (
+          {data.length > 1 ? (
+            <div className="flex flex-wrap items-center justify-center gap-3 p-3">
+              <div className="w-32 max-w-full">
+                <DonutChart
+                  label={t("Recent runs")}
+                  data={data}
+                  size={128}
+                  thickness={14}
+                  formatValue={formatNumber}
+                  legend={false}
+                  activeKey={selected?.key ?? null}
+                  onActiveChange={setFilter}
+                  groupBelow={0}
+                  maxSegments={data.length}
+                />
+              </div>
+              <div className="flex min-w-0 flex-1 basis-56 flex-wrap gap-1">
+                <Button
+                  size="sm"
+                  variant="chip"
+                  pressed={!selected}
+                  onClick={() => setFilter(null)}
+                >
+                  {t("All")}
+                </Button>
+                {data.map(({ key, label, value, tone }) => (
+                  <WorkFilter
+                    key={key}
+                    label={label}
+                    count={value}
+                    tone={tone}
+                    selected={selected?.key === key}
+                    onSelect={() => setFilter(selected?.key === key ? null : key)}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : null}
+          <ul {...surfaceAttributes({ dividers: "pane" }, "grid grid-cols-[minmax(0,1fr)_auto]")}>
+            {visible.map((run) => (
               <RunRow
                 key={run.id}
                 run={run}
@@ -125,8 +223,14 @@ function RunRow({
   useLocale();
   const trigger = runTriggerMeta(run, draft);
   const sessionId = run.sessionId;
+  const when = formatAutomationRunAt(run.scheduledFor || run.createdAt);
+  const detail =
+    !run.recipe && (run.status === "failed" || run.status === "skipped") ? run.error : undefined;
   return (
-    <li>
+    <li
+      data-run-status={runGroup(run)}
+      className="col-span-full grid grid-cols-subgrid items-center"
+    >
       <Button
         type="button"
         disabled={!sessionId && !(run.taskId && onOpenTask)}
@@ -144,16 +248,24 @@ function RunRow({
           void onOpenSession(sessionId);
         }}
         variant="item"
-        className={`${RUN_GRID} w-full`}
+        className={`${RUN_GRID} min-w-0 w-full`}
       >
         <Text size="inherit" tone="neutral" className="flex min-w-0 items-center gap-2">
-          <TriggerMark kind={trigger.kind} className="icon-sm shrink-0" tone="muted" />
+          {trigger.kind === "event" ? (
+            <Zap className="icon-sm shrink-0" tone="muted" />
+          ) : (
+            <TriggerMark kind={trigger.kind} className="icon-sm shrink-0" tone="muted" />
+          )}
           <Text size="inherit" tone="inherit" truncate className="min-w-0">
-            {trigger.label}
+            {when}
           </Text>
         </Text>
-        <Text size="inherit" tone="neutral" truncate>
-          {formatAutomationRunAt(run.scheduledFor || run.createdAt)}
+        <Text size="inherit" tone="muted" truncate>
+          {run.trigger === "scheduled" && draft.hostTrigger?.kind !== "continuous" ? (
+            <span className="sr-only">{trigger.label}</span>
+          ) : (
+            trigger.label
+          )}
         </Text>
         <span>
           {/* Still running, but stuck until the owner answers. */}
@@ -167,18 +279,22 @@ function RunRow({
           {formatAutomationRunDuration(run)}
         </Text>
       </Button>
-      {run.error && !run.recipe && (run.status === "failed" || run.status === "skipped") ? (
-        <InlineError inset="row" details={run.error}>
-          {t("Automation run failed or was skipped.")}
-        </InlineError>
+      {detail ? (
+        <ErrorDetails
+          title={`${runStatusLabel(run.status)} · ${when}`}
+          detail={detail}
+          className="me-2"
+        />
       ) : null}
       {run.recipe ? (
-        <RecipeRunSteps
-          instance={run.recipe}
-          running={run.status === "running"}
-          onOpenTask={onOpenTask}
-          onDecide={onDecide ? (approve) => onDecide(run.id, approve) : undefined}
-        />
+        <div className="col-span-full">
+          <RecipeRunSteps
+            instance={run.recipe}
+            running={run.status === "running"}
+            onOpenTask={onOpenTask}
+            onDecide={onDecide ? (approve) => onDecide(run.id, approve) : undefined}
+          />
+        </div>
       ) : null}
     </li>
   );
@@ -213,53 +329,20 @@ function runStatusTone(status: AutomationRun["status"]): StatusTextTone {
 function runTriggerMeta(
   run: AutomationRun,
   draft: AutomationDraft,
-): { kind: AutomationTriggerKind; label: string } {
-  if (run.trigger === "manual")
+): { kind: AutomationTriggerKind | "event"; label: string } {
+  if (run.trigger === "manual") return { kind: "time", label: t("Test run") };
+  if (run.trigger === "scheduled") {
     return {
       kind: "time",
-      get label() {
-        return t("Test run");
-      },
+      label: draft.hostTrigger?.kind === "continuous" ? t("Continuous") : t("Scheduled"),
     };
-  if (draft.hostTrigger?.kind === "continuous")
-    return { kind: "time", label: automationScheduleLabel(draft) };
-  if (draft.hostTrigger?.kind === "event") {
+  }
+  if (!run.eventKind && draft.hostTrigger?.kind === "event") {
     const event = hostEvent(draft.hostTrigger.event);
     return { kind: event.kind, label: event.label() };
   }
-  // A one-time run's time trigger is only a placeholder; its label names the exact time.
-  if (draft.hostRunAt !== undefined && run.trigger === "scheduled")
-    return {
-      kind: "time",
-      get label() {
-        return t("Scheduled · {p0}", { p0: automationScheduleLabel(draft) });
-      },
-    };
-  if (run.trigger === "event") {
-    const kind = run.eventKind ?? draft.triggerKind;
-    const event = run.event ?? draft.triggerEvent;
-    return {
-      kind,
-      label: findTriggerEvent(kind, event)?.label ?? triggerName(kind),
-    };
-  }
-  const times = draft.triggers.filter((trigger) => trigger.kind === "time");
-  if (times[0]) {
-    return {
-      kind: "time",
-      get label() {
-        return t("Scheduled · {p0}", { p0: automationScheduleLabel(times[0]) });
-      },
-    };
-  }
-  const first = draft.triggers[0];
-  if (!first)
-    return {
-      kind: "time",
-      get label() {
-        return t("Scheduled");
-      },
-    };
-  const event = findTriggerEvent(first.kind, first.event)?.label ?? triggerName(first.kind);
-  return { kind: first.kind, label: event };
+  const kind = run.eventKind ?? draft.triggerKind;
+  if (kind === "time") return { kind: "event", label: t("Event") };
+  const event = run.event ?? (kind === draft.triggerKind ? draft.triggerEvent : "");
+  return { kind, label: findTriggerEvent(kind, event)?.label ?? triggerName(kind) };
 }

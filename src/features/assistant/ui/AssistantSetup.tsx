@@ -1,7 +1,7 @@
 import { errorText } from "../../../shared/lib/errors";
-import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { Text, textAttributes } from "../../../shared/ui/Text";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ASSISTANT_MIN_DAILY_TOKEN_BUDGET,
   type AssistantProfilePatch,
@@ -15,37 +15,21 @@ import { Stepper } from "../../../shared/ui/Stepper";
 import { loadVoicePersona } from "../../voice/model/voicePersona";
 import { useVoiceSetupProviderKey, VoiceSetupSteps } from "../../voice/public/setup";
 import { assistantRequest, useAssistantSnapshot } from "../model/assistantClient";
-import { assistantSetupDefaults } from "../model/assistantSetupDefaults";
+import {
+  assistantSetupDefaults,
+  assistantSetupProfilePatch,
+  assistantSetupStartingProfile,
+} from "../model/assistantSetupDefaults";
 import { createLocalDraftWriter } from "../model/assistantLocalDraft";
-import { useModelSource } from "../../sessions/public/modelSource";
-import {
-  defaultModelSettings,
-  getModelSnapshot,
-  subscribeModels,
-} from "../../sessions/public/models";
-import { isRemoteProvider } from "../../connections/public/protocol";
-import {
-  getHarnessAvailabilitySnapshot,
-  subscribeHarnessAvailability,
-} from "../../../integrations/harness/core/availability";
 import { AssistantKeepAwakeStatus } from "./AssistantKeepAwakeStatus";
 import { AssistantProfileFields } from "./AssistantProfileFields";
 import { useLanguageChangeFlow } from "./settings/useLanguageChangeFlow";
 import { AssistantBuilderDialog } from "./builder/AssistantBuilderDialog";
-import { applyAssistantWorkPreset, assistantWorkPreset } from "../model/assistantWorkPresets";
 import styles from "./AssistantSetup.module.css";
 
 const DRAFT_KEY = "bycoda.assistant.setup-draft";
 class SetupReadinessError extends Error {}
-const STEP_IDS = [
-  "identity",
-  "voice",
-  "speaker",
-  "microphone",
-  "workmode",
-  "presence",
-  "review",
-] as const;
+const STEP_IDS = ["identity", "voice", "speaker", "microphone", "presence", "review"] as const;
 type StepId = (typeof STEP_IDS)[number];
 /** The translated step name; call it while rendering. */
 function stepLabel(id: StepId): string {
@@ -58,15 +42,14 @@ function stepLabel(id: StepId): string {
       return t("Speaker");
     case "microphone":
       return t("Microphone");
-    case "workmode":
-      return t("Work mode");
     case "presence":
       return t("Presence and hours");
     case "review":
       return t("Review");
   }
 }
-// Numeric drafts predate grouped setup. Preserve their content and resume in the owning step.
+// Numeric drafts predate grouped setup; "workmode" was removed when access moved to Room settings.
+// Preserve their content and resume in the owning step.
 const legacySteps: StepId[] = [
   "identity",
   "identity",
@@ -74,13 +57,14 @@ const legacySteps: StepId[] = [
   "voice",
   "voice",
   "identity",
-  "workmode",
+  "presence",
   "presence",
   "presence",
   "review",
 ];
 function draftStep(value: unknown): StepId | undefined {
   if (typeof value === "number" && Number.isInteger(value)) return legacySteps[value];
+  if (value === "workmode") return "presence";
   if (typeof value === "string" && (STEP_IDS as readonly string[]).includes(value))
     return value as StepId;
   return undefined;
@@ -107,25 +91,28 @@ function readDraft(): Draft | null {
   }
 }
 
-/** Core setup is one screen: the name and a work mode, then Start. Voice adds explicit provider,
- * playback and microphone checks as steps; reopening the wizard never starts capture. */
+export type AssistantSetupConfigured = {
+  /** True when this save completed initial setup (`setupComplete` was previously false). */
+  firstSetup: boolean;
+  /** True when setup ran in voice mode. */
+  voice: boolean;
+};
+
+/** Core setup is one screen for identity with safe starting defaults; access lives in Room
+ * settings. Voice adds explicit provider, playback and microphone checks as steps; reopening
+ * the wizard never starts capture. */
 export function AssistantSetup({
   onClose,
+  onConfigured,
   voice = false,
 }: {
   onClose: () => void;
+  onConfigured?: (result: AssistantSetupConfigured) => void;
   voice?: boolean;
 }) {
   const { snapshot, environmentId, error: loadError, loading, refresh } = useAssistantSnapshot();
-  const modelSource = useModelSource();
-  useSyncExternalStore(subscribeModels, getModelSnapshot, getModelSnapshot);
-  useSyncExternalStore(
-    subscribeHarnessAvailability,
-    getHarnessAvailabilitySnapshot,
-    getHarnessAvailabilitySnapshot,
-  );
   const [draft, setDraft] = useState<Draft | null>(readDraft);
-  const [legacyDetails] = useState(() => draft?.step === "workmode" || draft?.step === "presence");
+  const [legacyDetails] = useState(() => draft?.step === "presence");
   const [pending, setPending] = useState(false);
   const busy = useRef(false),
     liveEnvironment = useRef(environmentId);
@@ -148,32 +135,22 @@ export function AssistantSetup({
         "voice",
         "speaker",
         "microphone",
-        ...(!voiceOnly && (draft?.detailedVoice || legacyDetails)
-          ? (["workmode", "presence"] as const)
-          : []),
+        ...(!voiceOnly && (draft?.detailedVoice || legacyDetails) ? (["presence"] as const) : []),
         "review",
       ]
     : ["identity"];
   useEffect(() => {
     if (!draft && snapshot && environmentId) {
       const legacy = loadVoicePersona();
-      const defaults = assistantSetupDefaults({
+      const starting = assistantSetupStartingProfile({
         ...snapshot.profile,
         name: snapshot.profile.name || legacy.name,
         addressAs: snapshot.profile.addressAs || legacy.userName,
       });
-      // A first core setup starts on the safe "Only watch" mode instead of asking for a choice.
-      const untouched =
-        !voice &&
-        !snapshot.profile.setupComplete &&
-        assistantWorkPreset(defaults) === "custom" &&
-        (defaults.autonomy ?? "report") === "report";
       setDraft({
         step: voice && snapshot.profile.setupComplete ? "voice" : "identity",
         environmentId,
-        patch: untouched
-          ? { ...defaults, ...applyAssistantWorkPreset(defaults, "watch") }
-          : defaults,
+        patch: starting,
         rules: snapshot.profile.setupComplete ? "" : legacy.rules,
       });
     } else if (draft && !draft.environmentId && snapshot && environmentId) {
@@ -202,50 +179,18 @@ export function AssistantSetup({
       setBuilderOpen(true);
     },
   });
-  const displayedDefaultWorker = modelSource.resolve("codex", "");
-  const proposedWorker =
-    !snapshot?.profile.setupComplete &&
-    !patch.setupComplete &&
-    !patch.execution &&
-    (patch.autonomy === "jobs" || patch.autonomy === "chief")
-      ? displayedDefaultWorker
-      : undefined;
-  const defaultWorkerAvailable =
-    proposedWorker &&
-    isRemoteProvider(proposedWorker.harness) &&
-    proposedWorker.id.trim() &&
-    modelSource.available(proposedWorker.harness) &&
-    modelSource
-      .modelsFor(proposedWorker.harness)
-      .some((model) => model.harness === proposedWorker.harness && model.id === proposedWorker.id);
   function assertSource() {
     if (!draft?.environmentId || liveEnvironment.current !== draft.environmentId)
       throw new SetupReadinessError(
         t("The original setup Host is unavailable. Your draft is kept."),
       );
   }
-  function reviewedExecution() {
-    if (!proposedWorker) return patch.execution;
-    if (!isRemoteProvider(proposedWorker.harness) || !defaultWorkerAvailable)
-      throw new SetupReadinessError(t("Choose a provider and model"));
-    return {
-      harness: proposedWorker.harness,
-      model: proposedWorker.id,
-      modelSettings: defaultModelSettings(proposedWorker),
-      runtimeMode: "supervised" as const,
-      maxRunMinutes: 60,
-    };
-  }
   function next() {
     if (!draft) return;
-    try {
-      const execution =
-        step === "workmode" ? (assertSource(), reviewedExecution()) : patch.execution;
-      setError(undefined);
-      setDraft({ ...draft, patch: { ...draft.patch, execution }, step: steps[index + 1] });
-    } catch (cause) {
-      showSetupError(cause, t("Could not continue assistant setup."));
-    }
+    const nextStep = steps[index + 1];
+    if (!nextStep) return;
+    setError(undefined);
+    setDraft({ ...draft, step: nextStep });
   }
   function update(next: AssistantProfilePatch) {
     setDraft((current) =>
@@ -258,7 +203,7 @@ export function AssistantSetup({
       return providerVerified ? undefined : t("Verify the voice provider first.");
     if (step === "identity" && voice)
       return patch.name?.trim() ? undefined : t("Enter a name first.");
-    if (step === "identity" || step === "workmode" || step === "review") {
+    if (step === "identity" || step === "review") {
       if (!patch.name?.trim()) return t("Enter a name first.");
       if (
         !Number.isInteger(patch.dailyTokenBudget) ||
@@ -269,27 +214,14 @@ export function AssistantSetup({
     return undefined;
   }
   function valid() {
-    if (step === "voice") return providerVerified;
-    if (step === "review" && voiceOnly) return providerVerified;
-    if (step === "identity" && voice) return Boolean(patch.name?.trim());
-    if (
-      (step === "identity" || step === "workmode" || step === "review") &&
-      (!patch.name?.trim() ||
-        !Number.isInteger(patch.dailyTokenBudget) ||
-        (patch.dailyTokenBudget ?? 0) < ASSISTANT_MIN_DAILY_TOKEN_BUDGET)
-    )
-      return false;
-    return true;
+    return !invalidReason();
   }
   async function finish() {
     if (!snapshot || !draft || busy.current || (voice && !providerVerified)) return;
     const expectedEnvironmentId = draft.environmentId;
-    let execution = patch.execution;
+    const firstSetup = !snapshot.profile.setupComplete;
     try {
       assertSource();
-      if (!voiceOnly) execution = reviewedExecution();
-      if (execution !== patch.execution)
-        setDraft({ ...draft, patch: { ...draft.patch, execution } });
     } catch (cause) {
       showSetupError(cause, t("Could not continue assistant setup."));
       return;
@@ -324,58 +256,10 @@ export function AssistantSetup({
           expectedVersion: snapshot.profile.version,
           patch: voiceOnly
             ? { voiceSetupComplete: true }
-            : {
-                name: patch.name,
-                showTitle: patch.showTitle,
-                avatar: patch.avatar,
-                addressAs: patch.addressAs,
-                language: patch.language,
-                execution,
-                chiefExecution: patch.chiefExecution,
-                replyExecution: patch.replyExecution,
-                planningExecution: patch.planningExecution,
-                autonomy: patch.autonomy,
-                allowRoutineQuestions: patch.allowRoutineQuestions,
-                confirmJobs: patch.confirmJobs,
-                addressFrequency: patch.addressFrequency,
-                tone: patch.tone,
-                allowProfanity: patch.allowProfanity,
-                persona: patch.persona,
-                planApproval: patch.planApproval,
-                dailyTokenBudget: patch.dailyTokenBudget,
-                perWakeTokenCap: patch.perWakeTokenCap,
-                chiefSoftContext: patch.chiefSoftContext,
-                chiefHardContext: patch.chiefHardContext,
-                workerSoftContext: patch.workerSoftContext,
-                workerHardContext: patch.workerHardContext,
-                workerCompactPercent: patch.workerCompactPercent,
-                workerHandoffPercent: patch.workerHandoffPercent,
-                voiceNarration: patch.voiceNarration,
-                proactiveSpeech: patch.proactiveSpeech,
-                keepAwakeWhileWorking: patch.keepAwakeWhileWorking,
-                keepAwakeWhileAway: patch.keepAwakeWhileAway,
-                urgentNotificationRepeats: patch.urgentNotificationRepeats,
-                urgentNotificationIntervalMinutes: patch.urgentNotificationIntervalMinutes,
-                notificationTelegram: patch.notificationTelegram,
-                quietStart: patch.quietStart,
-                quietEnd: patch.quietEnd,
-                stallMinutes: patch.stallMinutes,
-                idleMinutes: patch.idleMinutes,
-                awayMinutes: patch.awayMinutes,
-                chiefWakeLimit: patch.chiefWakeLimit,
-                nudgeLimit: patch.nudgeLimit,
-                summaryRefreshMessages: patch.summaryRefreshMessages,
-                activeStart: patch.activeStart,
-                activeEnd: patch.activeEnd,
-                notificationPresent: patch.notificationPresent,
-                notificationAway: patch.notificationAway,
-                notificationDnd: patch.notificationDnd,
-                observationTaskDone: patch.observationTaskDone,
-                observationTaskNeedsInput: patch.observationTaskNeedsInput,
-                setupComplete: true,
-                ...(voice ? { voiceSetupComplete: true } : {}),
-                enabled: true,
-              },
+            : assistantSetupProfilePatch(patch, {
+                current: snapshot.profile,
+                voice,
+              }),
         },
         expectedEnvironmentId,
       );
@@ -384,6 +268,7 @@ export function AssistantSetup({
         throw new SetupReadinessError(t("Setup could not be confirmed by the Host."));
       draftWriter.clear();
       onClose();
+      onConfigured?.({ firstSetup, voice });
     } catch (cause) {
       showSetupError(cause, t("Could not save assistant setup."));
     } finally {
@@ -469,7 +354,37 @@ export function AssistantSetup({
           </InlineError>
         )}
         {!draft && !loadError ? (
-          <SkeletonList label={t("Loading…")} rows={3} trailing="control" density="comfortable" />
+          <Skeleton
+            label={t("Loading…")}
+            placeholder={
+              <div className="flex w-full flex-col gap-4">
+                {voice && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    {Array.from({ length: 4 }, (_, stepIndex) => (
+                      <SkeletonBar
+                        key={stepIndex}
+                        width="4.5rem"
+                        height="var(--ui-control-height-compact)"
+                        shape="pill"
+                      />
+                    ))}
+                  </div>
+                )}
+                <div className={styles.content}>
+                  <div className="grid gap-1.5">
+                    <SkeletonBar width="7rem" height="0.75rem" />
+                    <SkeletonBar width="100%" height="var(--ui-control-height)" />
+                  </div>
+                  {voice && (
+                    <div className="grid gap-1.5">
+                      <SkeletonBar width="6rem" height="0.75rem" />
+                      <SkeletonBar width="100%" height="var(--ui-control-height)" />
+                    </div>
+                  )}
+                </div>
+              </div>
+            }
+          />
         ) : null}
         {!draft ? null : (
           <>
@@ -488,9 +403,6 @@ export function AssistantSetup({
             <div className={styles.content} key={step}>
               {step === "identity" && (
                 <AssistantProfileFields section="identity" value={patch} onChange={update} />
-              )}
-              {step === "identity" && !voice && (
-                <AssistantProfileFields section="workmode" value={patch} onChange={update} />
               )}
               {step === "identity" && voice && (
                 <AssistantProfileFields
@@ -511,11 +423,6 @@ export function AssistantSetup({
                     if (step === "voice") setVerifiedProvider(valid ? providerKey : undefined);
                   }}
                 />
-              )}
-              {step === "workmode" && (
-                <div className={styles.grid}>
-                  <AssistantProfileFields section="workmode" value={patch} onChange={update} />
-                </div>
               )}
               {step === "presence" && (
                 <div className={styles.grid}>

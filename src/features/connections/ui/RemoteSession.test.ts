@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { act, createElement, Fragment, useCallback, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createAppQueryClient } from "../../../shared/lib/queryClient";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -1242,21 +1244,24 @@ async function render(
   await settle();
 }
 let remoteOverrides: RemoteSessionOverrides;
-async function renderRemoteProbe(visible = true, session = shell()) {
+async function renderRemoteProbe(
+  visible = true,
+  session = shell(),
+  client?: ReturnType<typeof createAppQueryClient>,
+) {
+  const pane = createElement(RemoteSession, {
+    shell: session,
+    visible,
+    onOpenFile: vi.fn(),
+    onOpenDiff: vi.fn(),
+    onOpenPlan: vi.fn(),
+    render: (overrides: RemoteSessionOverrides) => {
+      remoteOverrides = overrides;
+      return null;
+    },
+  });
   await act(async () =>
-    root.render(
-      createElement(RemoteSession, {
-        shell: session,
-        visible,
-        onOpenFile: vi.fn(),
-        onOpenDiff: vi.fn(),
-        onOpenPlan: vi.fn(),
-        render: (overrides: RemoteSessionOverrides) => {
-          remoteOverrides = overrides;
-          return null;
-        },
-      }),
-    ),
+    root.render(client ? createElement(QueryClientProvider, { client }, pane) : pane),
   );
   await settle();
 }
@@ -6285,6 +6290,31 @@ describe("commands the app handles itself", () => {
   };
   const createdTask = { source: "all", task: { machineId: machine.id, taskId: "task" } };
   const answer = { kind: "answer" };
+
+  it("replaces the creation toast when the new task is visible in this conversation", async () => {
+    let linked = false;
+    extendHost(["work.session.v1"], {
+      "work.forSession": () =>
+        linked
+          ? [
+              {
+                kind: "task",
+                id: created.taskId,
+                title: created.title,
+                status: "todo",
+                updatedAt: 1,
+              },
+            ]
+          : [],
+    });
+    appWork.createSessionTask.mockResolvedValue(created);
+    openExistingChat();
+    await renderRemoteProbe(true, shell(), createAppQueryClient());
+    linked = true;
+    await submitTask();
+    await vi.waitFor(() => expect(buttonNamed(created.title)).toBeDefined());
+    expect(toastNamed("Task created: Fix the label")).toBeUndefined();
+  });
 
   it("shows a new task as a success, and opens it also while offline", async () => {
     appWork.createSessionTask.mockResolvedValue(created);

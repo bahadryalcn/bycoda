@@ -1,20 +1,33 @@
+import { useRef, useState } from "react";
+import { useAnimatedReorder } from "../../../shared/hooks/useAnimatedReorder";
 import { t, useLocale } from "../../../shared/i18n";
 import type { ModelRoutingItemChoice } from "../../../shared/model/host-contracts/model-routing";
+import { Divider } from "../../../shared/ui/Divider";
 import { crewIncompatibility } from "../../../shared/model/host-contracts/work-executor";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "../../../shared/ui/icons";
-import { Surface } from "../../../shared/ui/Surface";
+import {
+  Bot,
+  CircleAlert,
+  File,
+  GripVertical,
+  Plus,
+  Trash2,
+  Undo2,
+  UserRound,
+} from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
-import { TextareaField } from "../../../shared/ui/TextareaField";
+import { WorkflowPrompt } from "../../tasks/public/WorkflowPrompt";
+import { useWorkPromptFiles, type WorkFileControl } from "../../tasks/public/WorkPromptFiles";
 import { TextField } from "../../../shared/ui/TextField";
 import { WorkExecutorFields } from "../../tasks/public/workExecutor";
-import { newRecipeStepId, type RecipeStep } from "../model/automationRecipe";
+import { newRecipeStepId, recipeStepTitle, type RecipeStep } from "../model/automationRecipe";
 
 const MAX_STEPS = 20;
 
 /** The recipe's own choices, which a task step follows until it sets its own. */
 export type RecipeStepDefaults = {
+  sharedFiles?: WorkFileControl;
   machine?: { id: string };
   routingSupported: boolean;
   cwd: string;
@@ -25,7 +38,6 @@ export type RecipeStepDefaults = {
   isolate?: boolean;
 };
 
-/** Whether every step has the text it needs; a recipe with an empty step cannot be saved. */
 /** Why no step can be added, once the recipe holds the most it may. */
 function fullReason(count: number, disabled: boolean | undefined): string | undefined {
   return !disabled && count >= MAX_STEPS
@@ -33,15 +45,12 @@ function fullReason(count: number, disabled: boolean | undefined): string | unde
     : undefined;
 }
 
+function filled(step: RecipeStep) {
+  return !!(step.kind === "task" ? step.request : step.question).trim();
+}
+
 export function recipeStepsValid(steps: readonly RecipeStep[]): boolean {
-  return (
-    steps.length > 0 &&
-    steps.every(
-      (step) =>
-        step.title.trim().length > 0 &&
-        (step.kind === "task" ? step.request.trim() : step.question.trim()).length > 0,
-    )
-  );
+  return steps.length > 0 && steps.every(filled);
 }
 
 function TaskStepOverrides({
@@ -58,9 +67,7 @@ function TaskStepOverrides({
   return (
     <Disclosure summary={t("Run with")}>
       <WorkExecutorFields
-        routingRole="automation"
         machine={defaults.machine}
-        routingSupported={defaults.routingSupported}
         cwd={defaults.cwd}
         harness={defaults.harness}
         modelSettings={defaults.modelSettings}
@@ -75,13 +82,17 @@ function TaskStepOverrides({
               })?.reason
             : undefined
         }
-        modelChoice={step.modelChoice ?? defaults.modelChoice}
-        onModelChoiceChange={(modelChoice) => onChange({ ...step, modelChoice })}
-        fixedModel={
-          <Text size="caption" tone="secondary">
-            {t("The recipe's model")}
-          </Text>
-        }
+        model={{
+          routingRole: "automation",
+          supported: defaults.routingSupported,
+          value: step.modelChoice ?? defaults.modelChoice,
+          onChange: (modelChoice) => onChange({ ...step, modelChoice }),
+          fixed: (
+            <Text size="caption" tone="secondary">
+              {t("The recipe's model")}
+            </Text>
+          ),
+        }}
         helpers={step.helpers}
         onHelpersChange={(helpers) => onChange({ ...step, helpers })}
         disabled={disabled}
@@ -90,96 +101,73 @@ function TaskStepOverrides({
   );
 }
 
-function RecipeStepRow({
+function StepDetails({
   step,
-  index,
-  count,
   defaults,
   disabled,
   onChange,
-  onMove,
   onRemove,
+  last,
+  focus,
 }: {
   step: RecipeStep;
-  index: number;
-  count: number;
   defaults: RecipeStepDefaults;
   disabled: boolean;
   onChange: (step: RecipeStep) => void;
-  onMove: (by: -1 | 1) => void;
   onRemove: () => void;
+  last: boolean;
+  focus: boolean;
 }) {
   const decision = step.kind === "decision";
+  const Kind = decision ? UserRound : Bot;
   return (
-    <Surface variant="card" padding="sm" className="grid min-w-0 gap-2">
-      <div className="flex min-w-0 items-center gap-2">
-        <Text size="caption" tone="muted" className="w-5 shrink-0 text-center tabular-nums">
-          {index + 1}
-        </Text>
+    <div className="grid min-w-0 content-start gap-2 @min-[34rem]:col-start-2 @min-[34rem]:row-start-1 @min-[34rem]:row-span-2">
+      <div className="flex min-w-0 items-center gap-1">
+        <Kind className="icon-sm" />
         <TextField
           label={decision ? t("Decision title") : t("Step title")}
           hideLabel
-          aria-label={decision ? t("Decision title") : t("Step title")}
+          appearance="quiet"
           value={step.title}
           disabled={disabled}
           maxLength={200}
-          placeholder={decision ? t("Ask the owner") : t("Step title")}
+          placeholder={recipeStepTitle(step) || (decision ? t("Decision title") : t("Step title"))}
           fieldClassName="min-w-0 flex-1"
           onChange={(event) => onChange({ ...step, title: event.target.value })}
         />
         <Button
           iconOnly
           variant="ghost"
-          type="button"
-          label={t("Move earlier")}
-          disabled={disabled || index === 0}
-          disabledReason={!disabled && index === 0 ? t("Already first.") : undefined}
-          onClick={() => onMove(-1)}
-        >
-          <ArrowUp className="icon-xs" />
-        </Button>
-        <Button
-          iconOnly
-          variant="ghost"
-          type="button"
-          label={t("Move later")}
-          disabled={disabled || index === count - 1}
-          disabledReason={!disabled && index === count - 1 ? t("Already last.") : undefined}
-          onClick={() => onMove(1)}
-        >
-          <ArrowDown className="icon-xs" />
-        </Button>
-        <Button
-          iconOnly
-          variant="ghost"
           tone="danger"
           type="button"
           label={t("Remove step")}
-          disabled={disabled || count === 1}
-          disabledReason={
-            !disabled && count === 1 ? t("A recipe needs at least one step.") : undefined
-          }
+          disabled={disabled || last || defaults.sharedFiles?.reading}
+          disabledReason={!disabled && last ? t("A recipe needs at least one step.") : undefined}
           onClick={onRemove}
         >
           <Trash2 className="icon-xs" />
         </Button>
       </div>
-      <TextareaField
+      <WorkflowPrompt
+        files={
+          step.kind === "task" && defaults.sharedFiles
+            ? {
+                ...defaults.sharedFiles,
+                value: step.attachments,
+                onChange: (attachments) => onChange({ ...step, attachments }),
+              }
+            : undefined
+        }
+        autoFocus={focus}
         label={decision ? t("Question for the owner") : t("Instructions")}
-        hideLabel
-        aria-label={decision ? t("Question for the owner") : t("Instructions")}
         value={step.kind === "task" ? step.request : step.question}
         disabled={disabled}
-        minRows={2}
-        maxRows={8}
-        autosize
+        minRows={3}
         maxLength={step.kind === "task" ? 32_000 : 2_000}
         placeholder={decision ? t("What should the owner decide?") : t("What should this step do?")}
-        onChange={(event) =>
+        onChange={(value) =>
           onChange(
-            step.kind === "task"
-              ? { ...step, request: event.target.value }
-              : { ...step, question: event.target.value },
+            step.kind === "task" ? { ...step, request: value } : { ...step, question: value },
           )
         }
       />
@@ -191,7 +179,7 @@ function RecipeStepRow({
           onChange={onChange}
         />
       ) : null}
-    </Surface>
+    </div>
   );
 }
 
@@ -208,62 +196,204 @@ export function RecipeStepsEditor({
   onChange: (steps: RecipeStep[]) => void;
 }) {
   useLocale();
-  const full = fullReason(steps.length, disabled);
-  const replace = (index: number, step: RecipeStep) =>
-    onChange(steps.map((entry, at) => (at === index ? step : entry)));
-  const move = (index: number, by: -1 | 1) => {
+  const [selected, select] = useState(steps[0]?.id);
+  const [removed, setRemoved] = useState<{ step: RecipeStep; index: number }>();
+  const [focusNew, setFocusNew] = useState(false);
+  const list = useRef<HTMLOListElement>(null);
+  const active = steps.find((step) => step.id === selected) ?? steps[0];
+  const locked = disabled || !!defaults.sharedFiles?.reading;
+  const pendingReason = locked ? t("Wait for the current action to finish.") : undefined;
+  const shared = useWorkPromptFiles(defaults.sharedFiles, disabled, t("Files for all steps"));
+  const full = pendingReason ?? fullReason(steps.length, locked);
+  const order = useAnimatedReorder(
+    steps.map((step) => step.id),
+    (ids) => {
+      if (!locked) onChange(ids.map((id) => steps.find((step) => step.id === id)!));
+    },
+    "y",
+  );
+
+  function insert(step: RecipeStep, index: number, focus: boolean) {
     const next = [...steps];
-    const [step] = next.splice(index, 1);
-    next.splice(index + by, 0, step!);
+    next.splice(index, 0, step);
     onChange(next);
-  };
-  const add = (kind: RecipeStep["kind"]) =>
-    onChange([
-      ...steps,
+    select(step.id);
+    setFocusNew(focus);
+    requestAnimationFrame(() => {
+      const element = list.current?.children[index];
+      if (element) element.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  function add(kind: RecipeStep["kind"]) {
+    const id = newRecipeStepId();
+    insert(
       kind === "task"
-        ? { id: newRecipeStepId(), kind, title: "", request: "" }
-        : { id: newRecipeStepId(), kind, title: "", question: "" },
-    ]);
+        ? { id, kind, title: "", request: "" }
+        : { id, kind, title: "", question: "" },
+      steps.length,
+      true,
+    );
+  }
+
+  function remove(step: RecipeStep) {
+    const index = steps.indexOf(step);
+    setRemoved({ step, index });
+    const next = steps.filter((item) => item.id !== step.id);
+    select((next[index] ?? next[index - 1])?.id);
+    setFocusNew(false);
+    onChange(next);
+  }
+
   return (
-    <div className="grid min-w-0 gap-2">
-      <ol className="grid min-w-0 gap-2">
-        {steps.map((step, index) => (
-          <li key={step.id} className="min-w-0">
-            <RecipeStepRow
-              step={step}
-              index={index}
-              count={steps.length}
-              defaults={defaults}
-              disabled={disabled}
-              onChange={(next) => replace(index, next)}
-              onMove={(by) => move(index, by)}
-              onRemove={() => onChange(steps.filter((_, at) => at !== index))}
-            />
-          </li>
-        ))}
-      </ol>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="ghost"
-          type="button"
-          disabled={disabled || steps.length >= MAX_STEPS}
-          disabledReason={full}
-          onClick={() => add("task")}
-        >
-          <Plus className="icon-xs" />
-          {t("Add step")}
-        </Button>
-        <Button
-          variant="ghost"
-          type="button"
-          disabled={disabled || steps.length >= MAX_STEPS}
-          disabledReason={full}
-          onClick={() => add("decision")}
-        >
-          <Plus className="icon-xs" />
-          {t("Add decision")}
-        </Button>
+    <div className="@container grid min-w-0 gap-2">
+      <div className="grid min-w-0 items-start gap-x-4 gap-y-2 @min-[34rem]:grid-rows-[auto_minmax(0,1fr)] @min-[34rem]:grid-cols-[minmax(12rem,34%)_minmax(0,1fr)]">
+        <div className="grid min-w-0 gap-1">
+          <ol
+            ref={list}
+            aria-label={t("Steps")}
+            className="grid max-h-36 min-w-0 gap-1 overflow-y-auto overscroll-contain @min-[34rem]:max-h-64"
+          >
+            {steps.map((step, index) => {
+              const title =
+                recipeStepTitle(step) ||
+                (step.kind === "decision" ? t("Ask the owner") : t("New task"));
+              const label = t("{p0} · {p1}", { p0: t("Step {p0}", { p0: index + 1 }), p1: title });
+              const activeRow = active?.id === step.id;
+              const Kind = step.kind === "task" ? Bot : UserRound;
+              return (
+                <li
+                  key={step.id}
+                  ref={(node) => order.setItemRef(step.id, node)}
+                  data-dragging={order.draggingId === step.id ? "" : undefined}
+                  className="reorder-item flex min-w-0 items-center gap-1"
+                >
+                  {steps.length > 1 && (
+                    <Button
+                      type="button"
+                      iconOnly
+                      variant="ghost"
+                      size="sm"
+                      disabled={locked}
+                      disabledReason={pendingReason}
+                      label={t("Reorder in {p0}", { p0: label })}
+                      tooltip={t("Drag to reorder")}
+                      shortcut="Alt+↑ / Alt+↓"
+                      onPointerDown={(event) => order.onItemPointerDown(step.id, event)}
+                      onKeyDown={(event) => order.onItemKeyDown(step.id, event)}
+                    >
+                      <GripVertical className="icon-sm" />
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="item"
+                    selected={activeRow}
+                    selectionIndicator="accent-inset"
+                    pressed={activeRow}
+                    fullWidth
+                    align="start"
+                    disabled={locked}
+                    disabledReason={pendingReason}
+                    label={
+                      filled(step) ? label : t("{p0} · {p1}", { p0: label, p1: t("Needs input") })
+                    }
+                    tooltip={filled(step) ? title : t("Needs input")}
+                    onClick={() => {
+                      select(step.id);
+                      setFocusNew(false);
+                    }}
+                    trailing={
+                      !filled(step) && !activeRow ? (
+                        <Text tone="warning">
+                          <CircleAlert className="icon-xs" />
+                        </Text>
+                      ) : step.kind === "task" && step.attachments?.length ? (
+                        <File className="icon-xs" />
+                      ) : undefined
+                    }
+                  >
+                    <Text
+                      size="caption"
+                      tone={activeRow ? "accent" : "muted"}
+                      className="tabular-nums"
+                    >
+                      {index + 1}
+                    </Text>
+                    <Kind className="icon-sm" />
+                    <Text truncate size="inherit">
+                      {title}
+                    </Text>
+                  </Button>
+                </li>
+              );
+            })}
+          </ol>
+          <div className="flex min-w-0 flex-wrap gap-1">
+            <Button
+              variant="ghost"
+              type="button"
+              size="sm"
+              disabled={locked || !!full}
+              disabledReason={full}
+              onClick={() => add("task")}
+            >
+              <Plus className="icon-xs" />
+              {t("Add step")}
+            </Button>
+            <Button
+              variant="ghost"
+              type="button"
+              size="sm"
+              disabled={locked || !!full}
+              disabledReason={full}
+              onClick={() => add("decision")}
+            >
+              <UserRound className="icon-xs" />
+              {t("Add decision")}
+            </Button>
+            {removed && (
+              <Button
+                variant="ghost"
+                type="button"
+                size="sm"
+                disabled={locked || !!full}
+                disabledReason={full}
+                tooltip={recipeStepTitle(removed.step)}
+                onClick={() => {
+                  insert(removed.step, Math.min(removed.index, steps.length), false);
+                  setRemoved(undefined);
+                }}
+              >
+                <Undo2 className="icon-xs" />
+                {t("Undo")}
+              </Button>
+            )}
+          </div>
+        </div>
+        {active && (
+          <StepDetails
+            key={active.id}
+            step={active}
+            defaults={defaults}
+            disabled={disabled}
+            last={steps.length === 1}
+            focus={focusNew}
+            onChange={(next) =>
+              onChange(steps.map((item) => (item.id === active.id ? next : item)))
+            }
+            onRemove={() => remove(active)}
+          />
+        )}
+        {shared && (
+          <div {...shared.frameProps} className="grid min-w-0 justify-items-start gap-1">
+            <Divider decorative />
+            {shared.button}
+            {shared.header}
+          </div>
+        )}
       </div>
+      <Divider decorative />
     </div>
   );
 }

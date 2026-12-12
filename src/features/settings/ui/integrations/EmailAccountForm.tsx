@@ -17,6 +17,7 @@ import {
   emailDraftFromAccount,
   emailPresetLabel,
   emailSaveInput,
+  microsoftSmtpHost,
   type EmailDraft,
 } from "./emailPresets";
 import { AccountFormActions, useAccountSave, type AccountFormProps } from "./MessagingAccountsCard";
@@ -30,22 +31,34 @@ const SECURITY_OPTIONS = [
   { value: "starttls", label: "STARTTLS" },
 ];
 
+function needsMicrosoftClientId(detail: string): boolean {
+  return /client id|app registration|guid|aadsts700016|aadsts7000218|aadsts50194|aadsts50020/i.test(
+    detail,
+  );
+}
+
 export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }: AccountFormProps) {
   useLocale();
   const [initial] = useState(() => emailDraftFromAccount(account));
   const [draft, setDraft] = useState(initial);
   const [authHandle, setAuthHandle] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   /** Google client secret for a custom app registration: sent when sign-in starts, never saved. */
   const [clientSecret, setClientSecret] = useState("");
   const { saving, error, save } = useAccountSave(onSaved, onSavingChange);
-  const set = <K extends keyof EmailDraft>(key: K, value: EmailDraft[K]) =>
+  const set = <K extends keyof EmailDraft>(key: K, value: EmailDraft[K]) => {
+    if (key === "clientId") setAuthHandle(null);
     setDraft((current) => ({ ...current, [key]: value }));
+  };
   const microsoft = draft.auth === "microsoft";
   const google = draft.auth === "google";
   /** Gmail offers browser sign-in with an app password as the fallback. */
   const googleChoice = draft.preset === "gmail";
-  /** The saved account already holds tokens for the selected sign-in. */
-  const savedSignIn = Boolean(account?.connected) && account?.config.auth === draft.auth;
+  /** The saved account already holds tokens for the selected sign-in and app client ID. */
+  const savedSignIn =
+    Boolean(account?.connected) &&
+    account?.config.auth === draft.auth &&
+    draft.clientId.trim() === initial.clientId.trim();
   const signedIn = authHandle !== null || savedSignIn;
   const dirty = authHandle !== null || JSON.stringify(draft) !== JSON.stringify(initial);
   const appPasswordPage = APP_PASSWORD_PAGES[draft.preset];
@@ -150,6 +163,22 @@ export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }:
           </Row>
         </>
       ) : null}
+      {microsoft ? (
+        <Row
+          stacked
+          label={t("Microsoft app client ID")}
+          info={t(
+            "Enter an Entra public-client application ID when no built-in registration is configured or your organization requires its own.",
+          )}
+        >
+          {field(
+            "clientId",
+            t("Microsoft app client ID"),
+            "00000000-0000-0000-0000-000000000000",
+            true,
+          )}
+        </Row>
+      ) : null}
       {server("imap")}
       {server("smtp")}
       <Row stacked label={t("Username")}>
@@ -165,20 +194,6 @@ export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }:
           disabled={saving}
         />
       </Row>
-      {microsoft ? (
-        <Row
-          stacked
-          label={t("Microsoft app client ID")}
-          info={t("Only needed when your organization requires its own app registration.")}
-        >
-          {field(
-            "clientId",
-            t("Microsoft app client ID"),
-            "00000000-0000-0000-0000-000000000000",
-            true,
-          )}
-        </Row>
-      ) : null}
     </>
   );
 
@@ -198,7 +213,9 @@ export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }:
               label: emailPresetLabel(id),
             }))}
             onValueChange={(value) => {
-              setDraft((current) => applyEmailPreset(current, value as EmailDraft["preset"]));
+              const next = applyEmailPreset(draft, value as EmailDraft["preset"]);
+              if (next.auth !== draft.auth) setAuthHandle(null);
+              setDraft(next);
             }}
             disabled={saving}
           />
@@ -207,7 +224,18 @@ export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }:
             aria-label={t("Email address")}
             type="email"
             value={draft.address}
-            onChange={(event) => set("address", event.target.value)}
+            onChange={(event) => {
+              const address = event.target.value;
+              setDraft((current) => ({
+                ...current,
+                address,
+                smtpHost:
+                  current.preset === "outlook" &&
+                  current.smtpHost === microsoftSmtpHost(current.address)
+                    ? microsoftSmtpHost(address)
+                    : current.smtpHost,
+              }));
+            }}
             placeholder="name@example.com"
             autoComplete="email"
             spellCheck={false}
@@ -263,6 +291,16 @@ export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }:
             clientId={draft.clientId}
             signedIn={signedIn}
             disabled={saving || !draft.address.trim()}
+            disabledReason={
+              saving
+                ? t("Wait for the current operation to finish")
+                : !draft.address.trim()
+                  ? t("Enter a valid email address.")
+                  : undefined
+            }
+            onStartError={(detail) => {
+              if (needsMicrosoftClientId(detail)) setAdvancedOpen(true);
+            }}
             onSignedIn={(handle) => {
               setAuthHandle(handle);
               submit(handle);
@@ -308,7 +346,13 @@ export function EmailAccountForm({ account, onSaved, onCancel, onSavingChange }:
       {draft.preset === "custom" ? (
         serverRows
       ) : (
-        <Disclosure variant="row" textSize="secondary" summary={t("Advanced")}>
+        <Disclosure
+          open={advancedOpen}
+          onOpenChange={setAdvancedOpen}
+          variant="row"
+          textSize="secondary"
+          summary={t("Advanced")}
+        >
           {serverRows}
         </Disclosure>
       )}

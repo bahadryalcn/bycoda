@@ -114,7 +114,13 @@ export const VOICE_RPC_SCHEMAS = {
     result: JsonValueSchema,
   },
   "voice.local.transcribe": {
-    params: z.strictObject({ lease: id, audio, language, endpoint: z.boolean().optional() }),
+    params: z.strictObject({
+      lease: id,
+      audio,
+      language,
+      endpoint: z.boolean().optional(),
+      languageLock: z.string().min(2).max(3).optional(),
+    }),
     result: JsonValueSchema,
   },
   "voice.cloud.transcribe": {

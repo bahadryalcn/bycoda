@@ -1,4 +1,5 @@
-import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SessionNotePlaceholder } from "./NoteDetailPlaceholder";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { NoteSaveStatus } from "./NoteSaveStatus";
@@ -560,14 +561,10 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
           }
         />
       ) : (
-        <SkeletonList
-          className="min-h-0 flex-1 p-3"
-          rows={4}
-          density="compact"
-          leading="icon"
-          trailing="text"
-          lines={1}
+        <Skeleton
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
           label={t("Loading notes…")}
+          placeholder={<SessionNotePlaceholder />}
         />
       )}
       {!selectedDetail && (

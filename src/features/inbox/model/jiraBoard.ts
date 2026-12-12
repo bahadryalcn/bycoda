@@ -4,6 +4,7 @@ import {
   clearJiraCache,
   jiraProjectIdsForFetch,
   jiraReadGeneration,
+  readJiraPage,
   listJiraProjects,
   requireHiddenJiraProjectIds,
   rememberJiraFilterIssues,
@@ -12,6 +13,7 @@ import {
   type JiraProject,
 } from "./jira";
 import type { InboxFilters } from "./inboxFilters";
+import { noteWorkItemMutation } from "./workItemReads";
 
 export type JiraBoard = {
   id: number;
@@ -29,6 +31,7 @@ export type JiraBoardConfiguration = {
 };
 export type JiraBoardIssue = JiraIssue & { statusId: string };
 export type JiraIssuePage = { issues: JiraBoardIssue[]; nextPageToken: string | null };
+const pendingPages = new Map<string, Promise<JiraIssuePage>>();
 export type JiraTransition = {
   id: string;
   name: string;
@@ -118,7 +121,7 @@ export async function jiraBoardIssues(
   const generation = jiraReadGeneration();
   const projectIds = await visibleProjectIds();
   if (projectIds?.length === 0) return { issues: [], nextPageToken: null };
-  const page = await invoke<JiraIssuePage>("jira_board_issues", {
+  const page = await readJiraPage(pendingPages, generation, "jira_board_issues", {
     boardId,
     scope: scope.scope,
     sprintId: scope.sprintId ?? null,
@@ -139,6 +142,7 @@ export const jiraIssueTransitions = (key: string) =>
 export async function jiraTransitionIssue(key: string, transitionId: string) {
   await invoke("jira_issue_transition", { key, transitionId });
   clearJiraCache();
+  noteWorkItemMutation();
 }
 export async function jiraMoveIssue(boardId: number, key: string, move: JiraMove) {
   await invoke("jira_board_move", {
@@ -150,6 +154,7 @@ export async function jiraMoveIssue(boardId: number, key: string, move: JiraMove
     afterKey: move.afterKey ?? null,
   });
   clearJiraCache();
+  noteWorkItemMutation();
 }
 
 export function columnTransitions(transitions: JiraTransition[], column: JiraColumn) {

@@ -151,6 +151,7 @@ describe("application language", () => {
       expect(document.documentElement.lang).toBe(language.value);
       expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe(language.value);
       expect(t("General").length).toBeGreaterThan(0);
+      expect(t("Long text"), language.value).not.toBe(t("JSON"));
     }
     await setLanguagePreference("tr");
     expect(t("Settings")).toBe("Ayarlar");

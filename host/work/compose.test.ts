@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostTasks } from "../tasks/service";
-import { composeWork, workDefaults, type WorkComposePorts } from "./compose";
+import { composeWork, workDefaults, workKind, type WorkComposePorts } from "./compose";
 import type { WorkDraft } from "../../src/shared/model/host-contracts/work-draft";
 import {
   parseWorkDraft,
@@ -62,6 +62,46 @@ async function setup() {
 }
 
 describe("composeWork routing", () => {
+  it("keeps a visual reference on tasks, plans and future occurrences", async () => {
+    const { ports, tasks, epics, automations, draft } = await setup();
+    const attachments = [
+      {
+        id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+        name: "target.png",
+        kind: "image",
+        mimeType: "image/png",
+        size: 128,
+      },
+    ];
+    const task = await composeWork(ports, draft({ attachments }));
+    const saved = await tasks.get(task.id);
+    expect(saved?.attachments).toEqual(attachments);
+    await composeWork(ports, draft({ attachments, requestId: "epic", shape: "plan" }));
+    expect(epics[0]?.attachments).toEqual(attachments);
+    await composeWork(
+      ports,
+      draft({
+        attachments,
+        requestId: "repeat",
+        when: {
+          kind: "repeat",
+          schedule: { scheduleKind: "daily", minute: 0, time: "09:00", dayOfWeek: 1 },
+        },
+      }),
+    );
+    expect(automations[0]?.attachments).toEqual(attachments);
+  });
+
+  it.each([
+    ["task", "now", "task"],
+    ["task", "later", "task"],
+    ["plan", "now", "goal"],
+    ["plan", "later", "goal"],
+    ["task", "repeat", "automation"],
+    ["plan", "repeat", "automation"],
+  ] as const)("routes %s / %s to %s before review", (shape, kind, expected) => {
+    expect(workKind({ shape, when: { kind } })).toBe(expected);
+  });
   it("task now queues one reviewed task through createWork", async () => {
     const { ports, tasks, draft } = await setup();
     const result = await composeWork(ports, draft());
@@ -123,6 +163,7 @@ describe("composeWork routing", () => {
     expect(result.kind).toBe("automation");
     expect(automations[0]).toMatchObject({
       projectId,
+      autoTitles: { name: true },
       scheduleKind: "daily",
       time: "09:00",
       expectedAbsent: true,
@@ -259,6 +300,17 @@ describe("composeWork idempotency", () => {
     await expect(composeWork(ports, changed)).rejects.toThrow(refused);
     for (const other of [
       message({ request: "Something else" }),
+      message({
+        attachments: [
+          {
+            id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+            name: "other.png",
+            kind: "image",
+            mimeType: "image/png",
+            size: 128,
+          },
+        ],
+      }),
       message({ origin: { kind: "session", sessionId: "other" } }),
       message({ projectIds: ["other"] }),
     ])

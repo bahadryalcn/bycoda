@@ -294,6 +294,38 @@ function receiptMatches(job: AssistantJob, input: Create): boolean {
         JSON.stringify(assistantJobProjectIds(job)) === JSON.stringify(input.projectIds);
 }
 type Request = (input: AssistantRequest) => Promise<AssistantResponse>;
+/**
+ * Thrown by a batch's request callback when the owner's current scope no longer allows one job
+ * (hidden, locked or revoked project, unavailable capability). It is definite: nothing was sent
+ * for that job, so it never reads as an unknown outcome and never blocks an independent job.
+ */
+export class AssistantJobRefusedError extends Error {
+  override name = "AssistantJobRefusedError";
+}
+/**
+ * refused: authorization failed before anything was sent. unconfirmed: the create threw or came
+ * back without a receipt, so the outcome is unknown until a retry reads it back by key. mismatch:
+ * a receipt with this key exists but is not the reviewed request. dependency: the job it waits for
+ * was not created.
+ */
+export type AssistantJobFailureReason = "refused" | "unconfirmed" | "mismatch" | "dependency";
+export type AssistantJobFailure = {
+  idempotencyKey: string;
+  title: string;
+  reason: AssistantJobFailureReason;
+  message: string;
+};
+/** Some jobs were not created. Every other independent job was still submitted; see `batch.accepted`. */
+export class AssistantJobBatchError extends Error {
+  override name = "AssistantJobBatchError";
+  constructor(readonly failures: readonly AssistantJobFailure[]) {
+    // A held dependent is only a consequence, so the first real cause names the failure.
+    super((failures.find((f) => f.reason !== "dependency") ?? failures[0]).message);
+  }
+}
+const DEPENDENCY_MESSAGE = "The job to wait for was not created. Check the Room before retrying.";
+const unknownStatus = () => t("Job status is unknown. Check the Room before retrying.");
+const identityChanged = () => t("Job request identity changed. Open the Room to check it.");
 /** Actual service receipts decide acceptance; retries retain the complete reviewed payload. */
 export class AssistantJobBatch {
   private frozen?: readonly AssistantJobDraft[];
@@ -348,42 +380,92 @@ export class AssistantJobBatch {
           "Review already started. Keep the original job requests while checking their status.",
         ),
       );
-    this.pending = (async () => {
-      const current = await this.request({ op: "snapshot", limit: 100 });
-      if (!current.snapshot)
-        throw new Error(t("Job status is unknown. Check the Room before retrying."));
-      for (const row of this.frozen!) {
-        if (this.accepted.some((job) => job.idempotencyKey === row.idempotencyKey)) continue;
-        const prior = current.snapshot?.jobs.find(
-          (job) => job.idempotencyKey === row.idempotencyKey,
-        );
-        const base = assistantJobDraftRequest(row);
-        const after =
-          row.kind === "quick"
-            ? undefined
-            : row.afterKey
-              ? this.accepted.find((job) => job.idempotencyKey === row.afterKey)?.id
-              : row.after;
-        if (row.afterKey && row.kind !== "quick" && !after)
-          throw new Error("The job to wait for was not created. Check the Room before retrying.");
-        const input: Create = after && base.kind !== "quick" ? { ...base, after } : base;
-        if (prior) {
-          if (!receiptMatches(prior, input))
-            throw new Error(t("Job request identity changed. Open the Room to check it."));
-          this.accepted.push(prior);
-          continue;
-        }
-        const result = await this.request(input);
-        if (!result.job)
-          throw new Error(t("Job status is unknown. Check the Room before retrying."));
-        if (!receiptMatches(result.job, input))
-          throw new Error(t("Job request identity changed. Open the Room to check it."));
-        this.accepted.push(result.job);
-      }
-      return this.accepted;
-    })().finally(() => {
+    this.pending = this.run().finally(() => {
       this.pending = undefined;
     });
     return this.pending;
+  }
+  private isAccepted(key: string) {
+    return this.accepted.some((job) => job.idempotencyKey === key);
+  }
+  /**
+   * Every job without an unmet dependency is submitted, whatever happened to the others. A job
+   * that waits for another one is held while that one is not accepted and submitted with its real
+   * id afterwards; a held job is never sent without its dependency.
+   */
+  private async run(): Promise<AssistantJob[]> {
+    const current = await this.request({ op: "snapshot", limit: 100 });
+    if (!current.snapshot) throw new Error(unknownStatus());
+    const rows = this.frozen!;
+    const failed = new Map<string, AssistantJobFailure>();
+    const fail = (row: AssistantJobDraft, reason: AssistantJobFailureReason, message: string) =>
+      failed.set(row.idempotencyKey, {
+        idempotencyKey: row.idempotencyKey,
+        title: row.title,
+        reason,
+        message,
+      });
+    // The same key is one job: a repeated row is neither submitted nor reported twice.
+    let todo = rows.filter(
+      (row, index) =>
+        !this.isAccepted(row.idempotencyKey) &&
+        rows.findIndex((other) => other.idempotencyKey === row.idempotencyKey) === index,
+    );
+    for (let progress = true; todo.length && progress;) {
+      progress = false;
+      const later: AssistantJobDraft[] = [];
+      for (const row of todo) {
+        const wait = row.kind === "quick" ? undefined : row.afterKey;
+        const dependency = wait
+          ? this.accepted.find((job) => job.idempotencyKey === wait)
+          : undefined;
+        if (wait && !dependency) {
+          // Only a row that is still to be sent can become its dependency.
+          if (!failed.has(wait) && todo.some((other) => other.idempotencyKey === wait)) {
+            later.push(row);
+            continue;
+          }
+          fail(row, "dependency", DEPENDENCY_MESSAGE);
+          progress = true;
+          continue;
+        }
+        progress = true;
+        const outcome = await this.submit(row, current.snapshot.jobs, dependency?.id);
+        if ("reason" in outcome) failed.set(row.idempotencyKey, outcome);
+        else this.accepted.push(outcome);
+      }
+      todo = later;
+    }
+    // Rows left over wait for each other in a cycle; none of them can ever be created.
+    for (const row of todo) fail(row, "dependency", DEPENDENCY_MESSAGE);
+    if (failed.size) throw new AssistantJobBatchError([...failed.values()]);
+    return this.accepted;
+  }
+  private async submit(
+    row: AssistantJobDraft,
+    prior: readonly AssistantJob[],
+    after: string | undefined,
+  ): Promise<AssistantJob | AssistantJobFailure> {
+    const failure = (reason: AssistantJobFailureReason, message: string): AssistantJobFailure => ({
+      idempotencyKey: row.idempotencyKey,
+      title: row.title,
+      reason,
+      message,
+    });
+    const base = assistantJobDraftRequest(row);
+    const waitFor = after ?? (row.kind === "quick" ? undefined : row.after);
+    const input: Create = waitFor && base.kind !== "quick" ? { ...base, after: waitFor } : base;
+    const saved = prior.find((job) => job.idempotencyKey === row.idempotencyKey);
+    if (saved) return receiptMatches(saved, input) ? saved : failure("mismatch", identityChanged());
+    let result: AssistantResponse;
+    try {
+      result = await this.request(input);
+    } catch (error) {
+      return error instanceof AssistantJobRefusedError
+        ? failure("refused", error.message)
+        : failure("unconfirmed", error instanceof Error ? error.message : String(error));
+    }
+    if (!result.job) return failure("unconfirmed", unknownStatus());
+    return receiptMatches(result.job, input) ? result.job : failure("mismatch", identityChanged());
   }
 }

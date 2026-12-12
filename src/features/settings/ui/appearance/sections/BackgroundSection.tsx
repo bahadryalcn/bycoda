@@ -7,7 +7,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { ImagePlus, Sparkles } from "../../../../../shared/ui/icons";
 import { Button } from "../../../../../shared/ui/Button";
-import { Skeleton } from "../../../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../../../shared/ui/Skeleton";
 import { IS_LINUX } from "../../../../../platform/tauri/platform";
 import { useColorScheme } from "../../../../../shared/hooks/useColorScheme";
 import { workspaceBackgroundImage } from "../../../../../shared/theme/workspaceBackground";
@@ -397,9 +397,11 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
             >
               {media ? <ChatBackgroundMedia path={appearance.chatBackgroundPath} /> : null}
               {imageState === "loading" ? (
-                <div className="p-2">
-                  <Skeleton lines={2} label={t("Loading…")} />
-                </div>
+                <Skeleton
+                  label={t("Loading…")}
+                  className="absolute inset-0"
+                  placeholder={<SkeletonBar height="100%" className="absolute inset-0" />}
+                />
               ) : imageState === "ready" &&
                 appearance.newThreadBackgroundEffect === "gradient-blur" ? (
                 <GradientBlurBackground className="gradient-blur-preview absolute inset-0" />

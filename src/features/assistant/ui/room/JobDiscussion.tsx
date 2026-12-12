@@ -7,7 +7,7 @@ import type { AssistantThread } from "../../../../shared/model/host-contracts/as
 import { Button } from "../../../../shared/ui/Button";
 import { Text } from "../../../../shared/ui/Text";
 import { InlineError } from "../../../../shared/ui/InlineError";
-import { SkeletonList } from "../../../../shared/ui/SkeletonList";
+import { Skeleton, SkeletonBar } from "../../../../shared/ui/Skeleton";
 import { CheckList, RefreshCw } from "../../../../shared/ui/icons";
 import { MessageTimeline } from "../../../../shared/ui/MessageTimeline";
 import { AssistantChatComposer, assistantChatItem } from "./AssistantChat";
@@ -73,7 +73,24 @@ function JobDiscussionSource() {
       </InlineError>
     );
   if (!thread || !room.snapshot || !room.canonicalSnapshot)
-    return <SkeletonList label={t("Opening job discussion…")} rows={3} leading="avatar" seed={7} />;
+    return (
+      <Skeleton
+        label={t("Opening job discussion…")}
+        placeholder={
+          <div className="flex w-full flex-col gap-4">
+            <div className="flex justify-end">
+              <SkeletonBar width="42%" height="2.25rem" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <SkeletonBar width="92%" />
+              <SkeletonBar width="78%" />
+              <SkeletonBar width="54%" />
+            </div>
+            <SkeletonBar width="100%" height="3.5rem" />
+          </div>
+        }
+      />
+    );
   return <JobDiscussionConversation thread={thread} />;
 }
 

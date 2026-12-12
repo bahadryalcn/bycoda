@@ -4754,8 +4754,7 @@ function SidebarComponent({
             </div>
             {compactProjectRail ? (
               <>
-                {/* Beside the compact rail the pane has the room for usage percentages. */}
-                {sidebarVisible ? (
+                {sidebarVisible && !compactRailVisible ? (
                   <SidebarUsageSlot
                     place="pane"
                     className="flex shrink-0 items-center px-2 pb-1 empty:hidden"
@@ -5536,6 +5535,7 @@ function CompactProjectRail({
             dot={Boolean(tool.dot)}
             disabledReason={tool.disabledReason}
             onClick={tool.id === "social" ? tool.onSelect : action(tool.active, tool.onSelect)}
+            onIntent={tool.onIntent}
             onOpenContextMenu={tool.onOpenContextMenu}
           />
         ))}
@@ -5599,6 +5599,7 @@ function CompactProjectRail({
 }
 
 function CompactRailAction({
+  onIntent,
   label,
   command,
   disabledReason,
@@ -5625,6 +5626,7 @@ function CompactRailAction({
   /** Opens a dialog anchored to the button: `active` means open, not pressed. */
   popup?: boolean;
   onClick?: (anchor: HTMLButtonElement) => void;
+  onIntent?: () => void;
   onOpenContextMenu?: (x: number, y: number) => void;
   ref?: Ref<HTMLButtonElement>;
 }) {
@@ -5642,6 +5644,8 @@ function CompactRailAction({
       ? { "aria-haspopup": "dialog" as const, "aria-expanded": active, selected: active }
       : { "aria-pressed": active }),
     disabled: !onClick,
+    onPointerEnter: onIntent,
+    onFocus: onIntent,
     onClick: onClick
       ? (event: ReactMouseEvent<HTMLButtonElement>) => onClick(event.currentTarget)
       : undefined,

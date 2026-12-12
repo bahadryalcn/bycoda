@@ -1,7 +1,7 @@
 import { errorText } from "../../shared/lib/errors";
 import { Code } from "../../shared/ui/Code";
 import { EmptyState } from "../../shared/ui/EmptyState";
-import { SkeletonList } from "../../shared/ui/SkeletonList";
+import { Skeleton, SkeletonBar } from "../../shared/ui/Skeleton";
 import { Surface } from "../../shared/ui/Surface";
 import { Heading } from "../../shared/ui/Heading";
 import { SectionLabel } from "../../shared/ui/SectionLabel";
@@ -1262,13 +1262,20 @@ function ProjectDevServersPanel({
         </Surface>
       ) : null}
       {!scan && scanning && !scanError ? (
-        <SkeletonList
-          rows={4}
-          leading="icon"
-          lines={2}
-          trailing="badge"
-          seed={5}
+        <Skeleton
           label={t("Scanning servers…")}
+          placeholder={
+            <div className="dev-server-list">
+              {Array.from({ length: 4 }, (_, index) => (
+                <div key={index} className="dev-server-row-button min-h-(--ui-control-height) px-2">
+                  <SkeletonBar shape="pill" width="3.75rem" height="1.125rem" />
+                  <SkeletonBar width={index % 2 ? "45%" : "60%"} />
+                  <SkeletonBar width="2.75rem" height="0.625rem" />
+                  <SkeletonBar className="dev-server-meta" width="6rem" height="0.625rem" />
+                </div>
+              ))}
+            </div>
+          }
         />
       ) : scan && scan.servers.length === 0 && !scanError ? (
         <EmptyState

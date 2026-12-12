@@ -350,7 +350,7 @@ export function BranchPicker({
   });
 
   // Always keep the control mounted so the composer's toolbar does not resize
-  // when a folder isn't a git repo. The loading skeleton, "No repo" label, and
+  // when a folder isn't a git repo. The loading button, "No repo" label, and
   // real branch all share the same icon + 12px line box.
   // A branch that could not be read (machine unreachable) is neither loading nor "No repo".
   const stale = unreachable && !branch;

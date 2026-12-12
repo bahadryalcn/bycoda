@@ -408,7 +408,7 @@ A complete JSON code block in a reply opens as a tree with a **Tree** and **Raw*
 
 On desktop, use **Download** on a file attachment card to choose where to save a copy. The action also works with formats such as ZIP that the conversation does not preview. Attachment copies are limited to 20 MiB.
 
-CSV and TSV file tabs offer **Preview** and **Source**. Switching views retains source edits. The preview displays the saved file; unsaved changes remain in Source. Delimited values are displayed as text, without evaluating formulas.
+CSV and TSV file tabs offer **Preview** and **Source**. You can return to **Preview** while the editor loads. Switching views retains source edits. The preview displays the saved file; unsaved changes remain in Source. Delimited values are displayed as text, without evaluating formulas.
 
 Document previews are limited to 25 MiB. Connected project files are checked before downloading. Large media uses a local authorized file or an on-demand disk copy instead of keeping the whole video in JavaScript memory. The owning Host serves session attachment previews up to 20 MiB through the session's authorized reader.
 

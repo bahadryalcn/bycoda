@@ -12,8 +12,9 @@ import type { SprintBoardController } from "../model/sprintClient";
 import type { SprintProjectRef } from "../model/hostSprints";
 import { SprintList } from "./SprintList";
 
-// The catalog reads every server through react-query; the page tests only need its slot.
-vi.mock("./SprintCatalog", () => ({ SprintCatalog: () => null }));
+vi.mock("../model/useSprintCatalog", () => ({
+  useSprintCatalog: () => ({ sources: [], loading: false }),
+}));
 
 it("round-trips calendar dates without shifting at positive or negative UTC offsets", () => {
   const date = "2026-10-26";
@@ -240,4 +241,21 @@ it("shows the sprint list with a New sprint button and no server bar", () => {
   const html = renderPage("planned", "");
   expect(html).toContain("New sprint");
   expect(html).not.toContain("Sprint server");
+});
+
+it("replaces the toolbar action with one illustrated start only for an empty catalog", () => {
+  const render = (projectKey?: string) =>
+    renderToStaticMarkup(
+      createElement(SprintManagement, {
+        board: { ...pageBoard("planned"), supported: true, sprints: [] },
+        projects: [pageProject],
+        selectedId: "",
+        projectKey,
+        onSelect: () => {},
+      }),
+    );
+  expect(render()).toContain('data-work-start="sprint"');
+  expect(render().match(/>New sprint</g)).toHaveLength(1);
+  expect(render("project")).not.toContain("data-work-start");
+  expect(render("project")).toContain("No sprints match these filters.");
 });

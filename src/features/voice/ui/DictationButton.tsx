@@ -15,6 +15,7 @@ import { Mic } from "../../../shared/ui/icons";
 import { useLocale, useT } from "../../../shared/i18n";
 import { Dictation, type DictationResult, type DictationState } from "../model/dictation";
 import { reportDictation } from "../model/dictationActivity";
+import { reportIslandError, reportIslandLevel } from "../model/dictationIsland";
 import {
   dictationLanguage,
   dictationRuntimeSettings,
@@ -28,6 +29,20 @@ export type DictationHandle = {
   finish: () => Promise<DictationResult> | undefined;
 };
 
+/** What one run saw, to decide whether its push-to-talk release may send. */
+type ReleaseRun = {
+  sessionId?: string;
+  /** Started with the focus in this box; otherwise in the selected session's background. */
+  focused: boolean;
+  /** The owner allowed a send on release when the run started. */
+  sendable: boolean;
+  /** The owner typed, pasted or undid in the box while the microphone was on. */
+  edited: boolean;
+  failed: boolean;
+  /** Final words with text arrived. */
+  heard: boolean;
+};
+
 /**
  * Composer microphone: speech is recognized on this computer (the voice
  * companion's local installation) or by the chosen cloud provider. The local recognizer,
@@ -39,20 +54,35 @@ export type DictationHandle = {
 export function DictationButton({
   ref,
   sessionId,
+  title,
   projectId,
   editorRef,
   disabled = false,
+  selected = false,
   onText,
   onError,
+  sendOnReleaseReady,
+  onSendOnRelease,
 }: {
   ref?: Ref<DictationHandle>;
   /** Session whose message box receives the text, named by the off-screen indicator. */
   sessionId?: string;
+  /** That session's title, named by the floating indicator. */
+  title?: string;
   projectId?: string;
   editorRef?: RefObject<HTMLTextAreaElement | null>;
   disabled?: boolean;
+  /** The box belongs to the selected session, so the app-wide key may start it unfocused. */
+  selected?: boolean;
   onText: (text: string, final: boolean, utterance: string, raw?: string) => void;
   onError: (message: string) => void;
+  /**
+   * Whether a push-to-talk release may send this draft; asked when the run starts.
+   * `background`: the box did not have the focus then.
+   */
+  sendOnReleaseReady?: (background: boolean) => boolean;
+  /** Sends the draft through the box's normal Send, which then waits for `finish`. */
+  onSendOnRelease?: () => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -64,16 +94,56 @@ export function DictationButton({
   // The latest finished words, for screen readers only. Partial text is never announced.
   const [heard, setHeard] = useState("");
   const dictation = useRef<Dictation | null>(null);
+  /** What the current run saw, for a send on release. */
+  const run = useRef<ReleaseRun | null>(null);
+  /** The run whose release asked Send to wait for it. */
+  const releaseSend = useRef<ReleaseRun | null>(null);
   const visual = useRef<HTMLSpanElement>(null);
-  const latest = useRef({ onText, onError });
-  latest.current = { onText, onError };
+  const latest = useRef({ onText, onError, sendOnReleaseReady, onSendOnRelease });
+  latest.current = { onText, onError, sendOnReleaseReady, onSendOnRelease };
 
   const [owner] = useState(() => Symbol("dictation"));
   const [visible, setVisible] = useState(true);
   const active = state !== "idle";
 
-  useEffect(() => () => dictation.current?.cancel(), []);
-  useImperativeHandle(ref, () => ({ finish: () => dictation.current?.finishForSend() }), []);
+  useEffect(
+    () => () => {
+      dictation.current?.cancel();
+      reportIslandLevel(0);
+    },
+    [],
+  );
+  useImperativeHandle(
+    ref,
+    () => ({
+      finish: () => {
+        const current = dictation.current;
+        if (!current) return undefined;
+        const releasing = releaseSend.current;
+        releaseSend.current = null;
+        const finished = current.finishForSend();
+        if (!releasing) return finished;
+        // A send on release needs new words; Send checks edits, timeouts and the chat.
+        return finished.then((result) =>
+          result.problem || !result.complete || releasing.heard
+            ? result
+            : { complete: true, problem: t("Nothing was dictated.") },
+        );
+      },
+    }),
+    [t],
+  );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- While the microphone is on, listens for typing in the box, which rules out a send on release.
+  useEffect(() => {
+    const box = editorRef?.current;
+    const area = box?.parentElement ?? box;
+    if (!active || !area) return;
+    const onEdit = () => {
+      if (run.current) run.current.edited = true;
+    };
+    area.addEventListener("beforeinput", onEdit, true);
+    return () => area.removeEventListener("beforeinput", onEdit, true);
+  }, [active, editorRef]);
   // A hidden pane keeps its composer mounted, so dictation can outlive the view.
   useEffect(() => {
     const element = visual.current;
@@ -91,27 +161,40 @@ export function DictationButton({
     if (state === "idle") return reportDictation(owner, undefined);
     reportDictation(owner, {
       sessionId,
+      title,
       state,
       visible,
       stop: () => dictation.current?.stop(),
+      cancel: () => dictation.current?.cancel(),
     });
-  }, [owner, sessionId, state, visible]);
+  }, [owner, sessionId, title, state, visible]);
   useEffect(() => () => reportDictation(owner, undefined), [owner]);
   useEffect(() => {
     // The microphone closes at once, and what was already said still becomes text.
     if (disabled || !settings.dictationEnabled) void dictation.current?.stop().catch(() => {});
   }, [disabled, settings.dictationEnabled]);
 
-  const start = () => {
+  /** `background`: started by the key while the box did not have the focus. */
+  const start = (gesture?: { background: boolean }) => {
     if (disabled || !settings.dictationEnabled) return;
     if (dictation.current) return;
     setFailed(false);
     setHeard("");
+    const background = gesture?.background ?? false;
+    const context: ReleaseRun = {
+      sessionId,
+      focused: !background,
+      sendable: latest.current.sendOnReleaseReady?.(background) ?? false,
+      edited: false,
+      failed: false,
+      heard: false,
+    };
     const next = new Dictation(
       {
         utterance: ({ id, text, final, raw }) => {
           latest.current.onText(text, final, id, raw);
-          if (!final || !text) return;
+          if (!final || !text.trim()) return;
+          context.heard = true;
           setHeard(text);
           setFailed(false);
         },
@@ -119,19 +202,24 @@ export function DictationButton({
           if (dictation.current !== next) return;
           setState(value);
           visual.current?.style.setProperty("--dictation-level", "0");
-          if (value === "idle") dictation.current = null;
+          reportIslandLevel(0);
+          if (value !== "idle") return;
+          dictation.current = null;
+          if (run.current === context) run.current = null;
         },
         error: (message) => {
+          context.failed = true;
+          reportIslandError(message);
           setFailed(true);
           latest.current.onError(message);
         },
         level: (value) => {
           if (dictation.current !== next) return;
+          const level = Math.max(0, value);
           // Only the tiny visual updates at capture cadence, never the composer.
-          visual.current?.style.setProperty(
-            "--dictation-level",
-            String(Math.min(1, Math.max(0, value) * 7)),
-          );
+          visual.current?.style.setProperty("--dictation-level", String(Math.min(1, level * 7)));
+          // The floating indicator scales the raw level the same way.
+          reportIslandLevel(level);
         },
       },
       dictationLanguage(settings, locale),
@@ -152,7 +240,42 @@ export function DictationButton({
       },
     );
     dictation.current = next;
+    run.current = context;
     void next.start();
+  };
+
+  /**
+   * Push-to-talk release. Sends only when asked, the draft allowed it at the start, the run
+   * is still listening in this box without a failure or typing, and the box still has the
+   * place it had: the focus, or the selected session when it started in the background.
+   * Send then waits for the last words and refuses empty, edited or late results.
+   */
+  const release = (send: boolean) => {
+    const current = dictation.current;
+    const context = run.current;
+    if (!current || !context) return;
+    const inPlace = context.focused
+      ? document.hasFocus() && dictationFieldFocused(editorRef?.current)
+      : selected;
+    const onSend = latest.current.onSendOnRelease;
+    const sending =
+      send &&
+      !!onSend &&
+      context.sendable &&
+      context.sessionId === sessionId &&
+      !context.failed &&
+      !context.edited &&
+      (state === "starting" || state === "listening") &&
+      !disabled &&
+      inPlace;
+    if (sending) {
+      releaseSend.current = context;
+      onSend();
+      // Send could not start, so it never asked for the last words; just stop.
+      if (releaseSend.current !== context) return;
+      releaseSend.current = null;
+    }
+    void current.stop().catch(() => {});
   };
 
   const toggle = () => {
@@ -162,19 +285,31 @@ export function DictationButton({
     else void current.stop().catch(() => {});
   };
 
-  const keyTarget = useRef({ start, ready: (): boolean => false });
+  const usable = !disabled && settings.dictationEnabled;
+  const keyTarget = useRef({
+    start,
+    release,
+    ready: (): boolean => false,
+    selected: (): boolean => false,
+  });
   keyTarget.current = {
     start,
-    ready: () =>
-      !disabled && settings.dictationEnabled && dictationFieldFocused(editorRef?.current),
+    release,
+    ready: () => usable && dictationFieldFocused(editorRef?.current),
+    selected: () => usable && selected,
   };
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Connect this message box to the dictation key while it is mounted.
   useEffect(
     () =>
       registerDictationKey({
         ready: () => keyTarget.current.ready(),
-        start: () => keyTarget.current.start(),
-        error: (message) => latest.current.onError(message),
+        selected: () => keyTarget.current.selected(),
+        start: (gesture) => keyTarget.current.start(gesture),
+        release: (send) => keyTarget.current.release(send),
+        error: (message) => {
+          if (!document.hasFocus()) reportIslandError(message);
+          latest.current.onError(message);
+        },
       }),
     [],
   );

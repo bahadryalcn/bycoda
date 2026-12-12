@@ -3652,6 +3652,23 @@ it("keeps a 62 s monologue as one committed candidate", async () => {
   voice.close();
 });
 
+it("sends the last minute only once at the three-minute turn cap", async () => {
+  setup();
+  const voice = new RealtimeVoice("openai", callbacks(), "tr");
+  await voice.connect(secret("openai"));
+  try {
+    const frames = 4250;
+    speechFrames(frames, 0);
+    expect(commitsOf(sockets[0])).toHaveLength(1);
+    const sent = sockets[0].sent().filter((event) => event.type === "input_audio_buffer.append");
+    const bytes = sent.reduce((total, event) => total + atob(String(event.audio)).length, 0);
+    expect(bytes).toBeGreaterThanOrEqual(180 * 24_000 * 2);
+    expect(bytes).toBeLessThanOrEqual(frames * 1024 * 2);
+  } finally {
+    voice.close();
+  }
+});
+
 it("tells the owner when a queued candidate is dropped instead of dropping it silently", async () => {
   setup();
   const events = callbacks();
@@ -3966,6 +3983,37 @@ it("keeps a pending commit when the provider error belongs to a response", async
   }
 });
 
+it("keeps a new response active when an old response reports a late error", async () => {
+  setup();
+  const events = callbacks();
+  const voice = new RealtimeVoice("openai", events, "tr");
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  try {
+    acceptInput(socket, "First turn", "first-input");
+    socket.emit({ type: "response.created", response: { id: "old" } });
+    socket.emit({ type: "response.done", response: { id: "old", output: [] } });
+    acceptInput(socket, "Second turn", "second-input");
+    socket.emit({ type: "response.created", response: { id: "current" } });
+    socket.emit({
+      type: "error",
+      response_id: "old",
+      error: { code: "rate_limit_exceeded", message: "slow" },
+    });
+    socket.emit({
+      type: "response.function_call_arguments.done",
+      response_id: "current",
+      call_id: "current-call",
+      name: "app_context",
+      arguments: "{}",
+    });
+    await vi.waitFor(() => expect(events.tool).toHaveBeenCalledWith("app_context", {}));
+    expect(events.error).not.toHaveBeenCalled();
+  } finally {
+    voice.close();
+  }
+});
+
 it("never binds OpenAI's stale events for a dropped commit to the next commit", async () => {
   vi.useFakeTimers();
   try {
@@ -4230,6 +4278,56 @@ it("lets a notice response read but never run an effect tool", async () => {
   for (const id of ["c2", "c3", "c5"]) expect(outputs.get(id)).toMatchObject({ status: "refused" });
   for (const id of ["c1", "c4"]) expect(outputs.get(id)).not.toMatchObject({ status: "refused" });
   voice.close();
+});
+
+it("keeps fresh owner tools available when a recovery notice read settles late", async () => {
+  vi.useFakeTimers();
+  const events = callbacks();
+  let finishRead!: (value: unknown) => void;
+  events.tool.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishRead = resolve;
+      }),
+  );
+  const voice = await connectedWithFakeTimers(events);
+  const socket = sockets[0];
+  try {
+    voice.speak("The connection dropped.", false, { readTools: true });
+    socket.emit({ type: "response.created", response: { id: "notice" } });
+    candidateInput(socket, "owner-input");
+    socket.emit({
+      type: "response.function_call_arguments.done",
+      response_id: "notice",
+      call_id: "read",
+      name: "app_context",
+      arguments: "{}",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "owner-input",
+      transcript: "Run my task",
+    });
+    socket.emit({ type: "response.done", response: { id: "notice", output: [] } });
+    expect(events.transcript).toHaveBeenLastCalledWith("Run my task");
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(events.error).not.toHaveBeenCalled();
+    finishRead({});
+    await vi.advanceTimersByTimeAsync(0);
+    socket.emit({ type: "response.created", response: { id: "owner" } });
+    socket.emit({
+      type: "response.function_call_arguments.done",
+      response_id: "owner",
+      call_id: "owner-call",
+      name: "submit_work",
+      arguments: '{"text":"Run my task"}',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events.tool).toHaveBeenLastCalledWith("submit_work", { text: "Run my task" });
+  } finally {
+    voice.close();
+  }
 });
 
 it("cancels the late created event of an abandoned request and never runs its tools", async () => {

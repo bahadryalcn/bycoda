@@ -1,5 +1,5 @@
 import { Text, type TextTone } from "../../../shared/ui/Text";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { TimePicker } from "../../../shared/ui/TimePicker";
 import { TextField } from "../../../shared/ui/TextField";
@@ -66,6 +66,7 @@ export function TriggerRow({
   const push = trigger.event === "push_to_branch";
   const branches =
     projectPath && push && loadedBranches.path === projectPath ? loadedBranches.names : [];
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync branch choices with the selected Git repository only for push events.
   useEffect(() => {
     if (!projectPath || !push) return;
     let cancelled = false;
@@ -90,16 +91,20 @@ export function TriggerRow({
     branchOptions.unshift({ value: trigger.branch, label: trigger.branch });
   }
   const previewKey = `${machineId}:${trigger.scheduleKind}:${trigger.time}:${trigger.minute}:${trigger.dayOfWeek}`;
-  const [preview, setPreview] = useState<{ key: string; value: HostSchedulePreview } | null>(null);
+  const readPreview = useEffectEvent((host: string) => previewHostAutomation(host, trigger));
+  const [preview, setPreview] = useState<{ key: string; value: HostSchedulePreview | null } | null>(
+    null,
+  );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync next run with the execution Host only when schedule inputs change.
   useEffect(() => {
     if (!background || !machineId || trigger.kind !== "time") return;
     let cancelled = false;
-    void previewHostAutomation(machineId, trigger).then(
+    void readPreview(machineId).then(
       (value) => {
         if (!cancelled) setPreview({ key: previewKey, value });
       },
       () => {
-        if (!cancelled) setPreview(null);
+        if (!cancelled) setPreview({ key: previewKey, value: null });
       },
     );
     return () => {
@@ -120,7 +125,9 @@ export function TriggerRow({
       padding={{ inline: "md", block: "xs" }}
       className="-mx-2 min-w-0 items-start gap-2.5"
     >
-      <TriggerMark kind={trigger.kind} className="icon-sm shrink-0" tone="muted" />
+      <span className="flex h-8 shrink-0 items-center">
+        <TriggerMark kind={trigger.kind} className="icon-sm" tone="muted" />
+      </span>
       <Text
         as="div"
         size="secondary"
@@ -131,6 +138,7 @@ export function TriggerRow({
           <TimeTriggerSentence
             trigger={trigger}
             nextAt={nextAt}
+            loading={background && !!machineId && hostPreview === undefined}
             onChange={onChange}
             executionTimeZone={background ? (hostPreview?.timeZone ?? null) : undefined}
           />
@@ -153,11 +161,13 @@ export function TriggerRow({
 export function TimeTriggerSentence<T extends AutomationSchedule>({
   trigger,
   nextAt,
+  loading,
   executionTimeZone,
   onChange,
 }: {
   trigger: T;
   nextAt: number;
+  loading?: boolean;
   executionTimeZone?: string | null;
   onChange: (trigger: T) => void;
 }) {
@@ -210,19 +220,29 @@ export function TimeTriggerSentence<T extends AutomationSchedule>({
           }}
         />
       )}
-      <Text size="inherit" tone="muted">
-        {executionTimeZone === undefined
-          ? gmtOffsetLabel()
-          : (executionTimeZone ?? t("Execution host timezone unavailable"))}
-      </Text>
-      <Text size="inherit" tone="muted" className="ms-1">
-        {executionTimeZone === undefined
-          ? nextRunPreview(nextAt)
-          : executionTimeZone && nextAt
-            ? t("Next run {p0}", {
-                p0: formatDate(nextAt, { timeZone: executionTimeZone, timeZoneName: "short" }),
-              })
-            : t("Host schedule preview unavailable")}
+      {!loading && executionTimeZone !== null ? (
+        <Text size="inherit" tone="muted">
+          {executionTimeZone ?? gmtOffsetLabel()}
+        </Text>
+      ) : null}
+      <Text size="caption" tone="muted" className="basis-full">
+        {loading
+          ? t("Loading…")
+          : executionTimeZone === undefined
+            ? nextRunPreview(nextAt)
+            : executionTimeZone && nextAt
+              ? t("Next run {p0}", {
+                  p0: formatDate(nextAt, {
+                    timeZone: executionTimeZone,
+                    month: "short",
+                    day: "numeric",
+                    year: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                    timeZoneName: "short",
+                  }),
+                })
+              : t("Host schedule preview unavailable")}
       </Text>
     </>
   );

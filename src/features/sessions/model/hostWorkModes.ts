@@ -1,4 +1,5 @@
 import { t } from "../../../shared/i18n/core";
+import { WORK_ATTACHMENTS_CAPABILITY } from "../../../shared/model/host-contracts/work-draft";
 import { consumeOperatorCommand } from "./operatorCommand";
 import { consumeOrchestratorCommand } from "./orchestratorCommand";
 
@@ -56,8 +57,9 @@ export function hostWorkModeRefusal(
     );
   }
   if (off.orchestrator) return off.orchestrator;
-  if (message.attachments || message.cards)
-    return t("Orchestrator takes only text. Remove the attached files and cards.");
+  if (message.attachments && !capabilities.includes(WORK_ATTACHMENTS_CAPABILITY))
+    return t("Update this computer's Host to use Orchestrator.");
+  if (message.cards) return t("Remove the attached cards to use Orchestrator.");
   if (!message.text.trim()) return t("Add a request for Orchestrator.");
   if (startsWithCommand(message.text))
     return t("Orchestrator does not take another command. Remove it and send again.");

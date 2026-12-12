@@ -6,60 +6,34 @@ import {
   runsPerDayOptions,
   type AutomationDraft,
 } from "../../automations/public/repeatDraft";
-import { AutomationTriggerField } from "../../automations/public/RepeatTriggerField";
-import type { RemoteMachine } from "../../connections/public/protocol";
 import type { ComposerWhen } from "../model/workComposerDraft";
 import { TaskFormRow } from "./TaskFormFields";
 
-/**
- * When the work runs: now, later from To do, or on a repeat. A repeat edits its one trigger with
- * the automation trigger control, without leaving the form.
- */
+/** Choose when a new item runs. Saved items keep their kind. */
 export function WorkComposerWhen({
   when,
-  repeat,
-  machine,
-  offered,
-  locked,
+  repeatOffered,
   disabled,
   onWhenChange,
-  onRepeatChange,
 }: {
   when: ComposerWhen;
-  repeat: AutomationDraft | undefined;
-  /** The machine whose Host would run a repeat. */
-  machine: RemoteMachine | undefined;
-  /** What the Host can do; `later` false names why in the form's reason line. */
-  offered: { later: boolean; repeat: boolean };
-  /** An edit keeps its kind: only a repeat's trigger stays editable. */
-  locked?: boolean;
+  repeatOffered: boolean;
   disabled?: boolean;
   onWhenChange: (when: ComposerWhen) => void;
-  onRepeatChange: (repeat: AutomationDraft) => void;
 }) {
   useLocale();
   return (
-    <>
-      {!locked ? (
-        <TaskFormRow label={t("When")}>
-          <SegmentedControl
-            label={t("When")}
-            value={when}
-            options={[
-              { value: "now", label: t("Now"), disabled },
-              { value: "later", label: t("Later"), disabled: disabled || !offered.later },
-              { value: "repeat", label: t("Repeat"), disabled: disabled || !offered.repeat },
-            ]}
-            onValueChange={(next) => onWhenChange(next as ComposerWhen)}
-          />
-        </TaskFormRow>
-      ) : null}
-      {when === "repeat" && repeat ? (
-        <div className="task-form-repeat">
-          <AutomationTriggerField draft={repeat} machine={machine} onChange={onRepeatChange} />
-        </div>
-      ) : null}
-    </>
+    <SegmentedControl
+      label={t("When")}
+      value={when}
+      disabled={disabled}
+      options={[
+        { value: "now", label: t("Now") },
+        { value: "later", label: t("Later") },
+        { value: "repeat", label: t("Repeat"), disabled: !repeatOffered },
+      ]}
+      onValueChange={(next) => onWhenChange(next as ComposerWhen)}
+    />
   );
 }
 

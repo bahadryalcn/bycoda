@@ -8,6 +8,7 @@ import { Disclosure } from "../../../shared/ui/Disclosure";
 import { Modal } from "../../../shared/ui/Modal";
 import { Text } from "../../../shared/ui/Text";
 import { Plus } from "../../../shared/ui/icons";
+import { workflowDialogClass } from "../../tasks/public/WorkflowPrompt";
 import {
   defaultCrewPolicy,
   type CrewAgent,
@@ -74,7 +75,13 @@ export function CrewEditDialog({ cwd, ...focus }: { cwd: string } & EditorFocus)
   const state = useProjectCrews(cwd);
   if (!state.data)
     return (
-      <Modal title={t("Crew")} size="sm" onClose={focus.onClose}>
+      <Modal
+        title={t("Crew")}
+        size="lg"
+        fitViewport={false}
+        className={workflowDialogClass}
+        onClose={focus.onClose}
+      >
         <div>
           {state.visibleError ? (
             <InlineError
@@ -133,6 +140,7 @@ function ConnectedCrewEditor({
   const additions = useCrewAdditions(data);
   const [memberScope, setMemberScope] = useState<"project" | "global">("project");
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the recoverable crew draft in sync with this project across dialog closes.
   useEffect(() => {
     if (!draft) return;
     rememberCrewDraft(draftKey, draft, data.definitions, !!copyOf);
@@ -198,7 +206,13 @@ function ConnectedCrewEditor({
 
   if (!draft || !issues)
     return (
-      <Modal title={t("Crew")} size="sm" onClose={onClose}>
+      <Modal
+        title={t("Crew")}
+        size="lg"
+        fitViewport={false}
+        className={workflowDialogClass}
+        onClose={onClose}
+      >
         <div>
           <Alert tone="info">{t("This crew is no longer available.")}</Alert>
         </div>
@@ -428,6 +442,8 @@ function ConnectedCrewEditor({
     <Modal
       title={page.kind === "add" ? t("Add members") : isNew ? t("New crew") : t("Edit crew")}
       size="lg"
+      fitViewport={false}
+      className={workflowDialogClass}
       onClose={() => {
         if (!pending) onClose();
       }}

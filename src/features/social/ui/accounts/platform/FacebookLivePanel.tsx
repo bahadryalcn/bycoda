@@ -8,7 +8,6 @@ import { CopyButton } from "../../../../../shared/ui/CopyButton";
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { Skeleton } from "../../../../../shared/ui/Skeleton";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Surface } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
@@ -124,7 +123,7 @@ export function FacebookLivePanel({
           variant="secondary"
           disabled={work.is("list")}
           disabledReason={t("Wait for the current operation to finish")}
-          loading={work.is("list") && broadcast !== undefined}
+          loading={work.is("list")}
           onClick={() => void load().catch(() => undefined)}
         >
           {broadcast === undefined ? t("Load live video") : t("Refresh")}
@@ -134,9 +133,6 @@ export function FacebookLivePanel({
         <Text as="p" size="secondary" tone="muted">
           {t("Load your latest live video to start it, end it or read its comments.")}
         </Text>
-      ) : null}
-      {broadcast === undefined && work.is("list") ? (
-        <Skeleton label={t("Loading…")} lines={3} />
       ) : null}
       {broadcast === null ? (
         <EmptyState size="inline" description={t("No live video yet.")} />

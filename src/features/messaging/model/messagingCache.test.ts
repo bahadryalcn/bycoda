@@ -3,6 +3,7 @@ import {
   accountGeneration,
   dropMessagingAccount,
   rememberThreadPage,
+  runMessagingRead,
   syncMessagingAccounts,
   threadListCache,
   threadPageCache,
@@ -85,4 +86,21 @@ it("bumps the generation of a dropped account so its in-flight reads are fenced"
   dropMessagingAccount("a");
 
   expect(accountGeneration("a")).toBe(before + 1);
+});
+
+it("bounds account reads and skips work still queued when the account is dropped", async () => {
+  syncMessagingAccounts([account("a")]);
+  const generation = accountGeneration("a");
+  const finish: Array<(value: string) => void> = [];
+  const read = () =>
+    new Promise<string>((resolve) => {
+      finish.push(resolve);
+    });
+  const running = Array.from({ length: 3 }, () => runMessagingRead("a", generation, read));
+  await Promise.resolve();
+  expect(finish).toHaveLength(2);
+  dropMessagingAccount("a");
+  for (const resolve of finish) resolve("private");
+  expect(await Promise.all(running)).toEqual([undefined, undefined, undefined]);
+  expect(finish).toHaveLength(2);
 });

@@ -16,6 +16,7 @@ export function TasksViewEmpty({
   onReset,
   onCreate,
   onCreateEpic,
+  onCreateRepeat,
   emptySprint = false,
   onBacklog,
   onSprints,
@@ -31,6 +32,7 @@ export function TasksViewEmpty({
   onReset: () => void;
   onCreate: () => void;
   onCreateEpic: () => void;
+  onCreateRepeat?: () => void;
   emptySprint?: boolean;
   onBacklog?: () => void;
   onSprints: () => void;
@@ -85,15 +87,10 @@ export function TasksViewEmpty({
         disabled={createDisabled}
         epicDisabled={epicDisabled}
         onCreateEpic={onCreateEpic}
+        onCreateRepeat={onCreateRepeat}
       />
     );
   return (
-    <EmptyState
-      context="panel"
-      kind="empty"
-      illustration="no-tasks"
-      title={t("No tasks yet")}
-      description={t("Tasks will appear here once they are created.")}
-    />
+    <EmptyState context="panel" kind="empty" illustration="no-tasks" title={t("No tasks yet")} />
   );
 }

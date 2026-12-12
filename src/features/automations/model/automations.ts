@@ -1,3 +1,4 @@
+import type { Attachment } from "../../sessions/model/session";
 import type {
   ModelRoutingItemChoice,
   ModelRoutingTarget,
@@ -62,6 +63,7 @@ export type AutomationRunStatus =
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
 export type Automation = {
+  attachments?: Attachment[];
   hostTrigger?: import("./hostAutomations").HostAutomationInput["trigger"];
   hostTemplate?: import("./hostAutomations").HostAutomationInput["template"];
   /** A one-time Host automation's run time; its time trigger is then only a placeholder. */
@@ -207,6 +209,7 @@ export function formatAutomationRunDuration(
 }
 
 export type AutomationDraft = {
+  attachments?: Attachment[];
   hostTrigger?: import("./hostAutomations").HostAutomationInput["trigger"];
   hostTemplate?: import("./hostAutomations").HostAutomationInput["template"];
   /** A one-time Host automation's run time, saved back as `scheduleKind: "once"`. */
@@ -472,6 +475,7 @@ export function draftFromAutomation(automation: Automation): AutomationDraft {
     hostMachineId: automation.host?.machineId,
     name: automation.name,
     prompt: automation.prompt,
+    ...(automation.attachments ? { attachments: automation.attachments } : {}),
     harness: automation.harness,
     providerAccountId: automation.providerAccountId,
     modelChoice: automation.modelChoice,

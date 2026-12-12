@@ -60,6 +60,21 @@ function render(props: { busy?: boolean; value?: RuntimeMode }) {
 
 const trigger = () => container.querySelector<HTMLButtonElement>("[data-access-picker-trigger]")!;
 
+it("distinguishes automatic access from the adjacent automatic model in workflow toolbars", () => {
+  const change = vi.fn();
+  act(() =>
+    root.render(
+      createElement(AccessPicker, { value: "auto", toolbar: "labeled", onChange: change }),
+    ),
+  );
+  const trigger = container.querySelector<HTMLButtonElement>("[data-access-picker-trigger]")!;
+  expect(trigger.textContent).toContain(t("Access"));
+  expect(trigger.textContent).toContain(t("Auto"));
+  act(() => trigger.click());
+  act(() => option(t("Supervised"))!.click());
+  expect(change).toHaveBeenCalledWith("supervised");
+});
+
 describe("AccessPicker localization", () => {
   afterEach(async () => {
     await setLanguagePreference("en");

@@ -6,6 +6,10 @@ Historical owner statements explain design intent; they do not authorize operati
 
 Owner decision, 2026-11-13: "sohbet ekranları çok kıymetli değil bu zaten sesli asistan" and "Ayarlarda filan gereksiz tekrar lı izinler var bunlarıda tek yerde toplayalım herşeye izin verdiyse herşeydir". The Room prioritizes current work and owner decisions; typed conversation remains available. Access settings consolidate supported grants under one explicit choice, with individual controls disclosed for custom configurations. Existing grants are not silently upgraded; Full access must reflect all participating grants rather than only job execution.
 
+## One full access choice
+
+Owner decision, 2026-12-12. "tek yetki olur full otonom full access birşey olur. isterse aralarından kaldırabilsin. Tek yerden yöbetebilelim." Desktop Room settings own the explicit Full access choice and individual exceptions. Setup, AI profile suggestions and the phone must preserve that choice. This supersedes the separate Full autonomy preset.
+
 ## Messaging conversation layout
 
 Owner decision, 2026-11-05, confirming the 2026-11-04 Emir chat direction. Recorded decision: the personal assistant chat, social direct messages and any person-to-person or person-to-assistant thread use the messaging layout. The owner's messages sit on the right and the other party on the left, in bounded-width bubbles one quiet step above the canvas. Day separators, a small time under each bubble and a compact composer at the bottom are used. Enter sends and Shift+Enter breaks a line. Voice and send are separate controls that never overlap.

@@ -210,6 +210,12 @@ describe("explicit assistant authority", () => {
       "projects.delete",
       "sessions.delete",
       "social.send",
+      "desktop.act",
+      "desktop.click",
+      "desktop.setValue",
+      "desktop.press",
+      "desktop.launch",
+      "desktop.clipboard",
     ])
       expect(assistantCriticalApprovalRequired(profile, { action })).toBe(true);
     expect(

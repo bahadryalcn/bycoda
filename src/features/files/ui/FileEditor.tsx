@@ -10,7 +10,6 @@ import { ExternalLink, Folder, Save } from "../../../shared/ui/icons";
 import { Button } from "../../../shared/ui/Button";
 import { Divider } from "../../../shared/ui/Divider";
 import { LiveText } from "../../../shared/ui/LiveText";
-import { SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { Alert } from "../../../shared/ui/Alert";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
@@ -1431,17 +1430,7 @@ export function FileEditor({
   }
 
   if (loadState.status !== "ready" || diffPending) {
-    return (
-      <SurfaceLoading delay={false} title={t("Opening {p0}…", { p0: basename(path) })}>
-        <div className="flex w-full max-w-md flex-col gap-2">
-          <SkeletonBar width="42%" height="0.75rem" />
-          <SkeletonBar width="92%" height="0.625rem" />
-          <SkeletonBar width="78%" height="0.625rem" />
-          <SkeletonBar width="86%" height="0.625rem" />
-          <SkeletonBar width="60%" height="0.625rem" />
-        </div>
-      </SurfaceLoading>
-    );
+    return <SurfaceLoading delay={false} title={t("Opening {p0}…", { p0: basename(path) })} />;
   }
 
   renderedDocumentRef.current = documentId;

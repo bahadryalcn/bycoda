@@ -79,7 +79,8 @@ export function MailComposer({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Purge the mounted editor when its account is invalidated or the workspace locks.
   useEffect(
     () =>
-      subscribeMessagingCaches((accountId) => {
+      subscribeMessagingCaches((accountId, accessError) => {
+        if (accessError) return;
         if (accountId !== draft.accountId) return;
         setDraft(emptyMailDraft(accountId));
         setCopies(false);

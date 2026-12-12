@@ -732,7 +732,10 @@ export class RealtimeVoice {
               }
             }
             this.speaking = false;
-            this.queueCandidate(audio);
+            // A cap flush already put this chunk in held.parts. The next frame
+            // starts a fresh candidate with its own onset target.
+            if (continued) this.vad?.reset();
+            this.queueCandidate(continued ? undefined : audio);
           },
           () => {
             this.speaking = false;
@@ -1260,13 +1263,19 @@ export class RealtimeVoice {
       }
       case "error": {
         if (commit) commit.providerErrors++;
-        const error = event.error as { code?: string; event_id?: string } | undefined;
+        const error = event.error as
+          | { code?: string; event_id?: string; response_id?: unknown }
+          | undefined;
+        const responseId =
+          typeof event.response_id === "string" ? event.response_id : error?.response_id;
+        const responseScoped = typeof responseId === "string";
         const benignCancel = refusedVoiceCancel(error, this.cancelEvents);
         if (typeof error?.event_id === "string") this.cancelEvents.delete(error.event_id);
         const code = typeof error?.code === "string" ? error.code : "";
         // A rejected commit (e.g. too little audio) is a rejected candidate.
         if (
           /input_audio_buffer|commit/i.test(code) &&
+          !responseScoped &&
           this.pendingInput &&
           !this.pendingInput.itemId
         ) {
@@ -1288,7 +1297,15 @@ export class RealtimeVoice {
           )
             this.fail(message, code);
           else {
+            // A scoped error for an older reply cannot retire the response currently on the wire.
+            if (
+              responseScoped &&
+              this.responding &&
+              (this.expectedResponse || responseId !== this.responseId)
+            )
+              break;
             this.clearResponseTimer();
+            this.clearCancelWait();
             this.expectedResponse = undefined;
             this.responding = false;
             // Retire the failed response so late tool/audio events cannot act.
@@ -1302,10 +1319,6 @@ export class RealtimeVoice {
             // A provider error while a commit awaits its acknowledgement: the candidate is
             // lost now, not after the 15 s deadline.
             // An error tied to a response says nothing about the commit.
-            const responseScoped =
-              typeof event.response_id === "string" ||
-              typeof (event.error as { response_id?: unknown } | undefined)?.response_id ===
-                "string";
             const lostCommit =
               !responseScoped &&
               !this.clearing?.requiresAck &&
@@ -1878,8 +1891,10 @@ export class RealtimeVoice {
           type: "conversation.item.create",
           item: { type: "function_call_output", call_id: id, output: serialized },
         });
-        this.continueAfterTools = !this.suppressed.has(String(event.response_id));
-        if (readOnly) this.continueReadOnly = true;
+        if (!this.pendingTurn && !this.suppressed.has(String(event.response_id))) {
+          this.continueAfterTools = true;
+          this.continueReadOnly = readOnly;
+        }
         this.commitCandidate();
         this.continueResponse();
         this.settleReplyPhase();
@@ -1900,6 +1915,11 @@ export class RealtimeVoice {
     this.acceptedTimer = setTimeout(() => {
       this.acceptedTimer = undefined;
       if (this.closed || !this.awaitingTurns) return;
+      // A tool can hold a queued turn until its own deadline. The response has not been sent yet.
+      if (this.pendingCalls && this.pendingTurn) {
+        this.armAcceptedWatchdog(reasked);
+        return;
+      }
       // The second request started no response either: a fresh session tells the owner, and its
       // unheard notice ends in the local spoken line.
       if (reasked) {
@@ -1978,11 +1998,12 @@ export class RealtimeVoice {
     )
       return;
     if (!this.flushRecoveryContext() || (!this.continueAfterTools && !this.pendingTurn)) return;
+    this.expectedResponse =
+      !this.pendingTurn && this.continueReadOnly
+        ? { tools: true, readOnly: true }
+        : { tools: true };
     this.continueAfterTools = false;
     this.pendingTurn = false;
-    this.expectedResponse = this.continueReadOnly
-      ? { tools: true, readOnly: true }
-      : { tools: true };
     this.continueReadOnly = false;
     this.send({ type: "response.create" });
   }

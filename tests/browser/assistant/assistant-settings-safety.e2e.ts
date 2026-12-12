@@ -20,6 +20,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const interview = page.getByRole("dialog", { name: tr("Create with AI"), exact: true });
     const setupWithAI = (dialog: Locator) =>
       dialog.getByRole("button", { name: tr("Set up with AI"), exact: true });
+    await settings.getByRole("tab", { name: tr("Personal"), exact: true }).click();
     await setupWithAI(settings).click();
     await expect(
       interview.getByRole("textbox", { name: tr("Your answer"), exact: true }),
@@ -116,7 +117,8 @@ test("Access keeps computer controls visible and folds individual grants and hel
   await expect(
     dialog.getByRole("switch", { name: tr("Enable computer use"), exact: true }),
   ).toBeVisible();
-  await expect(dialog.getByText(tr("Driver"), { exact: true })).toBeVisible();
+  const driver = dialog.getByText(tr("Driver"), { exact: true });
+  await expect(driver).toBeHidden();
   await expect(authority).toBeHidden();
   await expect(helper).toHaveCount(0);
   await dialog.locator("summary").getByText(tr("Customize access"), { exact: true }).click();
@@ -127,6 +129,7 @@ test("Access keeps computer controls visible and folds individual grants and hel
     .getByText(tr("Advanced helper settings"), { exact: true })
     .click();
   await expect(helper).toBeVisible();
+  await expect(driver).toBeVisible();
   expect((await requests(page)).filter((r) => r.input.op === "configure")).toEqual([]);
 });
 
@@ -245,4 +248,61 @@ test("single save writes the profile and the computer draft together", async ({ 
   await expect(dialog.getByText(tr("Running"), { exact: true })).toHaveCount(0);
   await dialog.getByRole("button", { name: tr("Close"), exact: true }).click();
   await expect(dialog).toHaveCount(0);
+});
+
+test("Full access is the one full choice and lists each exception once in the Access panel", async ({
+  page,
+}) => {
+  const dialog = await openSettings(page);
+  const exception = (label: string) =>
+    dialog.getByRole("checkbox", { name: tr(label), exact: true });
+  const labels = [
+    "Push to main",
+    "Delete projects",
+    "Delete conversations",
+    "Send messages",
+    "Computer use",
+    "Spend money",
+    "Physical input",
+    "Commands",
+    "File changes",
+  ];
+  // Opening settings grants nothing and shows no exceptions outside Full access.
+  await expect(exception("Physical input")).toHaveCount(0);
+  await dialog.getByRole("button", { name: new RegExp(`^${tr("Access presets")}:`) }).click();
+  await expect(page.getByRole("option", { name: tr("Full autonomy"), exact: true })).toHaveCount(0);
+  await page.getByRole("option", { name: tr("Full access"), exact: true }).click();
+  await dialog.locator("summary").getByText(tr("Customize access"), { exact: true }).click();
+  await dialog
+    .locator("summary")
+    .getByText(tr("Advanced helper settings"), { exact: true })
+    .click();
+  for (const label of labels) {
+    await expect(exception(label)).toHaveCount(1);
+    await expect(exception(label)).toBeChecked();
+  }
+  // The individual switches behind those exceptions are not shown a second time.
+  for (const name of [
+    "Allow physical input",
+    "Run commands without asking",
+    "Allow file changes without asking",
+  ])
+    await expect(dialog.getByRole("switch", { name: tr(name), exact: true })).toHaveCount(0);
+  await exception("Physical input").click();
+  await exception("Commands").click();
+  await expect(exception("Physical input")).not.toBeChecked();
+  await expect(
+    dialog.getByRole("button", { name: new RegExp(`^${tr("Access presets")}:`) }),
+  ).toHaveAccessibleName(`${tr("Access presets")}: ${tr("Full access")}`);
+  expect(
+    (await requests(page)).filter((r) => ["configure", "folders.set"].includes(r.input.op)),
+  ).toEqual([]);
+  await dialog.getByRole("button", { name: tr("Save"), exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__desktopFixtureConfiguration))
+    .toMatchObject({ enabled: true, permissionMode: "full", allowPhysicalInput: false });
+  expect(await page.evaluate(() => (window as any).__foldersFixtureConfiguration)).toMatchObject({
+    runWithoutAsking: false,
+    allowChangesWithoutAsking: true,
+  });
 });

@@ -224,7 +224,7 @@ export function AccountNotifications() {
           trailing="switch"
           density="comfortable"
           label={t("Loading…")}
-          className="px-4 py-3"
+          className="px-2"
         />
       ) : null}
       {settings ? (

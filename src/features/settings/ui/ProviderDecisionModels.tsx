@@ -62,7 +62,8 @@ function DecisionHostScope() {
 }
 
 function DecisionHostSkeleton() {
-  return <Skeleton placeholder={<SettingsGroupsSkeleton />} />;
+  // Connected models, Found on this computer and Task routing.
+  return <Skeleton placeholder={<SettingsGroupsSkeleton rows={5} groups={3} />} />;
 }
 
 /** The Host's identity owns the client and every open dialog, scan and draft below it. */

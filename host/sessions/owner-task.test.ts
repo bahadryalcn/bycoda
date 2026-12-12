@@ -29,6 +29,10 @@ const session = {
 const plain = { plan: false, attachments: false, cards: false };
 
 describe("readOwnerTask", () => {
+  it("accepts uploaded task files without relaxing the card restriction", () => {
+    expect(readOwnerTask("/task Fix it", { ...plain, attachments: true })).toBe("Fix it");
+  });
+
   it.each([
     ["/task Fix the label", "Fix the label"],
     ["  /TASK Fix the label", "Fix the label"],
@@ -56,7 +60,6 @@ describe("readOwnerTask", () => {
     ["/automation every day at 9", plain],
     ["/automation", plain],
     ["/task Fix it", { ...plain, plan: true }],
-    ["/task Fix it", { ...plain, attachments: true }],
     ["/task Fix it", { ...plain, cards: true }],
   ])("refuses %j before anything is sent", (text, message) => {
     expect(() => readOwnerTask(text, message)).toThrow(HostDomainRefusalError);

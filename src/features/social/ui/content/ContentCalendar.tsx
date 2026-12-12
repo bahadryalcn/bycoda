@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
+import { SkeletonBar } from "../../../../shared/ui/Skeleton";
 import { ClampText } from "../../../../shared/ui/ClampText";
 import { Text } from "../../../../shared/ui/Text";
 import { formatDate, t } from "../../../../shared/i18n";
@@ -23,10 +24,15 @@ import { ContentStateDot } from "./ContentStatus";
 export type ContentCalendarProps = {
   view: "week" | "month";
   anchor: number;
-  entries: CalendarEntry[];
-  onPickDay: (day: number) => void;
-  onOpen: (campaignId: string) => void;
-};
+} & (
+  | { loading: true; entries?: never; onPickDay?: never; onOpen?: never }
+  | {
+      loading?: false;
+      entries: CalendarEntry[];
+      onPickDay: (day: number) => void;
+      onOpen: (campaignId: string) => void;
+    }
+);
 
 const MAX_MONTH_ENTRIES = 3;
 
@@ -41,13 +47,14 @@ function toggleDay(current: Set<string>, key: string): Set<string> {
 export function ContentCalendar({
   view,
   anchor,
+  loading,
   entries,
   onPickDay,
   onOpen,
 }: ContentCalendarProps) {
   const [expandedDays, setExpandedDays] = useState<Set<string>>(() => new Set());
   const days = view === "week" ? weekDays(anchor) : monthCells(anchor);
-  const byDay = entriesByDay(entries);
+  const byDay = entriesByDay(entries ?? []);
   // Minute-floored clock: "today" moves to the new day at local midnight while the calendar stays open.
   const now = useMinuteNow();
   const month = new Date(anchor).getMonth();
@@ -143,74 +150,80 @@ export function ContentCalendar({
                     {formatDate(day, { day: "numeric" })}
                   </Text>
                 </span>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  iconOnly
-                  className="content-day-add"
-                  label={t("New post on {p0}", {
-                    p0: formatDate(day, { day: "numeric", month: "short" }),
-                  })}
-                  disabled={
-                    startOfDay(day) < startOfDay(now) ||
-                    (today && dayKey(now + 60_000) !== dayKey(day))
-                  }
-                  disabledReason={
-                    startOfDay(day) < startOfDay(now) ||
-                    (today && dayKey(now + 60_000) !== dayKey(day))
-                      ? t("Pick a time in the future.")
-                      : undefined
-                  }
-                  onClick={() => onPickDay(startOfDay(day))}
-                >
-                  <Plus className="icon-xs" aria-hidden />
-                </Button>
-              </div>
-              {shown.map((entry) => (
-                <ActionHost
-                  key={entry.id}
-                  ground="var(--ui-fill-subtle)"
-                  {...surfaceAttributes({ radius: "control" }, "content-chip-host")}
-                >
+                {loading ? null : (
                   <Button
-                    variant="item"
-                    layout="stacked"
-                    fullWidth
-                    align="start"
-                    size="sm"
-                    className="content-entry"
-                    onClick={() => onOpen(entry.campaignId)}
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    className="content-day-add"
+                    label={t("New post on {p0}", {
+                      p0: formatDate(day, { day: "numeric", month: "short" }),
+                    })}
+                    disabled={
+                      startOfDay(day) < startOfDay(now) ||
+                      (today && dayKey(now + 60_000) !== dayKey(day))
+                    }
+                    disabledReason={
+                      startOfDay(day) < startOfDay(now) ||
+                      (today && dayKey(now + 60_000) !== dayKey(day))
+                        ? t("Pick a time in the future.")
+                        : undefined
+                    }
+                    onClick={() => onPickDay(startOfDay(day))}
                   >
-                    <span className="content-chip">
-                      <Text size="inherit" tone="secondary" className="content-chip-head">
-                        {entry.platform ? (
-                          <PlatformIcon platform={entry.platform} className="icon-xs" />
-                        ) : null}
-                        <Text
-                          size="caption"
-                          tone="secondary"
-                          leading="inherit"
-                          className="content-entry-time"
-                        >
-                          {formatDate(entry.at, { hour: "2-digit", minute: "2-digit" })}
-                        </Text>
-                        <ContentStateDot state={entry.status} />
-                      </Text>
-                      <ClampText
-                        as="span"
-                        lines={view === "month" ? 1 : 2}
-                        expandable={false}
-                        size="caption"
-                        tone="primary"
-                        leading="inherit"
-                        className="content-entry-text"
-                      >
-                        {entry.text.trim() || t("Media post")}
-                      </ClampText>
-                    </span>
+                    <Plus className="icon-xs" aria-hidden />
                   </Button>
-                </ActionHost>
-              ))}
+                )}
+              </div>
+              {loading ? (
+                <SkeletonBar width="min(75%, 8rem)" height="0.625rem" />
+              ) : (
+                shown.map((entry) => (
+                  <ActionHost
+                    key={entry.id}
+                    ground="var(--ui-fill-subtle)"
+                    {...surfaceAttributes({ radius: "control" }, "content-chip-host")}
+                  >
+                    <Button
+                      variant="item"
+                      layout="stacked"
+                      fullWidth
+                      align="start"
+                      size="sm"
+                      className="content-entry"
+                      onClick={() => onOpen(entry.campaignId)}
+                    >
+                      <span className="content-chip">
+                        <Text size="inherit" tone="secondary" className="content-chip-head">
+                          {entry.platform ? (
+                            <PlatformIcon platform={entry.platform} className="icon-xs" />
+                          ) : null}
+                          <Text
+                            size="caption"
+                            tone="secondary"
+                            leading="inherit"
+                            className="content-entry-time"
+                          >
+                            {formatDate(entry.at, { hour: "2-digit", minute: "2-digit" })}
+                          </Text>
+                          <ContentStateDot state={entry.status} />
+                        </Text>
+                        <ClampText
+                          as="span"
+                          lines={view === "month" ? 1 : 2}
+                          expandable={false}
+                          size="caption"
+                          tone="primary"
+                          leading="inherit"
+                          className="content-entry-text"
+                        >
+                          {entry.text.trim() || t("Media post")}
+                        </ClampText>
+                      </span>
+                    </Button>
+                  </ActionHost>
+                ))
+              )}
               {overflow ? (
                 <Button
                   variant="link"

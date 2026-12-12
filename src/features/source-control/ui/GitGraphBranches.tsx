@@ -3,7 +3,7 @@ import { ActionHost, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Text } from "../../../shared/ui/Text";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
@@ -198,9 +198,6 @@ export function GitGraphBranches({
       </div>
       <div className="min-h-0 overflow-y-auto pb-3">
         {error ? <InlineError inset="row" details={error} retry={{ onRetry: refresh }} /> : null}
-        {loading && !data ? (
-          <Skeleton label={t("Loading branches…")} lines={4} className="px-3 py-2" />
-        ) : null}
         {data?.detached ? (
           <InlineMessage tone="warning" live="off" inset="row">
             {t("Detached HEAD")}
@@ -215,66 +212,75 @@ export function GitGraphBranches({
                 className="px-1"
                 collapsible
                 expanded={open}
-                count={branches.filter((b) => !!b.remote === remote).length}
+                count={data ? branches.filter((b) => !!b.remote === remote).length : undefined}
                 onExpandedChange={() => setCollapsed({ ...collapsed, [group]: !collapsed[group] })}
               >
                 {remote ? t("Remotes") : t("Local")}
               </SectionLabel>
-              {open
-                ? branches
-                    .filter((b) => !!b.remote === remote)
-                    .map((branch) => {
-                      const current = branch.current && !remote;
-                      return (
-                        <ActionHost
-                          key={reference(branch)}
-                          selected={current}
-                          controlMinHeight="compact"
-                          padding={{ end: "xs" }}
-                          className="mx-1"
+              {open && loading && !data && !remote ? (
+                <SkeletonList
+                  rows={4}
+                  leading="icon"
+                  lines={1}
+                  density="compact"
+                  label={t("Loading branches…")}
+                  className="mx-1"
+                />
+              ) : open ? (
+                branches
+                  .filter((b) => !!b.remote === remote)
+                  .map((branch) => {
+                    const current = branch.current && !remote;
+                    return (
+                      <ActionHost
+                        key={reference(branch)}
+                        selected={current}
+                        controlMinHeight="compact"
+                        padding={{ end: "xs" }}
+                        className="mx-1"
+                      >
+                        <Button
+                          variant="item"
+                          size="sm"
+                          motion="none"
+                          type="button"
+                          disabled={disabled || current}
+                          disabledReason={
+                            disabled
+                              ? t("Wait for the current operation to finish")
+                              : current
+                                ? t("This is the current branch.")
+                                : undefined
+                          }
+                          label={t("Switch to {p0}", { p0: reference(branch) })}
+                          align="start"
+                          onClick={() => void pick("checkout", branch)}
+                          className="min-w-0 flex-1"
                         >
-                          <Button
-                            variant="item"
-                            size="sm"
-                            motion="none"
-                            type="button"
-                            disabled={disabled || current}
-                            disabledReason={
-                              disabled
-                                ? t("Wait for the current operation to finish")
-                                : current
-                                  ? t("This is the current branch.")
-                                  : undefined
-                            }
-                            label={t("Switch to {p0}", { p0: reference(branch) })}
-                            align="start"
-                            onClick={() => void pick("checkout", branch)}
-                            className="min-w-0 flex-1"
+                          {current ? (
+                            <Check className="icon-sm shrink-0" tone="accent" strokeWidth={1.5} />
+                          ) : (
+                            <GitBranch className="icon-sm shrink-0" strokeWidth={1.5} />
+                          )}
+                          <Text
+                            as="span"
+                            size="inherit"
+                            tone={current ? "primary" : "inherit"}
+                            truncate
                           >
-                            {current ? (
-                              <Check className="icon-sm shrink-0" tone="accent" strokeWidth={1.5} />
-                            ) : (
-                              <GitBranch className="icon-sm shrink-0" strokeWidth={1.5} />
-                            )}
-                            <Text
-                              as="span"
-                              size="inherit"
-                              tone={current ? "primary" : "inherit"}
-                              truncate
-                            >
-                              {reference(branch)}
-                            </Text>
-                          </Button>
-                          <InlineMoreAction
-                            label={t("Actions for {p0}", { p0: reference(branch) })}
-                            disabled={disabled}
-                            expanded={menu?.branch === branch}
-                            onOpen={(anchor) => setMenu({ branch, anchor })}
-                          />
-                        </ActionHost>
-                      );
-                    })
-                : null}
+                            {reference(branch)}
+                          </Text>
+                        </Button>
+                        <InlineMoreAction
+                          label={t("Actions for {p0}", { p0: reference(branch) })}
+                          disabled={disabled}
+                          expanded={menu?.branch === branch}
+                          onOpen={(anchor) => setMenu({ branch, anchor })}
+                        />
+                      </ActionHost>
+                    );
+                  })
+              ) : null}
             </div>
           );
         })}

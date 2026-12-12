@@ -19,7 +19,7 @@ import { buildUnifiedFile } from "../model/unifiedDiff";
 import { UnifiedDiffView } from "./UnifiedDiffView";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { GitFeedback } from "./GitFeedback";
 import type { GraphRun } from "./GitGraphBranches";
 import { ConflictLayout, conflictSourcesFromMarkers } from "./ConflictLayout";
@@ -166,8 +166,7 @@ export function GitGraphConflictEditor({
         onRetry={() => setRetry((value) => value + 1)}
       />
     );
-  if (!loaded)
-    return <Skeleton label={t("Loading conflict versions")} lines={5} className="px-3 py-2" />;
+  if (!loaded) return <LoadingText layout="fill">{t("Loading conflict versions")}</LoadingText>;
   if (loaded.disk !== null && hasConflictMarkers(loaded.disk))
     return (
       <MergeConflictEditor

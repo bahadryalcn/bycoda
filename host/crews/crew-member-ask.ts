@@ -1,5 +1,6 @@
 import { crewMemberScope, crewTaskPrompt } from "./crew-task-prompt";
 import { createHash } from "node:crypto";
+import { parseRemoteAttachments } from "../attachments/attachments";
 import {
   crewWorkTitle,
   defaultCrewPolicy,
@@ -65,6 +66,7 @@ export function memberAskInput(
 ): Record<string, unknown> {
   const { operationId: _operationId, expectedRevision: _expectedRevision, ...rest } = input;
   if (!principal) return { ...rest, projectId };
+  if (rest.attachments !== undefined) throw new Error("Only the owner can add member attachments.");
   if (rest.parentSessionId !== undefined && rest.parentSessionId !== principal.sessionId)
     throw new Error("A crew member ask can only delegate on behalf of the calling conversation");
   return { ...rest, projectId, parentSessionId: principal.sessionId };
@@ -131,6 +133,7 @@ export async function askCrewMember(
   if ((input.memberId === undefined) === (input.handle === undefined))
     throw new Error("Provide exactly one of memberId or handle");
   const files = input.files?.length ? parseCrewScopes(input.files) : undefined;
+  const attachments = parseRemoteAttachments(input.attachments);
   const prompt = input.prompt.trim();
   if (!prompt) throw new Error("Provide a request for the crew member");
   const request = hash([
@@ -139,6 +142,7 @@ export async function askCrewMember(
     prompt,
     files ?? [],
     input.parentSessionId ?? "",
+    ...(attachments.length ? [attachments] : []),
   ]);
   const taskId = memberAskTaskId(input.projectId, input.requestId);
   await ports.store.db.checkAuthorization();
@@ -186,6 +190,7 @@ export async function askCrewMember(
       expectedAbsent: true,
       projectId: input.projectId,
       title: crewWorkTitle(prompt) ?? agent.name,
+      ...(attachments.length ? { attachments } : {}),
       prompt: crewTaskPrompt({
         request: prompt,
         instructions: agent.instructions,

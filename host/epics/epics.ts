@@ -121,7 +121,7 @@ export class HostEpics {
       await tasks.ready;
       await store.db.scope(async () => {
         await store.db.exec(
-          "CREATE TABLE IF NOT EXISTS goals (id TEXT PRIMARY KEY, value TEXT NOT NULL);",
+          "CREATE TABLE IF NOT EXISTS goals (id TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE INDEX IF NOT EXISTS goals_origin_session ON goals(json_extract(value, '$.origin.sessionId'));",
         );
         await store.db.exec(
           "CREATE INDEX IF NOT EXISTS goals_scheduler_status ON goals(json_extract(value, '$.status'))",
@@ -893,6 +893,7 @@ export class HostEpics {
             title: `Plan: ${epic.title}`.slice(0, 200),
             author: { kind: "task", id: epic.id, name: epic.title, reason: "planning" },
             prompt: plannerPrompt(epic, projects),
+            attachments: epic.attachments,
             savedWords: await epicWords(this.store.db, epic),
           },
           async () => {
@@ -1047,6 +1048,7 @@ export class HostEpics {
           runtimeMode: target.runtimeMode,
           title: target.title ?? epic.title,
           resumeSessionId: sessionId,
+          attachments: epic.attachments,
           work: { kind: "goal.planner", id: epic.id, occurrence: `resume:${epic.plannerRunId}` },
           author: { kind: "task", id: epic.id, name: epic.title, reason: "planner recovery" },
           prompt: [
@@ -1201,6 +1203,7 @@ export class HostEpics {
           id: ids.get(task.key),
           title: task.title,
           prompt: task.prompt,
+          ...(epic.attachments?.length ? { attachments: epic.attachments } : {}),
           projectId,
           ...(epic.executor ? { executor: epic.executor } : {}),
           ...(epic.helpers ? { helpers: epic.helpers } : {}),
@@ -1598,6 +1601,7 @@ export class HostEpics {
           title: `Final review: ${epic.title}`.slice(0, 200),
           author: { kind: "task", id: epic.id, name: epic.title, reason: "final review" },
           prompt: finalReviewPrompt(epic, tasks, projects),
+          attachments: epic.attachments,
         },
         () => this.mayLaunch(epic.id),
       );
@@ -1802,6 +1806,7 @@ export class HostEpics {
           runtimeMode: target.runtimeMode,
           title: target.title ?? epic.title,
           resumeSessionId: final.sessionId!,
+          attachments: epic.attachments,
           work: { kind: "goal.finalReview", id: epic.id, occurrence: `resume:${final.runId}` },
           author: { kind: "task", id: epic.id, name: epic.title, reason: "final recovery" },
           prompt: [

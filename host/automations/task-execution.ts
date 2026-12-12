@@ -53,6 +53,7 @@ export async function createAutomationTask(
         execution: {
           // Use settings re-resolves on every occurrence; a fixed choice keeps its own model.
           modelChoice: automation.modelChoice ?? { kind: "default" },
+          ...(automation.attachments?.length ? { attachments: automation.attachments } : {}),
           harness: automation.harness,
           providerAccountId: automation.providerAccountId,
           model: automation.model,
@@ -118,6 +119,7 @@ export async function createAutomationEpic(
         id: epicId,
         title: automation.name,
         prompt: automation.prompt,
+        ...(automation.attachments?.length ? { attachments: automation.attachments } : {}),
         projectIds: [automation.projectId],
         leadProjectId: automation.projectId,
         ...(automation.executor && automation.executor.kind !== "agent"

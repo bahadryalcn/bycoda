@@ -378,11 +378,7 @@ export class ConversationDesktopControlTools {
         allowedApps: response.configuration?.allowedApps ?? [],
       };
     }
-    // A new app is asked for once and remembered; that approval also covers this launch.
-    const appApproved =
-      "app" in input &&
-      (await this.approveApp(input.app, principal, cwd, authorized)) &&
-      input.op === "launch";
+    if ("app" in input) await this.approveApp(input.app, principal, cwd, authorized);
     if (input.op === "windows.list" || input.op === "screenshot") {
       const response = await this.ports.desktop.request(input, captured, authorized);
       await requireAuthority();
@@ -479,8 +475,8 @@ export class ConversationDesktopControlTools {
           ? "Global clipboard access requires the owner to be present and approve this exact operation."
           : "Physical desktop input requires the owner to be present and approve this exact operation.",
       );
-    let approved = appApproved;
-    if (gate.ask && !approved) {
+    let approved = false;
+    if (gate.ask) {
       if (!this.ports.approveOperation)
         throw new Error("Exact owner approval is unavailable for this captured conversation.");
       const response = await this.ports.approveOperation(
@@ -520,8 +516,7 @@ export class ConversationDesktopControlTools {
     return response;
   }
   private readonly appApprovals = new Map<string, Promise<void>>();
-  /** Asks the owner once for an app that is not approved yet, then remembers it. Resolves true
-   * when this call obtained the approval. Full access and approved apps ask nothing. */
+  /** Asks once for standing app access. Effects use their own permission gate. */
   private async approveApp(
     app: string,
     principal: DesktopConversationSubject,
@@ -529,7 +524,7 @@ export class ConversationDesktopControlTools {
     authorized: DesktopToolAuthorization,
   ) {
     const { appAllowed, allowApp } = this.ports.desktop;
-    if (!appAllowed || !allowApp || (await appAllowed.call(this.ports.desktop, app))) return false;
+    if (!appAllowed || !allowApp || (await appAllowed.call(this.ports.desktop, app))) return;
     if (!isPlainDesktopAppName(app)) throw new Error("Desktop app names must be plain names.");
     await this.presence();
     const approve = this.ports.approveOperation;
@@ -546,13 +541,13 @@ export class ConversationDesktopControlTools {
           throw new Error(
             `The owner did not approve computer use for ${JSON.stringify(app)}; nothing was dispatched.`,
           );
+        if (!(await authorized())) throw new Error("Desktop conversation authority was revoked.");
         await allowApp.call(this.ports.desktop, app);
       })().finally(() => this.appApprovals.delete(app));
       this.appApprovals.set(app, pending);
     }
     await pending;
     if (!(await authorized())) throw new Error("Desktop conversation authority was revoked.");
-    return true;
   }
   private observe(
     captured: DesktopControlPrincipal,

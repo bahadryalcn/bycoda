@@ -1,11 +1,15 @@
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Text } from "../../../shared/ui/Text";
 import { useRef, useState } from "react";
+import type { RemoteMachine } from "../../connections/model/protocol";
+import type { Attachment } from "../../sessions/public/attachments";
+import { withWorkFiles } from "../../tasks/public/workFiles";
+import { workFileRefs } from "../../tasks/public/workFileRefs";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { RotateCcw } from "../../../shared/ui/icons";
 import { Select } from "../../../shared/ui/Select";
-import { TextareaField } from "../../../shared/ui/TextareaField";
+import { WorkflowPrompt } from "../../tasks/public/WorkflowPrompt";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import type { CrewRunView } from "../model/crewClient";
 import { composerCanAssign, composerDefaultMember, composerTitle } from "../model/crewComposer";
@@ -21,6 +25,7 @@ import {
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
 export type CrewOwnerTools = {
+  machine?: RemoteMachine;
   machineId: string;
   call: <T = unknown>(action: string, input: Record<string, unknown>) => Promise<T>;
   /** The Host runs crew tasks; without it a blocked task cannot be re-queued. */
@@ -60,11 +65,20 @@ function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
   const [memberId, setMemberId] = useState(() => composerDefaultMember(run));
   const member = members.find((agent) => agent.id === memberId);
   const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [readingFiles, setReadingFiles] = useState(false);
   const [choice, setChoice] = useState<"assign" | "note">("assign");
   const action = useOwnerAction();
   const mode = composerCanAssign(run, member) ? choice : "note";
   const title = composerTitle(text);
-  const assignKey = JSON.stringify(["assign", run.id, memberId, title, text.trim()]);
+  const assignKey = JSON.stringify([
+    "assign",
+    run.id,
+    memberId,
+    title,
+    text.trim(),
+    ...attachments.map((file) => file.id),
+  ]);
   const noteKey = JSON.stringify(["note", run.id, memberId, text.trim()]);
   const key = mode === "assign" ? assignKey : noteKey;
   const draftIdentity = JSON.stringify([key, text]);
@@ -85,9 +99,13 @@ function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
             prompt: text,
             requestId: ownerRequestId(key),
           });
-          return built.ok
-            ? tools.call("crews.assign", built.params)
-            : Promise.reject(new Error("Invalid input"));
+          if (!built.ok) return Promise.reject(new Error("Invalid input"));
+          if (!attachments.length) return tools.call("crews.assign", built.params);
+          if (!tools.machine)
+            return Promise.reject(new Error(t("The file could not be attached.")));
+          return withWorkFiles(tools.machine, attachments, () =>
+            tools.call("crews.assign", { ...built.params, ...workFileRefs(attachments) }),
+          );
         }
         const built = planNote(run, { memberId, note: text, requestId: ownerRequestId(key) });
         return built.ok
@@ -96,63 +114,76 @@ function Composer({ run, tools }: { run: CrewRunView; tools: CrewOwnerTools }) {
       })
       .then((ok) => {
         if (!ok || currentDraft.current !== draftIdentity) return;
+        if (mode === "assign") setAttachments([]);
         setText((current) => (current === text ? "" : current));
       });
   return (
-    <div className="mt-3 flex max-w-184 flex-col gap-2">
-      <div className="flex flex-wrap items-end gap-2">
-        {members.length > 1 ? (
-          <div className="min-w-0 flex-1 basis-48">
-            <Select
-              label={t("Send to")}
-              value={memberId}
-              options={members.map((agent) => ({ value: agent.id, label: agent.name }))}
-              onValueChange={setMemberId}
-            />
-          </div>
-        ) : null}
-        {composerCanAssign(run, member) ? (
-          <RadioGroup
-            variant="inline"
-            label={t("Message type")}
-            value={mode}
-            options={[
-              { value: "assign", label: t("Assign") },
-              { value: "note", label: t("Note") },
-            ]}
-            onValueChange={(value) => setChoice(value === "note" ? "note" : "assign")}
-          />
-        ) : null}
-      </div>
-      <TextareaField
+    <div className="mt-3 flex min-w-0 max-w-184 flex-col gap-2">
+      <WorkflowPrompt
+        files={
+          mode === "assign" && tools.machine
+            ? {
+                value: attachments,
+                onChange: setAttachments,
+                reading: readingFiles,
+                onReading: setReadingFiles,
+              }
+            : undefined
+        }
         label={t("Message")}
-        hideLabel
         placeholder={t("Write a message")}
         minRows={2}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={setText}
+        toolbar={
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {members.length > 1 ? (
+              <div className="min-w-0 flex-1 basis-48">
+                <Select
+                  label={t("Send to")}
+                  hideLabel
+                  fieldVariant="compact"
+                  value={memberId}
+                  options={members.map((agent) => ({ value: agent.id, label: agent.name }))}
+                  onValueChange={setMemberId}
+                />
+              </div>
+            ) : null}
+            {composerCanAssign(run, member) ? (
+              <RadioGroup
+                variant="inline"
+                label={t("Message type")}
+                value={mode}
+                options={[
+                  { value: "assign", label: t("Assign") },
+                  { value: "note", label: t("Note") },
+                ]}
+                onValueChange={(value) => setChoice(value === "note" ? "note" : "assign")}
+              />
+            ) : null}
+            <Button
+              className="ms-auto"
+              size="sm"
+              variant="primary"
+              disabled={!plan.ok || readingFiles}
+              disabledReason={
+                !plan.ok
+                  ? mode === "assign"
+                    ? t("Write a message first.")
+                    : text.trim()
+                      ? t("This note is too long.")
+                      : t("Write a message first.")
+                  : undefined
+              }
+              loading={action.pending}
+              onClick={() => void send()}
+            >
+              {mode === "assign" ? t("Assign") : t("Send")}
+            </Button>
+          </div>
+        }
       />
       {action.error ? <InlineError details={action.error} /> : null}
-      <div>
-        <Button
-          size="sm"
-          variant="primary"
-          disabled={!plan.ok}
-          disabledReason={
-            !plan.ok
-              ? mode === "assign"
-                ? t("Write a message first.")
-                : text.trim()
-                  ? t("This note is too long.")
-                  : t("Write a message first.")
-              : undefined
-          }
-          loading={action.pending}
-          onClick={() => void send()}
-        >
-          {mode === "assign" ? t("Assign") : t("Send")}
-        </Button>
-      </div>
     </div>
   );
 }

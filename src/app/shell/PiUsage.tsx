@@ -12,10 +12,12 @@ export function PiUsage({
   model,
   now,
   iconOnly,
+  rail,
 }: {
   model?: string;
   now: number;
   iconOnly?: boolean;
+  rail?: boolean;
 }) {
   const t = useT();
   const provider = piUsageProvider(model);
@@ -34,17 +36,21 @@ export function PiUsage({
       </Tooltip>
     );
   }
-  return <PiProviderUsage key={provider} provider={provider} now={now} iconOnly={iconOnly} />;
+  return (
+    <PiProviderUsage key={provider} provider={provider} now={now} iconOnly={iconOnly} rail={rail} />
+  );
 }
 
 function PiProviderUsage({
   provider,
   now,
   iconOnly,
+  rail,
 }: {
   provider: PiUsageProvider;
   now: number;
   iconOnly?: boolean;
+  rail?: boolean;
 }) {
   const source = `pi-${provider}` as const;
   const limits = useRateLimitQuery(source, "default", true);
@@ -52,6 +58,8 @@ function PiProviderUsage({
     <UsageProviderChip
       limits={limits}
       iconOnly={iconOnly}
+      compactStat={rail ? "rail" : false}
+      popoverSide={rail ? "right" : "top"}
       now={now}
       onRefresh={async () => {
         await loadRateLimitsForQuery(source, "default", true);

@@ -5,7 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AutomationAssistant } from "./AutomationAssistant";
 import { resetRetainedState } from "../../../shared/hooks/useRetainedState";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(async () => "/general") }));
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => false,
+  invoke: vi.fn(async () => "/general"),
+}));
 vi.mock("../../../shared/ui/Modal", () => ({
   Modal: ({ children, footer }: any) => (
     <div>
@@ -101,6 +104,9 @@ it("retires only the delivered unchanged request", async () => {
       />,
     ),
   );
+  const frame = container.querySelector("[data-workflow-prompt]");
+  expect(frame?.querySelector("textarea")).toBeTruthy();
+  expect(frame?.querySelector("[data-prompt-toolbar]")?.textContent).toContain("Change model");
   await act(async () => write("Delivered request"));
   await act(async () =>
     [...container.querySelectorAll("button")]

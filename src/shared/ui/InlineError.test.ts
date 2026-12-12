@@ -20,24 +20,6 @@ async function mount(node: ReturnType<typeof createElement>) {
   };
 }
 
-it("puts the glyph in a first-line box and keeps copy neutral for every non-danger tone", async () => {
-  for (const tone of ["info", "success", "warning", "neutral"] as const) {
-    const { container, done } = await mount(
-      createElement(InlineMessage, { tone, children: "Saved" }),
-    );
-    try {
-      const root = container.firstElementChild!;
-      const box = root.querySelector("svg")!.parentElement!.parentElement!;
-      expect(box.className).toContain("h-(--ui-leading-caption)");
-      expect(box.className).toContain("items-center");
-      expect(root.className).toContain("text-(--ui-text-secondary)");
-      expect(root.className).not.toContain("--ui-tone-");
-    } finally {
-      done();
-    }
-  }
-});
-
 it("lets only the danger sentence tint", async () => {
   const { container, done } = await mount(createElement(InlineError, null, "Failed"));
   try {

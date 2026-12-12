@@ -1098,7 +1098,8 @@ const ACTION_ALIASES: Record<string, string> = {
   // automations
   "conversation:automations.list": "cron schedule recurring job scheduled task timer",
   "conversation:automations.get": "cron schedule recurring job scheduled task timer",
-  "conversation:automations.create": "cron schedule recurring job scheduled task timer",
+  "conversation:automations.create":
+    "cron schedule recurring job scheduled task timer repeat daily weekly every morning otomasyon zamanla her gün her sabah tekrarla",
   "conversation:automations.update": "cron schedule recurring job scheduled task timer edit",
   "conversation:automations.preview": "cron schedule recurring job scheduled task timer",
   "conversation:automations.pause": "cron schedule recurring job scheduled task timer",
@@ -1110,7 +1111,7 @@ const ACTION_ALIASES: Record<string, string> = {
   // tasks
   "conversation:tasks.list": "todo board task kanban",
   "conversation:tasks.get": "todo board task details",
-  "conversation:tasks.create": "create task new task todo board task",
+  "conversation:tasks.create": "create task new task todo board task görev oluştur",
   "conversation:tasks.update": "edit task modify task todo board task",
   "conversation:tasks.start": "run task start task board task",
   "conversation:tasks.stop": "stop task cancel task abort task board task",
@@ -1187,7 +1188,8 @@ const ACTION_ALIASES: Record<string, string> = {
   // epics & sprints
   "conversation:epics.list": "epic roadmap plan",
   "conversation:epics.get": "epic roadmap plan",
-  "conversation:epics.create": "epic roadmap plan",
+  "conversation:epics.create":
+    "epic roadmap plan workflow multi-step pipeline iş akışı adımlara böl",
   "conversation:epics.update": "epic roadmap plan edit",
   "conversation:epics.replan": "epic roadmap plan",
   "conversation:sprints.list": "sprint roadmap plan",

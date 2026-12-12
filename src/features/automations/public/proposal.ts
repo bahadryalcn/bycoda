@@ -1,2 +1,6 @@
-export { openAutomationProposal } from "../model/automationProposalStore";
+export {
+  openAutomationProposal,
+  automationProposalSnapshot,
+  subscribeAutomationProposal,
+} from "../model/automationProposalStore";
 export { AutomationProposalDialog } from "../ui/AutomationProposalDialog";

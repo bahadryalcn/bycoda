@@ -1,4 +1,5 @@
-import { useId, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
+import type { WorkFileControl } from "../../tasks/public/WorkPromptFiles";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
@@ -17,7 +18,7 @@ import { useProjectOptionAppearance } from "../../projects/public/ProjectOptionI
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
 import { looksLikeProject, type RecentProject } from "../../projects/public/recents";
 import { AccessPicker } from "../../sessions/public/AccessPicker";
-import { SkillPromptField } from "../../skills/public/SkillPromptField";
+import { WorkflowPrompt, workflowDialogClass } from "../../tasks/public/WorkflowPrompt";
 import { WorkspacePicker } from "../../workspace/public/WorkspacePicker";
 import { useAutomationRoutingHost } from "../hooks/useAutomationRoutingHost";
 import {
@@ -32,13 +33,14 @@ import {
 } from "../model/automationDraftRules";
 import type { AutomationDraft, AutomationRun } from "../model/automations";
 import { backgroundMachineFor, decideHostAutomationRun } from "../model/hostAutomationClient";
-import { AutomationFixedModel, AutomationModelChoice } from "./AutomationModelChoice";
+import { AutomationModelChoice } from "./AutomationModelChoice";
 import { RecipeStepsEditor, recipeStepsValid } from "./RecipeStepsEditor";
 import { newRecipeStepId } from "../model/automationRecipe";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { WorkExecutorFields } from "../../tasks/public/workExecutor";
 import { crewIncompatibility } from "../../../shared/model/host-contracts/work-executor";
 import { AutomationMoreOptions } from "./AutomationMoreOptions";
+import { automationDraftKey } from "../model/automationKey";
 import { AutomationRuns } from "./AutomationRuns";
 import { AutomationTemplateMenu } from "./AutomationTemplateMenu";
 import { AutomationTriggerField } from "./AutomationTriggerField";
@@ -75,6 +77,7 @@ const WORKTREE_OPTIONS = [
  * pausing; Run now owns running; templates live in the footer.
  */
 export function AutomationEditor({
+  assistantAction,
   machines,
   machine,
   draft,
@@ -95,6 +98,7 @@ export function AutomationEditor({
   onOpenTask,
   onOpenSession,
 }: {
+  assistantAction?: ReactNode;
   machines: readonly RemoteMachine[];
   /** The machine whose Host runs this draft in the background. */
   machine?: RemoteMachine;
@@ -120,6 +124,8 @@ export function AutomationEditor({
   useLocale();
   const formId = useId();
   const reasonId = useId();
+  const [readingFiles, setReadingFiles] = useState(false);
+  const [pausedRecipe, setPausedRecipe] = useState<AutomationDraft["workRecipe"]>();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const lock = useLockSnapshot();
   const projectLabels = useProjectLabels();
@@ -128,6 +134,7 @@ export function AutomationEditor({
   const capabilities = useHostCapabilities(machine);
   const saved = Boolean(draft.id);
   const background = draft.runInBackground;
+  const showSteps = background && stepsOffered(draft);
   const targetId = machine?.id ?? "";
   const machineName = (entry: RemoteMachine) =>
     isLocalSyncMachine(entry) ? t("this computer") : entry.name;
@@ -169,10 +176,12 @@ export function AutomationEditor({
   const hasProject =
     looksLikeProject(draft.cwd) ||
     (background && !draft.cwd && !!draft.hostMachineId && !projectRequired(draft));
-  const hasName = automationName(draft).length > 0;
+  const displayName = automationName(draft);
+  const hasName = displayName.length > 0;
   const hasTrigger = !background || backgroundTriggerReady(draft);
   const localUnsupported = localWorkUnsupported(draft);
   const valid =
+    !readingFiles &&
     hasInstructions &&
     hasName &&
     hasProject &&
@@ -181,19 +190,137 @@ export function AutomationEditor({
     draft.model.length > 0;
   const reason = saving
     ? undefined
-    : !hasInstructions
-      ? t("Add instructions to continue.")
-      : !hasProject
-        ? t("Choose a project to continue.")
-        : !hasName
-          ? t("Add a name to continue.")
-          : !hasTrigger
-            ? t("Choose one schedule or event to continue.")
-            : localUnsupported
-              ? t("An automation that runs on this computer does not support teams or steps.")
-              : undefined;
+    : readingFiles
+      ? t("Reading…")
+      : !hasInstructions
+        ? draft.workRecipe
+          ? t("Fill in every step first.")
+          : t("Add instructions to continue.")
+        : !hasProject
+          ? t("Choose a project to continue.")
+          : !hasName
+            ? t("Add a name to continue.")
+            : !hasTrigger
+              ? t("Choose one schedule or event to continue.")
+              : localUnsupported
+                ? t("An automation that runs on this computer does not support teams or steps.")
+                : undefined;
   const canSubmit = valid && !saving && (!saved || dirty);
 
+  const nameField = (
+    <TextField
+      label={t("Automation name")}
+      hideLabel
+      appearance="quiet"
+      textSize="title"
+      weight="medium"
+      autoFocus={saved || !!draft.workRecipe}
+      disabled={saving}
+      value={draft.name}
+      onChange={(event) => update("name", event.target.value)}
+      placeholder={displayName || t("Name (optional)")}
+    />
+  );
+  const targets = (
+    <TargetChips
+      disabled={saving}
+      machine={{
+        value: targetId,
+        options: machines.map((entry) => ({
+          value: entry.id,
+          label: isLocalSyncMachine(entry) ? t("This computer") : entry.name,
+        })),
+        currentLabel: machine ? machineName(machine) : undefined,
+        onChange: saved
+          ? undefined
+          : (id) =>
+              onChange(
+                resolveRunMode(draft, {
+                  ...draft,
+                  hostMachineId: id,
+                  cwd: recents.find((entry) => usableOn(entry.path, id))?.path ?? "",
+                  sessionFolderId: "",
+                }),
+              ),
+      }}
+      project={{
+        value: draft.cwd || (background ? GENERAL : ""),
+        options: projectOptions,
+        currentLabel: draft.cwd
+          ? looksLikeProject(draft.cwd)
+            ? projectDisplayNameFrom(draft.cwd, projectLabels)
+            : undefined
+          : background
+            ? t("General")
+            : undefined,
+        onChange: projectLocked
+          ? undefined
+          : (value) =>
+              onChange(
+                resolveRunMode(
+                  draft,
+                  value === GENERAL
+                    ? {
+                        ...draft,
+                        cwd: "",
+                        sessionFolderId: "",
+                        hostMachineId: machine?.id,
+                      }
+                    : {
+                        ...draft,
+                        cwd: value,
+                        sessionFolderId: "",
+                        hostMachineId: undefined,
+                      },
+                ),
+              ),
+      }}
+      model={<AutomationModelChoice draft={draft} onChange={onChange} routingHost={routingHost} />}
+      access={
+        draft.harness !== "fx" ? (
+          <AccessPicker
+            toolbar="labeled"
+            value={draft.runtimeMode}
+            onChange={(runtimeMode) => update("runtimeMode", runtimeMode)}
+          />
+        ) : null
+      }
+      workingCopy={
+        looksLikeProject(draft.cwd) ? (
+          <WorkspacePicker
+            presentation="chip"
+            // The Access chip can read "Auto" beside this one, so name what is automatic.
+            label={worktree === "automatic" ? t("Automatic workspace") : (worktreeLabel ?? "")}
+            worktree={worktree === "worktree"}
+            enabled={!saving}
+            content={
+              <Select
+                label={t("Worktree")}
+                value={worktree}
+                options={[...WORKTREE_OPTIONS]}
+                onValueChange={(value) =>
+                  onChange({
+                    ...draft,
+                    workspaceMode:
+                      value === "automatic" ? undefined : (value as "current" | "worktree"),
+                    worktreeCwd: "",
+                    reuseSession: value === "current" && draft.reuseSession,
+                  })
+                }
+              />
+            }
+          />
+        ) : null
+      }
+    />
+  );
+  const files: WorkFileControl = {
+    value: draft.attachments,
+    onChange: (attachments) => update("attachments", attachments),
+    reading: readingFiles,
+    onReading: setReadingFiles,
+    disabledReason: !draft.cwd ? t("Choose a project to continue.") : undefined,
+  };
   const form = (
     <form
       id={formId}
@@ -213,182 +340,81 @@ export function AutomationEditor({
         className="automation-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
       >
         <div className="automation-content automation-editor">
-          <TextField
-            label={t("Automation name")}
-            hideLabel
-            appearance="quiet"
-            textSize="title"
-            weight="medium"
-            autoFocus
-            disabled={saving}
-            value={draft.name}
-            onChange={(event) => update("name", event.target.value)}
-            placeholder={t("Name (optional)")}
-          />
-          {background && stepsOffered(draft) ? (
-            <SegmentedControl
-              label={t("Instructions")}
-              value={draft.workRecipe ? "steps" : "prompt"}
-              options={[
-                { value: "prompt", label: t("One prompt"), disabled: saving },
-                { value: "steps", label: t("Steps"), disabled: saving },
-              ]}
-              onValueChange={(next) =>
-                update(
-                  "workRecipe",
-                  next === "steps"
-                    ? (draft.workRecipe ?? {
-                        version: 1,
-                        steps: [
-                          {
-                            id: newRecipeStepId(),
-                            kind: "task",
-                            title: draft.name.trim() || t("Step 1"),
-                            request: draft.prompt,
-                          },
-                        ],
-                      })
-                    : undefined,
-                )
-              }
-            />
+          {showSteps || assistantAction ? (
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              {showSteps ? (
+                <SegmentedControl
+                  label={t("Instructions")}
+                  value={draft.workRecipe ? "steps" : "prompt"}
+                  options={[
+                    { value: "prompt", label: t("One prompt"), disabled: saving || readingFiles },
+                    { value: "steps", label: t("Steps"), disabled: saving || readingFiles },
+                  ]}
+                  onValueChange={(next) => {
+                    if (next === "prompt") setPausedRecipe(draft.workRecipe);
+                    update(
+                      "workRecipe",
+                      next === "steps"
+                        ? (draft.workRecipe ??
+                            pausedRecipe ?? {
+                              version: 1,
+                              steps: [
+                                {
+                                  id: newRecipeStepId(),
+                                  kind: "task",
+                                  title: "",
+                                  request: draft.prompt,
+                                },
+                              ],
+                            })
+                        : undefined,
+                    );
+                  }}
+                />
+              ) : null}
+              {assistantAction}
+            </div>
           ) : null}
           {draft.workRecipe ? (
-            <RecipeStepsEditor
-              steps={draft.workRecipe.steps}
-              disabled={saving}
-              defaults={{
-                machine: routingHost.machineId ? { id: routingHost.machineId } : undefined,
-                routingSupported: routingHost.supported,
-                cwd: draft.cwd,
-                harness: draft.harness,
-                modelSettings: draft.modelSettings,
-                modelChoice: draft.modelChoice,
-                isolate: draft.workspaceMode === "worktree",
-              }}
-              onChange={(steps) =>
-                update("workRecipe", { version: draft.workRecipe!.version, steps })
-              }
-            />
+            <>
+              {nameField}
+              <RecipeStepsEditor
+                steps={draft.workRecipe.steps}
+                disabled={saving}
+                defaults={{
+                  sharedFiles: files,
+                  machine: routingHost.machineId ? { id: routingHost.machineId } : undefined,
+                  routingSupported: routingHost.supported,
+                  cwd: draft.cwd,
+                  harness: draft.harness,
+                  modelSettings: draft.modelSettings,
+                  modelChoice: draft.modelChoice,
+                  isolate: draft.workspaceMode === "worktree",
+                }}
+                onChange={(steps) =>
+                  update("workRecipe", { version: draft.workRecipe!.version, steps })
+                }
+              />
+              {targets}
+            </>
           ) : (
-            <SkillPromptField
+            <WorkflowPrompt
+              files={files}
               value={draft.prompt}
               harness={draft.harness}
               cwd={draft.cwd}
               onChange={(prompt) => update("prompt", prompt)}
-              surface="raised"
-              minRows={5}
+              header={nameField}
+              toolbar={targets}
+              autoFocus={!saved}
+              disabled={saving}
               label={t("Instructions")}
               placeholder={t("Tell the agent what to do when this automation runs…")}
-              frameProps={{ "data-automation-prompt": "" }}
             />
           )}
-          <TargetChips
-            disabled={saving}
-            machine={{
-              value: targetId,
-              options: machines.map((entry) => ({
-                value: entry.id,
-                label: isLocalSyncMachine(entry) ? t("This computer") : entry.name,
-              })),
-              currentLabel: machine ? machineName(machine) : undefined,
-              onChange: saved
-                ? undefined
-                : (id) =>
-                    onChange(
-                      resolveRunMode(draft, {
-                        ...draft,
-                        hostMachineId: id,
-                        cwd: recents.find((entry) => usableOn(entry.path, id))?.path ?? "",
-                        sessionFolderId: "",
-                      }),
-                    ),
-            }}
-            project={{
-              value: draft.cwd || (background ? GENERAL : ""),
-              options: projectOptions,
-              currentLabel: draft.cwd
-                ? looksLikeProject(draft.cwd)
-                  ? projectDisplayNameFrom(draft.cwd, projectLabels)
-                  : undefined
-                : background
-                  ? t("General")
-                  : undefined,
-              onChange: projectLocked
-                ? undefined
-                : (value) =>
-                    onChange(
-                      resolveRunMode(
-                        draft,
-                        value === GENERAL
-                          ? {
-                              ...draft,
-                              cwd: "",
-                              sessionFolderId: "",
-                              hostMachineId: machine?.id,
-                            }
-                          : {
-                              ...draft,
-                              cwd: value,
-                              sessionFolderId: "",
-                              hostMachineId: undefined,
-                            },
-                      ),
-                    ),
-            }}
-            model={
-              // A background automation chooses its model in the Run with fields below.
-              background ? null : (
-                <AutomationModelChoice
-                  draft={draft}
-                  onChange={onChange}
-                  routingHost={routingHost}
-                />
-              )
-            }
-            access={
-              draft.harness !== "fx" ? (
-                <AccessPicker
-                  value={draft.runtimeMode}
-                  onChange={(runtimeMode) => update("runtimeMode", runtimeMode)}
-                />
-              ) : null
-            }
-            workingCopy={
-              looksLikeProject(draft.cwd) ? (
-                <WorkspacePicker
-                  presentation="chip"
-                  // The Access chip can read "Auto" beside this one, so name what is automatic.
-                  label={
-                    worktree === "automatic" ? t("Automatic workspace") : (worktreeLabel ?? "")
-                  }
-                  worktree={worktree === "worktree"}
-                  enabled={!saving}
-                  content={
-                    <Select
-                      label={t("Worktree")}
-                      value={worktree}
-                      options={[...WORKTREE_OPTIONS]}
-                      onValueChange={(value) =>
-                        onChange({
-                          ...draft,
-                          workspaceMode:
-                            value === "automatic" ? undefined : (value as "current" | "worktree"),
-                          worktreeCwd: "",
-                          reuseSession: value === "current" && draft.reuseSession,
-                        })
-                      }
-                    />
-                  }
-                />
-              ) : null
-            }
-          />
           {background ? (
             <WorkExecutorFields
-              routingRole="automation"
               machine={routingHost.machineId ? { id: routingHost.machineId } : undefined}
-              routingSupported={routingHost.supported}
               cwd={draft.cwd}
               harness={draft.harness}
               modelSettings={draft.modelSettings}
@@ -402,9 +428,6 @@ export function AutomationEditor({
                     })?.reason
                   : undefined
               }
-              modelChoice={draft.modelChoice}
-              onModelChoiceChange={(modelChoice) => update("modelChoice", modelChoice)}
-              fixedModel={<AutomationFixedModel draft={draft} onChange={onChange} />}
               helpers={draft.workHelpers}
               onHelpersChange={(workHelpers) => update("workHelpers", workHelpers)}
               disabled={saving}
@@ -422,6 +445,7 @@ export function AutomationEditor({
           />
           {saved ? (
             <AutomationRuns
+              key={automationDraftKey(draft)}
               runs={runs}
               loading={historyLoading}
               error={historyError}
@@ -523,6 +547,8 @@ export function AutomationEditor({
     <Modal
       title={t("New automation")}
       size="lg"
+      fitViewport={false}
+      className={workflowDialogClass}
       scroll="none"
       closeDisabled={saving}
       onClose={onClose}

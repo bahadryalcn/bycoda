@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import {
   AssistantJobBatch,
+  AssistantJobBatchError,
+  AssistantJobRefusedError,
   assistantJobBriefTitle,
   assistantJobDraftIdentity,
   assistantJobDraftRequest,
@@ -312,4 +314,134 @@ it("retains Room's multiline capacity and treats identical persisted intents as 
   expect(await new AssistantJobBatch(request).start(many)).toHaveLength(11);
   const duplicate = new AssistantJobBatch(request);
   expect(await duplicate.start([rows[0], { ...rows[0], id: "duplicate-row" }])).toHaveLength(1);
+});
+
+const item = (key: string, extra: Record<string, unknown> = {}) => ({
+  id: `row-${key}`,
+  title: `Job ${key}`,
+  request: `Request ${key}`,
+  projectId: "a",
+  projectIds: ["a"],
+  idempotencyKey: key,
+  ...extra,
+});
+/** A Host stand-in: creates are keyed, `fail` decides per key whether the create throws. */
+function host(fail: (key: string) => Error | undefined = () => undefined) {
+  const saved = new Map<string, any>();
+  const creates: any[] = [];
+  const request = vi.fn(async (input: any): Promise<any> => {
+    if (input.op === "snapshot") return { snapshot: { jobs: [...saved.values()] } };
+    creates.push(input);
+    const error = fail(input.idempotencyKey);
+    if (error) throw error;
+    const job = { ...input, id: `id-${input.idempotencyKey}`, status: "queued" };
+    saved.set(input.idempotencyKey, job);
+    return { job };
+  });
+  return { request, saved, creates };
+}
+it("submits every independent job when one fails, holds only its dependents and reports each failure", async () => {
+  const stub = host((key) => (key === "k1" ? new Error("Transient outage") : undefined));
+  const batch = new AssistantJobBatch(stub.request);
+  const list = [
+    item("k0"),
+    item("k1"),
+    item("k2"),
+    item("k3", { afterKey: "k1" }),
+    item("k4", { afterKey: "k3" }),
+    item("k5", { afterKey: "k0" }),
+  ];
+  const error: any = await batch.start(list).catch((cause) => cause);
+  expect(error).toBeInstanceOf(AssistantJobBatchError);
+  expect(error.message).toBe("Transient outage");
+  expect(stub.creates.map((input) => input.idempotencyKey)).toEqual(["k0", "k1", "k2", "k5"]);
+  expect(stub.creates.find((input) => input.idempotencyKey === "k5")).toMatchObject({
+    after: "id-k0",
+  });
+  expect(batch.accepted.map((job) => job.idempotencyKey)).toEqual(["k0", "k2", "k5"]);
+  expect(error.failures.map((f: any) => [f.idempotencyKey, f.reason])).toEqual([
+    ["k1", "unconfirmed"],
+    ["k3", "dependency"],
+    ["k4", "dependency"],
+  ]);
+});
+it("retries only what failed, releases held dependents with the real job id and never repeats an accepted job", async () => {
+  let down = true;
+  const stub = host((key) => (key === "k1" && down ? new Error("Transient outage") : undefined));
+  const batch = new AssistantJobBatch(stub.request);
+  const list = [item("k0"), item("k1"), item("k3", { afterKey: "k1" })];
+  await expect(batch.start(list)).rejects.toThrow("Transient outage");
+  down = false;
+  const result = await batch.start(list);
+  expect(result.map((job) => job.idempotencyKey)).toEqual(["k0", "k1", "k3"]);
+  expect(stub.creates.filter((input) => input.idempotencyKey === "k0")).toHaveLength(1);
+  expect(stub.creates.at(-1)).toMatchObject({ idempotencyKey: "k3", after: "id-k1" });
+});
+it("treats a refused project as a definite per-job authorization failure that never blocks other projects", async () => {
+  const stub = host((key) =>
+    key === "k1" ? new AssistantJobRefusedError("The project is hidden or locked.") : undefined,
+  );
+  const batch = new AssistantJobBatch(stub.request);
+  const error: any = await batch
+    .start([item("k0"), item("k1", { projectId: "b", projectIds: ["b"] }), item("k2")])
+    .catch((cause) => cause);
+  expect(error.message).toBe("The project is hidden or locked.");
+  expect(error.failures).toMatchObject([{ idempotencyKey: "k1", reason: "refused" }]);
+  expect(batch.accepted.map((job) => job.idempotencyKey)).toEqual(["k0", "k2"]);
+  // Retrying asks for authorization again instead of trusting the earlier refusal; accepted jobs stay.
+  await expect(
+    batch.start([item("k0"), item("k1", { projectId: "b", projectIds: ["b"] }), item("k2")]),
+  ).rejects.toThrow("hidden or locked");
+  expect(stub.creates.filter((input) => input.idempotencyKey === "k0")).toHaveLength(1);
+  expect(stub.creates.filter((input) => input.idempotencyKey === "k1")).toHaveLength(2);
+});
+it("resolves a dependency on a later row, holds a cycle or missing target and attempts a repeated key once", async () => {
+  const stub = host((key) => (key === "k2" ? new Error("Transient outage") : undefined));
+  const batch = new AssistantJobBatch(stub.request);
+  const error: any = await batch
+    .start([
+      item("k0", { afterKey: "k1" }),
+      item("k1"),
+      item("c1", { afterKey: "c2" }),
+      item("c2", { afterKey: "c1" }),
+      item("m", { afterKey: "ghost" }),
+      item("k2"),
+      item("k2"),
+    ])
+    .catch((cause) => cause);
+  expect(stub.creates.map((input) => input.idempotencyKey)).toEqual(["k1", "k2", "k0"]);
+  expect(stub.creates[2]).toMatchObject({ after: "id-k1" });
+  expect(error.failures.map((f: any) => [f.idempotencyKey, f.reason]).sort()).toEqual([
+    ["c1", "dependency"],
+    ["c2", "dependency"],
+    ["k2", "unconfirmed"],
+    ["m", "dependency"],
+  ]);
+});
+it("keeps a mismatched prior receipt from blocking independent jobs", async () => {
+  const stub = host();
+  stub.saved.set("k1", { ...item("k1"), id: "prior", status: "queued", request: "Someone else's" });
+  const batch = new AssistantJobBatch(stub.request);
+  const error: any = await batch.start([item("k1"), item("k2")]).catch((cause) => cause);
+  expect(error.message).toContain("identity changed");
+  expect(error.failures).toMatchObject([{ idempotencyKey: "k1", reason: "mismatch" }]);
+  expect(batch.accepted.map((job) => job.idempotencyKey)).toEqual(["k2"]);
+  expect(stub.creates.map((input) => input.idempotencyKey)).toEqual(["k2"]);
+});
+it("reports an unreadable job status without sending anything and a missing receipt as unconfirmed", async () => {
+  const blind = vi.fn(async () => ({}) as any);
+  await expect(new AssistantJobBatch(blind).start([item("k0")])).rejects.toThrow("unknown");
+  expect(blind).toHaveBeenCalledTimes(1);
+  const request = vi.fn(async (input: any): Promise<any> =>
+    input.op === "snapshot"
+      ? { snapshot: { jobs: [] } }
+      : input.idempotencyKey === "k0"
+        ? {}
+        : { job: { ...input, id: "ok", status: "queued" } },
+  );
+  const error: any = await new AssistantJobBatch(request)
+    .start([item("k0"), item("k1")])
+    .catch((cause) => cause);
+  expect(error.failures).toMatchObject([{ idempotencyKey: "k0", reason: "unconfirmed" }]);
+  expect(request.mock.calls.filter(([input]) => input.op === "jobs.create")).toHaveLength(2);
 });

@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TasksView } from "../../../src/features/tasks/ui/TasksView";
+import { SessionWorkStrip } from "../../../src/features/connections/ui/SessionWorkStrip";
+import { pendingWorkBoardRequest } from "../../../src/features/tasks/model/workBoardRequest";
 import { SprintFixture } from "./sprintFixture";
 import { UiCoherenceFixture } from "./uiCoherenceFixture";
 import type { BackgroundSessionTarget } from "../../../src/features/tasks/model/backgroundSession";
@@ -36,6 +38,23 @@ import type { ManagedWorkspace } from "../../../src/features/workspaces/model/co
 // All operations use fictitious in-memory hosts. These tests never connect to a
 // live provider, modify a user repository, or start background agent sessions.
 const query = new URLSearchParams(location.search);
+const sessionTask = {
+  kind: "task",
+  id: "session-task",
+  title: "Check broken links",
+  status: "running",
+  updatedAt: 2,
+};
+const scheduled = {
+  kind: "automation",
+  id: "session-repeat",
+  title: "Weekday pull request review",
+  status: "enabled",
+  enabled: true,
+  updatedAt: 3,
+  nextRunAt: new Date(2026, 11, 14, 9).getTime(),
+};
+if (query.has("sessionWork")) Object.assign(window, { pendingWorkBoardRequest });
 const localPath = "C:/fixture/local-project";
 const remotePath = "remote://env-remote/fixture/remote-project";
 const machines: RemoteMachine[] = [
@@ -736,6 +755,78 @@ Object.assign(window, {
       )
         throw new Error("Fixture sprint server offline");
       const params = (args.params ?? {}) as Record<string, unknown>;
+      if (query.has("sessionWork")) {
+        if (args.method === "work.forSession") {
+          if (params.sessionId !== "chat" || params.projectId !== "local-project")
+            throw new Error("Wrong session");
+          return structuredClone([
+            scheduled,
+            sessionTask,
+            {
+              kind: "goal",
+              id: "session-plan",
+              title: "Plan the accessibility audit",
+              status: "awaiting-approval",
+              updatedAt: 1,
+            },
+          ]);
+        }
+        if (args.method === "tasks.move" && params.taskId === sessionTask.id) {
+          sessionTask.status = String(params.to);
+          return sessionTask;
+        }
+        if (args.method === "tasks.start" && params.taskId === sessionTask.id) {
+          sessionTask.status = "running";
+          return sessionTask;
+        }
+        if (args.method === "automations.list")
+          return [
+            {
+              id: scheduled.id,
+              name: scheduled.title,
+              projectId: "local-project",
+              time: "09:00",
+              minute: 0,
+              dayOfWeek: 1,
+              scheduleKind: "weekdays",
+              enabled: scheduled.enabled,
+              nextRunAt: scheduled.nextRunAt,
+              updatedAt: scheduled.updatedAt,
+              createdAt: 1,
+              modelSettings: {},
+              runtimeMode: "supervised",
+              harness: "codex",
+              model: "test-model",
+              prompt: "Review",
+              maxRunMinutes: 30,
+              maxRunsPerDay: 1,
+            },
+          ];
+        if (args.method === "automations.save") {
+          const change = params.automation as {
+            id: string;
+            enabled: boolean;
+            expectedConfiguration: { updatedAt: number };
+          };
+          if (
+            change.id !== scheduled.id ||
+            change.expectedConfiguration.updatedAt !== scheduled.updatedAt
+          )
+            throw new Error("Stale schedule");
+          scheduled.enabled = change.enabled;
+          scheduled.status = change.enabled ? "enabled" : "paused";
+          scheduled.updatedAt++;
+          return {};
+        }
+        if (args.method === "automations.runNow") {
+          Object.assign(scheduled, { runId: "run-1", status: "running" });
+          return {};
+        }
+        if (args.method === "automations.stopRun" && params.runId === "run-1") {
+          Object.assign(scheduled, { runId: undefined, status: "enabled" });
+          return {};
+        }
+      }
       if (machineId === "machine-remote" && args.method === slowRemoteMethod) await remoteGate;
       if (args.method === query.get("slowOperation")) await remoteGate;
       if (
@@ -1044,6 +1135,8 @@ Object.assign(window, {
           epics[machineId].push(epic);
           return structuredClone(epic);
         }
+        case "automations.preview":
+          return { timeZone: "Europe/Istanbul", nextRunAt: Date.UTC(2026, 11, 14, 6) };
         case "work.compose": {
           const draft = parseWorkDraft(params.draft);
           if (draft.shape !== "plan" || draft.when.kind === "repeat")
@@ -1354,7 +1447,17 @@ void languageReady
       >
         <ModelSourceContext.Provider value={source}>
           <div className="flex h-dvh min-h-0 min-w-0 flex-col bg-background-base text-content">
-            {query.has("uiCoherence") ? (
+            {query.has("sessionWork") ? (
+              <SessionWorkStrip
+                target={{
+                  machineId: "machine-local",
+                  environmentId: "env-local",
+                  projectId: "local-project",
+                  sessionId: "chat",
+                }}
+                busy={false}
+              />
+            ) : query.has("uiCoherence") ? (
               <UiCoherenceFixture />
             ) : (
               <TasksView

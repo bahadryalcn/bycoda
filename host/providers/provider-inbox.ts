@@ -3,6 +3,7 @@ import { requestedByName } from "../desktop/desktopCommand";
 import type { StoreDatabase } from "../store-db";
 import {
   inboxOperationWrites,
+  isMessageOperation,
   REMOTE_INBOX_VERSION,
   safeInboxError,
   type DesktopInboxJob,
@@ -16,6 +17,7 @@ const CLIENT_STALE_MS = 20000;
 const START_DEADLINE_MS = 60000;
 const RUN_DEADLINE_MS = 120000;
 const MAX_RESULT_BYTES = 4 * 1024 * 1024;
+const MESSAGE_MARKER = '{"privateMessage":true}';
 type JobRow = {
   id: string;
   owner_hash: string;
@@ -33,7 +35,7 @@ type JobRow = {
 };
 /** A job as delivered to the desktop; `requestedBy` is the remote device's name. */
 type DeliveredInboxJob = DesktopInboxJob & { requestedBy?: string };
-function operationSignature(operation: RemoteInboxOperation): string {
+function operationSignature(operation: DesktopInboxJob["operation"]): string {
   // A native permit is minted per attempt and never identifies the request.
   const payload = "permit" in operation ? { ...operation, permit: undefined } : operation;
   return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
@@ -42,6 +44,12 @@ function operationSignature(operation: RemoteInboxOperation): string {
  * A dispatched write is never replayed, even across a host/desktop restart. */
 export class ProviderInboxBridge {
   private readonly clients = new Map<string, number>();
+  private readonly messagingClients = new Set<string>();
+  // The durable receipt prevents replay. Neither message text nor provider data enters SQLite.
+  private readonly messages = new Map<
+    string,
+    { expires: number; payload: string; completed?: boolean }
+  >();
   readonly ready: Promise<void>;
   constructor(
     private readonly db: StoreDatabase,
@@ -72,6 +80,11 @@ export class ProviderInboxBridge {
     }[];
     if (!columns.some((column) => column.name === "requested_by"))
       await db.exec("ALTER TABLE remote_inbox_jobs ADD COLUMN requested_by TEXT");
+    await db
+      .prepare(
+        "UPDATE remote_inbox_jobs SET state='failed', error='Refresh the conversation.' WHERE state='queued' AND operation_json=?",
+      )
+      .run(MESSAGE_MARKER);
     await this.prune();
   }
   async availability(): Promise<RemoteInboxAvailability> {
@@ -84,7 +97,12 @@ export class ProviderInboxBridge {
   /** Client liveness only. Callers prune in their own scope first; `request` relies on that to prune once. */
   private availabilityNow(): RemoteInboxAvailability {
     return [...this.clients.values()].some((time) => this.now() - time <= CLIENT_STALE_MS)
-      ? { available: true }
+      ? {
+          available: true,
+          ...([...this.clients.keys()].some((key) => this.messagingClients.has(key))
+            ? { messaging: true }
+            : {}),
+        }
       : {
           available: false,
           reason:
@@ -94,7 +112,7 @@ export class ProviderInboxBridge {
   async request(
     ownerHash: string,
     requestId: unknown,
-    operation: RemoteInboxOperation,
+    operation: DesktopInboxJob["operation"],
     requestedBy?: string,
   ): Promise<RemoteInboxReceipt> {
     return this.db.scope(async () => {
@@ -108,6 +126,9 @@ export class ProviderInboxBridge {
       const signature = operationSignature(operation);
       const available = this.availabilityNow();
       if (!available.available) throw new Error(available.reason);
+      const privateMessage = isMessageOperation(operation);
+      if (privateMessage && !available.messaging)
+        throw new Error("Open the updated desktop app to use Mail or Slack.");
       const count = (await this.db
         .prepare(
           "SELECT count(*) AS total FROM remote_inbox_jobs WHERE state IN ('queued','running')",
@@ -137,12 +158,14 @@ export class ProviderInboxBridge {
           ownerHash,
           requestId,
           signature,
-          encoded,
+          privateMessage ? MESSAGE_MARKER : encoded,
           writes ? 1 : 0,
           this.now() + START_DEADLINE_MS,
           this.now() + (writes ? 24 * 60 * 60000 : 15 * 60000),
           requestedByName(requestedBy) ?? null,
         );
+      if (privateMessage)
+        this.messages.set(id, { expires: this.now() + START_DEADLINE_MS, payload: encoded });
       // A phone re-asks for its list on every search or filter change and stops waiting for the
       // previous one. That earlier list, still queued, would otherwise take one of the desktop's
       // job slots (and minutes of provider reads) ahead of the request the phone now shows.
@@ -187,7 +210,7 @@ export class ProviderInboxBridge {
   private async findReceipt(
     ownerHash: string,
     requestId: unknown,
-    operation: RemoteInboxOperation,
+    operation: DesktopInboxJob["operation"],
   ): Promise<RemoteInboxReceipt | null> {
     if (typeof requestId !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(requestId))
       throw new Error("Invalid inbox request ID.");
@@ -250,6 +273,7 @@ export class ProviderInboxBridge {
     ownerHash: string,
     clientId: unknown,
     payload: unknown,
+    thisComputer = false,
   ): Promise<{
     jobs: DeliveredInboxJob[];
     acked: string[];
@@ -270,6 +294,9 @@ export class ProviderInboxBridge {
       if (!this.clients.has(clientKey) && this.clients.size >= 16)
         throw new Error("Too many desktop inbox clients.");
       this.clients.set(clientKey, this.now());
+      const messaging = thisComputer && input.messaging === true;
+      if (messaging) this.messagingClients.add(clientKey);
+      else this.messagingClients.delete(clientKey);
       const acked: string[] = [];
       for (const reply of Array.isArray(input.replies) ? input.replies.slice(0, 16) : []) {
         if (!reply || typeof reply.id !== "string") continue;
@@ -277,6 +304,7 @@ export class ProviderInboxBridge {
           .prepare("SELECT * FROM remote_inbox_jobs WHERE id=? AND client_key=?")
           .get(reply.id, clientKey)) as JobRow | undefined;
         if (!row) continue;
+        if (!thisComputer && row.operation_json === MESSAGE_MARKER) continue;
         // The same authenticated desktop still owns a dispatched write after its
         // lease expires. Persist its late reply before acknowledging delivery;
         // uncertain writes are never put back in the dispatch queue.
@@ -284,7 +312,13 @@ export class ProviderInboxBridge {
           if (typeof reply.error === "string") {
             await this.db
               .prepare("UPDATE remote_inbox_jobs SET state=?,error=? WHERE id=?")
-              .run(row.writes ? "uncertain" : "failed", safeInboxError(reply.error), row.id);
+              .run(
+                row.writes ? "uncertain" : "failed",
+                row.operation_json === MESSAGE_MARKER
+                  ? "Refresh the conversation and check desktop access."
+                  : safeInboxError(reply.error),
+                row.id,
+              );
           } else {
             const result = JSON.stringify(reply.result ?? null);
             if (Buffer.byteLength(result, "utf8") > MAX_RESULT_BYTES) {
@@ -295,12 +329,22 @@ export class ProviderInboxBridge {
                   "The provider response is too large. Use a narrower inbox filter.",
                   row.id,
                 );
-            } else
+            } else {
+              const privateMessage = row.operation_json === MESSAGE_MARKER;
+              if (privateMessage) {
+                this.messages.set(row.id, {
+                  expires: this.now() + 120_000,
+                  payload: result,
+                  completed: true,
+                });
+                this.limitMessageResults();
+              }
               await this.db
                 .prepare(
                   "UPDATE remote_inbox_jobs SET state='completed',result_json=?,error=NULL WHERE id=?",
                 )
-                .run(result, row.id);
+                .run(privateMessage ? MESSAGE_MARKER : result, row.id);
+            }
           }
         }
         acked.push(row.id);
@@ -313,10 +357,17 @@ export class ProviderInboxBridge {
         total: number;
       };
       const pending = (await this.db
-        .prepare("SELECT * FROM remote_inbox_jobs WHERE state='queued' ORDER BY rowid LIMIT ?")
-        .all(Math.max(0, 6 - executing.total))) as JobRow[];
+        .prepare(
+          "SELECT * FROM remote_inbox_jobs WHERE state='queued' AND operation_json<>? ORDER BY rowid LIMIT ?",
+        )
+        .all(messaging ? "" : MESSAGE_MARKER, Math.max(0, 6 - executing.total))) as JobRow[];
       const jobs: DeliveredInboxJob[] = [];
       for (const row of pending) {
+        const encoded =
+          row.operation_json === MESSAGE_MARKER
+            ? this.messages.get(row.id)?.payload
+            : row.operation_json;
+        if (!encoded) continue;
         const deadline = this.now() + RUN_DEADLINE_MS;
         await this.db
           .prepare(
@@ -325,7 +376,7 @@ export class ProviderInboxBridge {
           .run(clientKey, deadline, row.id);
         jobs.push({
           id: row.id,
-          operation: JSON.parse(row.operation_json) as RemoteInboxOperation,
+          operation: JSON.parse(encoded) as DesktopInboxJob["operation"],
           deadline,
           ...(row.requested_by ? { requestedBy: row.requested_by } : {}),
         });
@@ -333,16 +384,35 @@ export class ProviderInboxBridge {
       return { jobs, acked };
     });
   }
+  private limitMessageResults() {
+    let bytes = 0;
+    for (const [id, item] of [...this.messages].reverse()) {
+      if (!item.completed) continue;
+      bytes += Buffer.byteLength(item.payload);
+      if (bytes > 32 * 1024 * 1024) this.messages.delete(id);
+    }
+  }
   private receipt(row: JobRow): RemoteInboxReceipt {
+    const result =
+      row.result_json === MESSAGE_MARKER ? this.messages.get(row.id)?.payload : row.result_json;
+    if (result === undefined)
+      return {
+        id: row.id,
+        state: row.writes ? "uncertain" : "failed",
+        error: "Refresh the conversation before retrying.",
+      };
     return {
       id: row.id,
       state: row.state,
-      ...(row.result_json === null ? {} : { result: JSON.parse(row.result_json) as unknown }),
+      ...(result === null ? {} : { result: JSON.parse(result) as unknown }),
       ...(row.error ? { error: row.error } : {}),
     };
   }
   private async prune(): Promise<void> {
     const now = this.now();
+    for (const [id, message] of this.messages) if (message.expires <= now) this.messages.delete(id);
+    for (const key of this.messagingClients)
+      if (now - (this.clients.get(key) ?? 0) > CLIENT_STALE_MS) this.messagingClients.delete(key);
     // Every desktop heartbeat prunes; with no jobs (the usual idle case) only the
     // client clock needs it, not four table scans.
     if (!(await this.db.prepare("SELECT 1 FROM remote_inbox_jobs LIMIT 1").get())) {

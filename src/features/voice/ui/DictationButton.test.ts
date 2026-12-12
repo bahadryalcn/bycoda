@@ -25,6 +25,8 @@ vi.mock("../model/dictation", () => ({
 import { DictationButton, type DictationHandle } from "./DictationButton";
 import { loadVoiceSettings, saveVoiceSettings } from "../model/voiceSettings";
 import * as activity from "../model/dictationActivity";
+import * as island from "../model/dictationIsland";
+import * as shortcut from "../model/dictationShortcut";
 
 let root: Root | undefined;
 let element: HTMLDivElement;
@@ -33,6 +35,7 @@ afterEach(async () => {
   element?.remove();
   localStorage.clear();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 it("holds the default dictation key only in its focused composer without taking Split Down", async () => {
@@ -382,6 +385,157 @@ it("always unloads the idle local model after five minutes", async () => {
   const { button } = await render();
   await act(async () => button()!.click());
   expect(mock.args[1]).toMatchObject({ idleUnloadMinutes: 5 });
+});
+
+/** Renders a box whose dictation key target the test drives directly. */
+async function renderKeyBox(props: Partial<Parameters<typeof DictationButton>[0]> = {}) {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true });
+  let target!: shortcut.DictationKeyTarget;
+  vi.spyOn(shortcut, "registerDictationKey").mockImplementation((registered) => {
+    target = registered;
+    return () => {};
+  });
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const editor = document.createElement("textarea");
+  document.body.append(editor);
+  editor.focus();
+  const ref: { current: DictationHandle | null } = { current: null };
+  const onSendOnRelease = vi.fn(() => void ref.current!.finish());
+  const rendered = await render({
+    ref,
+    editorRef: { current: editor },
+    selected: true,
+    sendOnReleaseReady: () => true,
+    onSendOnRelease,
+    ...props,
+  });
+  const say = (text: string) =>
+    act(async () =>
+      mock.callbacks.utterance({ id: text, source: "microphone", text, final: true }),
+    );
+  return { ...rendered, target: () => target, editor, ref, onSendOnRelease, say };
+}
+
+it("push-to-talk release sends through Send only after new words, and refuses an empty run", async () => {
+  const { target, editor, onSendOnRelease, ref, say } = await renderKeyBox();
+  try {
+    expect(target().selected?.()).toBe(true);
+    await act(async () => target().start({ background: false }));
+    await act(async () => mock.callbacks.state("listening"));
+    await say("hello");
+    await act(async () => target().release?.(true));
+    expect(onSendOnRelease).toHaveBeenCalledOnce();
+    expect(mock.finishForSend).toHaveBeenCalledOnce();
+    expect(mock.stop).not.toHaveBeenCalled();
+
+    // A second run that heard nothing: Send is told why it must not go.
+    await act(async () => mock.callbacks.state("idle"));
+    await act(async () => target().start({ background: false }));
+    await act(async () => mock.callbacks.state("listening"));
+    let finished: Promise<unknown> | undefined;
+    onSendOnRelease.mockImplementationOnce(() => {
+      finished = ref.current!.finish();
+    });
+    await act(async () => target().release?.(true));
+    await expect(finished).resolves.toEqual({ complete: true, problem: "Nothing was dictated." });
+  } finally {
+    editor.remove();
+  }
+});
+
+it.each([
+  ["the setting is off", { send: false }],
+  ["the draft refused it at the start", { ready: false }],
+  ["the owner typed during the run", { typed: true }],
+  ["dictation failed", { failed: true }],
+  ["the box lost the focus", { blurred: true }],
+])("push-to-talk release only stops when %s", async (_name, when) => {
+  const { target, editor, onSendOnRelease, say } = await renderKeyBox({
+    sendOnReleaseReady: () => !("ready" in when),
+  });
+  try {
+    await act(async () => target().start({ background: false }));
+    await act(async () => mock.callbacks.state("listening"));
+    await say("hello");
+    if ("typed" in when) editor.dispatchEvent(new Event("beforeinput", { bubbles: true }));
+    if ("failed" in when) await act(async () => mock.callbacks.error("Microphone lost"));
+    if ("blurred" in when) editor.blur();
+    await act(async () => target().release?.(!("send" in when)));
+    expect(onSendOnRelease).not.toHaveBeenCalled();
+    expect(mock.stop).toHaveBeenCalledOnce();
+  } finally {
+    editor.remove();
+  }
+});
+
+it("push-to-talk in the background sends only while its session stays selected", async () => {
+  const { target, editor, onSendOnRelease, say } = await renderKeyBox();
+  editor.blur();
+  vi.mocked(document.hasFocus).mockReturnValue(false);
+  const sendable = vi.fn(() => true);
+  try {
+    await renderAgain({ sendOnReleaseReady: sendable });
+    await act(async () => target().start({ background: true }));
+    expect(sendable).toHaveBeenCalledExactlyOnceWith(true);
+    await act(async () => mock.callbacks.state("listening"));
+    await say("hello");
+    // Another session was selected before the release.
+    await renderAgain({ sendOnReleaseReady: sendable, selected: false });
+    expect(target().selected?.()).toBe(false);
+    await act(async () => target().release?.(true));
+    expect(onSendOnRelease).not.toHaveBeenCalled();
+    expect(mock.stop).toHaveBeenCalledOnce();
+  } finally {
+    editor.remove();
+  }
+
+  async function renderAgain(props: Partial<Parameters<typeof DictationButton>[0]>) {
+    await act(async () =>
+      root!.render(
+        createElement(DictationButton, {
+          onText: vi.fn(),
+          onError: vi.fn(),
+          editorRef: { current: editor },
+          selected: true,
+          onSendOnRelease,
+          ...props,
+        }),
+      ),
+    );
+  }
+});
+
+it("stops when Send cannot start, so a refused release never leaves the microphone on", async () => {
+  const { target, editor, say } = await renderKeyBox({ onSendOnRelease: vi.fn() });
+  try {
+    await act(async () => target().start({ background: false }));
+    await act(async () => mock.callbacks.state("listening"));
+    await say("hello");
+    await act(async () => target().release?.(true));
+    expect(mock.finishForSend).not.toHaveBeenCalled();
+    expect(mock.stop).toHaveBeenCalledOnce();
+  } finally {
+    editor.remove();
+  }
+});
+
+it("reports its title, a cancel that discards, and the raw level for the floating indicator", async () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true });
+  const runs: unknown[][] = [];
+  vi.spyOn(activity, "reportDictation").mockImplementation((...args) => {
+    runs.push(args);
+  });
+  const level = vi.spyOn(island, "reportIslandLevel").mockImplementation(() => {});
+  const { button } = await render({ sessionId: "s1", title: "Fix the build" });
+  await act(async () => button()!.click());
+  await act(async () => mock.callbacks.state("listening"));
+  const run = runs.at(-1)![1] as { title?: string; cancel?: () => void };
+  expect(run).toMatchObject({ sessionId: "s1", title: "Fix the build" });
+  mock.callbacks.level(0.1);
+  expect(level).toHaveBeenLastCalledWith(0.1);
+  run.cancel?.();
+  expect(mock.cancel).toHaveBeenCalledOnce();
+  expect(mock.stop).not.toHaveBeenCalled();
 });
 
 it("passes the recognized text on and lets a message wait for the last words", async () => {

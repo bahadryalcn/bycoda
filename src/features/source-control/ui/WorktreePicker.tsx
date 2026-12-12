@@ -186,6 +186,7 @@ export function WorktreePicker({
           disabled={!enabled || (!branches?.current && !inWorktree)}
           title={t("Worktree: {p0}", { p0: prettyCwd(executionCwd) })}
           aria-label={t("Choose worktree")}
+          loading={!settled && !branches?.current && !inWorktree}
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={toggle}

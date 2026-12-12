@@ -13,6 +13,7 @@ import {
   type WorkComposerDraft,
 } from "../../tasks/public/taskCreation";
 import { WorkComposerDialog } from "../../tasks/public/taskCreation";
+import { workflowDialogClass } from "../../tasks/public/WorkflowPrompt";
 import type { useProjectCrews } from "../model/crewClient";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
@@ -35,7 +36,13 @@ export function CrewTaskDialog({
   const data = state.data;
   if (data && !data.taskExecutionSupported)
     return (
-      <Modal title={t("New task")} onClose={onClose}>
+      <Modal
+        title={t("New task")}
+        size="lg"
+        fitViewport={false}
+        className={workflowDialogClass}
+        onClose={onClose}
+      >
         <Alert tone="warning">
           {t("This host does not support crew work yet. Update the host to start work here.")}
         </Alert>
@@ -50,7 +57,13 @@ export function CrewTaskDialog({
       onClose={onClose}
     />
   ) : (
-    <Modal title={t("New task")} onClose={onClose}>
+    <Modal
+      title={t("New task")}
+      size="lg"
+      fitViewport={false}
+      className={workflowDialogClass}
+      onClose={onClose}
+    >
       {state.visibleError ? (
         <InlineError details={state.visibleError} />
       ) : (
@@ -164,6 +177,9 @@ function CrewTaskDraft({
     return (
       <Modal
         title={t("New work")}
+        className={workflowDialogClass}
+        size="lg"
+        fitViewport={false}
         context={crew?.name}
         onClose={() => {
           if (!gate.current) onClose();

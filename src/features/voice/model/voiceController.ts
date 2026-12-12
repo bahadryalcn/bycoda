@@ -4,7 +4,11 @@ import { sameProjectPath } from "../../projects/model/recents";
 import { voiceContext } from "./voiceSession";
 import { readVoiceDraftAttachment, readVoiceDraftContext } from "./voiceDraftContext";
 import { callVoiceTool, discoverVoiceTools, type VoiceToolTarget } from "./voiceToolClient";
-import { isVoiceToolFamily, type VoiceToolSelection } from "./voiceToolCatalog";
+import {
+  isVoiceToolFamily,
+  VOICE_TOOL_MAX_LIMIT,
+  type VoiceToolSelection,
+} from "./voiceToolCatalog";
 import type { VoiceWorkspaceProject } from "./voiceWorkspaceActions";
 import { resolveVoiceProjects } from "./voiceProjectNames";
 import { voiceClock } from "./voiceReminders";
@@ -259,8 +263,6 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
         description: item.description,
         inputSchema: item.parameters,
       }));
-      if (family === "workspace")
-        return { tools: workspace, total: workspace.length, nextOffset: null };
       const options: VoiceToolSelection = {
         ...(typeof args.query === "string" ? { query: args.query } : {}),
         ...(typeof args.category === "string" ? { category: args.category } : {}),
@@ -268,11 +270,43 @@ export function createVoiceController(read: () => VoiceControllerPorts) {
         ...(typeof args.offset === "number" ? { offset: args.offset } : {}),
         ...(typeof args.limit === "number" ? { limit: args.limit } : {}),
       };
+      if (family === "workspace") {
+        const category = (tool: (typeof workspace)[number]) =>
+          `workspace:${tool.action.split(".")[1]}`;
+        const terms = options.query?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+        const filtered = workspace.filter((tool) => {
+          const searchable = `${tool.action} ${tool.description}`.toLowerCase();
+          return (
+            (!options.category || options.category === category(tool)) &&
+            terms.every((term) => searchable.includes(term))
+          );
+        });
+        const { offset: start = 0, limit: size = 12 } = options;
+        const offset = Number.isFinite(start) ? Math.max(0, Math.trunc(start)) : 0;
+        const limit = Number.isFinite(size)
+          ? Math.min(VOICE_TOOL_MAX_LIMIT, Math.max(1, Math.trunc(size)))
+          : 12;
+        const end = offset + limit;
+        return {
+          tools: filtered.slice(offset, end),
+          total: filtered.length,
+          nextOffset: end < filtered.length ? end : null,
+          categories: [...new Set(workspace.map(category))].sort(),
+        };
+      }
       // Host tools need a verified project; desktop workspace actions do not.
       // A Host failure must not hide the workspace actions as well.
       try {
         const selected = read().getThreadId ? await source(args, false, true, true) : target(args);
-        const page = await discoverVoiceTools(selected, options);
+        const environmentId =
+          selected.cwd && !selected.cwd.startsWith("remote://")
+            ? (await read().causalContext?.())?.environmentId
+            : undefined;
+        assertActive();
+        const page = await discoverVoiceTools(
+          { ...selected, ...(environmentId ? { environmentId } : {}) },
+          options,
+        );
         assertActive();
         if (selected.cwd) project(selected.cwd);
         return { ...page, workspaceTools: workspace };

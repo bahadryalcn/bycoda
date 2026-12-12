@@ -26,6 +26,7 @@ type TaskNotice = {
   id: string;
   text: string;
   tone: "success" | "info" | "warning";
+  createdTask?: { machineId: string; taskId: string };
   detail?: string;
   retry?: () => void;
   /** Shows the task on the Work board. */
@@ -58,20 +59,22 @@ export function useAppCommands(input: {
     request: string,
     {
       onSendRejected,
+      attachments = [],
       createNew,
       fromUnsent,
     }: {
       onSendRejected?: () => boolean;
+      attachments?: readonly Attachment[];
       createNew?: TaskAnswer;
       /** "Try again" of an unsent message, which stays in the list until the result is known. */
       fromUnsent?: boolean;
     } = {},
   ): boolean => {
-    const send = beginTaskSend(target, shellId, text, request);
+    const send = beginTaskSend(target, shellId, text, request, attachments);
     if (!send) return refuse(t("The host is not connected."));
     setTaskNotice(undefined);
     const another = (answer: TaskAnswer) => () =>
-      void createTask(target, text, request, { createNew: answer });
+      void createTask(target, text, request, { attachments, createNew: answer });
     /** Nothing was created. Says who has the text now. */
     const keep = (reason: string): "composer" | "list" | "deleted" | "nobody" => {
       // Deleted from the list, here or in another window, while this ran.
@@ -81,6 +84,7 @@ export function useAppCommands(input: {
     };
     const attempt = createSessionTask(target, request, {
       earlierId: shellId,
+      attachments,
       createNew,
       stillUnsent: fromUnsent ? () => isTaskStillKept(send) : undefined,
       clearUnsent: () => clearKeptTask(send),
@@ -108,6 +112,7 @@ export function useAppCommands(input: {
         if (result.kind === "created")
           return notify({
             tone: "success",
+            createdTask: { machineId: result.machineId, taskId: result.taskId },
             text: t("Task created: {p0}", { p0: result.title }),
             open: () => openTask(result),
           });
@@ -129,7 +134,9 @@ export function useAppCommands(input: {
           text: t("Couldn’t create the task."),
           detail: owner === "nobody" ? `${reason}\n\n${text}` : reason,
           // A retry never asks for a new id, so it cannot create a second task.
-          ...(owner === "nobody" ? { retry: () => void createTask(target, text, request) } : {}),
+          ...(owner === "nobody"
+            ? { retry: () => void createTask(target, text, request, { attachments }) }
+            : {}),
         });
       },
     );
@@ -147,7 +154,7 @@ export function useAppCommands(input: {
   const retryKeptTask = (turn: OptimisticTurn): boolean => {
     const request = keptTaskRequest(turn);
     if (request === undefined) return false;
-    createTask(session, turn.text, request, { fromUnsent: true });
+    createTask(session, turn.text, request, { attachments: turn.attachments, fromUnsent: true });
     return true;
   };
 
@@ -169,9 +176,10 @@ export function useAppCommands(input: {
     if (command.name === "task")
       return createTask(session, text, command.request, {
         onSendRejected: options?.onSendRejected,
+        attachments,
       });
     // Opening a proposal sends nothing, so the composer keeps the draft either way.
-    return openAutomationProposal(session, command.request)
+    return openAutomationProposal(session, command.request, attachments)
       ? false
       : refuse(t("Finish or cancel the open automation proposal first."));
   };

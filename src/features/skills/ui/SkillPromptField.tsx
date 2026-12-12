@@ -49,6 +49,9 @@ type Props = {
   /** Tallest height in pixels before the editor scrolls. */
   maxHeight?: number;
   surface?: "default" | "raised";
+  header?: ReactNode;
+  disabled?: boolean;
+  autoFocus?: boolean;
   /** Pickers and toggles inside the frame, below the editor. */
   toolbarLeading?: ReactNode;
   toolbarTrailing?: ReactNode;
@@ -69,6 +72,9 @@ export function SkillPromptField({
   maxRows,
   maxHeight,
   surface,
+  header,
+  disabled,
+  autoFocus,
   toolbarLeading,
   toolbarTrailing,
   frameProps,
@@ -184,6 +190,9 @@ export function SkillPromptField({
       maxRows={maxRows}
       maxHeight={maxHeight}
       surface={surface}
+      header={header}
+      disabled={disabled}
+      autoFocus={autoFocus}
       framed={framed}
       frameProps={frameProps}
       toolbarLeading={toolbarLeading}
@@ -258,28 +267,30 @@ function SkillPromptHighlight({
   anchorRef: Ref<HTMLSpanElement>;
 }) {
   const parts = skillTextParts(text, names);
-  let offset = 0;
+  let anchorIndex = 0;
+  let anchorOffset = slash?.start ?? -1;
+  for (const part of parts) {
+    if (anchorOffset < part.text.length) break;
+    anchorOffset -= part.text.length;
+    anchorIndex++;
+  }
 
   return (
     <>
       {parts.map((part, index) => {
-        const start = offset;
-        const end = start + part.text.length;
-        offset = end;
-        const anchorAt = slash?.start;
-        const anchorInside = anchorAt !== undefined && anchorAt >= start && anchorAt < end;
-        const localAnchor = anchorInside ? anchorAt - start : -1;
-        const content = anchorInside ? (
-          <>
-            {part.text.slice(0, localAnchor)}
-            <span ref={anchorRef} data-skill-anchor className="inline-block">
-              {part.text[localAnchor]}
-            </span>
-            {part.text.slice(localAnchor + 1)}
-          </>
-        ) : (
-          part.text
-        );
+        const localAnchor = index === anchorIndex ? anchorOffset : -1;
+        const content =
+          localAnchor >= 0 ? (
+            <>
+              {part.text.slice(0, localAnchor)}
+              <span ref={anchorRef} data-skill-anchor className="inline-block">
+                {part.text[localAnchor]}
+              </span>
+              {part.text.slice(localAnchor + 1)}
+            </>
+          ) : (
+            part.text
+          );
 
         return part.skill ? (
           <DraftToken

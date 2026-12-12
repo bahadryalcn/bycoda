@@ -138,14 +138,22 @@ export class ConversationWorkspaceTools {
           input.model === undefined
         )
           throw new Error("Choose a model when selecting a different automation provider.");
-        return await this.store.transaction(async () => {
-          if ((await this.automations.list()).some((entry) => entry.id === id))
-            throw new Error("Automation ID already exists.");
-          return await this.automations.save({
-            ...input,
+        const { event, shape, ...fields } = input;
+        const triggered = input.scheduleKind === "event";
+        if (triggered !== (event !== undefined))
+          throw new Error("Provide an event only for an event schedule.");
+        return await this.automations.save(
+          {
+            ...fields,
+            ...(triggered ? { scheduleKind: "daily", trigger: { kind: "event", event } } : {}),
+            ...(shape === "plan" ? { action: "plan" } : {}),
             id,
+            expectedAbsent: true,
             projectId: project.id,
             harness: input.harness ?? session.harness,
+            ...((input.harness ?? session.harness) === session.harness && session.providerAccountId
+              ? { providerAccountId: session.providerAccountId }
+              : {}),
             model: input.model ?? session.model,
             modelSettings:
               input.harness === undefined && input.model === undefined ? session.modelSettings : {},
@@ -153,8 +161,9 @@ export class ConversationWorkspaceTools {
             minute: input.minute ?? 0,
             time: input.time ?? "09:00",
             dayOfWeek: input.dayOfWeek ?? 1,
-          });
-        });
+          },
+          principal.sessionId,
+        );
       }
       if (!existing) throw new Error("Automation not found.");
       if (action === "automations.get") return existing;

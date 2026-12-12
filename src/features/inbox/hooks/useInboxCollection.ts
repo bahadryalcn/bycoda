@@ -7,6 +7,7 @@ import { INBOX_VISIBLE_POLL_MS } from "../model/inboxPolling";
 import { isInboxProviderEnabled } from "../../settings/public/experimentalFeatures";
 import { rememberInboxItems } from "../model/inboxSeen";
 import {
+  hydrateInboxList,
   inboxItemKey,
   inboxListFetchedAt,
   listInboxItems,
@@ -83,10 +84,17 @@ export function useInboxCollection({
       const retryFailedOnly = retryFailedRead.current;
       retryFailedRead.current = false;
       const cached = peekInboxList(projects, fetchQuery);
+      // A cold open shows the protected snapshot while the read runs, never over newer rows.
+      if (!cached)
+        void hydrateInboxList(projects, fetchQuery).then((snapshot) => {
+          if (snapshot && !signal.aborted && queryClient.getQueryData(queryKey) === undefined)
+            queryClient.setQueryData(queryKey, snapshot);
+        });
       try {
         const result = await listInboxItems(projects, fetchQuery, {
           force,
           retryFailedOnly,
+          snapshot: true,
           onProgress: (progress) => {
             if (signal.aborted) return;
             queryClient.setQueryData(queryKey, progress);
@@ -96,7 +104,9 @@ export function useInboxCollection({
         rememberItems(result.items);
         return result;
       } catch (reason) {
-        if (cached) return cached;
+        // Includes a snapshot that hydrated while the read ran.
+        const fallback = peekInboxList(projects, fetchQuery) ?? cached;
+        if (fallback) return fallback;
         const message = errorText(reason);
         return {
           items: [] as InboxItem[],

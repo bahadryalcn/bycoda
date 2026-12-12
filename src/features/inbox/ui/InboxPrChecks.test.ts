@@ -765,6 +765,7 @@ describe("Checks in a GitHub pull request's Summary", () => {
 
   it("shows checks in the linked side panel where revision stays 0", async () => {
     mockBackend();
+    await RawLinkedWorkItemPanel.preload();
     render(
       createElement(LinkedWorkItemPanel, {
         target: {

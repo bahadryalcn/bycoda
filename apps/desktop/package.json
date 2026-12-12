@@ -18,6 +18,7 @@
       "quick-composer.html": "./src/quick-composer.ts",
       "voice-overlay.html": "./src/voice-overlay.ts",
       "desktop-control.html": "./src/desktop-control.ts",
+      "dictation-island.html": "./src/dictation-island.ts",
       "permission-helper.html": "./src/permission-helper.ts"
     }
   }

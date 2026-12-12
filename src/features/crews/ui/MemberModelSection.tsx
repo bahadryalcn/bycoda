@@ -1,7 +1,10 @@
+import { t, useLocale } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { ModelChoiceField } from "../../model-routing/public/choice";
+import { ModelLabel } from "../../sessions/public/ModelLabel";
 import { openModelsSettings } from "../../settings/public/modelsSettingsLink";
 import type { CrewAgent } from "../model/crew";
+import { withPrimaryCandidate } from "../model/crewRoster";
 import { MemberModelPicker } from "./MemberModelPicker";
 
 /** One shared choice field; the first candidate is the concrete fixed/fallback model. */
@@ -20,11 +23,21 @@ export function MemberModelSection({
   modelPoolsSupported?: boolean;
   modelError?: string;
 }) {
+  useLocale();
+  const candidate = agent.candidates[0];
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 max-w-full flex-col gap-2">
       <ModelChoiceField
         // oxlint-disable-next-line jsx-a11y/aria-role -- Routing role, never forwarded to the DOM.
         routingRole="crew.member"
+        presentation="chip"
+        fixedLabel={
+          candidate ? (
+            <ModelLabel model={candidate.model} harness={candidate.harness} />
+          ) : (
+            t("Choose a model")
+          )
+        }
         allowDefault
         machineId={machineId}
         supported={modelPoolsSupported}
@@ -41,8 +54,11 @@ export function MemberModelSection({
         fixed={
           <MemberModelPicker
             cwd={cwd}
-            value={agent.candidates[0]}
-            onChange={(candidate) => onChange({ candidates: [candidate] })}
+            value={candidate}
+            presentation={modelPoolsSupported && machineId ? "field" : "inline"}
+            onChange={(next) =>
+              onChange({ candidates: withPrimaryCandidate(agent.candidates, next) })
+            }
           />
         }
       />

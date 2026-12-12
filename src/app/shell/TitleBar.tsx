@@ -182,6 +182,7 @@ type Props = {
    */
   spansWindow?: boolean;
   searchActive?: boolean;
+  searchPending?: boolean;
   onSearch?: () => void;
   canGoBack?: boolean;
   canGoForward?: boolean;
@@ -823,6 +824,7 @@ function TitleBarComponent({
   compactProjectRail = true,
   spansWindow = false,
   searchActive = false,
+  searchPending = false,
   onSearch,
   canGoBack = false,
   canGoForward = false,
@@ -1302,7 +1304,9 @@ function TitleBarComponent({
             onGoBack={onGoBack}
             onGoForward={onGoForward}
           />
-          {onSearch ? <TitleBarSearch active={searchActive} onClick={onSearch} /> : null}
+          {onSearch ? (
+            <TitleBarSearch active={searchActive} pending={searchPending} onClick={onSearch} />
+          ) : null}
         </div>
       ) : !IS_MAC ? (
         <AppMenuButton />

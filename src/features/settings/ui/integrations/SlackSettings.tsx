@@ -43,7 +43,12 @@ export function SlackSettings() {
     <MessagingAccountsCard
       provider="slack"
       addLabel={t("Add workspace")}
-      describe={(account) => account.identity || t("Slack workspace")}
+      describe={(account) => {
+        const title = account.label || account.identity;
+        return account.identity && account.identity !== title
+          ? account.identity
+          : t("Slack workspace");
+      }}
       Form={SlackAccountForm}
     />
   );
@@ -56,18 +61,34 @@ function SlackAccountForm({ account, onSaved, onCancel, onSavingChange }: Accoun
   const [clientId, setClientId] = useState("");
   const [authHandle, setAuthHandle] = useState<string | null>(null);
   const { saving, error, save } = useAccountSave(onSaved, onSavingChange);
+  const trimmedToken = token.trim();
+  const invalidBotToken = trimmedToken.length >= 5 && !trimmedToken.startsWith("xoxb-");
   const submitToken = () => {
+    if (invalidBotToken) return;
     save(slackSaveInput(token, account?.id)).catch(() => undefined);
   };
   const submitSignIn = (handle = authHandle) => {
     if (handle) save(slackSignInSaveInput(handle, account?.id)).catch(() => undefined);
   };
   const dirty = useBotToken ? token !== "" : authHandle !== null;
+  const saveDisabled = useBotToken ? !trimmedToken || invalidBotToken : authHandle === null;
+  const saveDisabledReason = useBotToken
+    ? !trimmedToken
+      ? t("Enter the bot token.")
+      : undefined
+    : authHandle === null
+      ? t("Sign in with Slack first.")
+      : undefined;
   return (
     <>
       <Row
         stacked
         label={account ? t("Reconnect workspace") : t("Connect a workspace")}
+        info={
+          useBotToken
+            ? t("A bot reads only the channels it is invited to and replies as the bot.")
+            : t("Sign in to read your channels and direct messages as yourself.")
+        }
         persistence={{ mode: "explicit", state: saving ? "saving" : dirty ? "dirty" : "idle" }}
       >
         {useBotToken ? (
@@ -76,6 +97,7 @@ function SlackAccountForm({ account, onSaved, onCancel, onSavingChange }: Accoun
               label={t("Slack bot token")}
               aria-label={t("Slack bot token")}
               value={token}
+              error={invalidBotToken ? t("Bot tokens start with xoxb-.") : undefined}
               onChange={(event) => setToken(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !isImeComposition(event.nativeEvent)) submitToken();
@@ -90,8 +112,12 @@ function SlackAccountForm({ account, onSaved, onCancel, onSavingChange }: Accoun
           <BrowserSignIn
             purpose="slack"
             clientId={clientId}
-            signedIn={authHandle !== null}
+            signedIn={authHandle !== null || Boolean(account?.connected)}
             disabled={saving}
+            fallback={{
+              action: t("Use a bot token instead"),
+              onSelect: () => setUseBotToken(true),
+            }}
             onSignedIn={(handle) => {
               setAuthHandle(handle);
               submitSignIn(handle);
@@ -148,13 +174,19 @@ function SlackAccountForm({ account, onSaved, onCancel, onSavingChange }: Accoun
               monospace
               disabled={saving}
             />
+            <Code variant="block">{SLACK_REDIRECT_URL}</Code>
+            <div className="integration-actions">
+              <CopyButton label={t("Copy redirect URL")} text={SLACK_REDIRECT_URL} />
+              <CopyButton label={t("Copy scopes")} text={SLACK_BOT_SCOPES.join(",")} />
+            </div>
           </Row>
         </Disclosure>
       )}
       <AccountFormActions
         saving={saving}
         error={error}
-        disabled={useBotToken ? !token.trim() : authHandle === null}
+        disabled={saveDisabled}
+        disabledReason={saveDisabledReason}
         onSave={() => (useBotToken ? submitToken() : submitSignIn())}
         onCancel={onCancel}
       />

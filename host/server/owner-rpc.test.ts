@@ -10,6 +10,7 @@ import {
   HostDomainRefusalError,
 } from "../domains/context";
 import { SessionReadError } from "../domains/sessions/read-errors";
+import { SSH_SOURCE_METHODS } from "../devices/ssh/ssh-source-rpc";
 import { ProviderBinaryUnavailableError } from "../process";
 import {
   dispatchOwnerRpc,
@@ -264,6 +265,7 @@ it("gives long-running methods a deadline beyond their client's and owner comman
   expect(ownerRpcDeadlineMs("appearance.jobs.start", {})).toBe(120_000);
   expect(ownerRpcDeadlineMs("assistant.builder.avatarGenerate", {})).toBe(280_000);
   expect(ownerRpcDeadlineMs("devices.capture", {})).toBe(220_000);
+  expect(ownerRpcDeadlineMs("devices.sources.connect", {})).toBe(200_000);
   expect(ownerRpcDeadlineMs("browser.setup", {})).toBe(1_260_000);
   expect(ownerRpcDeadlineMs("generic_acp_install", {})).toBe(375_000);
   expect(ownerRpcDeadlineMs("harness.command", { command: "update.run" })).toBe(1_860_000);
@@ -272,6 +274,21 @@ it("gives long-running methods a deadline beyond their client's and owner comman
   expect(ownerRpcDeadlineMs("assistant.request", {})).toBe(Infinity);
   // A prototype key is not a method name.
   expect(ownerRpcDeadlineMs("constructor", {})).toBe(120_000);
+});
+
+it("lets remote owners list SSH sources but requires the desktop to manage them", async () => {
+  const sources = [{ id: "remote-mac" }];
+  const dependencies = { deviceHost: { sources: { list: async () => sources } } };
+  for (const method of SSH_SOURCE_METHODS) {
+    const request = { input: { method }, params: {}, thisComputer: false, result: undefined };
+    const call = dispatchOwnerRpc(dependencies as never, request as never);
+    if (method === "devices.sources.list") {
+      await call;
+      expect(request.result).toEqual({ sources });
+    } else {
+      await expect(call).rejects.toThrow("DEVICE_SSH_DESKTOP_REQUIRED");
+    }
+  }
 });
 
 it("logs a pre-execution refusal at debug with its code, not as a handler failure", async () => {

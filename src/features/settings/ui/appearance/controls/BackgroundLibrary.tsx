@@ -6,7 +6,6 @@ import { DropdownMenu } from "../../../../../shared/ui/DropdownMenu";
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { AppWindow, MoreHorizontal, Pencil, Play, Trash2 } from "../../../../../shared/ui/icons";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
-import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { ChatBackgroundMedia } from "../../ChatBackgroundMedia";
 import {
   deleteBackgroundLibraryImage,
@@ -28,6 +27,7 @@ import styles from "./BackgroundLibrary.module.css";
 import { generatorSession } from "./themeGeneratorSession";
 import { reclaimUnreferencedBackgrounds } from "../../../runtime/reclaimBackgrounds";
 import { backgroundKindLabel } from "../../../model/backgroundNames";
+import { AppearanceCardsSkeleton } from "./AppearanceCardsSkeleton";
 import { AppearanceCard } from "./AppearanceCard";
 import { useBackgroundNaming } from "./SaveBackgroundButton";
 
@@ -223,7 +223,7 @@ export function BackgroundLibrary({ appearance }: { appearance: AppearanceSettin
           {t("Could not load the image library. Retry to see your saved images.")}
         </SettingsFeedback>
       ) : !loaded ? (
-        <SkeletonList rows={2} lines={2} density="comfortable" label={t("Loading…")} />
+        <AppearanceCardsSkeleton size="library" count={4} label={t("Loading…")} />
       ) : null}
       {loaded && !error && images.length === 0 ? (
         <SettingsFeedback state="empty">{t("Images you use appear here.")}</SettingsFeedback>

@@ -390,6 +390,8 @@ import { useComposerFileDrop } from "./useComposerFileDrop";
 import { useComposerRegistrations } from "./useComposerRegistrations";
 type Props = {
   enabled?: boolean;
+  /** Title of the session, named by the floating dictation indicator. */
+  sessionTitle?: string;
   focused: boolean;
   /** Bump to force a refocus even when `focused` was already true (e.g. window regains OS focus). */
   focusToken?: number;
@@ -665,6 +667,7 @@ const undispatched = <T extends object>(card: T | undefined) =>
 
 export const Composer = memo(function Composer({
   enabled = true,
+  sessionTitle,
   focused,
   focusToken,
   hotkeys = false,
@@ -5224,8 +5227,23 @@ export const Composer = memo(function Composer({
                 <DictationButton
                   ref={dictationRef}
                   sessionId={sessionId}
+                  title={sessionTitle}
                   projectId={projectKey(cwd)}
                   editorRef={ref}
+                  selected={enabled && hotkeys}
+                  // Without the focus only an empty draft may go: the owner cannot see it.
+                  sendOnReleaseReady={(background) =>
+                    canMutateDraft() &&
+                    !liveQuestionActive &&
+                    (!background ||
+                      (!ref.current?.value.trim() &&
+                        !attachmentsRef.current.length &&
+                        !citationsRef.current.length &&
+                        !inboxCard &&
+                        !noteCard &&
+                        !handoffCard))
+                  }
+                  onSendOnRelease={() => submit(ref.current?.value ?? "")}
                   disabled={
                     disabled ||
                     (liveQuestionActive && (liveQuestion.held || !liveQuestion.acceptsExternalText))

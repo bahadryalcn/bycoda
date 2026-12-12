@@ -31,7 +31,10 @@ export function AssistantFoldersSettings({
   request: typeof assistantRequest;
   saveRef?: { current: (() => Promise<void>) | null };
   onDraftStateChange?: (state: FoldersDraftState) => void;
-  accessRef?: { current: ((runWithoutAsking: boolean) => void) | null };
+  /** Commands, then file changes; file changes follow commands when omitted. */
+  accessRef?: {
+    current: ((runWithoutAsking: boolean, allowChangesWithoutAsking?: boolean) => void) | null;
+  };
 }) {
   const state = useAssistantFolders(request, saveRef, onDraftStateChange);
   const { draft } = state;
@@ -41,8 +44,8 @@ export function AssistantFoldersSettings({
     if (!accessRef) return;
     accessRef.current =
       state.saved && !state.pending
-        ? (runWithoutAsking) =>
-            state.change({ runWithoutAsking, allowChangesWithoutAsking: runWithoutAsking })
+        ? (runWithoutAsking, allowChangesWithoutAsking = runWithoutAsking) =>
+            state.change({ runWithoutAsking, allowChangesWithoutAsking })
         : null;
     return () => {
       accessRef.current = null;
@@ -52,10 +55,9 @@ export function AssistantFoldersSettings({
     return (
       <SkeletonList
         label={t("Loading folders…")}
-        rows={2}
-        lines={1}
-        leading="icon"
-        trailing="control"
+        rows={showPermissionControls ? 3 : 1}
+        lines={2}
+        trailing={showPermissionControls ? "switch" : "none"}
         density="comfortable"
       />
     );

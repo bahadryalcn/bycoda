@@ -162,7 +162,7 @@ export function AccountData() {
           trailing="text"
           density="comfortable"
           label={t("Loading your data summary…")}
-          className="px-4 py-3"
+          className="px-2"
         />
       ) : null}
       {summary ? <StoredData summary={summary} /> : null}

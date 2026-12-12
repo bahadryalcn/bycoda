@@ -3,7 +3,6 @@ import { formatNumber, t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Lock } from "../../../../../shared/ui/icons";
 import { Surface } from "../../../../../shared/ui/Surface";
@@ -139,15 +138,12 @@ export function XListActions({ account, client, disabled }: Props) {
           variant="secondary"
           disabled={busy || read.is("lists")}
           disabledReason={t("Wait for the current operation to finish")}
-          loading={read.is("lists") && Boolean(lists)}
+          loading={read.is("lists")}
           onClick={() => void loadLists().catch(() => undefined)}
         >
           {lists ? t("Refresh") : t("Load my lists")}
         </Button>
       </div>
-      {!lists && read.is("lists") ? (
-        <SkeletonList label={t("Loading…")} lines={2} rows={3} framed />
-      ) : null}
       {lists && !lists.items.length ? (
         <EmptyState size="inline" description={t("You have no X lists yet.")} />
       ) : null}

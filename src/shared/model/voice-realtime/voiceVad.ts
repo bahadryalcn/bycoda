@@ -105,6 +105,8 @@ export class VoiceVad {
   private pauseId = 0;
   private paused = false;
   private full = false;
+  /** A `continued` chunk of this turn was handed over; the turn is still open. */
+  private split = false;
   constructor(
     private rate: number,
     private start: () => void,
@@ -119,6 +121,9 @@ export class VoiceVad {
       limit?: () => void;
       /** Length at which a still-running turn is handed over as a `continued` chunk (default 20). */
       maxTurnSeconds?: number;
+      /** The owner joins `continued` chunks into one turn, so a turn that ends quietly after a
+       * split still ends with an empty chunk (no `continued`) instead of being discarded. */
+      closeSplitTurns?: boolean;
     } = {},
   ) {}
   /** Stricter onset while the assistant is speaking (echo residue, breaths). */
@@ -240,8 +245,10 @@ export class VoiceVad {
     if (!this.talking) return this.reset();
     const result =
       this.voiced >= this.rate * VAD_TUNING.minUtteranceVoiced ? this.audio() : undefined;
+    const closes = !result && this.split && this.options.closeSplitTurns;
     this.reset();
     if (result) this.end(result);
+    else if (closes) this.end(new Int16Array(0));
     else this.discard?.();
   }
   /** Hands over the audio so far as a `continued` chunk and keeps the turn open, so a long
@@ -254,8 +261,10 @@ export class VoiceVad {
     this.voiced = 0;
     this.paused = false;
     this.pauseId++;
-    if (voiced) this.end(audio, true);
-    else this.discard?.();
+    if (voiced) {
+      this.split = true;
+      this.end(audio, true);
+    } else this.discard?.();
   }
   /** Ends the current turn; the background floor and strictness are kept. */
   reset() {
@@ -269,6 +278,7 @@ export class VoiceVad {
     this.talking = false;
     this.paused = false;
     this.full = false;
+    this.split = false;
     this.pauseId++;
   }
 }

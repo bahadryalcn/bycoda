@@ -204,26 +204,7 @@ export function SprintManagement({
           }
           overflow={canEdit ? moreActions(true) : undefined}
         />
-      ) : (
-        <PaneHeader
-          title={t("Sprints")}
-          primaryAction={
-            <Button
-              variant="primary"
-              startIcon={<Plus className="icon-xs" />}
-              disabled={!canNew || !!busy}
-              disabledReason={
-                board.supported
-                  ? t("Add a project before creating a sprint.")
-                  : t("Selected Host is unavailable")
-              }
-              onClick={() => setEditing("new")}
-            >
-              {t("New sprint")}
-            </Button>
-          }
-        />
-      )}
+      ) : null}
       <div className="sprint-management-body">
         <SprintHostBar board={board} error={error || (selected ? board.error : null)} />
         {selected ? (
@@ -261,6 +242,15 @@ export function SprintManagement({
         ) : null}
         {!selected ? (
           <SprintCatalog
+            create={{
+              onClick: () => setEditing("new"),
+              disabled: !canNew || !!busy,
+              disabledReason: busy
+                ? t("Wait for the current operation to finish")
+                : board.supported
+                  ? t("Add a project before creating a sprint.")
+                  : t("Selected Host is unavailable"),
+            }}
             board={board}
             projects={projects}
             projectKey={projectKey}

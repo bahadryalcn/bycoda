@@ -2,7 +2,10 @@ import { useRef, useState, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal } from "../../../shared/ui/Modal";
-import { WORK_COMPOSE_CAPABILITY } from "../../../shared/model/host-contracts/work-draft";
+import {
+  WORK_COMPOSE_CAPABILITY,
+  workDestination,
+} from "../../../shared/model/host-contracts/work-draft";
 import { useHostCapabilities } from "../../automations/public/RepeatTriggerField";
 import type { RemoteMachine } from "../../connections";
 import { HostModelSource } from "../../connections/public/HostModelSource";
@@ -13,6 +16,7 @@ import { composeWork, settleComposeAttempt, type ComposedWork } from "../model/w
 import type { WorkComposerDraft } from "../model/workComposerDraft";
 import { machineName } from "./TaskFormFields";
 import { WorkComposer } from "./WorkComposer";
+import { workflowDialogClass } from "../public/WorkflowPrompt";
 import { resolveTaskMachineId } from "./useTaskTargetMachine";
 
 export type TaskSaveMode = "todo" | "queued" | "save";
@@ -32,7 +36,7 @@ export function WorkComposerDialog({
   crewPreselected,
   saving: callerSaving,
   notice,
-  size = "md",
+  size = "lg",
   onClose,
   onCancel = onClose,
   onSaveTask,
@@ -97,7 +101,7 @@ export function WorkComposerDialog({
     onDraftChange?.(next);
     // An edit keeps its record kind and goes to the caller's own save.
     if (next.id) return onSaveTask("save", next);
-    if (next.shape === "task" && next.when !== "repeat")
+    if (workDestination(next.shape, next.when) === "task")
       return void run(async () => {
         // A plan or repeat attempt of this receipt may have landed; never add a second record.
         const earlier = await settleComposeAttempt(machines, next as TaskDraft);
@@ -113,7 +117,8 @@ export function WorkComposerDialog({
       title={title ?? (draft.id ? t("Edit task") : t("New work"))}
       context={context}
       size={size}
-      fitViewport
+      fitViewport={false}
+      className={workflowDialogClass}
       closeDisabled={saving}
       scroll="none"
       onClose={() => {

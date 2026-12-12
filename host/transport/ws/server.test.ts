@@ -211,6 +211,58 @@ async function fixture(
 }
 
 describe("native WebSocket upgrade and negotiation", () => {
+  it("omits work files only for legacy mobile peers sharing a Host", async () => {
+    const attachments = [
+      {
+        id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        name: "ui.png",
+        mimeType: "image/png",
+        kind: "image",
+        size: 6,
+      },
+    ];
+    const record = {
+      id: "daily",
+      projectId: "p",
+      scheduleKind: "daily",
+      time: "09:00",
+      dayOfWeek: 1,
+      minute: 0,
+      enabled: true,
+      harness: "codex",
+      model: "codex:test",
+      modelSettings: {},
+      runtimeMode: "full-access",
+      focus: "check",
+      maxProposals: 1,
+      maxOpen: 1,
+      autoStart: false,
+      declined: [],
+      nextRunAt: 10,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const rows = [{ ...record, attachments }];
+    const host = await fixture({ methods: ["stewards.list"], dispatch: async () => rows });
+    for (const supported of [false, true]) {
+      const client = host.connect();
+      await client.opened;
+      expect(
+        await client.request("hello", "connection.hello", {
+          environmentId: ENVIRONMENT,
+          supportedWireVersions: [WS_WIRE_VERSION],
+          supportedSchemaVersions: [HOST_SCHEMA_VERSION],
+          clientId: supported ? "current" : "old",
+          clientKind: "mobile",
+          ...(supported ? { workAttachments: true } : {}),
+        }),
+      ).toMatchObject({ result: { environmentId: ENVIRONMENT } });
+      const reply = await client.request("read", "stewards.list");
+      expect(reply.result).toEqual(supported ? rows : [record]);
+    }
+    expect(rows[0].attachments).toEqual(attachments);
+  });
+
   it("requires native bearer authentication and leaves an ordinary HTTP listener usable", async () => {
     const host = await fixture();
     const missing = host.connect({ token: null });

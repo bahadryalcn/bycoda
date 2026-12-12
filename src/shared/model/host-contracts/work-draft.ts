@@ -7,6 +7,7 @@ import {
   ModelSettingsSchema,
   SessionProviderSchema,
   SessionRuntimeModeSchema,
+  WorkAttachmentsSchema,
 } from "./session-commands";
 import { TaskConfigurationSchema, TaskSprintIntentSchema } from "./tasks";
 import {
@@ -100,6 +101,7 @@ const draftObject = z.strictObject({
   requestId: id,
   /** The owner's text, unchanged. */
   request: z.string().min(1).max(256_000),
+  attachments: WorkAttachmentsSchema.optional(),
   /** Absent: the Host derives one from `request`, for tasks and plans alike (B15). */
   title: z.string().min(1).max(200).optional(),
   /** The first entry is the lead project of a plan. */
@@ -205,7 +207,23 @@ export const WorkComposeResultSchema = z.strictObject({
   sprint: z.literal("pending").optional(),
 });
 export type WorkComposeResult = z.infer<typeof WorkComposeResultSchema>;
+
+/** The receipt belongs to the schedule, even when each run creates a plan. */
+export function workDestination(
+  shape: WorkDraft["shape"],
+  when: WorkDraft["when"]["kind"],
+): WorkComposeResult["kind"] {
+  if (when === "repeat") return "automation";
+  return shape === "plan" ? "goal" : "task";
+}
 export const WORK_COMPOSE_CAPABILITY = "work.compose.v1";
+export const WORK_ATTACHMENTS_CAPABILITY = "workAttachments";
+export {
+  SESSION_WORK_CAPABILITY,
+  SessionWorkParamsSchema,
+  SessionWorkResultSchema,
+  type SessionWorkItem,
+} from "./session-work";
 /**
  * Why a `work.compose` request id that was used before makes nothing. A client matches this text,
  * as these refusals have no code of their own.

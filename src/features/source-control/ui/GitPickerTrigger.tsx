@@ -1,4 +1,3 @@
-import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Button } from "../../../shared/ui/Button";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useNativePopoverHost } from "../../../shared/ui/Popover";
@@ -36,21 +35,15 @@ export function GitPickerTrigger({
       type="button"
       expanded={props.disabled ? undefined : isExpanded}
       {...props}
+      loading={loading}
+      loadingLabel={t("Loading…")}
+      startIcon={<Icon className="icon-sm shrink-0" strokeWidth={1.5} />}
       className="min-w-0 max-w-64"
     >
-      <Icon className="icon-sm shrink-0" strokeWidth={1.5} />
-      <span data-branch-label className="relative flex min-w-0 flex-1">
-        {loading ? (
-          <>
-            {/* Reserve the same line box while the current branch loads. */}
-            <span className="invisible">{t("main")}</span>
-            <Skeleton label={t("Loading…")} lines={1} className="absolute inset-0" />
-          </>
-        ) : (
-          <MiddleTruncate mode="text" tail={compact ? 0 : undefined}>
-            {label}
-          </MiddleTruncate>
-        )}
+      <span data-branch-label className="flex min-w-0 flex-1">
+        <MiddleTruncate mode="text" tail={compact ? 0 : undefined}>
+          {label}
+        </MiddleTruncate>
       </span>
     </Button>
   );

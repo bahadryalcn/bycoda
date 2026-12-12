@@ -1061,8 +1061,8 @@ function ScopedRuntimeLogsPanel({
               className="p-2"
               rows={6}
               density="compact"
+              leading="icon"
               lines={2}
-              trailing="text"
               seed={4}
               label={t("Connecting to the log stream…")}
             />

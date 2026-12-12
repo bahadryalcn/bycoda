@@ -150,6 +150,17 @@ it("needs a project for steps, an event or Project scan, and offers steps only w
   const recipe = { version: 1, steps: [] } as unknown as AutomationDraft["workRecipe"];
   const event = { kind: "event", event: "task.finished" } as const;
   expect(projectRequired(draft({ cwd: "" }))).toBe(false);
+  expect(
+    projectRequired(
+      draft({
+        cwd: "",
+        attachments: [
+          { id: "brief", kind: "file", name: "brief.txt", mimeType: "text/plain", size: 1 },
+        ],
+      }),
+    ),
+  ).toBe(true);
+  expect(projectRequired(draft({ cwd: "", attachments: [] }))).toBe(false);
   expect(projectRequired(draft({ workRecipe: recipe }))).toBe(true);
   expect(projectRequired(draft({ hostTrigger: event }))).toBe(true);
   expect(
@@ -203,4 +214,14 @@ it("derives the stored name from the first instruction line unless one is given"
   ).toBe("Review the open pull requests");
   expect(automationName({ name: "", prompt: "   " })).toBe("");
   expect(automationName({ name: "", prompt: "x".repeat(300) })).toHaveLength(60);
+  expect(
+    automationName({
+      name: "",
+      prompt: "Old single prompt",
+      workRecipe: {
+        version: 1,
+        steps: [{ kind: "decision", id: "ask", title: "", question: "\n Proceed?\nExplain why." }],
+      },
+    }),
+  ).toBe("Proceed?");
 });

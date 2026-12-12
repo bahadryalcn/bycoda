@@ -138,6 +138,17 @@ fn loopback(port: u16, capabilities: &[&str]) -> Imap {
 }
 
 #[test]
+fn idle_waits_for_a_real_change_and_finishes_the_command() {
+    let (port, server) = serve(vec![
+        b"+ idling\r\n* OK Still here\r\n* 12 EXISTS\r\n",
+        b"A1 OK done\r\n",
+    ]);
+    let mut imap = loopback(port, &["IDLE"]);
+    assert!(imap.wait_for_change().unwrap());
+    assert_eq!(server.join().unwrap(), ["A1 IDLE", "DONE"]);
+}
+
+#[test]
 fn session_signs_in_examines_and_fetches_literals_over_loopback() {
     let (port, server) = serve(vec![
         b"A1 OK signed in\r\n",

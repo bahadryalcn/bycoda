@@ -1,13 +1,15 @@
 import { truncateCodeUnits } from "../../../shared/lib/text/truncate";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { TagInput } from "../../../shared/ui/TagInput";
 import { TextField } from "../../../shared/ui/TextField";
-import { TextareaField } from "../../../shared/ui/TextareaField";
+import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Disclosure } from "../../../shared/ui/Disclosure";
+import { WorkflowPrompt } from "../../tasks/public/WorkflowPrompt";
 import type { CrewAgent, CrewRole } from "../model/crew";
+import { CREW_ROLES } from "../model/crewRoster";
 import type { MemberAvatarTraits } from "../model/memberAvatarTraits";
 import { memberTraits } from "../model/memberAvatars";
 import { MemberAppearancePicker } from "./MemberAppearancePicker";
@@ -97,57 +99,84 @@ export function CrewMemberForm({
 }) {
   useLocale();
   const [more, setMore] = useState(false);
-  const suggestions = agent.name.trim()
-    ? []
-    : roleSuggestions(agent.role).filter((name) => name !== agent.name);
+  const [suggesting, setSuggesting] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const look = traits ?? memberTraits(agent);
   const hasMore = !!identity || !!groups || !!tools || !!reviews;
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-w-0 flex-col gap-2">
-        <TextField
-          label={t("Member name")}
-          placeholder={t("e.g. Frontend developer")}
-          value={agent.name}
-          autoFocus={autoFocus}
-          error={nameError}
-          maxLength={200}
-          onChange={(event) => onChange({ name: event.target.value })}
-        />
-        {suggestions.length ? (
-          <div role="group" aria-label={t("Suggested roles")} className="flex flex-wrap gap-1">
-            {suggestions.map((name) => (
-              <Button key={name} size="sm" variant="ghost" onClick={() => onChange({ name })}>
-                {name}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-      <RadioGroup
-        variant="inline"
-        label={t("Role")}
-        value={agent.role}
-        options={(["coordinator", "specialist", "reviewer", "advisor"] as const).map((role) => ({
-          value: role,
-          label: roleLabel(role),
-        }))}
-        onValueChange={(role) => onChange({ role: role as CrewRole })}
-      />
-      <MemberModelSection
-        cwd={cwd}
-        agent={agent}
-        onChange={onChange}
-        machineId={machineId}
-        modelPoolsSupported={modelPoolsSupported}
-        modelError={modelError}
-      />
-      <TextareaField
+    <div className="flex min-w-0 flex-col gap-3">
+      <WorkflowPrompt
         label={t("Instructions")}
         placeholder={t("e.g. Build accessible screens and follow the design system.")}
         value={agent.instructions}
-        rows={3}
-        onChange={(event) => onChange({ instructions: event.target.value })}
+        onChange={(instructions) => onChange({ instructions })}
+        cwd={cwd}
+        harness={agent.candidates[0]?.harness}
+        header={
+          <div className="flex min-w-0 flex-wrap items-start gap-1">
+            <div className="flex min-w-0 flex-1 basis-40 items-start ps-1">
+              <MemberAvatar traits={look} size={24} className="mt-1 shrink-0" />
+              <TextField
+                label={t("Member name")}
+                hideLabel
+                appearance="quiet"
+                weight="medium"
+                fieldClassName="min-w-0 flex-1"
+                placeholder={t("Member name")}
+                value={agent.name}
+                autoFocus={autoFocus}
+                error={nameError}
+                maxLength={200}
+                onChange={(event) => onChange({ name: event.target.value })}
+              />
+            </div>
+            <Button
+              ref={trigger}
+              variant="chip"
+              expanded={suggesting}
+              aria-haspopup="menu"
+              onClick={() => setSuggesting(!suggesting)}
+            >
+              {t("Suggested roles")}
+            </Button>
+            {suggesting ? (
+              <DropdownMenu
+                anchor={trigger}
+                label={t("Suggested roles")}
+                items={roleSuggestions(agent.role).map((name) => ({
+                  kind: "item",
+                  id: name,
+                  label: name,
+                }))}
+                onPick={(name) => onChange({ name })}
+                onClose={() => setSuggesting(false)}
+              />
+            ) : null}
+          </div>
+        }
+        toolbar={
+          <div className="@container flex min-w-0 w-full flex-wrap items-center justify-between gap-2">
+            <RadioGroup
+              className="max-w-60 @sm:max-w-full"
+              variant="inline"
+              label={t("Role")}
+              value={agent.role}
+              options={CREW_ROLES.map((role) => ({
+                value: role,
+                label: roleLabel(role),
+              }))}
+              onValueChange={(role) => onChange({ role: role as CrewRole })}
+            />
+            <MemberModelSection
+              cwd={cwd}
+              agent={agent}
+              onChange={onChange}
+              machineId={machineId}
+              modelPoolsSupported={modelPoolsSupported}
+              modelError={modelError}
+            />
+          </div>
+        }
       />
       {hasMore ? (
         <Disclosure

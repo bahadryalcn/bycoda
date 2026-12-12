@@ -6,7 +6,6 @@ import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionE
 import { Button } from "../../../shared/ui/Button";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { LoadingText } from "../../../shared/ui/LoadingText";
-import { Skeleton } from "../../../shared/ui/Skeleton";
 import { RemoteSessionFrame, RemoteSessionContent } from "./RemoteSessionFrame";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { MachineUnavailable } from "./MachineUnavailable";
@@ -61,6 +60,8 @@ import { t, useLocale } from "../../../shared/i18n";
 import { remotePendingRequestNotice, remoteQueueReadNotice } from "../model/remoteSessionNotice";
 import { useDesktopSessionViewed } from "../model/useDesktopSessionViewed";
 import { useAppCommands } from "./useAppCommands";
+import { SessionWorkStrip } from "./SessionWorkStrip";
+import { SESSION_WORK_CAPABILITY } from "../../../shared/model/host-contracts/session-work";
 import { useTurnEnd } from "./useTurnEnd";
 import { reportTurnEnd, stopWatchingTurn, watchTurnEnd } from "../model/turnEnds";
 import {
@@ -429,11 +430,7 @@ export function RemoteSession({
   const { machines, loaded } = useRemoteMachines(!!project);
   // A local folder's owner is this computer's Host; it is known once the Host answered.
   if (!project && (isLocalProjectCwd(shell.cwd) || shell.cwd === "~"))
-    return (
-      <div className="mx-auto w-full max-w-2xl px-6 py-8">
-        <Skeleton lines={3} avatar label={t("Connecting to the machine…")} />
-      </div>
-    );
+    return <LoadingText layout="fill">{t("Connecting to the machine…")}</LoadingText>;
   const localMachine = localHostMachine();
   const machine = project
     ? (machines.find(
@@ -478,9 +475,7 @@ export function RemoteSession({
         />
       </div>
     ) : (
-      <div className="mx-auto w-full max-w-2xl px-6 py-8">
-        <Skeleton lines={3} avatar label={t("Connecting to the machine…")} />
-      </div>
+      <LoadingText layout="fill">{t("Connecting to the machine…")}</LoadingText>
     );
   return (
     <DurableRemoteSessionGate
@@ -6489,6 +6484,27 @@ function ConnectedRemoteSession({
                 ? notice.action.run
                 : () => setClosedNotice(noticeKey)
             }
+          />
+        ) : null}
+        {visible &&
+        !compactPresentation &&
+        !remoteDeleted &&
+        hostSession &&
+        sessionId &&
+        project.projectId &&
+        machine.environmentId &&
+        descriptor?.capabilities.includes(SESSION_WORK_CAPABILITY) ? (
+          <SessionWorkStrip
+            key={JSON.stringify([machine.id, machine.environmentId, project.projectId, sessionId])}
+            target={{
+              machineId: machine.id,
+              environmentId: machine.environmentId,
+              projectId: project.projectId,
+              sessionId,
+            }}
+            busy={busy}
+            createdTask={taskNotice?.createdTask}
+            onTaskVisible={dismissTaskNotice}
           />
         ) : null}
         <RemoteSessionContent compact={compactPresentation}>

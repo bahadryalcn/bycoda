@@ -5,6 +5,11 @@ export function automationKey(automation: Pick<Automation, "id" | "host">): stri
   return JSON.stringify([automation.host?.machineId ?? null, automation.id]);
 }
 
+/** A draft keeps the machine ID separately from the saved automation. */
+export function automationDraftKey(draft: Pick<AutomationDraft, "id" | "hostMachineId">): string {
+  return JSON.stringify([draft.hostMachineId ?? null, draft.id]);
+}
+
 /**
  * The automation the editor acts on. An edit of a saved automation selects that automation;
  * once it leaves the list (deleted elsewhere, or its project hidden) the edit is `orphaned`
@@ -19,8 +24,7 @@ export function automationSelection(
 ): { selectedId: string | null; orphaned: boolean } {
   const listed = (key: string) => automations.some((entry) => automationKey(entry) === key);
   if (draft?.id) {
-    // Same identity as automationKey, from the fields a draft keeps.
-    const key = JSON.stringify([draft.hostMachineId ?? null, draft.id]);
+    const key = automationDraftKey(draft);
     if (listed(key) || !loaded) return { selectedId: key, orphaned: false };
     return { selectedId: null, orphaned: true };
   }

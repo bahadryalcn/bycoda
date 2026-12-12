@@ -2,6 +2,7 @@ import { test, expect, type Page, type Locator } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { themeByWidth } from "../support/uiLayoutAssertions";
+import { attachWorkImage } from "./workPromptFiles";
 
 // A create or edit form sits beside its footer (Cancel, Add) inside one dialog, so the dialog
 // holding the form is the scope that reaches both the fields and the footer actions.
@@ -209,6 +210,174 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
   });
 }
 const fixture = "/tests/browser/tasks/tasks.html";
+for (const width of [800, 1280]) {
+  for (const theme of ["light", "dark"]) {
+    test(`session work controls ${width} ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${fixture}?sessionWork&theme=${theme}`);
+      const strip = page.getByRole("region", { name: "Workflows" });
+      const action = (name: string) => strip.getByRole("button", { name, exact: true });
+      await expect(action("Run now")).toBeVisible();
+      await expect(action("Stop")).toHaveCount(0);
+      await strip.screenshot({
+        path: `temp/verification/session-work/compact-${theme}-${width}.png`,
+      });
+      await action("Show all").click();
+      await expect(strip.getByText("Awaiting approval")).toBeVisible();
+      const next = strip.getByText(/^Next run /);
+      await expect(next).toBeVisible();
+      await expect(strip.getByText("Enabled", { exact: true })).toHaveCount(0);
+      expect((await next.boundingBox())!.x).toBe(
+        (await strip.getByText("Running", { exact: true }).boundingBox())!.x,
+      );
+      await strip.screenshot({ path: `temp/verification/session-work/open-${theme}-${width}.png` });
+      await action("Stop").click();
+      await expect(strip.getByText("Blocked")).toBeVisible();
+      await action("Retry").click();
+      await expect(action("Stop")).toBeVisible();
+      await action("Pause").click();
+      await expect(strip.getByText("Paused")).toBeVisible();
+      await action("Resume").click();
+      await expect(next).toBeVisible();
+      await action("Run now").click();
+      await action("Stop run").click();
+      await expect(action("Run now")).toBeVisible();
+      await strip.getByRole("button", { name: /Open automation/ }).click();
+      expect(
+        await page.evaluate(() =>
+          (
+            window as unknown as { pendingWorkBoardRequest: () => unknown }
+          ).pendingWorkBoardRequest(),
+        ),
+      ).toMatchObject({
+        automation: {
+          id: "session-repeat",
+          machineId: "machine-local",
+          environmentId: "env-local",
+          projectId: "local-project",
+        },
+      });
+      await page.setViewportSize({ width: 360, height: 720 });
+      await expect
+        .poll(() => strip.evaluate((node) => node.scrollWidth <= node.clientWidth))
+        .toBe(true);
+    });
+    test(`workflow choices and sprint filters ${width} ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 820 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const visit = async (query: string) => {
+        await page.goto(`${fixture}?${query}`);
+        await page.evaluate(
+          (light) => document.documentElement.classList.toggle("theme-light", light),
+          theme === "light",
+        );
+        await openFilter(page);
+        await page.getByRole("button", { name: /^Project:/ }).click();
+        await page.getByRole("option", { name: "All projects", exact: true }).click();
+        await page.keyboard.press("Escape");
+      };
+      const capture = async (name: string) => {
+        await expect
+          .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+          .toBe(true);
+        await page.screenshot({
+          path: `temp/verification/workflow-desk/${name}-${theme}-${width}.png`,
+          animations: "disabled",
+        });
+      };
+      await visit("compose");
+      const repeat = page.getByRole("button", { name: "New automation", exact: true });
+      await expect(repeat).toBeVisible();
+      await expect(page.locator('[data-kind="empty"] button')).toHaveCount(3);
+      await capture("start");
+      await page.getByRole("button", { name: "New work", exact: true }).click();
+      const composer = page.locator("[data-workflow-prompt]");
+      await expect(composer.locator("[data-prompt-toolbar]")).toBeVisible();
+      const description = composer.locator("textarea");
+      await description.fill("Verify keyboard access on the sign-in page");
+      const preview = await attachWorkImage(composer);
+      await capture("task");
+      await preview.click({ timeout: 5000 });
+      await expect(
+        page.getByRole("dialog", { name: "Image preview: reference.png" }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(preview).toBeVisible();
+      const top = (await composer.boundingBox())!.y;
+      await page.getByRole("radio", { name: "Plan first", exact: true }).click();
+      await expect(description).toHaveValue("Verify keyboard access on the sign-in page");
+      await expect(preview).toBeVisible();
+      expect((await composer.boundingBox())!.y).toBeCloseTo(top, 0);
+      await composer.getByRole("button", { name: "Remove reference.png" }).click();
+      await expect(preview).toHaveCount(0);
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.getByRole("button", { name: "New epic", exact: true }).click();
+      const plan = page.locator('[data-work-destination="goal"]');
+      await expect(plan).toBeVisible();
+      await page.getByRole("switch", { name: "Review the plan before starting" }).click();
+      await expect(plan).toContainText("Plan approval");
+      await attachWorkImage(composer, "drop");
+      await capture("plan");
+      await page.setViewportSize({ width: 390, height: 700 });
+      const narrow = page.getByRole("dialog", { name: "New work", exact: true });
+      await expect.poll(() => narrow.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await expect
+        .poll(() => composer.evaluate((el) => el.scrollWidth <= el.clientWidth))
+        .toBe(true);
+      await capture("narrow-plan");
+      await page.setViewportSize({ width, height: 820 });
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await repeat.click();
+      await expect(page.locator('[data-work-destination="automation"]')).toBeVisible();
+      await expect(page.getByText("Europe/Istanbul", { exact: true })).toBeVisible();
+      await expect(page.getByText(/^Next run .*9:00/)).toBeVisible();
+      await page.locator("[data-work-destination]").scrollIntoViewIfNeeded();
+      await attachWorkImage(composer);
+      await capture("repeat");
+      await page.keyboard.press("Escape");
+      await visit("sprints&compose");
+      await page.getByRole("tab", { name: "Sprints", exact: true }).click();
+      const startSprint = page.getByRole("button", { name: "New sprint", exact: true });
+      await expect(startSprint).toBeVisible();
+      await capture("sprints-empty");
+      await startSprint.click();
+      await expect(page.locator("[data-workflow-prompt]")).toBeVisible();
+      await capture("sprint");
+      const dates = composer.getByRole("button", { name: /Start date/ });
+      const projects = composer.getByRole("button", { name: /^Projects/ });
+      await expect(dates).toBeVisible();
+      expect(
+        Math.abs((await dates.boundingBox())!.y - (await projects.boundingBox())!.y),
+      ).toBeLessThanOrEqual(2);
+      await visit("sprintSeed&compose");
+      await expect(page.getByRole("region", { name: "Task counts" })).toBeVisible();
+      await expect(page.locator('[data-task-group="running"]')).toHaveText("Running");
+      await capture("board");
+      await page.getByRole("button", { name: "More creation options", exact: true }).click();
+      await page.getByRole("menuitem", { name: "New automation", exact: true }).click();
+      await expect(page.locator('[data-work-destination="automation"]')).toBeVisible();
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.getByRole("tab", { name: "Sprints", exact: true }).click();
+      const active = page.getByRole("button", { name: /^Active ·/ });
+      await expect(active).toBeVisible();
+      await capture("sprints");
+      await active.click();
+      await expect(page.locator('[data-sprint-state="planned"]')).toHaveCount(0);
+      await active.click();
+      await expect(page.locator('[data-sprint-state="planned"]').first()).toBeVisible();
+      await openTasks(page, `${fixture}?boardControls&renewedApprovalSettings&suspendedForms`);
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await page.getByRole("tab", { name: "Automations", exact: true }).click();
+      await page.getByRole("button", { name: "Add steward", exact: true }).click();
+      await expect(formDialog(page, "New steward").locator("[data-workflow-prompt]")).toBeVisible();
+      await attachWorkImage(formDialog(page, "New steward").locator("[data-workflow-prompt]"));
+      await capture("steward");
+    });
+  }
+}
 for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`shared server sprints ${width} ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });

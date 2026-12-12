@@ -282,7 +282,287 @@ it("summarizes at the tool cap without a throw or a repeated effect", async () =
   expect(result.requestIds).toEqual(["r1"]);
   expect(request.execute).toHaveBeenCalledOnce();
   expect(run).toHaveBeenCalledTimes(3);
+  // The cap stopped a mere read: it is never turned into durable work, only summarized.
+  expect(run.mock.calls[2][0].prompt).not.toContain("exactly one durable handoff call remains");
+  expect(run.mock.calls[2][0].prompt).toContain('say "devam et" / "continue"');
   expect(run.mock.calls[2][0].prompt).toContain("AVAILABLE FUNCTIONS: []");
+});
+
+it("offers the cap handoff only with handoff tools when the stopped call would change something", async () => {
+  run
+    .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')
+    .mockResolvedValueOnce(pendingWrite)
+    .mockResolvedValueOnce('{"type":"reply","text":"Yarısı bitti; devam et de."}');
+  const request = input({ maxToolCalls: 1 });
+  const result = await converseWithAssistant(request);
+  expect(result.reply).toBe("Yarısı bitti; devam et de.");
+  expect(request.execute).toHaveBeenCalledOnce();
+  expect(run.mock.calls[2][0].prompt).toContain("exactly one durable handoff call remains");
+  expect(run.mock.calls[2][0].prompt).toContain('AVAILABLE FUNCTIONS: [{"name":"app_tool_call"}]');
+});
+
+it("summarizes with no functions at the cap when no durable handoff tool is listed", async () => {
+  run
+    .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')
+    .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{"x":1}}')
+    .mockResolvedValueOnce('{"type":"reply","text":"Yarısı bitti."}');
+  const request = input({ maxToolCalls: 1, tools: [{ name: "app_context" }] });
+  const result = await converseWithAssistant(request);
+  expect(result.reply).toBe("Yarısı bitti.");
+  expect(request.execute).toHaveBeenCalledOnce();
+  expect(run.mock.calls[2][0].prompt).toContain("AVAILABLE FUNCTIONS: []");
+});
+
+// A call the cap stops that would change something; only then is a handoff offered.
+const pendingWrite = JSON.stringify({
+  type: "tool",
+  name: "app_tool_call",
+  args: {
+    family: "workspace",
+    action: "workspace.sessions.rename",
+    input: { sessionId: "source", title: "Next" },
+    requestId: "rename-1",
+  },
+});
+const jobs = (title: string) =>
+  JSON.stringify({
+    type: "tool",
+    name: "give_jobs",
+    args: { jobs: [{ kind: "project", title, request: `${title}: remaining work` }] },
+  });
+const handoffTools = [{ name: "app_context" }, { name: "app_tool_call" }, { name: "give_jobs" }];
+
+it("hands unfinished work to durable jobs at the cap instead of asking to continue", async () => {
+  run
+    .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')
+    .mockResolvedValueOnce(pendingWrite)
+    .mockResolvedValueOnce(jobs("Finish tests"))
+    .mockResolvedValueOnce('{"type":"reply","text":"Kalan testleri işe devrettim."}');
+  const execute = vi.fn(async (name: string) =>
+    name === "give_jobs"
+      ? { status: "accepted", jobs: [{ id: "j1", status: "running", started: true }] }
+      : { ok: true },
+  );
+  const request = input({ maxToolCalls: 1, tools: handoffTools, execute });
+  const result = await converseWithAssistant(request);
+  expect(execute.mock.calls.map((call) => call[0])).toEqual(["app_context", "give_jobs"]);
+  expect(result.reply).toBe("Kalan testleri işe devrettim.");
+  const summary = run.mock.calls[3][0].prompt as string;
+  expect(summary).toContain('Never ask the owner to say "continue" for it.');
+  expect(summary).toContain('its observed outcome is "accepted"');
+  expect(summary).toContain("AVAILABLE FUNCTIONS: []");
+});
+
+it("speaks a handoff fallback, not 'continue', when the summary after a handoff fails", async () => {
+  run
+    .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')
+    .mockResolvedValueOnce(pendingWrite)
+    .mockResolvedValueOnce(jobs("Finish tests"))
+    .mockResolvedValueOnce("not json");
+  const held = input({
+    transcript: "Testleri arka planda bitir lütfen",
+    maxToolCalls: 1,
+    tools: handoffTools,
+    execute: vi.fn(async (name: string) =>
+      name === "give_jobs"
+        ? { status: "accepted", jobs: [{ id: "j1", status: "queued", holdReason: "hours" }] }
+        : {},
+    ),
+  });
+  const result = await converseWithAssistant(held);
+  // Held for working hours: not started, and no promise of an approval that is not asked for.
+  expect(result.reply).toContain("henüz başlamadı");
+  expect(result.reply).not.toMatch(/onay|devam et/);
+});
+
+it("never hands off a call the turn already made, a non-durable call or an unlisted tool", async () => {
+  for (const handoff of [
+    jobs("Fix login"),
+    '{"type":"tool","name":"app_tool_call","args":{"family":"conversation","action":"desktop.open","input":{}}}',
+    '{"type":"tool","name":"submit_work","args":{"text":"x"}}',
+  ]) {
+    run.mockReset();
+    run
+      .mockResolvedValueOnce(jobs("Fix login"))
+      .mockResolvedValueOnce(pendingWrite)
+      .mockResolvedValueOnce(handoff)
+      .mockResolvedValueOnce("not json");
+    const execute = vi.fn(async () => ({ accepted: false, status: "refused" }));
+    const result = await converseWithAssistant(
+      input({ maxToolCalls: 1, tools: handoffTools, execute }),
+    );
+    expect(execute).toHaveBeenCalledOnce();
+    expect(result.reply).toContain("devam et");
+  }
+});
+
+it("does not hand off twice when the turn already started durable work", async () => {
+  run
+    .mockResolvedValueOnce(jobs("Fix login"))
+    .mockResolvedValueOnce(pendingWrite)
+    .mockResolvedValueOnce("not json");
+  const execute = vi.fn(async () => ({
+    status: "accepted",
+    jobs: [{ id: "j1", status: "running", started: true }],
+  }));
+  const result = await converseWithAssistant(
+    input({
+      transcript: "Fix the login bug in the background",
+      maxToolCalls: 1,
+      tools: handoffTools,
+      execute,
+    }),
+  );
+  expect(execute).toHaveBeenCalledOnce();
+  expect(run).toHaveBeenCalledTimes(3);
+  expect(run.mock.calls[2][0].prompt).toContain("AVAILABLE FUNCTIONS: []");
+  expect(result.reply).toContain("which accepted it");
+  expect(result.reply).not.toMatch(/continue|you'll hear/i);
+});
+
+it("falls back to the plain limit notice when admission refuses the handoff", async () => {
+  run
+    .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')
+    .mockResolvedValueOnce(pendingWrite)
+    .mockResolvedValueOnce(jobs("Unrequested"))
+    .mockResolvedValueOnce("not json");
+  const execute = vi.fn(async (name: string) =>
+    name === "give_jobs" ? { accepted: false, status: "refused", intent: "ambiguous" } : {},
+  );
+  const result = await converseWithAssistant(
+    input({ maxToolCalls: 1, tools: handoffTools, execute }),
+  );
+  expect(execute).toHaveBeenCalledTimes(2);
+  expect(result.reply).toContain("devam et");
+  expect(run.mock.calls[3][0].prompt).toContain('say "devam et" / "continue"');
+});
+
+it("treats an empty or unknown handoff result as uncertain, never as handed off", async () => {
+  for (const outcome of [{}, { status: "unknown" }, { submitted: false }]) {
+    run.mockReset();
+    run
+      .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')
+      .mockResolvedValueOnce(pendingWrite)
+      .mockResolvedValueOnce(jobs("Finish tests"))
+      .mockResolvedValueOnce("not json");
+    const execute = vi.fn(async (name: string) => (name === "give_jobs" ? outcome : {}));
+    const result = await converseWithAssistant(
+      input({ transcript: "Finish the tests", maxToolCalls: 1, tools: handoffTools, execute }),
+    );
+    expect(execute).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[3][0].prompt).toContain('its observed outcome is "uncertain"');
+    expect(result.reply).toContain("couldn't confirm it was taken");
+    expect(result.reply).not.toMatch(/continue|keeps going|accepted/i);
+  }
+});
+
+it("speaks a partial handoff as partial", async () => {
+  run
+    .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')
+    .mockResolvedValueOnce(pendingWrite)
+    .mockResolvedValueOnce(jobs("Finish tests"))
+    .mockResolvedValueOnce("not json");
+  const execute = vi.fn(async (name: string) =>
+    name === "give_jobs"
+      ? {
+          status: "partial",
+          jobs: [{ id: "j1", title: "a", status: "running", started: true }],
+          unresolved: [{ title: "b", reason: "refused" }],
+        }
+      : {},
+  );
+  const result = await converseWithAssistant(
+    input({ transcript: "Finish the tests", maxToolCalls: 1, tools: handoffTools, execute }),
+  );
+  expect(run.mock.calls[3][0].prompt).toContain('its observed outcome is "partial"');
+  expect(result.reply).toContain("only part of the rest was taken");
+});
+
+it("never offers a cap handoff after an earlier unconfirmed change", async () => {
+  run
+    .mockResolvedValueOnce(pendingWrite)
+    .mockResolvedValueOnce(pendingWrite.replace("Next", "Other"))
+    .mockResolvedValueOnce(jobs("Finish tests"))
+    .mockResolvedValueOnce("not json");
+  const execute = vi.fn(async () => {
+    throw new Error("socket closed");
+  });
+  const result = await converseWithAssistant(
+    input({ transcript: "Rename it and finish", maxToolCalls: 1, tools: handoffTools, execute }),
+  );
+  expect(execute).toHaveBeenCalledOnce();
+  expect(run).toHaveBeenCalledTimes(3);
+  const summary = run.mock.calls[2][0].prompt as string;
+  expect(summary).not.toContain("exactly one durable handoff call remains");
+  expect(summary).toContain("has no confirmed result");
+  expect(summary).toContain("AVAILABLE FUNCTIONS: []");
+  expect(result.reply).toContain("couldn't be confirmed");
+  expect(result.reply).not.toMatch(/say "continue"/i);
+});
+
+it("never sends another handoff after an uncertain one, even with changed arguments", async () => {
+  run
+    .mockResolvedValueOnce(jobs("Fix login"))
+    .mockResolvedValueOnce(jobs("Fix login and logout"))
+    .mockResolvedValueOnce('{"type":"tool","name":"submit_work","args":{"text":"Fix login"}}')
+    .mockResolvedValueOnce(pendingWrite)
+    .mockResolvedValueOnce("not json");
+  const execute = vi.fn(async () => ({ status: "uncertain", next: "Check the Room." }));
+  const result = await converseWithAssistant(
+    input({
+      transcript: "Fix login",
+      maxToolCalls: 3,
+      tools: [...handoffTools, { name: "submit_work" }],
+      execute,
+    }),
+  );
+  // Only the first handoff reached the dispatcher; the cap offers nothing more.
+  expect(execute.mock.calls.map((call) => call[0])).toEqual(["give_jobs"]);
+  expect(run).toHaveBeenCalledTimes(5);
+  expect(run.mock.calls[2][0].prompt).toContain("earlier_handoff_unconfirmed");
+  expect(run.mock.calls[4][0].prompt).toContain('its observed outcome is "uncertain"');
+  expect(run.mock.calls[4][0].prompt).toContain("AVAILABLE FUNCTIONS: []");
+  expect(result.reply).toContain("couldn't confirm it was taken");
+});
+
+it("never offers a cap handoff after an earlier handoff failed", async () => {
+  run
+    .mockResolvedValueOnce(jobs("Fix login"))
+    .mockResolvedValueOnce(pendingWrite)
+    .mockResolvedValueOnce('{"type":"reply","text":"Bitmedi; devam et de."}');
+  const execute = vi.fn(async () => ({ status: "rejected", error: "Another job proposal." }));
+  const result = await converseWithAssistant(
+    input({ maxToolCalls: 1, tools: handoffTools, execute }),
+  );
+  expect(execute).toHaveBeenCalledOnce();
+  expect(run.mock.calls[2][0].prompt).not.toContain("exactly one durable handoff call remains");
+  expect(result.reply).toBe("Bitmedi; devam et de.");
+});
+
+it("never creates a quick note or automation as the cap handoff", async () => {
+  for (const quickAction of [
+    { kind: "note", title: "Rest", body: "remaining work" },
+    { kind: "automation", projectPath: "/project", name: "Rest", prompt: "remaining work" },
+  ]) {
+    run.mockReset();
+    run
+      .mockResolvedValueOnce('{"type":"tool","name":"app_context","args":{}}')
+      .mockResolvedValueOnce(pendingWrite)
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          type: "tool",
+          name: "give_jobs",
+          args: { jobs: [{ kind: "quick", title: "Rest", quickAction }] },
+        }),
+      )
+      .mockResolvedValueOnce("not json");
+    const execute = vi.fn(async () => ({ ok: true }));
+    const result = await converseWithAssistant(
+      input({ maxToolCalls: 1, tools: handoffTools, execute }),
+    );
+    expect(execute.mock.calls.map((call) => call[0])).toEqual(["app_context"]);
+    expect(result.reply).toContain("devam et");
+  }
 });
 
 it("falls back to a spoken limit notice when the summary call is unusable", async () => {

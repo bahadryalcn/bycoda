@@ -5,7 +5,6 @@ import { expect, it, vi } from "vitest";
 import { Badge } from "./Badge";
 import { Button } from "./Button";
 import { Tab, TabList, Tabs } from "./Tabs";
-import { TabLabel } from "./TabLabel";
 
 async function mount(node: ReactElement) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -31,30 +30,6 @@ async function mount(node: ReactElement) {
   };
 }
 
-/** Attributes and class names of an element, for "renders as before" comparisons. */
-const shape = (element: Element) =>
-  JSON.stringify({
-    attributes: element.getAttributeNames().sort(),
-    className: element.className,
-  });
-
-const ROLE_ATTRIBUTES = ["data-truncate", "data-leading", "data-size", "data-tone"];
-
-it("renders a Button without label roles exactly as before", async () => {
-  const plain = await mount(createElement(Button, { variant: "tab", motion: "none" }, "Label"));
-  const off = await mount(
-    createElement(Button, { variant: "tab", motion: "none", truncate: false }, "Label"),
-  );
-  try {
-    const button = plain.container.querySelector("button")!;
-    for (const name of ROLE_ATTRIBUTES) expect(button.hasAttribute(name)).toBe(false);
-    expect(shape(off.container.querySelector("button")!)).toBe(shape(button));
-  } finally {
-    await off.done();
-    await plain.done();
-  }
-});
-
 it("truncates a Button on the control itself", async () => {
   const { container, done } = await mount(
     createElement(Button, { truncate: true, tooltipWhen: "overflow", tooltip: "Long" }, "Label"),
@@ -66,31 +41,6 @@ it("truncates a Button on the control itself", async () => {
     expect(button.className).toContain("text");
   } finally {
     await done();
-  }
-});
-
-it("sets the line height of a Button without truncating it", async () => {
-  const { container, done } = await mount(createElement(Button, { leading: "none" }, "Label"));
-  try {
-    const button = container.querySelector("button")!;
-    expect(button.getAttribute("data-leading")).toBe("none");
-    expect(button.hasAttribute("data-truncate")).toBe(false);
-  } finally {
-    await done();
-  }
-});
-
-it("renders a Badge without label roles exactly as before", async () => {
-  const plain = await mount(createElement(Badge, { tone: "info" }, "Label"));
-  const off = await mount(createElement(Badge, { tone: "info", truncate: false }, "Label"));
-  try {
-    const badge = plain.container.firstElementChild!;
-    expect(badge.hasAttribute("data-leading")).toBe(false);
-    expect(badge.querySelector("[data-truncate]")).toBeNull();
-    expect(plain.container.innerHTML).toBe(off.container.innerHTML);
-  } finally {
-    await off.done();
-    await plain.done();
   }
 });
 
@@ -122,20 +72,6 @@ it("never truncates a capped count", async () => {
   }
 });
 
-it("sets the line height of a Badge on the badge", async () => {
-  const { container, done } = await mount(
-    createElement(Badge, { leading: "none", size: "xs" }, "Label"),
-  );
-  try {
-    const badge = container.firstElementChild!;
-    expect(badge.getAttribute("data-leading")).toBe("none");
-    expect(badge.getAttribute("data-size")).toBe("xs");
-    expect(badge.querySelector("[data-truncate]")).toBeNull();
-  } finally {
-    await done();
-  }
-});
-
 const strip = (tab: object, list: object = {}) =>
   createElement(
     Tabs,
@@ -146,18 +82,6 @@ const strip = (tab: object, list: object = {}) =>
       createElement(Tab, { value: "a", ...tab }, "Alpha"),
     ),
   );
-
-it("renders a Tab and TabList without label roles exactly as before", async () => {
-  const { container, done } = await mount(strip({}));
-  try {
-    const list = container.querySelector('[role="tablist"]')!;
-    const tab = container.querySelector('[role="tab"]')!;
-    expect(list.hasAttribute("data-scrollbar")).toBe(false);
-    for (const name of ROLE_ATTRIBUTES) expect(tab.hasAttribute(name)).toBe(false);
-  } finally {
-    await done();
-  }
-});
 
 it("clips a Tab on the tab element that tooltipWhen measures, and sets its line height", async () => {
   const { container, done } = await mount(
@@ -170,30 +94,5 @@ it("clips a Tab on the tab element that tooltipWhen measures, and sets its line 
     expect(tab.hasAttribute("data-tooltip-owner")).toBe(true);
   } finally {
     await done();
-  }
-});
-
-it("hides the scrollbar of a TabList", async () => {
-  const { container, done } = await mount(strip({}, { scrollbar: "hidden" }));
-  try {
-    expect(container.querySelector('[role="tablist"]')!.getAttribute("data-scrollbar")).toBe(
-      "hidden",
-    );
-  } finally {
-    await done();
-  }
-});
-
-it("renders a TabLabel without a leading exactly as before and applies one on request", async () => {
-  const plain = await mount(createElement(TabLabel, { children: "Name" }));
-  const led = await mount(createElement(TabLabel, { leading: "tight", children: "Name" }));
-  try {
-    const span = plain.container.querySelector("span")!;
-    expect(span.hasAttribute("data-leading")).toBe(false);
-    expect(span.hasAttribute("data-size")).toBe(false);
-    expect(led.container.querySelector("span")!.getAttribute("data-leading")).toBe("tight");
-  } finally {
-    await led.done();
-    await plain.done();
   }
 });

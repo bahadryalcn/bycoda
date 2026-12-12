@@ -70,6 +70,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("keeps same-text retries separate when they carry different files", () => {
+  const file = {
+    id: "a",
+    name: "test.png",
+    size: 1,
+    mimeType: "image/png",
+    kind: "image" as const,
+  };
+  const first = { ...begin(), attachments: [file] };
+  const second = { ...begin(), attachments: [{ ...file, id: "b" }] };
+  expect(keepTask(first, "Offline", false)).toBe(true);
+  expect(hasKeptTask(second)).toBe(false);
+  expect(keepTask(second, "Offline", false)).toBe(true);
+  expect(
+    list()
+      .map(({ turn }) => turn.attachments[0].id)
+      .sort(),
+  ).toEqual(["a", "b"]);
+});
+
 it("keeps the text with its chat and reason, also after a restart", async () => {
   expect(keepTask(begin(), "The Host is away", false)).toBe(true);
   expect(list()).toMatchObject([{ turn: { text: "/task Fix it" }, reason: "The Host is away" }]);

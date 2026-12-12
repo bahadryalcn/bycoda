@@ -370,4 +370,20 @@ describe("voice workspace inspect tools", () => {
     for (const secret of ["sk-secret", "Bearer", "--token", "config.toml", "/usr/bin"])
       expect(text).not.toContain(secret);
   });
+
+  it("supports explicit visible projectPath for workspace.mcp.status and rejects locked projects", async () => {
+    const mcp = vi.fn(async (_projectPath?: string) => ({ servers: [] }));
+    const { execute } = setup({ mcp });
+    expect(await execute("workspace.mcp.status", { projectPath: "/project" })).toMatchObject({
+      status: "completed",
+      servers: [],
+    });
+    expect(mcp).toHaveBeenCalledWith("/project");
+    mcp.mockClear();
+    expect(await execute("workspace.mcp.status", { projectPath: "/locked" })).toMatchObject({
+      status: "rejected",
+      error: expect.stringContaining("locked"),
+    });
+    expect(mcp).not.toHaveBeenCalled();
+  });
 });

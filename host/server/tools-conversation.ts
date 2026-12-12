@@ -96,6 +96,7 @@ import { hubGatewayTools } from "../mcp/hub/external-tools";
 import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/http/grant-scope";
 import { readHarnessSkill, searchHarnessSkills } from "../skills/harness-skills";
 import type { ServerBindings } from "./bindings";
+import { currentWorkFiles, validateWorkFiles } from "../attachments/work-attachments";
 import type { HttpToolRequest } from "./http-tool-context";
 import { hostDegradedSince } from "./support";
 import { handleAssistantThreadTools } from "./tools-assistant-thread";
@@ -104,6 +105,7 @@ export async function dispatchConversationTools(
     ServerBindings,
     | "conversationAccess"
     | "engine"
+    | "attachmentOwnership"
     | "projectSessionList"
     | "localSessionReference"
     | "models"
@@ -196,7 +198,20 @@ export async function dispatchConversationTools(
           ? originalArgs.machineId
           : undefined;
       const listedArgs = conversationListArguments(action, originalArgs);
-      const args = sshMachine ? sshMachineArguments(action, listedArgs, sshMachine) : listedArgs;
+      let args = sshMachine ? sshMachineArguments(action, listedArgs, sshMachine) : listedArgs;
+      let workAttachments: ReturnType<typeof currentWorkFiles> | undefined;
+      if (args.includeAttachments !== undefined) {
+        args = { ...args };
+        delete args.includeAttachments;
+        if (originalArgs.includeAttachments === true) {
+          const source = await dependencies.featureSession(boundPrincipal.sessionId);
+          if (source.projectId !== boundPrincipal.projectId)
+            throw new Error("Session belongs to another project.");
+          workAttachments = currentWorkFiles(source.session.blocks);
+          await validateWorkFiles(dependencies, { attachments: workAttachments });
+          if (!action.startsWith("crews.")) args.attachments = workAttachments;
+        }
+      }
       const deviceCalls = () => sourceCalls(dependencies.deviceHost, sshMachine);
       const scopedDeviceAuthorized = async () => {
         const current = await dependencies.conversationAccess.principalForToken(request.token);
@@ -361,7 +376,13 @@ export async function dispatchConversationTools(
           (await dependencies.featureMeta(boundPrincipal.sessionId)).session.modelSettings,
         );
       else if (action.startsWith("crews."))
-        request.result = await dependencies.crews.call(action, args, projectId, boundPrincipal);
+        request.result = await dependencies.crews.call(
+          action,
+          args,
+          projectId,
+          boundPrincipal,
+          workAttachments,
+        );
       else if (isRuntimeReadConversationTool(action))
         request.result = await dependencies.conversationRuntimeReads.call(
           action,
@@ -893,6 +914,7 @@ export async function dispatchConversationTools(
               helpers: choices.helpers,
               execution: {
                 harness: own.harness,
+                ...(workAttachments ? { attachments: workAttachments } : {}),
                 providerAccountId: own.providerAccountId,
                 model: own.model,
                 modelSettings: own.modelSettings,

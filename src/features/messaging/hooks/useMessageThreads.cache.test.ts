@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { syncMessagingAccounts, threadListCache } from "../model/messagingCache";
 import type { MessageThread, MessagingAccount } from "../model/messagingTypes";
-import { useMessageThreads } from "./useMessageThreads";
+import { MESSAGES_REFRESH_INTERVAL_MS, useMessageThreads } from "./useMessageThreads";
 
 const list = vi.hoisted(() => vi.fn());
 const forget = vi.hoisted(() => vi.fn());
@@ -59,6 +59,60 @@ afterEach(() => {
   setLockedGroups([]);
   syncMessagingAccounts([]);
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("reuses a successful empty list across ten switches and shares its stale refresh", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  list.mockReset().mockResolvedValue([]);
+  const accounts = [account("warm")];
+  let result!: ReturnType<typeof useMessageThreads>;
+  function Probe({ active }: { active: boolean }) {
+    result = useMessageThreads(accounts, "slack", active);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  const concurrent = createRoot(document.createElement("div"));
+  const show = (active = false) => act(async () => root.render(createElement(Probe, { active })));
+  try {
+    await show();
+    for (let i = 0; i < 10; i += 1) {
+      await act(async () => root.render(null));
+      await show();
+      expect(result.loaded).toBe(true);
+      expect(result.threads).toEqual([]);
+      expect(result.loading).toBe(false);
+    }
+    expect(list).toHaveBeenCalledTimes(1);
+    await act(async () => result.refresh());
+    expect(list).toHaveBeenCalledTimes(2);
+    const lastSuccess = threadListCache.get("warm")?.successAt;
+
+    await act(async () => vi.advanceTimersByTimeAsync(MESSAGES_REFRESH_INTERVAL_MS));
+    let fail!: (error: Error) => void;
+    list.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    await show(true);
+    await act(async () => concurrent.render(createElement(Probe, { active: true })));
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(result.loaded).toBe(true);
+    await act(async () => fail(new Error("offline")));
+    expect(threadListCache.get("warm")?.successAt).toBe(lastSuccess);
+    expect(result.loaded).toBe(true);
+    expect(result.failures[0]?.error).toBe("offline");
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(list).toHaveBeenCalledTimes(3);
+  } finally {
+    await act(async () => {
+      root.unmount();
+      concurrent.unmount();
+    });
+  }
 });
 
 it("discards a reply that lands after its account was removed", async () => {

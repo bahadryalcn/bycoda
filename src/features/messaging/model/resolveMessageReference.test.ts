@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { resolveMessageReference } from "./resolveMessageReference";
 import { listMessagingAccounts } from "./messagingApi";
+import { dropMessagingAccount, isAccountLive } from "./messagingCache";
 import type { MessageThreadReference } from "../../../shared/model/integrationLinks";
 import type { MessagingAccount } from "./messagingTypes";
 
@@ -54,4 +55,13 @@ it("discards account results after a tab closes", async () => {
   await expect(resolveMessageReference(target, abort.signal)).rejects.toMatchObject({
     name: "AbortError",
   });
+});
+
+it("does not let an outstanding linked authorization restore a revoked account", async () => {
+  vi.mocked(listMessagingAccounts).mockImplementationOnce(async () => {
+    dropMessagingAccount(account.id);
+    return [account];
+  });
+  await expect(resolveMessageReference(target, new AbortController().signal)).rejects.toThrow();
+  expect(isAccountLive(account.id)).toBe(false);
 });

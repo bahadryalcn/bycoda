@@ -32,7 +32,7 @@ export function SessionsTab({ snapshot }: { snapshot: AssistantSnapshot }) {
             projects={projects}
             environmentId={environmentId}
             query={query}
-            onSettings={() => setSettings(true)}
+            onSettings={() => setSettings("access")}
             onOpenSession={onOpenSession}
           />
           <AssistantSessions

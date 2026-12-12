@@ -587,6 +587,7 @@ export async function handleSessionsRpc(
                 request.tokenHash,
                 request.params.clientId,
                 request.params.inbox,
+                request.thisComputer,
               ),
             { jobs: [], acked: [] },
             { name: "desktopLive.inbox", owner: beatOwner },

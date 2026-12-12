@@ -9,7 +9,7 @@ import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { JsonViewer } from "../../../../shared/ui/JsonViewer";
 import { LoadingText } from "../../../../shared/ui/LoadingText";
-import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { Modal, ModalActions } from "../../../../shared/ui/Modal";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Text } from "../../../../shared/ui/Text";
@@ -187,7 +187,9 @@ export function ContentProgramReview({
       }}
       footer={footer}
     >
-      {detail.isPending ? <Skeleton label={t("Loading…")} lines={4} /> : null}
+      {detail.isPending ? (
+        <SkeletonList label={t("Loading…")} rows={3} lines={1} density="compact" trailing="text" />
+      ) : null}
       {detail.error ? (
         <InlineError
           details={redactDiagnosticText(detail.error.message)}
@@ -209,7 +211,9 @@ export function ContentProgramReview({
               {program.totalPosts ?? t("Unlimited")}
             </DescriptionItem>
           </DescriptionList>
-          {preview.isLoading ? <Skeleton label={t("Loading…")} lines={3} /> : null}
+          {preview.isLoading ? (
+            <SkeletonList label={t("Loading…")} heading rows={3} lines={1} density="compact" />
+          ) : null}
           {preview.error ? (
             <InlineError
               details={redactDiagnosticText(preview.error.message)}

@@ -24,6 +24,22 @@ export const DICTATION_ENGINES: readonly DictationEngine[] = [
   "xai",
   "openrouter",
 ];
+/** How the dictation shortcut starts and stops recording. */
+export type DictationMode = "hold" | "tap" | "pushToTalk";
+export const DICTATION_MODES: readonly DictationMode[] = ["hold", "tap", "pushToTalk"];
+/** Where dictation delivers text when started outside a bycoda message box. */
+export type DictationDestination = "session" | "copy" | "insert";
+export const DICTATION_DESTINATIONS: readonly DictationDestination[] = [
+  "session",
+  "copy",
+  "insert",
+];
+/** When the floating Windows dictation indicator is shown. */
+export type DictationIsland = "auto" | "always";
+export const DICTATION_ISLANDS: readonly DictationIsland[] = ["auto", "always"];
+/** Screen edge where the floating Windows dictation indicator appears. */
+export type DictationIslandPosition = "top" | "bottom";
+export const DICTATION_ISLAND_POSITIONS: readonly DictationIslandPosition[] = ["top", "bottom"];
 
 export type DictationDictionaryEntry = {
   term: string;
@@ -64,6 +80,18 @@ export type VoiceSettings = {
   compact: boolean;
   enabled: boolean;
   dictationEnabled: boolean;
+  /** Opt-in (Windows desktop): listen for the dictation shortcut outside bycoda. */
+  dictationGlobal: boolean;
+  /** How the dictation shortcut starts and stops recording. */
+  dictationMode: DictationMode;
+  /** Opt-in: in push-to-talk mode, send on release in an eligible bycoda chat; off leaves draft. */
+  dictationSendOnRelease: boolean;
+  /** Where dictation delivers text when started outside bycoda. */
+  dictationDestination: DictationDestination;
+  /** When the floating Windows dictation indicator is shown. */
+  dictationIsland: DictationIsland;
+  /** Screen edge where the floating Windows dictation indicator appears. */
+  dictationIslandPosition: DictationIslandPosition;
   /** How long the dictation key must be held before dictation turns on. */
   dictationHoldMs: number;
   dictationLocalModelPath: string;
@@ -98,6 +126,12 @@ const defaults: VoiceSettings = {
   compact: false,
   enabled: false,
   dictationEnabled: false,
+  dictationGlobal: false,
+  dictationMode: "hold",
+  dictationSendOnRelease: false,
+  dictationDestination: "session",
+  dictationIsland: "auto",
+  dictationIslandPosition: "top",
   dictationHoldMs: 600,
   dictationLocalModelPath: "",
   dictationDictionary: [],
@@ -127,7 +161,9 @@ const defaults: VoiceSettings = {
 /** Values a voice setting returns to with its Restore default action. */
 export const VOICE_SETTINGS_DEFAULTS: Readonly<VoiceSettings> = defaults;
 /** Short enough to feel quick, long enough to tell a hold from an ordinary key press. */
-export const DICTATION_HOLD_TIMES: readonly number[] = [200, 300, 400, 600, 800, 1000];
+export const DICTATION_HOLD_TIMES: readonly number[] = [
+  200, 300, 400, 600, 800, 1000, 1200, 1500, 2000,
+];
 function wakePhraseField(key: "wakePhrase" | "sleepPhrase", raw: unknown) {
   const text = typeof raw === "string" ? raw.trim() : "";
   return text.length >= WAKE_PHRASE_LIMITS.min && text.length <= WAKE_PHRASE_LIMITS.max
@@ -170,6 +206,20 @@ export function normalizeVoiceSettings(value: VoiceSettings): VoiceSettings {
       typeof value?.dictationEnabled === "boolean"
         ? value.dictationEnabled
         : value?.enabled === true,
+    dictationGlobal: value?.dictationGlobal === true,
+    dictationMode: DICTATION_MODES.includes(value?.dictationMode)
+      ? value.dictationMode
+      : defaults.dictationMode,
+    dictationSendOnRelease: value?.dictationSendOnRelease === true,
+    dictationDestination: DICTATION_DESTINATIONS.includes(value?.dictationDestination)
+      ? value.dictationDestination
+      : defaults.dictationDestination,
+    dictationIsland: DICTATION_ISLANDS.includes(value?.dictationIsland)
+      ? value.dictationIsland
+      : defaults.dictationIsland,
+    dictationIslandPosition: DICTATION_ISLAND_POSITIONS.includes(value?.dictationIslandPosition)
+      ? value.dictationIslandPosition
+      : defaults.dictationIslandPosition,
     dictationHoldMs: DICTATION_HOLD_TIMES.includes(value?.dictationHoldMs)
       ? value.dictationHoldMs
       : defaults.dictationHoldMs,

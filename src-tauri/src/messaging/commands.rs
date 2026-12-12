@@ -1,4 +1,5 @@
 use super::oauth::{self, BrowserPoll, BrowserStart};
+use super::snapshots::{self, CachedPage, CachedThreads};
 use super::store::{valid_id, Store, STORE_LOCK};
 use super::types::{
     now_ms, Account, AccountView, DevicePoll, DeviceStart, MailDraft, Message, MessagePage,
@@ -10,6 +11,9 @@ use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+
+#[path = "idle.rs"]
+pub(crate) mod idle;
 
 const DEFAULT_THREAD_LIMIT: usize = 50;
 const MAX_THREAD_LIMIT: usize = 200;
@@ -199,8 +203,9 @@ pub async fn messaging_list_accounts(app: AppHandle) -> Result<Vec<AccountView>,
     blocking(move || {
         let store = store(&app)?;
         let _guard = STORE_LOCK.lock().map_err(|_| "Messaging store is busy.")?;
-        store
-            .accounts()?
+        let accounts = store.accounts()?;
+        snapshots::purge_orphans(&store, &accounts);
+        accounts
             .iter()
             .map(|account| Ok(view(account, store.secret(&account.id)?.is_some())))
             .collect()
@@ -287,7 +292,9 @@ pub async fn messaging_save_account(
             return Err("This mailbox is already connected. Edit its existing account.".into());
         }
         // Before the first write, so previews are gone even if a later write fails.
+        idle::forget(Some(&account.id));
         email::forget_previews(Some(&account.id));
+        snapshots::purge(&store, Some(&account.id));
         store.write_secret(&account.id, &secret)?;
         accounts.retain(|stored| stored.id != account.id);
         accounts.push(account.clone());
@@ -329,17 +336,74 @@ pub async fn messaging_remove_account(app: AppHandle, account_id: String) -> Res
         let _guard = STORE_LOCK.lock().map_err(|_| "Messaging store is busy.")?;
         let mut accounts = store.accounts()?;
         accounts.retain(|account| account.id != account_id);
+        idle::forget(Some(&account_id));
         email::forget_previews(Some(&account_id));
+        snapshots::purge(&store, Some(&account_id));
         store.write_accounts(&accounts)?;
         store.delete_secret(&account_id)
     })
     .await
 }
 
-/// Forgets the list previews of one account, or of all accounts (for example after a lock).
+/// Forgets the list previews and protected snapshots of one account, or of all accounts (for
+/// example after a lock). Both fences advance before this returns, so late writes are dropped.
 #[tauri::command]
-pub fn messaging_forget_previews(account_id: Option<String>) {
+pub async fn messaging_forget_previews(
+    app: AppHandle,
+    account_id: Option<String>,
+) -> Result<(), String> {
+    if let Some(id) = &account_id {
+        valid_id(id)?;
+    }
+    idle::forget(account_id.as_deref());
     email::forget_previews(account_id.as_deref());
+    blocking(move || {
+        snapshots::purge(&store(&app)?, account_id.as_deref());
+        Ok(())
+    })
+    .await
+}
+
+/// The protected snapshot of an email account's list, shown while the network read runs or
+/// when it fails. None when there is none, the account changed or protection is unavailable.
+#[tauri::command]
+pub async fn messaging_cached_threads(
+    app: AppHandle,
+    account_id: String,
+    account_revision: u64,
+) -> Result<Option<CachedThreads>, String> {
+    valid_id(&account_id)?;
+    blocking(move || {
+        Ok(snapshots::cached_threads(
+            &store(&app)?,
+            &account_id,
+            account_revision,
+        ))
+    })
+    .await
+}
+
+/// The protected snapshot of a conversation's newest page, under the same rules as the list.
+#[tauri::command]
+pub async fn messaging_cached_thread(
+    app: AppHandle,
+    account_id: String,
+    account_revision: u64,
+    thread_id: String,
+) -> Result<Option<CachedPage>, String> {
+    valid_id(&account_id)?;
+    if thread_id.is_empty() || thread_id.len() > MAX_CURSOR_BYTES {
+        return Ok(None);
+    }
+    blocking(move || {
+        Ok(snapshots::cached_page(
+            &store(&app)?,
+            &account_id,
+            account_revision,
+            &thread_id,
+        ))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -347,21 +411,41 @@ pub async fn messaging_list_threads(
     app: AppHandle,
     account_id: String,
     limit: Option<usize>,
+    account_revision: Option<u64>,
 ) -> Result<Vec<Thread>, String> {
     let limit = limit
         .unwrap_or(DEFAULT_THREAD_LIMIT)
         .clamp(1, MAX_THREAD_LIMIT);
     // Before any waiting: a clear from now on must keep this load from saving its previews.
     let previews_version = email::previews_version();
+    let store = store(&app)?;
+    let fence = snapshots::fence(&store, &account_id);
     blocking(move || {
-        with_account(&app, &account_id, None, |account, secret| {
-            match account.provider {
-                Provider::Email => email::list_threads(account, secret, limit, previews_version),
-                Provider::Slack => slack::list_threads(account, secret, limit),
-                Provider::Discord => discord::list_threads(account, secret, limit),
-                Provider::Teams => teams::list_threads(account, secret, limit),
-            }
-        })
+        valid_id(&account_id)?;
+        let (threads, account) =
+            with_stored_account(&store, &account_id, account_revision, |account, secret| {
+                let threads = match account.provider {
+                    Provider::Email => {
+                        snapshots::resume_mailbox(&store, account, previews_version);
+                        email::list_threads(account, secret, limit, previews_version)
+                    }
+                    Provider::Slack => {
+                        let cached =
+                            snapshots::cached_threads(&store, &account.id, account.updated_at);
+                        slack::refresh_threads(
+                            account,
+                            secret,
+                            limit,
+                            cached.as_ref().map_or(&[], |list| list.threads.as_slice()),
+                        )
+                    }
+                    Provider::Discord => discord::list_threads(account, secret, limit),
+                    Provider::Teams => teams::list_threads(account, secret, limit),
+                }?;
+                Ok((threads, account.clone()))
+            })?;
+        snapshots::save_threads(&store, &account, fence, &threads);
+        Ok(threads)
     })
     .await
 }
@@ -381,16 +465,28 @@ pub async fn messaging_thread_messages(
     {
         return Err("This conversation page is invalid. Reload the conversation.".into());
     }
+    let store = store(&app)?;
+    let fence = snapshots::fence(&store, &account_id);
     blocking(move || {
-        with_account(&app, &account_id, account_revision, |account, secret| {
-            let before = before.as_deref();
-            match account.provider {
-                Provider::Email => email::thread_messages(account, secret, &thread_id, before),
-                Provider::Slack => slack::thread_messages(account, secret, &thread_id, before),
-                Provider::Discord => discord::thread_messages(account, secret, &thread_id, before),
-                Provider::Teams => teams::thread_messages(account, secret, &thread_id, before),
-            }
-        })
+        valid_id(&account_id)?;
+        let (page, account) =
+            with_stored_account(&store, &account_id, account_revision, |account, secret| {
+                let before = before.as_deref();
+                let page = match account.provider {
+                    Provider::Email => email::thread_messages(account, secret, &thread_id, before),
+                    Provider::Slack => slack::thread_messages(account, secret, &thread_id, before),
+                    Provider::Discord => {
+                        discord::thread_messages(account, secret, &thread_id, before)
+                    }
+                    Provider::Teams => teams::thread_messages(account, secret, &thread_id, before),
+                }?;
+                Ok((page, account.clone()))
+            })?;
+        // Only the newest page is kept: it is what a reopened conversation shows first.
+        if before.is_none() {
+            snapshots::save_page(&store, &account, fence, &thread_id, &page);
+        }
+        Ok(page)
     })
     .await
 }
@@ -399,6 +495,7 @@ pub async fn messaging_thread_messages(
 pub async fn messaging_reply(
     app: AppHandle,
     account_id: String,
+    account_revision: Option<u64>,
     thread_id: String,
     body: String,
     request_id: String,
@@ -407,7 +504,7 @@ pub async fn messaging_reply(
     blocking(move || {
         let body = validate_body(&body, mail.as_ref())?;
         let key = format!("reply\u{0}{account_id}\u{0}{thread_id}\u{0}{request_id}");
-        with_account(&app, &account_id, None, |account, secret| {
+        with_account(&app, &account_id, account_revision, |account, secret| {
             send_once(key, &request_id, || {
                 if mail.is_some() && account.provider != Provider::Email {
                     return Err("Choose an email account for this message.".into());

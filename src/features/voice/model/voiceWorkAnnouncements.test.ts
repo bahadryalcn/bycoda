@@ -34,10 +34,17 @@ describe("work ended wording", () => {
   });
   it("announces a session that needs the owner", () => {
     const waiting = voiceWorkEnded(entry({ progress: "waiting" }));
+    expect(waiting.data).toContain("started needs input");
     expect(waiting.data).toContain('"result":"needs your input"');
     expect(waiting.speech).toMatch(/^Needs your input:/u);
     expect(waiting.id).toBe("w1:waiting");
     expect(waiting.keys).toEqual(["s1:waiting"]);
+  });
+  it("keeps a batch announcement independent of followed session receipts", () => {
+    expect(
+      voiceWorkEnded(entry({ progress: "failed", sessionIds: ["s1", "s2"] })).keys,
+    ).toBeUndefined();
+    expect(voiceWorkEnded(entry({ progress: "waiting", jobIds: ["j1"] })).keys).toBeUndefined();
   });
 });
 

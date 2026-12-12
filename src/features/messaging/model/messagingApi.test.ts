@@ -1,6 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { listMessageThreads, listThreadMessages } from "./messagingApi";
-import { dropAllMessagingCaches, syncMessagingAccounts } from "./messagingCache";
+import {
+  dropAllMessagingCaches,
+  syncMessagingAccounts,
+  threadListCache,
+  threadPageCache,
+  isAccountLive,
+} from "./messagingCache";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -62,6 +68,28 @@ it("keeps previews after an ordinary load", async () => {
   await load;
   await flush();
   expect(commands()).toEqual(["messaging_list_threads"]);
+});
+
+it("purges content after revoked consent without removing the account", async () => {
+  threadListCache.set("a", { threads: [], loaded: true, error: null });
+  const key = JSON.stringify(["a", "thread"]);
+  threadPageCache.set(key, { messages: [], earlier: null });
+  const load = listMessageThreads("a");
+  finish.reject(new Error("Google sign-in expired. Reconnect this account."));
+  await expect(load).rejects.toThrow("Reconnect");
+  await flush();
+  expect(threadListCache.get("a")?.error).toContain("Reconnect");
+  expect(threadPageCache.has(key)).toBe(false);
+  expect(isAccountLive("a")).toBe(true);
+  expect(commands()).toContain("messaging_forget_previews");
+});
+
+it("purges a newest-page snapshot when the read outlives a lock", async () => {
+  const load = listThreadMessages("a", "e:abcd");
+  dropAllMessagingCaches();
+  await load;
+  await flush();
+  expect(commands()).toEqual(["messaging_thread_messages", "messaging_forget_previews"]);
 });
 
 it("binds a linked read to the requested account revision, including older pages", async () => {

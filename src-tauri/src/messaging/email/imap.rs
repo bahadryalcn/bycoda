@@ -323,7 +323,7 @@ impl Imap {
         }
     }
 
-    fn has_capability(&self, name: &str) -> bool {
+    pub(super) fn has_capability(&self, name: &str) -> bool {
         self.capabilities
             .iter()
             .any(|cap| cap.eq_ignore_ascii_case(name))
@@ -523,6 +523,55 @@ impl Imap {
             ));
         }
         Ok(fetched)
+    }
+
+    pub(super) fn cancellation_socket(&self) -> Result<std::net::TcpStream, String> {
+        self.conn.cancellation_socket()
+    }
+
+    /// One bounded IDLE wait. The caller drops the dedicated socket on timeout or cancellation.
+    pub(super) fn wait_for_change(&mut self) -> Result<bool, String> {
+        if !self.has_capability("IDLE") {
+            return Ok(false);
+        }
+        self.tag += 1;
+        let tag = format!("A{}", self.tag);
+        self.conn.write_all(format!("{tag} IDLE\r\n").as_bytes())?;
+        let mut ready = false;
+        let mut changed = false;
+        let mut done = false;
+        for _ in 0..1024 {
+            let line = self.conn.read_line(MAX_LINE)?;
+            if let Some(response) = parse_tagged(&line, &tag) {
+                return Ok(done && response.ok);
+            }
+            if line.starts_with(b"+") && !ready {
+                ready = true;
+                self.conn.idle_timeout(true);
+            } else if line.starts_with(b"* ") {
+                let text = String::from_utf8_lossy(&line);
+                let mut words = text.split_ascii_whitespace().skip(1);
+                let first = words.next().unwrap_or_default();
+                if first.eq_ignore_ascii_case("BYE") || literal_len(&line).is_some() {
+                    return Err("Mailbox stopped sending updates.".into());
+                }
+                if first.parse::<u32>().is_ok()
+                    && words.next().is_some_and(|event| {
+                        ["EXISTS", "EXPUNGE", "FETCH"]
+                            .iter()
+                            .any(|kind| event.eq_ignore_ascii_case(kind))
+                    })
+                {
+                    changed = true;
+                }
+            }
+            if ready && changed && !done {
+                self.conn.idle_timeout(false);
+                self.conn.write_all(b"DONE\r\n")?;
+                done = true;
+            }
+        }
+        Err("Too many mailbox updates.".into())
     }
 
     pub(super) fn logout(mut self) {

@@ -6,6 +6,7 @@ import {
   ModelSettingsSchema,
   SessionProviderSchema,
   SessionRuntimeModeSchema,
+  WorkAttachmentsSchema,
 } from "./session-commands";
 
 /** Largest distance a one-time (`once`) automation may be scheduled ahead. */
@@ -64,6 +65,7 @@ export const RecipeStepSchema = z.discriminatedUnion("kind", [
     kind: z.literal("task"),
     title: z.string().min(1).max(200),
     request: z.string().min(1).max(32_000),
+    attachments: WorkAttachmentsSchema.optional(),
     /** Absent steps follow the recipe's own choice. */
     executor: WorkExecutorSchema.optional(),
     helpers: WorkHelpersSchema.optional(),
@@ -105,6 +107,7 @@ export const RecipeStopSchema = z.strictObject({
 });
 /** The settings an instance uses, copied when it starts so edits do not change a running instance. */
 export const RecipeInstanceConfigSchema = z.strictObject({
+  attachments: WorkAttachmentsSchema.optional(),
   projectId: z.string(),
   harness: SessionProviderSchema,
   providerAccountId: z.string().optional(),
@@ -148,6 +151,7 @@ const editable = {
   id: z.string(),
   name: z.string(),
   prompt: z.string(),
+  attachments: WorkAttachmentsSchema.optional(),
   projectId: z.string(),
   harness: SessionProviderSchema,
   providerAccountId: z.string().min(1).max(200).optional(),
@@ -241,6 +245,13 @@ const metadata = {
 // and compares only parsed editable fields for expectedConfiguration CAS.
 export const AutomationConfigurationSchema = z.strictObject({ ...editable, ...metadata });
 export const AutomationSavePayloadSchema = AutomationConfigurationSchema.extend({
+  // Save-only hints. Names on the wire remain usable even without a title provider.
+  autoTitles: z
+    .strictObject({
+      name: z.boolean().optional(),
+      steps: z.array(stepId).max(20).optional(),
+    })
+    .optional(),
   expectedAbsent: z.boolean().optional(),
   nativeMigration: NativeAutomationMigrationSchema.optional(),
   expectedConfiguration: AutomationConfigurationSchema.optional(),
@@ -287,6 +298,11 @@ export const AutomationsPreviewParamsSchema = z.strictObject({
 });
 export const AutomationsSaveParamsSchema = z.strictObject({
   automation: AutomationSavePayloadSchema,
+  sourceSessionId: z.string().min(1).optional(),
+});
+export const AutomationsStopRunParamsSchema = z.strictObject({
+  automationId: z.string().min(1),
+  runId: z.string().min(1),
 });
 export const AutomationsIdParamsSchema = z.strictObject({ automationId: z.string() });
 export const AutomationsDecideParamsSchema = z.strictObject({

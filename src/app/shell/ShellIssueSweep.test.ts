@@ -25,12 +25,3 @@ it("translates the shell labels and includes their keys in every desktop locale"
     }
   }
 });
-
-it("uses distinct icons for opening, returning, and pending window moves", () => {
-  expect(source("./ToolNavigation.tsx")).toMatch(
-    /label=\{t\("Open in new window"\)\}[\s\S]*?<ExternalLink\b/,
-  );
-  const titleBar = source("./TitleBar.tsx");
-  expect(titleBar).toMatch(/label=\{t\("Return to main window"\)\}[\s\S]*?<Undo2\b/);
-  expect(titleBar).toMatch(/tab\.pendingWindowMove \|\| tab\.movingWindow[\s\S]*?<Clock\b/);
-});

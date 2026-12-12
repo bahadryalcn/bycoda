@@ -6,7 +6,7 @@ import { gitBlame } from "../../../platform/tauri/fs";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useGitResource } from "../hooks/useGitResource";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
 import { formatAbsoluteTime, formatRelativeTime } from "../model/gitGraphDisplay";
 import { GitFeedback } from "./GitFeedback";
@@ -46,9 +46,7 @@ export function GitCommitBlameView({
           onRetry={resource.refresh}
         />
       ) : null}
-      {resource.loading && !resource.data ? (
-        <Skeleton label={t("Loading…")} lines={4} className="px-3 py-2" />
-      ) : null}
+      {resource.loading && !resource.data ? <LoadingText inset="row" /> : null}
       {!sha ? <EmptyState size="inline" inset="row" description={t("No commits yet")} /> : null}
       <Text
         as="div"

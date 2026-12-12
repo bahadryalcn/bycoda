@@ -79,6 +79,31 @@ async function setup() {
 }
 
 describe("host stewards", () => {
+  it("preserves scan and task files on older clients and accepts an explicit removal", async () => {
+    const { stewards, input, tasks, taskInput } = await setup();
+    const attachments = [
+      {
+        id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+        name: "target.png",
+        kind: "image",
+        mimeType: "image/png",
+        size: 128,
+      },
+    ];
+    const { attachments: _scanFiles, ...scan } = await stewards.save(input({ attachments }));
+    const { attachments: _taskFiles, ...task } = await tasks.save(taskInput({ attachments }));
+    await expect(
+      tasks.save(taskInput({ attachments: [], expectedConfiguration: task })),
+    ).rejects.toThrow("Configuration changed");
+    expect(
+      (await stewards.save(input({ focus: "Updated", expectedConfiguration: scan }))).attachments,
+    ).toEqual(attachments);
+    expect(
+      (await tasks.save(taskInput({ title: "Updated", expectedConfiguration: task }))).attachments,
+    ).toEqual(attachments);
+    expect((await stewards.save(input({ attachments: [] }))).attachments ?? []).toEqual([]);
+    expect((await tasks.save(taskInput({ attachments: [] }))).attachments ?? []).toEqual([]);
+  });
   it("accepts only one concurrent edit of the same configuration", async () => {
     const f = await setup();
     const opening = await f.stewards.save(f.input({ enabled: false }));

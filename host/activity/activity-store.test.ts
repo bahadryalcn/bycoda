@@ -10,7 +10,7 @@ import {
   setMinute,
 } from "@bycoda/account-contracts/activity";
 import { handleActivityRpc } from "./activity-rpc";
-import { ACTIVITY_HISTORY_DAYS, ActivityService } from "./activity-store";
+import { ActivityService } from "./activity-store";
 
 let directory: string;
 beforeEach(() => {
@@ -125,24 +125,22 @@ describe("activity store", () => {
     ).toBe(1);
   });
 
-  it("drops days older than the history window", async () => {
+  it("drops days older than the history window and keeps its first day", async () => {
     const service = new ActivityService(directory);
-    await service.recordMinutes({
-      date: "2025-01-01",
-      timeZone: zone,
-      minutes: map(1),
-    });
+    const daysBefore = (count: number) =>
+      new Date(Date.UTC(2026, 10, 8) - count * 86_400_000).toISOString().slice(0, 10);
+    for (const date of [daysBefore(401), daysBefore(400)])
+      await service.recordMinutes({ date, timeZone: zone, minutes: map(1) });
     await service.recordMinutes({
       date: "2026-11-08",
       timeZone: zone,
       minutes: map(1),
     });
-    expect(ACTIVITY_HISTORY_DAYS).toBe(400);
     const days = await service.listDays({
       from: "2020-01-01",
       to: "2030-01-01",
     });
-    expect(days.map((day) => day.date)).toEqual(["2026-11-08"]);
+    expect(days.map((day) => day.date)).toEqual([daysBefore(400), "2026-11-08"]);
   });
 
   it("rejects malformed records at the boundary", async () => {

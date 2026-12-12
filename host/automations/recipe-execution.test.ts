@@ -108,6 +108,83 @@ it("creates one task per step exactly once and survives repeated ticks and a res
   await automations.close();
 });
 
+it("rejects uploads on text-only Room jobs before recording an automation", async () => {
+  const f = await setup();
+  const { automations } = boot(f);
+  try {
+    await expect(
+      automations.save(
+        recipeInput(f, {
+          projectId: "",
+          isolate: undefined,
+          recipe: undefined,
+          prompt: "Read the design",
+          attachments: [
+            {
+              id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+              name: "target.png",
+              kind: "image",
+              mimeType: "image/png",
+              size: 128,
+            },
+          ],
+        }),
+      ),
+    ).rejects.toThrow("Choose a project");
+    expect(await automations.list()).toEqual([]);
+  } finally {
+    await automations.close();
+  }
+});
+
+it("keeps shared files across a restart without leaking step files to other steps", async () => {
+  const f = await setup();
+  let { tasks, automations } = boot(f);
+  const shared = {
+    id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+    name: "target.png",
+    kind: "image",
+    mimeType: "image/png",
+    size: 128,
+  };
+  const local = { ...shared, id: "31043398-eb4f-4486-96d0-13b9de4dcda2", name: "detail.png" };
+  const { attachments: _priorFiles, ...prior } = await automations.save(
+    recipeInput(f, {
+      attachments: [shared],
+      recipe: { version: 1, steps: [{ ...steps[0], attachments: [shared, local] }, steps[2]] },
+    }),
+  );
+  await automations.save(
+    recipeInput(f, {
+      name: "Renamed in an older app",
+      expectedConfiguration: {
+        ...prior,
+        recipe: { version: prior.recipe!.version, steps: [steps[0], steps[2]] },
+      },
+      recipe: { version: 1, steps: [steps[0], steps[2]] },
+    }),
+  );
+  const run = await automations.runNow("recipe");
+  const first = run.recipe!.results[0]!.taskId!;
+  expect((await tasks.get(first))?.attachments).toEqual([shared, local]);
+  await automations.close();
+  ({ tasks, automations } = boot(f));
+  await markDone(f, first);
+  await automations.tick();
+  const next = (await instance(automations)).recipe!.results[1]!.taskId!;
+  expect((await tasks.get(next))?.attachments).toEqual([shared]);
+  const cleared = await automations.save(
+    recipeInput(f, {
+      attachments: [],
+      recipe: { version: 1, steps: [{ ...steps[0], attachments: [] }, steps[2]] },
+    }),
+  );
+  expect(cleared.attachments ?? []).toEqual([]);
+  const step = cleared.recipe!.steps[0];
+  expect(step.kind === "task" && (step.attachments ?? [])).toEqual([]);
+  await automations.close();
+});
+
 it("pauses on an owner decision, then continues on approve", async () => {
   const f = await setup();
   const { tasks, automations } = boot(f);

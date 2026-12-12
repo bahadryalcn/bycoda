@@ -5,7 +5,6 @@ import { Button } from "../../../../../shared/ui/Button";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../../shared/ui/Text";
 import type { SocialClient } from "../../../model/socialClient";
 import type { InstagramBrowserMentions } from "../../../model/socialBrowser";
@@ -33,7 +32,7 @@ export function InstagramAccountMentions({
     t("Could not read Instagram mentions."),
   );
   const read = (cursor?: string) => {
-    void write("read", async () => {
+    void write(cursor ? "more" : "read", async () => {
       if (browser) setBrowserPage(await client.browserInstagramMentions(accountId));
       else {
         const current = await client.request<Page>("instagram.mentions", {
@@ -60,17 +59,14 @@ export function InstagramAccountMentions({
         <Button
           variant="secondary"
           size="sm"
-          disabled={is("read")}
+          disabled={is("read") || is("more")}
           disabledReason={t("Wait for the current operation to finish")}
-          loading={is("read") && Boolean(loaded) && !page?.next}
+          loading={is("read")}
           onClick={() => read()}
         >
           {loaded ? t("Refresh") : t("Read Instagram mentions")}
         </Button>
       </div>
-      {is("read") && !loaded ? (
-        <SkeletonList label={t("Loading…")} lines={2} rows={3} framed />
-      ) : null}
       {page?.mentions.length ? (
         <InstagramRows>
           {page.mentions.map((mention) => (
@@ -108,7 +104,14 @@ export function InstagramAccountMentions({
         <EmptyState size="inline" context="list" title={t("No Instagram mentions found.")} />
       ) : null}
       {page?.next ? (
-        <Button variant="ghost" size="sm" loading={is("read")} onClick={() => read(page.next)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          loading={is("more")}
+          disabled={is("read")}
+          disabledReason={t("Wait for the current operation to finish")}
+          onClick={() => read(page.next)}
+        >
           {t("Load more")}
         </Button>
       ) : null}

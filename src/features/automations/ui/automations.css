@@ -95,8 +95,3 @@
 .automation-editor > * {
   min-inline-size: 0;
 }
-
-/* Cap the instructions while leaving space for the other controls. */
-[data-automation-prompt] textarea {
-  max-block-size: clamp(10rem, 28dvh, 20rem);
-}

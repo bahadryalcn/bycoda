@@ -128,14 +128,16 @@ import { consumeWorkBoardRequest, usePendingWorkBoardRequest } from "../model/wo
 import { sprintIntentFailureText } from "../model/sprintIntent";
 import { useProjectCrews } from "../../crews/public/CrewTaskPicker";
 import { workCrewId } from "../../../shared/model/host-contracts/work-executor";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Modal } from "../../../shared/ui/Modal";
 import { useBoardIndexes, useTaskContexts } from "./TasksViewIndexes";
 import { useTaskMutations } from "./TasksViewMutations";
 import { TasksViewRecovery } from "./TasksViewRecovery";
 import { ALL_EPICS, EpicItem, EpicSessionsDialog, useTaskEpics } from "./TaskEpics";
 import { StewardsSection, useTaskStewards } from "./TaskStewards";
-import { TaskCountChips, useTaskCountsRequest } from "./TaskSummaryPanel";
+import { TaskCountChips, taskFilterCounts, useTaskCountsRequest } from "./TaskSummaryPanel";
 
 type Props = {
   /** Reveals the automation that started a task on the Automations tab. */
@@ -281,6 +283,17 @@ function TasksContent({
     : repeatsActive
       ? "repeats"
       : normalizeTaskSection(retainedSection);
+  const selectSection = (value: TaskSection) => {
+    if (value === "repeats") {
+      if (crewsActive) showCrews(false);
+      return showRepeats(true);
+    }
+    if (value === "crews") {
+      if (repeatsActive) showRepeats(false);
+      return showCrews(true);
+    }
+    setSection(value);
+  };
   // The board query owns every confirmed collection. A mutation writes the
   // host's answer back through the put/remove functions, so a later poll cannot
   // roll it back; only drafts and selections below are local state.
@@ -370,6 +383,11 @@ function TasksContent({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Applies a Crews, assistant or chat link (a source, crew or epic filter, or a task) once per request; the filters live in retained stores, so they are set after commit.
   useEffect(() => {
     if (!boardRequest) return;
+    if (boardRequest.automation && onOpenAutomation) {
+      consumeWorkBoardRequest(boardRequest);
+      onOpenAutomation(boardRequest.automation);
+      return;
+    }
     setSourceFilter(boardRequest.source ?? "all");
     setCrewFilter(boardRequest.crewId ?? "all");
     setProjectFilter("all");
@@ -390,6 +408,7 @@ function TasksContent({
     consumeWorkBoardRequest(boardRequest);
   }, [
     boardRequest,
+    onOpenAutomation,
     setSourceFilter,
     setCrewFilter,
     setSearchQuery,
@@ -403,7 +422,7 @@ function TasksContent({
   const discoveredProjects = board.projects;
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   // New epic and "Plan this" open the composer on Plan first; a task edit ignores it.
-  const [planFirst, setPlanFirst] = useState(false);
+  const [creationChoice, setCreationChoice] = useState<"task" | "plan" | "repeat">("task");
   const [deliveryTask, setDeliveryTask] = useState<BoardTask | null>(null);
   const [repeatTask, setRepeatTask] = useState<BoardTask | null>(null);
   const [sprintTask, setSprintTask] = useState<BoardTask | null>(null);
@@ -487,7 +506,12 @@ function TasksContent({
         machine.endpoint,
       ];
       await queryClient.cancelQueries({ queryKey, exact: true }, { revert: false });
-      queryClient.setQueryData(queryKey, { machine, sprints: data.sprints, error: null });
+      queryClient.setQueryData(queryKey, {
+        machine,
+        sprints: data.sprints,
+        failed: false,
+        error: null,
+      });
     },
   );
   const accessibleSprints = useMemo(
@@ -788,12 +812,12 @@ function TasksContent({
     0,
   );
 
-  /** Opens "New work"; `plan` opens it on Plan first, seeded by "Plan this" with a task's words,
-   * project and machine. */
-  const beginCreate = (plan?: {
+  /** All entry points open the same editable draft. Plan this keeps the source machine. */
+  const beginCreate = (intent?: {
+    kind: "plan" | "repeat";
     seed?: { title: string; prompt: string; cwd: string; machineId: string };
   }) => {
-    const seed = plan?.seed;
+    const seed = intent?.seed;
     if (!seed && projectFilter !== "all" && (!scopedCwd || isProjectLockedIn(lock, scopedCwd))) {
       setError(taskClientErrors.machine());
       return;
@@ -820,7 +844,7 @@ function TasksContent({
       modelsFor(harness)[0]?.id ??
       preferredModelId(harness);
     setError(null);
-    setPlanFirst(Boolean(plan));
+    setCreationChoice(intent?.kind ?? "task");
     setDraft({
       ...newTaskDraft(project, harness, model),
       ...(seed ? { title: seed.title, prompt: seed.prompt } : {}),
@@ -946,6 +970,7 @@ function TasksContent({
         epicCapable.some((machine) => machine.id === task.machineId)
           ? () =>
               beginCreate({
+                kind: "plan",
                 seed: {
                   title: task.title,
                   prompt: task.request ?? task.prompt,
@@ -1059,6 +1084,17 @@ function TasksContent({
     !narrowed &&
     !unreadable;
   const showTaskArea = section === "backlog" || Boolean(currentSprint);
+  const filterCounts =
+    showTaskArea && !loading ? taskFilterCounts(scoped, matchingEpics, now) : undefined;
+  // The empty pane already offers retry. Keep the toolbar only for additional recovery options.
+  const paneOwnsProblem =
+    unreadable &&
+    filterCounts &&
+    !tasks.length &&
+    !listedEpics.length &&
+    !hostStopped &&
+    !technicalDetails &&
+    !actionMessage;
   const inUsageScope = (id: string) => !workMachineId || id === workMachineId;
   const scopedLimits = limits.filter((entry) => inUsageScope(entry.machineId));
   const usageMachines = (projectFilter === "all" ? (inventory ?? machines) : machines).filter(
@@ -1105,9 +1141,12 @@ function TasksContent({
   const creationBusy = saving || draft != null;
   const unavailableScope = projectFilter !== "all" && !scopedCwd;
   const createDisabled = creationBusy || unavailableScope;
-  const epicDisabled =
-    creationBusy || unavailableScope || !epicCapable.some((machine) => inUsageScope(machine.id));
-  const newEpic = () => beginCreate({});
+  const epicDisabled = createDisabled || !epicCapable.some((machine) => inUsageScope(machine.id));
+  const newEpic = () => beginCreate({ kind: "plan" });
+  const newRepeat =
+    !currentSprint && board.composeCapable.some((machine) => inUsageScope(machine.id))
+      ? () => beginCreate({ kind: "repeat" })
+      : undefined;
   // A plan made while a sprint is shown lands in it on the sprint Host's next ingest; a task is
   // planned into it after its save, and a repeat never targets a sprint (K12).
   const sprintIntent =
@@ -1127,6 +1166,7 @@ function TasksContent({
       onReset={resetTaskFilters}
       onCreate={() => beginCreate()}
       onCreateEpic={newEpic}
+      onCreateRepeat={newRepeat}
       emptySprint={
         section === "sprints" &&
         Boolean(currentSprint) &&
@@ -1157,24 +1197,19 @@ function TasksContent({
       ) : null}
       <TaskToolbar
         section={section}
-        onSection={(value) => {
-          if (value === "repeats") {
-            if (crewsActive) showCrews(false);
-            return showRepeats(true);
-          }
-          if (value === "crews") {
-            if (repeatsActive) showRepeats(false);
-            return showCrews(true);
-          }
-          setSection(value);
-        }}
+        addSteward={
+          stewardCapable.length
+            ? { disabled: stewards.draft !== null, onCreate: stewards.begin }
+            : undefined
+        }
+        onSection={selectSection}
         search={{
           visible: showTaskArea && (hasTasks || Boolean(searchQuery)),
           value: searchQuery,
           onChange: setSearchQuery,
         }}
         view={{
-          visible: !showOnboarding && showTaskArea,
+          visible: !showOnboarding && showTaskArea && (loading || !unreadable),
           list: listView,
           onList: setListView,
         }}
@@ -1255,7 +1290,7 @@ function TasksContent({
         }}
         phase={boardDataState.phase}
         problem={
-          problemMessage
+          problemMessage && !paneOwnsProblem
             ? {
                 label:
                   boardIssue || hostStopped || !actionError
@@ -1276,19 +1311,18 @@ function TasksContent({
           onCreate: () => beginCreate(),
         }}
         epic={{ disabled: epicDisabled, onCreate: newEpic }}
+        onCreateRepeat={newRepeat}
       />
-      {showTaskArea && !loading ? (
+      {filterCounts ? (
         <TaskCountChips
-          tasks={scoped}
-          epics={matchingEpics}
-          now={now}
+          counts={filterCounts}
           selected={countFilter}
           onSelect={(filter) => {
             setStatusFilter("all");
             setCompactColumn("all");
             setCountFilter((value) => (value === filter ? null : filter));
           }}
-          incomplete={Boolean(board.taskError || scoped.some((task) => task.stale))}
+          incomplete={!boardIssue && scoped.some((task) => task.stale)}
           limits={scopedLimits}
           missingUsage={missingUsage}
           focusRef={countsRef}
@@ -1352,7 +1386,13 @@ function TasksContent({
           notice={error}
           sprintName={currentSprint?.name}
           sprintIntent={sprintIntent}
-          choice={!draft.id && planFirst ? { shape: "plan" } : undefined}
+          choice={
+            draft.id || creationChoice === "task"
+              ? undefined
+              : creationChoice === "repeat"
+                ? { when: "repeat" }
+                : { shape: "plan" }
+          }
           onClose={() => setDraft(null)}
           onSave={(mode, saved) => void onSave(mode, saved)}
           onComposed={(result, composed) => {
@@ -1487,17 +1527,62 @@ function TasksContent({
             }`}
           >
             {loading ? (
-              <SkeletonList
-                rows={6}
-                groups={2}
-                heading
-                leading="icon"
-                trailing="text"
-                label={t("Loading tasks")}
-              />
+              listView || selectMode ? (
+                <SkeletonList
+                  rows={6}
+                  groups={2}
+                  heading
+                  leading="icon"
+                  trailing="text"
+                  label={t("Loading tasks")}
+                />
+              ) : (
+                <Skeleton
+                  label={t("Loading tasks")}
+                  className="h-full"
+                  placeholder={
+                    <div className="task-board-columns">
+                      {[2, 3, 2, 1].map((cardCount, laneIndex) => (
+                        <section
+                          key={laneIndex}
+                          data-compact-selected={laneIndex === 0 ? "" : undefined}
+                          {...surfaceAttributes(
+                            { radius: "card" },
+                            "bycoda-task-column flex min-h-0 min-w-0 flex-col",
+                          )}
+                        >
+                          <div
+                            {...surfaceAttributes(
+                              { frame: "pane", edge: "block-end" },
+                              "task-lane-heading flex shrink-0 items-center gap-2 px-3 py-2.5",
+                            )}
+                          >
+                            <SkeletonBar shape="pill" width="0.5rem" height="0.5rem" />
+                            <SkeletonBar width="5rem" height="0.75rem" />
+                          </div>
+                          <ul>
+                            {Array.from({ length: cardCount }, (_, cardIndex) => (
+                              <li key={cardIndex}>
+                                <Surface variant="canvas" frame="card" radius="card" padding="sm">
+                                  <div className="grid gap-2">
+                                    <SkeletonBar width="78%" height="0.75rem" />
+                                    <SkeletonBar width="54%" height="0.625rem" />
+                                  </div>
+                                </Surface>
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      ))}
+                    </div>
+                  }
+                />
+              )
             ) : listView || selectMode ? (
               tasks.length || listedEpics.length ? (
                 <TaskList
+                  filterCounts={filterCounts}
+                  selectedFilter={countFilter}
                   stateKey={`${viewStateKey}:list:${projectFilter}:${sprintFilter}:${section}:${statusFilter}:${countFilter ?? ""}`}
                   tasks={tasks}
                   epics={listedEpics}

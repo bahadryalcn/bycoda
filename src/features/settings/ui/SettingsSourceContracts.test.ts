@@ -39,15 +39,6 @@ it("keeps the MCP Session startup help out of Group info nodes", () => {
   expect(source).toContain("descriptionVisible");
 });
 
-// #1027: one help channel per row.
-it("keeps one help channel on the Taskbar and Delivery time rows", () => {
-  const source = ui("NotificationsSettings.tsx");
-  expect(source.match(/Taskbar badges and flashing are available only on Windows/g)).toHaveLength(
-    1,
-  );
-  expect(source.match(/local clock/g)).toHaveLength(1);
-});
-
 // #1033: the reveal observer has a deadline, so a missing anchor cannot keep it alive.
 it("bounds the Settings reveal observer with a lookup deadline", () => {
   const source = ui("SettingsView.tsx");

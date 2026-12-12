@@ -26,6 +26,7 @@ export function WorkComposerProjects({
 }) {
   useLocale();
   const format = useFormat();
+  if (!projects.length && !options.length) return null;
   const full = projects.length + 1 >= WORK_DRAFT_MAX_PROJECTS;
   return (
     <>

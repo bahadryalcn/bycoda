@@ -24,7 +24,7 @@
 }
 .sprint-management p,
 .sprint-report p {
-  margin: 0;
+  margin-block: 0;
 }
 .sprint-goal-scroll {
   max-block-size: 12rem;
@@ -32,9 +32,6 @@
 }
 
 /* Sprint list. */
-.sprint-state-filter {
-  align-self: start;
-}
 .sprint-collection-layout {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
@@ -129,13 +126,6 @@
   gap: 0.5rem;
   min-width: 0;
 }
-/* Projects and the optional dates share one row. */
-.sprint-form-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
-  align-items: start;
-  gap: 0.75rem;
-}
 .sprint-project-budget {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(6rem, 9rem);
@@ -192,7 +182,6 @@
 }
 /* The sprint dialogs are modals sized by the window, so their rows keep a viewport query. */
 @media (max-width: 560px) {
-  .sprint-form-row,
   .sprint-project-budget {
     grid-template-columns: minmax(0, 1fr);
   }

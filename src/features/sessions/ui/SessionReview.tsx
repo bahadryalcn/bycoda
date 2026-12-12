@@ -1,5 +1,5 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { DiffStat } from "../../../shared/ui/DiffStat";
@@ -287,15 +287,19 @@ function SessionReviewContent({
           delay={false}
           label={t("Loading changes…")}
           placeholder={
-            <SkeletonList
-              rows={2}
-              heading
-              framed
-              leading="icon"
-              lines={1}
-              trailing="text"
-              density="compact"
-            />
+            <Surface variant="card" padding="none" className="overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                <SkeletonBar width="9rem" height="0.875rem" />
+                <div className="flex items-center gap-1.5">
+                  <SkeletonBar width="3.5rem" height="var(--ui-control-height-compact)" />
+                  <SkeletonBar width="4rem" height="var(--ui-control-height-compact)" />
+                  <SkeletonBar width="3.5rem" height="var(--ui-control-height-compact)" />
+                </div>
+              </div>
+              <div {...surfaceAttributes({ frame: "pane", edge: "top" })}>
+                <SkeletonList rows={2} leading="icon" lines={1} trailing="text" density="compact" />
+              </div>
+            </Surface>
           }
         />
       </div>

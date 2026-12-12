@@ -438,6 +438,93 @@ describe("tracked desktop sessions", () => {
   const kinds = async (f: Awaited<ReturnType<typeof followed>>) =>
     (await f.notices()).map((n) => n.kind);
 
+  it("preserves a running turn across a long index outage and announces its finish only once", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.clock.now += 12 * 3600000;
+    f.set(undefined);
+    await f.service.tick();
+    f.clock.now += 3600000;
+    await f.service.tick();
+    expect(await kinds(f)).toEqual([]);
+    f.set({ id: "s1", status: "idle", updatedAt: f.clock.now });
+    await f.service.tick();
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.done"]);
+  });
+  it("expires a missing session relative to its first missing read, not the age of its work", async () => {
+    const f = await followed();
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.clock.now += TRACKED_TERMINAL_MS + 1000;
+    f.set(undefined);
+    await f.service.tick();
+    expect(await trackedIds(f)).toHaveLength(1);
+    f.clock.now += TRACKED_TERMINAL_MS + 1000;
+    await f.service.tick();
+    expect(await trackedIds(f)).toEqual([]);
+    expect(await kinds(f)).toEqual([]);
+  });
+
+  it("does not mistake a missing summary for a running turn before the chat starts", async () => {
+    const f = await followed();
+    f.set(undefined);
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle", lastActivityAt: f.clock.now - 100 });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual([]);
+    f.set({ id: "s1", status: "running" });
+    await f.service.tick();
+    f.set({ id: "s1", status: "idle" });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.done"]);
+  });
+
+  it("keeps the computer awake for confirmed direct work without a call, never an idle follow", async () => {
+    const keepAwake = vi.fn(async (requested: boolean) => ({
+      supported: true,
+      requested,
+      active: requested,
+    }));
+    let summary: Record<string, unknown> | undefined;
+    const f = await setup({
+      now: () => new Date(2026, 4, 1, 12).getTime(),
+      keepAwake,
+      readSessionSummaries: async () => (summary ? [summary] : []) as never,
+    });
+    const { profile } = await f.service.request({ op: "profile.get" }, "owner");
+    await f.service.request(
+      {
+        op: "profile.update",
+        expectedVersion: profile!.version,
+        patch: { keepAwakeWhileWorking: true, keepAwakeWhileAway: false },
+      },
+      "owner",
+    );
+    await f.service.trackDirectWork(sessionItem());
+    await f.service.tick();
+    expect(keepAwake).toHaveBeenLastCalledWith(false);
+    summary = { id: "s1", status: "running" };
+    await f.service.tick();
+    await f.service.tick();
+    expect(keepAwake).toHaveBeenLastCalledWith(true);
+    summary = { id: "s1", status: "idle" };
+    await f.service.tick();
+    expect(keepAwake).toHaveBeenLastCalledWith(false);
+    await f.service.trackDirectWork(item("t1", "task"));
+    await f.put("tasks", { id: "t1", status: "queued", projectId: "project" });
+    await f.service.tick();
+    expect(keepAwake).toHaveBeenLastCalledWith(false);
+    await f.put("tasks", { id: "t1", status: "running", projectId: "project" });
+    await f.service.tick();
+    expect(keepAwake).toHaveBeenLastCalledWith(true);
+    await f.put("tasks", { id: "t1", status: "done", projectId: "project" });
+    await f.service.tick();
+    expect(keepAwake).toHaveBeenLastCalledWith(false);
+  });
+
   it("emits job.done once when a desktop-only session finishes its turn", async () => {
     const f = await followed();
     await f.service.trackDirectWork(sessionItem());
@@ -579,6 +666,29 @@ describe("tracked desktop sessions, more paths", () => {
   const kinds = async (f: Awaited<ReturnType<typeof followed>>) =>
     (await f.notices()).map((n) => n.kind);
 
+  it("retains the running observation when a short turn ends before the first timer poll", async () => {
+    const f = await followed({ id: "s1", status: "running" });
+    // A previous admission can register a chat before its first worker starts.
+    await f.service.trackDirectWork(sessionItem("assistant"));
+    await f.service.followSession("project", "s1", { requestedBy: "assistant" });
+    f.set({ id: "s1", status: "idle" });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.done"]);
+  });
+
+  it("retains an accepted follow across a failed initial session listing", async () => {
+    const readSessionSummaries = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce([{ id: "s1", status: "running" }])
+      .mockResolvedValueOnce([{ id: "s1", status: "idle" }]);
+    const f = await setup({ readSessionSummaries });
+    await f.service.followSession("project", "s1", { requestedBy: "assistant" });
+    await f.service.tick();
+    await f.service.tick();
+    expect((await f.notices()).map((n) => n.kind)).toEqual(["job.done"]);
+  });
+
   it("persists who asked for the follow", async () => {
     const f = await followed({ id: "s1", status: "running" });
     await f.service.trackDirectWork(sessionItem("assistant"));
@@ -612,6 +722,34 @@ describe("tracked desktop sessions, more paths", () => {
     f.set({ id: "s1", status: "idle", issue: "failed", issueTurnId: "t2" });
     await f.service.tick();
     expect(await kinds(f)).toEqual(["job.failed", "job.failed"]);
+  });
+
+  it("recognizes a completed turn after a delayed follow without rearming a duplicate receipt", async () => {
+    const f = await followed({ id: "s1", status: "idle", lastActivityAt: Date.now() - 1000 });
+    const projectPath = (await f.service.request({ op: "projects.list" }, "owner")).projects![0]
+      .path;
+    const request = {
+      op: "tracked.follow" as const,
+      sessionId: "s1",
+      projectPath,
+      requestId: "voice1",
+      elapsedMs: 60000,
+    };
+    await f.service.request(request, "owner");
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.done"]);
+    f.set({ id: "s1", status: "running" });
+    await f.service.request(request, "owner");
+    f.set({ id: "s1", status: "idle" });
+    await f.service.tick();
+    expect(await kinds(f)).toEqual(["job.done"]);
+    await f.service.request({ ...request, requestId: "voice2" }, "owner");
+    expect(await f.service.unfollowSession("project", "s1")).toBe(true);
+    await f.service.request({ ...request, requestId: "voice2" }, "owner");
+    expect(await f.service.unfollowSession("project", "s1")).toBe(false);
+    await expect(f.service.request({ ...request, sessionId: "other" }, "owner")).rejects.toThrow(
+      /different session/,
+    );
   });
 
   it("follows a desktop-created session by path through tracked.follow and drops it on tracked.unfollow", async () => {

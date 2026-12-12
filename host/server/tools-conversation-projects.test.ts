@@ -1,4 +1,7 @@
 import { expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { newSession } from "../../src/features/sessions/model/session";
 import * as providerAccounts from "../providers/provider-accounts";
 import {
@@ -78,6 +81,50 @@ function fixture() {
   }
   return { call, dependencies, dispatch, projectSessionList, featureSession };
 }
+it("only forwards the owner's uploaded files on an explicit session work request", async () => {
+  const { dependencies, featureSession, dispatch } = fixture();
+  const attachmentDir = await mkdtemp(join(tmpdir(), "session-work-"));
+  const file = {
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    size: 3,
+    kind: "file" as const,
+    mimeType: "text/plain",
+    name: "brief.txt",
+  };
+  const input = { automationId: "daily", name: "Daily", prompt: "Check it", scheduleKind: "daily" };
+  try {
+    await writeFile(join(attachmentDir, file.id), "abc");
+    Object.assign(dependencies.engine.store, { attachmentDir });
+    Object.assign(dependencies, {
+      attachmentOwnership: { assertUnboundUpload: vi.fn(async () => {}) },
+      conversationWorkspace: { call: async (_: string, fields: unknown) => fields },
+    });
+    const source = await featureSession(principal.sessionId);
+    source.session.blocks = [
+      {
+        role: "user",
+        id: "owner",
+        text: "use these files",
+        attachments: [{ ...file, path: "/private" }],
+      },
+    ];
+    featureSession.mockResolvedValue(source);
+    expect(await dispatch("automations.create", input)).toEqual(input);
+    expect(await dispatch("automations.create", { ...input, includeAttachments: true })).toEqual({
+      ...input,
+      attachments: [file],
+    });
+    await expect(
+      dispatch("automations.create", { ...input, attachments: [file] }),
+    ).rejects.toThrow();
+    source.session.blocks.push({ role: "user", id: "second", text: "New request" });
+    await expect(
+      dispatch("automations.create", { ...input, includeAttachments: true }),
+    ).rejects.toThrow(/No owner attachments/);
+  } finally {
+    await rm(attachmentDir, { recursive: true, force: true });
+  }
+});
 
 it("advertises the new discovery and read input only to coding sessions", () => {
   const projects = mcpCatalog("conversation", true).find(

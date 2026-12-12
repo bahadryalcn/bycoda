@@ -72,6 +72,15 @@ it("sends to a started chat that the Host runs, also when it is closed", async (
   expect(await submitRoomSession(input, target, allowed)).toMatchObject({ alreadySubmitted: true });
 });
 
+it("follows new Room turns once and never re-arms a completed follow from a receipt", async () => {
+  const follow = vi.fn(async () => {});
+  await submitRoomSession(input, target, allowed, undefined, follow);
+  expect(follow).toHaveBeenCalledExactlyOnceWith("chat", "C:/shop");
+  mocks.send.mockResolvedValue({ alreadyRecorded: true, draft: false });
+  await submitRoomSession(input, target, allowed, undefined, follow);
+  expect(follow).toHaveBeenCalledTimes(1);
+});
+
 it("passes on how to open a chat that has not started", async () => {
   const open = vi.fn(allowed);
   await submitRoomSession(input, target, allowed, open);

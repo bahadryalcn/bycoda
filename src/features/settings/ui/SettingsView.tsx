@@ -6,14 +6,14 @@ import type { BackgroundSessionTarget } from "../../tasks";
 import { Button } from "../../../shared/ui/Button";
 import { shouldHandleGlobalEscape } from "../../../shared/ui/overlay";
 import { Heading } from "../../../shared/ui/Heading";
-import { PaneHeader } from "../../../shared/ui/PaneHeader";
+import { SettingsPageHeader } from "./SettingsLoadingSurface";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { t, useLocale } from "../../../shared/i18n";
 import { observeResize } from "../../../shared/lib/observeResize";
 import { ConnectionsSettings } from "../../connections/public/ConnectionsSettings";
-import { ArrowLeft, Maximize2, Minimize2, RotateCcw } from "../../../shared/ui/icons";
+import { Maximize2, Minimize2, RotateCcw } from "../../../shared/ui/icons";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import "./BycodaSettings.css";
 import { AccountScreen } from "../../account";
@@ -22,10 +22,8 @@ import { SettingsAccountRow, accountRowId, navigationGroups } from "./SettingsAc
 import { SecretsSettings } from "../../secrets";
 import { McpSettings } from "./McpSettings";
 import { GroupLockSettings } from "../../group-lock/ui/GroupLockSettings";
-import { WindowControls } from "../../../app/shell/WindowControls";
 import { SETTINGS_SECTION_ICONS } from "../../../app/shell/SettingsRail";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import { IS_MAC } from "../../../platform/tauri/platform";
 import { type RecentProject } from "../../projects";
 import type { SessionSummary, Session } from "../../sessions";
 import {
@@ -466,30 +464,7 @@ export function SettingsView({
         "bycoda-settings bycoda-settings-workbench flex min-h-0 min-w-0 flex-1 flex-col",
       )}
     >
-      {embedded ? null : (
-        <PaneHeader
-          className="bycoda-settings-titlebar shrink-0 select-none"
-          dragRegion
-          chromeInset={!besideRail}
-          leading={
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              onClick={onClose}
-              aria-label={t("Back to workspace")}
-              tooltip={t("Back to workspace")}
-              tooltipWhen="overflow"
-            >
-              <ArrowLeft aria-hidden="true" strokeWidth={1.5} />
-              <Text size="inherit" tone="inherit" truncate>
-                {t("Back to workspace")}
-              </Text>
-            </Button>
-          }
-          trailing={IS_MAC ? null : <WindowControls />}
-        />
-      )}
+      {embedded ? null : <SettingsPageHeader besideRail={besideRail} onClose={onClose} />}
 
       <div className="bycoda-settings-body">
         <Tabs

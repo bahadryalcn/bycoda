@@ -3,7 +3,6 @@ import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { Group, Row } from "../../../shared/ui/settings";
 import { TodayView } from "../../today";
@@ -14,6 +13,7 @@ import { AccountData } from "./AccountData";
 import { AccountDevices } from "./AccountDevices";
 import { AccountHeader } from "./AccountHeader";
 import { AccountNews } from "./AccountNews";
+import { AccountScreenSkeleton } from "./AccountScreenSkeleton";
 import { AccountProfile } from "./AccountProfile";
 import { AccountSecurity, SecurityActivity } from "./AccountSecurity";
 import { AccountSignIn } from "./AccountSignIn";
@@ -59,21 +59,7 @@ export function AccountScreen() {
         .catch(() => undefined); // -- failures are classified inside; the notice stays.
   }, [stale]);
 
-  if (state.phase === "starting") {
-    return (
-      <div className={styles.screen}>
-        <SkeletonList
-          groups={2}
-          rows={5}
-          heading
-          framed
-          lines={2}
-          trailing="control"
-          label={t("Loading account…")}
-        />
-      </div>
-    );
-  }
+  if (state.phase === "starting") return <AccountScreenSkeleton />;
   if (state.phase === "unavailable") {
     return (
       <div className={styles.screen} data-state="centered">

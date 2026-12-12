@@ -68,13 +68,31 @@ export function AutomationList({
       <div ref={lockOverscroll} className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1.5">
         {loading ? (
           <Skeleton
+            label={t("Loading…")}
             placeholder={
-              <div className="grid">
-                {Array.from({ length: 5 }, (_, index) => (
-                  <div key={index} className="grid gap-2 p-3">
-                    <SkeletonBar width="42%" />
-                    <SkeletonBar width="53%" />
-                    <SkeletonBar width="70%" />
+              <div className="grid gap-0.5">
+                {[
+                  { title: "62%", schedule: "78%", meta: "48%" },
+                  { title: "52%", schedule: "66%", meta: "58%" },
+                  { title: "70%", schedule: "82%", meta: "44%" },
+                  { title: "58%", schedule: "72%", meta: "52%" },
+                  { title: "64%", schedule: "60%", meta: "46%" },
+                ].map((row, index) => (
+                  <div
+                    key={index}
+                    className="automation-list-row items-center gap-2 py-2.5 ps-3 pe-2"
+                  >
+                    <div className="automation-list-row-content">
+                      <SkeletonBar shape="square" height="var(--ui-icon-sm)" />
+                      <SkeletonBar width={row.title} height="0.875rem" />
+                      <div className="automation-list-row-context">
+                        <SkeletonBar width={row.schedule} height="0.625rem" />
+                        <SkeletonBar width={row.meta} height="0.625rem" />
+                      </div>
+                    </div>
+                    <div className="automation-list-row-actions flex items-center gap-2">
+                      <SkeletonBar shape="pill" width="2.25rem" height="1.25rem" />
+                    </div>
                   </div>
                 ))}
               </div>
@@ -213,7 +231,13 @@ function AutomationCard({
             <Text as="span" size="caption" tone="secondary" truncate>
               {scheduleSummary}
             </Text>
-            <span className="automation-list-row-metadata">
+            <span
+              className={
+                active && nextRun && !activity
+                  ? "@min-[640px]/automations:hidden"
+                  : "automation-list-row-metadata"
+              }
+            >
               <Text as="span" size="caption" tone="muted" truncate className="min-w-0">
                 {activity ? context : timing || context}
               </Text>
@@ -223,30 +247,33 @@ function AutomationCard({
         </span>
       </Button>
       <div className="automation-list-row-actions">
-        <Button
-          iconOnly
-          label={t("Edit {p0}", { p0: automation.name })}
-          variant="ghost"
-          startIcon={<Pencil className="icon-sm" />}
-          onClick={onEdit}
-        />
-        <Button
-          iconOnly
-          label={t("Run {p0}", { p0: automation.name })}
-          tooltip={t("Run now")}
-          variant="ghost"
-          startIcon={<Play className="icon-sm" />}
-          loading={running}
-          disabled={disabled || pending || anotherRunPending || hasDraft || stale}
-          disabledReason={
-            stale
-              ? t("Unavailable")
-              : hasDraft
-                ? t("Save or reset your changes before running.")
-                : t("Wait for the current operation to finish")
-          }
-          onClick={onRun}
-        />
+        {/* The open detail owns edit and run while both panes are visible. */}
+        <span className={active ? "contents @min-[640px]/automations:hidden" : "contents"}>
+          <Button
+            iconOnly
+            label={t("Edit {p0}", { p0: automation.name })}
+            variant="ghost"
+            startIcon={<Pencil className="icon-sm" />}
+            onClick={onEdit}
+          />
+          <Button
+            iconOnly
+            label={t("Run {p0}", { p0: automation.name })}
+            tooltip={t("Run now")}
+            variant="ghost"
+            startIcon={<Play className="icon-sm" />}
+            loading={running}
+            disabled={disabled || pending || anotherRunPending || hasDraft || stale}
+            disabledReason={
+              stale
+                ? t("Unavailable")
+                : hasDraft
+                  ? t("Save or reset your changes before running.")
+                  : t("Wait for the current operation to finish")
+            }
+            onClick={onRun}
+          />
+        </span>
         <Switch
           aria-label={label}
           checked={automation.enabled}

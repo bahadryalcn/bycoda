@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { isOlderVoiceWork, uniqueVoiceWork } from "./voiceWorkGroups";
+import { isOlderVoiceWork, uniqueVoiceWork, voiceWorkRows } from "./voiceWorkGroups";
 import {
   VOICE_WORK_DUPLICATE_WINDOW_MS,
   VOICE_WORK_LEDGER_MAX_AGE_MS,
@@ -107,6 +107,23 @@ describe("unique work", () => {
     sessionIds: [],
     jobIds: [],
     ...overrides,
+  });
+
+  it("counts each job of a batch once with its own project and session even across retries", () => {
+    const queued = record("room:a", { jobIds: ["a"], progress: "working", sessionIds: ["sa"] });
+    const blocked = record("room:b", {
+      jobIds: ["b"],
+      progress: "waiting",
+      sessionIds: ["sb"],
+      projectPath: "C:/Projects/other",
+    });
+    const batch = record("batch", { jobIds: ["a", "b"], sessionIds: ["sa", "sb"] });
+    expect(voiceWorkRows([batch, { ...batch, id: "retry" }], [queued, blocked])).toEqual([
+      blocked,
+      queued,
+    ]);
+    expect(voiceWorkRows([batch], [{ ...queued, progress: "finished" }])).toEqual([batch]);
+    expect(voiceWorkRows([], [{ ...queued, progress: "finished" }])).toEqual([]);
   });
 
   it("shows several calls about one session once, with its title and every link", () => {
@@ -414,11 +431,72 @@ describe("observe", () => {
     ).toBe("failed");
   });
 
+  it.each(["done", "failed"])("reopens a partial batch after its first job is %s", (status) => {
+    const { ledger } = setup();
+    const id = ledger.start({ tool: "give_jobs", args: {}, request: "two jobs" })!;
+    ledger.settle(id, { status: "partial", jobIds: ["first"] });
+    ledger.observe({ sessions: [], jobs: [{ id: "first", status }] });
+    const terminal = status === "done" ? "finished" : "failed";
+    expect(ledger.settle(id, { jobIds: ["first"] })?.progress).toBe(terminal);
+    expect(ledger.settle(id, { jobIds: ["first", "second"] })?.progress).toBe("working");
+    expect(
+      ledger.observe({ sessions: [], jobs: [{ id: "second", status: "done" }] })[0]?.progress,
+    ).toBe(terminal);
+  });
+
   it("leaves done entries without an observed link alone", () => {
     const { ledger } = setup();
     created(ledger);
     expect(ledger.observe({ sessions: [], jobs: [] })).toEqual([]);
     expect(ledger.entries()[0]!.progress).toBeUndefined();
+  });
+
+  it.each(["done", "failed"])("waits for every job when a partial snapshot says %s", (status) => {
+    const { ledger } = setup();
+    const id = ledger.start({ tool: "give_jobs", args: {}, request: "two jobs" })!;
+    ledger.settle(id, { jobIds: ["j1", "j2"] });
+    expect(ledger.observe({ sessions: [], jobs: [{ id: "j1", status }] })).toEqual([]);
+    expect(ledger.observe({ sessions: [], jobs: [{ id: "j2", status: "running" }] })).toEqual([]);
+    expect(ledger.entries()[0]?.progress).toBe("working");
+    expect(
+      ledger
+        .observe({ sessions: [], jobs: [{ id: "j2", status: "done" }] })
+        .map((entry) => entry.progress),
+    ).toEqual([status === "done" ? "finished" : "failed"]);
+  });
+
+  it("does not infer an unseen session's completion from a sibling's activity", () => {
+    const { ledger } = setup();
+    ledger.settle(startCreate(ledger), { sessionIds: ["s1", "s2"] });
+    ledger.observe({ sessions: [{ id: "s1", busy: true }], jobs: [] });
+    expect(ledger.observe({ sessions: [{ id: "s2", busy: false }], jobs: [] })).toEqual([]);
+    expect(ledger.observe({ sessions: [{ id: "s1", busy: false }], jobs: [] })).toEqual([]);
+    ledger.observe({ sessions: [{ id: "s2", busy: true }], jobs: [] });
+    expect(
+      ledger
+        .observe({ sessions: [{ id: "s2", busy: false }], jobs: [] })
+        .map((entry) => entry.progress),
+    ).toEqual(["finished"]);
+  });
+
+  it("reports job waiting, shows a stalled sibling, and follows both through recovery", () => {
+    const { ledger } = setup();
+    const id = ledger.start({ tool: "give_jobs", args: {}, request: "two jobs" })!;
+    ledger.settle(id, { jobIds: ["j1", "j2"] });
+    const observe = (first: string, second: string) =>
+      ledger.observe({
+        sessions: [],
+        jobs: [
+          { id: "j1", status: first },
+          { id: "j2", status: second },
+        ],
+      });
+    expect(observe("waiting", "stalled").map((entry) => entry.progress)).toEqual(["waiting"]);
+    expect(observe("running", "stalled")).toEqual([]);
+    expect(ledger.entries()[0]?.progress).toBe("stalled");
+    expect(observe("done", "running")).toEqual([]);
+    expect(ledger.entries()[0]?.progress).toBe("working");
+    expect(observe("done", "done").map((entry) => entry.progress)).toEqual(["finished"]);
   });
 });
 
@@ -593,6 +671,28 @@ describe("older work and stalled sessions", () => {
 });
 
 describe("stall recovery", () => {
+  it("keeps each sibling's stall until that session recovers", () => {
+    const { ledger } = setup();
+    ledger.settle(startCreate(ledger), { sessionIds: ["s1", "s2"] });
+    const observe = (first: string, second: string) =>
+      ledger.observe({
+        sessions: [
+          { id: "s1", busy: true, activity: first },
+          { id: "s2", busy: true, activity: second },
+        ],
+        jobs: [],
+      });
+    observe("a", "b");
+    ledger.markStalled("s1");
+    observe("a", "new-b");
+    expect(ledger.entries()[0]?.progress).toBe("stalled");
+    ledger.markStalled("s2");
+    ledger.clearStalled("s1");
+    expect(ledger.entries()[0]?.progress).toBe("stalled");
+    observe("new-a", "newer-b");
+    expect(ledger.entries()[0]?.progress).toBe("working");
+  });
+
   const start = (ledger: VoiceWorkLedger) => {
     const id = ledger.start({
       tool: "app_tool_call",

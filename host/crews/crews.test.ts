@@ -62,6 +62,7 @@ async function setup() {
           undefined,
           false,
           task.id,
+          task.attachments,
         );
         task.status = "running";
         task.sessionId = run.coordinatorSessionId;
@@ -244,6 +245,76 @@ async function setup() {
   };
 }
 describe("host crews", () => {
+  it("passes the owner's references to a crew and its assignments without exposing files in views", async () => {
+    const f = await setup();
+    const shared = {
+      id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+      name: "target.png",
+      kind: "image",
+      mimeType: "image/png",
+      size: 128,
+    };
+    const detail = { ...shared, id: "31043398-eb4f-4486-96d0-13b9de4dcda2", name: "detail.png" };
+    await f.service.call(
+      "crews.start",
+      {
+        definitionId: "crew",
+        prompt: "Build it",
+        requestId: "run",
+        attachments: [shared],
+      },
+      f.project.id,
+    );
+    expect(f.sourceRows[0]?.attachments).toEqual([shared]);
+    expect(f.engine.command).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "send", attachments: [shared] }),
+    );
+    const input = {
+      runId: "run",
+      requestId: "assignment",
+      memberId: "worker",
+      title: "Feature",
+      prompt: "Implement feature",
+      attachments: [detail],
+    };
+    await f.service.assign(f.project.id, input);
+    expect(f.rows[0]?.attachments).toEqual([shared, detail]);
+    const view = await f.service.list(f.project.id);
+    expect(view.runs[0]).not.toHaveProperty("attachments");
+    expect(view.runs[0]?.tasks[0]).not.toHaveProperty("attachments");
+    await expect(f.service.assign(f.project.id, { ...input, attachments: [] })).rejects.toThrow(
+      "different input",
+    );
+  });
+
+  it("does not let a coordinator inject unrelated file IDs into a member's task", async () => {
+    const f = await setup();
+    await f.start();
+    await expect(
+      f.service.assign(
+        f.project.id,
+        {
+          runId: "run",
+          requestId: "bad",
+          memberId: "worker",
+          title: "Test",
+          prompt: "Read this",
+          attachments: [
+            {
+              id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+              name: "target.png",
+              kind: "image",
+              mimeType: "image/png",
+              size: 128,
+            },
+          ],
+        },
+        f.principal,
+      ),
+    ).rejects.toThrow(/attachment/i);
+    expect(f.rows).toHaveLength(0);
+  });
+
   it("links legacy start to one scheduler-admitted task and retains its original request receipt", async () => {
     const f = await setup();
     const first = await f.start();
@@ -1056,6 +1127,34 @@ describe("crew deletion", () => {
       expect(result.reused).toBe(false);
       expect(f.parentOf(0).parentSessionId).toBe("lead-session");
       expect(f.rows[0]).toMatchObject({ runtimeMode: "supervised", review: false });
+    });
+    it("passes only Host-provided session files to a member and a coordinator's assignments", async () => {
+      const f = await askFixture();
+      const attachments = [
+        {
+          id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+          name: "target.png",
+          kind: "image" as const,
+          mimeType: "image/png",
+          size: 128,
+        },
+      ];
+      await expect(f.ask({ attachments })).rejects.toThrow(/attachment/i);
+      await f.service.call(
+        "crews.member.ask",
+        { requestId: "ask-1", handle: "expert", prompt: "Fix" },
+        f.project.id,
+        f.principal,
+        attachments,
+      );
+      expect(f.rows[0]?.attachments).toEqual(attachments);
+      const start = { definitionId: "crew", prompt: "Build it", requestId: "run" };
+      await expect(
+        f.service.call("crews.start", { ...start, attachments }, f.project.id, f.principal),
+      ).rejects.toThrow(/attachment/i);
+      await f.service.call("crews.start", start, f.project.id, f.principal, attachments);
+      await f.assign();
+      expect(f.rows[1]?.attachments).toEqual(attachments);
     });
     it("refuses delegating for another session or from another project", async () => {
       const f = await askFixture();

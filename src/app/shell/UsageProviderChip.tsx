@@ -98,7 +98,7 @@ export type UsageProviderChipProps = {
   /** One control wide (a rail or the title bar): the provider icon, marked only at a warning. */
   iconOnly?: boolean;
   /** Compact sidebar-footer form: icon + peak percentage, always visible even in narrow sidebars. */
-  compactStat?: boolean;
+  compactStat?: boolean | "rail";
   /** Where the details Popover opens; collapsed rail uses `"right"`. */
   popoverSide?: "top" | "right";
   /** Controlled Popover state, so a rotating strip pauses while details are open. */
@@ -172,6 +172,76 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
   );
   const compactTone =
     attention === "danger" ? "danger" : attention === "warning" ? "warning" : "secondary";
+  const content = (
+    <>
+      <HarnessIcon harness={iconHarness} className="icon-md shrink-0" />
+      {attention && !compactStat ? (
+        <span
+          data-usage-attention={attention}
+          className={iconOnly ? "inline-flex" : "hidden @max-[13rem]/usage:inline-flex"}
+        >
+          <StatusDot tone={attention} appearance="solid" />
+        </span>
+      ) : null}
+      {iconOnly ? null : compactStat ? (
+        loading ? (
+          <Text size="inherit" tone="muted" className="tabular-nums">
+            …
+          </Text>
+        ) : disconnected ? (
+          <StatusDot tone="warning" appearance="solid" />
+        ) : peakWindow ? (
+          <Text
+            as="span"
+            size="inherit"
+            tone={compactTone}
+            weight={attention ? "medium" : undefined}
+            className="tabular-nums"
+            data-compact=""
+            data-tone={attention || undefined}
+            data-usage-attention={attention || undefined}
+          >
+            {formatUsagePercentWith(
+              showRemaining
+                ? 100 - clampUsedPercent(peakWindow.window.usedPercent)
+                : peakWindow.window.usedPercent,
+              format,
+            )}
+          </Text>
+        ) : (
+          <Text size="inherit" tone="muted" className="tabular-nums">
+            –
+          </Text>
+        )
+      ) : (
+        <>
+          {accounts.length > 1 && activeAccount ? (
+            <span className="inline-flex min-w-0 items-center gap-1 @max-[40rem]/usage:hidden">
+              <AccountColorDot account={activeAccount} className="size-1.5" />
+              <Text size="inherit" tone="secondary" truncate className="max-w-24">
+                {activeAccount.label}
+              </Text>
+            </span>
+          ) : null}
+          {loading ? (
+            <UnknownUsageBar label={t("Loading usage…")} loading />
+          ) : disconnected ? (
+            <Text size="inherit" tone="secondary" className="@max-[13rem]/usage:hidden">
+              {t("not connected")}
+            </Text>
+          ) : windows.length === 0 ? (
+            <UnknownUsageBar label={t("Usage unavailable")} detail={errorNote || undefined} />
+          ) : (
+            <span className="flex min-w-0 items-center gap-2 tabular-nums @max-[13rem]/usage:hidden">
+              {windows.map((entry) => (
+                <UsageWindowStat key={entry.key} window={entry.window} now={now} />
+              ))}
+            </span>
+          )}
+        </>
+      )}
+    </>
+  );
   return (
     <>
       <Button
@@ -180,7 +250,8 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
         ref={trigger}
         type="button"
         size="sm"
-        padding={{ inline: "xs" }}
+        padding={compactStat === "rail" ? { inline: "none", block: "xxs" } : { inline: "xs" }}
+        controlHeight={compactStat === "rail" ? "auto" : undefined}
         className="min-w-0 shrink-0 gap-1 whitespace-nowrap"
         aria-label={t("{p0} usage details", { p0: providerLabel })}
         aria-expanded={onTriggerClick ? Boolean(expanded) : open}
@@ -192,71 +263,10 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
         }
         onClick={() => (onTriggerClick ? onTriggerClick() : setOpen((value) => !value))}
       >
-        <HarnessIcon harness={iconHarness} className="icon-md shrink-0" />
-        {attention && !compactStat ? (
-          <span
-            data-usage-attention={attention}
-            className={iconOnly ? "inline-flex" : "hidden @max-[13rem]/usage:inline-flex"}
-          >
-            <StatusDot tone={attention} appearance="solid" />
-          </span>
-        ) : null}
-        {iconOnly ? null : compactStat ? (
-          loading ? (
-            <Text size="inherit" tone="muted" className="tabular-nums">
-              …
-            </Text>
-          ) : disconnected ? (
-            <StatusDot tone="warning" appearance="solid" />
-          ) : peakWindow ? (
-            <Text
-              as="span"
-              size="inherit"
-              tone={compactTone}
-              weight={attention ? "medium" : undefined}
-              className="tabular-nums"
-              data-compact=""
-              data-tone={attention || undefined}
-              data-usage-attention={attention || undefined}
-            >
-              {formatUsagePercentWith(
-                showRemaining
-                  ? 100 - clampUsedPercent(peakWindow.window.usedPercent)
-                  : peakWindow.window.usedPercent,
-                format,
-              )}
-            </Text>
-          ) : (
-            <Text size="inherit" tone="muted" className="tabular-nums">
-              –
-            </Text>
-          )
+        {compactStat === "rail" ? (
+          <span className="flex flex-col items-center">{content}</span>
         ) : (
-          <>
-            {accounts.length > 1 && activeAccount ? (
-              <span className="inline-flex min-w-0 items-center gap-1 @max-[40rem]/usage:hidden">
-                <AccountColorDot account={activeAccount} className="size-1.5" />
-                <Text size="inherit" tone="secondary" truncate className="max-w-24">
-                  {activeAccount.label}
-                </Text>
-              </span>
-            ) : null}
-            {loading ? (
-              <UnknownUsageBar label={t("Loading usage…")} loading />
-            ) : disconnected ? (
-              <Text size="inherit" tone="secondary" className="@max-[13rem]/usage:hidden">
-                {t("not connected")}
-              </Text>
-            ) : windows.length === 0 ? (
-              <UnknownUsageBar label={t("Usage unavailable")} detail={errorNote || undefined} />
-            ) : (
-              <span className="flex min-w-0 items-center gap-2 tabular-nums @max-[13rem]/usage:hidden">
-                {windows.map((entry) => (
-                  <UsageWindowStat key={entry.key} window={entry.window} now={now} />
-                ))}
-              </span>
-            )}
-          </>
+          content
         )}
       </Button>
       {!onTriggerClick && open ? (

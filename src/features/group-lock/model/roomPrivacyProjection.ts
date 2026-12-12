@@ -67,6 +67,10 @@ const NATIVE_NOT_SENT =
  * does that, even a collapse. Nothing was reopened, and replaying the same operation repeats
  * every native check on a fresh scope; a policy that no longer matches is refused and held. */
 const COMMITTED_NOT_REOPENED = /Privacy scope changed (after commit|before reopening)/;
+/** The Host fence refused the reopen because its epoch changed or old effects are still draining.
+ * Replaying the transition takes a fresh epoch and repeats native scope and authorization checks. */
+const VISIBILITY_NOT_SETTLED =
+  /^(?:Host rejected request: (?:\[RPC_WS_RETRYABLE\] )?Room visibility change is not settled|RPC_WS_REMOTE: Room visibility change is not settled\. The operation outcome is unknown; (?:refresh state|reconcile its command receipt) before retrying\.)$/;
 /** Failures the drain retries on its own under the original operation identity. */
 function isReconcilable(error: unknown): boolean {
   const text = errorText(error);
@@ -74,7 +78,8 @@ function isReconcilable(error: unknown): boolean {
     isRoomPrivacyHostBusy(error) ||
     NATIVE_RESULT_LOST.test(text) ||
     NATIVE_NOT_SENT.test(text) ||
-    COMMITTED_NOT_REOPENED.test(text)
+    COMMITTED_NOT_REOPENED.test(text) ||
+    (operation !== null && VISIBILITY_NOT_SETTLED.test(text))
   );
 }
 let wakeBackoff: (() => void) | null = null;
@@ -434,7 +439,7 @@ function backoff(ms: number): Promise<void> {
   });
 }
 
-/** Qualify the projection. Host busy pushback or a lost native result is retried with backoff
+/** Qualify the projection. Reconcilable failures are retried with backoff
  * under the same operation identity while the status stays pending; anything else, or an
  * exhausted budget, is held as an error until explicit retry. */
 async function drain(): Promise<void> {

@@ -2,13 +2,17 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { TabStrip } from "../../../shared/ui/Tabs";
 import { useState, type ComponentProps } from "react";
 import { lazySurface } from "../../../shared/ui/lazySurface";
+import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import { DocumentView } from "./DocumentView";
 import type { FileEditor as FileEditorType } from "./FileEditor";
 
-const FileEditor = lazySurface(async () => ({
-  default: (await import("./FileEditor")).FileEditor,
-}));
+const FileEditor = lazySurface(
+  async () => ({
+    default: (await import("./FileEditor")).FileEditor,
+  }),
+  { fallback: <SurfaceLoading delay={false} /> },
+);
 
 /** Table inspection must not remove the existing editable CSV/TSV source. */
 export function DelimitedFileView(props: ComponentProps<typeof FileEditorType>) {

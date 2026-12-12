@@ -5,11 +5,18 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 type Result = { complete: boolean; problem?: string };
 type OnText = (text: string, final: boolean, utterance: string, raw?: string) => void;
+type ButtonProps = {
+  title?: string;
+  selected?: boolean;
+  sendOnReleaseReady?: (background: boolean) => boolean;
+  onSendOnRelease?: () => void;
+};
 const dictation = vi.hoisted(() => ({
   on: true,
   finish: vi.fn(),
   end: (_result: { complete: boolean; problem?: string }) => {},
   onText: (() => {}) as (text: string, final: boolean, utterance: string, raw?: string) => void,
+  props: {} as ButtonProps,
 }));
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
@@ -21,8 +28,13 @@ vi.mock("../../source-control/hooks/useProjectBranches", () => ({
   }),
 }));
 vi.mock("../../voice/ui/DictationButton", () => ({
-  DictationButton: ({ ref, onText }: { ref: Ref<unknown>; onText: OnText }) => {
+  DictationButton: ({
+    ref,
+    onText,
+    ...props
+  }: { ref: Ref<unknown>; onText: OnText } & ButtonProps) => {
     dictation.onText = onText;
+    dictation.props = props;
     useImperativeHandle(ref, () => ({
       finish: () => {
         if (!dictation.on) return undefined;
@@ -122,6 +134,33 @@ it("finishes dictation and sends the final text exactly once", async () => {
   await end({ complete: true });
   expect(onSubmit).toHaveBeenCalledOnce();
   expect(onSubmit.mock.calls[0][0]).toBe("open the shop.");
+});
+
+it("sends on a push-to-talk release through the normal Send that waits for the last words", async () => {
+  await render({ hotkeys: true, sessionTitle: "Shop" });
+  expect(dictation.props).toMatchObject({ title: "Shop", selected: true });
+  expect(dictation.props.sendOnReleaseReady?.(true)).toBe(true);
+  await say("open the", false);
+  await act(async () => dictation.props.onSendOnRelease?.());
+  expect(dictation.finish).toHaveBeenCalledOnce();
+  expect(onSubmit).not.toHaveBeenCalled();
+  await say("open the shop.", true);
+  await end({ complete: true });
+  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(onSubmit.mock.calls[0][0]).toBe("open the shop.");
+});
+
+it("allows a background send on release only for an empty draft of a selected, shown session", async () => {
+  await render({ hotkeys: true });
+  await say("draft the owner wrote", true);
+  // The owner sees a focused draft, so its words may go with the dictation.
+  expect(dictation.props.sendOnReleaseReady?.(false)).toBe(true);
+  // Without the focus nobody sees the draft: only an empty one may go.
+  expect(dictation.props.sendOnReleaseReady?.(true)).toBe(false);
+  await render({ hotkeys: true, enabled: false });
+  expect(dictation.props.selected).toBe(false);
+  await render({ hotkeys: false });
+  expect(dictation.props.selected).toBe(false);
 });
 
 it("keeps the draft and says why when the last words fail", async () => {

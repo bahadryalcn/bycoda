@@ -9,7 +9,7 @@ import { Button } from "../../../shared/ui/Button";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Heading } from "../../../shared/ui/Heading";
 import { Popover } from "../../../shared/ui/Popover";
-import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { OnboardingAgentsSkeleton } from "./OnboardingAgentsSkeleton";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Switch } from "../../../shared/ui/Switch";
 import {
@@ -213,7 +213,7 @@ export function OnboardingAgents({
       <div className="onboarding-scroll">
         {checking && listed.length === 0 ? (
           // The skeleton and the single live line below are the only scanning indicators.
-          <SkeletonList rows={3} framed leading="icon" trailing="badge" seed={2} />
+          <OnboardingAgentsSkeleton />
         ) : null}
         {probed && listed.length === 0 ? (
           <div className="onboarding-provider-empty">

@@ -32,12 +32,13 @@ const clean = (value: unknown, field: string, max = 4096) => {
 
 /** Reuses owner actions; this bridge grants no new provider or project authority. */
 /**
- * Full access only: `onDeleteNow` is the confirmed variant of `onDelete`, `fullAccess` reports the
- * native standing grant (everything, no exclusions). Without both, deletion opens the owner flow.
+ * Autonomous session deletion: `onDeleteNow` is the confirmed variant of `onDelete`, and
+ * `fullAccess` reports whether the target Host's native standing consent grants `deleteSession`.
+ * Without both, deletion opens the owner flow.
  */
 export type VoiceSessionDeleteDeps = {
   onDeleteNow?: (sessionId: string) => boolean | Promise<boolean>;
-  fullAccess?: () => Promise<boolean>;
+  fullAccess?: (projectPath?: string) => Promise<boolean>;
 };
 
 export function createVoiceWorkspaceActions(
@@ -303,7 +304,7 @@ export function createVoiceWorkspaceActions(
       case "workspace.sessions.delete": {
         let skip = false;
         try {
-          skip = !!deps.onDeleteNow && (await deps.fullAccess?.()) === true;
+          skip = !!deps.onDeleteNow && (await deps.fullAccess?.(path)) === true;
         } catch {
           skip = false; // fail closed: keep the owner flow
         }

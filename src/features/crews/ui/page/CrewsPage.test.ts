@@ -9,6 +9,7 @@ import { CrewsPage } from "./CrewsPage";
 
 const crews = vi.hoisted(() => ({
   definitions: [{ id: "d1", name: "Crew One" }] as unknown[],
+  agents: [{ id: "a1" }] as unknown[],
   runs: [] as unknown[],
 }));
 const managed = vi.hoisted(() => vi.fn());
@@ -28,6 +29,7 @@ vi.mock("../../model/crewClient", () => ({
         machine: { id: "host" },
         project: { id: cwd },
         definitions: crews.definitions,
+        agents: crews.agents,
         runs: crews.runs,
       },
     };
@@ -80,6 +82,7 @@ afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
   crews.definitions = [{ id: "d1", name: "Crew One" }];
+  crews.agents = [{ id: "a1" }];
   crews.runs = [];
   lockedProjects.clear();
   vi.clearAllMocks();
@@ -112,6 +115,15 @@ it("offers one primary header action that follows the tab", () => {
   act(() => openCrewsPageAt({ tab: "members" }));
   expect(headerAction(page).textContent).toBe("New member");
   expect(page.querySelectorAll('button[data-button-variant="primary"]')).toHaveLength(1);
+});
+
+it("leaves creation to the illustrated empty state when there are no teams or members", () => {
+  crews.definitions = [];
+  crews.agents = [];
+  const page = mount();
+  expect(headerAction(page)).toBeUndefined();
+  act(() => openCrewsPageAt({ tab: "members" }));
+  expect(headerAction(page)).toBeUndefined();
 });
 
 it("asks the Members tab for its new-member dialog from the header", () => {

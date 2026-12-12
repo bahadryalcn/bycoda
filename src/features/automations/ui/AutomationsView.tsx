@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useQueryVisible } from "../../../shared/hooks/useQueryVisible";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { t, useLocale } from "../../../shared/i18n";
@@ -10,8 +10,8 @@ import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { ArrowLeft, Sparkles, Plus } from "../../../shared/ui/icons";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import type { RemoteMachine } from "../../connections/model/protocol";
@@ -23,6 +23,7 @@ import { isProjectLockedIn } from "../../group-lock/public/lockState";
 import { looksLikeProject, type RecentProject } from "../../projects/model/recents";
 import type { QuickLaunch } from "../../quick-composer/model/quickComposer";
 import type { BackgroundSessionTarget } from "../../tasks/model/backgroundSession";
+import { WorkStart } from "../../tasks/public/WorkStart";
 import { loadTabGroupLabels, resolveTabGroupLabel } from "../../workspace/model/tabGroups";
 import { unreachableNotice, useAutomationActions } from "../hooks/useAutomationActions";
 import { useAutomationDraftStart } from "../hooks/useAutomationDraftStart";
@@ -30,7 +31,6 @@ import { useAutomationHistory } from "../hooks/useAutomationHistory";
 import { useHostAutomations } from "../hooks/useHostAutomations";
 import { assistantAutomationSelection } from "../model/assistantAutomationSelection";
 import { automationKey, automationSelection } from "../model/automationKey";
-import { automationName } from "../model/automationDraftRules";
 import { draftFromAutomation, type Automation, type AutomationDraft } from "../model/automations";
 import { backgroundMachineFor } from "../model/hostAutomationClient";
 import { AutomationAssistant } from "./AutomationAssistant";
@@ -333,12 +333,17 @@ function AutomationsContent({
     revealDone.current = revealAutomation.token;
     setRevealStatus("");
   }
+  const revealToken = revealAutomation?.token;
+  const syncReveal = useEffectEvent((refreshMissing: boolean) =>
+    applyReveal(false, refreshMissing),
+  );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reconcile assistant navigation with Host rows and project access without replaying on draft edits.
   useEffect(() => {
-    if (!revealAutomation || !host.loaded || revealDone.current === revealAutomation.token) return;
-    const refreshMissing = revealAttempt.current !== revealAutomation.token;
-    revealAttempt.current = revealAutomation.token;
-    applyReveal(false, refreshMissing);
-  }, [revealAutomation?.token, host.loaded, automations, lock, recents]);
+    if (revealToken === undefined || !host.loaded || revealDone.current === revealToken) return;
+    const refreshMissing = revealAttempt.current !== revealToken;
+    revealAttempt.current = revealToken;
+    syncReveal(refreshMissing);
+  }, [revealToken, host.loaded, automations, lock, recents]);
 
   const beginNew = async () => {
     if (savingRef.current || (draft && !(await confirmDiscard()))) return;
@@ -347,10 +352,23 @@ function AutomationsContent({
   };
   const showListControls = hasAutomations && (!compactListOpen || holdsDraft);
   const showFilter = projects.size > 1 || automations.length >= FILTER_MIN_AUTOMATIONS || filtered;
-  const showAssistant = Boolean(onLaunchAssistant);
+  const creating = editorDraft != null && !editorDraft.id;
+  const assistantAction = onLaunchAssistant ? (
+    <Button
+      type="button"
+      variant="ghost"
+      aria-label={t("AI assistant")}
+      aria-haspopup="dialog"
+      startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} />}
+      onClick={() => setAssistantOpen(true)}
+    >
+      <span className="automation-wide-only">{t("AI assistant")}</span>
+    </Button>
+  ) : null;
   // A new draft is already the editor; with no automations the empty page offers the start.
-  const showCreate = hasAutomations && !(draft && !draft.id);
-  const showHeader = showListControls || showAssistant || showCreate || showFilter;
+  const showCreate = hasAutomations && !creating;
+  const headerAssistant = creating ? null : assistantAction;
+  const showHeader = showListControls || !!headerAssistant || showCreate || showFilter;
 
   return (
     <Text
@@ -436,17 +454,7 @@ function AutomationsContent({
             </div>
           ) : null}
           <span className="flex-1" />
-          {showAssistant ? (
-            <Button
-              variant="ghost"
-              aria-label={t("AI assistant")}
-              aria-haspopup="dialog"
-              startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} />}
-              onClick={() => setAssistantOpen(true)}
-            >
-              <span className="automation-wide-only">{t("AI assistant")}</span>
-            </Button>
-          ) : null}
+          {headerAssistant}
           {showCreate ? (
             <Button
               variant="primary"
@@ -506,8 +514,60 @@ function AutomationsContent({
               illustration="chat-empty"
             />
           ) : loading && !editorDraft ? (
-            <div className="min-h-0 flex-1">
-              <Skeleton lines={7} className="p-4" />
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <div className="automation-content automation-editor">
+                <Skeleton
+                  label={t("Loading…")}
+                  placeholder={
+                    <div className="grid w-full gap-3">
+                      <SkeletonBar width="42%" height="1.5rem" />
+                      <Surface variant="card" frame="card" radius="card" padding="md">
+                        <div className="grid gap-2.5">
+                          <SkeletonBar width="88%" />
+                          <SkeletonBar width="74%" />
+                          <SkeletonBar width="60%" />
+                          <SkeletonBar width="46%" />
+                        </div>
+                      </Surface>
+                      <div className="flex flex-wrap gap-2">
+                        <SkeletonBar
+                          shape="pill"
+                          width="6rem"
+                          height="var(--ui-control-height-compact)"
+                        />
+                        <SkeletonBar
+                          shape="pill"
+                          width="7.5rem"
+                          height="var(--ui-control-height-compact)"
+                        />
+                        <SkeletonBar
+                          shape="pill"
+                          width="5.5rem"
+                          height="var(--ui-control-height-compact)"
+                        />
+                      </div>
+                      <div className="mt-2 grid gap-2">
+                        <SkeletonBar width="6rem" height="0.75rem" />
+                        <Surface variant="card" padding="none">
+                          <div {...surfaceAttributes({ dividers: "pane" })}>
+                            {[0, 1].map((row) => (
+                              <div
+                                key={row}
+                                className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-2.5"
+                              >
+                                <SkeletonBar width={row ? "58%" : "68%"} />
+                                <SkeletonBar width={row ? "62%" : "52%"} />
+                                <SkeletonBar shape="pill" width="4rem" height="1.125rem" />
+                                <SkeletonBar width="2.25rem" />
+                              </div>
+                            ))}
+                          </div>
+                        </Surface>
+                      </div>
+                    </div>
+                  }
+                />
+              </div>
             </div>
           ) : editorDraft && composerEdit ? (
             <HostRepeatDetail
@@ -526,7 +586,7 @@ function AutomationsContent({
               saving={saving}
               running={selectedId === running}
               deleteDisabled={deleteDisabled}
-              onSave={(next) => onSave(undefined, { ...next, name: automationName(next) })}
+              onSave={(next) => onSave(undefined, next)}
               onRun={selected ? () => void onRun(selected) : undefined}
               onDelete={selected ? () => void onDelete(selected) : undefined}
               onOpenTask={openRunTask}
@@ -542,6 +602,7 @@ function AutomationsContent({
             >
               <AutomationEditor
                 key={editorDraft.id ? selectedId : "new"}
+                assistantAction={creating ? assistantAction : null}
                 machines={machines}
                 machine={machine}
                 draft={editorDraft}
@@ -559,9 +620,7 @@ function AutomationsContent({
                   if (savingRef.current) return;
                   setDraft(null);
                 }}
-                onSubmit={(event) =>
-                  onSave(event, { ...editorDraft, name: automationName(editorDraft) })
-                }
+                onSubmit={(event) => onSave(event, editorDraft)}
                 onRun={selected && editorDraft.id ? () => void onRun(selected) : undefined}
                 onDelete={selected && editorDraft.id ? () => void onDelete(selected) : undefined}
                 onOpenTask={openRunTask}
@@ -572,20 +631,19 @@ function AutomationsContent({
             <FailureState
               title={t("Automations unavailable")}
               illustration="unreachable"
-              description={t("Automations could not be read.")}
               error={host.error}
               onRetry={queryVisible ? () => void refreshHost(true) : undefined}
               retrying={host.fetching}
             />
           ) : (
-            <EmptyState
-              kind="empty"
-              illustration="no-automations"
-              title={t("No automations yet")}
-              description={t("Create an automation to run an agent on a schedule.")}
-              showDescription
-              action={{ label: t("New automation"), onClick: () => void beginNew() }}
-            />
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              <WorkStart
+                kind="repeat"
+                label={t("New automation")}
+                description={t("Run work on a schedule or after an event.")}
+                onClick={() => void beginNew()}
+              />
+            </div>
           )}
         </main>
       </div>

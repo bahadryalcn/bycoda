@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useEffectEvent, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useState } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
@@ -25,7 +25,8 @@ import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/
 import { looksLikeProject, type RecentProject } from "../../projects/public/recents";
 import { AccessPicker } from "../../sessions/public/AccessPicker";
 import { ModelLabel } from "../../sessions/public/ModelLabel";
-import { SkillPromptField } from "../../skills/public/SkillPromptField";
+import { WorkflowPrompt } from "../public/WorkflowPrompt";
+import { AutomationTriggerField } from "../../automations/public/RepeatTriggerField";
 import { WorkspacePicker } from "../../workspace/public/WorkspacePicker";
 import { preflightTaskDraft, type TaskDraft } from "../model/taskClient";
 import { taskClientErrors } from "../model/taskClientErrors";
@@ -66,12 +67,11 @@ import {
   withComposerChoice,
   type WorkComposerDraft,
 } from "../model/workComposerDraft";
-import { WorkComposerShape } from "./WorkComposerShape";
+import { WorkComposerShape, WorkPlanOptions } from "./WorkComposerShape";
+import { workDestination } from "../../../shared/model/host-contracts/work-draft";
+import { WorkPath } from "../public/WorkPath";
 import { WorkComposerRepeatLimits, WorkComposerWhen } from "./WorkComposerWhen";
 import "./task-form.css";
-
-const TaskDescriptionField = memo(SkillPromptField);
-const taskDescriptionFrame = { "data-task-prompt": "" } as const;
 
 /**
  * The one "New work" form: what to do, where, how (directly or planned first) and when (now,
@@ -111,6 +111,7 @@ export function WorkComposer({
   const projectAppearance = useProjectOptionAppearance();
   const format = useFormat();
   const formId = useId();
+  const [readingFiles, setReadingFiles] = useState(false);
   const reasonId = useId();
   const [workspaceBusy, setWorkspaceBusy] = useState(false);
   const [workspaceChecks, patchWorkspaceChecks] = useWorkspaceChecks();
@@ -201,7 +202,12 @@ export function WorkComposer({
       (hasCrew ? crewValid && !executorIssue : workspaceValid) &&
       (taskOnly ? !requirementsError : planValid);
   const ready =
-    titleValid && projectValid && draft.model.length > 0 && machine != null && executionValid;
+    !readingFiles &&
+    titleValid &&
+    projectValid &&
+    draft.model.length > 0 &&
+    machine != null &&
+    executionValid;
   // A task saved for later may start empty; a plan or repeat needs the request.
   const laterTask = draft.when === "later" && !plan;
   const canSubmit = isEdit
@@ -272,13 +278,131 @@ export function WorkComposer({
     .join(" · ");
   const workspaceMode =
     draft.isolate === undefined
-      ? t("Automatic")
+      ? t("Automatic workspace")
       : draft.isolate
         ? t("Separate worktree")
         : t("Shared checkout");
   const workspaceLabel = draft.workspace?.baseBranch
     ? `${workspaceMode} · ${draft.workspace.baseBranch}`
     : workspaceMode;
+  const targets = (
+    <TargetChips
+      disabled={saving}
+      machine={{
+        value: targetId,
+        options: machineOptions,
+        currentLabel: machine,
+        onChange: isEdit
+          ? undefined
+          : (machineId) =>
+              retarget({
+                machineId,
+                modelChoice: undefined,
+                providerAccountId: defaultAccountFor(draft.harness, machineId),
+                executor: undefined,
+                workspace: undefined,
+                cwd: firstProjectOn(recents, machineId),
+                planCwds: undefined,
+              }),
+      }}
+      project={{
+        value: draft.cwd,
+        currentLabel: looksLikeProject(draft.cwd)
+          ? (epicEdit ? [draft.cwd, ...planCwds] : [draft.cwd]).map(projectLabel).join(" · ")
+          : undefined,
+        options: projectChoices(recents, { include: draft.cwd }).map((entry) => {
+          const title = projectLabel(entry.path);
+          return {
+            value: entry.path,
+            label: title,
+            icon: projectAppearance.iconOf(entry.path, title),
+            meta: prettyParent(entry.path),
+            keywords: entry.path,
+          };
+        }),
+        onChange: isEdit
+          ? undefined
+          : (cwd) =>
+              retarget({
+                cwd,
+                modelChoice: undefined,
+                workspace: undefined,
+                executor: undefined,
+                planCwds: planCwds.filter((entry) => entry !== cwd),
+              }),
+      }}
+      model={
+        epicEdit ? (
+          <Text size="caption" tone="secondary">
+            {draft.modelChoice && draft.modelChoice.kind !== "fixed" ? (
+              <TaskModelChoiceLabel choice={draft.modelChoice} machineId={targetId} />
+            ) : (
+              <ModelLabel harness={draft.harness} model={draft.model} />
+            )}
+          </Text>
+        ) : !hasCrew ? (
+          <TaskFormAgent
+            draft={agentDraft}
+            target={target}
+            routingSupported={routingSupported}
+            localAccounts={Boolean(target && isLocalSyncMachine(target))}
+            defaultAccountFor={defaultAgentAccount}
+            update={update}
+            onChange={changeTask}
+          />
+        ) : null
+      }
+      access={
+        draft.harness === "fx" ? null : epicEdit ? (
+          <Text size="caption" tone="secondary">
+            {runtimeModeLabel(draft.runtimeMode)}
+          </Text>
+        ) : !hasCrew ? (
+          <AccessPicker
+            toolbar="labeled"
+            value={draft.runtimeMode}
+            onChange={(mode) => update("runtimeMode", mode)}
+          />
+        ) : null
+      }
+      workingCopy={
+        epicEdit ? null : (
+          <TaskWorkspacePicker
+            headingHidden
+            machine={target}
+            cwd={draft.cwd}
+            value={draft.workspace}
+            onChange={(workspace) => update("workspace", workspace)}
+            disabled={saving || draft.workspaceLocked || hasCrew}
+            branchName={draft.isolate === true}
+            isolate={draft.isolate}
+            onBusyChange={setWorkspaceBusy}
+            onChecksChange={patchWorkspaceChecks}
+            render={(fields) =>
+              !hasCrew ? (
+                <WorkspacePicker
+                  presentation="chip"
+                  label={workspaceLabel}
+                  worktree={draft.isolate === true || Boolean(draft.workspace?.checkoutCwd)}
+                  enabled={!saving && Boolean(machine)}
+                  content={
+                    <>
+                      <TaskExecutionMode
+                        isolate={draft.isolate}
+                        disabled={workspaceBusy || draft.workspaceLocked}
+                        onChange={(isolate) => update("isolate", isolate)}
+                      />
+                      {fields}
+                    </>
+                  }
+                />
+              ) : null
+            }
+          />
+        )
+      }
+    />
+  );
   return (
     <form
       id={formId}
@@ -307,226 +431,132 @@ export function WorkComposer({
         <FieldGroup variant="bare" disabled={saving} inert={saving}>
           <div className="task-form-fields">
             {epicEdit ? (
-              <EpicEditHeader title={draft.title} prompt={draft.prompt} />
-            ) : (
               <>
-                <TextField
-                  label={taskOnly ? t("Task title") : t("Title")}
-                  hideLabel
-                  appearance="quiet"
-                  textSize="title"
-                  weight="medium"
-                  autoFocus
-                  aria-required={isEdit || undefined}
-                  value={draft.title}
-                  onChange={(event) => update("title", event.target.value)}
-                  placeholder={isEdit ? t("What should get done?") : t("Title (optional)")}
-                  error={
-                    titleTooLong
-                      ? t("The title must be at most 200 characters. Shorten it before saving.")
-                      : underivedTitle
-                        ? t("Add a title to continue.")
-                        : undefined
-                  }
-                />
-                <TaskDescriptionField
-                  value={draft.prompt}
-                  harness={draft.harness}
-                  cwd={draft.cwd}
-                  onChange={changeDescription}
-                  label={t("Description")}
-                  placeholder={t("Details, acceptance criteria, links…")}
-                  surface="raised"
-                  frameProps={taskDescriptionFrame}
-                />
+                <EpicEditHeader title={draft.title} prompt={draft.prompt} />
+                {targets}
               </>
-            )}
-            <TargetChips
-              disabled={saving}
-              machine={{
-                value: targetId,
-                options: machineOptions,
-                currentLabel: machine,
-                onChange: isEdit
-                  ? undefined
-                  : (machineId) =>
-                      retarget({
-                        machineId,
-                        modelChoice: undefined,
-                        providerAccountId: defaultAccountFor(draft.harness, machineId),
-                        executor: undefined,
-                        workspace: undefined,
-                        cwd: firstProjectOn(recents, machineId),
-                        planCwds: undefined,
-                      }),
-              }}
-              project={{
-                value: draft.cwd,
-                currentLabel: looksLikeProject(draft.cwd)
-                  ? (epicEdit ? [draft.cwd, ...planCwds] : [draft.cwd])
-                      .map(projectLabel)
-                      .join(" · ")
-                  : undefined,
-                options: projectChoices(recents, { include: draft.cwd }).map((entry) => {
-                  const title = projectLabel(entry.path);
-                  return {
-                    value: entry.path,
-                    label: title,
-                    icon: projectAppearance.iconOf(entry.path, title),
-                    meta: prettyParent(entry.path),
-                    keywords: entry.path,
-                  };
-                }),
-                onChange: isEdit
-                  ? undefined
-                  : (cwd) =>
-                      retarget({
-                        cwd,
-                        modelChoice: undefined,
-                        workspace: undefined,
-                        executor: undefined,
-                        planCwds: planCwds.filter((entry) => entry !== cwd),
-                      }),
-              }}
-              model={
-                epicEdit ? (
-                  <Text size="caption" tone="secondary">
-                    {draft.modelChoice && draft.modelChoice.kind !== "fixed" ? (
-                      <TaskModelChoiceLabel choice={draft.modelChoice} machineId={targetId} />
-                    ) : (
-                      <ModelLabel harness={draft.harness} model={draft.model} />
-                    )}
-                  </Text>
-                ) : !hasCrew ? (
-                  <TaskFormAgent
-                    draft={agentDraft}
-                    target={target}
-                    routingSupported={routingSupported}
-                    localAccounts={Boolean(target && isLocalSyncMachine(target))}
-                    defaultAccountFor={defaultAgentAccount}
-                    update={update}
-                    onChange={changeTask}
-                  />
-                ) : null
-              }
-              access={
-                draft.harness === "fx" ? null : epicEdit ? (
-                  <Text size="caption" tone="secondary">
-                    {runtimeModeLabel(draft.runtimeMode)}
-                  </Text>
-                ) : !hasCrew ? (
-                  <AccessPicker
-                    value={draft.runtimeMode}
-                    onChange={(mode) => update("runtimeMode", mode)}
-                  />
-                ) : null
-              }
-              workingCopy={
-                epicEdit ? null : (
-                  <TaskWorkspacePicker
-                    headingHidden
-                    machine={target}
-                    cwd={draft.cwd}
-                    value={draft.workspace}
-                    onChange={(workspace) => update("workspace", workspace)}
-                    disabled={saving || draft.workspaceLocked || hasCrew}
-                    branchName={draft.isolate === true}
-                    isolate={draft.isolate}
-                    onBusyChange={setWorkspaceBusy}
-                    onChecksChange={patchWorkspaceChecks}
-                    render={(fields) =>
-                      !hasCrew ? (
-                        <WorkspacePicker
-                          presentation="chip"
-                          label={workspaceLabel}
-                          worktree={draft.isolate === true || Boolean(draft.workspace?.checkoutCwd)}
-                          enabled={!saving && Boolean(machine)}
-                          content={
-                            <>
-                              <TaskExecutionMode
-                                isolate={draft.isolate}
-                                disabled={workspaceBusy || draft.workspaceLocked}
-                                onChange={(isolate) => update("isolate", isolate)}
-                              />
-                              {fields}
-                            </>
-                          }
-                        />
-                      ) : null
+            ) : (
+              <WorkflowPrompt
+                files={{
+                  value: draft.attachments,
+                  onChange: (attachments) => update("attachments", attachments),
+                  reading: readingFiles,
+                  onReading: setReadingFiles,
+                }}
+                value={draft.prompt}
+                harness={draft.harness}
+                cwd={draft.cwd}
+                onChange={changeDescription}
+                label={t("Description")}
+                placeholder={t("Details, acceptance criteria, links…")}
+                autoFocus={!isEdit}
+                disabled={saving}
+                header={
+                  <TextField
+                    label={taskOnly ? t("Task title") : t("Title")}
+                    hideLabel
+                    appearance="quiet"
+                    textSize="title"
+                    weight="medium"
+                    autoFocus={isEdit}
+                    aria-required={isEdit || undefined}
+                    value={draft.title}
+                    onChange={(event) => update("title", event.target.value)}
+                    placeholder={isEdit ? t("What should get done?") : t("Title (optional)")}
+                    error={
+                      titleTooLong
+                        ? t("The title must be at most 200 characters. Shorten it before saving.")
+                        : underivedTitle
+                          ? t("Add a title to continue.")
+                          : undefined
                     }
                   />
-                )
-              }
-            />
+                }
+                toolbar={targets}
+              />
+            )}
             <ProjectDiscoveryStatus state={projectState} />
-            {plan && !repeat && !isEdit ? (
-              <Surface
-                frame="pane"
-                radius="row"
-                dividers="pane"
-                padding="sm"
-                className="task-form-rows"
-              >
-                <WorkComposerProjects
-                  projects={planCwds}
-                  options={projectChoices(recents, { exclude: [draft.cwd, ...planCwds] }).map(
-                    (entry) => {
-                      const title = projectLabel(entry.path);
-                      return {
-                        value: entry.path,
-                        label: title,
-                        icon: projectAppearance.iconOf(entry.path, title),
-                        meta: prettyParent(entry.path),
-                        keywords: entry.path,
-                      };
-                    },
-                  )}
-                  labelFor={projectLabel}
-                  disabled={saving || !looksLikeProject(draft.cwd)}
-                  onChange={(next) => onChange({ ...draft, planCwds: next })}
-                />
-              </Surface>
-            ) : null}
             {!isEdit || repeat ? (
-              <Surface
-                frame="pane"
-                radius="row"
-                dividers="pane"
-                padding="sm"
-                className="task-form-rows"
+              <div
+                className="grid min-w-0 gap-2"
+                data-work-destination={
+                  isEdit ? undefined : workDestination(draft.shape, draft.when)
+                }
               >
                 {!isEdit ? (
-                  <WorkComposerShape
-                    shape={draft.shape}
-                    plan={draft.plan}
-                    planOffered={offered.plan}
-                    repeat={repeat}
-                    disabled={saving}
-                    onShapeChange={(shape) => onChange(withComposerChoice(draft, { shape }))}
-                    onPlanChange={(next) => onChange({ ...draft, plan: next })}
-                    onPlanValidityChange={setPlanValid}
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                    {offered.plan || plan ? (
+                      <WorkComposerShape
+                        shape={draft.shape}
+                        planOffered={offered.plan}
+                        disabled={saving}
+                        onShapeChange={(shape) => onChange(withComposerChoice(draft, { shape }))}
+                      />
+                    ) : null}
+                    <WorkComposerWhen
+                      when={draft.when}
+                      repeatOffered={offered.repeat}
+                      disabled={saving}
+                      onWhenChange={(when) => onChange(withComposerChoice(draft, { when }))}
+                    />
+                  </div>
+                ) : null}
+                {repeat && draft.repeat ? (
+                  <AutomationTriggerField
+                    draft={draft.repeat}
+                    machine={target}
+                    onChange={(next) => onChange({ ...draft, repeat: next })}
                   />
                 ) : null}
-                <WorkComposerWhen
-                  when={draft.when}
-                  repeat={draft.repeat}
-                  machine={target}
-                  offered={{ later: true, repeat: offered.repeat }}
-                  locked={isEdit}
-                  disabled={saving}
-                  onWhenChange={(when) => onChange(withComposerChoice(draft, { when }))}
-                  onRepeatChange={(next) => onChange({ ...draft, repeat: next })}
-                />
-              </Surface>
+                {plan && !repeat && !isEdit ? (
+                  <div className="task-form-rows">
+                    <WorkPlanOptions
+                      plan={draft.plan}
+                      disabled={saving}
+                      onPlanChange={(next) => onChange({ ...draft, plan: next })}
+                      onPlanValidityChange={setPlanValid}
+                    />
+                    <WorkComposerProjects
+                      projects={planCwds}
+                      options={projectChoices(recents, { exclude: [draft.cwd, ...planCwds] }).map(
+                        (entry) => {
+                          const title = projectLabel(entry.path);
+                          return {
+                            value: entry.path,
+                            label: title,
+                            icon: projectAppearance.iconOf(entry.path, title),
+                            meta: prettyParent(entry.path),
+                            keywords: entry.path,
+                          };
+                        },
+                      )}
+                      labelFor={projectLabel}
+                      disabled={saving || !looksLikeProject(draft.cwd)}
+                      onChange={(next) => onChange({ ...draft, planCwds: next })}
+                    />
+                  </div>
+                ) : null}
+                {!isEdit && (plan || (draft.review && !hasCrew)) ? (
+                  <WorkPath
+                    steps={[
+                      ...(repeat
+                        ? ["automation" as const]
+                        : draft.when === "later"
+                          ? ["later" as const]
+                          : []),
+                      ...(plan ? ["plan" as const] : []),
+                      ...(plan && !repeat && draft.plan.approvePlan ? ["approval" as const] : []),
+                      plan ? "tasks" : "task",
+                      draft.executor?.kind ?? "agent",
+                      ...(!hasCrew && draft.review ? ["review" as const] : []),
+                      ...(plan && !repeat && draft.plan.finalReview ? ["final" as const] : []),
+                    ]}
+                  />
+                ) : null}
+              </div>
             ) : null}
             {!hasCrew || epicEdit ? (
-              <Surface
-                frame="pane"
-                radius="row"
-                dividers="pane"
-                padding="sm"
-                className="task-form-rows"
-              >
+              <div className="task-form-rows">
                 {epicEdit ? null : (
                   <TaskFormSwitch
                     label={
@@ -546,7 +576,7 @@ export function WorkComposer({
                     onChange={(value) => update("continueUntilDone", value)}
                   />
                 ) : null}
-              </Surface>
+              </div>
             ) : null}
             <Disclosure
               variant="compact"

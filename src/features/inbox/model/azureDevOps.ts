@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { boundedGet, boundedSet } from "../../../shared/lib/store";
 import { recordInboxSelfActivity } from "./inboxSelfActivity";
+import {
+  createWorkItemReads,
+  noteWorkItemMutation,
+  type WorkItemReadOptions,
+} from "./workItemReads";
 import { normalizeProjectPath } from "../../projects/model/recents";
 
 export type AzureDevOpsKind = "issue" | "pr";
@@ -69,28 +73,13 @@ export type AzureDevOpsMrDiff = {
 export const AZUREDEVOPS_CHANGE_EVENT = "bycoda:azuredevops-change";
 
 const repoByPath = new Map<string, string>();
-const detailsByKey = new Map<string, AzureDevOpsWorkItemDetails>();
-const detailsInflight = new Map<string, Promise<AzureDevOpsWorkItemDetails>>();
-const threadByKey = new Map<string, AzureDevOpsWorkItemThread>();
-const threadInflight = new Map<string, Promise<AzureDevOpsWorkItemThread>>();
-const diffByKey = new Map<string, AzureDevOpsMrDiff>();
-const diffInflight = new Map<string, Promise<AzureDevOpsMrDiff>>();
-
-/** Detail, thread and diff payloads are bounded LRU entries: get refreshes recency, set evicts the oldest past the cap. */
-const DETAILS_CACHE_LIMIT = 128;
-
+const details = createWorkItemReads<AzureDevOpsWorkItemDetails>();
+const threads = createWorkItemReads<AzureDevOpsWorkItemThread>();
 /** Patches can be megabytes, so the diff cache is also bounded by their total size. */
-const DIFF_CACHE_MAX_CHARS = 8_000_000;
-function trimDiffCache(cache: Map<string, { patch: string }>) {
-  let chars = 0;
-  for (const diff of cache.values()) chars += diff.patch?.length ?? 0;
-  for (const oldest of cache.keys()) {
-    // The diff just stored always stays.
-    if (chars <= DIFF_CACHE_MAX_CHARS || cache.size <= 1) break;
-    chars -= cache.get(oldest)?.patch?.length ?? 0;
-    cache.delete(oldest);
-  }
-}
+const diffs = createWorkItemReads<AzureDevOpsMrDiff>({
+  weigh: (diff) => diff.patch?.length ?? 0,
+  maxWeight: 8_000_000,
+});
 
 function itemKey(repo: string, kind: AzureDevOpsKind, number: number): string {
   return `${repo.trim().toLowerCase()}:${kind}:${number}`;
@@ -98,12 +87,9 @@ function itemKey(repo: string, kind: AzureDevOpsKind, number: number): string {
 
 export function clearAzureDevOpsCache() {
   repoByPath.clear();
-  detailsByKey.clear();
-  detailsInflight.clear();
-  threadByKey.clear();
-  threadInflight.clear();
-  diffByKey.clear();
-  diffInflight.clear();
+  details.clear();
+  threads.clear();
+  diffs.clear();
 }
 
 export function azureDevOpsConnected(): Promise<AzureDevOpsStatus> {
@@ -175,34 +161,21 @@ export function peekAzureDevOpsWorkItemDetails(
   kind: AzureDevOpsKind,
   number: number,
 ): AzureDevOpsWorkItemDetails | null {
-  return boundedGet(detailsByKey, itemKey(repo, kind, number));
+  return details.peek(itemKey(repo, kind, number));
 }
 
-export async function azureDevOpsWorkItemDetails(
+export function azureDevOpsWorkItemDetails(
   repo: string,
   kind: AzureDevOpsKind,
   number: number,
+  options?: WorkItemReadOptions,
 ): Promise<AzureDevOpsWorkItemDetails> {
-  const key = itemKey(repo, kind, number);
-  const cached = detailsInflight.get(key);
-  if (cached) return cached;
-  const pending = invoke<AzureDevOpsWorkItemDetails>("azure_devops_work_item_details", {
-    repo,
-    kind,
-    number,
-  })
-    .then((details) => {
-      // A cache clear (e.g. org change) supersedes this request: skip the
-      // write so a stale completion cannot repopulate the cache.
-      if (detailsInflight.get(key) === pending)
-        boundedSet(detailsByKey, key, details, DETAILS_CACHE_LIMIT);
-      return details;
-    })
-    .finally(() => {
-      if (detailsInflight.get(key) === pending) detailsInflight.delete(key);
-    });
-  detailsInflight.set(key, pending);
-  return pending;
+  return details.read(
+    itemKey(repo, kind, number),
+    () =>
+      invoke<AzureDevOpsWorkItemDetails>("azure_devops_work_item_details", { repo, kind, number }),
+    options,
+  );
 }
 
 export function peekAzureDevOpsWorkItemThread(
@@ -210,39 +183,21 @@ export function peekAzureDevOpsWorkItemThread(
   kind: AzureDevOpsKind,
   number: number,
 ): AzureDevOpsWorkItemThread | null {
-  return boundedGet(threadByKey, itemKey(repo, kind, number));
+  return threads.peek(itemKey(repo, kind, number));
 }
 
-export async function azureDevOpsWorkItemThread(
+export function azureDevOpsWorkItemThread(
   repo: string,
   kind: AzureDevOpsKind,
   number: number,
-  options?: { force?: boolean },
+  options?: WorkItemReadOptions,
 ): Promise<AzureDevOpsWorkItemThread> {
-  const key = itemKey(repo, kind, number);
-  if (options?.force) {
-    threadByKey.delete(key);
-    threadInflight.delete(key);
-  }
-  const cached = threadInflight.get(key);
-  if (cached) return cached;
-  const pending = invoke<AzureDevOpsWorkItemThread>("azure_devops_work_item_thread", {
-    repo,
-    kind,
-    number,
-  })
-    .then((thread) => {
-      // A forced refresh or cache clear supersedes this request: skip the
-      // write so a stale completion cannot repopulate the cache.
-      if (threadInflight.get(key) === pending)
-        boundedSet(threadByKey, key, thread, DETAILS_CACHE_LIMIT);
-      return thread;
-    })
-    .finally(() => {
-      if (threadInflight.get(key) === pending) threadInflight.delete(key);
-    });
-  threadInflight.set(key, pending);
-  return pending;
+  return threads.read(
+    itemKey(repo, kind, number),
+    () =>
+      invoke<AzureDevOpsWorkItemThread>("azure_devops_work_item_thread", { repo, kind, number }),
+    options,
+  );
 }
 
 export async function azureDevOpsWorkItemComment(
@@ -258,37 +213,27 @@ export async function azureDevOpsWorkItemComment(
     body: body.trim(),
   });
   const key = itemKey(repo, kind, number);
-  threadByKey.delete(key);
-  threadInflight.delete(key);
+  details.invalidate(key);
+  threads.invalidate(key);
+  noteWorkItemMutation();
   recordInboxSelfActivity({ provider: "azuredevops", kind, repo, number });
   return url;
 }
 
 export function peekAzureDevOpsMrDiff(repo: string, number: number): AzureDevOpsMrDiff | null {
-  return boundedGet(diffByKey, itemKey(repo, "pr", number));
+  return diffs.peek(itemKey(repo, "pr", number));
 }
 
-export async function azureDevOpsMrDiff(repo: string, number: number): Promise<AzureDevOpsMrDiff> {
-  const key = itemKey(repo, "pr", number);
-  const cached = diffInflight.get(key);
-  if (cached) return cached;
-  const pending = invoke<AzureDevOpsMrDiff>("azure_devops_mr_diff", {
-    repo,
-    number,
-  })
-    .then((diff) => {
-      // Same staleness guard as the thread cache above.
-      if (diffInflight.get(key) === pending) {
-        boundedSet(diffByKey, key, diff, DETAILS_CACHE_LIMIT);
-        trimDiffCache(diffByKey);
-      }
-      return diff;
-    })
-    .finally(() => {
-      if (diffInflight.get(key) === pending) diffInflight.delete(key);
-    });
-  diffInflight.set(key, pending);
-  return pending;
+export function azureDevOpsMrDiff(
+  repo: string,
+  number: number,
+  options?: WorkItemReadOptions,
+): Promise<AzureDevOpsMrDiff> {
+  return diffs.read(
+    itemKey(repo, "pr", number),
+    () => invoke<AzureDevOpsMrDiff>("azure_devops_mr_diff", { repo, number }),
+    options,
+  );
 }
 
 export function notifyAzureDevOpsChange() {

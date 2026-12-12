@@ -6,7 +6,6 @@ import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/Descr
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { Skeleton } from "../../../../../shared/ui/Skeleton";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../../shared/ui/Select";
 import { Text } from "../../../../../shared/ui/Text";
@@ -199,7 +198,7 @@ export function TikTokReadouts({
           <Button
             size="sm"
             variant="secondary"
-            loading={is("read") && Boolean(result)}
+            loading={is("read")}
             disabled={disabled || busy || (businessComments && !/^\d{1,30}$/.test(postId))}
             disabledReason={
               disabled || busy
@@ -277,7 +276,6 @@ export function TikTokReadouts({
           </Disclosure>
         </>
       )}
-      {is("read") && !result && <Skeleton label={t("Loading…")} lines={3} />}
       {!result && !busy && !failureTitle && (
         <Text size="caption" tone="secondary">
           {businessComments && !postId

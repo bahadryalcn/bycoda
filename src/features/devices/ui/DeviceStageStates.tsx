@@ -305,7 +305,20 @@ export function DeviceWaitingState({
         ) : null}
       </Text>
     );
-  if (device?.booted && !error)
+  if (device?.booted && !error) {
+    if (live)
+      return (
+        <Skeleton
+          label={t("Loading device screen…")}
+          className="max-w-full"
+          placeholder={
+            <SkeletonBar
+              width="min(100cqw, calc(100cqh * 0.46))"
+              height="min(100cqh, calc(100cqw / 0.46))"
+            />
+          }
+        />
+      );
     return (
       <Text
         as="div"
@@ -314,24 +327,12 @@ export function DeviceWaitingState({
         leading="inherit"
         className="device-panel-waiting"
       >
-        {live ? (
-          <Skeleton
-            label={t("Loading device screen…")}
-            className="w-full max-w-52"
-            placeholder={
-              <div className="flex flex-col items-center gap-3" aria-hidden="true">
-                <SkeletonBar width="12rem" height="20rem" />
-                <SkeletonBar width="7rem" height="0.625rem" />
-              </div>
-            }
-          />
-        ) : (
-          <p className="device-panel-waiting-text">
-            <LiveText text={t("Resume live view to follow the device screen.")} />
-          </p>
-        )}
+        <p className="device-panel-waiting-text">
+          <LiveText text={t("Resume live view to follow the device screen.")} />
+        </p>
       </Text>
     );
+  }
   // An error means discovery failed, so the alert above explains it instead of "no devices".
   if (!devices.length && !error)
     return (

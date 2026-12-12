@@ -7,6 +7,7 @@ export function isWorkspaceWindow(label: string): boolean {
     label !== "quick-composer" &&
     label !== "quick-composer-git" &&
     !label.startsWith("voice-overlay-") &&
+    !label.startsWith("dictation-island-") &&
     label !== "desktop-control-indicator"
   );
 }

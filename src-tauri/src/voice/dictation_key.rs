@@ -1,10 +1,12 @@
-//! Dictation keys a window cannot handle itself on Windows: Caps Lock, whose light would
-//! change, and combinations with Win, which would open the Start menu. A workspace window
-//! asks for the key while it can use it, renews it, and gets `bycoda-dictation-key` events
-//! back. It decides whether the microphone may open. While dictation is on, a window also
-//! asks for sleep notices, which need no keyboard hook. Elsewhere there is no listener.
+//! Native Windows dictation shortcuts and independent sleep notices. A workspace renews
+//! its shortcut lease and receives `bycoda-dictation-key` events when it owns the listener.
+//! The workspace decides whether to open the microphone and how to deliver the text.
 use tauri::{AppHandle, WebviewWindow};
 
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+#[path = "dictation_key/gesture.rs"]
+mod gesture;
 #[cfg(any(windows, test))]
 #[cfg_attr(not(windows), allow(dead_code))]
 #[path = "dictation_key/lease.rs"]
@@ -17,6 +19,16 @@ mod machine;
 #[path = "dictation_key/windows.rs"]
 mod windows;
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct DictationKeyOptions {
+    global: bool,
+    push_to_talk: bool,
+    tap: bool,
+    active: bool,
+}
+
 /// `id` is the caller's number for this request; every event repeats it. The trigger
 /// `Sleep` asks only for sleep notices. `renew` keeps a key the caller already has and
 /// returns false when it no longer has it; it never takes the key from another window.
@@ -28,11 +40,20 @@ pub fn dictation_key_watch(
     hold_ms: u64,
     id: u64,
     renew: bool,
+    options: Option<DictationKeyOptions>,
 ) -> Result<bool, String> {
     if !crate::window::is_workspace_window(window.label()) {
         return Err("Only workspace windows can use the dictation key".into());
     }
-    watch(app, window.label(), &trigger, hold_ms, id, renew)
+    watch(
+        app,
+        window,
+        &trigger,
+        hold_ms,
+        id,
+        renew,
+        options.unwrap_or_default(),
+    )
 }
 
 #[tauri::command(async)]
@@ -54,12 +75,14 @@ pub(crate) fn shutdown() {
 #[cfg(windows)]
 fn watch(
     app: AppHandle,
-    label: &str,
+    window: WebviewWindow,
     trigger: &str,
     hold_ms: u64,
     id: u64,
     renew: bool,
+    options: DictationKeyOptions,
 ) -> Result<bool, String> {
+    let label = window.label();
     let request = lease::Request {
         label: label.to_owned(),
         id,
@@ -70,8 +93,33 @@ fn watch(
     let command = if trigger == "Sleep" {
         windows::Command::Sleep(request)
     } else {
+        let enhanced =
+            (options.global || options.push_to_talk || options.tap) && trigger != "Record";
+        let chord = if enhanced {
+            Some(
+                gesture::Chord::parse(trigger)
+                    .ok_or("This shortcut is unsupported or reserved by Windows")?,
+            )
+        } else {
+            None
+        };
         windows::Command::Watch(windows::Watch {
-            trigger: machine::Trigger::parse(trigger).ok_or("This key needs no listener")?,
+            trigger: if enhanced {
+                None
+            } else {
+                Some(machine::Trigger::parse(trigger).ok_or("This key needs no listener")?)
+            },
+            chord,
+            mode: if enhanced && options.push_to_talk {
+                gesture::Mode::PushToTalk
+            } else if enhanced && options.tap {
+                gesture::Mode::Tap
+            } else {
+                gesture::Mode::Hold
+            },
+            global: enhanced && options.global,
+            active: trigger != "Record" && options.active,
+            hwnd: window.hwnd().map_err(|error| error.to_string())?.0 as usize,
             hold_ms: hold_ms.clamp(100, 5_000),
             request,
         })
@@ -85,7 +133,15 @@ fn watch(
 }
 
 #[cfg(not(windows))]
-fn watch(_: AppHandle, _: &str, _: &str, _: u64, _: u64, _: bool) -> Result<bool, String> {
+fn watch(
+    _: AppHandle,
+    _: WebviewWindow,
+    _: &str,
+    _: u64,
+    _: u64,
+    _: bool,
+    _: DictationKeyOptions,
+) -> Result<bool, String> {
     Err("This dictation key works only on Windows".into())
 }
 
@@ -104,40 +160,113 @@ fn release(_: &str, _: Option<u64>) {}
 /// Windows services.
 #[cfg(windows)]
 fn forward(app: AppHandle) -> Result<windows::Notify, String> {
-    use tauri::Emitter;
+    use machine::Signal;
+    use std::{
+        sync::mpsc::RecvTimeoutError,
+        time::{Duration, Instant, SystemTime},
+    };
+    use windows::Event;
 
     let (sender, notices) = std::sync::mpsc::channel::<windows::Notice>();
     std::thread::Builder::new()
         .name("dictation-key-events".into())
         .spawn(move || {
-            for notice in notices {
+            let mut speaking: Option<lease::Request> = None;
+            let mut checked = Instant::now();
+            let poll = Duration::from_millis(150);
+            loop {
+                if speaking.is_some() && checked.elapsed() >= poll {
+                    checked = Instant::now();
+                    if !windows::desktop_available() {
+                        if let Some(request) = speaking.take() {
+                            emit_signal(&app, &request, "cancel", SystemTime::now());
+                            windows::post(windows::Command::Interrupt(request));
+                        }
+                    }
+                }
+                let notice = match if speaking.is_some() {
+                    notices.recv_timeout(poll.saturating_sub(checked.elapsed()))
+                } else {
+                    notices.recv().map_err(|_| RecvTimeoutError::Disconnected)
+                } {
+                    Ok(notice) => notice,
+                    Err(RecvTimeoutError::Timeout) => continue,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                };
+                let current = || {
+                    !lease::hold_is_late(notice.at.elapsed())
+                        && notice.power_epoch == windows::power_epoch()
+                };
                 let signal = match notice.event {
-                    windows::Event::Signal(machine::Signal::Press) => "press",
-                    windows::Event::Signal(machine::Signal::Hold) => {
+                    Event::Signal(Signal::Press) if !notice.enhanced => "press",
+                    Event::Signal(Signal::Hold) => {
                         // A hold must not open the microphone behind a lock screen or a
                         // secure prompt. The check can be slow, so the age comes after it.
                         if !windows::desktop_available()
-                            || !windows::bycoda_in_front()
-                            || lease::hold_is_late(notice.at.elapsed())
+                            || (!notice.global && !windows::bycoda_in_front())
+                            || !current()
+                            || (notice.push_to_talk && speaking.as_ref() != Some(&notice.to))
                         {
                             continue;
                         }
                         "hold"
                     }
-                    windows::Event::Suspended => "suspended",
+                    Event::Signal(Signal::Press) => {
+                        if !windows::desktop_available() || !current() {
+                            continue;
+                        }
+                        if notice.push_to_talk {
+                            speaking = Some(notice.to.clone());
+                            checked = Instant::now();
+                        }
+                        "press"
+                    }
+                    Event::Signal(Signal::Release) => {
+                        if speaking.as_ref() != Some(&notice.to) {
+                            continue;
+                        }
+                        speaking = None;
+                        if !windows::desktop_available()
+                            || (!notice.global && !windows::bycoda_in_front())
+                            || !current()
+                        {
+                            "cancel"
+                        } else {
+                            "release"
+                        }
+                    }
+                    Event::Signal(Signal::Cancel) => {
+                        if speaking.as_ref() != Some(&notice.to) {
+                            continue;
+                        }
+                        speaking = None;
+                        "cancel"
+                    }
+                    Event::Suspended => "suspended",
+                    Event::Unavailable => "unavailable",
                 };
-                let at = notice
-                    .wall
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |time| time.as_millis() as u64);
-                // Keep the event name and fields in sync with src/platform/tauri/dictationKey.ts.
-                let _ = app.emit_to(
-                    notice.to.label.as_str(),
-                    "bycoda-dictation-key",
-                    serde_json::json!({ "id": notice.to.id, "signal": signal, "at": at }),
-                );
+                emit_signal(&app, &notice.to, signal, notice.wall);
             }
         })
         .map_err(|error| format!("Could not start dictation key events: {error}"))?;
     Ok(sender)
+}
+
+#[cfg(windows)]
+fn emit_signal(
+    app: &AppHandle,
+    request: &lease::Request,
+    signal: &str,
+    wall: std::time::SystemTime,
+) {
+    use tauri::Emitter;
+    let at = wall
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_millis() as u64);
+    // Keep the event name and fields in sync with src/platform/tauri/dictationKey.ts.
+    let _ = app.emit_to(
+        request.label.as_str(),
+        "bycoda-dictation-key",
+        serde_json::json!({ "id": request.id, "signal": signal, "at": at }),
+    );
 }

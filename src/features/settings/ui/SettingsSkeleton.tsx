@@ -10,11 +10,20 @@ import "./SettingsLoadingSurface.css";
  * rows (title, description, a mix of switches and selects), so the loaded page replaces it in
  * place. `rows` is the total row count spread over the groups.
  */
-export function SettingsGroupsSkeleton({ rows = 6, seed = 0 }: { rows?: number; seed?: number }) {
+export function SettingsGroupsSkeleton({
+  rows = 6,
+  groups = rows <= 3 ? 1 : 2,
+  seed = 0,
+}: {
+  rows?: number;
+  /** Framed topics the rows split into; match the loaded page. Default 1 up to three rows, else 2. */
+  groups?: number;
+  seed?: number;
+}) {
   return (
     <SkeletonList
       rows={rows}
-      groups={rows <= 3 ? 1 : 2}
+      groups={groups}
       heading
       framed
       lines={2}

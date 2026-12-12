@@ -5,7 +5,11 @@ import { HOST_PROVIDER_DEFAULTS } from "../../src/shared/model/host-contracts/pr
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
 import { SIDE_THREADS_CAPABILITY } from "../../src/shared/model/host-contracts/side-threads";
 import { SUBAGENT_MESSAGE_CAPABILITY } from "../../src/shared/model/host-contracts/subagent-message";
-import { WORK_COMPOSE_CAPABILITY } from "../../src/shared/model/host-contracts/work-draft";
+import {
+  SESSION_WORK_CAPABILITY,
+  WORK_ATTACHMENTS_CAPABILITY,
+  WORK_COMPOSE_CAPABILITY,
+} from "../../src/shared/model/host-contracts/work-draft";
 import { PROJECTS_ICONS_CAPABILITY } from "../../src/shared/model/host-contracts/projects";
 import {
   PULL_REQUESTS_GUIDE_CAPABILITY,
@@ -98,8 +102,11 @@ export function createWebsocketRuntime(
       "transport.ws.tasks.v2",
       "transport.ws.epics.v2",
       PROJECTS_ICONS_CAPABILITY,
+      WORK_ATTACHMENTS_CAPABILITY,
       WORK_COMPOSE_CAPABILITY,
+      SESSION_WORK_CAPABILITY,
       "transport.ws.stewards.v2",
+      "automations.titles.v1",
       "transport.ws.crews.v2",
       "transport.ws.devServers.v2",
       "transport.ws.sprints.v2",

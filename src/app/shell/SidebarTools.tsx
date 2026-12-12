@@ -22,6 +22,7 @@ import {
   VoiceRoom,
 } from "../../shared/ui/icons";
 import type { ToolId } from "../model/toolWindows";
+import { preloadToolSurface } from "../workspace/surfaces/lazySurfaces";
 import { RailToolGroup, type RailTool } from "./RailToolGroup";
 
 type SidebarTool = Omit<RailTool, "id" | "icon"> & {
@@ -143,7 +144,12 @@ export function useSidebarTools({
       onSelect: () => openAssistantRoom(),
     },
   ];
-  return tools.filter((tool) => tool.available);
+  return tools
+    .filter((tool) => tool.available)
+    .map((tool) => ({
+      ...tool,
+      onIntent: tool.onSelect && !tool.active ? () => preloadToolSurface(tool.id) : undefined,
+    }));
 }
 
 export function countVisibleSidebarTools(toolCount: number, slots: number): number {

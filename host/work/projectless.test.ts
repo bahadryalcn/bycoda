@@ -46,28 +46,39 @@ function roomWork(): WorkRecord {
   };
 }
 
+type Ports = Parameters<typeof registerRoomAutomationExecutor>[1];
+
+async function setup(prefix: string, execute: Ports["execute"], deliver: Ports["deliver"]) {
+  const directory = await mkdtemp(join(tmpdir(), prefix));
+  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(() => store.close());
+  await store.ready;
+  mocks.register.mockReturnValue({ complete: mocks.complete });
+  const ports = {
+    globalRoomBinding: async () => ({ id: "room" }),
+    execute,
+    deliver,
+    stop: async () => undefined,
+  };
+  /** Registers like a Host start and returns the executor that start installed. */
+  const start = () => {
+    registerRoomAutomationExecutor(store, ports);
+    return mocks.register.mock.lastCall![2] as RegisteredWorkExecutor;
+  };
+  return { store, start };
+}
+
 it.each(["failed", "cancelled"] as const)(
   "settles a physically retired %s invocation without delivering or inventing usage",
   async (status) => {
-    const directory = await mkdtemp(join(tmpdir(), "room-work-outcome-"));
-    cleanups.push(() => rm(directory, { recursive: true, force: true }));
-    const store = new HostStore(join(directory, "host.db"));
-    cleanups.push(() => store.close());
-    await store.ready;
-    mocks.register.mockReturnValue({ complete: mocks.complete });
     const execute = vi.fn(async () => ({
       text: "Do not deliver",
       outcome: { status, message: "Exact retired outcome" },
     }));
     const deliver = vi.fn(async () => undefined);
-    const ports = {
-      globalRoomBinding: async () => ({ id: "room" }),
-      execute,
-      deliver,
-      stop: async () => undefined,
-    };
-    registerRoomAutomationExecutor(store, ports);
-    const executor = mocks.register.mock.lastCall![2] as RegisteredWorkExecutor;
+    const { store, start } = await setup("room-work-outcome-", execute, deliver);
+    const executor = start();
     const work = roomWork();
     await executor.launch(work, async () => undefined);
     await vi.waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(1));
@@ -81,9 +92,7 @@ it.each(["failed", "cancelled"] as const)(
     });
     expect(deliver).not.toHaveBeenCalled();
     expect(mocks.settle.mock.calls[0]![2]).toMatchObject({ tokens: undefined, costUsd: undefined });
-    registerRoomAutomationExecutor(store, ports);
-    const restarted = mocks.register.mock.lastCall![2] as RegisteredWorkExecutor;
-    expect(await restarted.observe(work)).toMatchObject({
+    expect(await start().observe(work)).toMatchObject({
       state: "completed",
       outcome: { status },
     });
@@ -92,31 +101,17 @@ it.each(["failed", "cancelled"] as const)(
 );
 
 it("holds missing or failed cleanup as unknown across restart without another provider invocation", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "room-work-unretired-"));
-  cleanups.push(() => rm(directory, { recursive: true, force: true }));
-  const store = new HostStore(join(directory, "host.db"));
-  cleanups.push(() => store.close());
-  await store.ready;
-  mocks.register.mockReturnValue({ complete: mocks.complete });
   const execute = vi.fn(async () => {
     throw new Error("Original cleanup failed");
   });
   const deliver = vi.fn(async () => undefined);
-  const ports = {
-    globalRoomBinding: async () => ({ id: "room" }),
-    execute,
-    deliver,
-    stop: async () => undefined,
-  };
-  registerRoomAutomationExecutor(store, ports);
-  const executor = mocks.register.mock.lastCall![2] as RegisteredWorkExecutor;
+  const { start } = await setup("room-work-unretired-", execute, deliver);
+  const executor = start();
   const work = roomWork();
   await executor.launch(work, async () => undefined);
   await vi.waitFor(() => expect(execute).toHaveBeenCalledTimes(1));
   expect(await executor.observe(work)).toEqual({ state: "unknown" });
-  registerRoomAutomationExecutor(store, ports);
-  const restarted = mocks.register.mock.lastCall![2] as RegisteredWorkExecutor;
-  expect(await restarted.observe(work)).toEqual({ state: "unknown" });
+  expect(await start().observe(work)).toEqual({ state: "unknown" });
   expect(execute).toHaveBeenCalledTimes(1);
   expect(deliver).not.toHaveBeenCalled();
   expect(mocks.settle).not.toHaveBeenCalled();
@@ -124,46 +119,14 @@ it("holds missing or failed cleanup as unknown across restart without another pr
 });
 
 it("recovers persisted output without another provider invocation after delivery loses acknowledgement", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "room-work-"));
-  cleanups.push(() => rm(directory, { recursive: true, force: true }));
-  const store = new HostStore(join(directory, "host.db"));
-  cleanups.push(() => store.close());
-  await store.ready;
-  mocks.register.mockReturnValue({ complete: mocks.complete });
   const execute = vi.fn(async () => ({ text: "Exact retained answer", tokens: 42 }));
   const deliver = vi
     .fn()
     .mockRejectedValueOnce(new Error("Lost acknowledgement"))
     .mockResolvedValue(undefined);
-  const ports = {
-    globalRoomBinding: async () => ({ id: "room" }),
-    execute,
-    deliver,
-    stop: async () => undefined,
-  };
-  const work: WorkRecord = {
-    id: "work",
-    requestId: "request",
-    rootWorkId: "automation:automation",
-    projectId: "",
-    state: "running",
-    reserved: true,
-    createdAt: 1,
-    updatedAt: 1,
-    dispatchStarted: true,
-    stopRequested: false,
-    source: { kind: "automation", id: "automation", occurrence: "occurrence" },
-    payload: { prompt: "Read public page" },
-    target: {
-      model: { harness: "codex", model: "model", modelSettings: {} },
-      runtimeMode: "supervised",
-      permissionRevision: "request",
-      execution: { kind: "room", threadId: "room" },
-    },
-  };
-  registerRoomAutomationExecutor(store, ports);
-  const first = mocks.register.mock.lastCall![2] as RegisteredWorkExecutor;
-  await first.launch(work, async () => undefined);
+  const { store, start } = await setup("room-work-", execute, deliver);
+  const work = roomWork();
+  await start().launch(work, async () => undefined);
   await vi.waitFor(() => expect(deliver).toHaveBeenCalledTimes(1));
   await vi.waitFor(async () => {
     const row = await store.db
@@ -174,9 +137,7 @@ it("recovers persisted output without another provider invocation after delivery
       tokens: 42,
     });
   });
-  registerRoomAutomationExecutor(store, ports);
-  const restarted = mocks.register.mock.lastCall![2] as RegisteredWorkExecutor;
-  expect(await restarted.observe(work)).toMatchObject({
+  expect(await start().observe(work)).toMatchObject({
     state: "completed",
     outcome: { status: "succeeded" },
   });

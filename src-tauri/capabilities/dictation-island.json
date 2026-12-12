@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "dictation-island",
+  "description": "Dictation status and controls. No microphone, process or window creation permissions.",
+  "windows": ["dictation-island-*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-set-theme",
+    "core:webview:allow-set-webview-zoom"
+  ]
+}

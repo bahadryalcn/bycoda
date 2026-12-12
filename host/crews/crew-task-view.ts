@@ -17,8 +17,9 @@ export function redactCrewProfiles<
 
 /** Read-view redaction of a crew task: no prompt, feedback, notes, summaries or reviewer instructions. */
 export function redactCrewTask(task: HostTask) {
+  const { attachments: _attachments, ...visible } = task;
   return {
-    ...task,
+    ...visible,
     prompt: "",
     retryFeedback: undefined,
     reviewNotes: [],

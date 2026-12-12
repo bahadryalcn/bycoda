@@ -38,8 +38,21 @@ import {
 import { visibleProjects, type LockSnapshot } from "../../../features/group-lock/model/lockState";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import type { QuickLaunch } from "../../../features/quick-composer/model/quickComposer";
-import { featureHost } from "../../../features/connections/model/hostFeatureClient";
 import {
+  featureHost,
+  hostToolRequest,
+} from "../../../features/connections/model/hostFeatureClient";
+import { parseRemotePath } from "../../../features/connections/model/remoteProjects";
+import { localHostIdentity } from "../../../features/connections/model/localHostState";
+import {
+  classifyRemoteError,
+  isLocalRefusal,
+  nativeConnectionFailureCode,
+} from "../../../features/connections/model/remoteFailure";
+import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
+import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
+import {
+  remoteSessionFor,
   remoteShellBoundTo,
   sessionAccessForMachine,
 } from "../../../features/connections/model/connections";
@@ -189,6 +202,45 @@ export function createVoiceToolSessionOwner(ports: {
 
 const projectLabelSnapshot = () => JSON.stringify(loadTabGroupLabels());
 
+// Only the observation is retried. The accepted prompt must never be sent again.
+async function deliverFollow(
+  send: (delivery: { requestId?: string; elapsedMs?: number }) => Promise<unknown>,
+) {
+  const started = monotonicNow();
+  const requestId = crypto.randomUUID();
+  const attempt = async (delay: number): Promise<void> => {
+    const elapsedMs = Math.floor(elapsedSince(started));
+    if (elapsedMs > 600000)
+      throw new Error("Session follow expired while the Host was unavailable.");
+    try {
+      await send({ requestId, elapsedMs });
+    } catch (error) {
+      // Only a proven pre-send contract refusal can use the old, non-idempotent request.
+      if (isLocalRefusal(error) && delay === 500) {
+        await send({});
+        return;
+      }
+      const code = nativeConnectionFailureCode(error);
+      const retry = code
+        ? [
+            "RPC_WS_OVERLOAD",
+            "RPC_WS_INTERRUPTED",
+            "RPC_WS_UNAVAILABLE",
+            "RPC_WS_DEADLINE",
+            "RPC_WS_RETRYABLE",
+          ].includes(code)
+        : classifyRemoteError(error).kind === "unreachable";
+      if (!retry || elapsedMs + delay > 600000) throw error;
+      setTimeout(() => {
+        void attempt(Math.min(30000, delay * 2)).catch((cause) =>
+          console.warn("Host session follow failed", cause),
+        );
+      }, delay);
+    }
+  };
+  await attempt(500);
+}
+
 export function useVoiceAppBridge(deps: Deps) {
   const labelSnapshot = useSyncExternalStore(
     subscribeTabGroupLabels,
@@ -299,17 +351,21 @@ export function useVoiceAppBridge(deps: Deps) {
     if (!Array.isArray(list) && "unchanged" in list)
       throw new Error("Voice session list is unavailable.");
     const entries = Array.isArray(list) ? list : list.sessions;
-    const rows = entries.map((entry) => ({
-      id: entry.id,
-      cwd: path,
-      title: entry.title,
-      harness: entry.harness,
-      model: entry.model ?? "",
-      busy: entry.status === "running",
-      archived: entry.archived,
-      updatedAt: entry.updatedAt,
-    }));
-    for (const row of rows) listedSessions.current.set(row.id, row);
+    const rows = entries.map((entry) => {
+      const bound = remoteShellBoundTo(entry.id);
+      const row: VoiceWorkspaceSession = {
+        id: bound ?? entry.id,
+        cwd: path,
+        title: entry.title,
+        harness: entry.harness,
+        model: entry.model ?? "",
+        busy: entry.status === "running",
+        archived: entry.archived,
+        updatedAt: entry.updatedAt,
+      };
+      listedSessions.current.set(entry.id, { ...row, id: entry.id });
+      return row;
+    });
     return rows;
   };
   const actionId = (id: string) => {
@@ -331,19 +387,42 @@ export function useVoiceAppBridge(deps: Deps) {
   ): Promise<boolean> => {
     const session =
       currentSessions.current.find((entry) => entry.id === id) ?? (await getSession(id));
+    const projectPath = session?.cwd;
+    const remote = projectPath && isRemoteProjectPath(projectPath);
+    const binding = session && !remote ? hostSessionBinding(session) : undefined;
+    const localEnvironment = !remote
+      ? (binding?.environmentId ?? localHostIdentity()?.environmentId)
+      : undefined;
+    const remoteId = remote ? remoteSessionFor(id) : undefined;
     const occasion = `voice:${requestId}`;
-    if (!session || !(await goesWithoutPane({ session, text, occasion })))
-      return (await latest.current.onSubmit?.(id, text)) ?? false;
-    await sendWithoutPane({
-      session,
-      text,
-      occasion,
-      allows: (host) => !host.orchestrationLeadId && !host.inboxAsk,
-      admit: () => {
-        // A chat without a project is in no project list, and no lock covers it.
-        if (session.cwd !== "~") assertVisible(session.cwd);
-      },
-    });
+    if (session && (await goesWithoutPane({ session, text, occasion }))) {
+      await sendWithoutPane({
+        session,
+        text,
+        occasion,
+        allows: (host) => !host.orchestrationLeadId && !host.inboxAsk,
+        admit: () => {
+          // A chat without a project is in no project list, and no lock covers it.
+          if (session.cwd !== "~") assertVisible(session.cwd);
+        },
+      });
+    } else if (!(await latest.current.onSubmit?.(id, text))) return false;
+    // The Host follows one turn at a time. A follow-up in an existing chat must rearm it.
+    // Never turn a tracking failure into a second send or copy the prompt into the title.
+    if (
+      projectPath &&
+      projectPath !== "~" &&
+      visible(projectPath) &&
+      (!remote || (remoteId && remoteId === remoteSessionFor(id)))
+    )
+      void workspace
+        .followCreated({
+          sessionId: binding?.sessionId ?? id,
+          projectPath,
+          prompt: "",
+          environmentId: localEnvironment,
+        })
+        .catch((error) => console.warn("Host session follow failed", error));
     return true;
   };
   const inspect = useMemo(
@@ -363,27 +442,83 @@ export function useVoiceAppBridge(deps: Deps) {
     getActiveSessionId: () => latest.current.activeId,
     getProjectPath: () => latest.current.projectPath,
     resolveSession: async (id) => {
-      const stored = (await getSession(id)) ?? listedSessions.current.get(id) ?? null;
+      const shell = remoteShellBoundTo(id);
+      const live = shell ? currentSessions.current.find((entry) => entry.id === shell) : undefined;
+      if (live) {
+        assertVisible(live.cwd);
+        return { ...live, id };
+      }
+      const remote = listedSessions.current.get(id);
+      if (remote && isRemoteProjectPath(remote.cwd)) {
+        assertVisible(remote.cwd);
+        return remote;
+      }
+      const stored = (await getSession(id)) ?? remote ?? null;
       if (stored) assertVisible(stored.cwd);
       return stored;
     },
     listSessions,
     onCreate,
-    onFollowCreated: async ({ sessionId, projectPath, prompt }) => {
+    onFollowCreated: async ({ sessionId, projectPath, prompt, environmentId }) => {
+      assertVisible(projectPath);
+      if (isRemoteProjectPath(projectPath)) {
+        const remote = parseRemotePath(projectPath);
+        const hostId = remoteSessionFor(sessionId);
+        if (!remote || !hostId) return;
+        let machineId: string | undefined;
+        return deliverFollow(async (delivery) => {
+          assertVisible(projectPath);
+          const { machine } = await featureHost(projectPath, "assistant.v1");
+          machineId ??= machine.id;
+          if (
+            machine.id !== machineId ||
+            machine.environmentId !== remote.environmentId ||
+            remoteSessionFor(sessionId) !== hostId
+          )
+            return;
+          assertVisible(projectPath);
+          await hostToolRequest(
+            "",
+            "assistant.v1",
+            "assistant.request",
+            { op: "tracked.follow", sessionId: hostId, projectPath: remote.hostPath, ...delivery },
+            { kind: "machine", machineId: machine.id },
+            remote.environmentId,
+          );
+        });
+      }
       // Named after the request until the session has its own title.
-      const { harness } = newDefaultSession(projectPath);
-      const title = sessionDisplayTitle(titleFromPrompt(prompt, harness), harness);
-      await assistantRequest({
-        op: "tracked.follow",
+      const harness = prompt.trim() ? newDefaultSession(projectPath).harness : undefined;
+      const request = {
+        op: "tracked.follow" as const,
         sessionId,
         projectPath,
-        ...(prompt.trim() ? { title } : {}),
+        ...(harness
+          ? { title: sessionDisplayTitle(titleFromPrompt(prompt, harness), harness) }
+          : {}),
+      };
+      const expected = environmentId ?? localHostIdentity()?.environmentId;
+      if (!expected) {
+        await assistantRequest(request);
+        return;
+      }
+      return deliverFollow(async (delivery) => {
+        assertVisible(projectPath);
+        await assistantRequest({ ...request, ...delivery }, expected);
       });
     },
     onCreateProject,
     onSelectProject: deps.onSelectProject,
     listProjectActions: readProjectActionCatalog,
     onOpen: async (id, workspaceRequestId) => {
+      const live = currentSessions.current.some((entry) => entry.id === id)
+        ? id
+        : remoteShellBoundTo(id);
+      if (live) {
+        if (workspaceRequestId) await latest.current.onOpen?.(live, { workspaceRequestId });
+        else await latest.current.onOpen?.(live);
+        return;
+      }
       const remote = listedSessions.current.get(id);
       if (remote && isRemoteProjectPath(remote.cwd) && latest.current.onOpenRemote) {
         if (workspaceRequestId)
@@ -402,7 +537,15 @@ export function useVoiceAppBridge(deps: Deps) {
       : undefined,
     onDelete: deps.onDelete ? (id) => latest.current.onDelete!(actionId(id)) : undefined,
     onDeleteNow: deps.onDeleteNow ? (id) => latest.current.onDeleteNow!(actionId(id)) : undefined,
-    fullAccess: async () => (await readStandingConsent()).fullAccess,
+    fullAccess: async (path?: string) => {
+      let environmentId: string | undefined;
+      if (path && isRemoteProjectPath(path)) {
+        environmentId = (await featureHost(path, "voice.tools.v1")).machine.environmentId;
+        // Missing remote identity must never fall back to the local machine's grant.
+        if (!environmentId?.trim()) return false;
+      }
+      return !(await readStandingConsent(environmentId)).excludes("deleteSession");
+    },
     onSubmit: deps.onSubmit
       ? (id, prompt, requestId) => submitWork(actionId(id), prompt, requestId)
       : undefined,

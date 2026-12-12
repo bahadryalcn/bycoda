@@ -12,6 +12,7 @@ import { createAutomationProposer } from "../automations/proposal";
 import { ownerSaves, withOwnerWords } from "./owner-words";
 import { type HostDomainContext } from "../domains/context";
 import { createHostCrewsService } from "../domains/crews/service";
+import { withWorkFiles, validateWorkFiles } from "../attachments/work-attachments";
 import { createHostPersistenceService } from "../domains/environment/persistence-service";
 import { createModelsService } from "../domains/models/service";
 import { createNativeDeliveryService } from "../domains/native-delivery/service";
@@ -62,6 +63,7 @@ export function createNativeRuntime(
     | "stewards"
     | "crews"
     | "engine"
+    | "attachmentOwnership"
     | "desktop"
     | "managed"
     | "workspaceForOwnerRpc"
@@ -109,16 +111,28 @@ export function createNativeRuntime(
     ...automations,
     save: withOwnerWords(
       store,
-      automations.save,
+      withWorkFiles(dependencies, "automation", automations.save),
       ownerSaves.automation(async (id) =>
         (await dependencies.automations.list()).find((automation) => automation.id === id),
       ),
     ),
   };
-  const stewardsService = createHostStewardsService({
+  const stewards = createHostStewardsService({
     stewards: dependencies.stewards,
   });
-  const crewsService = createHostCrewsService({ crews: dependencies.crews });
+  const stewardsService = {
+    ...stewards,
+    save: withWorkFiles(dependencies, "steward", stewards.save),
+  };
+  const crews = createHostCrewsService({ crews: dependencies.crews });
+  const crewsService = {
+    async call(...args: Parameters<typeof crews.call>) {
+      const [method, raw, context] = args;
+      if (method === "crews.start" || method === "crews.assign" || method === "crews.member.ask")
+        await validateWorkFiles(dependencies, raw, context);
+      return crews.call(...args);
+    },
+  };
   const startCrew = withOwnerWords(
     store,
     (raw: unknown, context: HostDomainContext) => crewsService.call("crews.start", raw, context),

@@ -22,6 +22,7 @@ import {
   type AutomationRun,
 } from "../model/automations";
 import { decideHostAutomationRun } from "../model/hostAutomationClient";
+import { automationDraftKey } from "../model/automationKey";
 import { AutomationRuns } from "./AutomationRuns";
 
 /**
@@ -136,6 +137,7 @@ export function HostRepeatDetail({
             </DescriptionList>
           </div>
           <AutomationRuns
+            key={automationDraftKey(draft)}
             runs={runs}
             loading={historyLoading}
             error={historyError}

@@ -110,12 +110,19 @@ export function useFilteredTasks({
     () =>
       scoped.filter(
         (task) =>
+          // Show decisions on their own only when explicitly requested. Otherwise the
+          // owner already renders these children in its details.
+          (countFilter === "needsYou" ||
+            epicFilter !== ALL_EPICS ||
+            searchQuery.trim() ||
+            taskGroup(task) !== "needsYou" ||
+            !isSubordinateTask(task, visibleTasks, epicKeys)) &&
           (statusFilter === "all" ||
             task.status === statusFilter ||
             taskColumn(task.status) === statusFilter) &&
           (!countFilter || matchesTaskCount(task, countFilter, now)),
       ),
-    [scoped, statusFilter, countFilter, now],
+    [scoped, statusFilter, countFilter, now, epicFilter, searchQuery, visibleTasks, epicKeys],
   );
   return { scoped, tasks };
 }
@@ -237,8 +244,14 @@ export function scopeTasks({
   const sprints = { sprintBoard, accessibleSprints, sprintFilter };
   return visibleTasks.filter((task) => {
     if (epicFilter === ALL_EPICS) {
-      // One row per independent work: epic tasks and crew assignments open in their owner, and search still finds them.
-      if (!search && isSubordinateTask(task, visibleTasks, epicKeys)) return false;
+      // Count decisions in an epic or crew even if its parent is still running. The same
+      // project, machine, source and sprint checks below apply to every decision.
+      if (
+        !search &&
+        taskGroup(task) !== "needsYou" &&
+        isSubordinateTask(task, visibleTasks, epicKeys)
+      )
+        return false;
     } else if (!task.epicId || epicKey(task.machineId, task.epicId) !== epicFilter) return false;
     if (machineFilter !== "all" && task.machineId !== machineFilter) return false;
     if (!taskMatchesProject(task, projectFilter, machines)) return false;

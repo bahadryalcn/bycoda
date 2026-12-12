@@ -1,10 +1,11 @@
 //! Windows keyboard hook for the dictation key. One thread owns the hook and knows which
 //! window may use it. The hook exists only while a bycoda window asks for it and renews
-//! that, and acts only while a bycoda window is in front. This thread answers every key
+//! that. Global watches also act when Bycoda is in the background. This thread answers every key
 //! event of the computer, so it makes only quick calls and never waits on the app, the disk
 //! or a Windows service; signals leave through a channel. Key codes are reduced to a class
 //! at once and are never stored, logged or sent.
 use super::{
+    gesture::{Chord, Gesture, InputKey, Mode},
     lease::{Lease, Request},
     machine::{Key, Machine, Signal, Trigger},
 };
@@ -12,6 +13,7 @@ use std::{
     cell::RefCell,
     ptr,
     sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc::{self, Receiver, Sender, SyncSender},
         Mutex, OnceLock,
     },
@@ -30,9 +32,9 @@ use windows_sys::Win32::{
     },
     UI::{
         Input::KeyboardAndMouse::{
-            GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
-            KEYEVENTF_KEYUP, VK_CAPITAL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL,
-            VK_RMENU, VK_RSHIFT, VK_RWIN,
+            GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey, INPUT, INPUT_0,
+            INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_NOREPEAT, VK_CAPITAL, VK_LCONTROL,
+            VK_LMENU, VK_LSHIFT, VK_LWIN, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN,
         },
         WindowsAndMessaging::{
             CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, KillTimer,
@@ -48,8 +50,6 @@ const COMMAND: u32 = WM_APP + 1;
 const SUSPEND: u32 = WM_APP + 2;
 const RESUME: u32 = WM_APP + 3;
 const TICK_MS: u32 = 25;
-/// How soon the hook is removed after a lease ends. The key itself stops working at once.
-const LEASE_CHECK_MS: u32 = 1_000;
 const REPLY: Duration = Duration::from_secs(2);
 /// An unassigned key code; pressing it does nothing except end the Win-key tap.
 const MASK_KEY: u16 = 0xE8;
@@ -67,7 +67,12 @@ const MODIFIERS: [(u16, u8); 8] = [
 
 #[derive(Clone)]
 pub(super) struct Watch {
-    pub(super) trigger: Trigger,
+    pub(super) trigger: Option<Trigger>,
+    pub(super) chord: Option<Chord>,
+    pub(super) mode: Mode,
+    pub(super) global: bool,
+    pub(super) active: bool,
+    pub(super) hwnd: usize,
     pub(super) hold_ms: u64,
     pub(super) request: Request,
 }
@@ -77,6 +82,7 @@ pub(super) enum Command {
     Renew(Request),
     /// Sleep notices without a keyboard hook.
     Sleep(Request),
+    Interrupt(Request),
     Release {
         label: String,
         id: Option<u64>,
@@ -86,6 +92,7 @@ pub(super) enum Command {
 
 pub(super) enum Event {
     Signal(Signal),
+    Unavailable,
     /// The computer is going to sleep.
     Suspended,
 }
@@ -96,6 +103,10 @@ pub(super) struct Notice {
     pub(super) at: Instant,
     /// The same moment for the page, which has no common monotonic clock with the app.
     pub(super) wall: SystemTime,
+    pub(super) global: bool,
+    pub(super) enhanced: bool,
+    pub(super) push_to_talk: bool,
+    pub(super) power_epoch: u64,
 }
 
 pub(super) type Notify = Sender<Notice>;
@@ -112,17 +123,45 @@ struct Worker {
 static WORKER: OnceLock<Worker> = OnceLock::new();
 /// Lets one caller start the thread. `post` never takes it.
 static STARTING: Mutex<()> = Mutex::new(());
+static POWER_EPOCH: AtomicU64 = AtomicU64::new(0);
+static SLEEPING: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn power_epoch() -> u64 {
+    POWER_EPOCH.load(Ordering::Acquire)
+}
 
 struct Listener {
     watch: Watch,
     lease: Lease,
     machine: Machine,
+    gesture: Option<Gesture>,
     hook: HHOOK,
-    timer: usize,
-    lease_timer: usize,
     /// False while only a swallowed Caps Lock press is still being finished.
     on: bool,
     notify: Notify,
+    registration: Option<Registration>,
+    mask_win: bool,
+    physical_modifiers: u8,
+}
+
+struct Registration {
+    chord: Chord,
+    id: i32,
+}
+
+struct Candidate {
+    watch: Watch,
+    lease: Lease,
+    focused_at: u64,
+}
+
+#[derive(Default)]
+struct Watches {
+    entries: Vec<Candidate>,
+    sleeping: bool,
+    focus_sequence: u64,
+    foreground: usize,
+    timer: usize,
 }
 
 thread_local! {
@@ -145,6 +184,14 @@ fn modifiers_down() -> u8 {
         .iter()
         .filter(|(key, _)| down(*key))
         .fold(0, |held, (_, bit)| held | bit)
+}
+
+fn unrelated_key_down(target: Option<u16>) -> bool {
+    (0x08..=0xfe).any(|key| {
+        Some(key) != target
+            && !matches!(key, 0x10..=0x12 | VK_LWIN | VK_RWIN | VK_LSHIFT..=VK_RMENU)
+            && down(key)
+    })
 }
 
 pub(super) fn bycoda_in_front() -> bool {
@@ -257,12 +304,12 @@ fn run(inbox: Receiver<Message>, ready: SyncSender<u32>, notify: Notify) {
         if result != 0 {
             log::warn!("Dictation key: sleep notifications are unavailable ({result})");
         }
-        let mut asleep: Option<Watch> = None;
+        let mut watches = Watches::default();
         let mut sleepers: Vec<Request> = Vec::new();
         while GetMessageW(&mut message, ptr::null_mut(), 0, 0) > 0 {
             // Any message drains the inbox, so a lost wake-up only delays a command.
             while let Ok((command, reply)) = inbox.try_recv() {
-                let result = execute(command, &mut asleep, &mut sleepers, &notify);
+                let result = execute(command, &mut watches, &mut sleepers, &notify);
                 if let Some(reply) = reply {
                     let _ = reply.send(result);
                 }
@@ -270,18 +317,24 @@ fn run(inbox: Receiver<Message>, ready: SyncSender<u32>, notify: Notify) {
             match message.message {
                 SUSPEND => {
                     for request in &sleepers {
-                        notice(&notify, request, Event::Suspended);
+                        notice(&notify, request, Event::Suspended, None);
                     }
-                    asleep = suspend().or(asleep);
+                    watches.sleeping = true;
+                    turn_off(|_| true);
                 }
                 RESUME => {
-                    if let Some(watch) = asleep.take() {
-                        if let Err(error) = install(watch, &notify) {
-                            log::warn!("{error}");
-                        }
+                    watches.sleeping = false;
+                    if let Err(error) = watches.reconcile(&notify, None) {
+                        log::warn!("{error}");
+                    }
+                    SLEEPING.store(false, Ordering::Release);
+                }
+                WM_TIMER if message.wParam == watches.timer => {
+                    tick();
+                    if let Err(error) = watches.reconcile(&notify, None) {
+                        log::warn!("{error}");
                     }
                 }
-                WM_TIMER => tick(),
                 _ => {}
             }
         }
@@ -298,60 +351,264 @@ unsafe extern "system" fn power_changed(
         PBT_APMRESUMEAUTOMATIC => RESUME,
         _ => return 0,
     };
+    if message == SUSPEND {
+        SLEEPING.store(true, Ordering::Release);
+    }
+    POWER_EPOCH.fetch_add(1, Ordering::AcqRel);
     // SAFETY: the context is the hook thread's id, not a pointer.
     unsafe { PostThreadMessageW(context as usize as u32, message, 0, 0) };
     0
 }
 
-fn notice(notify: &Notify, to: &Request, event: Event) {
+fn notice(notify: &Notify, to: &Request, event: Event, watch: Option<&Watch>) {
     let _ = notify.send(Notice {
         to: to.clone(),
         event,
         at: Instant::now(),
         wall: SystemTime::now(),
+        global: watch.is_some_and(|watch| watch.global),
+        enhanced: watch.is_some_and(|watch| watch.chord.is_some()),
+        push_to_talk: watch.is_some_and(|watch| watch.mode == Mode::PushToTalk),
+        power_epoch: power_epoch(),
     });
 }
 
 fn execute(
     command: Command,
-    asleep: &mut Option<Watch>,
+    watches: &mut Watches,
     sleepers: &mut Vec<Request>,
     notify: &Notify,
 ) -> Result<bool, String> {
     match command {
         Command::Watch(watch) => {
-            *asleep = None;
-            install(watch, notify)?;
+            watches.add(watch, notify)?;
             Ok(true)
         }
-        Command::Renew(request) => Ok(LISTENER.with_borrow_mut(|slot| {
-            slot.as_mut().is_some_and(|listener| {
-                listener.on && listener.watch.request == request && listener.lease.renew(now())
-            })
-        })),
+        Command::Renew(request) => {
+            let time = now();
+            let renewed = watches
+                .entries
+                .iter_mut()
+                .any(|entry| entry.watch.request == request && entry.lease.renew(time));
+            if renewed {
+                LISTENER.with_borrow_mut(|slot| {
+                    if let Some(listener) =
+                        slot.as_mut().filter(|value| value.watch.request == request)
+                    {
+                        listener.lease.renew(time);
+                        if !listener.gesture.as_ref().is_some_and(Gesture::pending)
+                            && !listener.machine.waiting()
+                        {
+                            if let Ok(hook) = create_hook() {
+                                listener.replace_hook(hook);
+                            }
+                        }
+                    }
+                });
+            }
+            Ok(renewed)
+        }
         Command::Sleep(request) => {
             if !sleepers.contains(&request) {
                 sleepers.push(request);
             }
             Ok(true)
         }
+        Command::Interrupt(request) => {
+            LISTENER.with_borrow_mut(|slot| {
+                if let Some(listener) = slot.as_mut().filter(|value| value.watch.request == request)
+                {
+                    listener.interrupt();
+                }
+            });
+            Ok(true)
+        }
         Command::Release { label, id } => {
             sleepers.retain(|request| !request.is(&label, id));
-            if asleep
-                .as_ref()
-                .is_some_and(|watch| watch.request.is(&label, id))
-            {
-                *asleep = None;
-            }
-            turn_off(|watch| watch.request.is(&label, id));
+            watches
+                .entries
+                .retain(|entry| !entry.watch.request.is(&label, id));
+            watches.reconcile(notify, None)?;
             Ok(true)
         }
         Command::Clear => {
             sleepers.clear();
-            *asleep = None;
-            turn_off(|_| true);
+            watches.entries.clear();
+            watches.reconcile(notify, None)?;
             Ok(true)
         }
+    }
+}
+
+fn foreground() -> usize {
+    // SAFETY: takes no arguments. The handle is compared only, never dereferenced.
+    unsafe { GetForegroundWindow() as usize }
+}
+
+impl Watches {
+    fn add(&mut self, watch: Watch, notify: &Notify) -> Result<(), String> {
+        if let Some(chord) = registered_chord(&watch) {
+            LISTENER.with_borrow(|slot| {
+                let registered = slot
+                    .as_ref()
+                    .and_then(|listener| listener.registration.as_ref());
+                if registered.is_some_and(|registration| registration.chord == chord) {
+                    return Ok(());
+                }
+                Registration::new(chord, 3).map(drop)
+            })?;
+        }
+        let previous = self
+            .entries
+            .iter()
+            .position(|entry| entry.watch.request.label == watch.request.label)
+            .map(|index| self.entries.remove(index));
+        let focused_at = if watch.hwnd == foreground() {
+            self.focus_sequence += 1;
+            self.focus_sequence
+        } else {
+            previous.as_ref().map_or(0, |entry| entry.focused_at)
+        };
+        let request = watch.request.clone();
+        self.entries.push(Candidate {
+            lease: Lease::for_watch(now(), watch.global),
+            watch,
+            focused_at,
+        });
+        if let Err(error) = self.reconcile(notify, Some(&request)) {
+            self.entries.pop();
+            self.entries.extend(previous);
+            self.reconcile(notify, None)?;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn reconcile(&mut self, notify: &Notify, requesting: Option<&Request>) -> Result<(), String> {
+        let time = now();
+        self.entries.retain(|entry| entry.lease.live(time));
+        let foreground = foreground();
+        if foreground != self.foreground {
+            self.foreground = foreground;
+            if let Some(entry) = self
+                .entries
+                .iter_mut()
+                .find(|entry| entry.watch.hwnd == foreground)
+            {
+                self.focus_sequence += 1;
+                entry.focused_at = self.focus_sequence;
+            }
+        }
+        let needs_timer = !self.entries.is_empty() || LISTENER.with_borrow(Option::is_some);
+        if self.timer == 0 && needs_timer {
+            // SAFETY: a thread timer without a window belongs to this message queue.
+            self.timer = unsafe { SetTimer(ptr::null_mut(), 0, TICK_MS, None) };
+            if self.timer == 0 {
+                return Err("Could not start the Windows dictation key timer".into());
+            }
+        } else if self.timer != 0 && !needs_timer {
+            // SAFETY: this queue owns the timer.
+            unsafe { KillTimer(ptr::null_mut(), self.timer) };
+            self.timer = 0;
+        }
+        let current = LISTENER.with_borrow(|slot| {
+            slot.as_ref()
+                .filter(|listener| listener.on)
+                .map(|listener| {
+                    (
+                        listener.watch.request.clone(),
+                        listener.gesture.as_ref().is_some_and(Gesture::pending),
+                    )
+                })
+        });
+        let pinned = current.as_ref().and_then(|(request, pending)| {
+            self.entries
+                .iter()
+                .find(|entry| entry.watch.request == *request && (entry.watch.active || *pending))
+        });
+        let selected = (!self.sleeping)
+            .then(|| {
+                self.entries
+                    .iter()
+                    .filter(|entry| entry.watch.trigger == Some(Trigger::Record))
+                    .max_by_key(|entry| (entry.watch.hwnd == foreground, entry.focused_at))
+                    .or(pinned)
+                    .or_else(|| {
+                        self.entries
+                            .iter()
+                            .filter(|entry| {
+                                entry.watch.global
+                                    || entry.watch.hwnd == foreground
+                                    || entry.watch.trigger.is_some()
+                            })
+                            .max_by_key(|entry| {
+                                (
+                                    entry.watch.active,
+                                    entry.watch.hwnd == foreground,
+                                    entry.watch.global,
+                                    entry.focused_at,
+                                )
+                            })
+                    })
+            })
+            .flatten();
+        if let Some(selected) = selected {
+            if current
+                .as_ref()
+                .is_none_or(|(request, _)| *request != selected.watch.request)
+            {
+                if let Err(error) = install(selected.watch.clone(), selected.lease, notify) {
+                    let failed = selected.watch.request.clone();
+                    if requesting == Some(&failed) {
+                        return Err(error);
+                    }
+                    log::warn!("{error}");
+                    notice(notify, &failed, Event::Unavailable, None);
+                    self.entries.retain(|entry| entry.watch.request != failed);
+                }
+            } else {
+                LISTENER.with_borrow_mut(|slot| {
+                    if let Some(listener) = slot {
+                        listener.watch.active = selected.watch.active;
+                        listener.lease = selected.lease;
+                    }
+                });
+            }
+        } else if current.is_some() {
+            turn_off(|_| true);
+        }
+        Ok(())
+    }
+}
+
+fn registered_chord(watch: &Watch) -> Option<Chord> {
+    watch
+        .chord
+        .filter(|chord| watch.global && chord.key.is_some())
+}
+
+impl Registration {
+    fn new(chord: Chord, id: i32) -> Result<Self, String> {
+        use super::machine::{CONTROL, OPTION, SHIFT};
+        let key = chord.key.ok_or("A Windows hotkey requires a key")?;
+        let flags = MOD_NOREPEAT
+            | u32::from(chord.modifiers & OPTION != 0)
+            | (u32::from(chord.modifiers & CONTROL != 0) << 1)
+            | (u32::from(chord.modifiers & SHIFT != 0) << 2);
+        // SAFETY: the thread owns the queue and the caller chooses a free id.
+        if unsafe { RegisterHotKey(ptr::null_mut(), id, flags, u32::from(key)) } == 0 {
+            return Err(
+                "Windows could not register this shortcut because it is unavailable".into(),
+            );
+        }
+        Ok(Self { chord, id })
+    }
+}
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        // SAFETY: registrations stay on their owning message queue and are removed once.
+        unsafe { UnregisterHotKey(ptr::null_mut(), self.id) };
     }
 }
 
@@ -370,76 +627,101 @@ fn turn_off(matches: impl FnOnce(&Watch) -> bool) {
 
 fn retire(slot: &mut Option<Listener>) {
     let Some(listener) = slot else { return };
+    listener.interrupt();
+    listener.registration = None;
     listener.on = false;
-    listener.stop_lease_timer();
     listener.machine.interrupt();
-    if listener.machine.owes_release(now()) {
-        listener.start_timer();
-    } else {
+    if !listener.machine.owes_release(now()) {
         *slot = None;
     }
 }
 
 /// Gives the key to a new request. The hook is always installed again, because Windows can
 /// remove one without saying so. A swallowed Caps Lock press is still finished.
-fn install(watch: Watch, notify: &Notify) -> Result<(), String> {
+fn create_hook() -> Result<HHOOK, String> {
+    // SAFETY: the callback lives in this module, and this thread runs a message loop.
+    let hook = unsafe {
+        SetWindowsHookExW(
+            WH_KEYBOARD_LL,
+            Some(keyboard),
+            GetModuleHandleW(ptr::null()),
+            0,
+        )
+    };
+    if hook.is_null() {
+        return Err(format!(
+            "Windows did not allow the dictation key: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(hook)
+}
+
+fn install(watch: Watch, lease: Lease, notify: &Notify) -> Result<(), String> {
     LISTENER.with_borrow_mut(|slot| {
-        // SAFETY: the callback lives in this module, and this thread runs a message loop.
-        let hook = unsafe {
-            SetWindowsHookExW(
-                WH_KEYBOARD_LL,
-                Some(keyboard),
-                GetModuleHandleW(ptr::null()),
-                0,
+        let existing = slot
+            .as_ref()
+            .and_then(|listener| listener.registration.as_ref());
+        let chord = registered_chord(&watch);
+        let keep_registration = chord == existing.map(|registration| registration.chord);
+        let registration = chord
+            .filter(|_| !keep_registration)
+            .map(|chord| {
+                let id = if existing.is_some_and(|value| value.id == 1) {
+                    2
+                } else {
+                    1
+                };
+                Registration::new(chord, id)
+            })
+            .transpose()?;
+        let hook = create_hook()?;
+        let gesture = watch.chord.map(|chord| {
+            Gesture::new(
+                chord,
+                watch.mode,
+                watch.hold_ms,
+                modifiers_down(),
+                chord.key.is_some_and(down),
             )
-        };
-        if hook.is_null() {
-            let error = format!(
-                "Windows did not allow the dictation key: {}",
-                std::io::Error::last_os_error()
-            );
-            // The old request was replaced, so its window must not keep the key either.
-            retire(slot);
-            return Err(error);
-        }
+        });
+        let trigger = watch.trigger.unwrap_or(Trigger::Record);
         if let Some(listener) = slot {
+            listener.interrupt();
             // This thread handles no key event between these calls.
-            let old = std::mem::replace(&mut listener.hook, hook);
-            // SAFETY: this listener owned the old hook, and nothing else removes it.
-            unsafe { UnhookWindowsHookEx(old) };
-            listener.machine.reconfigure(watch.trigger, watch.hold_ms);
+            listener.replace_hook(hook);
+            if !keep_registration {
+                listener.registration = registration;
+            }
+            listener.machine.reconfigure(trigger, watch.hold_ms);
+            listener.gesture = gesture;
+            listener.physical_modifiers = 0;
             listener.watch = watch;
-            listener.lease = Lease::new(now());
+            listener.lease = lease;
             listener.on = true;
-            listener.start_lease_timer();
             return Ok(());
         }
-        let mut listener = Listener {
+        let listener = Listener {
             machine: Machine::new(
-                watch.trigger,
+                trigger,
                 watch.hold_ms,
                 modifiers_down(),
                 down(VK_CAPITAL),
                 now(),
             ),
-            lease: Lease::new(now()),
+            lease,
+            gesture,
             watch,
             hook,
-            timer: 0,
-            lease_timer: 0,
             on: true,
             notify: notify.clone(),
+            registration,
+            mask_win: false,
+            physical_modifiers: 0,
         };
-        listener.start_lease_timer();
         *slot = Some(listener);
         Ok(())
     })
-}
-
-/// Removes the hook before sleep. The watch comes back after the computer wakes.
-fn suspend() -> Option<Watch> {
-    let listener = LISTENER.with_borrow_mut(Option::take)?;
-    (listener.on && listener.lease.live(now())).then(|| listener.watch.clone())
 }
 
 fn tick() {
@@ -456,15 +738,20 @@ fn tick() {
             retire(slot);
             return;
         }
-        if let Some(signal) = listener.machine.tick(time, true) {
+        let active = listener.available();
+        if let Some(gesture) = listener.gesture.as_mut() {
+            let key_down = gesture.chord.key.is_some_and(down);
+            if let Some(signal) = gesture.tick(time, modifiers_down(), key_down, active) {
+                listener.mask_win |=
+                    gesture.chord.modifiers & super::machine::SUPER != 0 && signal == Signal::Hold;
+                listener.send(signal);
+            }
+        } else if let Some(signal) = listener.machine.tick(time, true) {
             // Not after a missed release. The lock screen and secure prompts are checked
             // before the event is sent, on a thread that may wait for Windows.
             if bycoda_in_front() && listener.machine.matches_modifiers(modifiers_down()) {
                 listener.send(signal);
             }
-        }
-        if !listener.machine.waiting() {
-            listener.stop_timer();
         }
     });
 }
@@ -491,44 +778,43 @@ pub(super) fn desktop_available() -> bool {
 
 impl Listener {
     fn send(&self, signal: Signal) {
-        notice(&self.notify, &self.watch.request, Event::Signal(signal));
+        notice(
+            &self.notify,
+            &self.watch.request,
+            Event::Signal(signal),
+            Some(&self.watch),
+        );
     }
 
-    fn start_lease_timer(&mut self) {
-        if self.lease_timer == 0 {
-            // SAFETY: a thread timer without a window; its messages reach this thread.
-            self.lease_timer = unsafe { SetTimer(ptr::null_mut(), 0, LEASE_CHECK_MS, None) };
+    fn available(&self) -> bool {
+        let foreground = foreground();
+        self.on
+            && foreground != 0
+            && !SLEEPING.load(Ordering::Acquire)
+            && (self.watch.global
+                || self.watch.hwnd == foreground
+                || self
+                    .watch
+                    .trigger
+                    .is_some_and(|trigger| trigger != Trigger::Record)
+                    && bycoda_in_front())
+    }
+
+    fn interrupt(&mut self) {
+        if let Some(signal) = self.gesture.as_mut().and_then(Gesture::interrupt) {
+            self.send(signal);
         }
     }
 
-    fn stop_lease_timer(&mut self) {
-        if self.lease_timer != 0 {
-            // SAFETY: this thread created the timer.
-            unsafe { KillTimer(ptr::null_mut(), self.lease_timer) };
-            self.lease_timer = 0;
-        }
-    }
-
-    fn start_timer(&mut self) {
-        if self.timer == 0 {
-            // SAFETY: a thread timer without a window; its messages reach this thread.
-            self.timer = unsafe { SetTimer(ptr::null_mut(), 0, TICK_MS, None) };
-        }
-    }
-
-    fn stop_timer(&mut self) {
-        if self.timer != 0 {
-            // SAFETY: this thread created the timer.
-            unsafe { KillTimer(ptr::null_mut(), self.timer) };
-            self.timer = 0;
-        }
+    fn replace_hook(&mut self, hook: HHOOK) {
+        let old = std::mem::replace(&mut self.hook, hook);
+        // SAFETY: this thread owned the old hook and retires it once.
+        unsafe { UnhookWindowsHookEx(old) };
     }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        self.stop_timer();
-        self.stop_lease_timer();
         // SAFETY: this listener owns the hook and removes it once.
         unsafe { UnhookWindowsHookEx(self.hook) };
     }
@@ -540,7 +826,7 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
         let event = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let pressed = matches!(wparam as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
         // Keys sent by programs (an agent using the computer too) never control the microphone.
-        if event.flags & LLKHF_INJECTED == 0 && handle(event.vkCode as u16, pressed) {
+        if event.flags & LLKHF_INJECTED == 0 && handle(event.vkCode as u16, pressed, event.time) {
             return 1;
         }
     }
@@ -549,7 +835,7 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
 }
 
 /// Returns true when Windows must not see the event.
-fn handle(code: u16, pressed: bool) -> bool {
+fn handle(code: u16, pressed: bool, event_time: u32) -> bool {
     let key = match code {
         VK_CAPITAL => Key::CapsLock,
         _ => MODIFIERS
@@ -557,25 +843,79 @@ fn handle(code: u16, pressed: bool) -> bool {
             .find(|(modifier, _)| *modifier == code)
             .map_or(Key::Other, |(_, bit)| Key::Modifier(*bit)),
     };
-    // A key release in another app means nothing here, and neither does one here.
-    if key == Key::Other && !pressed {
-        return false;
-    }
     let outcome = LISTENER.with(|slot| {
         let mut slot = slot.try_borrow_mut().ok()?;
         let listener = slot.as_mut()?;
+        let time = now();
+        let fresh = (time as u32).wrapping_sub(event_time) < 500;
+        let active = listener.available() && listener.lease.live(time) && fresh;
+        if listener.gesture.is_some() && key == Key::CapsLock && listener.machine.owes_release(time)
+        {
+            return Some(listener.machine.key(key, pressed, time, false));
+        }
+        if let Some(gesture) = listener.gesture.as_mut() {
+            use super::machine::SUPER;
+            let modifier = match key {
+                Key::Modifier(bit) => bit,
+                _ => 0,
+            };
+            let target = gesture.chord.key == Some(code);
+            let key_down = gesture.chord.key.is_some_and(down);
+            let held = modifiers_down();
+            listener.physical_modifiers &= held;
+            let physical_held = listener.physical_modifiers;
+            if pressed {
+                listener.physical_modifiers |= modifier;
+            } else {
+                listener.physical_modifiers &= !modifier;
+            }
+            let available = active
+                && !(pressed
+                    && gesture.can_start(target, modifier, held)
+                    && (held != physical_held || unrelated_key_down(gesture.chord.key)));
+            let input = if target {
+                InputKey::Target
+            } else if modifier != 0 {
+                InputKey::Modifier(modifier)
+            } else {
+                InputKey::Other
+            };
+            let signal = gesture.key(input, pressed, held, key_down, time, available);
+            let tap = gesture.mode == Mode::Tap;
+            if pressed && modifier == 0 {
+                listener.mask_win = false;
+            }
+            listener.mask_win |= signal.is_some_and(|signal| {
+                matches!(signal, Signal::Press | Signal::Hold) && (held | modifier) & SUPER != 0
+            });
+            let mask = !pressed
+                && modifier & SUPER != 0
+                && active
+                && (listener.mask_win || tap && gesture.pending());
+            if !pressed && (held & !modifier) & SUPER == 0 {
+                listener.mask_win = false;
+            }
+            if let Some(signal) = signal {
+                if tap && signal == Signal::Hold {
+                    listener.send(Signal::Press);
+                }
+                listener.send(signal);
+            }
+            return Some(super::machine::Outcome {
+                mask,
+                ..Default::default()
+            });
+        }
+        if key == Key::Other && !pressed {
+            return None;
+        }
         if key != Key::Other && pressed {
             // Read before this event is applied: these are the keys that are really down.
             listener.machine.sync_modifiers(modifiers_down());
         }
-        let time = now();
-        let active = listener.on && listener.lease.live(time) && bycoda_in_front();
         let outcome = listener.machine.key(key, pressed, time, active);
         if let Some(signal) = outcome.signal {
             listener.send(signal);
-        }
-        if listener.machine.waiting() {
-            listener.start_timer();
         }
         Some(outcome)
     });

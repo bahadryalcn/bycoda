@@ -2,9 +2,11 @@
 
 ## Automations
 
-Open **Work › Automations** to see schedules, project scans, recipes and their run history.
+Open **Workflows › Automations** to see schedules, project scans, recipes and their run history.
 Automation rows group the project and owning machine, trigger, next scheduled run and
 current run state. Select a saved repeat to see these details above its recent runs.
+The counts summarize loaded runs only. When results vary, select a chart segment or
+status to filter the history. Select it again or choose **All** to clear the filter.
 Use **Filter** to narrow across projects when several are listed.
 On narrow screens, select a row to open its editor and use the back control to return to the list.
 
@@ -170,15 +172,16 @@ to edit the final job and project, then explicitly start it. **Use a written bri
 keeps the direct entry flow, one request per line; its saved confirmation setting
 still applies. Finished jobs stay on the Work board and in **Records > History**.
 
-Open **Set up** in the tool navigation to choose the assistant's name, language,
-execution provider, working permissions and daily token budget. The chosen name
+Open **Set up** to choose the assistant's name. In Room settings, choose
+**Personal** for language, **Access** for permissions, and **Work** for models
+and the daily token budget. The chosen name
 also appears in its Room and on messages it writes. Voice setup checks the
 provider connection. Speaker preview and local microphone recording are optional.
 Talking always requires an explicit microphone action.
 
-Setup offers a daily token budget of one million for an unconfigured assistant.
-Choose a preset or enter an exact custom limit; existing chosen values are kept.
-This limits local scheduling, not your provider's bill. Work and quiet hours use
+New assistants start with a daily budget of one million tokens. Under **Work**
+choose a preset or enter an exact limit. Existing chosen values are kept.
+This budget limits local scheduling. Your provider bills separately. Work and quiet hours use
 24-hour clock selections. **Work all day** keeps scheduling available throughout
 the day; quiet hours hold notifications. The model's effort can be changed directly
 without selecting the same model again. Additional explanations are available from
@@ -200,33 +203,15 @@ execution models, access permissions, project supervision and computer use manua
 avatar picker also has **Generate with AI** for a portrait from your own
 description; generated avatars are stored on the Host.
 
-Quick setup keeps your assistant's name and work mode on one screen. Voice setup
-starts with identity for new profiles and continues through provider, speaker,
-microphone, and review. Applying an AI
-profile advances to provider selection. New assistants use report-only defaults
-unless you choose **Work mode** in the review. Voice setup preserves an existing
-assistant's profile and rules. The work mode determines how freely the assistant
-may work and sets the job controls together:
+Quick setup asks for identity. After initial setup in Room, **Settings > Access**
+opens so you can choose how much authority to grant. New assistants start in
+report-only mode. Opening setup again or applying an AI profile keeps the saved
+permissions. Voice setup covers the provider, speaker, microphone and review.
 
-- **Only watch** reports what happens and starts no work.
-- **Work and ask** runs jobs you assign and asks before commands, file changes
-  and big plans.
-- **Work freely** runs jobs without asking; commands and file changes run without
-  confirmation.
-- **Full autonomy** is like Work freely and also stops asking before starting
-  jobs, tasks, epics, automation runs and crews. Messaging sessions, commands,
-  terminals, dev servers, deleting projects or sessions, pushing or merging on
-  main, sending messages and Computer use still ask. It is never the default
-  and is chosen under **Settings > Access > Access presets**; picking it grants
-  everything with those exceptions, and Save applies it. Choosing Work and ask
-  or Full access instead replaces the exceptions again.
-
-In the detailed work-mode step, choose a mode explicitly. The available
-default model becomes the worker, and you manage the model list later in
-**Settings > Models > Automatic models**. If no default model is available, choose a work mode
-that starts no work, or add a model in Settings first. Rules you want the assistant
-to follow are added in Memory. Opening setup alone does not save a worker or start
-work.
+Choose **Work and ask** for supervised jobs, or **Full access** to let the
+assistant manage work without routine job and plan approvals. Both choices use
+your existing worker or the available default model. Manage models in
+**Settings > Models > Automatic models**. Add rules in **Memory**.
 
 Voice has **Global** and **Project** scope. New voice configurations start in
 Global; an existing explicit scope is retained. Moving between projects or app
@@ -239,22 +224,23 @@ metadata, then use exact project/session identities for navigation and lifecycle
 actions. Partial or duplicate project names need clarification. Desktop operations
 can use a real assistant conversation without opening a coding session, while
 retaining the owner's per-app approval and the computer use permission. That
-permission has no setting of its own: it is Full access when the assistant's
-permission in **Settings > Access** covers everything and **Computer use** is not
-one of its exceptions, and Ask every time otherwise. A tool's
+permission follows **Settings > Access**. Full access with **Computer use**
+checked allows unattended actions. Unchecking it restores approval prompts. A tool's
 authentic response can be usable even when its contents cannot be attributed to a
 project; that content does not become a saved personal rule or trusted memory.
 
 ## Give and follow work
 
-Room **Settings** has four tabs. **Personal** shows identity, language and tone.
-Open **Avatar** or **Conversation style** for the remaining profile options.
-**Work** shows the daily budget, **Manage models**, hours and notifications.
-Idle and away timers are under **More options**. Task notifications and reminders
-are under **Notification options**. **Access** shows presets, computer use and
-manual session supervision. Open **Customize access** for individual grants,
-job permissions, folders and commands. **Advanced** shows retention and usage,
-with separate sections for supervisor limits, worker context and 24/7 readiness.
+Voice and Room can both assign work to the Host. An accepted session keeps
+running if the conversation disconnects. One job failing a status check does
+not stop the Host from checking the others. A batch stays open until there is
+a result for each linked job or session.
+
+Room **Settings** opens on **Access**. **Personal** brings together identity,
+language, tone and the link to voice setup or voice settings. **Work** covers
+the budget, models, hours, notifications and the **Ready for 24/7** checklist.
+Expand **Advanced** there for retention, usage, supervisor limits and worker context.
+Use **Customize access** for scoped grants, job permissions, folders and commands.
 
 Worker context is automatic by default. The assistant compacts at 50% of the model's
 context window or 150,000 tokens and starts a fresh session at 80% or 300,000
@@ -273,13 +259,19 @@ not grant permissions or make a check ready.
 Manual supervision shows the selected project names. Saving this project scope
 does not enroll conversations; choose each conversation in **Sessions**.
 
-**Access > Access presets** applies one choice to jobs, commands, computer use and the
-standing permission this computer keeps for the selected Host. **Full access** also
-permits changes without another confirmation in the configured Assistant folders and
-grants **Everything** with no critical exclusions; exclusions you tick afterwards are
-kept and the choice then shows **Custom**. **Work and ask** removes any broad
-standing permission and asks before every operation. **On this computer** in
-**Customize access** shows the saved permission level when it differs from the
+In **Room > Settings > Access**, choose **Full access** to enable all nine
+permissions. **Allow all without asking** turns the whole list on or off.
+A mixed checkbox means only some permissions are enabled. Check an individual
+action to allow it without approval, or uncheck it to require approval.
+Unchecking **Physical input** disables pointer and keyboard input. Commands
+that could bypass a restriction can still require approval.
+
+Choose **Save** to apply the draft to the selected Host. Opening settings
+preserves existing choices. To restore approval for jobs and plans as well,
+choose **Work and ask** and save. On the phone, the permission page
+shows the Host level, visible project scope and critical exceptions. Change
+access on the desktop. **On this computer** under **Customize access** shows
+the native permission when it differs from the
 profile. Missing or unreadable
 permissions appear next to the presets. If the permission belongs to other Host
 credentials, every operation asks until you renew it on **Save**. Presets stay
@@ -301,10 +293,11 @@ closing the dialog. The button shows progress and confirms **Saved** only after
 every changed section succeeds. Errors keep the remaining drafts for retry; editing
 again restores **Save**. Each section retains its own version and permission checks.
 Changing sections does not save drafts. Search
-projects by name or folder path. **Computer use** shows the driver and on/off
-switch. Save applies the switch. **Stop computer use** takes effect immediately.
-**Advanced helper settings** holds approved apps, physical input, the helper file
-and its checksum. The driver list shows Bycoda Host adapters. The Computer Use
+projects by name or folder path. **Computer use** shows the on/off switch.
+Save applies the switch. **Stop computer use** takes effect immediately.
+In Room, open **Advanced helper settings** to choose the driver, review
+approved apps and check the helper file and its checksum.
+Physical input appears there for custom grants. The driver list shows Bycoda Host adapters. The Computer Use
 plugin in the Codex app runs in a Codex session.
 Closing settings or running setup again asks before discarding unsaved profile,
 project or computer drafts. **Keep editing** retains those drafts without saving them.
@@ -402,6 +395,10 @@ was started, so running it again is safe. A step run by a crew cannot use an iso
 checkout: the step shows why, and the recipe is not saved until it is fixed. A recipe runs by
 hand or on a schedule. Open a run in Work › Automations to see its steps and open their tasks.
 
+Leave an automation name or step title blank to preview a short title from its instructions.
+After saving, the Host uses the session title model to refine those titles in the background.
+If generation is unavailable, the preview stays. Titles you enter yourself take precedence.
+
 Plan approval can be required always, only for big jobs, or never. Big jobs have
 four or more planned tasks or span multiple projects. The selected policy is
 saved with the epic and checked before its tasks are created.
@@ -478,9 +475,18 @@ review-driven follow-ups.
 Work you start by voice or in the Room (epics, standalone tasks and crew runs) is
 tracked once it is created. The assistant only watches it: you still get a notice
 when it is done, fails, needs you or stalls, and no new authority over it is
-granted. Up to 200 items are tracked; finished ones are forgotten after seven days.
+granted. Up to 200 items are tracked. Finished items expire after seven days.
+If a session temporarily disappears from the Host list, the Assistant keeps its
+last known state for up to seven days of continuous absence. A session that
+returns can still report its result.
 A status question, by voice or in writing, reads the same phase and reason the task
 card shows, so the answer matches what you see.
+
+When a planner request definitely failed before submission, the Host makes up to
+three attempts with the same job ID, at least a minute apart. If submission is
+uncertain, the Host looks for the original plan. **Resume** also checks for that
+plan. After three checks at least a minute apart find no plan, the job reports
+the missing confirmation. Check the board before starting another job.
 
 Use a job's pause, resume or stop action to control that job. **Stop everything**
 interrupts the supervisor and requests that its linked jobs stop. Errors remain
@@ -727,10 +733,19 @@ See [Models](models.md) for inheritance, delegation and version-conflict handlin
 
 ## Running around the clock
 
+The Host checks assigned work at startup and once a minute while it runs.
+You can leave voice disconnected or skip voice setup entirely. Closing the call
+does not pause jobs. The Host resumes tracking saved work after a restart.
+Equal start and end hours allow work all day. The saved autonomy level, budget,
+approvals and pause controls still apply. Chief runs on events and scheduled
+reviews of active work. It does not need a continuous model or microphone stream.
+
 **Keep awake while away** defaults to on. It keeps the computer awake while the
 enabled, configured Assistant is unattended. Pause, Stop and disabled Assistant
 still release this demand. Locking the screen continues to protect the desktop.
-The separate **Keep awake while working** preference covers active jobs.
+The separate **Keep awake while working** preference also covers confirmed
+running sessions, tasks, epics, crew runs and automation runs started directly
+by the assistant. Watching an unrelated chat does not keep the computer awake.
 
 In a conversation, `/automation <instruction>` prepares a scheduled automation.
 Review its original Host, project, schedule, time zone, next run, model and output
@@ -760,10 +775,9 @@ Restart preserves pending transition identities. An automation
 started by an event still reports its failure, but that failure does not emit another
 automation event, preventing recursive failure loops.
 
-**Settings, Access, Ready for 24/7** lists what keeps the assistant working
-when you are away. It only reads your saved settings; each item that is not ready
-opens the control that fixes it, and nothing changes until you change that control.
-Setup ends with the same list, which you can skip.
+**Settings > Work > Ready for 24/7** lists what keeps the assistant working
+when you are away. It reads saved settings. Open an incomplete item to review
+the relevant control.
 
 - The assistant is turned on and setup is finished.
 - Autonomy is Run jobs or Supervise assigned jobs, not Report only.

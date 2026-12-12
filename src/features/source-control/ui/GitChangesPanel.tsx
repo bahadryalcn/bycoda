@@ -1,5 +1,4 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { Skeleton } from "../../../shared/ui/Skeleton";
 import { GitCommitActions } from "./GitCommitActions";
 import { Text } from "../../../shared/ui/Text";
 import { SearchInput } from "../../../shared/ui/SearchInput";
@@ -56,6 +55,7 @@ const GitConflictCompare = lazy(() =>
   })),
 );
 import { GitConflictRows } from "./GitConflictRows";
+import { useDeferredGitDialog } from "../hooks/useDeferredGitDialog";
 import { GitOperationBanner } from "./GitOperationBanner";
 import { GitPanelSections, usePanelPreferencesMenu } from "./GitPanelSections";
 import { openPullRequestLink, PullRequestOpenContext } from "./PullRequestOpenContext";
@@ -886,7 +886,7 @@ function ChangedFiles({
   const [stagedExpanded, setStagedExpanded] = useState(stagedOpen);
   const [changesExpanded, setChangesExpanded] = useState(changesOpen);
   const [conflictsExpanded, setConflictsExpanded] = useState(conflictsOpen);
-  const [compareFile, setCompareFile] = useState<string | null>(null);
+  const comparison = useDeferredGitDialog<string>();
   const canCompare = useRemoteSupports(cwd, GIT_CONFLICTS) === true;
   const conflictActions = useConflictActions({ cwd, busy, setBusy, onMutated });
   // Git refuses to commit with unmerged paths; say which, instead of its error.
@@ -1738,7 +1738,9 @@ function ChangedFiles({
         !loadError &&
         (!index || checking) ? (
           // A cached empty list may be stale until the entry read answers.
-          <Skeleton delay={!index} lines={4} className="px-3 py-2" label={t("Loading changes…")} />
+          <LoadingText delay={!index} inset="row">
+            {t("Loading changes…")}
+          </LoadingText>
         ) : files.length === 0 && conflicts.length === 0 ? (
           index && index.repository !== false ? (
             <div className="flex items-center gap-1.5 px-2.5 py-2">
@@ -1804,7 +1806,8 @@ function ChangedFiles({
                       pin,
                     )
                   }
-                  onCompare={(row) => setCompareFile(row.relative)}
+                  pendingComparison={comparison.pending}
+                  onCompare={(row) => comparison.request(row.relative)}
                   onChoose={(row, choice) => void conflictActions.choose(row, choice)}
                   onMarkResolved={(row) => void conflictActions.markResolved(row)}
                 />
@@ -1930,15 +1933,15 @@ function ChangedFiles({
         )}
       </div>
       {fill ? commitBar : null}
-      {compareFile ? (
-        <Suspense fallback={null}>
+      <Suspense fallback={null}>
+        {comparison.open ? (
           <GitConflictCompare
             cwd={cwd}
-            relative={compareFile}
-            onClose={() => setCompareFile(null)}
+            relative={comparison.open}
+            onClose={() => comparison.request(null)}
           />
-        </Suspense>
-      ) : null}
+        ) : null}
+      </Suspense>
     </aside>
   );
 }

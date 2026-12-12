@@ -5,7 +5,7 @@ import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { InboxCommentsSkeleton } from "./InboxLoadingSkeletons";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { surfaceAttributes, Surface } from "../../../shared/ui/Surface";
 import { JiraCommentEditor } from "./JiraCommentEditor";
@@ -412,7 +412,7 @@ function CommentsPending({ framed }: { framed: boolean }) {
   useLocale();
   return (
     <div {...(framed ? surfaceAttributes({ frame: "pane", edge: "top" }, "pt-5") : {})}>
-      <SkeletonList rows={2} leading="avatar" lines={2} seed={4} label={t("Loading comments")} />
+      <InboxCommentsSkeleton label={t("Loading comments")} />
     </div>
   );
 }

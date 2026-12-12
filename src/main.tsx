@@ -5,6 +5,7 @@ import "./app/model/fileUiAdapters";
 import "./features/model-routing/public/rendererBootstrap";
 import "./features/settings/public/agentDefaultsSync";
 import "./features/messaging/public/rendererBootstrap";
+import "./features/inbox/public/rendererBootstrap";
 import { describeActionFailure } from "./features/connections/public/transientFailure";
 import { registerFailurePolicy } from "./shared/ui/reportFailure";
 import { readToolWindow } from "./app/model/toolWindows";

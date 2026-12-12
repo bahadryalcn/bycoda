@@ -1,8 +1,135 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 import { expectErrorDetail } from "./error-details";
+const tr: Record<string, string> = JSON.parse(
+  await readFile(new URL("../../../src/shared/i18n/locales/tr.json", import.meta.url), "utf8"),
+);
+
+for (const { theme, width } of [
+  ...themeByWidth([1280, 800]),
+  ...themeByWidth([1280, 800], "dark"),
+]) {
+  test(`unified Room access saves one grant and its exceptions ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/assistant/assistant-room.html?real-controls&desktop&native-consent&manual&lang=tr&theme=${theme}`,
+    );
+    const dialog = page.getByRole("dialog").first();
+    const open = () => page.getByRole("button", { name: tr.Settings, exact: true }).click();
+    const capture = async (state: string) => {
+      await page.mouse.move(1, 1);
+      await page.screenshot({
+        path: `temp/verification/voice-unified/room-${theme}-${width}-${state}.png`,
+        animations: "disabled",
+      });
+    };
+    await open();
+    await expect(dialog.getByRole("tab")).toHaveCount(3);
+    await expect(dialog.getByRole("tab", { name: tr.Access })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const choice = dialog.getByRole("button", { name: new RegExp(`^${tr["Access presets"]}:`) });
+    await choice.click();
+    await expect(page.getByRole("option")).toHaveCount(2);
+    await page.getByRole("option", { name: tr["Full access"], exact: true }).click();
+    const permission = (name: string) =>
+      dialog.getByRole("checkbox", { name: tr[name], exact: true });
+    const all = permission("Allow all without asking");
+    const push = permission("Push to main");
+    const save = async () => {
+      await dialog.getByRole("button", { name: tr.Save, exact: true }).click();
+      await expect(dialog.getByRole("button", { name: tr.Saved, exact: true })).toBeVisible();
+    };
+    await expect(all).toBeChecked();
+    await expect(push).toBeChecked();
+    await push.click();
+    await expect(push).not.toBeChecked();
+    await expect(all).toHaveAttribute("aria-checked", "mixed");
+    await capture("exceptions");
+    await save();
+    expect(await page.evaluate(() => (window as any).__setupProfile)).toMatchObject({
+      permissionLevel: "everything",
+      criticalExclusions: ["pushMain"],
+      execution: { runtimeMode: "full-access" },
+      autonomy: "chief",
+      confirmJobs: false,
+      planApproval: "never",
+    });
+    expect(await page.evaluate(() => (window as any).__desktopFixtureConfiguration)).toMatchObject({
+      enabled: true,
+      allowPhysicalInput: true,
+      permissionMode: "full",
+    });
+    await dialog.getByRole("button", { name: tr.Close, exact: true }).first().click();
+    await open();
+    await expect(push).not.toBeChecked();
+    await capture("saved");
+    await all.click();
+    await expect(push).toBeChecked();
+    expect(await page.evaluate(() => (window as any).__setupProfile.criticalExclusions)).toEqual([
+      "pushMain",
+    ]);
+    await save();
+    expect(await page.evaluate(() => (window as any).__setupProfile.criticalExclusions)).toEqual(
+      [],
+    );
+    await all.click();
+    await expect(permission("Computer use")).not.toBeChecked();
+    await expect(permission("Commands")).not.toBeChecked();
+    await save();
+    expect(
+      await page.evaluate(() => (window as any).__setupProfile.criticalExclusions),
+    ).toHaveLength(6);
+    expect(await page.evaluate(() => (window as any).__desktopFixtureConfiguration)).toMatchObject({
+      permissionMode: "ask",
+      allowPhysicalInput: false,
+    });
+    expect(await page.evaluate(() => (window as any).__foldersFixtureConfiguration)).toMatchObject({
+      runWithoutAsking: false,
+      allowChangesWithoutAsking: false,
+    });
+    await dialog.getByRole("button", { name: tr.Close, exact: true }).first().click();
+    await open();
+    await expect(all).not.toBeChecked();
+    // Reopen a previous grant where the six critical actions still ask.
+    for (const name of ["Physical input", "Commands", "File changes"]) {
+      await permission(name).check();
+    }
+    await save();
+    await dialog.getByRole("button", { name: tr.Close, exact: true }).first().click();
+    await open();
+    await expect(all).toHaveAttribute("aria-checked", "mixed");
+    await expect(permission("Computer use")).not.toBeChecked();
+    await expect(permission("Physical input")).toBeChecked();
+    await capture("limited");
+    await all.click();
+    await save();
+    await dialog.getByRole("button", { name: tr.Close, exact: true }).first().click();
+    await open();
+    await expect(all).toBeChecked();
+    await capture("all");
+    expect(await page.evaluate(() => (window as any).__desktopFixtureConfiguration)).toMatchObject({
+      permissionMode: "full",
+      allowPhysicalInput: true,
+    });
+    expect(await page.evaluate(() => (window as any).__setupProfile.criticalExclusions)).toEqual(
+      [],
+    );
+    for (const [key, label] of [
+      ["personal", tr.Personal],
+      ["work", tr.Work],
+    ]) {
+      await dialog.getByRole("tab", { name: label, exact: true }).click();
+      await capture(key);
+    }
+  });
+}
 
 async function openRoomSection(page: Page, section: string) {
   await page.getByRole("tab", { name: new RegExp(`^${section}(?:\\s|$)`) }).click();
@@ -77,36 +204,24 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 
 // A new assistant's voice setup: one voice check per step, Speaker and Microphone optional.
 const voiceSetupTitles = ["Identity", "Voice provider", "Speaker", "Microphone", "Review"];
-// Review offers Work mode, which adds the detailed work and presence steps before Review.
+// Legacy drafts can still include presence settings.
 const detailedSetupTitles = [
   "Identity",
   "Voice provider",
   "Speaker",
   "Microphone",
-  "Work mode",
   "Presence and hours",
   "Review",
 ];
-test("an untouched discovered worker becomes explicit only after choosing a work mode", async ({
-  page,
-}) => {
+test("core setup leaves worker access to Room settings", async ({ page }) => {
   await page.goto("/tests/browser/assistant/assistant-room.html?real-controls&setup=core&fresh");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toHaveAccessibleName("Set up");
-  // Core setup is one screen: name and work mode together, no stepper.
+  // Core setup collects identity only.
   await expect(dialog.getByRole("textbox", { name: "Assistant name" })).toBeVisible();
   await expect(dialog.locator('[aria-current="step"]')).toHaveCount(0);
   await expect.poll(async () => (await setupDraft(page))?.patch.execution ?? null).toBeNull();
-  const workAndAsk = dialog.getByRole("radio", { name: /^Work and ask/ });
-  await expect(workAndAsk).toBeVisible();
-  await workAndAsk.click();
-  await expect
-    .poll(async () => (await setupDraft(page))?.patch.execution)
-    .toMatchObject({
-      harness: "codex",
-      model: "codex:fixture-worker",
-      modelSettings: { reasoningEffort: "low" },
-    });
+  await expect(dialog.getByRole("radio", { name: /^Work and ask/ })).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).__setupModelSelections ?? 0)).toBe(0);
   expect(
     await page.evaluate(() =>
@@ -118,11 +233,13 @@ test("an untouched discovered worker becomes explicit only after choosing a work
   await dialog.getByRole("button", { name: "Start", exact: true }).click();
   // A successful Start closes setup with no second dialog.
   await expect(dialog).toHaveCount(0);
-  expect(await page.evaluate(() => (window as any).__setupProfile.execution)).toMatchObject({
-    harness: "codex",
-    model: "codex:fixture-worker",
-    modelSettings: { reasoningEffort: "low" },
+  expect(await page.evaluate(() => (window as any).__setupProfile)).toMatchObject({
+    // This unconfigured fixture already has a job policy. Starting must preserve it.
+    autonomy: "jobs",
+    confirmJobs: true,
+    planApproval: "large",
   });
+  expect(await page.evaluate(() => (window as any).__setupProfile.execution ?? null)).toBeNull();
 });
 async function setupDraft(page: Page) {
   return page.evaluate(() => JSON.parse(localStorage.getItem("bycoda.assistant.setup-draft")!));
@@ -268,8 +385,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await capture("Microphone");
     await next();
     await capture("Review");
-    // Review has no detailed-step entry; a saved draft that stopped at Work mode resumes with the
-    // detailed Work mode and Presence steps. The provider check does not survive the reload.
+    // Resume a saved work-mode draft at Presence without changing job permissions.
     // Page close flushes the open draft, so the resume step is written when the next load starts.
     await page.addInitScript(() => {
       const key = "bycoda.assistant.setup-draft";
@@ -278,34 +394,19 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     });
     await page.reload();
     titles = detailedSetupTitles;
-    await capture("Work mode");
+    await capture("Presence and hours");
     for (const title of ["Microphone", "Speaker", "Voice provider"]) {
       await dialog.getByRole("button", { name: "Back", exact: true }).click();
       await capture(title);
     }
     await dialog.getByRole("button", { name: "Check Local", exact: true }).click();
     await expect(dialog.getByRole("status").filter({ hasText: "Ready" }).first()).toBeVisible();
-    for (const title of ["Speaker", "Microphone", "Work mode"]) {
+    for (const title of ["Speaker", "Microphone", "Presence and hours"]) {
       await next();
       await capture(title);
     }
-    for (const name of ["Only watch", "Work freely", "Work and ask"]) {
-      const mode = dialog.getByRole("radio", { name: new RegExp(`^${name}`) });
-      await expect(mode).toBeVisible();
-      await mode.click();
-      await expect(mode).toBeChecked();
-    }
-    await expect
-      .poll(async () => (await setupDraft(page)).patch)
-      .toMatchObject({
-        autonomy: "chief",
-        confirmJobs: true,
-        planApproval: "large",
-        allowRoutineQuestions: true,
-      });
+    await expect(dialog.getByRole("radio", { name: /^Work freely/ })).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).__setupModelSelections ?? 0)).toBe(0);
-    await capture("Work mode");
-    await next();
     // "Work hours" is on while a range is set; off means all day.
     const workHours = dialog.getByRole("switch", { name: "Work hours", exact: true });
     if (!(await workHours.isChecked())) await workHours.click();
@@ -356,7 +457,6 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       setupComplete: true,
       voiceSetupComplete: true,
       dailyTokenBudget: 2000000,
-      execution: { model: "codex:fixture-worker", modelSettings: { reasoningEffort: "low" } },
       activeStart: 22,
       activeEnd: 6,
     });
@@ -503,14 +603,21 @@ async function openSettingsGroup(page: Page, name: string) {
     Jobs: "Access",
     Models: "Work",
     "Presence and hours": "Work",
-    "Cost and context": "Advanced",
+    "Cost and context": "Work",
     "Manual session supervision": "Access",
     "Computer use": "Access",
-    "Retention and usage": "Advanced",
+    "Retention and usage": "Work",
   };
   const tab = page.getByRole("dialog").getByRole("tab", { name: pages[name], exact: true });
   await expect(tab).toBeVisible();
   await tab.click();
+  if (name === "Cost and context" || name === "Retention and usage") {
+    const advanced = page
+      .getByRole("dialog")
+      .locator("details:not([open]) > summary")
+      .getByText("Advanced", { exact: true });
+    if (await advanced.isVisible()) await advanced.click();
+  }
   const disclosures: Record<string, string> = {
     Jobs: "Customize access",
     "Cost and context": "Supervisor limits",
@@ -522,7 +629,7 @@ async function openSettingsGroup(page: Page, name: string) {
       .getByRole("dialog")
       .locator("details:not([open]) > summary")
       .getByText(disclosure, { exact: true });
-    if (await closed.isVisible()) await closed.click();
+    if (await closed.count()) await closed.click();
   }
   if (name === "Computer use")
     return page
@@ -1062,7 +1169,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await page.goto(`/tests/browser/assistant/assistant-room.html?real-controls&theme=${theme}`);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("tab", { name: "Advanced", exact: true }).click();
+    await dialog.getByRole("tab", { name: "Work", exact: true }).click();
+    await dialog.locator("summary").getByText("Advanced", { exact: true }).click();
     const cost = dialog
       .locator("section")
       .filter({

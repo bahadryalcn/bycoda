@@ -38,10 +38,7 @@ export const InboxView = lazySurface(
   },
   { suspense: false },
 );
-export const LinkedWorkItemPanel = lazySurface(async () => {
-  const module = await import("../../../features/inbox/ui/InboxView");
-  return { default: module.LinkedWorkItemPanel };
-});
+export { LinkedWorkItemPanel } from "../../../features/inbox/ui/LinkedWorkItemPanel";
 export const NotesView = lazySurface(
   async () => {
     const module = await import("../../../features/notes/ui/NotesView");

@@ -66,7 +66,8 @@ import { CLAUDE_WORKSPACE_GLOB } from "../src/shared/model/sessionApprovalGrant"
 import { SessionApprovalGrants, sessionApprovalOwner } from "./approvals/session-approval-grants";
 import { parseProviderAccountId } from "../src/features/providers/model/providerAccountId";
 import { assertHostProviderAccount } from "./providers/provider-accounts";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat } from "node:fs/promises";
+import { sanitizeThreadTitle } from "@bycoda/core/session-title";
 import { basename, isAbsolute, dirname, join, relative } from "node:path";
 import { HostCheckpoints } from "./checkpoints/checkpoints";
 import { workspacePath } from "./workspaces/workspace";
@@ -3674,6 +3675,9 @@ export class HostEngine {
                     true,
                     "Session deletion is in progress",
                   );
+                const workFiles = parseRemoteAttachments(attachments).map(
+                  ({ browserAnnotation: _annotation, ...file }) => file,
+                );
                 const row = orchestrate
                   ? await runOwnerEpic(this.composeWork, {
                       store: this.store,
@@ -3681,7 +3685,7 @@ export class HostEngine {
                       messageId: owner.id,
                       blockId: command.commandId,
                       request,
-                      attachments: attachments.length > 0,
+                      attachments: workFiles,
                       cards: !!(command.noteCard || command.handoffCard || command.inboxCard),
                     })
                   : await runOwnerTask(this.composeWork, {
@@ -3690,6 +3694,7 @@ export class HostEngine {
                       messageId: owner.id,
                       blockId: command.commandId,
                       request,
+                      attachments: workFiles,
                     });
                 const untitled =
                   !session.blocks.some((block) => !block.draft) &&
@@ -5617,7 +5622,36 @@ export class HostEngine {
     void work.catch((error) => console.debug("[bycoda] retained provider hint", error));
   }
 
-  private async resolveFirstTurnTitleTarget(value: HostSession): Promise<
+  /** Use the session title route without opening a conversation or starting a work run. */
+  async generateWorkTitle(input: {
+    projectId: string;
+    harness: RemoteProvider;
+    providerAccountId?: string;
+    message: string;
+  }): Promise<string | undefined> {
+    const target = await this.resolveFirstTurnTitleTarget(input);
+    if (!target?.provider.generateTitle || this.closing) return;
+    const cwd = input.projectId
+      ? (await this.store.project(input.projectId)).cwd
+      : join(dirname(this.store.attachmentDir), "room-automation-workspace");
+    if (!input.projectId) await mkdir(cwd, { recursive: true, mode: 0o700 });
+    await this.store.db.checkAuthorization();
+    if (this.closing) return;
+    const generated = await target.provider.generateTitle({
+      sessionId: randomUUID(),
+      cwd,
+      message: input.message,
+      model: target.model,
+      modelSettings: target.modelSettings,
+      providerAccountId: target.providerAccountId,
+    });
+    const title = generated && sanitizeThreadTitle(generated.title);
+    return title && title.length <= 200 ? title : undefined;
+  }
+
+  private async resolveFirstTurnTitleTarget(
+    session: Pick<HostSession["session"], "harness" | "providerAccountId">,
+  ): Promise<
     | {
         harness: RemoteProvider;
         provider: HostProvider;
@@ -5653,12 +5687,12 @@ export class HostEngine {
     } catch (error) {
       console.debug("[bycoda] title model routing fallback", error);
     }
-    const fallback = this.providers[value.session.harness];
+    const fallback = this.providers[session.harness];
     if (!fallback?.generateTitle) return undefined;
     return {
-      harness: value.session.harness,
+      harness: session.harness,
       provider: fallback,
-      providerAccountId: value.session.providerAccountId,
+      providerAccountId: session.providerAccountId,
     };
   }
 
@@ -5727,7 +5761,7 @@ export class HostEngine {
           target.harness,
         );
       };
-      const routingWork = this.resolveFirstTurnTitleTarget(value)
+      const routingWork = this.resolveFirstTurnTitleTarget(value.session)
         .then((target) => {
           if (target) runTitle(target);
         })

@@ -112,6 +112,7 @@ function Fixture() {
 
 function CommitControlFixture() {
   const [choice, update] = useGitGenerationChoice("/fixture", "commit");
+  const [generating, setGenerating] = useState(false);
   const [draft, setDraft] = useState("Keep this commit draft");
   return (
     <ModelSourceContext.Provider value={source}>
@@ -131,9 +132,11 @@ function CommitControlFixture() {
               choice={choice}
               onChange={update}
               canGenerate
-              generating={false}
-              generate={() => setDraft("Fixture commit message")}
-              cancel={() => {}}
+              generating={generating}
+              generate={() =>
+                mode.has("hold") ? setGenerating(true) : setDraft("Fixture commit message")
+              }
+              cancel={() => setGenerating(false)}
             />
           }
         />

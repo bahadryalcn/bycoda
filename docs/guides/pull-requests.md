@@ -19,6 +19,7 @@ the desktop panel, the session list, remote clients and agent watches.
 
 A session can have several linked pull requests. A link shows the pull request beside the
 session; a watch also wakes the session when something happens.
+You can resize or close the linked panel while the item loads.
 
 - **You link** a pull request from the session's menu in the sidebar with **Link GitHub
   issue or PR**, by pasting or searching for it.

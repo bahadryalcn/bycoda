@@ -1,13 +1,15 @@
 import type { MessageThreadReference } from "../../../shared/model/integrationLinks";
 import { t } from "../../../shared/i18n";
 import { listMessagingAccounts } from "./messagingApi";
-import { syncMessagingAccounts, threadListCache } from "./messagingCache";
+import { messagingPurgeGeneration, syncMessagingAccounts, threadListCache } from "./messagingCache";
 import type { MessageThread } from "./messagingTypes";
 
 /** Reauthorize the exact account and its revision before reading any messages. */
 export async function resolveMessageReference(target: MessageThreadReference, signal: AbortSignal) {
+  const privacyGeneration = messagingPurgeGeneration();
   const accounts = await listMessagingAccounts();
   signal.throwIfAborted();
+  if (privacyGeneration !== messagingPurgeGeneration()) throw new Error(t("Locked"));
   const account = accounts.find(
     (candidate) =>
       candidate.id === target.accountId &&

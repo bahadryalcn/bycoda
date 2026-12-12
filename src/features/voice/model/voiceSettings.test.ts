@@ -1,8 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  DICTATION_DESTINATIONS,
   DICTATION_HOLD_TIMES,
+  DICTATION_ISLAND_POSITIONS,
+  DICTATION_ISLANDS,
+  DICTATION_MODES,
   dictationLanguage,
+  dictationRuntimeSettings,
   loadVoiceSettings,
   saveVoiceSettings,
   subscribeVoiceSettings,
@@ -141,4 +146,75 @@ it("parses the return call settings backward compatibly", async () => {
   expect(loadVoiceSettings()).toMatchObject({ returnCall: true });
   save({ returnCall: "yes" });
   expect(loadVoiceSettings()).not.toHaveProperty("returnCall");
+});
+
+it("defaults, validates and persists Windows dictation shortcut and targeting settings", () => {
+  const initial = loadVoiceSettings();
+  expect(initial).toMatchObject({
+    dictationGlobal: false,
+    dictationMode: "hold",
+    dictationSendOnRelease: false,
+    dictationDestination: "session",
+    dictationIsland: "auto",
+    dictationIslandPosition: "top",
+    dictationHoldMs: 600,
+  });
+  expect(DICTATION_HOLD_TIMES).toContain(1000);
+  expect(DICTATION_HOLD_TIMES).toContain(2000);
+  expect(Math.max(...DICTATION_HOLD_TIMES)).toBe(2000);
+
+  localStorage.setItem(
+    "bycoda.voice",
+    JSON.stringify({
+      dictationGlobal: "yes",
+      dictationMode: "invalid",
+      dictationSendOnRelease: 1,
+      dictationDestination: "clipboard",
+      dictationIsland: "never",
+      dictationIslandPosition: "left",
+      dictationHoldMs: 2500,
+    }),
+  );
+  expect(loadVoiceSettings()).toMatchObject({
+    dictationGlobal: false,
+    dictationMode: "hold",
+    dictationSendOnRelease: false,
+    dictationDestination: "session",
+    dictationIsland: "auto",
+    dictationIslandPosition: "top",
+    dictationHoldMs: 600,
+  });
+
+  const beforeRuntime = voiceRuntimeSettings(initial);
+  const beforeDictationRuntime = dictationRuntimeSettings(initial);
+  for (const dictationMode of DICTATION_MODES) {
+    for (const dictationDestination of DICTATION_DESTINATIONS) {
+      for (const dictationIsland of DICTATION_ISLANDS) {
+        for (const dictationIslandPosition of DICTATION_ISLAND_POSITIONS) {
+          saveVoiceSettings({
+            ...initial,
+            dictationGlobal: true,
+            dictationMode,
+            dictationSendOnRelease: true,
+            dictationDestination,
+            dictationIsland,
+            dictationIslandPosition,
+            dictationHoldMs: 1000,
+          });
+          const saved = loadVoiceSettings();
+          expect(saved).toMatchObject({
+            dictationGlobal: true,
+            dictationMode,
+            dictationSendOnRelease: true,
+            dictationDestination,
+            dictationIsland,
+            dictationIslandPosition,
+            dictationHoldMs: 1000,
+          });
+          expect(voiceRuntimeSettings(saved)).toEqual(beforeRuntime);
+          expect(dictationRuntimeSettings(saved)).toEqual(beforeDictationRuntime);
+        }
+      }
+    }
+  }
 });

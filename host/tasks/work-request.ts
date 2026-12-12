@@ -24,7 +24,7 @@ export class WorkRequestUsedError extends Error {
  * fields are otherwise only the fallback for a Host with nothing configured.
  */
 export type WorkExecution = Pick<HostTaskInput, "harness" | "model" | "modelSettings"> &
-  Pick<HostTaskInput, "runtimeMode" | "providerAccountId" | "modelChoice">;
+  Pick<HostTaskInput, "runtimeMode" | "providerAccountId" | "modelChoice" | "attachments">;
 
 export type WorkOptions = Pick<
   HostTaskInput,

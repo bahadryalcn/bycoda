@@ -1,14 +1,9 @@
 import { useContext, useState } from "react";
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
-import { openSettingsSection } from "../../settings/public/settingsLink";
-import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
-import { formatNumber, t } from "../../../shared/i18n";
-import { Button } from "../../../shared/ui/Button";
+import { t } from "../../../shared/i18n";
 import { Group, RevealedSetting, Select, Toggle } from "../../../shared/ui/settings";
 import { DICTATION_LANGUAGES, DICTATION_PROVIDER_NAMES } from "../model/dictationModels";
-import { DICTATION_COMMAND } from "../model/dictationShortcut";
 import {
-  DICTATION_HOLD_TIMES,
   VOICE_SETTINGS_DEFAULTS as DEFAULTS,
   dictationRuntimeSettings,
   useVoiceSettings,
@@ -23,6 +18,11 @@ import { CLEANUP_ROW_IDS, DictationCleanupSettings } from "./DictationCleanupSet
 import { DictationModelSettings } from "./DictationModelSettings";
 import { VoiceCloudKey } from "./VoiceCloudKey";
 import { DictationDictionarySettings } from "./DictationDictionarySettings";
+import {
+  DictationShortcutSettings,
+  WINDOWS_DICTATION_ROW_IDS,
+  isWindowsDesktopDictation,
+} from "./DictationShortcutSettings";
 import { VoiceSetupRow } from "./VoiceSetupRow";
 import { MicrophoneInputSettings } from "./MicrophoneInputSettings";
 import { ProcessingRow } from "./VoiceProcessingRow";
@@ -46,8 +46,8 @@ export function DictationSettings() {
   const settings = useVoiceSettings();
   const change = saveVoiceSettingsPatch;
   const setup = useVoiceSetup(settings, change, "dictation");
-  const key = useKeybindingShortcut(DICTATION_COMMAND);
   const revealed = useContext(RevealedSetting);
+  const windowsDesktop = isWindowsDesktopDictation();
   const cloud = settings.dictationEngine !== "local";
   const [openRouterKeySaved, setOpenRouterKeySaved] = useState<boolean | undefined>();
   const [openRouterKeyRevision, setOpenRouterKeyRevision] = useState(0);
@@ -57,7 +57,10 @@ export function DictationSettings() {
   );
   // A settings search for a dictation detail shows it even while dictation is off.
   const detailRevealed =
-    !!revealed && revealed !== "dictation-enabled" && DETAIL_ROW_IDS.includes(revealed);
+    !!revealed &&
+    revealed !== "dictation-enabled" &&
+    (DETAIL_ROW_IDS.includes(revealed) ||
+      (windowsDesktop && WINDOWS_DICTATION_ROW_IDS.includes(revealed)));
   const showDetails = settings.dictationEnabled || detailRevealed;
   return (
     <div className="settings-topics">
@@ -204,44 +207,7 @@ export function DictationSettings() {
       </Group>
       {showDetails ? (
         <>
-          <Group title={t("Shortcuts")}>
-            <Row
-              id="dictation-key"
-              label={t("Dictation key")}
-              description={t(
-                "Hold the shortcut in the message box to start. Press it again to stop.",
-              )}
-            >
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label={t("Change {p0} shortcut", { p0: t("Dictation key") })}
-                onClick={() => openSettingsSection("keybindings")}
-              >
-                {key ?? t("Disabled")}
-              </Button>
-            </Row>
-            <Row
-              id="dictation-hold-time"
-              label={t("Hold time")}
-              modified={settings.dictationHoldMs !== DEFAULTS.dictationHoldMs}
-              onReset={() => change({ dictationHoldMs: DEFAULTS.dictationHoldMs })}
-            >
-              <Select
-                hideLabel
-                label={t("Hold time")}
-                value={String(settings.dictationHoldMs)}
-                options={DICTATION_HOLD_TIMES.map((ms) => ({
-                  value: String(ms),
-                  label:
-                    ms === 1000
-                      ? t("1 second")
-                      : t("{p0} seconds", { p0: formatNumber(ms / 1000) }),
-                }))}
-                onChange={(value) => change({ dictationHoldMs: Number(value) })}
-              />
-            </Row>
-          </Group>
+          <DictationShortcutSettings settings={settings} change={change} />
           <DictationCleanupSettings settings={settings} change={change} />
           <DictationDictionarySettings settings={settings} change={change} />
         </>

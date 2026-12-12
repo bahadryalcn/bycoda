@@ -35,7 +35,10 @@ export function bycodaToolGuidance(
     return `Use ${BYCODA_HUB_SEARCH}. Read-only. Ask via conversation:agents.send (runId parent).`;
   if (role === "child")
     return `Use ${BYCODA_HUB_SEARCH}. Dev servers via conversation:devServers.start (not background shell). Use conversation:devices.open (not raw emulator/simctl/adb UI) for simulators/emulators, and conversation:browser.preview for sites (conversation:headless.page for private checks).\nUse conversation:agents.list and conversation:agents.send for parent or siblings.`;
-  return groups.conversation ? OWNER : DISCOVER;
+  return groups.conversation
+    ? OWNER +
+        "\nWhen the owner asks to schedule, repeat or trigger work, use conversation:automations.create (shape plan for multi-step runs). For a one-off managed workflow use conversation:epics.create, for a board task conversation:tasks.create. Use the project tools directly when clear, even without a slash command. Ask only for missing essentials. Questions, plan-only turns and CI edits do not request creation. Check existing work before retrying. Report only confirmed results."
+    : DISCOVER;
 }
 
 /** Session principals receive guidance from the owning runtime. Other clients need it here. */

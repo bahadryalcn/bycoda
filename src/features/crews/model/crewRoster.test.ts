@@ -10,6 +10,7 @@ import {
   memberDraftStarted,
   memberFromLibrary,
   memberModelSummary,
+  withPrimaryCandidate,
 } from "./crewRoster";
 
 const candidate = {
@@ -37,6 +38,12 @@ const crew = (agents: CrewAgent[], name = "Crew"): CrewDefinition => ({
 });
 
 describe("crew roster", () => {
+  it("keeps other fallbacks in order when a member promotes one of them", () => {
+    const next = { ...candidate, id: "codex/next", model: "next" };
+    const last = { ...candidate, id: "codex/last", model: "last" };
+    expect(withPrimaryCandidate([candidate, last, next], next)).toEqual([next, last]);
+    expect(withPrimaryCandidate([], next)).toEqual([next]);
+  });
   it("names each missing or repeated role before saving", () => {
     expect(crewRosterIssues(crew([]))).toMatchObject({
       coordinator: "missing",

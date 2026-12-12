@@ -3,6 +3,13 @@
 These are historical owner inputs, not current install/operation authorization.
 Source references identify the original card's provenance; they are not acceptance.
 
+- 2026-12-12, Windows dictation (translated)
+
+  > Show which session we are speaking in when minimized. Offer send on release for push to talk. Ctrl+Win is only an example. Use the user's assigned key and an adjustable delay.
+
+  Keep global scope and release sending separate opt-ins. The floating indicator
+  identifies the receiving session while the workspace owns capture and sending.
+
 - 2026-10-27, voice visual styles brief, owner session `d0872f7e`, source
   `temp/local/voice-visual-styles/BRIEF.md`:
 

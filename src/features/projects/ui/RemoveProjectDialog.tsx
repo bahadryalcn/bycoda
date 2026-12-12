@@ -7,7 +7,7 @@ import { useProjectConfirmDialog } from "../hooks/useProjectConfirmDialog";
 import { Alert } from "../../../shared/ui/Alert";
 import type { ConfirmRequest } from "../../../shared/ui/ConfirmDialog";
 import { RemoteActionError } from "../../connections/public/RemoteActionError";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import {
   describeLocalError,
   describeRemoteError,
@@ -105,7 +105,7 @@ export function RemoveProjectDialog({
             action={{ label: t("Try again"), onClick: () => setRevision((value) => value + 1) }}
           />
         ) : sessions == null ? (
-          <Skeleton lines={1} label={t("Loading…")} />
+          <LoadingText />
         ) : null}
         {confirmDisabled ? (
           <Alert tone="danger">

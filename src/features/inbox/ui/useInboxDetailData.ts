@@ -87,20 +87,24 @@ function detailReaders(item: InboxItem): DetailReaders {
       const id = item.id ?? "";
       return {
         peekDetails: () => peekLinearIssueDetails(id),
-        fetchDetails: () =>
-          id ? linearIssueDetails(id) : Promise.reject(new Error("Missing Linear issue")),
+        fetchDetails: (maxAgeMs) =>
+          id
+            ? linearIssueDetails(id, { maxAgeMs, updatedAt: item.updatedAt })
+            : Promise.reject(new Error("Missing Linear issue")),
         peekThread: () => peekLinearIssueThread(id),
-        fetchThread: () => linearIssueThread(id),
+        fetchThread: (maxAgeMs) => linearIssueThread(id, { maxAgeMs, updatedAt: item.updatedAt }),
       };
     }
     case "jira": {
       const key = item.identifier ?? "";
       return {
         peekDetails: () => peekJiraIssueDetails(key),
-        fetchDetails: () =>
-          key ? jiraIssueDetails(key) : Promise.reject(new Error("Missing Jira issue")),
+        fetchDetails: (maxAgeMs) =>
+          key
+            ? jiraIssueDetails(key, { maxAgeMs, updatedAt: item.updatedAt })
+            : Promise.reject(new Error("Missing Jira issue")),
         peekThread: () => peekJiraIssueThread(key),
-        fetchThread: () => jiraIssueThread(key),
+        fetchThread: (maxAgeMs) => jiraIssueThread(key, { maxAgeMs, updatedAt: item.updatedAt }),
       };
     }
     case "gitlab":
@@ -108,9 +112,11 @@ function detailReaders(item: InboxItem): DetailReaders {
         const kind = item.kind;
         return {
           peekDetails: () => peekGitlabWorkItemDetails(repo, kind, number),
-          fetchDetails: () => gitlabWorkItemDetails(repo, kind, number),
+          fetchDetails: (maxAgeMs) =>
+            gitlabWorkItemDetails(repo, kind, number, { maxAgeMs, updatedAt: item.updatedAt }),
           peekThread: () => peekGitlabWorkItemThread(repo, kind, number),
-          fetchThread: () => gitlabWorkItemThread(repo, kind, number),
+          fetchThread: (maxAgeMs) =>
+            gitlabWorkItemThread(repo, kind, number, { maxAgeMs, updatedAt: item.updatedAt }),
         };
       }
       break;
@@ -119,9 +125,14 @@ function detailReaders(item: InboxItem): DetailReaders {
         const kind = item.kind;
         return {
           peekDetails: () => peekAzureDevOpsWorkItemDetails(repo, kind, number),
-          fetchDetails: () => azureDevOpsWorkItemDetails(repo, kind, number),
+          fetchDetails: (maxAgeMs) =>
+            azureDevOpsWorkItemDetails(repo, kind, number, {
+              maxAgeMs,
+              updatedAt: item.updatedAt,
+            }),
           peekThread: () => peekAzureDevOpsWorkItemThread(repo, kind, number),
-          fetchThread: () => azureDevOpsWorkItemThread(repo, kind, number),
+          fetchThread: (maxAgeMs) =>
+            azureDevOpsWorkItemThread(repo, kind, number, { maxAgeMs, updatedAt: item.updatedAt }),
         };
       }
       break;
@@ -260,9 +271,9 @@ export function useInboxDetailData(
     ],
     queryFn: () =>
       gitlab
-        ? gitlabMrDiff(item.repo, item.number)
+        ? gitlabMrDiff(item.repo, item.number, { maxAgeMs, updatedAt: item.updatedAt })
         : azuredevops
-          ? azureDevOpsMrDiff(item.repo, item.number)
+          ? azureDevOpsMrDiff(item.repo, item.number, { maxAgeMs, updatedAt: item.updatedAt })
           : githubPrDiff(item.projectPath, item.repo, item.number, {
               fullContext: fullFile,
               maxAgeMs,

@@ -303,9 +303,9 @@ export function TranslationResultDialog({
           {pending && !result ? (
             <div className={styles.placeholder}>
               <div aria-hidden="true" className={styles.skeleton}>
-                <SkeletonBar height="8px" />
-                <SkeletonBar height="8px" />
-                <SkeletonBar height="8px" width="65%" />
+                <SkeletonBar />
+                <SkeletonBar />
+                <SkeletonBar width="65%" />
               </div>
             </div>
           ) : error ? (

@@ -26,7 +26,8 @@ subscribeGroupLock(() => {
   forgetMessagePreviews();
 });
 // Also covers accounts that were removed, disconnected or signed in again.
-subscribeMessagingCaches((accountId) => {
+subscribeMessagingCaches((accountId, accessError) => {
+  if (accessError) return;
   dropMailDraftsForAccount(accountId);
   forgetMessagePreviews(accountId);
 });

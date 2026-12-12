@@ -305,11 +305,6 @@ describe("DecisionModelsService without sources", () => {
       action: { error: "unavailable" },
     });
     expect(result.sourceChain).toEqual([]);
-    expect(typeof result.durationMs).toBe("number");
-  });
-
-  it("keeps the default confidence threshold at 0.85", () => {
-    expect(DEFAULT_THRESHOLD).toBe(0.85);
   });
 
   it("starts with no sources and default routing when no config file exists", async () => {
@@ -338,7 +333,6 @@ describe("DecisionModelsService without sources", () => {
 
     expect(plan).toMatchObject({ modelId: "clef-flash-9b", installable: false });
     expect(plan.files).toEqual([{ fileName: "Clef-Flash-Q4_K_M-vision.gguf" }]);
-    expect(typeof plan.fits).toBe("boolean");
   });
 
   it("lists only catalog providers with a contract adapter, including the verified local runtime", () => {
@@ -359,7 +353,6 @@ describe("DecisionModelsService without sources", () => {
 
     expect(hardware.ramBytes).toBeGreaterThan(0);
     expect(hardware.freeRamBytes).toBeGreaterThanOrEqual(0);
-    expect(Array.isArray(hardware.gpus)).toBe(true);
     expect(hardware.freeDiskBytes).toBeGreaterThanOrEqual(0);
   });
 

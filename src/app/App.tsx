@@ -2390,6 +2390,7 @@ function Workspace({
     searchRequest,
     onLeaveSearch,
     searchDialogOpen,
+    searchPending,
     onExpandSearch,
   } = useSearchActions({
     activeTabId,
@@ -2997,6 +2998,7 @@ function Workspace({
     compactProjectRail,
     spansWindow: !detachedSessionWindow,
     searchActive: searchViewOpen,
+    searchPending,
     onSearch: onOpenSearch,
     tabVisitNav,
     surfaceForward,

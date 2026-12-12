@@ -7,7 +7,10 @@ import {
 import { submitSessionWork } from "../work/session-adapter";
 import type { BudgetRunRegistration } from "../tasks/task-budgets";
 import { runLimitBreach } from "../../src/features/automations/model/automationLimits";
-import type { RemoteProvider } from "../../src/features/connections/model/protocol";
+import type {
+  RemoteAttachment,
+  RemoteProvider,
+} from "../../src/features/connections/model/protocol";
 import {
   sessionNeedsInput,
   type RuntimeMode,
@@ -26,7 +29,12 @@ export const STOPPED_BY_USER = "Stopped by you.";
 export const HOST_INTERRUPTED = "The host stopped during this run.";
 
 export type SessionRunEngine = Pick<HostEngine, "command" | "updateSession"> &
-  Partial<Pick<HostEngine, "withMessageAuthor" | "withCommandAdmission" | "sessionStoreWrite">>;
+  Partial<
+    Pick<
+      HostEngine,
+      "withMessageAuthor" | "withCommandAdmission" | "sessionStoreWrite" | "generateWorkTitle"
+    >
+  >;
 
 /** What an unattended run needs to start: one prompt in a fresh session. */
 export type SessionRunSpec = {
@@ -50,6 +58,7 @@ export type SessionRunSpec = {
   runtimeMode: RuntimeMode;
   title: string;
   prompt: string;
+  attachments?: RemoteAttachment[];
   /** The parts of `prompt` that the owner saved. Only they may start skills, commands and files. */
   savedWords?: string[];
   /** Plan intent asks a harness with plan mode to answer without editing. */
@@ -195,6 +204,7 @@ export async function launchSessionRun(
       commandId,
       sessionId,
       text: spec.prompt,
+      ...(spec.attachments?.length ? { attachments: spec.attachments } : {}),
       ...(spec.intent ? { intent: spec.intent } : {}),
     };
     const words = wordsInPrompt(spec.prompt, spec.savedWords);

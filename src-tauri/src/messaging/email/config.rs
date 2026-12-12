@@ -218,7 +218,12 @@ impl EmailConfig {
         let imap_host = host(config, "imapHost", "IMAP", preset.map(|p| p.imap.0))?;
         let imap_port = port(config, "imapPort", "IMAP", preset.map(|p| p.imap.1))?;
         let imap_security = security(config, "imapSecurity", imap_port, preset.map(|p| p.imap.2))?;
-        let smtp_host = host(config, "smtpHost", "SMTP", preset.map(|p| p.smtp.0))?;
+        let smtp_default = if preset_name == "outlook" && preset_for_domain(&address) == "outlook" {
+            Some("smtp-mail.outlook.com")
+        } else {
+            preset.map(|p| p.smtp.0)
+        };
+        let smtp_host = host(config, "smtpHost", "SMTP", smtp_default)?;
         let smtp_port = port(config, "smtpPort", "SMTP", preset.map(|p| p.smtp.1))?;
         let smtp_security = security(config, "smtpSecurity", smtp_port, preset.map(|p| p.smtp.2))?;
         let auth = match text(config, "auth")?
@@ -231,32 +236,55 @@ impl EmailConfig {
             Some(_) => return Err("Sign-in must be a password, Google or Microsoft.".into()),
             None => preset.map(|p| p.auth).unwrap_or(AuthKind::Password),
         };
+        if preset_name == "outlook" && auth != AuthKind::Microsoft {
+            return Err(
+                "Outlook, Hotmail and Microsoft 365 accounts must sign in with Microsoft instead of a password."
+                    .into(),
+            );
+        }
         if auth == AuthKind::Microsoft && !matches!(preset_name.as_str(), "outlook" | "custom") {
             return Err(
                 "Microsoft sign-in works only with Outlook or custom Microsoft 365 accounts."
                     .into(),
             );
         }
+        // Never submit the public-cloud Exchange bearer token to a user-supplied mail relay.
+        if auth == AuthKind::Microsoft
+            && (!matches!(
+                imap_host.as_str(),
+                "outlook.office365.com" | "imap-mail.outlook.com"
+            ) || !matches!(
+                smtp_host.as_str(),
+                "smtp.office365.com" | "smtp-mail.outlook.com"
+            ))
+        {
+            return Err("Microsoft sign-in requires Outlook or Microsoft 365 mail servers.".into());
+        }
         if auth == AuthKind::Google && !matches!(preset_name.as_str(), "gmail" | "custom") {
             return Err(
                 "Google sign-in works only with Gmail or custom Google Workspace accounts.".into(),
             );
         }
-        let client_id = text(config, "clientId")?;
-        if let Some(id) = &client_id {
-            let allowed = |c: char| {
-                c.is_ascii_alphanumeric()
-                    || c == '-'
-                    || (auth == AuthKind::Google && matches!(c, '.' | '_'))
-            };
-            if id.len() > 200 || !id.chars().all(allowed) {
-                return Err(if auth == AuthKind::Google {
-                    "The Google client ID is not valid.".into()
-                } else {
-                    "The Microsoft client ID must be an application (client) ID.".into()
-                });
+        let client_id = match (auth, text(config, "clientId")?) {
+            (AuthKind::Password, _) => None,
+            (AuthKind::Microsoft, Some(id)) => {
+                if !crate::messaging::microsoft::is_guid(&id) {
+                    return Err(
+                        "The Microsoft client ID must be a GUID such as 00000000-0000-0000-0000-000000000000."
+                            .into(),
+                    );
+                }
+                Some(id.to_ascii_lowercase())
             }
-        }
+            (AuthKind::Google, Some(id)) => {
+                let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_');
+                if id.len() > 200 || !id.chars().all(allowed) {
+                    return Err("The Google client ID is not valid.".into());
+                }
+                Some(id)
+            }
+            (_, None) => None,
+        };
         Ok(Self {
             preset: preset_name,
             address,
@@ -304,12 +332,13 @@ impl EmailConfig {
     /// Provider-specific hint appended to sign-in failures.
     pub(super) fn sign_in_hint(&self) -> &'static str {
         match (self.preset.as_str(), self.auth) {
-            (_, AuthKind::Microsoft) => " Sign in with Microsoft again.",
+            (_, AuthKind::Microsoft) => {
+                " Sign in with Microsoft again, check that the email address matches that Microsoft account, and make sure IMAP and authenticated SMTP are enabled for this mailbox."
+            }
             (_, AuthKind::Google) => " Sign in with Google again.",
             ("gmail", _) => " Gmail needs an app password (Google Account > Security > App passwords) and IMAP enabled.",
             ("yahoo", _) => " Yahoo needs an app password from Account security.",
             ("icloud", _) => " iCloud needs an app-specific password from appleid.apple.com.",
-            ("outlook", _) => " Outlook accounts usually need Microsoft sign-in instead of a password.",
             _ => " Check the user name and password.",
         }
     }
@@ -330,8 +359,17 @@ impl Credential {
                 Ok(Credential::Password { user, password })
             }
             AuthKind::Microsoft => {
-                if !secret.contains_key("microsoft") {
+                let Some(record) = secret.get("microsoft").and_then(Value::as_object) else {
                     return Err("Sign in with Microsoft to connect this account.".into());
+                };
+                if record.get("purpose").and_then(Value::as_str) != Some("outlook") {
+                    return Err("Sign in with Microsoft for Outlook mail first.".into());
+                }
+                if let Some(expected) = &config.client_id {
+                    let actual = record.get("clientId").and_then(Value::as_str).unwrap_or("");
+                    if !actual.eq_ignore_ascii_case(expected) {
+                        return Err("Sign in with Microsoft using this client ID first.".into());
+                    }
                 }
                 let token = crate::messaging::microsoft::access_token(secret)?;
                 Ok(Credential::OAuth { user, token })

@@ -67,7 +67,7 @@ export function RoomStatusPopovers({ snapshot }: { snapshot: AssistantSnapshot }
               variant="link"
               onClick={() => {
                 setHealthAnchor(null);
-                setSettings(true);
+                setSettings("work");
               }}
             >
               {snapshot.usage.estimated

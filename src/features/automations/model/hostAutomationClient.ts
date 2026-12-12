@@ -1,10 +1,16 @@
+import { recipeStepTitle } from "./automationRecipe";
+import { automationName } from "./automationDraftRules";
+import { automationTitleHints } from "../../../shared/model/automationTitles";
 import { dateTimeFormat } from "../../../shared/i18n";
+import { workFileRefs } from "../../tasks/public/workFileRefs";
+import { withWorkFiles } from "../../tasks/public/workFiles";
 import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/model/connections";
 import { isLocalSyncMachine } from "../../connections/model/localSync";
 import {
   isRemoteProvider,
   type HostProject,
+  type RemoteAttachment,
   type RemoteMachine,
 } from "../../connections/model/protocol";
 import { parseRemotePath, remotePath } from "../../connections/model/remoteProjects";
@@ -165,6 +171,7 @@ export function automationFromHost(
     ...(host.scheduleKind === "once" ? { hostRunAt: host.runAt } : {}),
     name: host.name,
     prompt: host.prompt,
+    ...workFileRefs(host.attachments),
     harness: host.harness,
     providerAccountId: host.providerAccountId,
     modelChoice: host.modelChoice,
@@ -232,8 +239,9 @@ export function hostAutomationFromDraft(
     ...(draft.hostTrigger ? { trigger: draft.hostTrigger } : {}),
     ...(draft.hostTemplate ? { template: draft.hostTemplate } : {}),
     missedRunGraceMinutes: draft.missedRunGraceMinutes,
-    name: draft.name,
+    name: automationName(draft),
     prompt: draft.prompt,
+    ...workFileRefs(draft.attachments),
     projectId,
     harness: draft.harness,
     providerAccountId: draft.providerAccountId,
@@ -245,7 +253,18 @@ export function hostAutomationFromDraft(
     ...(projectId && draft.workHelpers && draft.workHelpers.mode !== "settings"
       ? { helpers: draft.workHelpers }
       : {}),
-    ...(draft.workRecipe ? { recipe: draft.workRecipe } : {}),
+    ...(draft.workRecipe
+      ? {
+          recipe: {
+            ...draft.workRecipe,
+            steps: draft.workRecipe.steps.map((step) => ({
+              ...step,
+              title: recipeStepTitle(step),
+              ...(step.kind === "task" ? workFileRefs(step.attachments) : {}),
+            })),
+          },
+        }
+      : {}),
     // An edit keeps what each run makes and whether it is reviewed.
     ...(draft.hostAction ? { action: draft.hostAction } : {}),
     ...(draft.hostReview === undefined ? {} : { review: draft.hostReview }),
@@ -347,9 +366,16 @@ export async function writeHostAutomation<T>(
   }
 }
 
+function recipeFiles(recipe: AutomationDraft["workRecipe"]) {
+  return (
+    recipe?.steps.flatMap((step) => (step.kind === "task" ? (step.attachments ?? []) : [])) ?? []
+  );
+}
+
 export async function saveHostAutomation(
   machines: readonly RemoteMachine[],
   draft: AutomationDraft,
+  retained: readonly RemoteAttachment[] = [],
 ): Promise<Automation> {
   const machine = draft.hostMachineId
     ? machines.find((entry) => entry.id === draft.hostMachineId)
@@ -370,23 +396,36 @@ export async function saveHostAutomation(
   if (draft.workRecipe && !capabilities.includes(HOST_AUTOMATION_RECIPES))
     throw new Error("Update this Host to use recipes.");
   const project = draft.cwd ? await hostProjectFor(machine, draft.cwd) : undefined;
-  const saved = await writeHostAutomation(machine.id, () =>
-    remoteRequest<HostAutomation>(
-      machine.id,
-      "automations.save",
-      {
-        automation: {
-          ...hostAutomationFromDraft(
-            draft,
-            draft.id ?? draft.hostCreateId ?? crypto.randomUUID(),
-            project?.id ?? "",
-          ),
-          ...(draft.hostConfiguration ? { expectedConfiguration: draft.hostConfiguration } : {}),
-        },
-      },
-      false,
-      true,
-    ),
+  const files = [...(draft.attachments ?? []), ...recipeFiles(draft.workRecipe)];
+  if (files.length && !project) throw new Error("Choose a project to continue.");
+  const previous = draft.hostConfiguration;
+  const saved = await withWorkFiles(
+    machine,
+    files,
+    () =>
+      writeHostAutomation(machine.id, () =>
+        remoteRequest<HostAutomation>(
+          machine.id,
+          "automations.save",
+          {
+            automation: {
+              ...hostAutomationFromDraft(
+                draft,
+                draft.id ?? draft.hostCreateId ?? crypto.randomUUID(),
+                project?.id ?? "",
+              ),
+              ...automationTitleHints(capabilities, draft.name, draft.workRecipe),
+              ...(draft.hostConfiguration
+                ? { expectedConfiguration: draft.hostConfiguration }
+                : {}),
+            },
+          },
+          false,
+          true,
+        ),
+      ),
+    [...retained, ...(previous?.attachments ?? []), ...recipeFiles(previous?.recipe)],
+    capabilities,
   );
   return automationFromHost(machine, project ? hostProjectCwd(machine, project) : "", saved);
 }

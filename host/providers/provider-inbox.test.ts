@@ -34,6 +34,36 @@ afterEach(async () => {
   for (const db of databases.splice(0)) await db.close();
 });
 describe("desktop provider inbox job bridge", () => {
+  it("dispatches messages once to a local desktop and keeps text out of job storage", async () => {
+    const { bridge, db, now } = setup();
+    const beat = { version: 1, messaging: true };
+    const operation = {
+      action: "message-reply",
+      accountId: "acct",
+      accountRevision: 1,
+      threadId: "channel",
+      body: "private message text",
+    } as const;
+    await bridge.beat("remote", "desktop", beat);
+    await expect(bridge.request("phone", "send", operation)).rejects.toThrow(/desktop/);
+    await bridge.beat("pc", "desktop", beat, true);
+    const { id } = await bridge.request("phone", "send", operation);
+    expect((await bridge.beat("remote", "desktop", beat)).jobs).toEqual([]);
+    expect((await bridge.beat("pc", "desktop", beat, true)).jobs).toMatchObject([
+      { id, operation },
+    ]);
+    expect((await bridge.request("phone", "send", operation)).id).toBe(id);
+    const result = { message: { body: "private reply content" } };
+    await bridge.beat("pc", "desktop", { ...beat, replies: [{ id, result }] }, true);
+    expect((await bridge.result("phone", "send")).result).toEqual(result);
+    await expect(bridge.result("other", "send")).rejects.toThrow();
+    const rows = await db.scope(
+      async () => await db.prepare("SELECT * FROM remote_inbox_jobs").all(),
+    );
+    expect(JSON.stringify(rows)).not.toMatch(/private message text|private reply content/);
+    const restarted = new ProviderInboxBridge(db, now);
+    expect((await restarted.result("phone", "send")).state).toBe("uncertain");
+  });
   it("returns Jira board priority only to the requesting client", async () => {
     const { bridge } = setup();
     await bridge.beat("native", "desktop", { version: 1 });

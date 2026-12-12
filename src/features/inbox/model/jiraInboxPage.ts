@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import type { InboxQuery } from "./githubTasks";
 import {
   jiraProjectIdsForFetch,
@@ -6,12 +5,14 @@ import {
   requireHiddenJiraProjectIds,
   rememberJiraFilterIssues,
   jiraReadGeneration,
+  readJiraPage,
   type JiraIssue,
 } from "./jira";
 import { jiraIssueToInboxItem } from "./inboxItemMappers";
 
 export type JiraListContinuation = { token: string | null; total?: number; cursors?: string[] };
 type JiraIssuePage = { issues: JiraIssue[]; nextPageToken: string | null; total?: number | null };
+const pending = new Map<string, Promise<JiraIssuePage>>();
 
 /** Every page revalidates the explicit project scope; scrolling never widens it. */
 export async function fetchJiraInboxPage(query: InboxQuery, token?: string) {
@@ -22,7 +23,7 @@ export async function fetchJiraInboxPage(query: InboxQuery, token?: string) {
     : null;
   if (projectIds?.length === 0)
     return { items: [], jiraPage: { token: null } as JiraListContinuation };
-  const page = await invoke<JiraIssuePage>("jira_list_issue_page", {
+  const page = await readJiraPage(pending, generation, "jira_list_issue_page", {
     assignedToMe: query.assignedToMe,
     state: query.state,
     projectIds: projectIds ?? [],

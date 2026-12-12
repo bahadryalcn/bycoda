@@ -7039,6 +7039,18 @@ it("routes first-turn title generation through text.title and strips attachment 
       "antigravity · Remove working indicator background",
     ),
   );
+  await engine.generateWorkTitle({
+    projectId: project.id,
+    harness: "antigravity",
+    message: "Review releases",
+  });
+  expect(claude.generateTitle).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      message: "Review releases",
+      model: "claude:haiku",
+      modelSettings: { effort: "low" },
+    }),
+  );
 });
 
 it("runs the archive hook once per archive, and a failing hook keeps the archive", async () => {

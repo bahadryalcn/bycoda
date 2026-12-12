@@ -1163,12 +1163,11 @@ export function NotesView({
           ))}
         {loading && notes.length === 0 ? (
           <SkeletonList
-            className="min-h-0 flex-1 p-3"
-            rows={8}
-            groups={2}
-            heading
+            className="min-h-0 flex-1 p-1.5"
+            rows={10}
+            groups={libraryPreferences.grouping === "none" ? 1 : 2}
+            heading={libraryPreferences.grouping !== "none"}
             density="compact"
-            leading="icon"
             trailing="text"
             lines={1}
             label={t("Loading notes…")}
@@ -1398,7 +1397,7 @@ export function NotesView({
           ) : null}
           {detailLoading && !selected ? (
             <Skeleton
-              className="flex-1 p-6"
+              className="flex min-h-0 min-w-0 flex-1 flex-col"
               label={t("Loading note…")}
               placeholder={<NoteDetailPlaceholder />}
             />

@@ -22,7 +22,6 @@ import { Button } from "../../../shared/ui/Button";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
-import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { Divider } from "../../../shared/ui/Divider";
@@ -108,6 +107,34 @@ function ServersCardsSkeleton() {
             </div>
           </div>
         </Surface>
+      ))}
+    </div>
+  );
+}
+
+function ServersRowsSkeleton() {
+  return (
+    <div data-servers-layout="list" className="flex flex-col gap-0.5">
+      {Array.from({ length: 5 }, (_, index) => (
+        <div
+          key={index}
+          className="flex min-h-(--ui-control-height-compact) items-center gap-2 px-2"
+        >
+          <SkeletonBar shape="square" width="var(--ui-icon-md)" height="var(--ui-icon-md)" />
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <SkeletonBar width={index % 2 ? "30%" : "22%"} height="0.75rem" />
+            <SkeletonBar width={index % 2 ? "36%" : "44%"} height="0.625rem" />
+          </div>
+          <div className="server-organize flex shrink-0 items-center gap-1">
+            <span className="flex w-32">
+              <SkeletonBar width="4rem" height="1.125rem" shape="pill" />
+            </span>
+            <span className="flex w-36">
+              <SkeletonBar width="3rem" height="1.125rem" shape="pill" />
+            </span>
+          </div>
+          <SkeletonBar shape="square" width="var(--ui-icon-sm)" height="var(--ui-icon-sm)" />
+        </div>
       ))}
     </div>
   );
@@ -753,17 +780,10 @@ export function ServersView({
             />
           ) : null}
           {!loaded && !error ? (
-            layout === "cards" ? (
-              <Skeleton label={t("Loading servers…")} placeholder={<ServersCardsSkeleton />} />
-            ) : (
-              <SkeletonList
-                rows={5}
-                leading="icon"
-                lines={2}
-                trailing="control"
-                label={t("Loading servers…")}
-              />
-            )
+            <Skeleton
+              label={t("Loading servers…")}
+              placeholder={layout === "cards" ? <ServersCardsSkeleton /> : <ServersRowsSkeleton />}
+            />
           ) : null}
           {loaded && servers.length === 0 ? (
             <EmptyState

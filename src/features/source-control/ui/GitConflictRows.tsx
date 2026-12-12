@@ -33,6 +33,7 @@ type Props = {
   busy: string | null;
   /** Compare reads the stage versions, which an older host cannot give. */
   canCompare: boolean;
+  pendingComparison?: string | null;
   onOpen: (row: ConflictRow, pin?: boolean) => void;
   onCompare: (row: ConflictRow) => void;
   onChoose: (row: ConflictRow, choice: ConflictChoice) => void;
@@ -48,6 +49,7 @@ export function GitConflictRows({
   selected,
   busy,
   canCompare,
+  pendingComparison,
   onOpen,
   onCompare,
   onChoose,
@@ -113,6 +115,8 @@ export function GitConflictRows({
               {canCompare && conflictCanCompare(row.kind) ? (
                 <InlineAction
                   label={t("Compare")}
+                  loading={pendingComparison === row.relative}
+                  reveal={pendingComparison === row.relative ? "always" : "interaction"}
                   tooltip={t("Compare the current and incoming versions with the base, read-only")}
                   disabled={!!busy}
                   onClick={() => onCompare(row)}

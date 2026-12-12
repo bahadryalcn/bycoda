@@ -12,6 +12,7 @@ import { projectTask } from "../../src/shared/model/workProjection";
 import type { HostStore } from "../store";
 import type { HostTasks } from "../tasks/service";
 import { createWork } from "../tasks/work-request";
+import { combineWorkAttachments } from "../work/attachment-refs";
 
 /**
  * A recipe occurrence is an ordinary automation run whose body is `run.recipe`: the version it
@@ -120,6 +121,7 @@ export async function advanceRecipe(
         return { run: withResults(true) };
       }
       const config = instance.config;
+      const attachments = combineWorkAttachments(config.attachments, step.attachments);
       const id = recipeTaskId(run.id, index);
       await createWork(
         deps,
@@ -132,6 +134,7 @@ export async function advanceRecipe(
           executor: step.executor ?? config.executor,
           helpers: step.helpers ?? config.helpers,
           execution: {
+            ...(attachments.length ? { attachments } : {}),
             modelChoice: step.modelChoice ?? config.modelChoice ?? { kind: "default" },
             harness: config.harness,
             providerAccountId: config.providerAccountId,

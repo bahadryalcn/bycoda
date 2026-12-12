@@ -10,7 +10,7 @@ import { InlineError } from "../../../shared/ui/InlineError";
 import { runDiffWorker } from "../model/diffWorker";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import {
   gitDiscardFile,
   gitFileDiff,
@@ -565,7 +565,7 @@ export function WorkingTreeDiff({ cwd, focusPath, focusKind, focusRequest }: Pro
     );
   }
   if (files == null) {
-    return <Skeleton lines={5} className="px-3 py-2" />;
+    return <LoadingText layout="fill" />;
   }
 
   return (

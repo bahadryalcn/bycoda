@@ -1,6 +1,7 @@
 import {
   inboxOperationWrites,
   parseRemoteInboxOperation,
+  parseMessageOperation,
 } from "../../src/features/inbox/model/remoteInbox";
 import { TimeoutError, withTimeout } from "../../src/shared/lib/withTimeout";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
@@ -37,27 +38,29 @@ export async function handleInboxRpc(
       break;
 
     case "inbox.provider.request": {
-      const operation = parseRemoteInboxOperation(
-        request.params,
-        await dependencies.engine.store.projects(),
-      );
+      const operation =
+        typeof request.params.action === "string" && request.params.action.startsWith("message-")
+          ? parseMessageOperation(request.params)
+          : parseRemoteInboxOperation(request.params, await dependencies.engine.store.projects());
       if (
         inboxOperationWrites(operation) &&
         request.params.confirm !==
-          (operation.action === "comment"
-            ? "SEND_COMMENT"
-            : operation.action === "reviewers"
-              ? "CHANGE_PR_REVIEWERS"
-              : operation.action === "labels"
-                ? "CHANGE_PR_LABELS"
-                : operation.action === "reaction"
-                  ? "CHANGE_PR_REACTION"
-                  : operation.action === "review"
-                    ? "SUBMIT_PR_REVIEW"
-                    : operation.action === "jira-board-transition" ||
-                        operation.action === "jira-board-move"
-                      ? "CHANGE_JIRA_BOARD"
-                      : "CHANGE_PR_STATE")
+          (operation.action === "message-reply"
+            ? "SEND_MESSAGE_REPLY"
+            : operation.action === "comment"
+              ? "SEND_COMMENT"
+              : operation.action === "reviewers"
+                ? "CHANGE_PR_REVIEWERS"
+                : operation.action === "labels"
+                  ? "CHANGE_PR_LABELS"
+                  : operation.action === "reaction"
+                    ? "CHANGE_PR_REACTION"
+                    : operation.action === "review"
+                      ? "SUBMIT_PR_REVIEW"
+                      : operation.action === "jira-board-transition" ||
+                          operation.action === "jira-board-move"
+                        ? "CHANGE_JIRA_BOARD"
+                        : "CHANGE_PR_STATE")
       )
         throw new Error("This inbox write requires an explicit owner action.");
       request.result = await dependencies.providerInbox.request(

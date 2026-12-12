@@ -86,10 +86,12 @@ it.each([
     ).toBe("https://target.example.com");
     fail = false;
     await click("Retry save and test");
-    expect(invoke).toHaveBeenLastCalledWith(saveCommand, {
-      url: "https://target.example.com",
-      token: "keep-token",
-    });
+    // A successful save also clears the Inbox caches (`inbox_purge_cache`) afterwards.
+    const saves = vi.mocked(invoke).mock.calls.filter(([command]) => command === saveCommand);
+    expect(saves.at(-1)).toEqual([
+      saveCommand,
+      { url: "https://target.example.com", token: "keep-token" },
+    ]);
     expect(container.textContent).toContain("Verified");
     expect(container.querySelector('input[type="password"]')).toBeNull();
   },

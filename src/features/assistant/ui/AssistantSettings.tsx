@@ -57,9 +57,14 @@ import { AssistantCostInfo } from "./settings/AssistantCostFields";
 import { settingsProfilePatch, validateTelegramNotificationTarget } from "./settings/settingsPatch";
 import { AlwaysOnChecklist } from "./settings/AlwaysOnChecklist";
 import { openModelsSettings } from "../../settings/public/modelsSettingsLink";
+import { openSettingsSection } from "../../settings/public/settingsLink";
 import { AssistantFoldersSettings } from "./settings/folders/AssistantFoldersSettings";
 import settingsStyles from "./AssistantSettings.module.css";
+import { AssistantAccessExceptions } from "./settings/AssistantAccessExceptions";
 import {
+  ACCESS_EXCEPTIONS,
+  accessExceptionChange,
+  accessExceptions,
   assistantAccessMode,
   assistantAccessPatch,
   computerPermissionMode,
@@ -67,6 +72,8 @@ import {
   effectiveConsent,
   nativeConsentDiffers,
   nativeConsentFromGrant,
+  type AccessException,
+  type AccessState,
   type AssistantAccessChoice,
   type NativeConsent,
   type NativeConsentGrant,
@@ -77,15 +84,14 @@ import { AssistantTelegramNotifications } from "./settings/AssistantTelegramNoti
 
 type OwnerRequest = typeof assistantRequest;
 type Project = { id?: string; path: string; name: string };
-type SettingsPage = "personal" | "work" | "access" | "advanced";
+type SettingsPage = "access" | "personal" | "work";
 type SectionSave = MutableRefObject<(() => Promise<void>) | null>;
 
 const pages = () =>
   [
+    ["access", t("Access"), Shield],
     ["personal", t("Personal"), UserRound],
     ["work", t("Work"), Briefcase],
-    ["access", t("Access"), Shield],
-    ["advanced", t("Advanced"), SlidersHorizontal],
   ] as const;
 
 function permissionLevelLabel(level: NonNullable<AssistantProfilePatch["permissionLevel"]>) {
@@ -135,6 +141,7 @@ function RefreshButton({
 }
 
 export function AssistantSettings({
+  initialPage = "access",
   request,
   environmentId,
   snapshot,
@@ -143,13 +150,14 @@ export function AssistantSettings({
   onClose,
   onSetup,
 }: {
+  initialPage?: SettingsPage;
   request: OwnerRequest;
   environmentId?: string;
   snapshot: AssistantSnapshot;
   manual: ManualSupervisionController;
   projects: readonly Project[];
   onClose: () => void;
-  onSetup: () => void;
+  onSetup: (voice?: boolean) => void;
 }) {
   const [assistantRequest] = useState(() => request);
   const [consentEnvironment] = useState(environmentId);
@@ -195,16 +203,38 @@ export function AssistantSettings({
     dirty: false,
     pending: false,
   });
-  const computerAccess = useRef<((mode: "ask" | "full", preset?: boolean) => void) | null>(null);
-  const foldersAccess = useRef<((runWithoutAsking: boolean) => void) | null>(null);
+  const computerAccess = useRef<
+    ((mode: "ask" | "full", preset?: boolean, allowPhysicalInput?: boolean) => void) | null
+  >(null);
+  const foldersAccess = useRef<
+    ((runWithoutAsking: boolean, allowChangesWithoutAsking?: boolean) => void) | null
+  >(null);
   const defaultWorker = useDefaultWorkerExecution();
-  const access = assistantAccessMode(
-    draft,
-    computerState.access,
-    foldersState.runWithoutAsking,
-    foldersState.allowChangesWithoutAsking,
-    effectiveConsent(nativeConsent, draft, consentDirty),
-  );
+  const consentInForce = effectiveConsent(nativeConsent, draft, consentDirty);
+  const mismatchedGrant =
+    nativeConsent.state === "active" && !consentDirty && nativeConsentDiffers(nativeConsent, draft);
+  const access = mismatchedGrant
+    ? "custom"
+    : assistantAccessMode(
+        draft,
+        computerState.access,
+        foldersState.runWithoutAsking,
+        foldersState.allowChangesWithoutAsking,
+        consentInForce,
+      );
+  /** Every draft behind the access choice; only Full access lists its exceptions. */
+  const accessState: AccessState | undefined =
+    access === "full" &&
+    computerState.access &&
+    foldersState.runWithoutAsking !== undefined &&
+    consentInForce !== "loading"
+      ? {
+          computer: computerState.access,
+          commands: foldersState.runWithoutAsking,
+          changes: foldersState.allowChangesWithoutAsking ?? false,
+          exclusions: consentInForce.exclusions,
+        }
+      : undefined;
   const { guard, dialog: leaveDialog } = useLeaveGuard();
   const [formKey, setFormKey] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
@@ -230,7 +260,8 @@ export function AssistantSettings({
   });
   const [customAccessOpen, setCustomAccessOpen] = useState(false);
   const formId = useId();
-  const [page, setPage] = useState<SettingsPage>("personal");
+  const [page, setPage] = useState<SettingsPage>(initialPage);
+  const [advanced, setAdvanced] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
   /** Each embedded section registers its own save routine; the footer runs them in order. */
   const projectSave: SectionSave = useRef<(() => Promise<void>) | null>(null);
@@ -273,21 +304,30 @@ export function AssistantSettings({
         setRetention,
       })
     : [];
-  const changeProjectState = useCallback((state: { dirty: boolean; pending: boolean }) => {
-    setProjectState(state);
-    if (state.dirty) setSavedNotice(false);
-  }, []);
-  const changeComputerState = useCallback((state: DesktopControlDraftState) => {
-    setComputerState(state);
-    if (state.dirty) setSavedNotice(false);
-  }, []);
-  const changeFoldersState = useCallback((state: FoldersDraftState) => {
-    setFoldersState(state);
-    if (state.dirty) setSavedNotice(false);
-  }, []);
+  const changeProjectState = useCallback(
+    (state: { dirty: boolean; pending: boolean }) => {
+      setProjectState(state);
+      if (state.dirty) setSavedNotice(false);
+    },
+    [setSavedNotice],
+  );
+  const changeComputerState = useCallback(
+    (state: DesktopControlDraftState) => {
+      setComputerState(state);
+      if (state.dirty) setSavedNotice(false);
+    },
+    [setSavedNotice],
+  );
+  const changeFoldersState = useCallback(
+    (state: FoldersDraftState) => {
+      setFoldersState(state);
+      if (state.dirty) setSavedNotice(false);
+    },
+    [setSavedNotice],
+  );
   function chooseAccess(choice: string) {
     if (
-      (choice !== "ask" && choice !== "full" && choice !== "autonomy") ||
+      (choice !== "ask" && choice !== "full") ||
       busy ||
       access === "loading" ||
       !computerAccess.current ||
@@ -308,7 +348,18 @@ export function AssistantSettings({
     setCustomAccessOpen(false);
     computerAccess.current(next === "full" ? "full" : "ask", true);
     foldersAccess.current(next === "full");
-    // The preset also replaces the native grant on Save: full grants everything, ask drops it.
+    // The choice also replaces the native grant on Save: full grants everything, ask drops it.
+    consentChanged.current = true;
+    setConsentDirty(true);
+    setProblem(null);
+    setSavedNotice(false);
+  }
+  function changeException(key: AccessException | "all", ask: boolean) {
+    if (busy || !accessState || !computerAccess.current || !foldersAccess.current) return;
+    const next = accessExceptionChange(accessState, key, ask);
+    setDraft((current) => ({ ...current, ...next.profile }));
+    computerAccess.current(next.computer.permissionMode, false, next.computer.allowPhysicalInput);
+    foldersAccess.current(next.commands, next.changes);
     consentChanged.current = true;
     setConsentDirty(true);
     setProblem(null);
@@ -333,9 +384,10 @@ export function AssistantSettings({
   async function saveProfile() {
     if (!consentEnvironment || environmentId !== consentEnvironment)
       throw new Error(t("Selected Host is unavailable."));
+    const saved = JSON.parse(savedDraft) as AssistantProfilePatch;
     await validateTelegramNotificationTarget(
       draft,
-      JSON.parse(savedDraft) as AssistantProfilePatch,
+      saved,
       async () =>
         (await assistantRequest({ op: "notifications.targets" }, consentEnvironment))
           .notificationTargets,
@@ -360,17 +412,16 @@ export function AssistantSettings({
       nativeSaved = true;
     }
     try {
-      const result = await assistantRequest(
-        {
-          op: "profile.update",
-          expectedVersion: version.current,
-          patch: settingsProfilePatch(draft),
-        },
-        consentEnvironment,
-      );
-      if (!result.profile)
-        throw new Error(t("Saving settings could not be confirmed. Check before retrying."));
-      version.current = result.profile.version;
+      const patch = settingsProfilePatch(draft, saved);
+      if (Object.keys(patch).length > 0) {
+        const result = await assistantRequest(
+          { op: "profile.update", expectedVersion: version.current, patch },
+          consentEnvironment,
+        );
+        if (!result.profile)
+          throw new Error(t("Saving settings could not be confirmed. Check before retrying."));
+        version.current = result.profile.version;
+      }
       setSavedDraft(JSON.stringify(draft));
     } catch (cause) {
       if (nativeSaved)
@@ -398,7 +449,8 @@ export function AssistantSettings({
     if (busy) return false;
     setProblem(null);
     if (profileDirty && !validWorkerContextSettings(draft)) {
-      setPage("advanced");
+      setPage("work");
+      setAdvanced(true);
       return false;
     }
     setPending(true);
@@ -555,6 +607,24 @@ export function AssistantSettings({
                   <Group title={t("Conversation")}>
                     {profile("language")}
                     {profile("personality")}
+                    <Row label={t("Voice assistant")}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() =>
+                          requestLeave(() => {
+                            if (!snapshot.profile.voiceSetupComplete) return onSetup(true);
+                            onClose();
+                            openSettingsSection("voice");
+                          })
+                        }
+                      >
+                        {snapshot.profile.voiceSetupComplete
+                          ? t("Voice settings")
+                          : t("Voice setup")}
+                      </Button>
+                    </Row>
                     <Disclosure
                       summary={t("Conversation style")}
                       variant="row"
@@ -596,6 +666,19 @@ export function AssistantSettings({
                     {profile("presence")}
                     <PresenceStatusRow snapshot={snapshot} draft={draft} />
                   </Group>
+                  <Disclosure summary={t("Ready for 24/7")} variant="row" chevron="end">
+                    <AlwaysOnChecklist
+                      request={assistantRequest}
+                      snapshot={snapshot}
+                      onOpen={(target) => {
+                        if (target === "setup") requestLeave(onSetup);
+                        else {
+                          setPage(target === "access" ? "access" : "work");
+                          if (contentRef.current) contentRef.current.scrollTop = 0;
+                        }
+                      }}
+                    />
+                  </Disclosure>
                   <Group title={t("Notifications")}>
                     {profile("notifications")}
                     <AssistantTelegramNotifications
@@ -608,6 +691,29 @@ export function AssistantSettings({
                       }}
                     />
                   </Group>
+                  <Disclosure
+                    summary={t("Advanced")}
+                    variant="row"
+                    chevron="end"
+                    open={advanced}
+                    onOpenChange={setAdvanced}
+                  >
+                    <Group title={t("Retention and usage")}>
+                      <AssistantRetentionField
+                        value={retention}
+                        disabled={pending}
+                        usage={snapshot.usage}
+                        dailyBudget={snapshot.profile.dailyTokenBudget}
+                        onChange={(days) => {
+                          setSavedNotice(false);
+                          setRetention(days);
+                        }}
+                      />
+                    </Group>
+                    <Group title={t("Cost and context")} info={<AssistantCostInfo />}>
+                      {profile("cost")}
+                    </Group>
+                  </Disclosure>
                 </>,
               )}
               {tab(
@@ -621,14 +727,10 @@ export function AssistantSettings({
                           {t("Work and ask")}. {assistantWorkPresetText("ask").description}
                         </Text>
                         <Text as="p" size="secondary">
-                          {t("Full access")}.{" "}
+                          {t("Full access")}. {assistantWorkPresetText("free").description}{" "}
                           {t(
                             "The assistant can use any app, launch apps, use the clipboard and use physical input without asking, even while you are away. Stop computer use and the emergency shortcut always work.",
                           )}
-                        </Text>
-                        <Text as="p" size="secondary">
-                          {t("Full autonomy")}.{" "}
-                          {assistantWorkPresetText("full-autonomy").description}
                         </Text>
                       </InfoPopover>
                     }
@@ -652,14 +754,17 @@ export function AssistantSettings({
                             label: t("Full access"),
                             icon: <Shield className="icon-sm" />,
                           },
-                          {
-                            value: "autonomy",
-                            label: t("Full autonomy"),
-                            icon: <Sparkles className="icon-sm" />,
-                          },
                         ]}
                       />
                     </Row>
+                    {accessState && (
+                      <AssistantAccessExceptions
+                        keys={ACCESS_EXCEPTIONS}
+                        value={accessExceptions(accessState)}
+                        pending={busy}
+                        onChange={changeException}
+                      />
+                    )}
                     {!consentDirty && nativeConsent.state !== "active" && (
                       <Row
                         label={t("On this computer")}
@@ -683,24 +788,28 @@ export function AssistantSettings({
                     onOpenChange={setCustomAccessOpen}
                   >
                     <Group title={t("Permission")}>
-                      {nativeConsent.state === "active" &&
-                        !consentDirty &&
-                        nativeConsentDiffers(nativeConsent, draft) && (
-                          <Row label={t("On this computer")}>
-                            <Text>{permissionLevelLabel(nativeConsent.permissionLevel)}</Text>
-                            {renewOnSave}
-                          </Row>
-                        )}
+                      {nativeConsent.state === "active" && mismatchedGrant && (
+                        <Row label={t("On this computer")}>
+                          <Text>{permissionLevelLabel(nativeConsent.permissionLevel)}</Text>
+                          {renewOnSave}
+                        </Row>
+                      )}
                       <AssistantStandingConsentFields
                         value={draft}
                         projects={projects}
                         pending={busy}
+                        showExceptions={!accessState}
                         onChange={(patch) => {
                           consentChanged.current = true;
                           setConsentDirty(true);
                           setSavedNotice(false);
                           setDraft((current) => ({ ...current, ...patch }));
-                          computerAccess.current?.(computerPermissionMode({ ...draft, ...patch }));
+                          // Only the mode follows the grant; physical input stays the owner's.
+                          computerAccess.current?.(
+                            computerPermissionMode({ ...draft, ...patch }),
+                            false,
+                            computerState.access?.allowPhysicalInput,
+                          );
                         }}
                       />
                     </Group>
@@ -722,6 +831,7 @@ export function AssistantSettings({
                         saveRef={foldersSave}
                         onDraftStateChange={changeFoldersState}
                         accessRef={foldersAccess}
+                        showPermissionControls={!accessState}
                       />
                     </Group>
                   </Disclosure>
@@ -734,6 +844,7 @@ export function AssistantSettings({
                       refreshRef={computerRefresh}
                       onDraftStateChange={changeComputerState}
                       accessRef={computerAccess}
+                      showPermissionControls={!accessState}
                     />
                   </Group>
                   <Group
@@ -757,40 +868,6 @@ export function AssistantSettings({
                       onDraftStateChange={changeProjectState}
                     />
                   </Group>
-                </>,
-              )}
-              {tab(
-                "advanced",
-                <>
-                  <Group title={t("Retention and usage")}>
-                    <AssistantRetentionField
-                      value={retention}
-                      disabled={pending}
-                      usage={snapshot.usage}
-                      dailyBudget={snapshot.profile.dailyTokenBudget}
-                      onChange={(days) => {
-                        setSavedNotice(false);
-                        setRetention(days);
-                      }}
-                    />
-                  </Group>
-                  <Group title={t("Cost and context")} info={<AssistantCostInfo />}>
-                    {profile("cost")}
-                  </Group>
-                  <Disclosure summary={t("Ready for 24/7")} variant="row" chevron="end">
-                    <AlwaysOnChecklist
-                      request={assistantRequest}
-                      snapshot={snapshot}
-                      onOpen={(target) => {
-                        if (target === "setup") requestLeave(onSetup);
-                        else {
-                          setPage(target === "access" ? "access" : "work");
-                          if (target === "access") setCustomAccessOpen(true);
-                          if (contentRef.current) contentRef.current.scrollTop = 0;
-                        }
-                      }}
-                    />
-                  </Disclosure>
                 </>,
               )}
             </ProfileRowsProvider>

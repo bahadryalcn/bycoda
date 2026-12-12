@@ -1,4 +1,5 @@
 import { bycodaToolGuidance } from "../../src/shared/model/bycoda-tool-guidance";
+import { AUTOMATION_EVENTS } from "../../src/shared/model/host-contracts/automations";
 import { DEVICE_PERMISSIONS } from "../../src/shared/model/host-contracts/native-devices";
 import {
   BROWSER_VIEWPORT_MAX_WIDTH,
@@ -1709,6 +1710,47 @@ function codingSessionToolSchema(action: string, schema: Record<string, unknown>
   if (action === "tasks.create" || action === "epics.create" || action === "automations.create")
     next = omitProperties(next, ["execution"]);
   if (
+    [
+      "tasks.create",
+      "epics.create",
+      "automations.create",
+      "crews.start",
+      "crews.member.ask",
+    ].includes(action)
+  )
+    next = {
+      ...next,
+      properties: {
+        ...(next.properties as object),
+        includeAttachments: {
+          type: "boolean",
+          description:
+            "Set true when the user asks to use this message's attached files for this work. Recurring work reuses them on every run.",
+        },
+      },
+    };
+  if (action === "automations.create")
+    next = {
+      ...next,
+      properties: {
+        ...(next.properties as object),
+        scheduleKind: { enum: [...automationFields.scheduleKind.enum, "once", "event"] },
+        event: {
+          enum: [...AUTOMATION_EVENTS],
+          description: "Required only for scheduleKind event.",
+        },
+        runAt: {
+          type: "integer",
+          minimum: 1,
+          description: "Future epoch milliseconds for scheduleKind once only.",
+        },
+        shape: {
+          enum: ["task", "plan"],
+          description: "One task per run by default. Use plan for a multi-step workflow.",
+        },
+      },
+    };
+  if (
     THREAD_CREW_WRITES.has(action) ||
     action === "servers.ssh.save" ||
     action === "servers.ssh.remove"
@@ -1726,6 +1768,8 @@ function codingSessionToolSchema(action: string, schema: Record<string, unknown>
 }
 
 function codingSessionToolDescription(action: string) {
+  if (action === "automations.create")
+    return "Create one project automation when the owner asks to schedule, repeat or trigger work, including requests like every morning or when a PR opens. Use host local time, once with runAt, or event with event. Use shape plan for a workflow. Inherits session permissions. Ask about missing timing. Do not create for questions, CI edits or plan-only turns. Check automations.list before retrying.";
   if (action === "terminals.create") return serverConversationDescription("terminals.create")!;
   if (action === "sessions.projects.list")
     return "List the projects currently visible and unlocked in the desktop on this Host. Use their projectId to list, read or start conversations there. Supply offset and limit, and continue with nextOffset.";

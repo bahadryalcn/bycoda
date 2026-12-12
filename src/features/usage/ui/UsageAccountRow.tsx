@@ -13,7 +13,7 @@ import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../shared/ui/Heading";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { MoreHorizontal } from "../../../shared/ui/icons";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Timestamp } from "../../../shared/ui/Timestamp";
@@ -238,7 +238,20 @@ export function UsageAccountRow({
       {/* Stale windows stay visible while refreshing (aria-busy on the section says so). */}
       {!windows.length && !limits.error && !onSignIn ? (
         loading ? (
-          <Skeleton label={t("Loading account limits…")} lines={2} />
+          <Skeleton
+            label={t("Loading account limits…")}
+            className="usage-account-loading"
+            placeholder={
+              <div className="usage-quota-list">
+                {["session", "weekly", "monthly"].map((kind) => (
+                  <div key={kind} className="usage-quota" data-kind={kind}>
+                    <SkeletonBar width="55%" height="0.625rem" />
+                    <SkeletonBar shape="pill" height="0.375rem" />
+                  </div>
+                ))}
+              </div>
+            }
+          />
         ) : (
           <Text as="p" size="caption" tone="muted">
             {t("Account limits unavailable.")}

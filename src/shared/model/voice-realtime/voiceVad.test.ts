@@ -240,3 +240,16 @@ it("marks forced cap flushes as continued and keeps listening until the speaker 
   expect(end.mock.calls.slice(0, -1).every(([, continued]) => continued === true)).toBe(true);
   expect(end.mock.calls.at(-1)![1]).toBeFalsy();
 });
+
+it("hands the quiet tail of a split turn to an owner that joins the chunks", () => {
+  const end = vi.fn(),
+    discard = vi.fn();
+  const vad = new VoiceVad(16000, vi.fn(), end, discard, { closeSplitTurns: true });
+  // The 20 s cap splits the turn; the speaker stops right after, so only silence is left in it.
+  for (let i = 0; i < 400 && !end.mock.calls.length; i++) vad.push(voicedFrame());
+  for (let i = 0; i < 6; i++) vad.push(new Int16Array(1024));
+  vad.flush();
+  expect(end.mock.calls.map(([, continued]) => continued === true)).toEqual([true, false]);
+  expect(end.mock.calls[1][0].length).toBe(0); // nothing was said after the split
+  expect(discard).not.toHaveBeenCalled();
+});

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -111,14 +110,24 @@ const render = (draft: WorkComposerDraft, onSubmit = vi.fn()) =>
     ),
   );
 const choose = (label: string) =>
-  label === "Plan first"
-    ? chooseSelect(selectTrigger(container, "How"), label)
-    : act(async () =>
-        Array.from(container.querySelectorAll<HTMLElement>('[role="radio"]'))
-          .find((node) => node.textContent?.trim() === label)!
-          .click(),
-      );
+  act(async () =>
+    Array.from(container.querySelectorAll<HTMLElement>('[role="radio"]'))
+      .find((node) => node.textContent?.trim() === label)!
+      .click(),
+  );
 const primary = () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+it("groups the title, prompt and target pickers and preserves typing across mode changes", async () => {
+  await render(seed());
+  const frame = container.querySelector("[data-workflow-prompt]")!;
+  const editor = frame.querySelector<HTMLTextAreaElement>('textarea[aria-label="Description"]')!;
+  expect(frame.querySelector("input")).toBeTruthy();
+  expect(frame.querySelector("[data-prompt-toolbar] button")).toBeTruthy();
+  await choose("Plan first");
+  await choose("Repeat");
+  expect(container.querySelector("textarea")).toBe(editor);
+  expect(editor.value).toBe("Refresh the sign-in flow.");
+});
 
 it("names the one action for each choice and submits the choice", async () => {
   const submit = vi.fn();
@@ -132,11 +141,20 @@ it("names the one action for each choice and submits the choice", async () => {
   expect(primary().textContent).toBe("Plan");
   await choose("Repeat");
   expect(primary().textContent).toBe("Schedule");
+  const path = container.querySelector('[data-work-destination="automation"]');
+  expect(path?.textContent).toContain("Automation");
+  expect(path?.textContent).toContain("Plan");
+  expect(path?.textContent).not.toContain("Final review");
   expect(container.querySelector("[data-trigger]")).not.toBeNull();
   await act(async () => primary().click());
   expect(submit).toHaveBeenCalledWith(
     expect.objectContaining({ shape: "plan", when: "repeat", repeat: expect.any(Object) }),
   );
+});
+
+it("omits the redundant step list for direct work with no review", async () => {
+  await render(seed({ executor: { kind: "auto" }, review: false }));
+  expect(container.querySelector('[data-work-destination="task"] ol')).toBeNull();
 });
 
 it("shows plan options only for a plan that is not a repeat", async () => {
@@ -145,6 +163,7 @@ it("shows plan options only for a plan that is not a repeat", async () => {
   expect(approval()).toBeNull();
   await choose("Plan first");
   expect(approval()).not.toBeNull();
+  expect(container.textContent).not.toContain("Other projects");
   expect(
     container.querySelector('input[aria-label="Concurrent tasks in this epic"]'),
   ).not.toBeNull();

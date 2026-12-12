@@ -1,3 +1,5 @@
+import { parseWorkFiles } from "../public/workFileRefs";
+import type { RemoteAttachment } from "../../connections/model/protocol";
 import { errorText } from "../../../shared/lib/errors";
 import { parseProviderAccountId } from "../../providers/public/providerAccountId";
 import {
@@ -41,6 +43,7 @@ export type HostStewardInput = AutomationSchedule & {
   runtimeMode: RuntimeMode;
   /** What to look for, as the owner wrote it. May be empty. */
   focus: string;
+  attachments?: RemoteAttachment[];
   maxProposals: number;
   maxOpen: number;
   /** Queue proposals right away instead of leaving them as to-do items. */
@@ -131,6 +134,7 @@ export function parseHostSteward(input: unknown): HostStewardInput {
     time: v.time,
     dayOfWeek: whole(v.dayOfWeek ?? 0, 0, 6, "time"),
     focus: focus.trim(),
+    ...parseWorkFiles(v.attachments),
     maxProposals: whole(
       v.maxProposals ?? DEFAULT_MAX_PROPOSALS,
       1,

@@ -7,6 +7,7 @@ import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal } from "../../../shared/ui/Modal";
 import { ChevronRight } from "../../../shared/ui/icons";
 import { taskSessionIds } from "../../tasks/public/backgroundSession";
+import { workflowDialogCanvasClass } from "../../tasks/public/WorkflowPrompt";
 import { useProjectCrews } from "../model/crewClient";
 import { crewRunMatchesQuery } from "../model/crewPresentation";
 import { crewRunTitle } from "../model/crewRoster";
@@ -29,6 +30,7 @@ function useCrewConnectionFeedback(cwd: string, state: CrewState) {
   // Keyed on values, not the data object: a report re-renders the sidebar, so an
   // effect that ran on every new object looped forever (React #185).
   const loaded = state.isSuccess && !!state.data;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Report the crew connection to the shared machine notice so it recovers after a successful read.
   useEffect(() => {
     if (state.error && connectionFailure) reportRemoteConnection(cwd, "crews", state.error);
     else if (loaded) reportRemoteConnection(cwd, "crews");
@@ -60,7 +62,7 @@ export function CrewSidebar({
           .filter((id): id is string => !!id),
       )
     : undefined;
-  // Tells the parent which sessions this project manages, once per real change.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Tell the parent which sessions this project manages so the sidebar lists each session once.
   useEffect(() => {
     if (managed === undefined) return;
     onManagedChange(cwd, JSON.parse(managed) as string[]);
@@ -191,7 +193,13 @@ export function CrewManagementDialog({
   ...props
 }: ComponentProps<typeof CrewWorkManager> & { onClose: () => void }) {
   return (
-    <Modal padding="none" title={t("Crew work")} size="lg" onClose={onClose}>
+    <Modal
+      padding="none"
+      title={t("Crew work")}
+      className={workflowDialogCanvasClass}
+      size="lg"
+      onClose={onClose}
+    >
       <CrewWorkManager {...props} />
     </Modal>
   );

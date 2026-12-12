@@ -1,3 +1,6 @@
+import type { Attachment } from "../../sessions/model/session";
+import { workFileRefs } from "../public/workFileRefs";
+import { withWorkFiles } from "../public/workFiles";
 import type { ModelRoutingItemChoice } from "../../../shared/model/host-contracts/model-routing";
 import type { WorkExecutor, WorkHelpers } from "../../../shared/model/host-contracts/work-executor";
 import { defaultModelSettings, resolveModel } from "../../sessions/public/models";
@@ -73,6 +76,7 @@ export type BoardTask = HostTask & {
 
 /** What the task form edits. A draft with an ID edits that task. */
 export type TaskDraft = {
+  attachments?: Attachment[];
   budget?: TaskRunBudget;
   preflightRequirements?: TaskPreflightRequirement[];
   workflowId?: string;
@@ -262,6 +266,7 @@ export function draftFromTask(task: BoardTask): TaskDraft {
     status: task.status,
     title: task.title,
     prompt: task.prompt,
+    ...workFileRefs(task.attachments),
     cwd: task.cwd,
     harness: task.harness,
     providerAccountId: task.providerAccountId,
@@ -341,6 +346,7 @@ export function hostTaskFromDraft(
     ...(draft.origin ? { origin: draft.origin } : {}),
     title: draft.id ? draft.title.trim() : resolveTaskTitle(draft.title, draft.prompt),
     prompt: draft.prompt,
+    ...workFileRefs(draft.attachments),
     projectId,
     harness: draft.harness,
     ...(draft.providerAccountId === undefined
@@ -631,25 +637,34 @@ export async function saveTask(
           workspaceControlsSupported,
         };
     }
-    creation.target = target;
-    creation.attempted = true;
   }
-  const saved = await remoteRequest<HostTask>(
-    machine.id,
-    "tasks.save",
-    {
-      task: {
-        ...hostTaskFromDraft(draft, draft.id ?? creation!.id, project.id),
-        // An older host starts every new task queued, and ignores this.
-        ...(draft.id ? {} : { status }),
-        // Only an edit compares against what it opened; a create is keyed by its receipt.
-        ...(draft.id && draft.expectedConfiguration
-          ? { expectedConfiguration: draft.expectedConfiguration }
-          : {}),
-      },
+  const saved = await withWorkFiles(
+    machine,
+    draft.attachments,
+    () => {
+      if (creation) {
+        creation.target = JSON.stringify([machine.id, machine.environmentId, project.id]);
+        creation.attempted = true;
+      }
+      return remoteRequest<HostTask>(
+        machine.id,
+        "tasks.save",
+        {
+          task: {
+            ...hostTaskFromDraft(draft, draft.id ?? creation!.id, project.id),
+            // An older host starts every new task queued, and ignores this.
+            ...(draft.id ? {} : { status }),
+            // Only an edit compares against what it opened; a create is keyed by its receipt.
+            ...(draft.id && draft.expectedConfiguration
+              ? { expectedConfiguration: draft.expectedConfiguration }
+              : {}),
+          },
+        },
+        false,
+        true,
+      );
     },
-    false,
-    true,
+    draft.expectedConfiguration?.attachments,
   );
   return {
     ...boardTaskFromHost(machine, hostProjectCwd(machine, project), saved),
@@ -730,7 +745,7 @@ export async function preflightTaskDraft(machines: readonly RemoteMachine[], dra
     "tasks.preflight",
     {
       task: hostTaskFromDraft(
-        { ...draft, title: draft.title.trim() || "Preparation" },
+        { ...draft, attachments: undefined, title: draft.title.trim() || "Preparation" },
         draft.id ?? "preflight",
         project.id,
       ),

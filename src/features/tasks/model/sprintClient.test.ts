@@ -142,11 +142,13 @@ describe("sprint planning authority", () => {
     });
     expect(replies).toHaveLength(2);
     expect(board.loading).toBe(true);
+    expect(board.initialLoading).toBe(true);
     await act(async () => {
       replies[1]({ sprints: [], planning: [], sources: [] });
       await readback;
     });
     expect(board.loading).toBe(true);
+    expect(board.initialLoading).toBe(false);
     const sync = board.refresh();
     await act(async () => {
       replies[0]({ sprints: [], planning: [], sources: [] });

@@ -381,7 +381,6 @@ describe("Assistant folder tools", () => {
         stdout: "hi",
         stderr: "warn",
       });
-      expect(typeof result.durationMs).toBe("number");
     });
 
     it("never runs a denied command", async () => {

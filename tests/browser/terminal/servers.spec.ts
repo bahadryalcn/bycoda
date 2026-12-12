@@ -655,6 +655,21 @@ for (const { theme, width } of themeByWidth([320, 390, 1024])) {
   });
 }
 
+test("rail keeps a single Servers title at wide and narrow widths", async ({ page }) => {
+  for (const theme of ["light", "dark"]) {
+    await page.goto(`/tests/browser/terminal/servers.html?rail=expanded&theme=${theme}`);
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      const header = page.locator("main .tool-navigation");
+      await expect(header).toHaveText("Servers");
+      await expect(header.getByRole("tablist")).toHaveCount(0);
+      await expect(header.getByRole("button", { name: "Open in new window" })).toBeVisible();
+      await expect(page.locator("[data-server-row]").first()).toBeVisible();
+      await page.screenshot({ path: `temp/verification/tool-rail/servers-${theme}-${width}.png` });
+    }
+  }
+});
+
 test("projectless rail opens Servers and scroll is retained", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   await page.goto("/tests/browser/terminal/servers.html?rail=expanded");

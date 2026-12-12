@@ -1010,7 +1010,10 @@ export function InboxView({
             retrying={refreshAction === "retry"}
           />
         ) : loading && visibleItems.length === 0 ? (
-          <InboxListSkeleton label={t("Loading issues…")} />
+          <InboxListSkeleton
+            label={t("Loading issues…")}
+            comfortable={source === "github" && listLayout === "comfortable"}
+          />
         ) : visibleItems.length === 0 &&
           !(source === "jira" && collection.jiraContinuation.hasMore) ? (
           !pullRequestsOnly &&

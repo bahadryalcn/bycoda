@@ -3,7 +3,7 @@ import { Button } from "../../../../shared/ui/Button";
 import { Maximize2, Minimize2 } from "../../../../shared/ui/icons";
 import { useT } from "../../../../shared/i18n";
 import { Heading } from "../../../../shared/ui/Heading";
-import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../../shared/ui/LoadingText";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import type { Session } from "../../../sessions/public/session";
 import { voiceLiveResults } from "../../model/voiceLiveWork";
@@ -79,7 +79,7 @@ export function VoiceLiveWorkspace({
         </Button>
       </div>
       <div className="grid min-h-0 min-w-0 flex-1 content-start gap-4 overflow-x-hidden overflow-y-auto">
-        <Suspense fallback={<Skeleton lines={4} />}>
+        <Suspense fallback={<LoadingText />}>
           {usageReport && <UsageReportView report={usageReport} />}
           {presented && (
             <VoicePresentedAnswer

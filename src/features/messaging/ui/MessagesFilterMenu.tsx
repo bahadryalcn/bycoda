@@ -7,7 +7,7 @@ import {
   toggleListValue,
   type MessageFilters,
 } from "../model/messageThreads";
-import type { MessagingAccount } from "../model/messagingTypes";
+import type { MessagingAccount, MessagingProvider } from "../model/messagingTypes";
 import { MessagingProviderMark } from "./MessagingProviderMark";
 
 const MANAGE_ID = "manage";
@@ -16,6 +16,7 @@ const MANAGE_ID = "manage";
 export function MessagesFilterMenu({
   anchor,
   accounts,
+  provider,
   filters,
   onChange,
   onManageAccounts,
@@ -23,18 +24,20 @@ export function MessagesFilterMenu({
 }: {
   anchor: RefObject<HTMLElement | null>;
   accounts: readonly MessagingAccount[];
+  provider?: MessagingProvider;
   filters: MessageFilters;
   onChange: (filters: MessageFilters) => void;
   onManageAccounts: () => void;
   onClose: () => void;
 }) {
   useLocale();
+  const isSlack = provider === "slack";
   const items: DropdownMenuItem[] = [];
   if (accounts.length > 1)
     items.push({
       kind: "group",
       id: "accounts",
-      label: t("Accounts"),
+      label: isSlack ? t("Workspaces") : t("Accounts"),
       items: accounts.map((account) => ({
         kind: "item",
         id: `account:${account.id}`,
@@ -52,7 +55,7 @@ export function MessagesFilterMenu({
   items.push({
     kind: "item",
     id: MANAGE_ID,
-    label: t("Manage messaging accounts"),
+    label: isSlack ? t("Manage Slack workspaces") : t("Manage messaging accounts"),
     icon: <Settings className="icon-sm" strokeWidth={1.5} />,
   });
 

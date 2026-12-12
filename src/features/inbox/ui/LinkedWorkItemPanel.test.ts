@@ -87,7 +87,22 @@ const dataCalls = () =>
   vi.mocked(invoke).mock.calls.filter(([command]) => command !== "detect_project_logo");
 
 describe("LinkedWorkItemPanel tab persistence", () => {
+  it("can close the panel immediately before the document module resolves", async () => {
+    const { LinkedWorkItemPanel: WorkspacePanel } =
+      await import("../../../app/workspace/surfaces/lazySurfaces");
+    const close = vi.fn();
+    act(() =>
+      root.render(createElement(WorkspacePanel, { target, cwd: "/tmp/web", onClose: close })),
+    );
+    const button = container.querySelector<HTMLButtonElement>(
+      '[data-linked-work-item-panel] button[aria-label="Close issue panel"]',
+    );
+    expect(button).toBeTruthy();
+    act(() => button!.click());
+    expect(close).toHaveBeenCalledOnce();
+  });
   it("keeps fetched data mounted while hidden and reuses it when shown again", async () => {
+    await RawLinkedWorkItemPanel.preload();
     await act(async () => render(true));
     await act(async () => {});
 

@@ -13,7 +13,8 @@ import {
 } from "./githubRepositories";
 export { githubRepo, githubRepositories } from "./githubRepositories";
 import { pathKey } from "../../../shared/lib/paths";
-import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
+import { monotonicNow } from "../../../shared/lib/time/timestamps";
+import { isReadFresh } from "../../../shared/lib/readPolicy";
 import { isInboxProviderEnabled } from "../../settings/public/experimentalFeatures";
 import { INBOX_VISIBLE_POLL_MS } from "./inboxPolling";
 import { clearKnownInboxItems } from "./inboxSeen";
@@ -47,6 +48,13 @@ import {
   type RecentProject,
 } from "../../projects/model/recents";
 import { recordInboxSelfActivity } from "./inboxSelfActivity";
+import {
+  inboxSnapshotFence,
+  purgeInboxSnapshots,
+  readInboxSnapshot,
+  saveInboxSnapshot,
+} from "./inboxSnapshots";
+import { noteWorkItemMutation, subscribeWorkItemMutations } from "./workItemReads";
 import {
   azureDevOpsWorkItemToInboxItem,
   gitlabWorkItemToInboxItem,
@@ -307,7 +315,7 @@ const fetchedAt = new Map<string, number>();
 const ITEM_CACHE_LIMIT = 128;
 function freshEnough(key: string, maxAgeMs?: number) {
   const at = fetchedAt.get(key);
-  return maxAgeMs != null && at != null && elapsedSince(at) < maxAgeMs;
+  return maxAgeMs != null && isReadFresh(at, maxAgeMs);
 }
 function remember<T>(cache: Map<string, T>, key: string, value: T, namespace: string) {
   cache.delete(key);
@@ -352,8 +360,17 @@ function invalidateGithubWorkItem(repo: string, kind: GithubTaskKind, number: nu
   }
 }
 
+// A provider write changes what lists show: every cached list is due on its next read, while
+// the rows stay on screen until that read replaces them.
+subscribeWorkItemMutations(() => {
+  githubLists.clear();
+  for (const [key, cache] of inboxListCaches) inboxListCaches.set(key, { ...cache, fetchedAt: 0 });
+});
+
+/** Drops every cached list and detail, including the protected snapshots on disk. */
 export function clearInboxCache() {
   inboxCacheGeneration += 1;
+  purgeInboxSnapshots();
   clearJiraCache();
   clearKnownInboxItems();
   inboxListCaches.clear();
@@ -432,6 +449,33 @@ export function inboxListIsFresh(
   return inboxListCache != null && now - inboxListCache.fetchedAt < maxAgeMs;
 }
 
+/**
+ * Fills a scope that has no list yet from its protected snapshot. The entry has no success
+ * time, so the network read still runs; a list that landed first, a cache clear or a lock wins.
+ */
+export async function hydrateInboxList(
+  projects: readonly { path: string }[],
+  query: InboxQuery,
+): Promise<InboxListResult | null> {
+  const key = inboxListCacheKey(projects, query);
+  if (inboxListCaches.has(key) || inboxProgressLatest.has(key)) return null;
+  const generation = inboxCacheGeneration;
+  const snapshot = await readInboxSnapshot(
+    key,
+    projects.map((project) => project.path),
+  );
+  if (
+    !snapshot ||
+    generation !== inboxCacheGeneration ||
+    inboxListCaches.has(key) ||
+    inboxProgressLatest.has(key)
+  )
+    return null;
+  inboxListCaches.set(key, { key, ...snapshot, fetchedAt: 0 });
+  while (inboxListCaches.size > 16) inboxListCaches.delete(inboxListCaches.keys().next().value!);
+  return snapshot;
+}
+
 /** Preserve the real fetch age when the Inbox query mounts again. */
 export function inboxListFetchedAt(
   projects: readonly { path: string }[],
@@ -440,11 +484,16 @@ export function inboxListFetchedAt(
   return inboxListCaches.get(inboxListCacheKey(projects, query))?.fetchedAt ?? 0;
 }
 
+let githubWasConnected = false;
+
 export async function githubStatus(): Promise<GithubStatus> {
   const status = await invoke<GithubStatus>("git_github_status");
   // Signed out: the next sign-in may be another account with its own quota, so an old pause
   // no longer applies. The status read only reports state; no credential is touched.
   if (!status.connected) resetGithubReadBlock("local");
+  // Lists saved for the signed-out account must not show for the next one.
+  if (githubWasConnected && !status.connected) purgeInboxSnapshots();
+  githubWasConnected = status.connected;
   return status;
 }
 
@@ -473,7 +522,7 @@ export function listGithubWorkItems(
     query.search.trim(),
   ]);
   const cached = githubLists.get(key);
-  if (!options?.force && cached && elapsedSince(cached.at) < INBOX_CACHE_FRESH_MS)
+  if (!options?.force && cached && isReadFresh(cached.at, INBOX_CACHE_FRESH_MS))
     return Promise.resolve(cached.items);
   const pending = githubListsInflight.get(key);
   if (pending) return pending;
@@ -702,6 +751,7 @@ export async function githubWorkItemComment(
     itemScopes.get(detailsCacheKey(repo, kind, number)) === owner
   )
     invalidateGithubWorkItem(repo, kind, number);
+  noteWorkItemMutation();
   recordInboxSelfActivity({ provider: "github", kind, number, repo });
   return url;
 }
@@ -840,6 +890,8 @@ export async function listInboxItems(
     retryFailedOnly?: boolean;
     maxAgeMs?: number;
     onProgress?: (result: InboxListResult) => void;
+    /** Keep the settled list as a protected snapshot for the next cold open. */
+    snapshot?: boolean;
   },
 ): Promise<InboxListResult> {
   const key = inboxListCacheKey(projects, query);
@@ -878,6 +930,7 @@ export async function listInboxItems(
   };
   if (pending) return pending.finally(unsubscribe);
   const generation = inboxCacheGeneration;
+  const fence = options?.snapshot ? inboxSnapshotFence() : null;
   const promise = fetchInboxItems(projects, query, {
     ...options,
     onProgress: (result) => {
@@ -904,6 +957,11 @@ export async function listInboxItems(
         inboxListCaches.set(key, { key, ...result, githubSources, fetchedAt: Date.now() });
         while (inboxListCaches.size > 16)
           inboxListCaches.delete(inboxListCaches.keys().next().value!);
+        // Never reseal retained rows from a failed provider as a successful fresh read.
+        if (fence && !Object.keys(result.errors).length) {
+          const paths = projects.map((project) => project.path);
+          void saveInboxSnapshot(key, paths, result, fence);
+        }
       }
       return result;
     })

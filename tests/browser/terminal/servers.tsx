@@ -847,6 +847,7 @@ function Fixture() {
               cwd: "",
               notesEnabled: true,
               includeServers: true,
+              rail: params.has("rail") ? "expanded" : undefined,
               onSelect: setActive,
             }}
           >

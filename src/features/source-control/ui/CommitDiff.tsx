@@ -7,7 +7,7 @@ import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionE
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useState } from "react";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { gitCommitFileDiff, gitCommitFiles, type GitChangedFile } from "../../../platform/tauri/fs";
 import { useNeededSections } from "../hooks/useNeededSections";
 import { runDiffWorker } from "../model/diffWorker";
@@ -178,7 +178,7 @@ export function CommitDiff({ cwd, sha }: Props) {
     );
   }
   if (files == null) {
-    return <Skeleton lines={5} className="px-3 py-2" />;
+    return <LoadingText layout="fill" />;
   }
 
   return (
