@@ -1,6 +1,7 @@
 import { type CSSProperties } from "react";
 import { ACCENT_COLOR_DEFAULT, type ThemePreference } from "../model/appearance";
 import "./AppearancePreviews.css";
+import "./AppearanceSettings.css";
 
 /** True while the accent is the app default (no override, or the default value itself). */
 export function isDefaultAccent(accentColor: string | null) {

@@ -59,7 +59,7 @@ export function ActivitySources({ overview }: { overview: ActivityOverview }) {
         />
       ) : null}
       {overview.canChooseScope ? null : (
-        <Text as="p" size="secondary" tone="muted">
+        <Text as="p" size="caption" tone="muted">
           {activitySourceNote(overview)}
         </Text>
       )}

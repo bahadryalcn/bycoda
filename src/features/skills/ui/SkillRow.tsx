@@ -35,12 +35,13 @@ export function SkillMachineColumns({ names }: { names: string[] }): ReactNode {
           </Text>
         </OverflowTooltip>
       ))}
+      <span className={styles.toggleSlot} />
       <span className={styles.menuSlot} />
     </Text>
   );
 }
 
-/** One library row: name, draft and preference marks, a cell per machine and the actions menu. */
+/** One library row: name, draft mark, group picker, a cell per machine, the on/off switch and the actions menu. */
 export function SkillRow({
   entry,
   selected,
@@ -57,6 +58,8 @@ export function SkillRow({
   onActions,
   onDragStart,
   copy,
+  group,
+  toggle,
 }: {
   entry: SkillEntry;
   selected: boolean;
@@ -80,6 +83,10 @@ export function SkillRow({
     disabled: boolean;
     onCopy: (target: SkillMachine | null) => void;
   };
+  /** Inline group membership picker. */
+  group?: ReactNode;
+  /** Inline on/off switch; without one (preference unknown) an off mark stands in. */
+  toggle?: ReactNode;
 }): ReactNode {
   useLocale();
   const { skill } = entry.primary;
@@ -141,17 +148,18 @@ export function SkillRow({
       {modified ? (
         <Tooltip label={t("Draft")} asChild>
           <Text as="span" size="inherit" tone="secondary" className="flex-none" aria-hidden="true">
-            <Pencil className="icon-xs" />
+            <Pencil className="icon-xs" strokeWidth={1.5} />
           </Text>
         </Tooltip>
       ) : null}
-      {off ? (
+      {off && !toggle ? (
         <Tooltip label={t("Off")} asChild>
           <Text as="span" size="inherit" tone="secondary" className="flex-none" aria-hidden="true">
-            <EyeOff className="icon-xs" />
+            <EyeOff className="icon-xs" strokeWidth={1.5} />
           </Text>
         </Tooltip>
       ) : null}
+      {group}
       {cells?.map((cell) => {
         const key = cell.machine?.environmentId ?? "local";
         if (cell.state === "missing" && copy.transferable) {
@@ -168,7 +176,7 @@ export function SkillRow({
                 disabledReason={copy.blocked ?? undefined}
                 onClick={() => copy.onCopy(cell.machine)}
               >
-                <CloudUpload className="icon-sm" aria-hidden="true" />
+                <CloudUpload className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
               </Button>
             </span>
           );
@@ -197,11 +205,18 @@ export function SkillRow({
               role="img"
               aria-label={label}
             >
-              {cell.state === "present" ? <Check className="icon-sm" aria-hidden="true" /> : "–"}
+              {cell.state === "present" ? (
+                <Check className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
+              ) : (
+                "–"
+              )}
             </Text>
           </Tooltip>
         );
       })}
+      <span data-no-drag="" className={styles.toggleSlot}>
+        {toggle}
+      </span>
       <span className={styles.menuSlot}>
         <InlineMoreAction
           data-no-drag=""

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 
@@ -32,31 +32,13 @@ it("does not repeat the Code blocks toggle label as a row description", () => {
   expect(source).not.toMatch(/description=\{t\(\s*"When a code block you run/);
 });
 
-// Error and status feedback is not help copy and must survive the consolidation.
-it("keeps save, discovery and status feedback on the shell rows", () => {
+// Error and discovery feedback is not help copy and must survive the consolidation,
+// while transient saving/saved status is rendered inline via saveState with zero layout shift.
+it("keeps save, discovery and inline saveState feedback on the shell rows", () => {
   expect(source).toMatch(/Could not save the terminal profile\. Select it again to retry\./);
   expect(source).toMatch(/Could not discover shells\. Use Look again to retry\./);
-  expect(source).toMatch(/Looking for shells…/);
-  expect(source).toMatch(/Asking the machine…/);
-});
-
-// Retired copy must not linger in any catalog: the removed strings are not referenced anymore.
-it("drops the retired shell help strings from every locale catalog", () => {
-  const retired = [
-    "Applies to new commands on this host. Already open terminals keep their current shell.",
-    "`!commands` in this computer's synced sessions run on this computer, using the shell selected here.",
-    "Each machine uses its own shell, wherever you send the command from.",
-    "When a code block you run from a chat finishes, its output is added to the message box for you to review and send.",
-  ];
-  const catalogs = [
-    ...readdirSync(join("src", "shared", "i18n", "locales")).map((file) =>
-      join("src", "shared", "i18n", "locales", file),
-    ),
-    join("src", "shared", "i18n", "tr-overrides.json"),
-    join("src", "shared", "i18n", "en-overrides.json"),
-  ];
-  for (const file of catalogs) {
-    const text = read(file);
-    for (const key of retired) expect(text, file).not.toContain(JSON.stringify(key));
-  }
+  expect(source).toMatch(/saveState=\{saving \? "saving" : undefined\}/);
+  expect(source).toMatch(/saveState=\{saving \? "saving" : saved \? "saved" : undefined\}/);
+  expect(source).not.toMatch(/persistence=\{\{ mode: "automatic" \}\}/);
+  expect(source).not.toMatch(/Add a machine under Machines to configure its default shell here\./);
 });

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { Text } from "../../../../shared/ui/Text";
-import { Row } from "../../../../shared/ui/settings";
 
-/** Provider setup instructions as one stacked settings row. */
+/** Provider setup instructions collapsed inside a disclosure row. */
 export function SetupSteps({
   title,
   steps,
@@ -14,13 +14,13 @@ export function SetupSteps({
   children?: ReactNode;
 }) {
   return (
-    <Row stacked label={title}>
+    <Disclosure variant="row" textSize="secondary" summary={title}>
       <Text as="ol" className="integration-steps">
         {steps.map((step, index) => (
           <li key={index}>{step}</li>
         ))}
       </Text>
       {children}
-    </Row>
+    </Disclosure>
   );
 }

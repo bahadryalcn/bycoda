@@ -84,7 +84,7 @@ export function CrewMemberMeta({
 }) {
   return (
     <Text
-      size="secondary"
+      size="caption"
       tone="muted"
       weight="regular"
       className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1"

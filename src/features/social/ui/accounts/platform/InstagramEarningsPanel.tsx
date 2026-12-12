@@ -5,7 +5,6 @@ import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/Descr
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
 import { Text } from "../../../../../shared/ui/Text";
 import type { InstagramEarnings, InstagramEarningsKind } from "../../../model/socialBrowser";
 import type { SocialClient } from "../../../model/socialClient";
@@ -42,7 +41,6 @@ export function InstagramEarningsPanel({
   const [snapshot, setSnapshot] = useState<InstagramEarnings>();
   const read = () => {
     void write("earnings", async () => {
-      setSnapshot(undefined);
       setSnapshot(await client.browserInstagramEarnings(accountId));
     }).catch(() => undefined);
   };
@@ -57,13 +55,12 @@ export function InstagramEarningsPanel({
           variant="secondary"
           disabled={is("earnings")}
           disabledReason={t("Wait for the current operation to finish")}
-          loading={is("earnings") && Boolean(snapshot)}
+          loading={is("earnings")}
           onClick={read}
         >
           {snapshot ? t("Refresh") : t("Read Instagram earnings")}
         </Button>
       </div>
-      {is("earnings") && !snapshot ? <LoadingText /> : null}
       {snapshot?.values.length ? (
         <DescriptionList size="sm">
           {snapshot.values.map(({ kind, amount }) => (

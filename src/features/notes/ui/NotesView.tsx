@@ -1,5 +1,7 @@
 import { errorText } from "../../../shared/lib/errors";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { NoteDetailPlaceholder } from "./NoteDetailPlaceholder";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Timestamp } from "../../../shared/ui/Timestamp";
@@ -1013,7 +1015,6 @@ export function NotesView({
         >
           <div className="note-library-controls">
             <SearchableSelect
-              hideLabel
               label={t("Filter by project")}
               value={projectFilter ?? "all"}
               onChange={(value) => setProjectFilter(value === "all" ? null : value)}
@@ -1043,7 +1044,6 @@ export function NotesView({
             {/* Two or more tags are filtered from the chip row; a lone tag has no row, so it is picked here. */}
             {allTags.length === 1 ? (
               <SearchableSelect
-                hideLabel
                 label={t("Filter by tag")}
                 value={tagFilter ?? ""}
                 onChange={(value) => setTagFilter(value || null)}
@@ -1054,7 +1054,6 @@ export function NotesView({
               />
             ) : null}
             <Select
-              hideLabel
               label={t("Group notes by")}
               value={libraryPreferences.grouping}
               onValueChange={(value) =>
@@ -1070,7 +1069,6 @@ export function NotesView({
               ]}
             />
             <Select
-              hideLabel
               label={t("Sort notes by")}
               value={libraryPreferences.sort}
               onValueChange={(value) =>
@@ -1082,7 +1080,7 @@ export function NotesView({
                 { value: "title", label: t("Title A–Z") },
               ]}
             />
-            <Button variant="ghost" size="sm" onClick={clearFilters}>
+            <Button variant="ghost" size="sm" className="justify-self-end" onClick={clearFilters}>
               {t("Clear filters")}
             </Button>
           </div>
@@ -1164,7 +1162,16 @@ export function NotesView({
             />
           ))}
         {loading && notes.length === 0 ? (
-          <SurfaceLoading className="min-h-0 flex-1" title={t("Loading notes…")} />
+          <SkeletonList
+            className="min-h-0 flex-1 p-1.5"
+            rows={10}
+            groups={libraryPreferences.grouping === "none" ? 1 : 2}
+            heading={libraryPreferences.grouping !== "none"}
+            density="compact"
+            trailing="text"
+            lines={1}
+            label={t("Loading notes…")}
+          />
         ) : (
           <div data-note-library className="min-h-0 flex flex-1 flex-col">
             <ContinuousList
@@ -1317,7 +1324,7 @@ export function NotesView({
             tone="inherit"
             className="flex min-w-0 flex-1 items-center gap-2 px-3"
           >
-            <File className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />
+            <File className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
             <Text size="inherit" tone="primary" truncate className="min-w-0">
               {t("Notes")}
             </Text>
@@ -1389,7 +1396,11 @@ export function NotesView({
             />
           ) : null}
           {detailLoading && !selected ? (
-            <SurfaceLoading className="flex-1" title={t("Loading note…")} />
+            <Skeleton
+              className="flex min-h-0 min-w-0 flex-1 flex-col"
+              label={t("Loading note…")}
+              placeholder={<NoteDetailPlaceholder />}
+            />
           ) : (
             <NoteDetail
               findRequest={findRequest}
@@ -1512,7 +1523,7 @@ function NoteCard({
       secondary={
         prefix ? (
           <>
-            <Text as="span" size="caption" tone="secondary">
+            <Text as="span" size="caption" tone="muted">
               {prefix}
             </Text>
             {" · "}
@@ -1722,7 +1733,6 @@ function NoteEditor({
 }) {
   useLocale();
   const modesId = useId();
-  const projectLabels = useProjectLabels();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const [previewEditing, setPreviewEditing] = useState(false);
   // Mode, narrow-pane routing and toolbar target; find and image insertion read
@@ -2390,8 +2400,6 @@ function NoteEditor({
             </div>
           </TabPanel>
           <NoteStatusBar
-            projectLabel={sourceCwd ? projectDisplayNameFrom(sourceCwd, projectLabels) : undefined}
-            projectPath={sourceCwd}
             fileName={note.slug ? `${note.slug}.md` : undefined}
             body={body}
             createdAt={note.createdAt}

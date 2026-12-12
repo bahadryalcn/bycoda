@@ -14,7 +14,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { useDeferredValue, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { GitBranch, Maximize2, Search } from "../../../shared/ui/icons";
+import { GitBranch, GitGraph, Maximize2, Search } from "../../../shared/ui/icons";
 import {
   gitCheckoutCommit,
   gitCherryPick,
@@ -257,7 +257,7 @@ export function GitHistoryGraph({
         setShowAll(!showAll);
       }}
     >
-      <GitBranch className="icon-sm" strokeWidth={1.75} />
+      <GitBranch className="icon-sm" strokeWidth={1.5} />
     </Button>
   ) : null;
 
@@ -428,7 +428,7 @@ export function GitHistoryGraph({
                     setQuery("");
                   }}
                 >
-                  <Search className="icon-sm" strokeWidth={1.75} />
+                  <Search className="icon-sm" strokeWidth={1.5} />
                 </Button>
                 {cwd && cwd !== "~" ? (
                   <Button
@@ -440,7 +440,7 @@ export function GitHistoryGraph({
                     type="button"
                     onClick={() => setFullGraphOpen(true)}
                   >
-                    <Maximize2 className="icon-sm" strokeWidth={1.75} />
+                    <Maximize2 className="icon-sm" strokeWidth={1.5} />
                   </Button>
                 ) : null}
               </>
@@ -448,7 +448,10 @@ export function GitHistoryGraph({
           </>
         }
       >
-        {t("Graph")}
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <GitGraph className="icon-sm shrink-0" strokeWidth={1.5} />
+          <span>{t("Graph")}</span>
+        </span>
       </SectionLabel>
       {expanded && searchOpen ? (
         <div className="shrink-0 px-2 pb-1.5">

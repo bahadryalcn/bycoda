@@ -267,8 +267,8 @@ function ProjectSearchContent({
             "flex shrink-0 items-center gap-1 px-1.5 py-1",
           )}
         >
-          <Button variant="ghost" iconOnly label={t("Back to files")} onClick={onClose}>
-            <ChevronLeft className="icon-md" strokeWidth={1.75} />
+          <Button variant="ghost" size="sm" iconOnly label={t("Back to files")} onClick={onClose}>
+            <ChevronLeft className="icon-sm" strokeWidth={1.5} />
           </Button>
         </div>
       ) : null}
@@ -308,21 +308,21 @@ function ProjectSearchContent({
                   active={caseSensitive}
                   onClick={() => setCaseSensitive((value) => !value)}
                 >
-                  <CaseSensitive className="icon-sm" strokeWidth={1.75} />
+                  <CaseSensitive className="icon-sm" strokeWidth={1.5} />
                 </Toggle>
                 <Toggle
                   label={labels.matchWholeWord}
                   active={wholeWord}
                   onClick={() => setWholeWord((value) => !value)}
                 >
-                  <WholeWord className="icon-sm" strokeWidth={1.75} />
+                  <WholeWord className="icon-sm" strokeWidth={1.5} />
                 </Toggle>
                 <Toggle
                   label={labels.useRegex}
                   active={regex}
                   onClick={() => setRegex((value) => !value)}
                 >
-                  <Regex className="icon-sm" strokeWidth={1.75} />
+                  <Regex className="icon-sm" strokeWidth={1.5} />
                 </Toggle>
               </div>
             </SearchInputGroup>
@@ -355,7 +355,7 @@ function ProjectSearchContent({
                     }
                     onClick={() => void replaceAll()}
                   >
-                    <Replace className="icon-sm" />
+                    <Replace className="icon-sm" strokeWidth={1.5} />
                   </Button>
                 }
               />
@@ -372,7 +372,7 @@ function ProjectSearchContent({
             aria-controls={detailsId}
             onClick={toggleDetails}
           >
-            <MoreHorizontal className="icon-sm" />
+            <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
           </Button>
         </div>
         <div id={detailsId} className="ms-5" hidden={!detailsExpanded}>

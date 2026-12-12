@@ -854,6 +854,11 @@ export const HOST_RPC_METHODS = Object.freeze({
     z.array(automationsDto.HostAutomationRunSchema),
     true,
   ),
+  "automations.stopRun": workflowOperation(
+    workDraftDto.SESSION_WORK_CAPABILITY,
+    automationsDto.AutomationsStopRunParamsSchema,
+    automationsDto.HostAutomationRunSchema,
+  ),
   "automations.runNow": workflowOperation(
     "transport.ws.automations.v2",
     automationsDto.AutomationsIdParamsSchema,
@@ -933,6 +938,12 @@ export const HOST_RPC_METHODS = Object.freeze({
   "epics.replan": epicOperation(epicsDto.EpicsReplanParamsSchema, epicsDto.HostEpicSchema),
   "epics.cancel": epicOperation(epicsDto.EpicsIdParamsSchema, epicsDto.HostEpicSchema),
   "epics.delete": epicOperation(epicsDto.EpicsDeleteParamsSchema, epicsDto.EpicsDeleteResultSchema),
+  "work.forSession": workflowOperation(
+    workDraftDto.SESSION_WORK_CAPABILITY,
+    workDraftDto.SessionWorkParamsSchema,
+    workDraftDto.SessionWorkResultSchema,
+    true,
+  ),
   // One creation call for tasks, epics and repeats; the Host routes it to their owners.
   "work.compose": workflowOperation(
     workDraftDto.WORK_COMPOSE_CAPABILITY,

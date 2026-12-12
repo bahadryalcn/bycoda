@@ -52,8 +52,12 @@ const submit = () =>
 it("keeps the dialog short: optional dates, closed capacity and no inline sentences", () => {
   render();
   const text = host.textContent ?? "";
-  expect(text).toContain("Focus (optional)");
-  expect(text).toContain("Dates (optional)");
+  const editor = host.querySelector("[data-workflow-prompt]")!;
+  expect(editor.querySelector('input[aria-label="Name"]')).not.toBeNull();
+  expect(editor.querySelector('textarea[aria-label="Focus (optional)"]')).not.toBeNull();
+  const toolbar = editor.querySelector("[data-prompt-toolbar]")!;
+  expect(toolbar.querySelector('button[aria-label^="Projects:"]')).not.toBeNull();
+  expect(toolbar.textContent).toContain("Dates (optional)");
   expect(text).toContain("Capacity");
   expect(text).toContain("Create sprint");
   expect(text).not.toContain("Dates are optional.");

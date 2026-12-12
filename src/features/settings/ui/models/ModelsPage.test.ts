@@ -126,10 +126,14 @@ describe("model defaults scope inheritance", () => {
       return [];
     });
     await render();
-    await vi.waitFor(() =>
-      expect(container.querySelector("[data-settings-save-bar]")).not.toBeNull(),
-    );
+    expect(container.querySelector("[data-settings-save-bar]")).toBeNull();
     expect(container.textContent).not.toContain("RPC_AUTHORIZATION");
+    await openDefaults("Claude Code");
+    await pick("Claude Code default permissions", "Full access");
+    expect(container.querySelector("[data-settings-save-bar]")?.textContent).toContain(
+      "1 unsaved change",
+    );
+    await clickButton("Discard");
   });
 
   it("shows one error with Retry, and no 'not available' message, when the Host cannot be read", async () => {
@@ -206,7 +210,8 @@ describe("model defaults scope inheritance", () => {
     expect(container.querySelector("[data-settings-save-bar]")).toBeNull();
     await render("defaults");
     expect(visible("model-order")).not.toBe(true);
-    expect(container.querySelector("[data-settings-save-bar]")).not.toBeNull();
+    expect(container.querySelector('[data-setting-id="default-provider"]')).not.toBeNull();
+    expect(container.querySelector("[data-settings-save-bar]")).toBeNull();
   });
 
   it("saves default effort and permissions through the provider controls", async () => {
@@ -295,6 +300,19 @@ describe("model defaults scope inheritance", () => {
   async function openDefaults(provider: string) {
     await pick("Provider defaults", provider);
   }
+  /** The Host's helper layers load after the page renders; helper rows then show them. */
+  async function hostLayersLoaded() {
+    await vi.waitFor(() =>
+      expect(
+        vi.mocked(remoteRequest).mock.calls.some((call) => call[1] === "modelRouting.get"),
+      ).toBe(true),
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  }
+  async function chooseApplyTo(label: string) {
+    const bar = container.querySelector<HTMLElement>("[data-settings-save-bar]")!;
+    await chooseSelect(selectTrigger(bar, "Apply to"), label);
+  }
   const scopeTrigger = () => selectTrigger(container, "Where these settings apply");
   const checkedScope = () => scopeTrigger().textContent;
   async function selectScope(label: string, decision?: "Keep editing" | "Discard and leave") {
@@ -378,15 +396,7 @@ describe("model defaults scope inheritance", () => {
       "1 unsaved change",
     );
     await clickButton("Discard");
-    expect(container.querySelector(".provider-save-bar-status")).toBeNull();
-    expect(
-      container.querySelector('[data-settings-save-bar] button[aria-label^="Saved"]'),
-    ).toBeNull();
-    expect(
-      [...container.querySelectorAll<HTMLButtonElement>("[data-settings-save-bar] button")].find(
-        (button) => button.textContent === "Save",
-      )?.disabled,
-    ).toBe(true);
+    expect(container.querySelector("[data-settings-save-bar]")).toBeNull();
     expect(providerSessionDefaults("claude").runtimeMode).not.toBe("full-access");
   });
 
@@ -400,10 +410,11 @@ describe("model defaults scope inheritance", () => {
     await selectScope("repo");
 
     // A project with no overrides shows the inherited global default provider.
-    const providerRow = container
+    // The provider picker sits in the Provider settings heading; the default one is marked.
+    const providerHeading = container
       .querySelector('[aria-label^="Provider defaults"]')!
-      .closest(".settings-row")!;
-    expect(providerRow.textContent).not.toContain("Make default");
+      .closest('[data-setting-id="agent-clis"]')!;
+    expect(providerHeading.textContent).not.toContain("Make default");
     const card = container.querySelector('[data-setting-id="default-provider"]')!;
     expect(card.querySelector('[aria-label^="Default provider"]')!.textContent).toBe("Claude Code");
     expect(card.textContent).toContain("Inherited from All projects");
@@ -529,7 +540,9 @@ describe("model defaults scope inheritance", () => {
     });
     await render();
     await openDefaults("Claude Code");
-    await vi.waitFor(() => expect(container.textContent).toContain("Applies to"));
+    await hostLayersLoaded();
+    // One scope control on the page: the save bar's Apply to; helpers have no picker of their own.
+    expect(container.textContent).not.toContain("Applies to");
     expect(container.textContent).not.toContain("Global settings apply to chats");
     expect(container.querySelector('[role="img"][aria-label="Help"]')).not.toBeNull();
     const subagents = container.querySelector('[role="radiogroup"][aria-label="Subagents"]')!;
@@ -537,13 +550,14 @@ describe("model defaults scope inheritance", () => {
       (node) => node.textContent === "Off",
     )!;
     await act(async () => off.click());
+    await chooseApplyTo("All providers");
     await clickButton("Save");
     expect(container.textContent).toContain("Version conflict");
     expect(hostState.delegation.providers.claude).toBeUndefined();
     expect(container.querySelector("[data-settings-save-bar]")?.textContent).toContain("Retry");
     rejectSave = false;
     await clickButton("Retry");
-    // Helpers start on All providers: the edit joins the shared layer, no provider copy.
+    // Apply to All providers: the edit joins the shared layer, no provider copy.
     expect(hostState.delegation.providers.claude).toBeUndefined();
     expect(hostState.delegation.global).toEqual({
       crossSubagentMaxEffort: "high",
@@ -554,7 +568,38 @@ describe("model defaults scope inheritance", () => {
       crossSubagentMaxEffort: "high",
     });
   });
-  it("opens a provider with its own helpers on that provider and drops them on All providers", async () => {
+  it("saves a helper edit to the shown provider unless Apply to says All providers", async () => {
+    let hostState: ModelRoutingState = {
+      ...structuredClone(EMPTY_MODEL_ROUTING),
+      version: 5,
+      updatedAt: 1,
+    };
+    hostState.delegation.global = { crossSubagents: "auto" };
+    mockLocalHost({ id: "local", localHost: true, endpoint: "http://127.0.0.1:7777" });
+    vi.mocked(machineCapabilities).mockResolvedValue(["models.routing.v1"]);
+    vi.mocked(remoteRequest).mockImplementation(async (_id, method, params) => {
+      if (method === "modelRouting.save") {
+        const input = params as { draft: typeof EMPTY_MODEL_ROUTING };
+        hostState = { ...input.draft, version: 6, updatedAt: 2 };
+      }
+      return { state: hostState };
+    });
+    await render();
+    await openDefaults("Claude Code");
+    await hostLayersLoaded();
+    const subagents = container.querySelector('[role="radiogroup"][aria-label="Subagents"]')!;
+    await act(async () =>
+      [...subagents.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+        .find((node) => node.textContent === "Off")!
+        .click(),
+    );
+    const bar = container.querySelector<HTMLElement>("[data-settings-save-bar]")!;
+    expect(selectTrigger(bar, "Apply to").textContent).toBe("Claude Code");
+    await clickButton("Save");
+    expect(hostState.delegation.providers.claude).toEqual({ crossSubagents: "[]" });
+    expect(hostState.delegation.global).toEqual({ crossSubagents: "auto" });
+  });
+  it("shows a provider's own helpers and resets them to the All providers value", async () => {
     let hostState: ModelRoutingState = {
       ...structuredClone(EMPTY_MODEL_ROUTING),
       version: 5,
@@ -573,11 +618,18 @@ describe("model defaults scope inheritance", () => {
     });
     await render();
     await openDefaults("Claude Code");
-    // The Host's helper layer arrives after the page renders.
-    await vi.waitFor(() => expect(container.textContent).toContain("Applies to"));
-    const scope = selectTrigger(container, "Applies to");
-    expect(scope.textContent).toBe("Claude Code");
-    await chooseSelect(scope, "All providers");
+    // The Host's helper layer arrives after the page renders; the provider's own value offers
+    // a way back to the All providers value.
+    await vi.waitFor(() =>
+      expect(
+        container.querySelector('button[aria-label^="Use the All providers value"]'),
+      ).not.toBeNull(),
+    );
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label^="Use the All providers value"]')!
+        .click(),
+    );
     await clickButton("Save");
     expect(hostState.delegation.providers.claude).toBeUndefined();
     expect(hostState.delegation.global).toEqual({ crossSubagents: "auto" });
@@ -656,8 +708,7 @@ describe("model defaults scope inheritance", () => {
     await render();
     await openDefaults("Claude Code");
     if (account) await pick("Account", "Work");
-    // The helper scope (All providers) appears once the Host's layers have loaded.
-    else await vi.waitFor(() => expect(container.textContent).toContain("Applies to"));
+    else await hostLayersLoaded();
     const group = container.querySelector('[role="radiogroup"][aria-label="Subagents"]')!;
     await act(async () =>
       [...group.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
@@ -710,8 +761,8 @@ describe("model defaults scope inheritance", () => {
     expect(request[0]).toBe("target-host");
     expect(request[2]).toMatchObject({
       expectedVersion: 5,
-      // Helpers start on All providers, so the edit lands in the shared layer.
-      draft: { delegation: { global: { crossSubagents: "[]" } } },
+      // Apply to starts on the shown provider, so the edit lands in its own layer.
+      draft: { delegation: { providers: { claude: { crossSubagents: "[]" } } } },
     });
     await selectScope("repo", "Keep editing");
     expect(document.body.textContent).not.toContain("Discard and leave");
@@ -751,7 +802,11 @@ describe("model defaults scope inheritance", () => {
     );
     await render("work");
     await vi.waitFor(() => expect(finish).toBeDefined());
-    await vi.waitFor(() => expect(container.textContent).toContain("Loading"));
+    await vi.waitFor(() =>
+      expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toContain(
+        "Loading",
+      ),
+    );
     expect(container.textContent).not.toContain("unavailable on this Host");
     await act(async () => finish(["models.routing.v1"]));
   });

@@ -79,7 +79,7 @@ export function VoiceLiveWorkspace({
         </Button>
       </div>
       <div className="grid min-h-0 min-w-0 flex-1 content-start gap-4 overflow-x-hidden overflow-y-auto">
-        <Suspense fallback={<LoadingText>{t("Loading…")}</LoadingText>}>
+        <Suspense fallback={<LoadingText />}>
           {usageReport && <UsageReportView report={usageReport} />}
           {presented && (
             <VoicePresentedAnswer

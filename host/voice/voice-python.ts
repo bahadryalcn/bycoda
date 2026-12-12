@@ -135,7 +135,11 @@ for line in sys.stdin:
                 print(json.dumps({'id': req['id'], 'complete': False, 'probability': round(probability, 3)}), flush=True)
                 continue
         options = dict(beam_size=1, condition_on_previous_text=False, vad_filter=config.get('dictationSilenceFilter', True), without_timestamps=True, hotwords=HOTWORDS)
-        language = config.get('dictationLanguage')
+        # On short Turkish commands the English coding prompt can bias "dur" to
+        # "duş". Search more candidates without that prompt, keeping every confidence gate.
+        if req.get('languageLock') == 'tr' and len(raw) <= 2 * 16000 * 2:
+            options.update(beam_size=5, hotwords=None)
+        language = req.get('languageLock') or config.get('dictationLanguage')
         if language and language != 'auto':
             options['language'] = language
         segments, info = model.transcribe(audio, **options)

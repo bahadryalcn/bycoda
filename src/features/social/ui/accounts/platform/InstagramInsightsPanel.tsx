@@ -5,7 +5,6 @@ import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/Descr
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
 import { Select } from "../../../../../shared/ui/Select";
 import { Text } from "../../../../../shared/ui/Text";
 import { TextField } from "../../../../../shared/ui/TextField";
@@ -67,7 +66,7 @@ export function InstagramInsightsPanel({
           variant="secondary"
           disabled={is("insights")}
           disabledReason={t("Wait for the current operation to finish")}
-          loading={is("insights") && Boolean(insights)}
+          loading={is("insights")}
           onClick={read}
         >
           {insights ? t("Refresh") : t("Read Instagram insights")}
@@ -83,7 +82,6 @@ export function InstagramInsightsPanel({
           }}
         />
       </Disclosure>
-      {is("insights") && !insights ? <LoadingText /> : null}
       {insights ? (
         <DescriptionList size="sm">
           {Object.entries(insights.metrics).map(([key, metric]) => (

@@ -64,8 +64,8 @@ beforeEach(async () => {
   invoke.mockResolvedValue(null);
 });
 
-it("clears all native previews at startup", () => {
-  expect(clearedAtStartup).toEqual([undefined]);
+it("preserves encrypted previews at unlocked startup", () => {
+  expect(clearedAtStartup).toEqual([]);
 });
 
 it("clears all message text when a group is locked or hidden", async () => {

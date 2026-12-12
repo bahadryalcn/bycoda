@@ -3,23 +3,36 @@ import { listenWindow } from "./listenWindow";
 
 /** `src-tauri/src/voice/dictation_key.rs` sends this to the window that asked for the key. */
 const EVENT = "bycoda-dictation-key";
-/** The listener drops a key that is not renewed for 15 s (`LEASE_MS` in `lease.rs`). */
+/** The native lease allows extra time for timer throttling on hidden global watches. */
 const RENEW_MS = 5_000;
 /** A hold that arrives this late (the page was blocked) is no longer the owner's gesture. */
 const LATE_HOLD_MS = 2_000;
 
 /**
- * `press`: the key went down; it can turn dictation off. `hold`: it was held long enough to
- * turn dictation on.
+ * A trigger reports `press` then `hold` after the threshold, or both when a clean tap ends.
+ * Push-to-talk ends with `release` after a hold, or `cancel` if interrupted.
  */
-export type DictationKeySignal = "press" | "hold";
+export type DictationKeySignal = "press" | "hold" | "release" | "cancel";
+export type DictationKeyOptions = {
+  global?: boolean;
+  pushToTalk?: boolean;
+  tap?: boolean;
+  active?: boolean;
+};
 /** `at`: when it happened, as `Date.now()` of this computer. */
-type KeyEvent = { id: number; signal: DictationKeySignal | "suspended"; at: number };
+type KeyEvent = {
+  id: number;
+  signal: DictationKeySignal | "suspended" | "unavailable";
+  at: number;
+};
 
 type Watch = {
   id: number;
   trigger: string;
   holdMs: number;
+  options?: DictationKeyOptions;
+  held: boolean;
+  onSignal: (signal: DictationKeySignal) => void;
   onError: (error: unknown) => void;
 };
 
@@ -32,6 +45,7 @@ let watches: Watch[] = [];
 /** The key the listener has now. */
 let applied: Watch | undefined;
 let renewal: ReturnType<typeof setInterval> | undefined;
+let unlistenKey: (() => void) | undefined;
 
 /** The settings recorder comes first, so nothing replaces its key while it records. */
 const wantedWatch = () =>
@@ -43,8 +57,14 @@ function enqueue(step: () => Promise<void>) {
     .catch((error: unknown) => console.warn("Could not update the dictation key", error));
 }
 
-const request = ({ id, trigger, holdMs }: Watch, renew: boolean) =>
-  invoke<boolean>("dictation_key_watch", { trigger, holdMs, id, renew });
+const request = ({ id, trigger, holdMs, options }: Watch, renew: boolean) =>
+  invoke<boolean>("dictation_key_watch", {
+    trigger,
+    holdMs,
+    id,
+    renew,
+    ...(options && { options }),
+  });
 
 /** Gives the listener the key that is wanted now, also the one from before a recording. */
 async function reconcile() {
@@ -76,38 +96,87 @@ async function renew() {
   if (await request(current, true)) return;
   // The page was blocked for too long, or another window has the key now.
   applied = undefined;
-  if (document.hasFocus()) await reconcile();
+  if (current.options?.global || document.hasFocus()) await reconcile();
 }
 
 function changed() {
   if (watches.length)
     renewal ??= setInterval(() => {
-      if (applied || document.hasFocus()) enqueue(renew);
+      if (applied || wantedWatch()?.options?.global || document.hasFocus()) enqueue(renew);
     }, RENEW_MS);
   else {
     clearInterval(renewal);
     renewal = undefined;
+    // A synchronous pin update keeps the native subscription. Re-registering here
+    // would leave a gap just when the owner can release push-to-talk.
+    queueMicrotask(() => {
+      if (watches.length) return;
+      unlistenKey?.();
+      unlistenKey = undefined;
+    });
   }
   enqueue(reconcile);
 }
 
 /**
- * Asks the Windows listener for one key (`CapsLock`, `Record` or modifiers with Command)
- * until the returned function runs. Other keys need no listener. The newest request gets
- * the key. When it stops, the one before it gets the key back.
+ * Watches a native Windows shortcut until the returned function runs.
+ * Global watches remain eligible in the background. The active owner can update its pin
+ * by replacing its watch synchronously with the same binding and a new `active` value.
  */
 export function watchDictationKey(
   trigger: string,
   holdMs: number,
   onSignal: (signal: DictationKeySignal) => void,
   onError: (error: unknown) => void,
+  options?: DictationKeyOptions,
 ): () => void {
-  const watch: Watch = { id: ++sequence, trigger, holdMs, onError };
-  const unlisten = listenWindow<KeyEvent>(EVENT, ({ payload: { id, signal, at } }) => {
-    if (id !== watch.id || signal === "suspended") return;
+  const previous = applied;
+  const updatingPin =
+    previous &&
+    !watches.includes(previous) &&
+    previous.trigger === trigger &&
+    previous.holdMs === holdMs &&
+    previous.options?.global === options?.global &&
+    previous.options?.tap === options?.tap &&
+    previous.options?.pushToTalk === options?.pushToTalk &&
+    Boolean(previous.options?.active) !== Boolean(options?.active);
+  const watch: Watch = {
+    id: updatingPin ? previous.id : ++sequence,
+    held: updatingPin ? previous.held : false,
+    trigger,
+    holdMs,
+    options,
+    onSignal,
+    onError,
+  };
+  unlistenKey ??= listenWindow<KeyEvent>(EVENT, ({ payload: { id, signal, at } }) => {
+    const watch = watches.find((candidate) => candidate.id === id);
+    if (!watch || signal === "suspended") return;
+    const { options, onSignal, onError } = watch;
+    if (signal === "unavailable") {
+      watches = watches.filter((entry) => entry !== watch);
+      changed();
+      onError(new Error("The Windows shortcut is no longer available"));
+      return;
+    }
     // Also refuses times from the future: the clock was changed, so the age is unknown.
-    const now = Date.now();
-    if (signal === "hold" && Math.abs(now - at) > LATE_HOLD_MS) return;
+    const late = Math.abs(Date.now() - at) > LATE_HOLD_MS;
+    if (signal === "press" && late && (options?.global || options?.pushToTalk || options?.tap)) {
+      return;
+    }
+    if (signal === "hold") {
+      if (late) return;
+      watch.held = true;
+    } else if (signal === "release") {
+      if (!options?.pushToTalk || !watch.held) return;
+      watch.held = false;
+      if (late) {
+        onSignal("cancel");
+        return;
+      }
+    } else {
+      watch.held = false;
+    }
     onSignal(signal);
   });
   watches = [...watches, watch];
@@ -116,7 +185,6 @@ export function watchDictationKey(
   return () => {
     if (stopped) return;
     stopped = true;
-    unlisten();
     watches = watches.filter((other) => other !== watch);
     changed();
   };

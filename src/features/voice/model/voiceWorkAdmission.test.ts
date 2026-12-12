@@ -42,6 +42,33 @@ describe("voice work admission", () => {
     });
   });
 
+  it.each([
+    ["Chrome'u açma.", "desktop.launch"],
+    ["O düğmeye tıklama.", "desktop.act"],
+    ["Enter tuşuna basma.", "desktop.press"],
+    ["Don't click that button.", "desktop.click"],
+    ["Don't paste anything.", "desktop.clipboard"],
+    ["Vazgeçtim.", "desktop.setValue"],
+    ["Dur.", "desktop.act"],
+    ["Should we open Chrome?", "desktop.launch"],
+    ["Oturumu silme.", "workspace.sessions.delete"],
+  ])("blocks a contradictory action after %j", (speech, action) => {
+    const family = action.startsWith("workspace") ? "workspace" : "conversation";
+    expect(
+      voiceWorkRefusal(speech, "app_tool_call", action, "Chrome'u aç", {}, family),
+    ).toMatchObject({ accepted: false });
+  });
+
+  it.each([
+    ["Chrome'u aç", "desktop.launch"],
+    ["Kaydet düğmesine tıkla", "desktop.act"],
+    ["Hayır, sağdaki düğmeye bas", "desktop.press"],
+    ["Tıklama, sadece ekrana bak", "desktop.snapshot"],
+    ["Dur", "workspace.sessions.stop"],
+  ])("allows the requested action after %j", (speech, action) => {
+    expect(voiceWorkRefusal(speech, "app_tool_call", action)).toBeUndefined();
+  });
+
   it("accepts a paraphrased brief for session work", () => {
     expect(
       createSession(pacMan, "Create a small Pac-Man game in the browser with a playable maze."),
@@ -122,6 +149,20 @@ describe("voice work admission", () => {
     expect(voiceWorkRefusal(speech, "give_jobs")).toBeUndefined();
     expect(voiceCarriedWorkSpeech(speech)).toBe(speech);
   });
+
+  it.each(["Dur.", "Bekle.", "Şimdi değil.", "Dur bir saniye.", "Yeter.", "Durdur.", "Stop."])(
+    "clears pending authority when the owner interrupts with %j",
+    (speech) => {
+      const previous = "Bu üç işi arka planda çalıştır.";
+      expect(voiceCarriedWorkSpeech(speech, previous)).toBe("");
+      expect(voiceWorkRefusal(speech, "give_jobs", undefined, previous)).toMatchObject({
+        accepted: false,
+      });
+      expect(voiceWorkRefusal(speech, "submit_work", undefined, previous, speech)).toMatchObject({
+        accepted: false,
+      });
+    },
+  );
 
   it.each(["Görevleri oluşturma", "Görevi başlatmayın", "Don't fix the login bug"])(
     "keeps the negative request %j out of work",
@@ -213,6 +254,8 @@ describe("refusal diagnostics", () => {
       reason: "no-carried-request",
       next: expect.stringContaining("restate"),
     });
+    if (!job || !("next" in job) || !session || !("next" in session))
+      throw new Error("Expected both refusals to explain the next step");
     expect(job?.next).toBe(session?.next);
     expect(createSession(speech, speech)).toMatchObject({ reason: "no-carried-request" });
   });
@@ -257,5 +300,124 @@ describe("refusal diagnostics", () => {
     ).toMatchObject({ reason: "target-mismatch" });
     const heard = voiceWorkRefusal("a".repeat(400), "give_jobs");
     expect(heard && "heard" in heard && heard.heard.length).toBeLessThanOrEqual(161);
+  });
+});
+
+describe("voice delegation admission", () => {
+  const jobs = (speech: string, previous?: string) =>
+    voiceWorkRefusal(speech, "give_jobs", undefined, previous, undefined);
+
+  const delegation = "Bu üç işi arka planda hallet, bitince haber ver.";
+
+  it.each([
+    "Bu üç işi arka planda çalıştırma.",
+    "Bunları ayrı ayrı güncelleme.",
+    "Bunları ayrı ayrı günceleme.",
+    "Bunları arka planda araştırma.",
+    "Bunu arka planda araştırmayın.",
+    "Arka planda araştırma yapma.",
+    "Arka planda ne çalıştırdın?",
+    "Bunları ayrı ayrı inceledin mi?",
+    "Şu iki görevi çalıştırmayı düşünüyorum.",
+    "Arka planda ne yaptın?",
+    "Arka planda çalışan işler ne durumda?",
+    "Do not run these two in the background.",
+    "  DO\tNOT RUN these two in the background.  ",
+    "Don’t investigate these two issues.",
+    "Did you run both jobs in parallel?",
+    "Can you tell me what ran in the background?",
+    "Arka planda bir iş başlatmak istemiyorum.",
+    "Bunları ayrı ayrı çalıştırmaktan vazgeçtim.",
+    "Cancel the request to run these jobs in parallel.",
+    "I canceled the request to run these jobs in parallel.",
+    "İptal.",
+    "Hayır, başlatma.",
+  ])("refuses %j across work routes and clears carried work", (speech) => {
+    for (const previous of [undefined, delegation]) {
+      expect(jobs(speech, previous)).toMatchObject({ accepted: false });
+      expect(voiceWorkRefusal(speech, "submit_work", undefined, previous, speech)).toMatchObject({
+        accepted: false,
+      });
+      expect(createSession(speech, speech, previous)).toMatchObject({ accepted: false });
+    }
+    expect(voiceCarriedWorkSpeech(speech, delegation)).toBe("");
+  });
+
+  it("continues or replaces delegated work on a positive answer or correction", () => {
+    expect(jobs("evet", delegation)).toBeUndefined();
+    const correction = "Hayır, bunları ayrı ayrı çalıştır.";
+    expect(jobs(correction, delegation)).toBeUndefined();
+    expect(voiceCarriedWorkSpeech(correction, delegation)).toBe(correction);
+    const otherLanguage = "Corrige le bouton de connexion.";
+    expect(createSession(otherLanguage, otherLanguage)).toBeUndefined();
+  });
+
+  it.each([
+    "Şu üç işi arka planda hallet: login hatasını düzelt, ayarlara test ekle, README'yi güncelle",
+    "Rakiplerin fiyatlarını arka planda araştır, bitince haber ver",
+    "Arka planda araştırma yap, bitince haber ver.",
+    "Arka planda güncelleme yap.",
+    "Research the three competitors' pricing in the background and report back",
+    "Önce veritabanı şemasını güncelle, sonra API'yi ona göre düzelt",
+    "Bu ikisini ayrı ayrı yürüt, biri diğerini beklemesin",
+    "Handle these two separately: update the changelog and bump the version",
+    "First migrate the schema, then update the API, one after another",
+    "Bunu uzun sürecek bir iş olarak devret, ben yokken ilerlesin",
+  ])("admits the delegation %j as tracked work", (speech) => {
+    expect(jobs(speech)).toBeUndefined();
+    expect(voiceCarriedWorkSpeech(speech)).toBe(speech);
+  });
+
+  it.each([
+    "Arka planda çalışan işler ne durumda?",
+    "What's running in the background?",
+    "Arka planda ne yaptın?",
+    "Arka plan rengini göster",
+  ])("keeps the state question %j out of work", (speech) => {
+    expect(jobs(speech)).toMatchObject({ accepted: false });
+  });
+
+  it.each([
+    "Should we run this in the background?",
+    "Bunu arka planda mı yapsak?",
+    "Should we fix the login bug?",
+    "Login hatasını düzeltsek mi?",
+    "Testleri ayrı ayrı mı çalıştırmalıyız, ne dersin?",
+  ])("answers the discussion %j instead of starting work", (speech) => {
+    for (const refusal of [
+      jobs(speech),
+      voiceWorkRefusal(speech, "submit_work", undefined, undefined, "brief"),
+      createSession(speech, "Fix the login bug."),
+    ])
+      expect(refusal).toMatchObject({ accepted: false, intent: "ambiguous", reason: "discussion" });
+  });
+
+  it("keeps the carried request through a discussion and lets a short yes continue it", () => {
+    const fix = "Fix the login bug";
+    expect(voiceCarriedWorkSpeech("Should we do it in the background?", fix)).toBe(fix);
+    expect(jobs("Should we do it in the background?", fix)).toMatchObject({ reason: "discussion" });
+    expect(createSession("evet", "Fix the login bug.", fix)).toBeUndefined();
+  });
+
+  it("turns a carried request into tracked work only on a spoken delegation preference", () => {
+    const fix = "Fix the login bug";
+    expect(jobs("evet", fix)).toMatchObject({ accepted: false });
+    expect(jobs("arka planda", fix)).toBeUndefined();
+    expect(jobs("one after another", fix)).toBeUndefined();
+    expect(jobs("hayır, arka planda değil", fix)).toMatchObject({ accepted: false });
+  });
+
+  it("leaves a single targeted build on the normal session route", () => {
+    expect(createSession(pacMan, "Create a small Pac-Man game.")).toBeUndefined();
+    expect(
+      voiceWorkRefusal(
+        "Emir oturumuna şunu gönder: testleri düzelt",
+        "app_tool_call",
+        "workspace.sessions.submit",
+        undefined,
+        { text: "Fix the tests." },
+        "workspace",
+      ),
+    ).toBeUndefined();
   });
 });

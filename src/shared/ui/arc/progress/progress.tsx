@@ -164,7 +164,7 @@ export function Progress({
                     exit={reduce ? fadeOut : { ...iconIn, transition: exitFast }}
                     transition={reduce ? enter : { ...motionTokens.spring.snappy, delay: 0.24 }}
                   >
-                    <Check size={14} strokeWidth={1.75} aria-hidden="true" />
+                    <Check size={14} strokeWidth={1.5} aria-hidden="true" />
                   </motion.span>
                 )}
               </AnimatePresence>

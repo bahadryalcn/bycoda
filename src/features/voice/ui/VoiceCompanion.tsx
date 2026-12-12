@@ -28,11 +28,12 @@ import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { Text } from "../../../shared/ui/Text";
 import { OverlayParent, useOverlay } from "../../../shared/ui/overlay";
 import { GripVertical } from "../../../shared/ui/icons";
-import { t, useLocale } from "../../../shared/i18n";
+import { formatNumber, t, useLocale } from "../../../shared/i18n";
 import { voiceError } from "../model/voiceAssistantNotices";
 import { VOICE_HOST_STEP_MS, voiceConnectionStep } from "../model/voiceConnectionStep";
 import { voiceInterruptedTurnNotice } from "../../../shared/model/voice-realtime/voiceInstructions";
 import { invalidateFeatureHosts } from "../../connections/model/hostFeatureClient";
+import { isTransientTransportError } from "../../connections/model/remoteFailure";
 import { useVoiceSessionProgress } from "../model/voiceSessionProgress";
 import { VoiceToolActivity, type VoiceToolActivityEntry } from "../model/voiceToolActivity";
 import { VoiceCompanionView } from "./companion/VoiceCompanionView";
@@ -93,7 +94,8 @@ import { useVoiceHearing } from "./companion/useVoiceHearing";
 import { voiceStatusText } from "./companion/voiceStatusText";
 import { useVoiceWorkAnnouncements } from "./companion/useVoiceWorkAnnouncements";
 import { useVoiceWorkEntries } from "./companion/useVoiceWorkEntries";
-import { VoiceWorkList } from "./companion/VoiceWorkList";
+import { VoiceWorkList, voiceWorkStatus } from "./companion/VoiceWorkList";
+import { voiceWorkRows } from "../model/voiceWorkGroups";
 import {
   VOICE_JOB_REVIEW_NO_ANSWER,
   VOICE_JOB_REVIEW_TIMEOUT_MS,
@@ -102,7 +104,12 @@ import {
 } from "./companion/voiceJobReviewTimeout";
 import { voiceTitledError } from "./companion/VoiceErrorNotice";
 import { sharedVoiceWorkLedger, type VoiceWorkEntry } from "../model/voiceWorkLedger";
-import { recordVoiceWork, runVoiceWork, voiceWorkCall } from "../model/voiceWorkGuard";
+import {
+  recordVoiceWork,
+  runVoiceWork,
+  voiceWorkCall,
+  type VoiceWorkCall,
+} from "../model/voiceWorkGuard";
 import {
   HostNarrationDedupe,
   parseFollowedNarration,
@@ -246,6 +253,8 @@ import { captureAssistantHostRead } from "../../assistant/model/assistantHostRea
 import { readStandingConsent } from "../../assistant/public/standingConsent";
 import { voiceAssistantControlChoice } from "../model/voiceAssistantControlChoice";
 import {
+  AssistantJobBatchError,
+  AssistantJobRefusedError,
   assistantJobProjectIds,
   assistantJobVisible,
   assistantJobDraftVisible,
@@ -343,7 +352,8 @@ function playedLevel(client: { readonly current: LocalVoice | RealtimeVoice | nu
 export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: VoiceWakeControls }) {
   const locale = useLocale();
   useSyncExternalStore(subscribeGroupLock, getGroupLockView);
-  const { snapshot: assistantSnapshot } = useAssistantSnapshot();
+  const { snapshot: assistantSnapshot, environmentId: assistantEnvironmentId } =
+    useAssistantSnapshot();
   const snapshotRef = useRef(assistantSnapshot);
   snapshotRef.current = assistantSnapshot;
   const identity = assistantIdentity(assistantSnapshot?.profile, locale);
@@ -678,14 +688,97 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     shown: boolean;
     environmentId: string;
     batch: VoiceJobBatch;
+    createBatch: () => VoiceJobBatch;
     resolve: (value: unknown) => void;
     /** The tool call was already answered (owner spoke on, the review expired or voice reconnected). */
     released?: boolean;
     wait?: { waitForOwner(): void };
-    /** The owner utterance the jobs were proposed for, recorded with them in the work ledger. */
-    request: string;
+    work: VoiceWorkCall & { request: string };
+    receipt?: Awaited<ReturnType<typeof voiceJobReceipt>>;
+    epoch: number;
+    attempted?: boolean;
+    confirmationRequired?: boolean;
     timer?: ReturnType<typeof setTimeout>;
   } | null>(null);
+  const jobReviewAdmission = useRef(0);
+  const jobProposalConflict = {
+    status: "rejected",
+    error: "Another job proposal is being handled. This proposal was not dispatched.",
+  };
+  function jobReviewInScope(review: VoiceJobReviewState) {
+    return review.jobs.every((row) =>
+      assistantJobDraftVisible(row, (id) => jobProjectInScope(review, id)),
+    );
+  }
+  function jobProjectInScope(review: VoiceJobReviewState, id: string) {
+    const current = currentTarget()?.cwd ?? latest.current.projectPath ?? "";
+    const project = review.projects.find((entry) => entry.id === id);
+    return (
+      !!project &&
+      !isProjectLocked(project.path) &&
+      (scopeRef.current || pathKey(project.path) === pathKey(current)) &&
+      (latest.current.projects ?? [{ path: current }]).some(
+        (visible) => pathKey(visible.path) === pathKey(project.path),
+      )
+    );
+  }
+  function visibleAcceptedJobs(pending: NonNullable<typeof pendingJobs.current>) {
+    return pending.batch.accepted.filter((job) =>
+      assistantJobVisible(job, (id) => jobProjectInScope(pending.review, id)),
+    );
+  }
+  function jobReviewOutcome(pending: NonNullable<typeof pendingJobs.current>, cancelled = false) {
+    if (!pending.attempted && !pending.batch.accepted.length && !pending.receipt)
+      return { status: "cancelled" };
+    const jobs = voiceDisclosureCurrent() ? visibleAcceptedJobs(pending) : [];
+    if (
+      pending.receipt &&
+      voiceDisclosureCurrent() &&
+      jobReviewInScope(pending.review) &&
+      jobs.length === pending.batch.accepted.length
+    )
+      return cancelled
+        ? { ...pending.receipt, next: `Review closed. ${pending.receipt.next}` }
+        : pending.receipt;
+    if (jobs.length) {
+      return {
+        status: "partial",
+        jobs: jobs.map(({ id, status }) => ({ id, status })),
+        next: "Check the Room for confirmed jobs and any unconfirmed results.",
+      };
+    }
+    return { status: "uncertain", next: "Check the Room for job dispatch results." };
+  }
+  function recordAcceptedJobs(pending: NonNullable<typeof pendingJobs.current>) {
+    const jobs = visibleAcceptedJobs(pending);
+    if (!voiceDisclosureCurrent() || !jobs.length) return;
+    const id = ledger.start(pending.work);
+    if (id)
+      ledger.settle(id, {
+        status: "accepted",
+        jobIds: jobs.map((job) => job.id),
+        next: "Confirmed jobs are tracked in the Room.",
+      });
+  }
+  function releaseJobReview(pending: NonNullable<typeof pendingJobs.current>) {
+    if (pending.released || !pending.shown || pending.review.busy) return;
+    pending.released = true;
+    if (pending.attempted || pending.receipt || pending.batch.accepted.length) {
+      pending.resolve(jobReviewOutcome(pending));
+    } else {
+      pending.resolve(
+        voiceDisclosureCurrent() && jobReviewInScope(pending.review)
+          ? { status: "awaiting_review", reviewId: pending.review.id }
+          : { status: "cancelled" },
+      );
+    }
+  }
+  function showJobReview(pending: NonNullable<typeof pendingJobs.current>) {
+    pending.shown = true;
+    setJobReview(pending.review);
+    pending.wait?.waitForOwner();
+    armJobReviewTimer(pending);
+  }
   /** A shown review that stays unanswered releases its tool call, like an unanswered question. */
   function armJobReviewTimer(pending: NonNullable<typeof pendingJobs.current>) {
     clearTimeout(pending.timer);
@@ -694,8 +787,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       const expiry = voiceJobReviewExpiry(pending.review, pending.released === true);
       if (expiry === "keep") return;
       if (expiry === "release") {
-        pending.released = true;
-        pending.resolve({ status: "awaiting_review", reviewId: pending.review.id });
+        releaseJobReview(pending);
         return;
       }
       pending.resolve(VOICE_JOB_REVIEW_NO_ANSWER);
@@ -735,35 +827,18 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   function cancelJobReview() {
     const pending = pendingJobs.current;
     if (!pending || pending.review.busy) return;
-    pending.resolve({
-      status: "cancelled",
-      jobs: pending.batch.accepted
-        .filter((job) =>
-          assistantJobVisible(job, (id) => {
-            const project = pending.review.projects.find((project) => project.id === id);
-            return (
-              !!project &&
-              !isProjectLocked(project.path) &&
-              (
-                latest.current.projects ?? [
-                  { path: currentTarget()?.cwd ?? latest.current.projectPath ?? "" },
-                ]
-              ).some((visible) => pathKey(visible.path) === pathKey(project.path))
-            );
-          }),
-        )
-        .map((job) => ({ id: job.id, title: job.title, status: job.status })),
-    });
+    pending.resolve(jobReviewOutcome(pending, true));
     clearTimeout(pending.timer);
     pendingJobs.current = null;
     setJobReview(null);
   }
-  async function startReviewedJobs(rows: VoiceJobDraft[]) {
+  async function startReviewedJobs(rows: VoiceJobDraft[], autoStartCurrent?: () => boolean) {
     const pending = pendingJobs.current;
-    if (!pending || pending.review.busy) return;
+    if (!pending || pending.review.busy || (!pending.shown && !autoStartCurrent)) return;
     if (!pending.review.error && !pending.review.accepted.length) {
       if (!changeJobReview(rows)) return;
     } else if (JSON.stringify(rows) !== JSON.stringify(pending.review.jobs)) return;
+    pending.receipt = undefined;
     pending.review = { ...pending.review, busy: true, error: "" };
     if (pending.shown) setJobReview(pending.review);
     try {
@@ -791,6 +866,12 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         )
           throw new Error("Quick automation jobs are unavailable for this project.");
       }
+      if (pendingJobs.current !== pending) return;
+      if (autoStartCurrent && (!autoStartCurrent() || !jobReviewInScope(pending.review))) {
+        pending.review = { ...pending.review, busy: false };
+        cancelJobReview();
+        return;
+      }
       for (const row of pending.review.jobs)
         for (const id of assistantJobProjectIds(row)) {
           const project = verified.projects?.find((project) => project.id === id);
@@ -813,40 +894,25 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         }
       const jobs = await pending.batch.start(pending.review.jobs);
       if (pendingJobs.current !== pending) return;
-      if (
-        !jobs.every((job) =>
-          assistantJobVisible(job, (id) => {
-            const project = pending.review.projects.find((project) => project.id === id);
-            return (
-              !!project &&
-              !isProjectLocked(project.path) &&
-              (
-                latest.current.projects ?? [
-                  { path: currentTarget()?.cwd ?? latest.current.projectPath ?? "" },
-                ]
-              ).some((visible) => pathKey(visible.path) === pathKey(project.path))
-            );
-          }),
-        )
-      )
+      if (!jobReviewInScope(pending.review) || visibleAcceptedJobs(pending).length !== jobs.length)
         throw new Error("The project is hidden, locked or no longer available.");
       const receipt = await voiceJobReceipt(jobs, (input) =>
         assistantRequest(input, pending.environmentId),
       );
       if (pendingJobs.current !== pending) return;
+      if (
+        !voiceDisclosureCurrent() ||
+        !jobReviewInScope(pending.review) ||
+        visibleAcceptedJobs(pending).length !== jobs.length
+      )
+        throw new Error("The project is hidden, locked or no longer available.");
       pending.resolve(receipt);
       clearTimeout(pending.timer);
       pendingJobs.current = null;
       setJobReview(null);
       if (pending.released) {
-        // The tool call that proposed these jobs was already answered (possibly on a closed
-        // connection), so its ledger entry is gone: record the started jobs here and tell the
-        // live session, waiting through a reconnect if needed.
-        const id = ledger.start({
-          tool: "give_jobs",
-          args: { jobs: pending.review.jobs.map((row) => row.id) },
-          request: pending.request,
-        });
+        // An earlier review result may have removed the entry. Reuse its identity on retries.
+        const id = ledger.start(pending.work);
         if (id) ledger.settle(id, receipt);
         const spoken = voiceJobsAcceptedSpeech(jobs);
         if (!client.current?.speak(spoken))
@@ -854,6 +920,42 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       }
     } catch (cause) {
       if (pendingJobs.current === pending) {
+        if (
+          !pending.attempted &&
+          autoStartCurrent &&
+          (!autoStartCurrent() || !jobReviewInScope(pending.review))
+        ) {
+          pending.review = { ...pending.review, busy: false };
+          cancelJobReview();
+          return;
+        }
+        if (pending.confirmationRequired) {
+          pending.confirmationRequired = false;
+          pending.batch = pending.createBatch();
+          pending.review = { ...pending.review, busy: false };
+          showJobReview(pending);
+          return;
+        }
+        recordAcceptedJobs(pending);
+        if (
+          cause instanceof AssistantJobBatchError &&
+          voiceDisclosureCurrent() &&
+          jobReviewInScope(pending.review) &&
+          visibleAcceptedJobs(pending).length === pending.batch.accepted.length
+        ) {
+          const receipt = await voiceJobReceipt(
+            pending.batch.accepted,
+            (input) => assistantRequest(input, pending.environmentId),
+            cause.failures,
+          );
+          if (pendingJobs.current !== pending) return;
+          if (
+            voiceDisclosureCurrent() &&
+            jobReviewInScope(pending.review) &&
+            visibleAcceptedJobs(pending).length === pending.batch.accepted.length
+          )
+            pending.receipt = receipt;
+        }
         pending.review = {
           ...pending.review,
           busy: false,
@@ -861,10 +963,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           accepted: pending.batch.accepted.map((job) => job.id),
         };
         // A direct start that fails shows its one coherent error in the review.
-        pending.shown = true;
-        setJobReview(pending.review);
-        pending.wait?.waitForOwner();
-        armJobReviewTimer(pending);
+        showJobReview(pending);
+        if (generation.current !== pending.epoch) releaseJobReview(pending);
       }
     }
   }
@@ -1019,19 +1119,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     pending.resolve(pending.owner.deferred());
   }
   function consumeChoice(text: string) {
-    if (pendingJobs.current) {
+    const job = pendingJobs.current;
+    if (job?.shown && !job.review.busy && jobReviewInScope(job.review)) {
       const spoken = spokenJobReviewDecision(text);
       if (spoken) {
         rememberTurn("user", text);
-        if (spoken === "start") void startReviewedJobs(pendingJobs.current.review.jobs);
+        if (spoken === "start") void startReviewedJobs(job.review.jobs);
         else cancelJobReview();
         return true;
       }
-      pendingJobs.current.released = true;
-      pendingJobs.current.resolve({
-        status: "awaiting_review",
-        reviewId: pendingJobs.current.review.id,
-      });
+      releaseJobReview(job);
     }
     const pending = pendingChoice.current;
     if (!pending) return false;
@@ -2419,7 +2516,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
    * Ledger entries follow tool-activity visibility: hidden or locked projects never reach the
    * model, the list or speech, and entries without a project appear only in Global scope.
    */
-  function voiceWorkVisible(entry: VoiceWorkEntry) {
+  function voiceWorkVisible(entry: Pick<VoiceWorkEntry, "projectPath">) {
     const current = currentTarget()?.cwd ?? latest.current.projectPath ?? "";
     if (!entry.projectPath) return scopeRef.current;
     const path = entry.projectPath;
@@ -3071,15 +3168,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       logVoiceRefusal(refusal, name, args.action, Boolean(carried));
       return refusal;
     }
-    // Jobs waiting for review are not started work; a repeat proposal hears about the review.
-    if (name === "give_jobs" && pendingJobs.current)
-      return { status: "awaiting_review", reviewId: pendingJobs.current.review.id };
+    if (name === "give_jobs" && pendingJobs.current) return jobProposalConflict;
     const projectPath = turnProjectPath.current || currentTarget()?.cwd || props.projectPath || "";
     const call = voiceWorkCall(name, args, {
       sessionId: turnCaptured.current ? turnSessionId.current : currentTarget()?.id,
       projectPath,
     });
     const request = carried || acceptedSpeech;
+    if (name === "give_jobs") call.requestId ??= newRequestId();
     if (workConnection.current.epoch !== epoch) workConnection.current = { epoch, at: Date.now() };
     const connectedAt = workConnection.current.at;
     return toolActivity.current!.run(
@@ -3107,6 +3203,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
                 wait?.waitForOwner();
               },
               ownerPressedView,
+              work: { ...call, request },
             },
           );
         // The ledger settles from this promise, not from the provider socket. An owner press is a
@@ -3121,11 +3218,25 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     name: string,
     args: Record<string, unknown>,
     epoch: number,
-    active: () => boolean = () => true,
-    wait?: { waitForOwner(): void; ownerPressedView: boolean },
+    active: () => boolean,
+    wait: {
+      waitForOwner(): void;
+      ownerPressedView: boolean;
+      work: VoiceWorkCall & { request: string };
+    },
   ) {
     const revision = turnRevision.current;
     const isActive = () => active() && turnRevision.current === revision;
+    const admission = jobReviewAdmission.current;
+    const global = scopeRef.current;
+    const currentProject = () => pathKey(currentTarget()?.cwd ?? latest.current.projectPath ?? "");
+    const project = name === "give_jobs" && !global ? currentProject() : "";
+    const proposalCurrent = () =>
+      generation.current === epoch &&
+      isActive() &&
+      voiceDisclosureCurrent() &&
+      scopeRef.current === global &&
+      (global || currentProject() === project);
     if (generation.current !== epoch || !isActive() || !voiceDisclosureCurrent())
       return { error: "The voice connection is no longer active." };
     if (/^(?:conversation|social|runtime_logs|workspace)_/.test(name))
@@ -3164,8 +3275,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         () => generation.current === epoch && isActive(),
       );
     if (name === "give_jobs") {
-      if (pendingJobs.current)
-        return { status: "awaiting_review", reviewId: pendingJobs.current.review.id };
+      if (!proposalCurrent()) return { status: "cancelled" };
+      if (pendingJobs.current || jobReviewAdmission.current !== admission)
+        return jobProposalConflict;
       const capturedHistory = activeHistoryBinding.current;
       const capturedOwner = transcriptStore.current
         ?.ownerReceipt()
@@ -3175,8 +3287,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         }))
         .catch(() => undefined);
       const owner = await captureAssistantHostRead();
+      if (!proposalCurrent()) return { status: "cancelled" };
+      if (jobReviewAdmission.current !== admission) return jobProposalConflict;
       const result = await assistantRequest({ op: "projects.list" }, owner.environmentId);
-      if (generation.current !== epoch || !isActive()) return { status: "cancelled" };
+      if (!proposalCurrent()) return { status: "cancelled" };
+      if (jobReviewAdmission.current !== admission) return jobProposalConflict;
+      const snapshot = (await assistantRequest({ op: "snapshot", limit: 100 }, owner.environmentId))
+        .snapshot;
+      if (!proposalCurrent()) return { status: "cancelled" };
+      if (jobReviewAdmission.current !== admission) return jobProposalConflict;
+      const capabilities = snapshot?.capabilities;
       const visible = latest.current.projects ?? [
         {
           path: turnProjectPath.current || currentTarget()?.cwd || latest.current.projectPath || "",
@@ -3192,10 +3312,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       });
       const defaultPath =
         turnProjectPath.current || latest.current.projectPath || currentTarget()?.cwd;
-      const capabilities = (
-        await assistantRequest({ op: "snapshot", limit: 100 }, owner.environmentId)
-      ).snapshot?.capabilities;
-      if (generation.current !== epoch || !isActive()) return { status: "cancelled" };
       // A refused proposal saved nothing; returning it keeps the result definite for the model.
       const drafted = draftVoiceJobs(
         args.jobs,
@@ -3217,6 +3333,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         error: "",
         accepted: [],
       };
+      if (!jobReviewInScope(review)) return { status: "cancelled" };
       // Review only when the profile asks for it or a draft is incomplete; an ambiguous
       // proposal was already refused by admission.
       const showReview = voiceJobsNeedReview(
@@ -3225,87 +3342,114 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           quickNotes: review.quickNotes === true,
           quickAutomations: review.quickAutomations === true,
         },
-        snapshotRef.current?.profile.confirmJobs,
+        snapshot?.profile.confirmJobs,
         assistantJobDraftReady,
       );
-      if (showReview) {
-        setJobReview(review);
-        wait?.waitForOwner();
-      }
+      const createBatch = () =>
+        new VoiceJobBatch(
+          async (request) => {
+            const pending = pendingJobs.current;
+            if (pending?.review.id !== review.id)
+              throw new Error("The job review is no longer active.");
+            // The batch reads saved jobs before dispatching. Recheck automatic admission
+            // against that Host response and again at the first actual create.
+            const automatic = !pending.shown && !pending.attempted;
+            if (automatic && request.op === "snapshot") {
+              const latest = await assistantRequest(request, owner.environmentId);
+              if (
+                pendingJobs.current !== pending ||
+                !proposalCurrent() ||
+                !jobReviewInScope(pending.review)
+              )
+                throw new Error("The voice job proposal is no longer active.");
+              if (latest.snapshot?.profile.confirmJobs !== false) {
+                pending.confirmationRequired = true;
+                throw new Error("The owner must review jobs before starting.");
+              }
+              return latest;
+            }
+            if (request.op === "jobs.create") {
+              if (automatic && (!proposalCurrent() || !jobReviewInScope(pending.review)))
+                throw new AssistantJobRefusedError("The voice job proposal is no longer active.");
+              const source =
+                request.kind === "quick" && request.quickAction.kind === "automation"
+                  ? {
+                      ...request,
+                      projectId: request.quickAction.projectId,
+                      projectIds: [request.quickAction.projectId],
+                    }
+                  : request;
+              if (
+                (request.kind !== "quick" || request.quickAction.kind === "automation") &&
+                !assistantJobVisible(source, (id) => {
+                  const project = review.projects.find((project) => project.id === id);
+                  return (
+                    !!project &&
+                    !isProjectLocked(project.path) &&
+                    (scopeRef.current ||
+                      pathKey(project.path) ===
+                        pathKey(currentTarget()?.cwd ?? latest.current.projectPath ?? "")) &&
+                    (
+                      latest.current.projects ?? [
+                        { path: currentTarget()?.cwd ?? latest.current.projectPath ?? "" },
+                      ]
+                    ).some((visible) => pathKey(visible.path) === pathKey(project.path))
+                  );
+                })
+              )
+                throw new AssistantJobRefusedError(
+                  "The project is hidden, locked or no longer available.",
+                );
+              pending.attempted = true;
+            }
+            return assistantRequest(request, owner.environmentId);
+          },
+          async (accepted) => {
+            const original = await capturedOwner;
+            if (
+              !original ||
+              !capturedHistory ||
+              original.environmentId !== owner.environmentId ||
+              original.source.request !== capturedHistory.request
+            ) {
+              setHistoryNotice(
+                t("The job was accepted, but its conversation link is unavailable."),
+              );
+              return;
+            }
+            const result = await capturedHistory.request({
+              op: "messages.linkJob",
+              id: original.source.message.id,
+              jobId: accepted.id,
+              jobKey: accepted.idempotencyKey,
+            });
+            if (
+              !result.message ||
+              result.message.id !== original.source.message.id ||
+              result.message.threadId !== original.source.message.threadId ||
+              !result.message.jobIds.includes(accepted.id)
+            )
+              throw new Error(
+                "The job was accepted, but its conversation link is unconfirmed. Retry to verify it.",
+              );
+          },
+        );
+      jobReviewAdmission.current++;
       return new Promise<unknown>((resolve) => {
         pendingJobs.current = {
           review,
           shown: showReview,
           wait,
+          epoch,
           environmentId: owner.environmentId,
-          batch: new VoiceJobBatch(
-            async (request) => {
-              if (request.op === "jobs.create") {
-                const source =
-                  request.kind === "quick" && request.quickAction.kind === "automation"
-                    ? {
-                        ...request,
-                        projectId: request.quickAction.projectId,
-                        projectIds: [request.quickAction.projectId],
-                      }
-                    : request;
-                if (
-                  (request.kind !== "quick" || request.quickAction.kind === "automation") &&
-                  !assistantJobVisible(source, (id) => {
-                    const project = review.projects.find((project) => project.id === id);
-                    return (
-                      !!project &&
-                      !isProjectLocked(project.path) &&
-                      (scopeRef.current ||
-                        pathKey(project.path) ===
-                          pathKey(currentTarget()?.cwd ?? latest.current.projectPath ?? "")) &&
-                      (
-                        latest.current.projects ?? [
-                          { path: currentTarget()?.cwd ?? latest.current.projectPath ?? "" },
-                        ]
-                      ).some((visible) => pathKey(visible.path) === pathKey(project.path))
-                    );
-                  })
-                )
-                  throw new Error("The project is hidden, locked or no longer available.");
-              }
-              return assistantRequest(request, owner.environmentId);
-            },
-            async (accepted) => {
-              const original = await capturedOwner;
-              if (
-                !original ||
-                !capturedHistory ||
-                original.environmentId !== owner.environmentId ||
-                original.source.request !== capturedHistory.request
-              ) {
-                setHistoryNotice(
-                  t("The job was accepted, but its conversation link is unavailable."),
-                );
-                return;
-              }
-              const result = await capturedHistory.request({
-                op: "messages.linkJob",
-                id: original.source.message.id,
-                jobId: accepted.id,
-                jobKey: accepted.idempotencyKey,
-              });
-              if (
-                !result.message ||
-                result.message.id !== original.source.message.id ||
-                result.message.threadId !== original.source.message.threadId ||
-                !result.message.jobIds.includes(accepted.id)
-              )
-                throw new Error(
-                  "The job was accepted, but its conversation link is unconfirmed. Retry to verify it.",
-                );
-            },
-          ),
+          createBatch,
+          batch: createBatch(),
           resolve,
-          request: carriedWorkSpeech() || ownerSpeech.current,
+          work: wait.work,
         };
-        if (showReview) armJobReviewTimer(pendingJobs.current);
-        else void startReviewedJobs(jobs);
+        if (showReview) {
+          showJobReview(pendingJobs.current);
+        } else void startReviewedJobs(jobs, proposalCurrent);
       });
     }
     if (name === "present_choices") {
@@ -3555,10 +3699,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     // The review's tool call dies with this connection. Answer it now; the review stays open and
     // Start still creates the jobs, records them and tells the next session (startReviewedJobs).
     const review = pendingJobs.current;
-    if (review && !review.released) {
-      review.released = true;
-      review.resolve({ status: "awaiting_review", reviewId: review.review.id });
-    }
+    if (review) releaseJobReview(review);
     stopCapture("reconnecting", true);
     setMuted(wasMuted);
     setError("");
@@ -3956,8 +4097,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         recoveryTools.publish();
         if (!disclosureCurrent()) return;
         // A review that outlived the old connection belongs to this session now.
-        if (reconnecting && pendingJobs.current)
-          voice.speak(voiceJobReviewClosedUpdate("reconnected"));
+        const review = pendingJobs.current;
+        if (reconnecting && review?.shown && !review.review.busy && jobReviewInScope(review.review))
+          voice.speak(
+            review.attempted
+              ? "An existing job review needs attention. Check its results before retrying."
+              : voiceJobReviewClosedUpdate("reconnected"),
+          );
         if (
           reconnecting &&
           (unansweredTurn.current || (recoveryReason === "settings" && lostSpeech.current))
@@ -4425,11 +4571,123 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       choice && bodyVisible ? "question" : jobReview && jobReviewVisible ? "review" : undefined,
   });
   const workEntries = useVoiceWorkEntries(ledger);
-  const visibleWork = bodyVisible ? workEntries.filter(voiceWorkVisible) : [];
+  const [roomWorkDirectory, setRoomWorkDirectory] = useState<{
+    environmentId: string;
+    paths: ReadonlyMap<string, string>;
+  }>();
+  const roomProjectKey = assistantSnapshot?.jobs?.length
+    ? JSON.stringify([...new Set(assistantSnapshot.jobs.flatMap(assistantJobProjectIds))].sort())
+    : undefined;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Resolve Room project IDs on the current Host before displaying in-scope work.
+  useEffect(() => {
+    if (!open || !roomProjectKey || !assistantEnvironmentId) return;
+    let current = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = 500;
+    const readProjects = () => {
+      void assistantRequest({ op: "projects.list" }, assistantEnvironmentId).then(
+        ({ projects }) => {
+          if (current && projects)
+            setRoomWorkDirectory({
+              environmentId: assistantEnvironmentId,
+              paths: new Map(projects.map(({ id, path }) => [id, path])),
+            });
+        },
+        (error: unknown) => {
+          if (!current) return;
+          setRoomWorkDirectory(undefined);
+          // An unchanged job set won't trigger this effect again after a Host outage.
+          if (!isTransientTransportError(error)) return;
+          timer = setTimeout(readProjects, delay);
+          delay = Math.min(delay * 2, 30_000);
+        },
+      );
+    };
+    readProjects();
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      setRoomWorkDirectory(undefined);
+    };
+  }, [open, roomProjectKey, assistantEnvironmentId]);
+  const roomWorkProjects =
+    roomWorkDirectory?.environmentId === assistantEnvironmentId
+      ? roomWorkDirectory?.paths
+      : undefined;
+  const visibleRoomJobs =
+    bodyVisible && roomWorkProjects
+      ? (assistantSnapshot?.jobs ?? []).filter((job) =>
+          job.projectId
+            ? assistantJobVisible(job, (id) => {
+                const path = roomWorkProjects.get(id);
+                return Boolean(path && voiceWorkVisible({ projectPath: path }));
+              })
+            : globalScope && assistantJobVisible(job, () => false),
+        )
+      : [];
+  const roomJobsById = new Map(visibleRoomJobs.map((job) => [job.id, job]));
+  const visibleLedger = bodyVisible
+    ? workEntries.filter(
+        (entry) =>
+          voiceWorkVisible(entry) &&
+          entry.jobIds.every(
+            (id) => !assistantSnapshot?.jobs.some((job) => job.id === id) || roomJobsById.has(id),
+          ),
+      )
+    : [];
+  const visibleWork = voiceWorkRows(
+    visibleLedger,
+    visibleRoomJobs.map((job): VoiceWorkEntry => ({
+      id: `room:${job.id}`,
+      tool: "give_jobs",
+      request: "",
+      startedAt: job.createdAt,
+      settledAt: job.updatedAt,
+      status: "done",
+      progress:
+        job.status === "done" || job.status === "cancelled"
+          ? "finished"
+          : job.status === "failed"
+            ? "failed"
+            : job.status === "waiting" || job.status === "stalled"
+              ? job.status
+              : "working",
+      projectPath: job.projectId ? roomWorkProjects?.get(job.projectId) : undefined,
+      sessionIds: job.sessionIds.filter((id) => {
+        const session = findSession(id);
+        return session && voiceWorkVisible({ projectPath: session.cwd });
+      }),
+      jobIds: [job.id],
+      title: job.title,
+    })),
+  );
+  const activeWork = visibleWork.flatMap((entry) => {
+    const [tone, label] = voiceWorkStatus(entry, roomJobsById);
+    return tone === "running" || tone === "needs-you" ? [{ entry, tone, label }] : [];
+  });
+  const leadingWork = activeWork.find(({ tone }) => tone === "needs-you") ?? activeWork[0];
+  const leadingProgress =
+    leadingWork && leadingWork.entry.jobIds.length === 1
+      ? roomJobsById.get(leadingWork.entry.jobIds[0]!)?.progress
+      : undefined;
+  const compactWorkSummary = leadingWork
+    ? [
+        leadingWork.label,
+        leadingProgress && leadingProgress.total > 0
+          ? `${formatNumber(leadingProgress.done)}/${formatNumber(leadingProgress.total)}`
+          : undefined,
+        leadingWork.entry.title || leadingWork.entry.request,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : undefined;
   function openWorkSession(entry: VoiceWorkEntry) {
     const workspace = latest.current.workspace;
-    const sessionId = entry.sessionIds.find((id) => findSession(id));
-    const projectPath = entry.projectPath ?? findSession(sessionId)?.cwd;
+    const sessionId = entry.sessionIds.find((id) => {
+      const session = findSession(id);
+      return session && voiceWorkVisible({ projectPath: session.cwd });
+    });
+    const projectPath = findSession(sessionId)?.cwd;
     if (!workspace || !sessionId || !projectPath || !voiceWorkVisible(entry)) {
       setError(t("That session is no longer available."));
       return;
@@ -4798,7 +5056,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
               : undefined
             : target?.cwd || props.projectPath) || undefined
         }
-        summary={summary}
+        summary={compact && !shownError && compactWorkSummary ? compactWorkSummary : summary}
         muted={muted}
         speakerMuted={speakerMuted}
         manual={settings.manualTurnEnd === true}
@@ -4818,9 +5076,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           approvals.waiting ? () => approvals.present(approvals.waiting!) : undefined
         }
         hasWork={visibleWork.length > 0}
+        activeWorkCount={activeWork.length}
         voiceWork={
           <VoiceWorkList
             entries={visibleWork}
+            jobs={roomJobsById}
             onOpenSession={props.workspace ? openWorkSession : undefined}
           />
         }
@@ -4833,7 +5093,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         onDismissSpeakerNotice={dismissDeviceNotices}
         liveText={
           compact
-            ? `${shownError || statusText}${target?.busy ? ` | ${sessionStatusText}` : ""}`
+            ? [shownError || statusText, target?.busy ? sessionStatusText : "", compactWorkSummary]
+                .filter(Boolean)
+                .join(" | ")
             : jobReview && !detached && !jobReviewVisible
               ? t("The selected project is no longer visible.")
               : shownMessage

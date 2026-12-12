@@ -790,7 +790,9 @@ describe("Settings skill preview", () => {
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 50));
       });
-      expect(document.querySelector('[role="status"]')?.textContent).toContain("Loading skill");
+      expect(document.querySelector('[role="status"]')?.getAttribute("aria-label")).toContain(
+        "Loading skill",
+      );
       vi.mocked(invoke).mockImplementationOnce(() => current.promise);
       await openPreview("Other guide");
       await act(async () => current.resolve("# Current instructions"));
@@ -1154,7 +1156,7 @@ it("hides the cloud action when every connected machine already has the skill", 
   expect(container.querySelector('[aria-label^="Copy Personal guide"]')).toBeNull();
 });
 
-it("disables and re-enables a skill from its row actions without opening it", async () => {
+it("disables and re-enables a skill from its row switch without opening it", async () => {
   let disabledNames: string[] = [];
   const original = vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async (command, args) => {
@@ -1169,8 +1171,12 @@ it("disables and re-enables a skill from its row actions without opening it", as
     return original(command, args);
   });
   await render();
-  await click("Actions for personal-guide");
-  await click("Disable");
+  const toggle = () =>
+    container.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Enable personal-guide"]',
+    )!;
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  await act(async () => toggle().click());
   expect(invoke).toHaveBeenCalledWith("skill_policy_set", {
     cwd: "",
     name: "personal-guide",
@@ -1178,25 +1184,74 @@ it("disables and re-enables a skill from its row actions without opening it", as
   });
   expect(button("personal-guide").closest("[data-off]")).not.toBeNull();
   expect(container.querySelector('[aria-label="Skill preview"]')).toBeNull();
-  await click("Actions for personal-guide");
-  await click("Enable");
+  await act(async () => toggle().click());
   expect(button("personal-guide").closest("[data-off]")).toBeNull();
+  // On/off lives on the row; the actions menu keeps only the file actions.
+  await click("Actions for personal-guide");
+  expect(
+    Array.from(document.querySelectorAll('[role^="menuitem"]')).map((item) =>
+      item.textContent?.trim(),
+    ),
+  ).toEqual(["Copy path", "Reveal in file manager", "Delete"]);
 });
 
-it("opens the shared actions on right click and adds a skill to a group", async () => {
-  const group = createSkillGroup({ name: "Writing", skillNames: [] });
+it("filters the list with status chips and the group filter, no search needed", async () => {
+  saveDisabledSkillPaths([skills[0].path]);
+  createSkillGroup({ name: "Writing", skillNames: ["Personal guide"] });
   await render();
+  const names = () =>
+    Array.from(
+      container.querySelectorAll<HTMLElement>("[data-skill-list] [data-action-primary]"),
+    ).map((item) => item.textContent);
+  expect(names()).toEqual(["Project guide", "Personal guide", "Other guide"]);
+  await click("Off");
+  expect(names()).toEqual(["Project guide"]);
+  await click("Enabled");
+  expect(names()).toEqual(["Personal guide", "Other guide"]);
+  await click("All");
+  await chooseFromMenu("All groups", "Writing");
+  expect(names()).toEqual(["Personal guide"]);
+  await chooseFromMenu("Writing", "Ungrouped");
+  expect(names()).toEqual(["Project guide", "Other guide"]);
+});
+
+it("assigns a skill to groups from the row in one click and starts a group from it", async () => {
+  const group = createSkillGroup({ name: "Writing", skillNames: [] });
+  createSkillGroup({ name: "Review", skillNames: [] });
+  await render();
+  const row = button("Project guide").closest<HTMLElement>("[data-action-host]")!;
+  await act(async () => button("Add to group", row).click());
   await act(async () =>
-    button("Project guide").dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
-    ),
+    Array.from(document.querySelectorAll<HTMLElement>('[role^="menuitem"]'))
+      .find((item) => item.textContent?.trim() === "Writing")!
+      .click(),
   );
-  expect(button("New group with this skill…")).toBeDefined();
-  await click("Add to group");
-  await click("Writing");
   expect(listSkillGroups().find((item) => item.id === group.id)?.skillNames).toEqual([
     "Project guide",
   ]);
+  // The checklist stays open so a second group is one more click.
+  expect(document.querySelector('[role="menu"]')).not.toBeNull();
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+  expect(button("Group: Writing", row).textContent).toBe("Writing");
+  await act(async () => button("Group: Writing", row).click());
+  await act(async () =>
+    Array.from(document.querySelectorAll<HTMLElement>('[role^="menuitem"]'))
+      .find((item) => item.textContent?.trim() === "New group…")!
+      .click(),
+  );
+  const name = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(name, "Design");
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("Save");
+  // The new group holds the row's skill and the list stays in view.
+  expect(listSkillGroups().find((item) => item.name === "Design")?.skillNames).toEqual([
+    "Project guide",
+  ]);
+  expect(button("Group: Writing, Design", row)).toBeDefined();
+  expect(container.querySelector('[aria-label="Edit Design"]')).toBeNull();
 });
 
 function checkbox(label: string): HTMLInputElement {

@@ -65,15 +65,27 @@ button:global(.bycoda-arc):is(
   block-size: var(--ui-icon-md);
   color: var(--ui-text-secondary);
 }
+.list.list {
+  padding: 0.375rem;
+}
+@layer components {
+  .list [role="option"][data-density="md"] {
+    --list-row-height: var(--ui-control-height-md);
+    --list-row-inset: 0.625rem;
+  }
+  .list [role="option"] + [role="option"] {
+    margin-block-start: 2px;
+  }
+}
 .group + .group {
-  margin-block-start: 0.25rem;
+  margin-block-start: 0.375rem;
 }
 .groupHeading {
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
   background: var(--ui-surface-floating);
-  padding: var(--ui-space-1, 0.25rem) var(--ui-space-2, 0.5rem);
+  padding: 0.375rem 0.625rem 0.25rem;
 }
 /* Keep the inter-group space inside the measured heading in a windowed menu. */
 .groupHeading[data-after-group] {

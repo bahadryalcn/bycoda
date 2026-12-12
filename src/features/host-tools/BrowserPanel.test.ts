@@ -208,6 +208,26 @@ it("uses the remote Host for its localhost address", async () => {
   );
   expect(invoke).not.toHaveBeenCalledWith("local_browser_preview_open", expect.anything());
 });
+it("reads the agent's frame once when an empty mounted browser receives a preview", async () => {
+  const render = (previewRequestId?: string) =>
+    act(async () =>
+      root.render(createElement(BrowserPanel, { cwd: "/project", previewRequestId })),
+    );
+  vi.mocked(hostFeatureRequest).mockResolvedValue({ open: false });
+  await render();
+  vi.mocked(hostFeatureRequest).mockClear().mockResolvedValue({
+    open: true,
+    url: "https://example.test",
+    controlling: false,
+  });
+  await render("watch");
+  await render("watch");
+  expect(vi.mocked(hostFeatureRequest).mock.calls.map((call) => call[2])).toEqual([
+    "browser.status",
+    "browser.frame",
+  ]);
+});
+
 it("updates the address after page navigation while preserving an edited address draft", async () => {
   let url = "https://example.test";
   vi.mocked(hostFeatureRequest).mockImplementation(async () => ({
@@ -2040,7 +2060,7 @@ it("retries a failed lease renewal and stays eligible to reconnect while visible
   ).toBe(false);
 });
 
-it("syncs an already-open start page to the shared Host Browser when hostSyncId updates", async () => {
+it("syncs an already-open start page to the shared Host Browser when previewRequestId updates", async () => {
   let hostOpen = false;
   let hostUrl: string | null = null;
   vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => ({
@@ -2063,7 +2083,7 @@ it("syncs an already-open start page to the shared Host Browser when hostSyncId 
       createElement(BrowserPanel, {
         cwd: "/project",
         sessionId: "session",
-        hostSyncId: "sync-1",
+        previewRequestId: "sync-1",
       }),
     ),
   );
@@ -2073,7 +2093,7 @@ it("syncs an already-open start page to the shared Host Browser when hostSyncId 
   );
 });
 
-it("switches off a local WebView preview to show the shared Host Browser on hostSyncId", async () => {
+it("switches off a local WebView preview to show the shared Host Browser on previewRequestId", async () => {
   vi.mocked(isTauri).mockReturnValue(true);
   vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => ({
     open: true,
@@ -2100,7 +2120,7 @@ it("switches off a local WebView preview to show the shared Host Browser on host
         cwd: "/project",
         sessionId: "session",
         initialUrl: "http://localhost:3000/",
-        hostSyncId: "sync-2",
+        previewRequestId: "sync-2",
       }),
     ),
   );

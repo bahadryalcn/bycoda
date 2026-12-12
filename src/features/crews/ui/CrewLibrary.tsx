@@ -11,6 +11,7 @@ import { BadgeList } from "../../../shared/ui/BadgeList";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { EmptyState } from "../../../shared/ui/EmptyState";
+import { WorkStart } from "../../tasks/public/WorkStart";
 import { Modal } from "../../../shared/ui/Modal";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { TextField } from "../../../shared/ui/TextField";
@@ -35,8 +36,7 @@ type CrewState = ReturnType<typeof useProjectCrews>;
 /**
  * Reusable member profiles: this project's, plus those shared with every project on this host.
  * Search, the group filter, row selection and the bulk bar appear once the library is long
- * (`rosterSearchable`). The page header owns the New member action: it opens the profile dialog
- * through `newMemberOpen`.
+ * (`rosterSearchable`). New member moves to the page header once profiles exist.
  */
 export function CrewLibrary({
   cwd,
@@ -51,7 +51,7 @@ export function CrewLibrary({
   data: ProjectCrews;
   /** The profile dialog for a new member is open. */
   newMemberOpen: boolean;
-  /** The empty library's New member button; the page header offers the same action. */
+  /** The empty library's New member button. */
   onNewMember: () => void;
   onNewMemberClose: () => void;
 }) {
@@ -76,13 +76,11 @@ export function CrewLibrary({
   return (
     <>
       {!data.agents.length ? (
-        <EmptyState
-          context="panel"
-          kind="empty"
-          illustration="no-team"
-          title={t("No library members yet")}
+        <WorkStart
+          kind="member"
+          label={t("New member")}
           description={t("Members are the agents you add to crews. Create one to start.")}
-          action={{ label: t("New member"), onClick: onNewMember }}
+          onClick={onNewMember}
         />
       ) : (
         <div

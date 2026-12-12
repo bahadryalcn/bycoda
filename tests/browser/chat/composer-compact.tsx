@@ -310,15 +310,20 @@ declare global {
       /** Appends a streaming assistant block, then grows it by `chunks` pieces. */
       stream: (chunks: number) => void;
       finish: () => void;
+      setSendingLabel: (label?: string) => void;
     };
   }
 }
 
 function Fixture() {
   const [session, setSession] = useState(initial);
+  const [sendingLabel, setSendingLabel] = useState(
+    params.has("sendingSteer") ? "Sending…" : undefined,
+  );
   useEffect(() => {
     window.compactFixture = {
       events,
+      setSendingLabel,
       stream: (chunks) =>
         setSession((previous) => {
           const existing = previous.blocks.find((block) => block.id === "streaming");
@@ -346,12 +351,12 @@ function Fixture() {
     visible: true,
     focused: true,
     inSplit: params.has("split"),
-    remoteSessionStarted: workspaceStatus,
+    remoteSessionStarted: workspaceStatus || (params.has("workspaceChips") && turns > 0),
     sendBlockedReason: params.has("send-blocked") ? "Host unavailable" : undefined,
     sendRefusedReason: params.has("send-refused")
       ? "The latest messages have not loaded from the machine yet."
       : undefined,
-    ...(params.has("sendingSteer") ? { sendingLabel: "Sending…" } : {}),
+    sendingLabel,
     onPaneDragStart: params.has("pane-grab")
       ? () => {
           events.paneDrags++;
@@ -364,6 +369,7 @@ function Fixture() {
     onClose: noop,
     onCwdChange: noop,
     onSessionMachineChange: params.has("workspaceChips") ? noop : undefined,
+    onWorktreeChange: params.has("workspaceChips") ? async () => {} : undefined,
     onBranchChange: noop,
     onWorkspaceModeChange: noop,
     onWorktreeBaseChange: noop,

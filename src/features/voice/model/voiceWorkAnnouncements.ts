@@ -45,7 +45,8 @@ export function voiceWorkEndedUpdate(entry: VoiceWorkEntry) {
     ...(entry.sessionIds.length ? { sessionIds: entry.sessionIds.slice(0, 3) } : {}),
     ...(entry.jobIds.length ? { jobIds: entry.jobIds.slice(0, 3) } : {}),
   };
-  return `Work this voice assistant started has ended. Tell the owner in one short sentence: ${JSON.stringify(data)}`;
+  const update = entry.progress === "waiting" ? "needs input" : "has ended";
+  return `Work this voice assistant started ${update}. Tell the owner in one short sentence: ${JSON.stringify(data)}`;
 }
 
 /** The same update as plain speech for local voice, which reads text aloud as written. */
@@ -58,8 +59,15 @@ export function voiceWorkEndedSpeech(entry: VoiceWorkEntry) {
 /**
  * One unprompted update: `data` for a realtime model to relay, `speech` for local voice to read.
  * `keys` name the session states it reports (see `HostNarrationDedupe`).
+ * `work` identifies the ledger state that must still be current at delivery.
  */
-export type VoiceUpdate = { id: string; data: string; speech: string; keys?: readonly string[] };
+export type VoiceUpdate = {
+  id: string;
+  data: string;
+  speech: string;
+  keys?: readonly string[];
+  work?: Pick<VoiceWorkEntry, "id" | "status" | "progress">;
+};
 
 /** The Host's followed-work state a ledger progress reports. */
 const HOST_STATE = { finished: "done", failed: "failed", waiting: "waiting" } as const;
@@ -73,8 +81,10 @@ export function voiceWorkEnded(entry: VoiceWorkEntry): VoiceUpdate {
     id: `${entry.id}:${entry.progress ?? entry.status}`,
     data: voiceWorkEndedUpdate(entry),
     speech: voiceWorkEndedSpeech(entry),
-    ...(state && entry.sessionIds.length
-      ? { keys: entry.sessionIds.map((id) => `${id}:${state}`) }
+    work: { id: entry.id, status: entry.status, progress: entry.progress },
+    // A batch outcome cannot stand in for an individual session's state.
+    ...(state && entry.sessionIds.length === 1 && !entry.jobIds.length
+      ? { keys: [`${entry.sessionIds[0]}:${state}`] }
       : {}),
   };
 }

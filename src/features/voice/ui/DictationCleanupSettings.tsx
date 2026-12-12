@@ -115,7 +115,6 @@ export function DictationCleanupSettings({
             id="dictation-correction-cue"
             label={t("Correction phrase")}
             description={t("Optional spoken phrase that marks a correction, such as scratch that.")}
-            stacked
           >
             <TextField
               hideLabel

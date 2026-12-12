@@ -82,16 +82,17 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const card = page.locator("[data-question-answer]");
     await expect(card).toContainText("Windows and macOS");
     await expect(card).toContainText("Türkçe not: seçenek aynı kalsın; klavye desteği korunsun.");
-    await card.locator(".user-message-row").hover();
-    const actions = card.locator(".user-message-actions");
+    await expect(card.locator(".user-message-bubble")).toHaveCount(0);
+    await card.hover();
+    const actions = card.locator("[data-question-answer-actions]");
     await expect(actions).toHaveCSS("opacity", "1");
     await actions.getByRole("button", { name: "Copy message", exact: true }).focus();
     await expect(actions).toHaveCSS("opacity", "1");
     const bounds = await actions.evaluate((node) => ({
       bottom: node.getBoundingClientRect().bottom,
-      rowBottom: node.closest(".user-message-row")!.getBoundingClientRect().bottom,
+      cardBottom: node.closest("[data-question-answer]")!.getBoundingClientRect().bottom,
     }));
-    expect(bounds.bottom).toBeLessThanOrEqual(bounds.rowBottom);
+    expect(bounds.bottom).toBeLessThanOrEqual(bounds.cardBottom);
     await card.screenshot({ path: `${captureRoot}/question-answer-note-${theme}-${width}.png` });
   });
 }
@@ -217,27 +218,18 @@ for (const { theme, width } of themeByWidth([390, 1100])) {
     const card = page.locator("[data-question-answer]");
     await expect(card).toContainText("Answered");
     await expect(card).toContainText("Windows and macOS");
-    await expect(card.locator(".user-message-bubble")).toHaveCount(1);
-    const answerRows = card.locator(".user-message-row");
-    for (const row of await answerRows.all()) {
-      await row.hover();
-      const actions = row.locator(".user-message-actions");
-      await expect(actions).toHaveCSS("opacity", "1");
-      const bounds = await row.evaluate((node) => {
-        const row = node.getBoundingClientRect();
-        const actions = node.querySelector(".user-message-actions")!.getBoundingClientRect();
-        const bubble = node.querySelector(".user-message-bubble")?.getBoundingClientRect();
-        return {
-          rowBottom: row.bottom,
-          actionBottom: actions.bottom,
-          actionTop: actions.top,
-          bubbleBottom: bubble?.bottom ?? Number.NEGATIVE_INFINITY,
-        };
-      });
-      // The actions sit under the bubble, never over it or below the row.
-      expect(bounds.actionTop).toBeGreaterThanOrEqual(bounds.bubbleBottom - 1);
-      expect(bounds.actionBottom).toBeLessThanOrEqual(bounds.rowBottom);
-    }
+    await expect(card.locator(".user-message-bubble")).toHaveCount(0);
+    await card.hover();
+    const actions = card.locator("[data-question-answer-actions]");
+    await expect(actions).toHaveCSS("opacity", "1");
+    const bounds = await actions.evaluate((node) => ({
+      top: node.getBoundingClientRect().top,
+      bottom: node.getBoundingClientRect().bottom,
+      cardTop: node.closest("[data-question-answer]")!.getBoundingClientRect().top,
+      cardBottom: node.closest("[data-question-answer]")!.getBoundingClientRect().bottom,
+    }));
+    expect(bounds.top).toBeGreaterThanOrEqual(bounds.cardTop);
+    expect(bounds.bottom).toBeLessThanOrEqual(bounds.cardBottom);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     expect(overflow).toBe(false);
     await page.screenshot({

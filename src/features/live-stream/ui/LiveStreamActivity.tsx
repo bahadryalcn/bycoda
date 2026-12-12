@@ -7,7 +7,7 @@ import type {
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Text } from "../../../shared/ui/Text";
 import { LiveSection } from "./LiveSection";
@@ -41,7 +41,7 @@ export function LiveStreamActivity({
           <ul className="flex flex-col gap-2">
             {latestEvents.map((event) => (
               <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2" key={event.id}>
-                <Text size="caption" weight="medium">
+                <Text size="caption" weight="medium" truncate>
                   {event.name
                     ? t("{p0} · {p1}", { p0: event.name, p1: eventLabel[event.kind] })
                     : eventLabel[event.kind]}
@@ -50,7 +50,7 @@ export function LiveStreamActivity({
                   {formatDate(event.at, { timeStyle: "short" })}
                 </Text>
                 {event.text || event.count !== undefined ? (
-                  <Text size="caption" tone="secondary" className="break-words">
+                  <Text size="caption" tone="secondary" className="col-span-full break-words">
                     {event.text ??
                       (event.kind === "gift"
                         ? t("{p0} gifts", { p0: formatNumber(event.count ?? 0) })
@@ -79,7 +79,13 @@ export function LiveStreamActivity({
         {report.data ? (
           <LiveStreamReportDetails report={report.data} />
         ) : report.isPending ? (
-          <LoadingText />
+          <SkeletonList
+            rows={4}
+            lines={1}
+            trailing="text"
+            density="compact"
+            label={t("Loading…")}
+          />
         ) : !report.isError ? (
           <EmptyState size="inline" context="list" title={t("No session report yet")} />
         ) : null}

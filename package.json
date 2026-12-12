@@ -1,7 +1,7 @@
 {
   "name": "bycoda-desktop",
   "private": true,
-  "version": "0.7.65",
+  "version": "0.7.66",
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "engines": {
@@ -10,6 +10,9 @@
   },
   "scripts": {
     "dev": "vp dev",
+    "dev:ui": "node scripts/build/dev-ui.mjs",
+    "dev:host": "pnpm run host:build:fast && pnpm run host",
+    "dev:both": "tauri dev --no-watch",
     "dev:stable": "vp dev --mode stable",
     "dev:native": "node scripts/build/dev-native.mjs",
     "acceptance:native": "node scripts/build/acceptance-native.mjs",

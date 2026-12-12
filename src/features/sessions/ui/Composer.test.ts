@@ -149,7 +149,7 @@ describe("Composer question focus", () => {
   });
 
   it.each([
-    ["Translate to English", "Apply translation"],
+    ["Translate", "Apply translation"],
     ["Reprompt", "Apply prompt"],
   ])(
     "previews %s for a selected draft, applies only on approval, and toggles with arrows",
@@ -234,7 +234,7 @@ describe("Composer question focus", () => {
       });
       const button = [
         ...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button'),
-      ].find((candidate) => candidate.getAttribute("aria-label") === "Translate to English");
+      ].find((candidate) => candidate.getAttribute("aria-label") === "Translate");
       expect(button).toBeDefined();
       return button!;
     });
@@ -249,7 +249,7 @@ describe("Composer question focus", () => {
   });
 
   it.each([
-    ["Translate to English", "Apply translation"],
+    ["Translate", "Apply translation"],
     ["Reprompt", "Apply prompt"],
   ])("keeps an edited draft when %s finishes late", async (action, applyLabel) => {
     saveLastModelChoice("codex", "codex:gpt-6.1");

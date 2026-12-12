@@ -29,6 +29,25 @@ beforeEach(() => {
   vi.mocked(removeProviderAccountCredentials).mockResolvedValue();
 });
 
+it("verifies an isolated Antigravity login and cleans up only a duplicate addition", async () => {
+  vi.mocked(readProviderAccountIdentity).mockImplementation(async (_, id) => ({
+    email: id === "default" ? "personal@example.invalid" : "studio@example.invalid",
+  }));
+  const studio = { ...account, provider: "antigravity" as const };
+  await registerProviderAccount(studio);
+  expect(loginHarness).toHaveBeenCalledWith("antigravity", studio.id, undefined, {
+    createProfile: true,
+  });
+  await expect(
+    registerProviderAccount({ ...studio, id: "duplicate", label: "Other" }),
+  ).rejects.toMatchObject({ code: "duplicate" });
+  expect(removeProviderAccountCredentials).toHaveBeenCalledExactlyOnceWith(
+    "antigravity",
+    "duplicate",
+  );
+  expect(providerAccounts("antigravity").map(({ id }) => id)).toEqual(["default", studio.id]);
+});
+
 it("rejects the same signed-in identity even with a different label and casing", async () => {
   vi.mocked(readProviderAccountIdentity).mockResolvedValue({
     email: " Work@Example.com ",

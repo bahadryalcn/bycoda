@@ -33,7 +33,7 @@ function WatchButton({ cwd, sessionId: shellId, pullRequest, open }: Props) {
         type="button"
         loading={pullRequests.watchPending}
         tooltip={t("Wake this chat when the checks finish")}
-        startIcon={<Eye className="icon-sm" strokeWidth={1.75} />}
+        startIcon={<Eye className="icon-sm" strokeWidth={1.5} />}
         onClick={() => pullRequests.setWatching(link.id, true)}
       >
         {t("Watch")}

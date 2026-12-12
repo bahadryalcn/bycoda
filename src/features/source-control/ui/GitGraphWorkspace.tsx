@@ -26,7 +26,17 @@ import {
   type GitFileDiffKind,
   type GitHistoryCommit,
 } from "../../../platform/tauri/fs";
-import { GitBranch, PanelLeft, MoreHorizontal } from "../../../shared/ui/icons";
+import {
+  Archive,
+  ArrowDown,
+  ArrowDownCircle,
+  CloudUpload,
+  GitBranch,
+  Minus,
+  MoreHorizontal,
+  PanelLeft,
+  Plus,
+} from "../../../shared/ui/icons";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
@@ -375,7 +385,7 @@ export function GitGraphWorkspace({
             aria-pressed={railVisible}
             onClick={() => setRail(!railVisible)}
           >
-            <PanelLeft className="icon-md" />
+            <PanelLeft className="icon-sm" strokeWidth={1.5} />
           </Button>
         }
         titleAs="div"
@@ -421,12 +431,12 @@ export function GitGraphWorkspace({
               disabledReason={!supported || busy ? hostReason : undefined}
               onClick={(event) => setActionAnchor(actionAnchor ? null : event.currentTarget)}
             >
-              <MoreHorizontal className="icon-md" />
+              <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
             </Button>
           </>
         }
       >
-        <GitBranch className="icon-md shrink-0" tone="accent" />
+        <GitBranch className="icon-sm shrink-0" tone="accent" strokeWidth={1.5} />
         <Text
           as="span"
           size="caption"
@@ -451,6 +461,7 @@ export function GitGraphWorkspace({
               kind: "item",
               id: "stage",
               label: t("Stage all changes"),
+              icon: <Plus className="icon-sm" strokeWidth={1.5} />,
               disabled:
                 !!busy ||
                 !index.data?.files.some((file) => file.unstaged) ||
@@ -460,6 +471,7 @@ export function GitGraphWorkspace({
               kind: "item",
               id: "unstage",
               label: t("Unstage All Changes"),
+              icon: <Minus className="icon-sm" strokeWidth={1.5} />,
               disabled: !!busy || !index.data?.files.some((file) => file.staged),
             },
             { kind: "sep" },
@@ -467,6 +479,7 @@ export function GitGraphWorkspace({
               kind: "item",
               id: "stash",
               label: t("Stash"),
+              icon: <Archive className="icon-sm" strokeWidth={1.5} />,
               disabled: !!busy || !index.data?.files.length || !!index.data?.conflicts?.length,
             },
             { kind: "sep" },
@@ -476,6 +489,14 @@ export function GitGraphWorkspace({
                 kind: "item" as const,
                 id,
                 label: syncActions[id].label,
+                icon:
+                  id === "fetch" ? (
+                    <ArrowDownCircle className="icon-sm" strokeWidth={1.5} />
+                  ) : id === "pull" ? (
+                    <ArrowDown className="icon-sm" strokeWidth={1.5} />
+                  ) : (
+                    <CloudUpload className="icon-sm" strokeWidth={1.5} />
+                  ),
                 disabled: syncActions[id].disabled,
               })),
           ]}

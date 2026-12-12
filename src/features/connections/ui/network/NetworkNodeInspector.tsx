@@ -63,8 +63,6 @@ export type NetworkNodeInspectorProps = {
   machines: readonly RemoteMachine[];
   onClose: () => void;
   busy?: boolean;
-  /** Optional Windows Public Wi-Fi or firewall hint for the local computer. */
-  localNetworkHint?: string;
   /** Current copyable `bycoda://connect/v1/...` link for this computer, if generated. */
   localConnectScheme?: LocalConnectSchemeState | null;
   localConnectSchemeLoading?: boolean;
@@ -140,75 +138,42 @@ function useCountdown(expiresAt?: string): number | null {
 
 function LocalComputerInspector({
   node,
-  busy,
-  localNetworkHint,
   localConnectScheme,
   localConnectSchemeLoading,
   localConnectSchemeError,
   onGenerateConnectScheme,
-  onPairPhone,
-  onSyncNow,
-  onRemoveMachine,
-  version,
 }: {
   node: MeshComputerNode;
-  busy: boolean;
-  localNetworkHint?: string;
   localConnectScheme?: LocalConnectSchemeState | null;
   localConnectSchemeLoading?: boolean;
   localConnectSchemeError?: ConnectSchemeFeedback;
   onGenerateConnectScheme?: () => void;
-  onPairPhone?: (machine: RemoteMachine) => void;
-  onSyncNow?: (machine: RemoteMachine) => void;
-  onRemoveMachine?: (machine: RemoteMachine) => void;
-  version?: string;
 }) {
   const remaining = useCountdown(localConnectScheme?.expiresAt);
   const expired = remaining !== null && remaining <= 0;
 
   return (
     <>
-      <div className="network-inspector-inline">
-        <Text size="caption" tone="muted">
-          {version ? `${t("Local Host")} · ${version}` : t("Local Host running on this computer")}
-        </Text>
-        {onPairPhone ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="secondary"
-            onClick={() => onPairPhone(node.machine)}
-          >
-            {t("Pair phone")}
-          </Button>
-        ) : null}
-        {onRemoveMachine ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            tone="danger"
-            disabled={busy}
-            disabledReason={busy ? t("Wait for the current action to finish.") : undefined}
-            onClick={() => onRemoveMachine(node.machine)}
-          >
-            {t("Remove")}
-          </Button>
-        ) : null}
-      </div>
-
-      {onSyncNow ? (
-        <ConnectionSyncLine machineId={node.machine.id} onSyncNow={() => onSyncNow(node.machine)} />
-      ) : null}
-
-      {localNetworkHint ? <Alert tone="warning">{localNetworkHint}</Alert> : null}
-
       {onGenerateConnectScheme || localConnectScheme ? (
         <div className="network-inspector-section">
-          <div className="network-inspector-header">
-            <Text size="secondary" weight="medium" tone="primary">
-              {t("Connect link for another computer")}
-            </Text>
+          <Text size="secondary" weight="medium" tone="primary">
+            {t("Connect link for another computer")}
+          </Text>
+          <div className="connections-connect-link">
+            {localConnectScheme ? (
+              <>
+                <Text as="div" size="caption" truncate className="min-w-0 flex-1">
+                  <Code>{localConnectScheme.url}</Code>
+                </Text>
+                <CopyButton
+                  size="xs"
+                  label={t("Copy link")}
+                  text={localConnectScheme.url}
+                  resetKeys={[localConnectScheme.url]}
+                  disabled={expired}
+                />
+              </>
+            ) : null}
             {onGenerateConnectScheme ? (
               <Button
                 type="button"
@@ -221,32 +186,12 @@ function LocalComputerInspector({
                 {localConnectScheme ? t("Refresh") : t("Generate")}
               </Button>
             ) : null}
+            {remaining !== null ? (
+              <Text size="caption" tone={expired ? "warning" : "muted"}>
+                {expired ? t("Expired") : t("{p0}s left", { p0: remaining })}
+              </Text>
+            ) : null}
           </div>
-          {localConnectScheme ? (
-            <div className="network-inspector-inline">
-              <OverflowTooltip label={localConnectScheme.url}>
-                <Text as="div" size="caption" truncate className="min-w-0 flex-1">
-                  <Code>{localConnectScheme.url}</Code>
-                </Text>
-              </OverflowTooltip>
-              <CopyButton
-                size="xs"
-                label={t("Copy link")}
-                text={localConnectScheme.url}
-                resetKeys={[localConnectScheme.url]}
-                disabled={expired}
-              />
-              {remaining !== null ? (
-                <Text size="caption" tone={expired ? "warning" : "muted"}>
-                  {expired ? t("Expired") : t("{p0}s left", { p0: remaining })}
-                </Text>
-              ) : null}
-            </div>
-          ) : (
-            <Text size="caption" tone="muted">
-              {t("Generate a one-time bycoda://connect link to pair another desktop directly.")}
-            </Text>
-          )}
           {localConnectSchemeError ? (
             <InlineError details={localConnectSchemeError.details}>
               {localConnectSchemeError.title}
@@ -853,7 +798,6 @@ export function NetworkNodeInspector({
   machines,
   onClose,
   busy = false,
-  localNetworkHint,
   localConnectScheme,
   localConnectSchemeLoading,
   localConnectSchemeError,
@@ -907,7 +851,9 @@ export function NetworkNodeInspector({
   const headerStatusLabel =
     node.kind === "computer"
       ? node.isLocal
-        ? t("This computer")
+        ? node.name === t("This computer")
+          ? t("Local Host")
+          : t("This computer")
         : node.subtitle
       : node.kind === "phone"
         ? node.overallState === "active"
@@ -944,33 +890,45 @@ export function NetworkNodeInspector({
                 {version}
               </Text>
             ) : null}
+            {node.kind === "computer" && node.isLocal && onSyncNow ? (
+              <ConnectionSyncLine
+                machineId={node.machine.id}
+                onSyncNow={() => onSyncNow(node.machine)}
+              />
+            ) : null}
           </div>
-          <Button
-            type="button"
-            iconOnly
-            size="sm"
-            variant="ghost"
-            label={t("Close inspector")}
-            onClick={onClose}
-          >
-            <X aria-hidden="true" className="icon-sm" />
-          </Button>
+          <div className="network-inspector-actions">
+            {node.kind === "computer" && node.isLocal && onPairPhone ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={() => onPairPhone(node.machine)}
+              >
+                {t("Pair phone")}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              iconOnly
+              size="sm"
+              variant="ghost"
+              label={t("Close inspector")}
+              onClick={onClose}
+            >
+              <X aria-hidden="true" className="icon-sm" />
+            </Button>
+          </div>
         </div>
 
         {connectionNotice ? <InlineMessage tone="warning">{connectionNotice}</InlineMessage> : null}
         {node.kind === "computer" && node.isLocal ? (
           <LocalComputerInspector
             node={node}
-            busy={busy}
-            localNetworkHint={localNetworkHint}
             localConnectScheme={localConnectScheme}
             localConnectSchemeLoading={localConnectSchemeLoading}
             localConnectSchemeError={localConnectSchemeError}
             onGenerateConnectScheme={onGenerateConnectScheme}
-            onPairPhone={onPairPhone}
-            onSyncNow={onSyncNow}
-            onRemoveMachine={onRemoveMachine}
-            version={version}
           />
         ) : null}
 

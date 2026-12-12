@@ -200,18 +200,17 @@ it("moves a rail section with Alt+Arrow and its menu, announcing the section by 
       [...container.querySelectorAll<HTMLElement>("[data-rail-section-header]")].find((node) =>
         node.textContent?.trim().startsWith(name),
       )!;
-    const order = () =>
-      loadRailSectionOrder().filter((id) => ["pinned", "groups", "projects"].includes(id));
-    expect(order()).toEqual(["pinned", "groups", "projects"]);
+    const order = () => loadRailSectionOrder().filter((id) => ["pinned", "projects"].includes(id));
+    expect(order()).toEqual(["pinned", "projects"]);
     const event = altArrow(header("Pinned"), "ArrowDown");
     expect(event.defaultPrevented).toBe(true);
-    expect(order()).toEqual(["groups", "pinned", "projects"]);
+    expect(order()).toEqual(["projects", "pinned"]);
     expect(document.querySelector("[data-drag-announcer]")?.textContent).toBe(
-      "Moved Pinned to position 2 of 3",
+      "Moved Pinned to position 2 of 2",
     );
     // The section menu goes through the same move and announcement.
     act(() => {
-      header("Projects").dispatchEvent(
+      header("Pinned").dispatchEvent(
         new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 8, clientY: 8 }),
       );
     });
@@ -219,9 +218,9 @@ it("moves a rail section with Alt+Arrow and its menu, announcing the section by 
       (node) => node.textContent?.trim() === "Move section up",
     )!;
     act(() => up.click());
-    expect(order()).toEqual(["groups", "projects", "pinned"]);
+    expect(order()).toEqual(["pinned", "projects"]);
     expect(document.querySelector("[data-drag-announcer]")?.textContent).toBe(
-      "Moved Projects to position 2 of 3",
+      "Moved Pinned to position 1 of 2",
     );
   });
 });

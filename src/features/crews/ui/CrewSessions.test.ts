@@ -256,7 +256,10 @@ it("names the machine and action of a failed crew action and clears it once the 
 it("renders the work manager inline without a modal", async () => {
   await renderManager({ error: null });
   expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-  expect(document.body.textContent).toContain("Loading crews…");
+  // The skeleton announces itself once the shared loading delay has passed.
+  await vi.waitFor(() =>
+    expect(document.body.querySelector('[aria-label="Loading crews…"]')).not.toBeNull(),
+  );
 });
 
 it("shows a clean sidebar message for RPC_WS_REMOTE Host read failed with raw text behind one Details trigger", async () => {

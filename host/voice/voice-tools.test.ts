@@ -543,7 +543,105 @@ describe("voice tool gateway", () => {
     expect(() => validateVoiceToolList({ projectId: "project-a" })).not.toThrow();
     expect(() => validateVoiceToolList({ threadId: "thread-a" })).not.toThrow();
     expect(() => validateVoiceToolList({})).toThrow(/verified project/);
+    expect(() => validateVoiceToolList({ threadId: "thread-a", sessionId: "session-a" })).toThrow(
+      /verified project/,
+    );
     expect(() => validateVoiceToolList({ projectId: "project-a", principal: "owner" })).toThrow();
+  });
+
+  it("propagates envelope requestId/operationId for new conversation operations without touching prior-receipt lookups", () => {
+    const launch = parseVoiceToolCall({
+      threadId: "room-a",
+      family: "conversation",
+      action: "desktop.launch",
+      requestId: "launch-1",
+      input: { app: "chrome" },
+    });
+    expect(launch.input).toEqual({ app: "chrome", requestId: "launch-1" });
+
+    const mcpCall = parseVoiceToolCall({
+      threadId: "room-a",
+      family: "conversation",
+      action: "mcp.tools.call",
+      requestId: "mcp-1",
+      input: { server: "github", tool: "list_issues", arguments: {} },
+    });
+    expect(mcpCall.input).toEqual({
+      server: "github",
+      tool: "list_issues",
+      arguments: {},
+      requestId: "mcp-1",
+    });
+
+    const serverRemove = parseVoiceToolCall({
+      threadId: "room-a",
+      family: "conversation",
+      action: "servers.ssh.remove",
+      requestId: "srv-remove-1",
+      input: { id: "saved-server", expectedInventoryRevision: "a".repeat(64) },
+    });
+    expect(serverRemove.input).toEqual({
+      id: "saved-server",
+      expectedInventoryRevision: "a".repeat(64),
+      operationId: "srv-remove-1",
+    });
+
+    // Prior-receipt lookups and cancellations must never inherit the current call's requestId.
+    for (const [action, input] of [
+      ["inbox.result", {}],
+      ["remote.result", {}],
+      ["commands.run.status", {}],
+      ["commands.run.cancel", {}],
+      ["servers.ssh.status", {}],
+      ["servers.ssh.cancel", {}],
+      ["crews.resolve", { runId: "run-1" }],
+    ] as const) {
+      expect(() =>
+        parseVoiceToolCall({
+          threadId: "room-a",
+          projectId: action === "crews.resolve" ? "project-a" : undefined,
+          family: "conversation",
+          action,
+          requestId: "new-envelope-id",
+          input,
+        }),
+      ).toThrow(/Missing requestId/);
+    }
+  });
+
+  it("validates focused coding-session calls against the session schema (terminals.create and Room-only rejection)", () => {
+    const terminal = parseVoiceToolCall({
+      projectId: "project-a",
+      sessionId: "session-a",
+      family: "conversation",
+      action: "terminals.create",
+      requestId: "term-1",
+      input: {},
+    });
+    expect(terminal.input).toEqual({ requestId: "term-1" });
+
+    // Room-only actions cannot run under a focused coding session.
+    expect(() =>
+      parseVoiceToolCall({
+        projectId: "project-a",
+        sessionId: "session-a",
+        family: "conversation",
+        action: "files.roots",
+        requestId: "roots-1",
+        input: {},
+      }),
+    ).toThrow(/Room source/);
+  });
+
+  it("rejects projectless social actions without an explicit accountId before dispatch", () => {
+    expect(() =>
+      parseVoiceToolCall({
+        threadId: "room-a",
+        family: "social",
+        action: "inbox.list",
+        input: {},
+      }),
+    ).toThrowError(expect.objectContaining({ code: "VOICE_TOOL_INVALID_PARAMS", preEffect: true }));
   });
 
   it("refuses missing session, unknown family/action and protected envelope fields", () => {

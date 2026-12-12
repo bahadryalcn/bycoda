@@ -67,6 +67,8 @@ export function AccountExternalLink({ url, label }: { url: string; label: string
           </InlineError>
           <Text wrap="anywhere">{url}</Text>
           <Button
+            variant="secondary"
+            size="sm"
             disabled={pending !== null}
             disabledReason={
               pending !== null ? t("Wait for the current operation to finish") : undefined

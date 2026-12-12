@@ -2,6 +2,9 @@
 
 Crews connect a coordinator conversation to independently addressable specialist and reviewer conversations. The host task scheduler runs assignments and retains their state when a desktop window closes.
 
+In **Workflows › Crews**, search by team name, then filter by status. Counts reflect
+the search. An active team can also appear under **Needs attention** when a run needs input.
+
 The Crew list and history retry brief Host interruptions while retaining loaded
 work. A sustained interruption shows Retry. A denied read appears immediately.
 
@@ -201,6 +204,12 @@ team…** to add them all to one team. When a change would make a crew invalid, 
 option is disabled and shows the reason; in a bulk add, each skipped member is
 listed with its reason.
 
+In **New member**, type a name or open **Suggested roles** to fill it from the
+selected role's presets. A preset changes only the name. Write instructions in
+the composer and use the controls below them to change the role or model.
+On hosts with automatic model selection, open the model chip for routing,
+fixed models and the link to model settings.
+
 The crew editor is one autosaving page. Beside the crew name sit the look button
 (it opens the look picker) and the **Access** chip; when creating, choose **This
 project** or **All projects** (All projects means projects on the same host).
@@ -211,7 +220,8 @@ access support hide it and run work supervised.
 **Members** groups the roster by coordinator, specialists, reviewer and advisors.
 Each row has the name and groups, the model (a picker for a fixed model, otherwise
 the model summary, which expands the row) and a remove button. Select a row to
-edit it: name, **Role**, model, instructions, library link and **More options**.
+edit its name, **Role**, model, instructions, library link and **More options**.
+While the row is open its model control moves into the composer.
 **Add members** opens the searchable library or a new-member form; an empty crew
 also offers **Use starter roster**. Unfinished additions are kept when you go back
 and return, until you add them or choose **Discard draft**. A valid crew has one

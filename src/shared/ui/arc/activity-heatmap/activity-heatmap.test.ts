@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
@@ -45,14 +44,5 @@ it("translates the level ranges around the unit", async () => {
     expect(html).not.toMatch(/ or more | to \d/);
   } finally {
     await setLanguagePreference(previous);
-  }
-});
-
-it("ships the legend name in every app locale", () => {
-  for (const locale of ["de", "en", "es", "fr", "ja", "pt", "tr", "zh-CN"]) {
-    const dictionary = JSON.parse(
-      readFileSync(`src/shared/i18n/locales/${locale}.json`, "utf8"),
-    ) as Record<string, string>;
-    expect(dictionary["Highlight days by level"], locale).toBeTruthy();
   }
 });

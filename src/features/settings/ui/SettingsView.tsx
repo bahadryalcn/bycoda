@@ -6,14 +6,14 @@ import type { BackgroundSessionTarget } from "../../tasks";
 import { Button } from "../../../shared/ui/Button";
 import { shouldHandleGlobalEscape } from "../../../shared/ui/overlay";
 import { Heading } from "../../../shared/ui/Heading";
-import { PaneHeader } from "../../../shared/ui/PaneHeader";
+import { SettingsPageHeader } from "./SettingsLoadingSurface";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { t, useLocale } from "../../../shared/i18n";
 import { observeResize } from "../../../shared/lib/observeResize";
 import { ConnectionsSettings } from "../../connections/public/ConnectionsSettings";
-import { ArrowLeft, Maximize2, Minimize2, RotateCcw } from "../../../shared/ui/icons";
+import { Maximize2, Minimize2, RotateCcw } from "../../../shared/ui/icons";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import "./BycodaSettings.css";
 import { AccountScreen } from "../../account";
@@ -22,10 +22,8 @@ import { SettingsAccountRow, accountRowId, navigationGroups } from "./SettingsAc
 import { SecretsSettings } from "../../secrets";
 import { McpSettings } from "./McpSettings";
 import { GroupLockSettings } from "../../group-lock/ui/GroupLockSettings";
-import { WindowControls } from "../../../app/shell/WindowControls";
 import { SETTINGS_SECTION_ICONS } from "../../../app/shell/SettingsRail";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import { IS_MAC } from "../../../platform/tauri/platform";
 import { type RecentProject } from "../../projects";
 import type { SessionSummary, Session } from "../../sessions";
 import {
@@ -345,6 +343,32 @@ export function SettingsView({
     return () => window.removeEventListener("keydown", onKey);
   }, [embedded]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Opens the page-bar search from `/` or Ctrl/Cmd+F so any setting is one keystroke away.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const find = (event.ctrlKey || event.metaKey) && !event.altKey && event.key === "f";
+      const slash = event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (!find && !slash) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      // `/` is a character wherever text is being typed; Ctrl+F stays the browser's inside the editors.
+      if (
+        target?.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")
+      )
+        return;
+      const root = panelRef.current?.querySelector(".settings-page-bar .settings-search");
+      if (!root) return;
+      const field = root.querySelector<HTMLInputElement>("input");
+      const trigger = root.querySelector<HTMLButtonElement>("button:not([hidden])");
+      if (!field && !trigger) return;
+      event.preventDefault();
+      if (trigger) trigger.click();
+      else field?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // One header row per page: identity on the left, 28px ghost icon actions on the right.
   const pageBar = (
     <header
@@ -401,7 +425,7 @@ export function SettingsView({
                 });
               }}
             >
-              <RotateCcw aria-hidden className="icon-sm" strokeWidth={1.75} />
+              <RotateCcw aria-hidden className="icon-sm" strokeWidth={1.5} />
             </Button>
           ) : null}
           {onToggleMaximize ? (
@@ -414,9 +438,9 @@ export function SettingsView({
               onClick={onToggleMaximize}
             >
               {maximized ? (
-                <Minimize2 aria-hidden="true" className="icon-sm" strokeWidth={1.75} />
+                <Minimize2 aria-hidden="true" className="icon-sm" strokeWidth={1.5} />
               ) : (
-                <Maximize2 aria-hidden="true" className="icon-sm" strokeWidth={1.75} />
+                <Maximize2 aria-hidden="true" className="icon-sm" strokeWidth={1.5} />
               )}
             </Button>
           ) : null}
@@ -440,30 +464,7 @@ export function SettingsView({
         "bycoda-settings bycoda-settings-workbench flex min-h-0 min-w-0 flex-1 flex-col",
       )}
     >
-      {embedded ? null : (
-        <PaneHeader
-          className="bycoda-settings-titlebar shrink-0 select-none"
-          dragRegion
-          chromeInset={!besideRail}
-          leading={
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              onClick={onClose}
-              aria-label={t("Back to workspace")}
-              tooltip={t("Back to workspace")}
-              tooltipWhen="overflow"
-            >
-              <ArrowLeft aria-hidden="true" strokeWidth={1.75} />
-              <Text size="inherit" tone="inherit" truncate>
-                {t("Back to workspace")}
-              </Text>
-            </Button>
-          }
-          trailing={IS_MAC ? null : <WindowControls />}
-        />
-      )}
+      {embedded ? null : <SettingsPageHeader besideRail={besideRail} onClose={onClose} />}
 
       <div className="bycoda-settings-body">
         <Tabs
@@ -508,6 +509,7 @@ export function SettingsView({
                         value={category.id}
                         align="start"
                         fullWidth
+                        textSize="secondary"
                         tooltip={category.label}
                         tooltipWhen="overflow"
                         ref={(node) => {
@@ -518,7 +520,7 @@ export function SettingsView({
                         controls={panelId}
                         disabled={!onSelectSection && category.id !== section}
                         data-category-group={category.group}
-                        icon={<Icon aria-hidden className="icon-sm" strokeWidth={1.75} />}
+                        icon={<Icon aria-hidden className="icon-sm" strokeWidth={1.5} />}
                       >
                         <Text size="inherit" tone="inherit" truncate>
                           {category.label}

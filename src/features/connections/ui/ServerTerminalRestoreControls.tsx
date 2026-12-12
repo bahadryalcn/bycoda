@@ -2,6 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { useId, useState } from "react";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Switch } from "../../../shared/ui/Switch";
+import { Spinner } from "../../../shared/ui/Spinner";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { t } from "../../../shared/i18n";
@@ -81,6 +82,7 @@ export function ServerTerminalRestoreControls({
   };
   if (!state.owner) return null;
   const hasPending = state.pending.length > 0;
+  const saving = state.saveStatus === "saving";
   return (
     <Text
       as="section"
@@ -92,6 +94,7 @@ export function ServerTerminalRestoreControls({
       {/* The collapsible section exists only while tabs wait for a decision; otherwise just the Remember toggle stays reachable. */}
       {hasPending ? (
         <SectionLabel
+          size="secondary"
           collapsible
           expanded={expanded}
           onExpandedChange={setExpanded}
@@ -109,7 +112,16 @@ export function ServerTerminalRestoreControls({
       >
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Switch
-            label={t("Remember saved SSH tabs")}
+            label={
+              <span className="inline-flex items-center gap-1">
+                {t("Remember saved SSH tabs")}
+                <span className="icon-xs inline-grid shrink-0 place-items-center">
+                  {saving ? <Spinner size="xs" /> : null}
+                </span>
+              </span>
+            }
+            labelText={{ size: "secondary" }}
+            aria-busy={saving || undefined}
             checked={state.restore?.enabled === true}
             disabled={!state.initialized}
             onCheckedChange={(checked) => serverTerminalRestoreState.setEnabled(checked, openTabs)}

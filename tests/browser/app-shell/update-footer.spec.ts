@@ -206,30 +206,6 @@ test("GitHub dismissal is scoped to a version", async ({ page }) => {
   await expect(page.getByRole("button", { name: "View bycoda on GitHub" })).toBeVisible();
 });
 
-test("installed notice survives reload and reading notes, closes persistently, then returns for the next install", async ({
-  page,
-}) => {
-  await page.goto(route);
-  const notice = page.getByRole("button", {
-    name: `What's new in ${appVersion}`,
-    exact: true,
-  });
-  await expect(notice).toBeVisible();
-  await notice.click();
-  await expect(page.locator("[data-fixture-notes]")).toHaveText(appVersion);
-  await expect(notice).toBeVisible();
-  await page.reload();
-  await expect(notice).toBeVisible();
-  await page.getByRole("button", { name: "Dismiss update notification" }).click();
-  await expect(notice).toHaveCount(0);
-  await page.reload();
-  await expect(notice).toHaveCount(0);
-  await page.goto(`${route}?install=${nextVersion}`);
-  await expect(
-    page.getByRole("button", { name: `What's new in ${nextVersion}`, exact: true }),
-  ).toBeVisible();
-});
-
 test("captures both themes and widths with disabled and pending shared actions", async ({
   page,
 }) => {
@@ -282,86 +258,6 @@ test("captures both themes and widths with disabled and pending shared actions",
   await page.screenshot({ path: `${captureRoot}/footer-dark-1280-normal-motion.png` });
 });
 
-test("installed update stays on one row with a corner dismiss action", async ({ page }) => {
-  const capture = "temp/verification/whats-new-footer";
-  mkdirSync(capture, { recursive: true });
-  writeFileSync(
-    `${capture}/README.md`,
-    "# Installed update notice\n\nChromium account footer with a seeded update, real quick settings, and mocked account and voice state.\n",
-  );
-  // An update that is waiting takes the footer slot of the installed notice, so this row is
-  // measured with no pending update.
-  await page.addInitScript(() => {
-    const internals = (
-      window as unknown as {
-        __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> };
-      }
-    ).__TAURI_INTERNALS__;
-    const invoke = internals.invoke;
-    internals.invoke = (command, args) =>
-      command === "app_update_check" ? Promise.resolve(null) : invoke(command, args);
-  });
-  await page.goto(`${route}?account&installed-notice`);
-  const rail = page.locator("[data-account-fixture-rail]");
-  const footer = rail.locator("[data-sidebar-account-footer]");
-  const notice = footer.getByRole("button", { name: `What's new in ${appVersion}`, exact: true });
-  const dismiss = footer.getByRole("button", { name: "Dismiss update notification" });
-  const settings = footer.getByRole("button", { name: "Settings", exact: true });
-  const voice = footer.getByRole("button", { name: "Talk to Emir", exact: true });
-  const notifications = footer.getByRole("button", { name: "Notifications", exact: true });
-  await expect(notice).toBeVisible();
-  await expect(dismiss).toBeVisible();
-  await expect(voice).toBeVisible();
-  for (const theme of ["light", "dark"]) {
-    await page.evaluate(
-      (light) => document.documentElement.classList.toggle("theme-light", light),
-      theme === "light",
-    );
-    for (const [viewportWidth, railWidth] of [
-      [1280, 380],
-      [800, 280],
-    ]) {
-      await page.setViewportSize({ width: viewportWidth, height: 800 });
-      await rail.evaluate((element, width) => (element.style.inlineSize = `${width}px`), railWidth);
-      await page.mouse.move(viewportWidth - 10, 10);
-      await footer.screenshot({
-        path: `${capture}/${theme}-${viewportWidth}.png`,
-      });
-      await expect(notice).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      const centerY = (box: { y: number; height: number }) => box.y + box.height / 2;
-      const bounds = async () =>
-        Promise.all(
-          [voice, notice, notifications, settings].map(
-            async (button) => (await button.boundingBox())!,
-          ),
-        );
-      const resting = await bounds();
-      for (const box of resting)
-        expect(Math.abs(centerY(box) - centerY(resting[1]))).toBeLessThan(2);
-      const close = (await dismiss.boundingBox())!;
-      const book = (await notice.locator("svg").boundingBox())!;
-      const cross = (await dismiss.locator("svg").boundingBox())!;
-      expect(centerY(cross)).toBeCloseTo(book.y, 0);
-      expect(
-        Math.abs(close.x + close.width / 2 - (resting[1].x + resting[1].width)),
-      ).toBeLessThanOrEqual(2);
-      expect(Math.abs(cross.x + cross.width / 2 - (book.x + book.width))).toBeLessThanOrEqual(4);
-      expect(close.x).toBeGreaterThan(resting[1].x + resting[1].width / 2);
-      await notice.hover();
-      // The icon-only button is named by its label; a tooltip would only repeat it.
-      await expect(page.getByRole("tooltip")).toHaveCount(0);
-      expect(await bounds()).toEqual(resting);
-    }
-  }
-  await expect(notice.locator("svg.lucide-book-open")).toBeVisible();
-  await notice.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.locator("[data-fixture-notes]")).toHaveText(appVersion);
-  await dismiss.click();
-  await expect(notice).toHaveCount(0);
-  await expect(settings).toBeVisible();
-});
-
 test("compact account rail preserves its width, standard targets and action order", async ({
   page,
 }) => {
@@ -369,13 +265,13 @@ test("compact account rail preserves its width, standard targets and action orde
   const rail = page.locator("[data-account-fixture-rail]");
   const footer = rail.locator("[data-sidebar-account-footer]");
   await expect(footer.getByRole("button", { name: "Talk to Emir", exact: true })).toBeVisible();
-  await expect(footer.locator("[data-account-menu-trigger]")).toBeVisible();
+  await expect(footer.locator("[data-account-menu-trigger]")).toHaveCount(0);
   expect((await rail.boundingBox())!.width).toBe(56);
   const top = rail.getByRole("navigation", { name: "Workspace tools" });
   for (const button of await top.getByRole("button").all()) {
     expect((await button.boundingBox())!.height).toBe(28);
     const icon = button.locator("svg").first();
-    expect((await icon.boundingBox())!.width).toBe(14);
+    expect((await icon.boundingBox())!.width).toBe(16);
   }
   for (const button of await footer.getByRole("button").all()) {
     expect((await button.boundingBox())!.height).toBe(28);
@@ -383,12 +279,7 @@ test("compact account rail preserves its width, standard targets and action orde
   const order = await footer
     .getByRole("button", { includeHidden: true })
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
-  expect(order).toEqual([
-    "Talk to Emir",
-    `Update to ${nextVersion}`,
-    "Settings",
-    expect.stringMatching(/^Account: Guest\./),
-  ]);
+  expect(order).toEqual(["Talk to Emir", `Update to ${nextVersion}`, "Settings"]);
   const bounds = (await rail.boundingBox())!;
   for (const button of await footer.getByRole("button").all()) {
     const box = (await button.boundingBox())!;
@@ -669,7 +560,7 @@ test("captures account rail and footer in both themes and widths", async ({ page
   for (const compact of [true, false]) {
     await page.goto(`${route}?account${compact ? "&compact" : ""}`);
     await expect(page.getByRole("button", { name: "Talk to Emir", exact: true })).toBeVisible();
-    await expect(page.locator("[data-account-menu-trigger]")).toBeVisible();
+    await expect(page.locator("[data-account-menu-trigger]")).toHaveCount(0);
     for (const theme of ["light", "dark"]) {
       await page.evaluate(
         (light) => document.documentElement.classList.toggle("theme-light", light),
@@ -697,7 +588,7 @@ test("narrow expanded footer retains every action with a long assistant name", a
   const rail = page.locator("[data-account-fixture-rail]");
   const footer = rail.locator("[data-sidebar-account-footer]");
   await expect(footer.getByRole("button", { name: `Talk to ${name}`, exact: true })).toBeVisible();
-  await expect(footer.locator("[data-account-menu-trigger]")).toBeVisible();
+  await expect(footer.locator("[data-account-menu-trigger]")).toHaveCount(0);
   expect((await rail.boundingBox())!.width).toBe(200);
   const update = footer.getByRole("button", { name: `Update to ${nextVersion}`, exact: true });
   await update.hover();

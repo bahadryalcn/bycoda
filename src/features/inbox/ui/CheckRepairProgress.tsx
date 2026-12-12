@@ -340,7 +340,7 @@ function StatusIcon({ state }: { state: RepairState }) {
       size="xs"
       tone={color}
       aria-hidden="true"
-      icon={Icon === "spinner" ? <Spinner size="sm" /> : <Icon strokeWidth={1.75} />}
+      icon={Icon === "spinner" ? <Spinner size="sm" /> : <Icon strokeWidth={1.5} />}
     />
   );
 }
@@ -353,7 +353,7 @@ export function CheckRepairStatus({ item }: { item: RepairItem }) {
       size="xs"
       tone={status.color}
       appearance="subtle"
-      icon={status.Icon === "spinner" ? <Spinner size="sm" /> : <status.Icon strokeWidth={1.75} />}
+      icon={status.Icon === "spinner" ? <Spinner size="sm" /> : <status.Icon strokeWidth={1.5} />}
       data-repair-status
     >
       {status.label}
@@ -522,7 +522,7 @@ export function CheckRepairProgress({
   const lead = repairPriority.find((state) => totals.has(state))!;
   return (
     <>
-      <div className="space-y-2" aria-label={t("Repair progress")}>
+      <section className="space-y-2" aria-label={t("Repair progress")}>
         {groups.map((group) => (
           <RepairCard
             key={group.sessionId}
@@ -532,7 +532,7 @@ export function CheckRepairProgress({
             onShowCheck={onShowCheck}
           />
         ))}
-      </div>
+      </section>
       <LiveText className="sr-only" text={states[lead].count(formatNumber(totals.get(lead)!))} />
     </>
   );

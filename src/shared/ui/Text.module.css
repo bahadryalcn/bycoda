@@ -86,6 +86,9 @@
 .text[data-weight="medium"] {
   font-weight: 500;
 }
+.text[data-weight="semibold"] {
+  font-weight: 600;
+}
 
 /* One line with an ellipsis. */
 .text[data-truncate] {

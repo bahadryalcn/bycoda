@@ -712,6 +712,7 @@ function Fixture() {
           }}
           onOpenProject={() => {}}
           onOpenSettings={() => {}}
+          onOrganizeWithAi={params.has("session-toolbar") ? () => {} : undefined}
           onNew={() => {
             setCreatedProject(projectCwd);
             setCreateCount((count) => count + 1);

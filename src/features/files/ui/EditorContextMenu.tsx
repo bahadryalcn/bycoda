@@ -7,6 +7,17 @@ import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
 import { copyAsyncWithFeedback } from "./clipboard";
 import { createEditorContextMenuItem } from "./editorContextMenuItem";
 import { ContextMenu, type ContextMenuItem } from "../../../shared/ui/ContextMenu";
+import {
+  Copy,
+  CornerDownRight,
+  CursorMagicSelection,
+  MessageSquarePlus,
+  Save,
+  Search,
+  SquarePlus,
+  Undo2,
+  WandSparkles,
+} from "../../../shared/ui/icons";
 import { usePlatform } from "../../../shared/ui/shortcut";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
 import { editorCodeSelection, formatEditorSelectionCitation } from "../model/editorSelection";
@@ -49,19 +60,84 @@ export function EditorContextMenu({
   const selection = editorCodeSelection(view.state, path);
   const hasSelection = view.state.selection.ranges.some((range) => !range.empty);
   const items: ContextMenuItem[] = [
-    item("undo", t("Undo"), !writable() || sharedUndoDepth(view) === 0, "Mod+Z"),
-    item("redo", t("Redo"), !writable() || sharedRedoDepth(view) === 0, "Mod+Shift+Z"),
+    item(
+      "undo",
+      t("Undo"),
+      !writable() || sharedUndoDepth(view) === 0,
+      "Mod+Z",
+      <Undo2 className="icon-sm" strokeWidth={1.5} />,
+    ),
+    item(
+      "redo",
+      t("Redo"),
+      !writable() || sharedRedoDepth(view) === 0,
+      "Mod+Shift+Z",
+      <Undo2 className="icon-sm -scale-x-100" strokeWidth={1.5} />,
+    ),
     { kind: "sep" },
-    item("cut", t("Cut"), !writable() || !hasSelection, "Mod+X"),
-    item("copy", t("Copy"), !hasSelection, "Mod+C"),
-    item("paste", t("Paste"), !writable(), "Mod+V"),
-    item("select", t("Select all"), false, "Mod+A"),
+    item(
+      "cut",
+      t("Cut"),
+      !writable() || !hasSelection,
+      "Mod+X",
+      <CornerDownRight className="icon-sm" strokeWidth={1.5} />,
+    ),
+    item("copy", t("Copy"), !hasSelection, "Mod+C", <Copy className="icon-sm" strokeWidth={1.5} />),
+    item(
+      "paste",
+      t("Paste"),
+      !writable(),
+      "Mod+V",
+      <SquarePlus className="icon-sm" strokeWidth={1.5} />,
+    ),
+    item(
+      "select",
+      t("Select all"),
+      false,
+      "Mod+A",
+      <CursorMagicSelection className="icon-sm" strokeWidth={1.5} />,
+    ),
     { kind: "sep" },
-    item("find", t("Find"), false, findShortcut ?? undefined),
-    ...(target.format ? [item("format", t("Format document"), !writable(), "Alt+Shift+F")] : []),
-    ...(target.save ? [item("save", t("Save"), !writable(), "Mod+S")] : []),
+    item(
+      "find",
+      t("Find"),
+      false,
+      findShortcut ?? undefined,
+      <Search className="icon-sm" strokeWidth={1.5} />,
+    ),
+    ...(target.format
+      ? [
+          item(
+            "format",
+            t("Format document"),
+            !writable(),
+            "Alt+Shift+F",
+            <WandSparkles className="icon-sm" strokeWidth={1.5} />,
+          ),
+        ]
+      : []),
+    ...(target.save
+      ? [
+          item(
+            "save",
+            t("Save"),
+            !writable(),
+            "Mod+S",
+            <Save className="icon-sm" strokeWidth={1.5} />,
+          ),
+        ]
+      : []),
     ...(selection
-      ? [{ kind: "sep" } as ContextMenuItem, item("chat", t("Add to chat"), false, "Mod+L")]
+      ? [
+          { kind: "sep" } as ContextMenuItem,
+          item(
+            "chat",
+            t("Add to chat"),
+            false,
+            "Mod+L",
+            <MessageSquarePlus className="icon-sm" strokeWidth={1.5} />,
+          ),
+        ]
       : []),
   ];
   const pick = async (id: string) => {

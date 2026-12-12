@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   environmentId: "host-a" as string | null,
   request: vi.fn(),
   close: vi.fn(),
+  configured: vi.fn(),
   keepAwake: undefined as
     | { supported: boolean; requested: boolean; active: boolean; error?: string }
     | undefined,
@@ -15,27 +16,13 @@ const state = vi.hoisted(() => ({
     name: "Owner assistant",
     dailyTokenBudget: 200000,
     setupComplete: false,
-    execution: null,
+    execution: null as Record<string, unknown> | null,
     autonomy: "report",
+    confirmJobs: false as boolean | undefined,
+    planApproval: "large" as string | undefined,
+    allowRoutineQuestions: false as boolean | undefined,
+    permissionLevel: undefined as string | undefined,
     voiceSetupComplete: false,
-  },
-}));
-const models = vi.hoisted(() => ({
-  available: true,
-  offered: true,
-  worker: {
-    harness: "codex" as const,
-    id: "codex:fixture-discovered-model",
-    name: "Discovered fixture model",
-    nativeId: "fixture-discovered-model",
-    settings: [
-      {
-        id: "effort",
-        label: "Effort",
-        value: "medium",
-        options: [{ value: "medium", label: "Medium" }],
-      },
-    ],
   },
 }));
 vi.mock("../../../shared/ui/settings", async () => {
@@ -54,13 +41,6 @@ vi.mock("../../../shared/ui/settings", async () => {
       createElement("section", null, createElement("h2", null, title), info, action, children),
   };
 });
-vi.mock("../../sessions/ui/modelSource", () => ({
-  useModelSource: () => ({
-    resolve: () => models.worker,
-    modelsFor: () => (models.offered ? [models.worker] : []),
-    available: () => models.available,
-  }),
-}));
 vi.mock("../model/assistantClient", () => ({
   useAssistantSnapshot: () => ({
     snapshot: {
@@ -78,45 +58,30 @@ vi.mock("../model/assistantClient", () => ({
 vi.mock("./AssistantProfileFields", () => ({
   AssistantProfileFields: ({
     section,
+    value,
     onChange,
   }: {
     section: string;
+    value: Record<string, unknown>;
     onChange: (patch: Record<string, unknown>) => void;
   }) =>
-    section === "workmode"
+    section === "identity"
       ? createElement(
           "div",
-          null,
+          { "data-section": section },
+          createElement("input", {
+            "aria-label": "Assistant name",
+            value: String(value.name ?? ""),
+            onChange: (event: { currentTarget: HTMLInputElement }) =>
+              onChange({ name: event.currentTarget.value }),
+          }),
           createElement(
             "button",
-            {
-              type: "button",
-              onClick: () =>
-                onChange({
-                  autonomy: "report",
-                  planApproval: "always",
-                  confirmJobs: true,
-                  allowRoutineQuestions: false,
-                }),
-            },
-            "Fixture only watch",
-          ),
-          createElement(
-            "button",
-            {
-              type: "button",
-              onClick: () =>
-                onChange({
-                  autonomy: "chief",
-                  planApproval: "large",
-                  confirmJobs: true,
-                  allowRoutineQuestions: true,
-                }),
-            },
-            "Fixture work and ask",
+            { type: "button", onClick: () => onChange({ name: "Renamed assistant" }) },
+            "Fixture rename",
           ),
         )
-      : null,
+      : createElement("div", { "data-section": section }),
 }));
 vi.mock("../../voice/ui/VoiceSetupSteps", () => ({
   VoiceSetupSteps: ({
@@ -158,13 +123,21 @@ const draft = (environmentId?: string) => ({
 function flushDraft() {
   window.dispatchEvent(new Event("pagehide"));
 }
-async function render(voice = false) {
-  await act(() => root.render(createElement(AssistantSetup, { onClose: state.close, voice })));
+async function render(voice = false, onConfigured = state.configured) {
+  await act(() =>
+    root.render(
+      createElement(AssistantSetup, {
+        onClose: state.close,
+        onConfigured,
+        voice,
+      }),
+    ),
+  );
   flushDraft();
 }
 function button(label: string) {
   return [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent?.trim() === label,
+    (button) => button.textContent?.trim() === label || button.getAttribute("aria-label") === label,
   )!;
 }
 // A blocked control with a reason stays focusable, so it is aria-disabled rather than disabled.
@@ -186,13 +159,19 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   state.environmentId = "host-a";
+  state.profile.name = "Owner assistant";
   state.profile.dailyTokenBudget = 200000;
   state.profile.setupComplete = false;
+  state.profile.execution = null;
+  state.profile.autonomy = "report";
+  state.profile.confirmJobs = false;
+  state.profile.planApproval = "large";
+  state.profile.allowRoutineQuestions = false;
+  state.profile.permissionLevel = undefined;
   state.keepAwake = undefined;
-  models.available = true;
-  models.offered = true;
   state.request.mockReset();
   state.close.mockReset();
+  state.configured.mockReset();
   state.request.mockImplementation(async (input) =>
     input.op === "profile.update"
       ? { profile: { ...state.profile, ...input.patch, setupComplete: true } }
@@ -234,8 +213,9 @@ it("binds an unattempted legacy draft to the observed Host and forwards reviewed
     }),
     "host-a",
   );
-  // No second dialog: a successful Start closes setup and clears the draft.
+  // No second dialog: a successful Start closes setup, notifies onConfigured and clears the draft.
   expect(state.close).toHaveBeenCalledOnce();
+  expect(state.configured).toHaveBeenCalledExactlyOnceWith({ firstSetup: true, voice: false });
   expect(document.body.textContent).not.toContain("Ready for 24/7");
   expect(localStorage.getItem(key)).toBeNull();
 });
@@ -324,6 +304,7 @@ it("adds voice to a configured assistant without rewriting the saved profile or 
     { op: "profile.update", expectedVersion: 3, patch: { voiceSetupComplete: true } },
     "host-a",
   );
+  expect(state.configured).toHaveBeenCalledExactlyOnceWith({ firstSetup: false, voice: true });
 });
 it("requires fresh voice verification when reopening a persisted Review draft", async () => {
   localStorage.setItem(key, JSON.stringify(draft("host-a")));
@@ -381,19 +362,140 @@ it("gives a completed profile with a zero budget a usable one, so quick setup ca
   await render();
   expect(JSON.parse(localStorage.getItem(key)!).patch.dailyTokenBudget).toBe(1_000_000);
 });
-it("runs core setup as one screen with the name, a preselected work mode and Start", async () => {
+it("runs core setup as one identity screen with safe starting defaults and no work-mode controls", async () => {
   await render();
   expect(document.querySelector('[aria-current="step"]')).toBeNull();
+  expect(document.querySelector('[data-section="identity"]')).not.toBeNull();
+  expect(document.querySelector('[data-section="workmode"]')).toBeNull();
   expect(document.body.textContent).not.toContain("Next");
   expect(document.body.textContent).not.toContain("Back");
   expect(blocked(button("Set up with AI"))).toBe(false);
   expect(document.querySelector("textarea")).toBeNull();
-  // "Only watch" is applied up front, so nothing blocks Start on a first setup.
+  // Safe starting defaults are applied up front without granting execution or standing permissions.
   const saved = JSON.parse(localStorage.getItem(key)!).patch;
-  expect(saved).toMatchObject({ autonomy: "report", planApproval: "always", confirmJobs: true });
+  expect(saved).toMatchObject({
+    autonomy: "report",
+    planApproval: "always",
+    confirmJobs: true,
+    allowRoutineQuestions: false,
+    execution: null,
+  });
   expect(blocked(button("Start"))).toBe(false);
-  await click("Fixture work and ask");
-  expect(JSON.parse(localStorage.getItem(key)!).patch.autonomy).toBe("chief");
+  await start();
+  expect(state.request).toHaveBeenCalledWith(
+    expect.objectContaining({
+      op: "profile.update",
+      patch: expect.objectContaining({
+        autonomy: "report",
+        planApproval: "always",
+        confirmJobs: true,
+        allowRoutineQuestions: false,
+        execution: null,
+        setupComplete: true,
+        enabled: true,
+      }),
+    }),
+    "host-a",
+  );
+  expect(state.configured).toHaveBeenCalledExactlyOnceWith({ firstSetup: true, voice: false });
+});
+it("does not silently upgrade privileges or reset pre-configured access on first setup", async () => {
+  const existingExecution = {
+    harness: "claude",
+    model: "claude:owner-worker",
+    modelSettings: { effort: "high" },
+    runtimeMode: "full-access",
+    maxRunMinutes: 45,
+  };
+  state.profile.autonomy = "chief";
+  state.profile.confirmJobs = false;
+  state.profile.planApproval = "never";
+  state.profile.allowRoutineQuestions = true;
+  state.profile.execution = existingExecution;
+  state.profile.permissionLevel = "everything";
+  await render();
+  const saved = JSON.parse(localStorage.getItem(key)!).patch;
+  expect(saved).toMatchObject({
+    autonomy: "chief",
+    confirmJobs: false,
+    planApproval: "never",
+    allowRoutineQuestions: true,
+    execution: existingExecution,
+  });
+  await start();
+  const updateCall = state.request.mock.calls.find(([input]) => input.op === "profile.update");
+  expect(updateCall?.[0].patch).toMatchObject({
+    autonomy: "chief",
+    confirmJobs: false,
+    planApproval: "never",
+    allowRoutineQuestions: true,
+    execution: existingExecution,
+  });
+  expect(Object.prototype.hasOwnProperty.call(updateCall?.[0].patch, "permissionLevel")).toBe(
+    false,
+  );
+});
+it("never overwrites current job grants when an existing user edits identity in quick setup", async () => {
+  const currentExecution = {
+    harness: "codex",
+    model: "codex:owner-worker",
+    modelSettings: { effort: "high" },
+    runtimeMode: "full-access",
+    maxRunMinutes: 45,
+  };
+  state.profile.setupComplete = true;
+  state.profile.autonomy = "chief";
+  state.profile.confirmJobs = false;
+  state.profile.planApproval = "never";
+  state.profile.allowRoutineQuestions = true;
+  state.profile.execution = currentExecution;
+  // Even a stale draft with conflicting job grants must not overwrite current grants on Start.
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      ...draft("host-a"),
+      step: "workmode",
+      patch: {
+        ...state.profile,
+        autonomy: "report",
+        confirmJobs: true,
+        planApproval: "always",
+        allowRoutineQuestions: false,
+        execution: null,
+        permissionLevel: "ask",
+      },
+    }),
+  );
+  await render();
+  await click("Fixture rename");
+  await start();
+  const updateCall = state.request.mock.calls.find(([input]) => input.op === "profile.update");
+  expect(updateCall?.[0].patch.name).toBe("Renamed assistant");
+  for (const field of [
+    "execution",
+    "chiefExecution",
+    "replyExecution",
+    "planningExecution",
+    "autonomy",
+    "allowRoutineQuestions",
+    "confirmJobs",
+    "planApproval",
+    "permissionLevel",
+    "permissionProjectIds",
+    "criticalExclusions",
+  ]) {
+    expect(Object.prototype.hasOwnProperty.call(updateCall?.[0].patch, field)).toBe(false);
+  }
+  expect(state.configured).toHaveBeenCalledExactlyOnceWith({ firstSetup: false, voice: false });
+});
+it("does not invoke onConfigured when setup is closed without saving or save fails", async () => {
+  state.request.mockRejectedValueOnce(new Error("Fixture save unavailable"));
+  await render();
+  await start();
+  expect(state.configured).not.toHaveBeenCalled();
+  await click("Close");
+  expect(state.close).toHaveBeenCalledOnce();
+  expect(state.configured).not.toHaveBeenCalled();
 });
 it("keeps reviewed values and rules after a failed save and retries against the same Host", async () => {
   localStorage.setItem(key, JSON.stringify(draft("host-a")));
@@ -411,70 +513,42 @@ it("keeps reviewed values and rules after a failed save and retries against the 
   expect(state.request.mock.calls.every((call) => call[1] === "host-a")).toBe(true);
   expect(state.close).toHaveBeenCalledOnce();
 });
-it("materializes a missing worker in a retained unconfigured draft only at Start", async () => {
-  localStorage.setItem(
-    key,
-    JSON.stringify({ ...draft("host-a"), patch: { ...state.profile, autonomy: "jobs" } }),
-  );
-  await render();
-  expect(JSON.parse(localStorage.getItem(key)!).patch.execution).toBeNull();
-  await start();
-  expect(state.request).toHaveBeenCalledWith(
-    expect.objectContaining({
-      op: "profile.update",
-      patch: expect.objectContaining({
-        execution: expect.objectContaining({
-          model: models.worker.id,
-          runtimeMode: "supervised",
-          maxRunMinutes: 60,
+it.each(["jobs", "chief"])(
+  "does not activate an old %s grant or its worker on first setup",
+  async (autonomy) => {
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        ...draft("host-a"),
+        patch: {
+          ...state.profile,
+          autonomy,
+          execution:
+            autonomy === "jobs"
+              ? null
+              : { harness: "codex", model: "codex:old", runtimeMode: "full-access" },
+          confirmJobs: false,
+          planApproval: "never",
+        },
+      }),
+    );
+    await render();
+    await start();
+    expect(state.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        op: "profile.update",
+        patch: expect.objectContaining({
+          autonomy: "report",
+          execution: null,
+          confirmJobs: true,
+          planApproval: "always",
         }),
       }),
-    }),
-    "host-a",
-  );
-});
-it.each(["missing", "unavailable"])(
-  "keeps the draft and makes no write for a %s default catalog",
-  async (issue) => {
-    models.offered = issue !== "missing";
-    models.available = issue !== "unavailable";
-    const retained = { ...draft("host-a"), patch: { ...state.profile, autonomy: "chief" } };
-    localStorage.setItem(key, JSON.stringify(retained));
-    await render();
-    expect(document.body.textContent).not.toContain(models.worker.name);
-    await start();
-    expect(state.request).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Choose a provider and model");
-    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(retained);
+      "host-a",
+    );
   },
 );
-it("does not replace a chosen execution or materialize a completed profile's null choice", async () => {
-  const execution = {
-    harness: "claude",
-    model: "claude:fixture-explicit",
-    modelSettings: { effort: "high" },
-    runtimeMode: "auto-accept-edits",
-    maxRunMinutes: 17,
-  };
-  localStorage.setItem(
-    key,
-    JSON.stringify({
-      ...draft("host-a"),
-      patch: { ...state.profile, autonomy: "chief", execution },
-    }),
-  );
-  await render();
-  await start();
-  expect(state.request).toHaveBeenCalledWith(
-    expect.objectContaining({
-      op: "profile.update",
-      patch: expect.objectContaining({ execution }),
-    }),
-    "host-a",
-  );
-  await act(() => root.unmount());
-  root = createRoot(container);
-  state.request.mockClear();
+it("does not materialize a completed profile's null choice", async () => {
   state.profile.setupComplete = true;
   localStorage.setItem(
     key,
@@ -485,13 +559,10 @@ it("does not replace a chosen execution or materialize a completed profile's nul
   );
   await render();
   await start();
-  expect(state.request).toHaveBeenCalledWith(
-    expect.objectContaining({
-      op: "profile.update",
-      patch: expect.objectContaining({ execution: null }),
-    }),
-    "host-a",
-  );
+  const completedUpdate = state.request.mock.calls.find(([input]) => input.op === "profile.update");
+  expect(completedUpdate).toBeTruthy();
+  expect(Object.prototype.hasOwnProperty.call(completedUpdate![0].patch, "execution")).toBe(false);
+  expect(Object.prototype.hasOwnProperty.call(completedUpdate![0].patch, "autonomy")).toBe(false);
 });
 it("hides confirmed sleep prevention off while retaining unknown, pending, active and errors", async () => {
   localStorage.setItem(key, JSON.stringify({ ...draft("host-a"), step: "presence" }));
@@ -530,15 +601,45 @@ it.each([
   [3, "voice"],
   [4, "voice"],
   [5, "identity"],
-  [6, "workmode"],
+  [6, "presence"],
   [7, "presence"],
   [8, "presence"],
   [9, "review"],
+  ["workmode", "presence"],
 ])("migrates legacy step %s to %s without losing the draft", async (legacy, step) => {
   const saved = { ...draft("host-a"), step: legacy };
   localStorage.setItem(key, JSON.stringify(saved));
   await render(true);
   expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...saved, step });
   expect(state.request).not.toHaveBeenCalled();
+  expect(document.querySelector('[data-section="workmode"]')).toBeNull();
   if (step === "voice") expect(blocked(button("Next"))).toBe(true);
+});
+
+it("migrates a legacy detailed voice draft cleanly to presence and review without a workmode step", async () => {
+  const saved = { ...draft("host-a"), step: "workmode", detailedVoice: true };
+  localStorage.setItem(key, JSON.stringify(saved));
+  await render(true);
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.querySelector('[aria-current="step"]')?.textContent).toContain(
+    "Presence and hours",
+  );
+  expect(dialog.textContent).not.toContain("Work mode");
+  expect(document.querySelector('[data-section="workmode"]')).toBeNull();
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...saved, step: "presence" });
+  await click("Back");
+  expect(dialog.querySelector('[aria-current="step"]')?.textContent).toContain("Microphone");
+  await click("Back");
+  await click("Back");
+  await click("Verify provider");
+  await click("Next");
+  await click("Next");
+  await click("Next");
+  expect(dialog.querySelector('[aria-current="step"]')?.textContent).toContain(
+    "Presence and hours",
+  );
+  await click("Next");
+  expect(dialog.querySelector('[aria-current="step"]')?.textContent).toContain("Review");
+  await start();
+  expect(state.configured).toHaveBeenCalledExactlyOnceWith({ firstSetup: true, voice: true });
 });

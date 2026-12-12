@@ -1,6 +1,6 @@
 .dev-servers-header {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-inline-size: 0;
@@ -17,7 +17,7 @@
   min-inline-size: 0;
 }
 .dev-server-search {
-  flex: 1 1 0;
+  flex: 1 1 10rem;
   min-inline-size: 0;
 }
 .dev-server-actions {
@@ -26,12 +26,6 @@
   align-items: center;
   gap: 4px;
   min-inline-size: 0;
-}
-.dev-server-actions-gap {
-  inline-size: 1px;
-  block-size: 18px;
-  margin-inline: 2px;
-  background: var(--color-stroke);
 }
 .dev-server-workspace {
   display: grid;
@@ -71,19 +65,13 @@
 }
 .dev-server-selection,
 .dev-server-conflict,
-.dev-server-scan-error,
 .dev-server-form {
   display: grid;
   gap: 10px;
   min-inline-size: 0;
 }
-.dev-server-selection,
-.dev-server-scan-error {
-  padding: 12px;
-  border: 1px solid var(--ui-card-border);
-  border-radius: var(--ui-radius-card);
-}
 .dev-server-selection {
+  padding: 12px;
   border: 0;
   border-inline-start: 1px solid var(--ui-pane-border);
   border-radius: 0;
@@ -91,7 +79,6 @@
   inset-block-start: 0;
 }
 .dev-server-selection p,
-.dev-server-scan-error p,
 .dev-server-details p {
   margin: 0;
 }
@@ -124,11 +111,6 @@
 }
 .dev-server-details > button {
   justify-self: start;
-}
-.dev-server-scan-error details > p {
-  margin-block-start: 8px;
-  overflow-wrap: anywhere;
-  font-size: var(--ui-font-caption);
 }
 .dev-server-form {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));

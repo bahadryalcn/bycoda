@@ -703,16 +703,22 @@ for (const { theme, width } of themeByWidth([800, 1280]))
         probe.style.background =
           "color-mix(in srgb, var(--ui-attachment-ink, var(--ui-tone-accent-fg)) 14%, transparent)";
         const expected = getComputedStyle(probe).backgroundColor;
+        probe.style.background = "color-mix(in srgb, var(--ui-tone-danger-fg) 14%, transparent)";
+        const danger = getComputedStyle(probe).backgroundColor;
         probe.remove();
         return {
           kind: node.getAttribute("data-attachment-kind"),
           actual: style.backgroundColor,
           expected,
+          danger,
         };
       }),
     );
     expect(new Set(colors.map((color) => color.kind)).size).toBeGreaterThan(1);
     expect(colors.every((color) => color.actual === color.expected)).toBe(true);
+    const pdfColors = colors.filter((color) => color.kind === "pdf");
+    expect(pdfColors.length).toBeGreaterThan(0);
+    expect(pdfColors.every((color) => color.actual !== color.danger)).toBe(true);
     console.log("ATTACHMENT_SURFACES", theme, JSON.stringify(colors));
     await page.screenshot({
       animations: "disabled",

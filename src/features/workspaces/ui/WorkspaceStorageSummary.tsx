@@ -76,14 +76,14 @@ export function WorkspaceStorageSummary({
                 <Text as="strong" size="inherit" tone="inherit" weight="medium" leading="inherit">
                   {measure(storage.materializedBytes)}
                 </Text>{" "}
-                <Text as="span" size="caption" tone="secondary" weight="regular" leading="inherit">
+                <Text as="span" size="caption" tone="muted" weight="regular" leading="inherit">
                   {"/ "}
                   {t("{p0} budget", {
                     p0: workspaceStorageSize(storage.budgetBytes),
                   })}
                 </Text>
               </span>
-              <Text size="inherit" tone="secondary" leading="inherit" className={styles.free}>
+              <Text size="caption" tone="muted" leading="inherit" className={styles.free}>
                 {t("Free on disk {p0}", { p0: measure(storage.freeBytes) })}
               </Text>
             </div>

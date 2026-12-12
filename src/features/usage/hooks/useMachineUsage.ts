@@ -35,6 +35,7 @@ export function useMachineUsage(
   reload: string,
   enabled: boolean,
   untilMs?: number,
+  includeSessions = true,
 ): MachineUsage {
   const { machines: saved } = useRemoteMachines(enabled);
   const machines = useMemo(() => (enabled ? otherUsageMachines(saved) : []), [enabled, saved]);
@@ -47,10 +48,11 @@ export function useMachineUsage(
         machine.label,
         sinceMs,
         untilMs ?? null,
+        includeSessions,
         reload,
       ],
       queryFn: async () => {
-        const [read] = await loadMachineUsage([machine], sinceMs, { untilMs });
+        const [read] = await loadMachineUsage([machine], sinceMs, { untilMs, includeSessions });
         if (read.status !== "ok") throw new Error(`${machine.label} is unavailable`);
         return read;
       },

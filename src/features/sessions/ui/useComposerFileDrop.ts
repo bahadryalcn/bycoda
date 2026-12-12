@@ -9,8 +9,6 @@ import {
 import {
   droppedFileCount,
   endExternalDrop,
-  nativeDropPointer,
-  pointerInside,
   showExternalDrop,
 } from "../../../shared/lib/externalDrop";
 import { dragPointToClient } from "../../../shared/lib/dragPoint";
@@ -64,7 +62,7 @@ type Options = {
   enabled: boolean;
   disabled: boolean;
   attachmentsSupported: boolean;
-  /** The drop target: the composer box. */
+  paneDrop?: boolean;
   boxRef: RefObject<HTMLElement | null>;
   sinkRef: RefObject<AttachmentSink>;
   /** The draft's current attachments, so the badge can say how many will fit. */
@@ -80,16 +78,14 @@ type Options = {
 };
 
 /**
- * Drag-and-drop of files onto the composer box: DOM drags, the explorer's
- * pointer drags and the native webview drop. While a droppable drag is over the
- * box the box carries the shared drop mark and the cursor badge says what
- * releasing does ("Attach 2 files") or why it cannot; both go away on leave,
- * drop, Escape, blur and unmount. The reads themselves belong to the Composer.
+ * DOM, Explorer and native file drops share one target. Embedded forms keep
+ * their own box, while the main draft can claim the surrounding chat pane.
  */
 export function useComposerFileDrop({
   enabled,
   disabled,
   attachmentsSupported,
+  paneDrop,
   boxRef,
   sinkRef,
   attachmentsRef,
@@ -103,7 +99,21 @@ export function useComposerFileDrop({
   useEffect(() => {
     // A disabled composer is not a drop target at all: no mark, no badge, no native listener.
     if (!enabled || disabled) return;
-    const dropRoot = () => boxRef.current;
+    const box = boxRef.current;
+    if (!box) return;
+    const pane = paneDrop ? box.closest<HTMLElement>("[data-session-drop]") : null;
+    const root = pane ?? box;
+    // Keep the workspace's native file opener from opening the same file in an editor.
+    if (pane) pane.dataset.externalDropOwner = "chat";
+    const owns = (target: Element) => {
+      if (!root.contains(target) || target.closest("[inert]")) return false;
+      if (!pane || box.contains(target)) return true;
+      return (
+        target.closest(
+          "[data-external-drop-owner], [data-session-drop], [data-composer-box], [data-question-form], [role=dialog], .cm-editor, .bycoda-terminal",
+        ) === pane
+      );
+    };
     let nativeDropAt = 0;
     let nativeCount = 0;
 
@@ -127,20 +137,20 @@ export function useComposerFileDrop({
     ) => {
       visibleComposerHint = hide;
       showExternalDrop(
-        dropRoot(),
+        root,
         attachmentDropVerdict(count, attachmentsRef?.current.length ?? 0, blockedBy(explorer)),
         pointer,
+        pane,
       );
     };
 
     const overTarget = (x: number, y: number) => {
-      const root = dropRoot();
-      if (!root || root.closest("[inert]")) return false;
+      if (root.closest("[inert]")) return false;
       const rect = root.getBoundingClientRect();
       if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
       if (typeof document.elementFromPoint === "function") {
         const top = document.elementFromPoint(x, y);
-        if (top && !root.contains(top)) return false;
+        if (top && !owns(top)) return false;
       }
       return true;
     };
@@ -148,20 +158,20 @@ export function useComposerFileDrop({
     const onDragOver = (event: DragEvent) => {
       const data = event.dataTransfer;
       if (!hasFiles(data)) return;
+      if (!(event.target instanceof Element) || !owns(event.target)) return;
       event.preventDefault();
       data.dropEffect = blockedBy(false) ? "none" : "copy";
       show(droppedFileCount(data), false, event);
     };
     const onDragLeave = (event: DragEvent) => {
-      const root = dropRoot();
-      if (!root) return;
-      const next = event.relatedTarget as Node | null;
-      if (next && root.contains(next)) return;
+      const next = event.relatedTarget;
+      if (next instanceof Element && owns(next)) return;
       hide();
     };
     const onDrop = (event: DragEvent) => {
       const data = event.dataTransfer;
       if (!hasFiles(data)) return;
+      if (!(event.target instanceof Element) || !owns(event.target)) return;
       event.preventDefault();
       hide();
       if (blockedBy(false)) return;
@@ -201,10 +211,9 @@ export function useComposerFileDrop({
       if (event.key === "Escape") hide();
     };
 
-    const root = dropRoot();
-    root?.addEventListener("dragover", onDragOver);
-    root?.addEventListener("dragleave", onDragLeave);
-    root?.addEventListener("drop", onDrop);
+    root.addEventListener("dragover", onDragOver);
+    root.addEventListener("dragleave", onDragLeave);
+    root.addEventListener("drop", onDrop);
     window.addEventListener(EXPLORER_FILE_POINTER_DRAG_EVENT, onExplorerFilePointerDrag);
     window.addEventListener("keydown", onEscape);
     window.addEventListener("blur", hide);
@@ -222,7 +231,7 @@ export function useComposerFileDrop({
       if (event.type === "enter" || event.type === "over") {
         if (event.type === "enter") nativeCount = event.paths.length;
         if (!over) hide();
-        else show(nativeCount, false, nativeDropPointer({ x, y }, pointerInside(dropRoot())));
+        else show(nativeCount, false, { clientX: point.x, clientY: point.y });
         return;
       }
       if (event.type !== "drop") return;
@@ -243,9 +252,10 @@ export function useComposerFileDrop({
     return () => {
       hide();
       if (hideRef.current === hide) hideRef.current = null;
-      root?.removeEventListener("dragover", onDragOver);
-      root?.removeEventListener("dragleave", onDragLeave);
-      root?.removeEventListener("drop", onDrop);
+      if (pane) delete pane.dataset.externalDropOwner;
+      root.removeEventListener("dragover", onDragOver);
+      root.removeEventListener("dragleave", onDragLeave);
+      root.removeEventListener("drop", onDrop);
       window.removeEventListener(EXPLORER_FILE_POINTER_DRAG_EVENT, onExplorerFilePointerDrag);
       window.removeEventListener("keydown", onEscape);
       window.removeEventListener("blur", hide);
@@ -257,6 +267,7 @@ export function useComposerFileDrop({
     boxRef,
     disabled,
     enabled,
+    paneDrop,
     persistBlobs,
     readDroppedAttachments,
     setPasteError,

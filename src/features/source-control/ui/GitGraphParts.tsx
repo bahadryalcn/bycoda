@@ -120,7 +120,7 @@ function TagGlyph() {
       className="icon-xs shrink-0"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.75}
+      strokeWidth={1.5}
       strokeLinejoin="round"
     >
       <path d="M2.5 2.5h5.6l5.4 5.4a1 1 0 0 1 0 1.4l-4.2 4.2a1 1 0 0 1-1.4 0L2.5 8.1z" />
@@ -135,6 +135,7 @@ export function RefPill({ refInfo }: { refInfo: GraphRefChip }) {
     <Tooltip label={refTitle(refInfo)} asChild>
       <Text
         as="span"
+        size="caption"
         tone={refInfo.color ? "background-base" : "secondary"}
         weight={refInfo.current ? "medium" : undefined}
         leading="none"
@@ -157,9 +158,9 @@ export function RefPill({ refInfo }: { refInfo: GraphRefChip }) {
         {refInfo.kind === "tag" ? (
           <TagGlyph />
         ) : refInfo.kind === "remote" ? (
-          <Globe className="icon-xs shrink-0" strokeWidth={2} />
+          <Globe className="icon-xs shrink-0" strokeWidth={1.5} />
         ) : (
-          <GitBranch className="icon-xs shrink-0" strokeWidth={2} />
+          <GitBranch className="icon-xs shrink-0" strokeWidth={1.5} />
         )}
         <Text as="span" size="inherit" tone="inherit" truncate className="min-w-0">
           {refInfo.name}

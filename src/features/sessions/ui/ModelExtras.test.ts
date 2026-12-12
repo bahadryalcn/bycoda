@@ -274,12 +274,8 @@ it("offers the any-provider subagents row for any harness and writes the picked 
       (node) => node.textContent === label,
     )!;
   expect(segment("Off").getAttribute("aria-checked")).toBe("true");
+  // Choosing Custom opens the Add model picker at once: one click to the model list.
   act(() => segment("Custom").click());
-  act(() =>
-    [...container.querySelectorAll<HTMLButtonElement>("button")]
-      .find((node) => node.textContent === "Add model")!
-      .click(),
-  );
   const composer = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
     item.textContent?.includes("Composer 2"),
   )!;

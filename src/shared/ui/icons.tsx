@@ -76,6 +76,7 @@ import {
   GitBranch as LucideGitBranch,
   GitCommitVertical as LucideGitCommitVertical,
   GitCompare as LucideGitCompare,
+  GitGraph as LucideGitGraph,
   GitMerge as LucideGitMerge,
   GitPullRequest as LucideGitPullRequest,
   GitPullRequestClosed as LucideGitPullRequestClosed,
@@ -94,7 +95,7 @@ import {
   LayoutGrid as LucideLayoutGrid,
   ListEnd as LucideListEnd,
   ListFilter as LucideListFilter,
-  Loader as LucideLoader,
+  ListTree as LucideListTree,
   KeyRound as LucideKeyRound,
   Lock as LucideLock,
   LockOpen as LucideLockOpen,
@@ -151,7 +152,6 @@ import {
   MonitorSmartphone as LucideMonitorSmartphone,
   Dices as LucideDices,
   Sparkles as LucideSparkles,
-  SkipForward as LucideSkipForward,
   Hand as LucideHand,
   PhoneOff as LucidePhoneOff,
   Square as LucideSquare,
@@ -197,13 +197,13 @@ export type IconComponent = ReturnType<typeof wrap>;
 /**
  * Defaults are a contract, not an accident. `size = 24` is the lucide grid: Button, SearchableSelect and other CSS size icons through
  * `svg[viewBox="0 0 24 24"]` or `.icon > svg` rules, and a bare icon with no size, class or CSS keeps its natural size.
- * `strokeWidth = 1.75` mirrors the `--ui-icon-stroke` theme token. It stays a presentation attribute on purpose: an inline
+ * `strokeWidth = 1.5` mirrors the `--ui-icon-stroke` theme token. It stays a presentation attribute on purpose: an inline
  * `style="stroke-width: var(--ui-icon-stroke)"` would outrank every stylesheet override, and attributes cannot hold `var()`.
  * Pass `size`/`strokeWidth` (or style the glyph from CSS) to change either; the icon scale tokens are `--ui-icon-xs..lg`.
  */
 function wrap(Icon: LucideIcon, name: string) {
   const Component = forwardRef<SVGSVGElement, IconProps>(function BycodaIcon(
-    { size = 24, strokeWidth = 1.75, title, tone, className, children, ...props },
+    { size = 24, strokeWidth = 1.5, title, tone, className, children, ...props },
     ref,
   ) {
     const id = useId();
@@ -238,7 +238,7 @@ function custom(name: string, glyph: ReactNode) {
   const Component = forwardRef<SVGSVGElement, IconProps>(function BycodaCustomIcon(
     {
       size = 24,
-      strokeWidth = 1.75,
+      strokeWidth = 1.5,
       absoluteStrokeWidth,
       color = "currentColor",
       title,
@@ -338,17 +338,17 @@ export const AgentMessage = custom(
   </>,
 );
 
-/** Marks the voice-assistant room using the generated acoustic waveform badge asset. */
+/** Marks the voice-assistant room and fallback assistant launcher with a theme-matched acoustic waveform and spark. */
 export const VoiceRoom = custom(
   "VoiceRoom",
-  <image
-    href="/assistant/room-icon.png"
-    x="0"
-    y="0"
-    width="24"
-    height="24"
-    preserveAspectRatio="xMidYMid meet"
-  />,
+  <>
+    <path d="M4 10.5v3" />
+    <path d="M8 7v10" />
+    <path d="M12 4.5v15" />
+    <path d="M16 8.5v7" />
+    <path d="M20 11v2" />
+    <path d="M19.5 3.5v3M18 5h3" />
+  </>,
 );
 
 /** A closed toolbox; marks a tool call without a dedicated activity glyph. */
@@ -381,13 +381,20 @@ export const ChatWork = custom(
 /** Copies a chat message. */
 export const ChatCopy = custom(
   "ChatCopy",
-  <path d="M7 16.5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h6.5a3 3 0 0 1 3 3v1M10 8h7a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3Z" />,
+  <>
+    <rect x="8" y="8" width="14" height="14" rx="2" />
+    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+  </>,
 );
 
 /** Confirms that a chat message was copied. */
 export const ChatCopied = custom(
   "ChatCopied",
-  <path d="M7 16.5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h6.5a3 3 0 0 1 3 3v1M10 8h7a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-7a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3ZM10.25 14l2.25 2.25 4.5-4.5" />,
+  <>
+    <rect x="8" y="8" width="14" height="14" rx="2" />
+    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+    <path d="m11.5 15 2.25 2.25 4.75-4.75" />
+  </>,
 );
 
 /** Retries a chat turn. */
@@ -399,7 +406,7 @@ export const ChatRetry = custom(
 /** Edits the user’s chat message. */
 export const ChatEditMessage = custom(
   "ChatEditMessage",
-  <path d="M12 5H7a3 3 0 0 0-3 3v6a3 3 0 0 0 2 2.83V21l5-4h6a3 3 0 0 0 3-3v-2.5M13.5 10.5 20 4" />,
+  <path d="M12 4H6a3 3 0 0 0-3 3v7a3 3 0 0 0 2 2.83V21l5-4h8a3 3 0 0 0 3-3v-2.5M13.5 10.5 21 3" />,
 );
 
 export const AlertCircle = wrap(LucideAlertCircle, "AlertCircle");
@@ -478,6 +485,7 @@ export const ChartBreakoutSquare = wrap(LucideChartBreakoutSquare, "ChartBreakou
 export const GitBranch = wrap(LucideGitBranch, "GitBranch");
 export const GitCommitVertical = wrap(LucideGitCommitVertical, "GitCommitVertical");
 export const GitCompare = wrap(LucideGitCompare, "GitCompare");
+export const GitGraph = wrap(LucideGitGraph, "GitGraph");
 export const GitMerge = wrap(LucideGitMerge, "GitMerge");
 export const GitPullRequest = wrap(LucideGitPullRequest, "GitPullRequest");
 export const GitPullRequestClosed = wrap(LucideGitPullRequestClosed, "GitPullRequestClosed");
@@ -495,11 +503,7 @@ export const SquareKanban = wrap(LucideSquareKanban, "SquareKanban");
 export const LayoutGrid = wrap(LucideLayoutGrid, "LayoutGrid");
 export const ListEnd = wrap(LucideListEnd, "ListEnd");
 export const ListFilter = wrap(LucideListFilter, "ListFilter");
-/**
- * @deprecated Pending state uses `Spinner` (`./Spinner`): token sizes, `currentColor` and a
- * reduced-motion fallback. A spinning icon with `animate-spin` ignores reduced motion.
- */
-export const Loader = wrap(LucideLoader, "Loader");
+export const ListTree = wrap(LucideListTree, "ListTree");
 /**
  * @deprecated Pending state uses `Spinner` (`./Spinner`), or `LoadingText` for a status line.
  */
@@ -599,7 +603,6 @@ export const MonitorSmartphone = wrap(LucideMonitorSmartphone, "MonitorSmartphon
 export const Dices = wrap(LucideDices, "Dices");
 export const Sparkles = wrap(LucideSparkles, "Sparkles");
 export const Square = wrap(LucideSquare, "Square");
-export const SkipForward = wrap(LucideSkipForward, "SkipForward");
 export const Hand = wrap(LucideHand, "Hand");
 export const PhoneOff = wrap(LucidePhoneOff, "PhoneOff");
 export const SplitSquare = wrap(LucideSplitSquare, "SplitSquare");

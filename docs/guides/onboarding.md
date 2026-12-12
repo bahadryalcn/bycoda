@@ -52,6 +52,12 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   or a custom color with an adjustable strength. Preview in app turns Settings
   into a side panel without dimming, so live backgrounds, the crew and glass can
   be judged on the real workspace; Escape returns to the full dialog.
+  Under Background, open Live to choose a scene. For a clear reading area,
+  try Starmap, Meteor or Eclipse for night skies, Ripples, Bloom or Tide for
+  natural motion, or Spectrum and Cubes for geometric patterns. Like Trace,
+  Contour, Flux, Orbit, Hive and Helix, these scenes move at the edges during
+  replies and settle into a still frame. Visibility controls
+  their strength. With reduced motion the patterns stay still.
   Motion previews the working project effects Pulse, Sweep, Glow, Ripple and
   Beacon. Steady keeps the tint and Off shows only the working status. Working
   color and strength apply to the samples and the project rail. Reduced motion

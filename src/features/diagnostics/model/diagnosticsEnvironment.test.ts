@@ -35,6 +35,22 @@ describe("environment section", () => {
 });
 
 describe("performance section", () => {
+  it("reports memory without child identities or pretending a partial sample is complete", () => {
+    const text = performanceSection({
+      samples: [{ process: { peakRssBytes: 314572800, externalBytes: 1048576 } }],
+      mcpHub: {
+        memoryMetric: "privateBytes",
+        children: [{ name: "secret", rssBytes: 2097152 }, { rssBytes: null }],
+      },
+    });
+    expect(text).toContain("hostPeakRss: 300 MB");
+    expect(text).toContain("hostExternal: 1 MB");
+    expect(text).toContain("mcpMeasured: 1/2");
+    expect(text).toContain("mcpMeasuredMemory: 2 MB");
+    expect(text).toContain("mcpMetric: privateBytes");
+    expect(text).not.toContain("secret");
+  });
+
   it("formats the latest sample and the slowest RPC methods", () => {
     const text = performanceSection({
       samples: [

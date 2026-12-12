@@ -3,7 +3,14 @@ import { useFormat, useT } from "../../shared/i18n";
 import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
 import { Badge } from "../../shared/ui/Badge";
 import { DiffStat } from "../../shared/ui/DiffStat";
-import { Chatting, FileScript, GitBranch, Inbox } from "../../shared/ui/icons";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Chatting,
+  FileScript,
+  GitBranch,
+  Inbox,
+} from "../../shared/ui/icons";
 import { LiveText } from "../../shared/ui/LiveText";
 import { ScrollArea } from "../../shared/ui/ScrollArea";
 import { StatusDot } from "../../shared/ui/StatusDot";
@@ -112,12 +119,14 @@ export function useSidebarTabs({
             kind: "item",
             id: "move-left",
             label: t("Move left"),
+            icon: <ArrowLeft className="icon-sm" strokeWidth={1.5} />,
             disabled: viewTabIndex === 0,
           },
           {
             kind: "item",
             id: "move-right",
             label: t("Move right"),
+            icon: <ArrowRight className="icon-sm" strokeWidth={1.5} />,
             disabled: viewTabIndex === visibleTabs.length - 1,
           },
         ];

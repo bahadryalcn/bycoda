@@ -6,9 +6,12 @@ import type { HostDomainContext } from "../domains/context";
 import {
   decodeRelayPcm,
   encodeRelayPcm,
+  RELAY_CANCEL_SETTLE_MS,
   RELAY_MAX_QUEUED_CHARS,
+  RELAY_PLAYBACK_TAIL_MS,
   RELAY_RECAP_MAX_CHARS,
   RELAY_RECAP_TURNS,
+  RELAY_RESPONSE_TIMEOUT_MS,
   RELAY_ROTATE_AFTER_MS,
   RELAY_ROTATION_ACTIVITY_MS,
   relayRecap,
@@ -35,7 +38,10 @@ type Provider = {
 
 const providers: Provider[] = [];
 afterEach(async () => {
-  for (const provider of providers.splice(0)) await new Promise((r) => provider.server.close(r));
+  for (const provider of providers.splice(0)) {
+    for (const connection of provider.connections) connection.socket.terminate();
+    await new Promise((r) => provider.server.close(r));
+  }
 });
 
 /** A provider realtime socket on loopback that confirms the session and records every event. */
@@ -103,11 +109,15 @@ async function setup(
 ) {
   const provider = await fakeProvider();
   const port = (provider.server.address() as AddressInfo).port;
-  const assistantRequest = vi.fn(async (raw: unknown): Promise<unknown> => {
-    const request = raw as { op: string };
-    if (request.op === "threads.sendIdentity") return { sendIdentity: { instanceId: "host-1" } };
-    return { messages: [{ role: "assistant", text: "Two sessions are running.", projectIds: [] }] };
-  });
+  const assistantRequest = vi.fn(
+    async (raw: unknown, _context: HostDomainContext): Promise<unknown> => {
+      const request = raw as { op: string };
+      if (request.op === "threads.sendIdentity") return { sendIdentity: { instanceId: "host-1" } };
+      return {
+        messages: [{ role: "assistant", text: "Two sessions are running.", projectIds: [] }],
+      };
+    },
+  );
   const dependencies: VoiceRelayDependencies = {
     secret: async () => ({
       value: SECRET,
@@ -314,8 +324,10 @@ describe("phone realtime voice relay", () => {
     });
     await relays.start({ threadId: "room-1", provider: "openai" }, context());
     await provider.waitFor("session.update");
+    provider.send({ type: "response.created", response: { id: "long-reply-response" } });
     provider.send({
       type: "response.function_call_arguments.done",
+      response_id: "long-reply-response",
       call_id: "long-reply",
       name: "ask_assistant",
       arguments: JSON.stringify({ request: "status" }),
@@ -340,8 +352,10 @@ describe("phone realtime voice relay", () => {
     );
     await relays.start({ threadId: "room-1", provider: "openai" }, context());
     await provider.waitFor("session.update");
+    provider.send({ type: "response.created", response: { id: "failed-reply-response" } });
     provider.send({
       type: "response.function_call_arguments.done",
+      response_id: "failed-reply-response",
       call_id: "failed-reply",
       name: "ask_assistant",
       arguments: JSON.stringify({ request: "status" }),
@@ -368,8 +382,10 @@ describe("phone realtime voice relay", () => {
     await relays.start({ threadId: "room-1", provider: "openai" }, context());
     await provider.waitFor("session.update");
     project = "project-2";
+    provider.send({ type: "response.created", response: { id: "scope-response" } });
     provider.send({
       type: "response.function_call_arguments.done",
+      response_id: "scope-response",
       call_id: "call-1",
       name: "ask_assistant",
       arguments: JSON.stringify({ request: "status" }),
@@ -388,8 +404,9 @@ describe("phone realtime voice relay", () => {
     provider.send({
       type: "response.function_call_arguments.done",
       call_id: "call-2",
+      response_id: "scope-response",
       name: "ask_assistant",
-      arguments: JSON.stringify({ request: "status" }),
+      arguments: JSON.stringify({ request: "project status" }),
     });
     const hidden = await provider.waitFor("conversation.item.create", 2);
     expect(String((hidden.item as { output: string }).output)).not.toContain("secret plan");
@@ -406,8 +423,10 @@ describe("phone realtime voice relay", () => {
     );
     await provider.waitFor("session.update");
     authority.value = false;
+    provider.send({ type: "response.created", response: { id: "revoked-response" } });
     provider.send({
       type: "response.function_call_arguments.done",
+      response_id: "revoked-response",
       call_id: "call-1",
       name: "ask_assistant",
       arguments: JSON.stringify({ request: "status" }),
@@ -668,7 +687,7 @@ describe("phone realtime voice relay", () => {
     expect(update.type).toBe("session.update");
     const instructions = String((update.session as { instructions: string }).instructions);
     expect(instructions).toContain("Owner: Remember the blue door.");
-    expect(instructions).toContain("You: Noted, the blue door.");
+    expect(instructions).not.toContain("Noted, the blue door.");
     expect(secret).toHaveBeenCalledTimes(2);
     // Never mid-reply: the typed turn waits on the old session until its reply is done.
     await new Promise((r) => setTimeout(r, 1_200));
@@ -846,5 +865,587 @@ describe("phone realtime voice relay", () => {
     const output = resamplePcm16(input, 16000, 24000);
     expect(output.length).toBe(6);
     expect(Array.from(output)).toEqual([0, 200, 400, 600, 800, 900]);
+  });
+
+  it("unfreezes after a recoverable provider error and ends cleanly on a fatal provider error", async () => {
+    const { provider, relays } = await setup();
+    const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    await provider.waitFor("session.update");
+    const cursor = (await relays.next({ lease, cursor: 0 }, context())).cursor;
+
+    expect(relays.text({ lease, text: "First" }, context())).toEqual({ queued: false });
+    await provider.waitFor("response.create", 1);
+    provider.send({
+      type: "error",
+      error: { type: "invalid_request_error", code: "response_failed", message: "Try again" },
+    });
+    // Next turn must proceed instead of staying frozen behind responding=true.
+    await new Promise((r) => setTimeout(r, 50));
+    expect(relays.text({ lease, text: "Second" }, context())).toEqual({ queued: false });
+    await provider.waitFor("response.create", 2);
+    provider.send({ type: "response.created", response: { id: "resp-2" } });
+    await new Promise((r) => setTimeout(r, 20));
+
+    // Benign cancel refusal while response is active does not close the call and unblocks the queue.
+    relays.interrupt({ lease, playedMs: 0 }, context());
+    const cancel = await provider.waitFor("response.cancel");
+    provider.send({
+      type: "error",
+      error: {
+        type: "invalid_request_error",
+        code: "response_cancel_not_active",
+        event_id: cancel.event_id,
+        message: "Cancellation failed: no active response found",
+      },
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(relays.activeCount).toBe(1);
+    expect(relays.text({ lease, text: "Third" }, context())).toEqual({ queued: false });
+    await provider.waitFor("response.create", 3);
+
+    // Fatal provider error ends the call cleanly.
+    provider.send({
+      type: "error",
+      error: { type: "invalid_request_error", code: "session_expired", message: "Session expired" },
+    });
+    await until(() => provider.closed);
+    const ended = await relays.next({ lease, cursor }, context());
+    expect(ended.events).toContainEqual(
+      expect.objectContaining({ type: "ended", reason: "provider", message: "Session expired" }),
+    );
+  });
+
+  it("times out a stalled provider response instead of freezing forever, while sparing active tool calls", async () => {
+    vi.useFakeTimers();
+    try {
+      class FakeRelaySocket extends EventEmitter implements RelaySocket {
+        readyState = 1;
+        readonly sent: Record<string, unknown>[] = [];
+        readonly close = vi.fn(() => {
+          if (this.readyState === 3) return;
+          this.readyState = 3;
+          this.emit("close", 1000);
+        });
+        send(data: string) {
+          const parsed = JSON.parse(data) as Record<string, unknown>;
+          this.sent.push(parsed);
+          if (parsed.type === "session.update")
+            queueMicrotask(() => this.emit("message", JSON.stringify({ type: "session.updated" })));
+        }
+      }
+      const socket = new FakeRelaySocket();
+      let resolveAsk!: (value: unknown) => void;
+      const relays = new VoiceRealtimeRelays({
+        secret: async () => ({
+          value: SECRET,
+          expires_at: Date.now() / 1000 + 60,
+          model: "test-model",
+          url: "ws://127.0.0.1:0/v1/realtime?model=test-model",
+        }),
+        settings: async () => DEFAULT_VOICE_CALL_SETTINGS,
+        threadBinding: async (id) => (id === "room-1" ? { id, projectId: "project-1" } : null),
+        assistantRequest: async (raw) => {
+          if ((raw as { op: string }).op === "threads.sendIdentity")
+            return { sendIdentity: { instanceId: "host-1" } };
+          if ((raw as { op: string }).op === "threads.send")
+            return new Promise((resolve) => {
+              resolveAsk = resolve;
+            });
+          return { message: { id: "m1" } };
+        },
+        projectDirectory: async () => ({ privacyReady: true, projects: [] }),
+        connect: () => {
+          queueMicrotask(() => socket.emit("open"));
+          return socket;
+        },
+      });
+      const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+      const pollNext = async (c: number) => {
+        const p = relays.next({ lease, cursor: c }, context());
+        await vi.advanceTimersByTimeAsync(1_000);
+        return p;
+      };
+      let cursor = (await pollNext(0)).cursor;
+      const advanceWithPhone = async (totalMs: number) => {
+        for (let elapsed = 0; elapsed < totalMs; elapsed += 10_000) {
+          const step = Math.min(10_000, totalMs - elapsed);
+          await vi.advanceTimersByTimeAsync(step);
+          if (relays.activeCount) {
+            const polled = await pollNext(cursor);
+            cursor = Math.max(cursor, polled.cursor);
+            if (polled.events.some((e) => e.type === "ended")) return polled;
+          }
+        }
+        return relays.activeCount === 0 ? await pollNext(cursor) : undefined;
+      };
+      // Long ask_assistant call must NOT be killed by response watchdog while pendingCalls > 0.
+      socket.emit(
+        "message",
+        JSON.stringify({ type: "response.created", response: { id: "resp-1" } }),
+      );
+      socket.emit(
+        "message",
+        JSON.stringify({
+          type: "response.function_call_arguments.done",
+          response_id: "resp-1",
+          call_id: "call-long",
+          name: "ask_assistant",
+          arguments: JSON.stringify({ request: "long task" }),
+        }),
+      );
+      await advanceWithPhone(RELAY_RESPONSE_TIMEOUT_MS + 5_000);
+      expect(relays.activeCount).toBe(1);
+      resolveAsk({ messages: [{ role: "assistant", text: "Done", projectIds: [] }] });
+      await vi.advanceTimersByTimeAsync(0);
+      socket.emit("message", JSON.stringify({ type: "response.done", response: { id: "resp-1" } }));
+      await vi.advanceTimersByTimeAsync(0);
+      // Now continuation response.create is sent; stall it with no provider events at all.
+      expect(socket.sent.some((e) => e.type === "response.create")).toBe(true);
+      const ended = await advanceWithPhone(RELAY_RESPONSE_TIMEOUT_MS + 1_000);
+      expect(relays.activeCount).toBe(0);
+      expect(ended?.events).toContainEqual(
+        expect.objectContaining({ type: "ended", reason: "provider" }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("deduplicates duplicate tool calls, skips cancelled responses, and treats uncertain post-dispatch errors as uncertain", async () => {
+    const { provider, relays, assistantRequest } = await setup();
+    let releaseSlow!: (value: unknown) => void;
+    const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    await provider.waitFor("session.update");
+
+    // 1. Duplicate call_id across function_call_arguments.done + response.done output executes once.
+    provider.send({ type: "response.created", response: { id: "resp-1" } });
+    const callPayload = {
+      type: "response.function_call_arguments.done",
+      response_id: "resp-1",
+      call_id: "call-dup",
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: "check status" }),
+    };
+    provider.send(callPayload);
+    provider.send(callPayload);
+    provider.send({
+      type: "response.done",
+      response: {
+        id: "resp-1",
+        status: "completed",
+        output: [
+          {
+            type: "function_call",
+            status: "completed",
+            call_id: "call-dup",
+            name: "ask_assistant",
+            arguments: callPayload.arguments,
+          },
+        ],
+      },
+    });
+    await provider.waitFor("conversation.item.create", 1);
+    await provider.waitFor("response.create", 1);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      assistantRequest.mock.calls.filter(([raw]) => (raw as { op: string }).op === "threads.send"),
+    ).toHaveLength(1);
+    expect(provider.received.filter((e) => e.type === "conversation.item.create")).toHaveLength(1);
+
+    // 2. Cancelled response must not execute late tool calls.
+    provider.send({ type: "response.created", response: { id: "resp-2" } });
+    await new Promise((r) => setTimeout(r, 30));
+    relays.interrupt({ lease, playedMs: 0 }, context());
+    provider.send({
+      type: "response.function_call_arguments.done",
+      response_id: "resp-2",
+      call_id: "call-cancelled",
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: "should not run" }),
+    });
+    provider.send({ type: "response.done", response: { id: "resp-2", status: "cancelled" } });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      assistantRequest.mock.calls.filter(([raw]) => (raw as { op: string }).op === "threads.send"),
+    ).toHaveLength(1);
+
+    // 3. Interrupting while ask_assistant is in flight suppresses continuation response.create.
+    assistantRequest.mockImplementationOnce(async () => ({
+      sendIdentity: { instanceId: "host-1" },
+    }));
+    assistantRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseSlow = resolve;
+        }),
+    );
+    provider.send({ type: "response.created", response: { id: "resp-3" } });
+    provider.send({
+      type: "response.output_audio.delta",
+      response_id: "resp-3",
+      item_id: "item-3",
+      content_index: 0,
+      delta: encodeRelayPcm(new Int16Array(24000)),
+    });
+    provider.send({
+      type: "response.function_call_arguments.done",
+      response_id: "resp-3",
+      call_id: "call-inflight",
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: "slow check" }),
+    });
+    provider.send({ type: "response.done", response: { id: "resp-3" } });
+    await until(() => typeof releaseSlow === "function");
+    relays.interrupt({ lease, playedMs: 100 }, context());
+    releaseSlow({ messages: [{ role: "assistant", text: "Slow result", projectIds: [] }] });
+    await provider.waitFor("conversation.item.create", 2);
+    await new Promise((r) => setTimeout(r, 50));
+    // Still only 1 response.create (from call-dup); resp-3's interrupted continuation did not fire.
+    expect(provider.received.filter((e) => e.type === "response.create")).toHaveLength(1);
+
+    // 4. Generic error after threads.send dispatch reports "uncertain", never "failed".
+    assistantRequest.mockResolvedValueOnce({ sendIdentity: { instanceId: "host-1" } });
+    assistantRequest.mockRejectedValueOnce(new Error("Assistant reply timed out."));
+    provider.send({ type: "response.created", response: { id: "resp-4" } });
+    provider.send({
+      type: "response.function_call_arguments.done",
+      response_id: "resp-4",
+      call_id: "call-uncertain",
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: "uncertain check" }),
+    });
+    const out = await provider.waitFor("conversation.item.create", 3);
+    expect(JSON.parse((out.item as { output: string }).output)).toMatchObject({
+      status: "uncertain",
+      retry: "Read the operation status before retrying.",
+    });
+    relays.close();
+  });
+
+  it("handles interrupt before response.created without confusing later turns or truncating stale audio", async () => {
+    let now = 1_000_000;
+    const { provider, relays } = await setup({ now: () => now });
+    const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    await provider.waitFor("session.update");
+
+    // 1. Finished audio item is NOT truncated on a later turn after playback elapsed.
+    await replying(provider, "resp-done", 1000);
+    provider.send({ type: "response.done", response: { id: "resp-done" } });
+    await new Promise((r) => setTimeout(r, 30));
+    now += 1000 + RELAY_PLAYBACK_TAIL_MS + 500;
+
+    // 2. Interrupt before response.created arrives, settle, then send a new turn.
+    expect(relays.text({ lease, text: "First" }, context())).toEqual({ queued: false });
+    await provider.waitFor("response.create", 1);
+    const cursor = (await relays.next({ lease, cursor: 0 }, context())).cursor;
+    relays.interrupt({ lease, playedMs: 0 }, context());
+    expect(provider.received.filter((e) => e.type === "conversation.item.truncate")).toHaveLength(
+      0,
+    );
+
+    await new Promise((r) => setTimeout(r, RELAY_CANCEL_SETTLE_MS + 100));
+    expect(relays.text({ lease, text: "Second" }, context())).toEqual({ queued: false });
+    await provider.waitFor("response.create", 2);
+
+    // Abandoned response.created arrives first -> must be cancelled, not matched to Second!
+    provider.send({ type: "response.created", response: { id: "resp-abandoned" } });
+    provider.send({
+      type: "response.output_audio.delta",
+      response_id: "resp-abandoned",
+      item_id: "item-abandoned",
+      content_index: 0,
+      delta: encodeRelayPcm(new Int16Array(2400)),
+    });
+    provider.send({ type: "response.created", response: { id: "resp-second" } });
+    provider.send({
+      type: "response.output_audio.delta",
+      response_id: "resp-second",
+      item_id: "item-second",
+      content_index: 0,
+      delta: encodeRelayPcm(new Int16Array(2400)),
+    });
+    await until(() =>
+      provider.received.some(
+        (e) => e.type === "response.cancel" && e.response_id === "resp-abandoned",
+      ),
+    );
+    const next = await relays.next({ lease, cursor }, context());
+    expect(next.chunks.map((c) => c.responseId)).toEqual(["resp-second"]);
+    relays.close();
+  });
+
+  it("preserves recent turns across reconnect on the same device and thread scope, and closes mid-connect leaks", async () => {
+    const { provider, relays } = await setup();
+    const first = await relays.start(
+      { threadId: "room-1", provider: "openai", projectId: "project-1" },
+      context("device-a"),
+    );
+    await provider.waitFor("session.update", 1);
+    relays.text({ lease: first.lease, text: "Remember alpha." }, context("device-a"));
+    provider.send({ type: "response.created", response: { id: "resp-1" } });
+    provider.send({
+      type: "response.output_audio_transcript.delta",
+      response_id: "resp-1",
+      delta: "Got it, alpha.",
+    });
+    provider.send({ type: "response.done", response: { id: "resp-1" } });
+    await new Promise((r) => setTimeout(r, 50));
+
+    // Simulate reconnect on same device + thread.
+    await relays.start(
+      { threadId: "room-1", provider: "openai", projectId: "project-1" },
+      context("device-a"),
+    );
+    await until(
+      () => provider.connections.length === 2 && provider.connections[1]!.received.length > 0,
+    );
+    const secondUpdate = provider.connections[1]!.received[0]!;
+    const instructions = String((secondUpdate.session as { instructions: string }).instructions);
+    expect(instructions).toContain("Owner: Remember alpha.");
+    expect(instructions).not.toContain("Got it, alpha.");
+
+    // Different device must NOT receive device-a's recap.
+    await relays.start(
+      { threadId: "room-1", provider: "openai", projectId: "project-1" },
+      context("device-b"),
+    );
+    await until(
+      () => provider.connections.length === 3 && provider.connections[2]!.received.length > 0,
+    );
+    const otherInstructions = String(
+      (provider.connections[2]!.received[0]!.session as { instructions: string }).instructions,
+    );
+    expect(otherInstructions).not.toContain("Remember alpha.");
+
+    // Replacing a session mid-connect closes its socket instead of leaking.
+    let midConnectSocket!: RelaySocket;
+    const midRelays = new VoiceRealtimeRelays({
+      secret: async () => ({
+        value: SECRET,
+        expires_at: Date.now() / 1000 + 60,
+        model: "test-model",
+        url: "ws://127.0.0.1:0/v1/realtime?model=test-model",
+      }),
+      settings: async () => DEFAULT_VOICE_CALL_SETTINGS,
+      threadBinding: async (id) => ({ id, projectId: "project-1" }),
+      assistantRequest: async () => ({ messages: [] }),
+      projectDirectory: async () => ({ privacyReady: true, projects: [] }),
+      connect: () => {
+        const fake = new EventEmitter() as EventEmitter & {
+          readyState: number;
+          send: RelaySocket["send"];
+          close: RelaySocket["close"];
+        };
+        fake.readyState = 1;
+        fake.send = vi.fn();
+        fake.close = vi.fn(() => {
+          fake.readyState = 3;
+          fake.emit("close", 1000);
+        });
+        midConnectSocket = fake;
+        return fake;
+      },
+    });
+    const pending = midRelays.start(
+      { threadId: "room-1", provider: "openai" },
+      context("device-a"),
+    );
+    await until(() => !!midConnectSocket);
+    midRelays.close();
+    await expect(pending).rejects.toThrow("ended");
+    expect(midConnectSocket.close).toHaveBeenCalled();
+
+    relays.close();
+  });
+
+  it("dispatches only completed output calls from the active response", async () => {
+    const { provider, relays, assistantRequest } = await setup();
+    await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    const call = (callId: string, status = "completed") => ({
+      type: "function_call",
+      status,
+      call_id: callId,
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: callId }),
+    });
+    const done = (id: string, status: string, output: Record<string, unknown>[]) =>
+      provider.send({ type: "response.done", response: { id, status, output } });
+    const created = (id: string) => provider.send({ type: "response.created", response: { id } });
+    created("failed");
+    done("failed", "failed", [call("failed")]);
+    created("cancelled");
+    done("cancelled", "cancelled", [call("cancelled")]);
+    created("incomplete");
+    done("incomplete", "incomplete", [call("incomplete")]);
+    created("active");
+    done("failed", "completed", [call("stale")]);
+    done("foreign", "completed", [call("foreign")]);
+    provider.send({
+      ...call("foreign-arguments"),
+      type: "response.function_call_arguments.done",
+      response_id: "foreign",
+    });
+    done("active", "completed", [
+      call("unfinished-item", "incomplete"),
+      { ...call("foreign-item"), response_id: "foreign" },
+      call("valid"),
+    ]);
+    await provider.waitFor("conversation.item.create");
+    expect(
+      assistantRequest.mock.calls.flatMap(([request]) =>
+        (request as { op: string }).op === "threads.send" ? [request] : [],
+      ),
+    ).toEqual([expect.objectContaining({ text: "valid" })]);
+    relays.close();
+  });
+
+  it.each(["interrupt", "disconnect"] as const)(
+    "blocks a pending send identity after %s",
+    async (action) => {
+      const { provider, relays, assistantRequest } = await setup();
+      let finishIdentity!: (identity: unknown) => void;
+      assistantRequest.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishIdentity = resolve;
+          }),
+      );
+      const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+      provider.send({ type: "response.created", response: { id: "pending" } });
+      provider.send({
+        type: "response.function_call_arguments.done",
+        response_id: "pending",
+        call_id: "pending-call",
+        name: "ask_assistant",
+        arguments: JSON.stringify({ request: "Check status" }),
+      });
+      await vi.waitFor(() => expect(finishIdentity).toBeTypeOf("function"));
+      if (action === "interrupt") relays.interrupt({ lease, playedMs: 0 }, context());
+      else relays.end({ lease }, context());
+      finishIdentity({ sendIdentity: { instanceId: "host-1" } });
+      if (action === "interrupt") await provider.waitFor("conversation.item.create");
+      else await vi.waitFor(() => expect(provider.closed).toBe(true));
+      expect(assistantRequest).toHaveBeenCalledTimes(1);
+      relays.close();
+    },
+  );
+
+  it.each(["provider switch", "explicit close"] as const)(
+    "drops a disconnected recap after %s",
+    async (action) => {
+      const { provider, relays } = await setup();
+      const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+      relays.text({ lease, text: "Private recap phrase" }, context());
+      await provider.waitFor("response.create");
+      provider.connections[0]!.socket.close();
+      await vi.waitFor(() => expect(relays.activeCount).toBe(0));
+      const final = await relays.next({ lease, cursor: 0 }, context());
+      expect(final.events).toContainEqual(
+        expect.objectContaining({ type: "ended", reason: "provider" }),
+      );
+      if (action === "explicit close") relays.end({ lease }, context());
+      await relays.start(
+        {
+          threadId: "room-1",
+          provider: action === "provider switch" ? "xai" : "openai",
+        },
+        context(),
+      );
+      expect(provider.connections[1]!.received[0]!.session).toEqual(
+        expect.objectContaining({
+          instructions: expect.not.stringContaining("Private recap phrase"),
+        }),
+      );
+      relays.close();
+    },
+  );
+
+  it("keeps speech past the old 20-second boundary in one provider turn", async () => {
+    let now = 0;
+    const { provider, relays } = await setup({ now: () => now });
+    const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    let seq = 0;
+    for (const audio of speechFrames(24_000, 1_600)) {
+      now += 100;
+      relays.audio({ lease, seq: seq++, audio }, context());
+    }
+    await provider.waitFor("response.create");
+    const samples = provider.received
+      .filter((event) => event.type === "input_audio_buffer.append")
+      .reduce((total, event) => total + Buffer.from(String(event.audio), "base64").length / 2, 0);
+    expect(samples).toBeGreaterThan(23 * 24_000);
+    expect(
+      provider.received.filter((event) => event.type === "input_audio_buffer.commit"),
+    ).toHaveLength(1);
+    relays.close();
+  });
+
+  it("keeps raw transcripts out of thread history and preserves admitted sends across reconnect", async () => {
+    const { provider, relays, assistantRequest } = await setup();
+    let slowSignal!: AbortSignal;
+    let releaseSlow!: (value: unknown) => void;
+    const { lease } = await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    await provider.waitFor("session.update");
+
+    // 1. Direct spoken turn with async ASR arriving after response.done.
+    let seq = 0;
+    for (const audio of speechFrames(800, 1600))
+      relays.audio({ lease, seq: seq++, audio }, context());
+    await provider.waitFor("response.create", 1);
+    provider.send({ type: "response.created", response: { id: "resp-direct" } });
+    provider.send({
+      type: "response.output_audio_transcript.delta",
+      response_id: "resp-direct",
+      delta: "Selam!",
+    });
+    provider.send({ type: "response.done", response: { id: "resp-direct" } });
+    provider.send({
+      type: "conversation.item.input_audio_transcription.completed",
+      transcript: "Merhaba",
+    });
+    const events = (await relays.next({ lease, cursor: 0 }, context())).events;
+    const cursor = events.at(-1)?.at ?? 0;
+    const transcriptEvents = events.some((event) => event.type === "user_transcript")
+      ? events
+      : [...events, ...(await relays.next({ lease, cursor }, context())).events];
+    expect(transcriptEvents).toContainEqual(
+      expect.objectContaining({ type: "user_transcript", text: "Merhaba" }),
+    );
+    expect(assistantRequest).not.toHaveBeenCalled();
+    assistantRequest.mockImplementation(async (raw: unknown, ctx: HostDomainContext) => {
+      const req = raw as { op: string };
+      if (req.op === "threads.sendIdentity") return { sendIdentity: { instanceId: "host-1" } };
+      if (req.op === "threads.send") {
+        slowSignal = ctx.signal!;
+        return new Promise((resolve) => {
+          releaseSlow = resolve;
+        });
+      }
+      return { message: { id: "m" } };
+    });
+    relays.text({ lease, text: "Check sessions" }, context());
+    await provider.waitFor("response.create", 2);
+    provider.send({ type: "response.created", response: { id: "resp-tool" } });
+    provider.send({
+      type: "response.function_call_arguments.done",
+      response_id: "resp-tool",
+      call_id: "call-persist",
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: "Check sessions" }),
+    });
+    provider.send({ type: "response.done", response: { id: "resp-tool" } });
+    await until(() => typeof releaseSlow === "function");
+
+    // Reconnect replaces the first session while threads.send is in flight!
+    await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    expect(slowSignal.aborted).toBe(false);
+    releaseSlow({ messages: [{ role: "assistant", text: "One running.", projectIds: [] }] });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(
+      assistantRequest.mock.calls.filter(
+        ([raw]) => (raw as { op: string }).op === "threads.append",
+      ),
+    ).toHaveLength(0);
+    relays.close();
   });
 });

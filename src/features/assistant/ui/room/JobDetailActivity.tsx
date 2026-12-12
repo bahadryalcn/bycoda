@@ -1,5 +1,5 @@
 import { errorText } from "../../../../shared/lib/errors";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../../shared/ui/Skeleton";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { AssistantActivity } from "../../../../shared/model/host-contracts/assistant";
@@ -49,9 +49,27 @@ export function JobDetailActivity({ jobId, request }: { jobId: string; request: 
 
   if (state.status === "loading")
     return (
-      <LoadingText delay={false} className={styles.muted}>
-        {t("Loading…")}
-      </LoadingText>
+      <Skeleton
+        label={t("Loading…")}
+        placeholder={
+          <div className="grid w-full gap-3">
+            <SkeletonBar width="4.5rem" height="0.75rem" />
+            {[
+              { time: "3.5rem", title: "72%" },
+              { time: "3rem", title: "84%" },
+              { time: "3.5rem", title: "60%" },
+            ].map((row, index) => (
+              <div key={index} className="flex items-start gap-3">
+                <SkeletonBar shape="pill" width="0.5rem" height="0.5rem" className="mt-1" />
+                <div className="grid min-w-0 flex-1 gap-1.5">
+                  <SkeletonBar width={row.time} height="0.625rem" />
+                  <SkeletonBar width={row.title} height="0.75rem" />
+                </div>
+              </div>
+            ))}
+          </div>
+        }
+      />
     );
   if (state.status === "error")
     return (

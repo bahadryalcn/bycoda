@@ -81,8 +81,21 @@ it("keeps verified browser work when the desktop is headless or its panel fails"
   expect(result.presentation).toEqual({ state: "unavailable", error: "Desktop relay is offline" });
 });
 
-it("does not treat an unmounted or remote-targeted panel as successful presentation", async () => {
+it("respects the owner's disabled auto-show preference unless explicitly requested", async () => {
+  const { workflow, ports } = fixture();
+  const input = { requestId: "quiet", url: "http://localhost:3000" };
+  await workflow.run(input, scope, { ...ports, autoShow: false });
+  expect(ports.present).not.toHaveBeenCalled();
+  await workflow.run({ ...input, requestId: "watch", show: true }, scope, {
+    ...ports,
+    autoShow: false,
+  });
+  expect(ports.present).toHaveBeenCalledOnce();
+});
+
+it("does not treat a hidden, unmounted or remote-targeted panel as successful presentation", async () => {
   for (const panel of [
+    { id: "hidden", tab: "browser", machine: "project", mounted: true, visible: false },
     { id: "panel", tab: "browser", machine: "project", mounted: false },
     { id: "panel", tab: "browser", machine: "machine:other", mounted: true },
   ]) {

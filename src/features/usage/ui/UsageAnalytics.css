@@ -103,6 +103,14 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-2);
   }
+  .usage-page .usage-active-time .usage-active-metrics {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container (max-width: 380px) {
+  .usage-page .usage-active-time .usage-active-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .usage-metrics {
   display: grid;
@@ -153,7 +161,7 @@
 }
 .usage-overview-main {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(22rem, 1fr);
   gap: var(--ui-space-4);
 }
 .usage-overview-main:has(> :only-child) {
@@ -162,7 +170,7 @@
 .usage-share {
   display: grid;
   align-content: start;
-  gap: var(--ui-space-4);
+  gap: var(--ui-space-2);
 }
 .usage-analysis-grid {
   display: grid;
@@ -175,8 +183,8 @@
 }
 .usage-contributions {
   display: grid;
-  gap: var(--ui-space-3);
-  margin-block-start: var(--ui-space-4);
+  gap: var(--ui-space-2);
+  margin-block-start: var(--ui-space-3);
 }
 .usage-contribution {
   display: grid;

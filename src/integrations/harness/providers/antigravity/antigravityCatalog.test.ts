@@ -45,6 +45,7 @@ describe("antigravity catalog on the stream-json transport", () => {
       "antigravity",
       undefined,
       "management",
+      undefined,
     );
     expect(mock.setModels).toHaveBeenCalledWith(
       "antigravity",
@@ -58,6 +59,12 @@ describe("antigravity catalog on the stream-json transport", () => {
       ],
       true,
     );
+  });
+
+  it("lists models in the selected profile", async () => {
+    mock.exec.mockResolvedValue("gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n");
+    await refreshAntigravityCatalog("work");
+    expect(mock.exec.mock.calls[0]?.at(-1)).toBe("work");
   });
 
   it("keeps the previous catalog and reports the refresh as failed when agy is signed out", async () => {

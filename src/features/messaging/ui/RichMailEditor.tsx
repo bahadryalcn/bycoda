@@ -1,12 +1,22 @@
-import { useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { t } from "../../../shared/i18n";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type ReactNode,
+} from "react";
+import { useFormat, useT } from "../../../shared/i18n";
 import { isImeComposition } from "../../../shared/lib/keyboard";
+import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
+import { Divider } from "../../../shared/ui/Divider";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../shared/ui/InlineError";
 import {
   BlockQuote,
   Bold,
+  File,
   FilePlus,
   Heading,
   ImagePlus,
@@ -15,6 +25,7 @@ import {
   ListBullet,
   ListNumbered,
   Strikethrough,
+  Underline,
   Undo2,
   X,
 } from "../../../shared/ui/icons";
@@ -32,6 +43,44 @@ import {
 import { mailEditorLink, restoreMailEditor, snapshotMailEditor } from "../model/mailEditorContent";
 import styles from "./RichMailEditor.module.css";
 
+type ToggleCommand =
+  | "bold"
+  | "italic"
+  | "underline"
+  | "strikeThrough"
+  | "insertUnorderedList"
+  | "insertOrderedList";
+
+type FormatState = Record<ToggleCommand, boolean>;
+
+const EMPTY_FORMATS: FormatState = {
+  bold: false,
+  italic: false,
+  underline: false,
+  strikeThrough: false,
+  insertUnorderedList: false,
+  insertOrderedList: false,
+};
+
+function queryCommandActive(doc: Document, command: ToggleCommand): boolean {
+  try {
+    return doc.queryCommandState(command);
+  } catch {
+    return false;
+  }
+}
+
+function readFormatState(doc: Document): FormatState {
+  return {
+    bold: queryCommandActive(doc, "bold"),
+    italic: queryCommandActive(doc, "italic"),
+    underline: queryCommandActive(doc, "underline"),
+    strikeThrough: queryCommandActive(doc, "strikeThrough"),
+    insertUnorderedList: queryCommandActive(doc, "insertUnorderedList"),
+    insertOrderedList: queryCommandActive(doc, "insertOrderedList"),
+  };
+}
+
 export function RichMailEditor({
   expanded,
   label,
@@ -41,6 +90,7 @@ export function RichMailEditor({
   readOnly,
   onChange,
   onSend,
+  footerTrailing,
 }: {
   expanded: boolean;
   label: string;
@@ -50,7 +100,10 @@ export function RichMailEditor({
   readOnly: boolean;
   onChange: (content: MailEditorValue, files: MailDraftFile[]) => void;
   onSend: () => void;
+  footerTrailing?: ReactNode;
 }) {
+  const t = useT();
+  const format = useFormat();
   const editorRef = useRef<HTMLDivElement>(null);
   const attachmentPicker = useRef<HTMLInputElement>(null);
   const imagePicker = useRef<HTMLInputElement>(null);
@@ -59,6 +112,7 @@ export function RichMailEditor({
   const [initial] = useState(() => ({ value, files }));
   const [link, setLink] = useState<string | null>(null);
   const [validationMessage, setValidationMessage] = useState<string | null>(null);
+  const [formats, setFormats] = useState<FormatState>(EMPTY_FORMATS);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Restore the uncontrolled editor on mount and release its local file URLs on unmount.
   useLayoutEffect(() => {
@@ -74,6 +128,12 @@ export function RichMailEditor({
       urls.clear();
     };
   }, [initial]);
+
+  const syncFormats = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    setFormats(readFormatState(editor.ownerDocument));
+  };
 
   const publish = (nextFiles = files) => {
     const editor = editorRef.current;
@@ -109,6 +169,13 @@ export function RichMailEditor({
     const target = focusSelection();
     if (target?.editor.ownerDocument.execCommand(command, false, argument)) publish();
     saveSelection();
+    syncFormats();
+  };
+
+  const cancelLink = () => {
+    setLink(null);
+    setValidationMessage(null);
+    focusSelection();
   };
 
   const insertLink = () => {
@@ -209,192 +276,301 @@ export function RichMailEditor({
     addFiles(Array.from(event.dataTransfer.files), false);
   };
 
+  const textControls = [
+    ["bold", t("Bold"), Bold, "Mod+B"],
+    ["italic", t("Italic"), Italic, "Mod+I"],
+    ...(expanded
+      ? ([
+          ["underline", t("Underline"), Underline, "Mod+U"],
+          ["strikeThrough", t("Strikethrough"), Strikethrough, undefined],
+        ] as const)
+      : []),
+  ] as const;
+
+  const listControls = [
+    ["insertUnorderedList", t("Bullet list"), ListBullet],
+    ["insertOrderedList", t("Numbered list"), ListNumbered],
+  ] as const;
+
+  const blockControls = expanded
+    ? ([
+        ["formatBlock", t("Heading"), Heading, "h2"],
+        ["formatBlock", t("Quote"), BlockQuote, "blockquote"],
+      ] as const)
+    : [];
+
   return (
-    <Surface
-      variant="inset"
-      frame="card"
-      radius="field"
-      padding="sm"
-      className="flex min-w-0 flex-col gap-1"
-    >
-      <div className={styles.editorWrap}>
-        {!value.body && !value.inlineIds.length ? (
-          <Text aria-hidden="true" tone="secondary" className={styles.placeholder}>
-            {placeholder}
-          </Text>
-        ) : null}
-        <div
-          ref={editorRef}
-          className={expanded ? `${styles.editor} ${styles.expandedEditor}` : styles.editor}
-          role="textbox"
-          aria-label={label}
-          aria-multiline="true"
-          aria-readonly={readOnly}
-          contentEditable={!readOnly}
-          data-ui-focus="input"
-          dir="auto"
-          onInput={() => publish()}
-          onKeyDown={(event) => {
-            if (
-              event.key === "Enter" &&
-              (event.ctrlKey || event.metaKey) &&
-              !isImeComposition(event.nativeEvent)
-            ) {
-              event.preventDefault();
-              onSend();
-            }
-          }}
-          onBlur={saveSelection}
-          onPaste={paste}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={drop}
-          onClick={(event) => {
-            if (event.target instanceof Element && event.target.closest("a"))
-              event.preventDefault();
-          }}
-        />
-      </div>
-      <FieldGroup variant="bare" disabled={readOnly}>
-        <div className="flex flex-wrap items-center gap-1">
-          {(
-            [
-              ["bold", t("Bold"), Bold, undefined],
-              ["italic", t("Italic"), Italic, undefined],
-              ["insertUnorderedList", t("Bullet list"), ListBullet, undefined],
-              ["insertOrderedList", t("Numbered list"), ListNumbered, undefined],
-              ...(expanded
-                ? ([
-                    ["strikeThrough", t("Strikethrough"), Strikethrough, undefined],
-                    ["formatBlock", t("Heading"), Heading, "h2"],
-                    ["formatBlock", t("Quote"), BlockQuote, "blockquote"],
-                    ["undo", t("Undo"), Undo2, undefined],
-                    ["redo", t("Redo"), Undo2, undefined],
-                  ] as const)
-                : []),
-            ] as const
-          ).map(([command, name, Icon, argument]) => (
-            <Button
-              key={argument ?? command}
-              type="button"
-              variant="ghost"
-              size="sm"
-              iconOnly
-              label={name}
-              onClick={() => applyFormatting(command, argument)}
-            >
-              <Icon className={command === "redo" ? "icon-sm -scale-x-100" : "icon-sm"} />
-            </Button>
-          ))}
-          {expanded ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              iconOnly
-              label={t("Underline")}
-              onClick={() => applyFormatting("underline")}
-            >
-              <u aria-hidden="true">U</u>
-            </Button>
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <Surface
+        variant="inset"
+        frame="card"
+        radius="field"
+        padding="none"
+        data-ui-focus-group=""
+        className="flex min-w-0 flex-col"
+      >
+        <div className={styles.editorWrap}>
+          {!value.body && !value.inlineIds.length ? (
+            <Text aria-hidden="true" tone="secondary" className={styles.placeholder}>
+              {placeholder}
+            </Text>
           ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            iconOnly
-            label={t("Link")}
-            aria-expanded={link !== null}
-            onClick={() => {
-              setValidationMessage(null);
-              setLink(link === null ? "" : null);
+          <div
+            ref={editorRef}
+            className={expanded ? `${styles.editor} ${styles.expandedEditor}` : styles.editor}
+            role="textbox"
+            aria-label={label}
+            aria-multiline="true"
+            aria-readonly={readOnly}
+            contentEditable={!readOnly}
+            data-ui-focus="group"
+            dir="auto"
+            onInput={() => {
+              publish();
+              syncFormats();
             }}
-          >
-            <Link className="icon-sm" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            iconOnly
-            label={t("Insert image")}
-            onClick={() => imagePicker.current?.click()}
-          >
-            <ImagePlus className="icon-sm" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            iconOnly
-            label={t("Add attachment")}
-            onClick={() => attachmentPicker.current?.click()}
-          >
-            <FilePlus className="icon-sm" />
-          </Button>
-          {/* ui-drift-ignore: raw-native-control -- File picker backs a compact editor toolbar button. */}
-          <input
-            hidden
-            type="file"
-            multiple
-            ref={attachmentPicker}
-            onChange={(event) => {
-              addFiles(Array.from(event.target.files ?? []), false);
-              event.target.value = "";
+            onFocus={syncFormats}
+            onKeyUp={syncFormats}
+            onMouseUp={syncFormats}
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" &&
+                (event.ctrlKey || event.metaKey) &&
+                !isImeComposition(event.nativeEvent)
+              ) {
+                event.preventDefault();
+                onSend();
+              }
             }}
-          />
-          {/* ui-drift-ignore: raw-native-control -- File picker backs a compact editor toolbar button. */}
-          <input
-            hidden
-            type="file"
-            multiple
-            accept={INLINE_MAIL_IMAGE_TYPES.join(",")}
-            ref={imagePicker}
-            onChange={(event) => {
-              addFiles(Array.from(event.target.files ?? []), true);
-              event.target.value = "";
+            onBlur={saveSelection}
+            onPaste={paste}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={drop}
+            onClick={(event) => {
+              if (event.target instanceof Element && event.target.closest("a"))
+                event.preventDefault();
             }}
           />
         </div>
+        {files.length > 0 ? (
+          <FieldGroup variant="bare" disabled={readOnly}>
+            <div className="flex flex-wrap gap-1.5 px-3 pb-2">
+              {files.map(({ id, file, inline }) => (
+                <Badge
+                  key={id}
+                  size="sm"
+                  tone="neutral"
+                  truncate
+                  className="max-w-full"
+                  icon={
+                    inline ? (
+                      <ImagePlus className="icon-xs shrink-0" strokeWidth={1.5} />
+                    ) : (
+                      <File className="icon-xs shrink-0" strokeWidth={1.5} />
+                    )
+                  }
+                  onRemove={() => removeFile(id)}
+                  removeLabel={t("Remove {p0}", { p0: file.name })}
+                >
+                  {file.size > 0
+                    ? t("{p0} ({p1})", {
+                        p0: file.name,
+                        p1: format.formatAttachmentSize(file.size),
+                      })
+                    : file.name}
+                </Badge>
+              ))}
+            </div>
+          </FieldGroup>
+        ) : null}
         {link !== null ? (
-          <div className="flex flex-wrap items-end gap-2">
-            <TextField
-              label={t("Link address")}
-              value={link}
-              disabled={readOnly}
-              fieldClassName="min-w-0 flex-1"
-              onChange={(event) => setLink(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  insertLink();
-                }
-              }}
-            />
-            <Button type="button" variant="secondary" size="sm" onClick={insertLink}>
-              {t("Insert")}
-            </Button>
-          </div>
+          <>
+            <Divider decorative />
+            <FieldGroup variant="bare" disabled={readOnly}>
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 px-2.5 py-1.5">
+                <TextField
+                  label={t("Link address")}
+                  hideLabel
+                  placeholder={t("Link address")}
+                  fieldSize="sm"
+                  fieldVariant="compact"
+                  value={link}
+                  disabled={readOnly}
+                  autoFocus
+                  fieldClassName="min-w-0 flex-1"
+                  onChange={(event) => setLink(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      insertLink();
+                    } else if (event.key === "Escape") {
+                      event.preventDefault();
+                      cancelLink();
+                    }
+                  }}
+                />
+                <Button type="button" variant="secondary" size="sm" onClick={insertLink}>
+                  {t("Insert")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  iconOnly
+                  label={t("Cancel")}
+                  onClick={cancelLink}
+                >
+                  <X className="icon-sm" strokeWidth={1.5} />
+                </Button>
+              </div>
+            </FieldGroup>
+          </>
         ) : null}
-        {files.length ? (
-          <div className="flex flex-wrap gap-1">
-            {files.map(({ id, file }) => (
+        <Divider decorative />
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 px-2 py-1.5">
+          <FieldGroup variant="bare" disabled={readOnly}>
+            <div
+              role="toolbar"
+              aria-label={t("Formatting")}
+              className="flex min-w-0 flex-wrap items-center gap-0.5"
+            >
+              {textControls.map(([command, name, Icon, shortcut]) => (
+                <Button
+                  key={command}
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  iconOnly
+                  label={name}
+                  shortcut={shortcut}
+                  pressed={formats[command]}
+                  onClick={() => applyFormatting(command)}
+                >
+                  <Icon className="icon-sm" strokeWidth={1.5} />
+                </Button>
+              ))}
+              <Divider orientation="vertical" inset="sm" decorative />
+              {listControls.map(([command, name, Icon]) => (
+                <Button
+                  key={command}
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  iconOnly
+                  label={name}
+                  pressed={formats[command]}
+                  onClick={() => applyFormatting(command)}
+                >
+                  <Icon className="icon-sm" strokeWidth={1.5} />
+                </Button>
+              ))}
+              {blockControls.map(([command, name, Icon, argument]) => (
+                <Button
+                  key={argument}
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  iconOnly
+                  label={name}
+                  onClick={() => applyFormatting(command, argument)}
+                >
+                  <Icon className="icon-sm" strokeWidth={1.5} />
+                </Button>
+              ))}
+              <Divider orientation="vertical" inset="sm" decorative />
               <Button
-                key={id}
                 type="button"
-                variant="chip"
-                size="sm"
-                label={t("Remove {p0}", { p0: file.name })}
-                onClick={() => removeFile(id)}
-                className="min-w-0 max-w-full"
-                endIcon={<X className="icon-xs" />}
+                variant="ghost"
+                size="xs"
+                iconOnly
+                label={t("Link")}
+                aria-expanded={link !== null}
+                pressed={link !== null}
+                onClick={() => {
+                  setValidationMessage(null);
+                  setLink(link === null ? "" : null);
+                }}
               >
-                <Text truncate>{file.name}</Text>
+                <Link className="icon-sm" strokeWidth={1.5} />
               </Button>
-            ))}
-          </div>
-        ) : null}
-      </FieldGroup>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                iconOnly
+                label={t("Insert image")}
+                onClick={() => imagePicker.current?.click()}
+              >
+                <ImagePlus className="icon-sm" strokeWidth={1.5} />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                iconOnly
+                label={t("Add attachment")}
+                onClick={() => attachmentPicker.current?.click()}
+              >
+                <FilePlus className="icon-sm" strokeWidth={1.5} />
+              </Button>
+              {expanded ? (
+                <>
+                  <Divider orientation="vertical" inset="sm" decorative />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    label={t("Undo")}
+                    shortcut="Mod+Z"
+                    onClick={() => applyFormatting("undo")}
+                  >
+                    <Undo2 className="icon-sm" strokeWidth={1.5} />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    iconOnly
+                    label={t("Redo")}
+                    shortcut="Mod+Shift+Z"
+                    onClick={() => applyFormatting("redo")}
+                  >
+                    <Undo2 className="icon-sm -scale-x-100" strokeWidth={1.5} />
+                  </Button>
+                </>
+              ) : null}
+              {/* ui-drift-ignore: raw-native-control -- File picker backs a compact editor toolbar button. */}
+              <input
+                hidden
+                type="file"
+                multiple
+                ref={attachmentPicker}
+                onChange={(event) => {
+                  addFiles(Array.from(event.target.files ?? []), false);
+                  event.target.value = "";
+                }}
+              />
+              {/* ui-drift-ignore: raw-native-control -- File picker backs a compact editor toolbar button. */}
+              <input
+                hidden
+                type="file"
+                multiple
+                accept={INLINE_MAIL_IMAGE_TYPES.join(",")}
+                ref={imagePicker}
+                onChange={(event) => {
+                  addFiles(Array.from(event.target.files ?? []), true);
+                  event.target.value = "";
+                }}
+              />
+            </div>
+          </FieldGroup>
+          {footerTrailing ? (
+            <div className="ms-auto flex shrink-0 items-center gap-1.5">{footerTrailing}</div>
+          ) : null}
+        </div>
+      </Surface>
       {validationMessage ? <InlineError>{validationMessage}</InlineError> : null}
-    </Surface>
+    </div>
   );
 }

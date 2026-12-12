@@ -460,7 +460,7 @@ const CompactRow = memo(function CompactRow(props: RowProps) {
           <Text
             as="span"
             size="caption"
-            tone="secondary"
+            tone="muted"
             leading="relaxed"
 
             className="git-graph-date ms-1.5 w-7 shrink-0 text-end"
@@ -509,7 +509,7 @@ const WideRow = memo(function WideRow(props: RowProps & { columns: string; works
         </span>
         {workspace ? (
           <span className={styles.subject}>
-            <RefPills refs={refs} budgetPx={200} maxWidth="40%" className="shrink-0" />
+            <RefPills refs={refs} budgetPx={84} maxWidth="46%" className="shrink-0" />
             <Subject item={item} />
           </span>
         ) : (
@@ -534,7 +534,7 @@ const WideRow = memo(function WideRow(props: RowProps & { columns: string; works
           <Tooltip label={formatAbsoluteTime(commit.timestamp)} asChild>
             <Text
               size="caption"
-              tone="secondary"
+              tone="muted"
               truncate
               className={`${workspace ? styles.date : ""}`}
             >
@@ -542,7 +542,7 @@ const WideRow = memo(function WideRow(props: RowProps & { columns: string; works
             </Text>
           </Tooltip>
         }
-        <Text as="span" size="caption" tone="secondary" truncate>
+        <Text as="span" size="caption" tone="muted" truncate>
           <Code size="inherit">{commit.shortSha}</Code>
         </Text>
       </Button>

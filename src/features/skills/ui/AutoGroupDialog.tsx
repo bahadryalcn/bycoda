@@ -81,7 +81,7 @@ export function AutoGroupDialog({ cwd, skills }: { cwd: string; skills: Grouping
     <>
       <Button
         size="sm"
-        startIcon={<Sparkles />}
+        startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} />}
         disabled={running || !skills.length}
         disabledReason={skills.length ? undefined : t("Install a skill first.")}
         loading={running}
@@ -94,6 +94,7 @@ export function AutoGroupDialog({ cwd, skills }: { cwd: string; skills: Grouping
       {running ? (
         <Button
           size="sm"
+          variant="ghost"
           onClick={() => {
             request.current?.abort();
             request.current = null;
@@ -110,7 +111,7 @@ export function AutoGroupDialog({ cwd, skills }: { cwd: string; skills: Grouping
         label={t("Manage models")}
         onClick={() => openModelsSettings("roles")}
       >
-        <Settings className="icon-sm" aria-hidden="true" />
+        <Settings className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
       </Button>
       {error && !proposal ? (
         <div className="basis-full">
@@ -124,28 +125,38 @@ export function AutoGroupDialog({ cwd, skills }: { cwd: string; skills: Grouping
           size="md"
           footer={
             <ModalActions>
-              <Button onClick={() => setProposal(null)}>{t("Cancel")}</Button>
+              <Button variant="ghost" size="sm" onClick={() => setProposal(null)}>
+                {t("Cancel")}
+              </Button>
               {/* Replacing deletes existing groups, so it is offered only when there are some. */}
               {listSkillGroups().length ? (
-                <Button variant="ghost" tone="danger" onClick={() => void replace()}>
+                <Button variant="ghost" size="sm" tone="danger" onClick={() => void replace()}>
                   {t("Replace my groups")}
                 </Button>
               ) : null}
-              <Button variant="primary" onClick={() => apply(true)}>
+              <Button variant="primary" size="sm" onClick={() => apply(true)}>
                 {t("Add as new groups")}
               </Button>
             </ModalActions>
           }
         >
-          {error ? (
-            <ErrorNotice variant="banner" title={t("Could not group the skills.")} detail={error} />
-          ) : null}
-          {proposal.map((group, index) => (
-            <section key={index}>
-              <SectionLabel count={group.skillNames.length}>{group.name}</SectionLabel>
-              <Text as="p">{group.skillNames.join(", ")}</Text>
-            </section>
-          ))}
+          <div className="grid gap-3">
+            {error ? (
+              <ErrorNotice
+                variant="banner"
+                title={t("Could not group the skills.")}
+                detail={error}
+              />
+            ) : null}
+            {proposal.map((group, index) => (
+              <section key={index}>
+                <SectionLabel count={group.skillNames.length}>{group.name}</SectionLabel>
+                <Text as="p" size="secondary" tone="secondary" leading="normal">
+                  {group.skillNames.join(", ")}
+                </Text>
+              </section>
+            ))}
+          </div>
         </Modal>
       ) : null}
       {dialog}

@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { boundedGet, boundedSet } from "../../../shared/lib/store";
+import { boundedSet } from "../../../shared/lib/store";
+import { coalesceRead } from "../../../shared/lib/readPolicy";
+import {
+  createWorkItemReads,
+  noteWorkItemMutation,
+  type WorkItemReadOptions,
+} from "./workItemReads";
 import { recordInboxSelfActivity } from "./inboxSelfActivity";
 import { jiraCommentDocument, type JiraCommentImage } from "./jiraCommentDocument";
 
@@ -100,9 +106,9 @@ export function saveAllowedJiraBoardIds(ids: number[]) {
 }
 
 // Keyed by issue key (ENG-42): the REST paths and browse URLs both take it.
-const detailsByKey = new Map<string, JiraIssueDetails>();
-const threadByKey = new Map<string, JiraIssueThread>();
-const threadInflight = new Map<string, Promise<JiraIssueThread>>();
+const details = createWorkItemReads<JiraIssueDetails>();
+const threads = createWorkItemReads<JiraIssueThread>();
+const listInflight = new Map<string, Promise<JiraIssue[]>>();
 // Keep discovered filter choices when a narrowed result no longer contains them.
 const knownFilterIssues = new Map<string, JiraIssue>();
 
@@ -115,11 +121,28 @@ export function jiraReadGeneration() {
   return cacheGeneration;
 }
 
+export function readJiraPage<T>(
+  pending: Map<string, Promise<T>>,
+  generation: number,
+  command: "jira_list_issue_page" | "jira_board_issues",
+  args: Record<string, unknown>,
+): Promise<T> {
+  const key = JSON.stringify([generation, command, args]);
+  return coalesceRead(pending, key, async () => {
+    if (generation !== cacheGeneration)
+      throw new Error("Jira account or scope changed during the read");
+    const page = await invoke<T>(command, args);
+    if (generation !== cacheGeneration)
+      throw new Error("Jira account or scope changed during the read");
+    return page;
+  });
+}
+
 export function clearJiraCache() {
   cacheGeneration += 1;
-  detailsByKey.clear();
-  threadByKey.clear();
-  threadInflight.clear();
+  details.clear();
+  listInflight.clear();
+  threads.clear();
   knownFilterIssues.clear();
 }
 
@@ -179,7 +202,7 @@ export async function listJiraIssues(query: {
   limit?: number;
 }): Promise<JiraIssue[]> {
   const generation = cacheGeneration;
-  const issues = await invoke<JiraIssue[]>("jira_list_issues", {
+  const args = {
     assignedToMe: query.assignedToMe,
     state: query.state,
     projectIds: query.projectIds,
@@ -193,6 +216,10 @@ export async function listJiraIssues(query: {
           },
         }
       : {}),
+  };
+  const issues = await coalesceRead(listInflight, JSON.stringify(args), () => {
+    if (generation !== cacheGeneration) return Promise.resolve([]);
+    return invoke<JiraIssue[]>("jira_list_issues", args);
   });
   if (generation === cacheGeneration) {
     for (const issue of issues) boundedSet(knownFilterIssues, issue.id, issue, 512);
@@ -205,49 +232,26 @@ export function rememberJiraFilterIssues(issues: readonly JiraIssue[]) {
   for (const issue of issues) boundedSet(knownFilterIssues, issue.id, issue, 512);
 }
 
-/** Detail and thread payloads are bounded LRU entries: get refreshes recency, set evicts the oldest past the cap. */
-const DETAILS_CACHE_LIMIT = 128;
-
 export function peekJiraIssueDetails(key: string): JiraIssueDetails | null {
-  return boundedGet(detailsByKey, key);
+  return details.peek(key);
 }
 
-export async function jiraIssueDetails(key: string): Promise<JiraIssueDetails> {
-  const generation = cacheGeneration;
-  const details = await invoke<JiraIssueDetails>("jira_issue_details", {
-    key,
-  });
-  if (generation === cacheGeneration) boundedSet(detailsByKey, key, details, DETAILS_CACHE_LIMIT);
-  return details;
+export function jiraIssueDetails(
+  key: string,
+  options?: WorkItemReadOptions,
+): Promise<JiraIssueDetails> {
+  return details.read(key, () => invoke<JiraIssueDetails>("jira_issue_details", { key }), options);
 }
 
 export function peekJiraIssueThread(key: string): JiraIssueThread | null {
-  return boundedGet(threadByKey, key);
+  return threads.peek(key);
 }
 
-export async function jiraIssueThread(
+export function jiraIssueThread(
   key: string,
-  options?: { force?: boolean },
+  options?: WorkItemReadOptions,
 ): Promise<JiraIssueThread> {
-  if (options?.force) {
-    threadByKey.delete(key);
-    threadInflight.delete(key);
-  }
-  const pending = threadInflight.get(key);
-  if (pending) return pending;
-  const generation = cacheGeneration;
-  const promise = invoke<JiraIssueThread>("jira_issue_thread", { key })
-    .then((thread) => {
-      if (generation === cacheGeneration && threadInflight.get(key) === promise) {
-        boundedSet(threadByKey, key, thread, DETAILS_CACHE_LIMIT);
-      }
-      return thread;
-    })
-    .finally(() => {
-      if (threadInflight.get(key) === promise) threadInflight.delete(key);
-    });
-  threadInflight.set(key, promise);
-  return promise;
+  return threads.read(key, () => invoke<JiraIssueThread>("jira_issue_thread", { key }), options);
 }
 
 export async function jiraIssueComment(
@@ -272,8 +276,9 @@ export async function jiraIssueComment(
     body: body.trim(),
     ...(images ? { document: jiraCommentDocument(body.trim(), images) } : {}),
   });
-  threadByKey.delete(issue.key);
-  threadInflight.delete(issue.key);
+  details.invalidate(issue.key);
+  threads.invalidate(issue.key);
+  noteWorkItemMutation();
   recordInboxSelfActivity({ provider: "jira", kind: "jira", id: issue.id });
   return url;
 }

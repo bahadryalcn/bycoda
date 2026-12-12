@@ -1,6 +1,7 @@
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { FailureState } from "../../../shared/ui/FailureState";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import {
   canRetryRoomPrivacyProjection,
@@ -41,6 +42,7 @@ import { assistantJobVisible } from "../model/assistantJobs";
 import { AssistantSetup } from "./AssistantSetup";
 import styles from "./AssistantView.module.css";
 import shell from "./room/RoomShell.module.css";
+import today from "./room/TodayTab.module.css";
 import { type AssistantViewProps, viewLabel } from "./room/assistantRoomHelpers";
 import { RoomNavigation } from "./room/RoomNavigation";
 import { AssistantRoomContext, type AssistantRoom } from "./room/assistantRoomContext";
@@ -237,7 +239,7 @@ export function AssistantView(props: AssistantViewProps) {
               iconOnly
               variant="ghost"
               label={t("Settings")}
-              onClick={() => setSettings(true)}
+              onClick={() => setSettings("access")}
               disabled={!snapshot}
               disabledReason={
                 snapshot ? undefined : t("Settings open once the assistant has loaded.")
@@ -271,7 +273,6 @@ export function AssistantView(props: AssistantViewProps) {
               setMenu(null);
               if (id === "trash") setTrash(true);
               else if (id === "refresh") void refresh();
-              else setSetup(true);
             }}
             items={[
               {
@@ -287,7 +288,6 @@ export function AssistantView(props: AssistantViewProps) {
                 label: t("Recently deleted"),
                 icon: <Trash2 className="icon-sm" />,
               },
-              { kind: "item", id: "setup", label: t("Quick setup") },
             ]}
           />
         )}
@@ -372,7 +372,40 @@ export function AssistantView(props: AssistantViewProps) {
               />
             ) : !snapshot ? (
               loading ? (
-                <LoadingText delay={false}>{t("Loading…")}</LoadingText>
+                <div className={shell.stageSkeleton}>
+                  <Skeleton
+                    label={t("Loading…")}
+                    placeholder={
+                      <div className={today.workspace}>
+                        <div className={today.work}>
+                          <SkeletonList rows={3} heading leading="icon" trailing="text" seed={1} />
+                        </div>
+                        <div className={today.overview}>
+                          <SkeletonBar width="8rem" height="0.75rem" />
+                          <div className={today.glance}>
+                            <div className={today.placeholderTiles}>
+                              {[0, 1, 2, 3].map((tile) => (
+                                <Surface
+                                  key={tile}
+                                  variant="card"
+                                  frame="card"
+                                  radius="card"
+                                  padding="sm"
+                                >
+                                  <div className="grid gap-1.5">
+                                    <SkeletonBar width="2.25rem" height="1.25rem" />
+                                    <SkeletonBar width="75%" height="0.625rem" />
+                                  </div>
+                                </Surface>
+                              ))}
+                            </div>
+                          </div>
+                          <SkeletonList rows={3} lines={1} heading seed={2} />
+                        </div>
+                      </div>
+                    }
+                  />
+                </div>
               ) : (
                 <FailureState
                   context="panel"
@@ -426,7 +459,7 @@ export function AssistantView(props: AssistantViewProps) {
                       ? void mutate("chief.retry", t("Updating…"), {
                           op: "chief.retry",
                         })
-                      : setSettings(true),
+                      : setSettings("access"),
                 }}
               >
                 <strong>{t("Supervisor review needs attention")} </strong>
@@ -515,18 +548,27 @@ export function AssistantView(props: AssistantViewProps) {
               }}
             />
           )}
-        {setup && <AssistantSetup voice={setup === "voice"} onClose={() => setSetup(false)} />}
+        {setup && (
+          <AssistantSetup
+            voice={setup === "voice"}
+            onClose={() => setSetup(false)}
+            onConfigured={({ firstSetup, voice }) => {
+              if (firstSetup && !voice) setSettings("access");
+            }}
+          />
+        )}
         {settings && snapshot && (
           <AssistantSettings
+            initialPage={settings}
             request={assistantRequest}
             environmentId={environmentId}
             snapshot={snapshot}
             manual={manual}
             projects={projects}
             onClose={() => setSettings(false)}
-            onSetup={() => {
+            onSetup={(voice) => {
               setSettings(false);
-              setSetup(true);
+              setSetup(voice ? "voice" : true);
             }}
           />
         )}

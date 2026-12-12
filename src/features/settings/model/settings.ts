@@ -1,3 +1,4 @@
+import { isTauri } from "@tauri-apps/api/core";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { loadAgentDefault, saveAgentDefault, subscribeAgentDefaults } from "./agentDefaultsStore";
 import type { StreamingTextMode } from "../../tasks/public/agentDefaults";
@@ -253,7 +254,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     get description() {
       return t("Projects and conversations you have archived.");
     },
-    keywords: "archived restore delete hidden",
+    keywords: "archived archive restore unarchive delete hidden projects conversations",
   },
   {
     id: "experimental",
@@ -401,6 +402,69 @@ export type SettingsEntry = {
   label: string;
   keywords?: string;
 };
+
+const isWindowsDesktop = () => IS_WIN && typeof isTauri === "function" && isTauri();
+
+const WINDOWS_DICTATION_SETTINGS_INDEX: SettingsEntry[] = [
+  {
+    id: "dictation-global",
+    section: "dictation",
+    get label() {
+      return t("Shortcut scope");
+    },
+    keywords:
+      "dictation global windows anywhere outside app shortcut scope dikte genel windows her yerde uygulama dışı",
+  },
+  {
+    id: "dictation-mode",
+    section: "dictation",
+    get label() {
+      return t("Shortcut mode");
+    },
+    keywords:
+      "dictation mode hold tap toggle push to talk ptt shortcut dikte modu basılı tut dokun bas konuş",
+  },
+  {
+    id: "dictation-send-on-release",
+    section: "dictation",
+    get label() {
+      return t("Send on release");
+    },
+    keywords:
+      "dictation push to talk send on release auto submit draft chat dikte bırakınca gönder bas konuş taslak",
+  },
+  {
+    id: "dictation-destination",
+    section: "dictation",
+    get label() {
+      return t("When outside bycoda");
+    },
+    keywords:
+      "dictation destination outside app last active chat session copy insert clipboard field dikte hedef uygulama dışı son sohbet kopyala yapıştır ekle",
+  },
+  {
+    id: "dictation-island",
+    section: "dictation",
+    get label() {
+      return t("Show floating indicator");
+    },
+    keywords:
+      "dictation floating indicator island overlay auto always windows dikte yüzen gösterge ada otomatik her zaman",
+  },
+  {
+    id: "dictation-island-position",
+    section: "dictation",
+    get label() {
+      return t("Position");
+    },
+    keywords:
+      "dictation floating indicator island position top bottom edge screen dikte yüzen gösterge konum üst alt",
+  },
+];
+
+const WINDOWS_DICTATION_SETTING_IDS = new Set(
+  WINDOWS_DICTATION_SETTINGS_INDEX.map((entry) => entry.id),
+);
 
 export const SETTINGS_INDEX: SettingsEntry[] = [
   ...TOOL_SETTINGS_INDEX,
@@ -938,6 +1002,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     },
     keywords: "dictation hold time delay press dikte basılı tutma süresi",
   },
+  ...(isWindowsDesktop() ? WINDOWS_DICTATION_SETTINGS_INDEX : []),
   {
     id: "dictation-dictionary",
     section: "dictation",
@@ -1433,7 +1498,12 @@ export function settingsSectionForAnchor(
       : "experimental";
   }
   const target =
-    (anchor && SETTINGS_INDEX.find((entry) => entry.id === anchor)?.section) || section;
+    (anchor &&
+      (SETTINGS_INDEX.find((entry) => entry.id === anchor)?.section ??
+        (isWindowsDesktop()
+          ? WINDOWS_DICTATION_SETTINGS_INDEX.find((entry) => entry.id === anchor)?.section
+          : undefined))) ||
+    section;
   return normalizeSettingsSection(target);
 }
 
@@ -1556,6 +1626,15 @@ function settingsControlLabels(): Record<string, readonly string[]> {
       t("Agent failures and usage limits"),
     ],
     ...integrationsControlLabels(),
+    "dictation-global": [t("bycoda"), t("Windows")],
+    "dictation-mode": [t("Hold to start"), t("Tap to toggle"), t("Push to talk")],
+    "dictation-destination": [
+      t("Last active chat"),
+      t("Preview and copy"),
+      t("Insert into focused field"),
+    ],
+    "dictation-island": [t("Floating indicator"), t("Automatic"), t("Always")],
+    "dictation-island-position": [t("Floating indicator"), t("Top"), t("Bottom")],
     "group-lock-password": [
       t("Change password…"),
       t("Remove password…"),
@@ -1593,8 +1672,16 @@ export function searchSettings(
   if (!needle) return [];
   const scored: { score: number; result: SettingsSearchResult }[] = [];
 
+  const includeWindowsDictation = isWindowsDesktop();
+  const baseEntries = SETTINGS_INDEX.filter(
+    (entry) => !WINDOWS_DICTATION_SETTING_IDS.has(entry.id) || includeWindowsDictation,
+  );
   const entries: SettingsEntry[] = [
-    ...SETTINGS_INDEX,
+    ...baseEntries,
+    ...(includeWindowsDictation &&
+    !baseEntries.some((entry) => WINDOWS_DICTATION_SETTING_IDS.has(entry.id))
+      ? WINDOWS_DICTATION_SETTINGS_INDEX
+      : []),
     ...enabledExperimentalIntegrationSettingsEntries(),
     ...(isSocialExperimentalEnabled()
       ? [

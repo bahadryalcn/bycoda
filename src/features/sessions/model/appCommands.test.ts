@@ -56,13 +56,14 @@ describe("readAppCommand", () => {
     expect(read("/automation daily", { edited: true })).toEqual(automation);
   });
 
-  it("refuses attachments that a task or automation cannot take", () => {
+  it("routes attached commands to the task or the reviewed proposal", () => {
     expect(read("/task Fix it", { attachments: true })).toEqual({
-      refusal: "/task does not take attachments. Your draft and attachments were kept.",
+      name: "task",
+      request: "Fix it",
     });
     expect(read("/automation daily", { attachments: true })).toEqual({
-      refusal:
-        "Automation proposals do not support attachments. Your draft and attachments were kept.",
+      name: "automation",
+      request: "daily",
     });
     expect(read("/epic Build it", { attachments: true })).toBeNull();
   });

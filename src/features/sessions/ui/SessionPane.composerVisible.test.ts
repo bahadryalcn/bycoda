@@ -190,6 +190,22 @@ it.each(["pending", "uncertain"] as const)(
   },
 );
 
+it("keeps the whole chat as the file target when the first message docks the composer", async () => {
+  for (const blocks of [[], BLOCKS]) {
+    await mount(session(blocks), {
+      remoteFeatures: { attachments: true, plan: true, draft: true, agentText: true },
+    });
+    const pane = field().closest<HTMLElement>("[data-session-drop]")!;
+    expect(pane.dataset.externalDropOwner).toBe("chat");
+    const over = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(over, "dataTransfer", { value: { types: ["Files"], files: [] } });
+    pane.dispatchEvent(over);
+    expect(over.defaultPrevented).toBe(true);
+    expect(pane.dataset.dropIndicator).toBe("inside");
+    window.dispatchEvent(new Event("dragend"));
+  }
+});
+
 it("keeps the message box beside an agent's draft", async () => {
   await mount(session([...BLOCKS, { ...saved, agentText: true }]));
   expect(field()).not.toBeNull();
@@ -522,4 +538,35 @@ it("keeps the centered empty-session workbench in a split pane", async () => {
   expect(container.querySelector(".bycoda-entry-workbench")).not.toBeNull();
   expect(container.querySelector(".bycoda-entry-composer [data-composer]")).not.toBeNull();
   expect(container.querySelector("[data-session-body] > [data-session-composer]")).toBeNull();
+});
+
+it("restores --transcript-dock-clearance when a hidden session becomes visible and ignores 0px hidden measurements", async () => {
+  let dockHeight = 0;
+  const origRect = HTMLElement.prototype.getBoundingClientRect;
+  const rectSpy = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute("data-session-composer")) {
+        return new DOMRect(0, 600, 720, dockHeight);
+      }
+      return origRect.call(this);
+    });
+  try {
+    // Mounted while hidden (e.g. background tab): dock measures 0.
+    await mount(session(BLOCKS), { visible: false });
+    const scope = container.querySelector<HTMLElement>("[data-session-body] > div")!;
+    expect(scope.style.getPropertyValue("--transcript-dock-clearance")).not.toBe("0px");
+
+    // Switching to the tab: dock now has real height 168px.
+    dockHeight = 168;
+    await mount(session(BLOCKS), { visible: true });
+    expect(scope.style.getPropertyValue("--transcript-dock-clearance")).toBe("168px");
+
+    // Hiding the tab again (dock reports 0) must not clobber clearance to 0px.
+    dockHeight = 0;
+    await mount(session(BLOCKS), { visible: false });
+    expect(scope.style.getPropertyValue("--transcript-dock-clearance")).toBe("168px");
+  } finally {
+    rectSpy.mockRestore();
+  }
 });

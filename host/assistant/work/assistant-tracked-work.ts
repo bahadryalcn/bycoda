@@ -59,6 +59,11 @@ export class AssistantTrackedWork {
   readonly prWatch: AssistantPrWatch;
   /** One session list per project for the running tick, however many of its sessions are followed. */
   private sessionLists?: Map<string, ReturnType<TrackedSessionReader>>;
+  // Rebuild from the current poll. Never infer running work from a saved display state.
+  private readonly running = new Set<string>();
+  hasRunningWork(): boolean {
+    return this.running.size > 0;
+  }
   constructor(private readonly deps: TrackedWorkDeps) {
     this.prWatch = new AssistantPrWatch(deps);
     this.read =
@@ -81,14 +86,54 @@ export class AssistantTrackedWork {
   private get store() {
     return this.deps.repository.store;
   }
-  async track(input: TrackedWorkInput): Promise<void> {
+  async track(
+    input: TrackedWorkInput,
+    observedRunning = false,
+    delivery?: { requestId: string; elapsedMs: number },
+  ): Promise<void> {
     const id = keyOf(input.kind, input.id);
-    await this.store.transaction(async () => {
+    const recorded = await this.store.transaction(async () => {
+      const now = this.deps.now();
+      if (delivery) {
+        // Keep the receipt independent of the follow. A lost reply must not undo an unfollow.
+        const key = `followReceipt:${delivery.requestId}`;
+        type Receipt = RecordValue & { value: { projectId: string; sessionId: string } };
+        const receipt = await this.deps.repository.get<Receipt>("runtime", key);
+        if (receipt) {
+          if (receipt.value.projectId !== input.projectId || receipt.value.sessionId !== input.id)
+            throw new Error("This follow request belongs to a different session.");
+          return false;
+        }
+        await this.deps.repository.put<Receipt>(
+          "runtime",
+          {
+            id: key,
+            version: 0,
+            createdAt: now,
+            updatedAt: now,
+            value: { projectId: input.projectId, sessionId: input.id },
+          },
+          0,
+        );
+      }
       const existing = await this.deps.repository.get<Row>("runtime", id);
       // A followed session can take another turn: a finished follow is re-armed, a live one kept.
       const rearm = input.kind === "session" && existing && TERMINAL.has(existing.value.state);
-      if (existing && !rearm) return;
-      const now = this.deps.now();
+      if (existing && !rearm) {
+        if (!observedRunning || existing.value.projectId !== input.projectId) return false;
+        // Preserve the original follow and its title when a later read proves the turn started.
+        if (existing.value.state === "tracked")
+          await this.deps.repository.put<Row>(
+            "runtime",
+            {
+              ...existing,
+              updatedAt: now,
+              value: { ...existing.value, state: "active", stateAt: now },
+            },
+            existing.version,
+          );
+        return existing.value.requestedBy === "assistant";
+      }
       await this.deps.repository.put<Row>(
         "runtime",
         {
@@ -100,8 +145,9 @@ export class AssistantTrackedWork {
             ...input,
             threadId: input.threadId ?? "",
             title: input.title.slice(0, 200),
-            createdAt: now,
-            state: "tracked",
+            // Use a relative delay so a remote Host need not share the desktop clock.
+            createdAt: now - (delivery?.elapsedMs ?? 0),
+            state: observedRunning ? "active" : "tracked",
             stateAt: now,
           },
         },
@@ -113,9 +159,14 @@ export class AssistantTrackedWork {
           "SELECT id FROM assistant_runtime WHERE id>='tracked:' AND id<'tracked;' AND deleted_at IS NULL ORDER BY json_extract(value,'$.value.terminalAt') IS NULL,updated_at,id",
         )
         .all();
-      for (const row of rows.slice(0, Math.max(0, rows.length - MAX_TRACKED_WORK)))
+      const removed = rows.slice(0, Math.max(0, rows.length - MAX_TRACKED_WORK));
+      for (const row of removed) {
         await this.store.db.prepare("DELETE FROM assistant_runtime WHERE id=?").run(row.id);
+        this.running.delete(String(row.id));
+      }
+      return !removed.some((row) => row.id === id);
     }, "critical");
+    if (recorded && observedRunning && input.requestedBy === "assistant") this.running.add(id);
   }
   /** Stops following one item of the project; false when it was not followed. */
   async untrack(kind: TrackedKind, id: string, projectId: string): Promise<boolean> {
@@ -124,6 +175,7 @@ export class AssistantTrackedWork {
       const existing = await this.deps.repository.get<Row>("runtime", key);
       if (!existing || existing.value.projectId !== projectId) return false;
       await this.store.db.prepare("DELETE FROM assistant_runtime WHERE id=?").run(key);
+      this.running.delete(key);
       return true;
     }, "critical");
   }
@@ -136,6 +188,7 @@ export class AssistantTrackedWork {
       )
       .all(MAX_TRACKED_WORK * 2);
     this.sessionLists = new Map();
+    this.running.clear();
     try {
       await this.tickRows(rows, profile);
     } finally {
@@ -147,24 +200,46 @@ export class AssistantTrackedWork {
     profile: Pick<AssistantProfile, "stallMinutes">,
   ): Promise<void> {
     for (const raw of rows) {
-      const row = JSON.parse(String(raw.value)) as Row,
-        item = row.value,
-        now = this.deps.now();
       try {
+        const row = JSON.parse(String(raw.value)) as Row,
+          item = row.value,
+          now = this.deps.now();
         if (item.terminalAt !== undefined && now - item.terminalAt > TRACKED_TERMINAL_MS) {
-          await this.store.db.prepare("DELETE FROM assistant_runtime WHERE id=?").run(row.id);
+          await this.store.db
+            .prepare("DELETE FROM assistant_runtime WHERE id=? AND version=?")
+            .run(row.id, row.version);
           continue;
         }
         // A session follow covers one turn: after its finish or failure only a new follow
         // (`track`) reports again. Waiting and stalled keep it open.
         if (item.kind === "session" && (item.state === "done" || item.state === "failed")) continue;
         const seen = await this.read(item, { now, stallMs: profile.stallMinutes * 60000 });
+        // Job children have their own execution check. An owner watch is observation only.
+        if (seen?.running && item.kind !== "job" && item.requestedBy !== "owner")
+          this.running.add(row.id);
+        // A missing index row proves neither a start nor an end. Preserve the last real
+        // observation even across a Host restart, and age out abandoned follows separately.
+        if (!seen && item.kind === "session") {
+          if (item.missingSince === undefined)
+            await this.store.transaction(() =>
+              this.deps.repository.put<Row>(
+                "runtime",
+                { ...row, updatedAt: now, value: { ...item, missingSince: now } },
+                row.version,
+              ),
+            );
+          else if (now - item.missingSince > TRACKED_TERMINAL_MS)
+            await this.store.db
+              .prepare("DELETE FROM assistant_runtime WHERE id=? AND version=?")
+              .run(row.id, row.version);
+          continue;
+        }
         const next = seen ?? {
           state: now - item.createdAt > GONE_GRACE_MS ? ("gone" as const) : ("active" as const),
         };
         const title = (seen?.title ?? item.title).slice(0, 200);
         const changed = next.state !== item.state;
-        if (!changed && title === item.title) continue;
+        if (!changed && title === item.title && item.missingSince === undefined) continue;
         const label = `${LABEL[item.kind]}: ${title}`;
         await this.store.transaction(async () => {
           const { terminalAt, ...rest } = item;
@@ -175,6 +250,7 @@ export class AssistantTrackedWork {
               updatedAt: now,
               value: {
                 ...rest,
+                missingSince: undefined,
                 title,
                 state: next.state,
                 stateAt: changed ? now : item.stateAt,

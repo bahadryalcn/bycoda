@@ -27,7 +27,7 @@ export function DropdownMenuWindow({
     count: actions.length,
     getScrollElement: () => body.current?.parentElement ?? null,
     getItemKey: (index) => actions[index].id,
-    estimateSize: () => 28,
+    estimateSize: () => 34,
     rangeExtractor: (range) => {
       const indices = defaultRangeExtractor(range);
       if (focusedIndex >= 0 && focusedIndex < indices[0]) indices.unshift(focusedIndex);

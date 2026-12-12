@@ -53,6 +53,7 @@ import {
   type ConversationPreviewInput,
   type PreviewBrowserState,
   type PreviewPresentation,
+  visibleBrowserPanel,
 } from "../conversation/conversation-preview";
 import { isProjectConversationTool } from "../conversation/conversation-project-tools";
 import { isRuntimeReadConversationTool } from "../conversation/conversation-runtime-read-tools";
@@ -95,6 +96,7 @@ import { hubGatewayTools } from "../mcp/hub/external-tools";
 import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/http/grant-scope";
 import { readHarnessSkill, searchHarnessSkills } from "../skills/harness-skills";
 import type { ServerBindings } from "./bindings";
+import { currentWorkFiles, validateWorkFiles } from "../attachments/work-attachments";
 import type { HttpToolRequest } from "./http-tool-context";
 import { hostDegradedSince } from "./support";
 import { handleAssistantThreadTools } from "./tools-assistant-thread";
@@ -103,6 +105,7 @@ export async function dispatchConversationTools(
     ServerBindings,
     | "conversationAccess"
     | "engine"
+    | "attachmentOwnership"
     | "projectSessionList"
     | "localSessionReference"
     | "models"
@@ -195,7 +198,20 @@ export async function dispatchConversationTools(
           ? originalArgs.machineId
           : undefined;
       const listedArgs = conversationListArguments(action, originalArgs);
-      const args = sshMachine ? sshMachineArguments(action, listedArgs, sshMachine) : listedArgs;
+      let args = sshMachine ? sshMachineArguments(action, listedArgs, sshMachine) : listedArgs;
+      let workAttachments: ReturnType<typeof currentWorkFiles> | undefined;
+      if (args.includeAttachments !== undefined) {
+        args = { ...args };
+        delete args.includeAttachments;
+        if (originalArgs.includeAttachments === true) {
+          const source = await dependencies.featureSession(boundPrincipal.sessionId);
+          if (source.projectId !== boundPrincipal.projectId)
+            throw new Error("Session belongs to another project.");
+          workAttachments = currentWorkFiles(source.session.blocks);
+          await validateWorkFiles(dependencies, { attachments: workAttachments });
+          if (!action.startsWith("crews.")) args.attachments = workAttachments;
+        }
+      }
       const deviceCalls = () => sourceCalls(dependencies.deviceHost, sshMachine);
       const scopedDeviceAuthorized = async () => {
         const current = await dependencies.conversationAccess.principalForToken(request.token);
@@ -208,6 +224,30 @@ export async function dispatchConversationTools(
       const scopedDeviceEffect = { authorized: scopedDeviceAuthorized };
       const projectId = boundPrincipal.projectId;
       const project = await dependencies.engine.store.project(projectId);
+      const presentDevice = async (deviceId: string) =>
+        (await dependencies.conversationDesktop.call(
+          "ui.tools.open",
+          {
+            tab: "devices",
+            deviceId,
+            ...(sshMachine
+              ? { deviceSourceId: sshMachine }
+              : args.machineId !== undefined
+                ? { machineId: args.machineId }
+                : { projectHost: true }),
+          },
+          project.cwd,
+          boundPrincipal,
+          scopedDeviceAuthorized,
+        )) as { open: boolean; panels?: ReadonlyArray<DeviceOpenPanel> };
+      const presentBrowser = async () =>
+        (await dependencies.conversationDesktop.call(
+          "ui.tools.open",
+          { tab: "browser", projectHost: true },
+          project.cwd,
+          boundPrincipal,
+          scopedDeviceAuthorized,
+        )) as PreviewPresentation;
       const visibleProjects = conversationVisibleProjects(
         dependencies.engine.store,
         dependencies.conversationDesktop,
@@ -336,7 +376,13 @@ export async function dispatchConversationTools(
           (await dependencies.featureMeta(boundPrincipal.sessionId)).session.modelSettings,
         );
       else if (action.startsWith("crews."))
-        request.result = await dependencies.crews.call(action, args, projectId, boundPrincipal);
+        request.result = await dependencies.crews.call(
+          action,
+          args,
+          projectId,
+          boundPrincipal,
+          workAttachments,
+        );
       else if (isRuntimeReadConversationTool(action))
         request.result = await dependencies.conversationRuntimeReads.call(
           action,
@@ -589,6 +635,7 @@ export async function dispatchConversationTools(
       } else if (action === "devices.open") {
         // Compose existing device host + lease + desktop panel authorities across local,
         // SSH device source, and paired remote machines without widening permissions.
+        const openInput: DeviceOpenInput = { ...args, show: true };
         if (args.machineId !== undefined) {
           const machineId = String(args.machineId);
           const relayDevice = (method: string, params: Record<string, unknown>) =>
@@ -599,7 +646,7 @@ export async function dispatchConversationTools(
               boundPrincipal,
               scopedDeviceAuthorized,
             );
-          request.result = await runDeviceOpen(args as DeviceOpenInput, {
+          request.result = await runDeviceOpen(openInput, {
             start: () => relayDevice("devices.start", {}),
             list: async () =>
               (await relayDevice("devices.list", {})) as {
@@ -614,17 +661,10 @@ export async function dispatchConversationTools(
                 leaseId: string;
                 expiresAt: number;
               },
-            present: async (deviceId) =>
-              (await dependencies.conversationDesktop.call(
-                "ui.tools.open",
-                { tab: "devices", placement: "right", machineId, deviceId },
-                project.cwd,
-                boundPrincipal,
-                scopedDeviceAuthorized,
-              )) as { open: boolean; panels?: ReadonlyArray<DeviceOpenPanel> },
+            present: presentDevice,
           });
         } else {
-          request.result = await runDeviceOpen(args as DeviceOpenInput, {
+          request.result = await runDeviceOpen(openInput, {
             start: async () => (await deviceCalls()).start(scopedDeviceEffect),
             list: async () => (await deviceCalls()).list(scopedDeviceEffect),
             boot: (deviceId) => dependencies.deviceHost.boot(deviceId, scopedDeviceEffect),
@@ -635,14 +675,7 @@ export async function dispatchConversationTools(
                 requestId,
                 scopedDeviceAuthorized,
               ),
-            present: async (deviceId) =>
-              (await dependencies.conversationDesktop.call(
-                "ui.tools.open",
-                { tab: "devices", projectHost: true, deviceId },
-                project.cwd,
-                boundPrincipal,
-                scopedDeviceAuthorized,
-              )) as { open: boolean; panels?: ReadonlyArray<DeviceOpenPanel> },
+            present: presentDevice,
           });
         }
       } else if (
@@ -697,6 +730,8 @@ export async function dispatchConversationTools(
           args as any,
           `${projectId}:${boundPrincipal.sessionId}`,
           scopedDeviceAuthorized,
+          undefined,
+          presentDevice,
         );
       else if (action === "devices.preview.status")
         request.result = await dependencies.devicePreviews.authorizedStatus(
@@ -795,6 +830,7 @@ export async function dispatchConversationTools(
             : { ...args, requestId: randomUUID() }) as unknown as ConversationPreviewInput,
           { projectId, sessionId: boundPrincipal.sessionId, principalId: request.tokenHash },
           {
+            autoShow: (await dependencies.sharedBrowser.profiles?.list())?.autoShow ?? true,
             authorize: async () => {
               if (!(await dependencies.conversationAccess.principalForToken(request.token)))
                 throw new Error("Session authority revoked.");
@@ -805,15 +841,7 @@ export async function dispatchConversationTools(
                 { ...params, projectId, sessionId: boundPrincipal.sessionId },
                 request.voiceBrowserOwner ?? request.token,
               )) as unknown as PreviewBrowserState,
-            present: async () =>
-              (await dependencies.conversationDesktop.call(
-                "ui.tools.open",
-                { tab: "browser", projectHost: true },
-                project.cwd,
-                boundPrincipal,
-                async () =>
-                  !!(await dependencies.conversationAccess.principalForToken(request.token)),
-              )) as PreviewPresentation,
+            present: presentBrowser,
           },
         );
       else if (action.startsWith("browser.")) {
@@ -839,6 +867,18 @@ export async function dispatchConversationTools(
           },
           request.voiceBrowserOwner ?? request.token,
         );
+        if (
+          action === "browser.open" &&
+          (request.result as PreviewBrowserState).open &&
+          (await dependencies.sharedBrowser.profiles?.list())?.autoShow
+        ) {
+          // Navigation already succeeded. A disconnected desktop must not make it retry.
+          const panel = await presentBrowser().catch(() => undefined);
+          request.result = {
+            ...(request.result as object),
+            panel: { open: !!visibleBrowserPanel(panel) },
+          };
+        }
         // Agents decide setup from real readiness, not from open:false.
         if (["browser.status", "browser.claim", "browser.release"].includes(action))
           request.result = await dependencies.browserRuntime.describe(request.result as object);
@@ -874,6 +914,7 @@ export async function dispatchConversationTools(
               helpers: choices.helpers,
               execution: {
                 harness: own.harness,
+                ...(workAttachments ? { attachments: workAttachments } : {}),
                 providerAccountId: own.providerAccountId,
                 model: own.model,
                 modelSettings: own.modelSettings,

@@ -1,11 +1,12 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { t } from "../../../../shared/i18n";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
+import { WorkFilter } from "../../../tasks/public/WorkFilter";
+import { WorkStart } from "../../../tasks/public/WorkStart";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { LayoutGrid, ListBullet } from "../../../../shared/ui/icons";
 import { SearchInput } from "../../../../shared/ui/SearchInput";
 import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
-import { Select } from "../../../../shared/ui/Select";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import type { ProjectCrews, CrewRunView } from "../../model/crewClient";
 import { crewRunAttention } from "../../model/crewPresentation";
@@ -21,12 +22,14 @@ type Layout = "cards" | "list";
 export function CrewsTeams({
   cwd,
   data,
+  onCreate,
   setDialog,
   onOpenRun,
   onOpenSession,
 }: {
   cwd: string;
   data: ProjectCrews;
+  onCreate: () => void;
   setDialog: Dispatch<SetStateAction<CrewDialog | null>>;
   onOpenRun: (run: CrewRunView) => void;
   onOpenSession?: OpenCrewSession;
@@ -36,15 +39,38 @@ export function CrewsTeams({
   const [status, setStatus] = useState("all");
   const [error, setError] = useState("");
   const needle = query.trim().toLocaleLowerCase();
-  const crews = data.definitions
+  const matching = data.definitions
     .filter((crew) => crew.name.toLocaleLowerCase().includes(needle))
-    .map((crew) => ({ crew, runs: activeCrewRuns(data.runs, crew.id) }))
-    .filter(({ runs }) => {
-      if (status === "attention") return runs.some((run) => crewRunAttention(run) !== null);
-      if (status === "active") return runs.length > 0;
-      if (status === "idle") return runs.length === 0;
-      return true;
+    .map((crew) => {
+      const runs = activeCrewRuns(data.runs, crew.id);
+      return { crew, runs, attention: runs.some((run) => crewRunAttention(run) !== null) };
     });
+  const filters = [
+    { value: "all", label: t("All"), rows: matching, tone: undefined },
+    {
+      value: "attention",
+      label: t("Needs attention"),
+      rows: matching.filter((row) => row.attention),
+      tone: "warning",
+    },
+    {
+      value: "active",
+      label: t("Active"),
+      rows: matching.filter((row) => row.runs.length),
+      tone: "accent",
+    },
+    {
+      value: "idle",
+      label: t("Idle"),
+      rows: matching.filter((row) => !row.runs.length),
+      tone: "muted",
+    },
+  ] as const;
+  const crews = filters.find((filter) => filter.value === status)?.rows ?? matching;
+  const visibleFilters = filters.filter(
+    ({ value, rows }) =>
+      value === "all" || value === status || (rows.length > 0 && rows.length < matching.length),
+  );
   const openCoordinator = (run: CrewRunView) => {
     const sessionId = run.coordinatorSessionId;
     if (!sessionId || !onOpenSession) return;
@@ -55,16 +81,11 @@ export function CrewsTeams({
   };
   if (!data.definitions.length)
     return (
-      <EmptyState
-        context="page"
-        kind="empty"
-        illustration="no-team"
-        title={t("No crews yet")}
+      <WorkStart
+        kind="crew"
+        label={t("New crew")}
         description={t("A crew is a team of members that works on a task together.")}
-        action={{
-          label: t("Create your first crew"),
-          onClick: () => setDialog({ kind: "edit", createScope: "project" }),
-        }}
+        onClick={onCreate}
       />
     );
   return (
@@ -80,19 +101,20 @@ export function CrewsTeams({
           onChange={(event) => setQuery(event.target.value)}
         />
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Select
-            label={t("Status")}
-            value={status}
-            options={[
-              { value: "all", label: t("All statuses") },
-              { value: "attention", label: t("Needs attention") },
-              { value: "active", label: t("Active") },
-              { value: "idle", label: t("Idle") },
-            ]}
-            onValueChange={setStatus}
-            controlWidth="compact"
-            hideLabel
-          />
+          {visibleFilters.length > 1 ? (
+            <section aria-label={t("Status")} className="flex flex-wrap items-center gap-1">
+              {visibleFilters.map(({ value, label, rows, tone }) => (
+                <WorkFilter
+                  key={value}
+                  label={label}
+                  count={rows.length}
+                  tone={tone}
+                  selected={status === value}
+                  onSelect={() => setStatus(value === status ? "all" : value)}
+                />
+              ))}
+            </section>
+          ) : null}
           <SegmentedControl
             label={t("Crew layout")}
             value={layout}

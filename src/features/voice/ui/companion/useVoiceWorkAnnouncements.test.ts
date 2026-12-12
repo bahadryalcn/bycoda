@@ -119,6 +119,46 @@ it("skips entries another announcer reports", async () => {
   expect(deliver).not.toHaveBeenCalled();
 });
 
+it.each([
+  { status: "done", locked: false, expected: ["manual", "finished"] },
+  { status: "running", locked: false, expected: ["manual"] },
+  { status: "waiting", locked: true, expected: ["manual"] },
+  { status: "waiting", locked: false, expected: ["waiting", "manual"] },
+])(
+  "rechecks queued work at delivery ($status, locked=$locked)",
+  async ({ status, locked, expected }) => {
+    const ledger = memoryLedger();
+    const projectPath = "/project";
+    const id = ledger.start({ tool: "give_jobs", request: "Run the job", args: {}, projectPath })!;
+    ledger.settle(id, { jobIds: ["job"] });
+    const deliver = vi.fn((_update: VoiceUpdate) => true);
+    const render = (jobStatus: string, open: boolean, projectLocked: boolean) =>
+      act(async () =>
+        root.render(
+          createElement(Probe, {
+            ledger,
+            sessions: [],
+            jobs: [{ id: "job", status: jobStatus }],
+            open,
+            deliver,
+            skip: (entry) => projectLocked && entry.projectPath === projectPath,
+          }),
+        ),
+      );
+    await render("waiting", false, false);
+    await act(async () => {
+      const manual = { id: "manual", data: "manual", speech: "manual" };
+      announce?.(manual);
+      announce?.(manual);
+    });
+    expect(deliver).not.toHaveBeenCalled();
+    await render(status, true, locked);
+    expect(deliver.mock.calls.map(([update]) => update.id)).toEqual(
+      expected.map((outcome) => (outcome === "manual" ? outcome : `${id}:${outcome}`)),
+    );
+  },
+);
+
 it("announces a failed session as failed and a waiting session as needing the owner", async () => {
   const ledger = memoryLedger();
   started(ledger);

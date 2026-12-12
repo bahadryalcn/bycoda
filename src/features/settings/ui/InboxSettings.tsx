@@ -33,7 +33,7 @@ import {
   saveLinearToken,
   type LinearTeam,
 } from "../../inbox/model/linear";
-import { Badge } from "../../../shared/ui/Badge";
+import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { TextField } from "../../../shared/ui/TextField";
 import "./InboxSettings.css";
@@ -117,6 +117,15 @@ export function GithubSettings() {
               ? t("Setup failed")
               : t("Installing");
 
+  const statusTone: BadgeTone =
+    error || !status
+      ? "danger"
+      : status.connected
+        ? "success"
+        : status.installError
+          ? "danger"
+          : "warning";
+
   return (
     <>
       <Row
@@ -129,12 +138,15 @@ export function GithubSettings() {
           <Badge
             size="sm"
             appearance="subtle"
+            tone={statusTone}
             aria-busy={(status?.installing && !slow) || undefined}
           >
             {label}
           </Badge>
         )}
         <Button
+          size="sm"
+          stableWidth
           className="shrink-0"
           onClick={() => void checkStatus()}
           loading={checking}
@@ -249,10 +261,6 @@ export function GitlabSettings() {
       <Row
         label={t("Account")}
         stacked={!checking && !(connected && !editing)}
-        persistence={{
-          mode: "explicit",
-          state: operation === "save" ? "saving" : token ? "dirty" : "idle",
-        }}
         info={t(
           "Connect GitLab.com or a self-managed GitLab instance. Use a personal access token with API access; the token is stored locally and Disconnect deletes it.",
         )}
@@ -265,6 +273,7 @@ export function GitlabSettings() {
               {savedUrl}
             </Text>
             <Button
+              size="sm"
               stableWidth
               disabled={busy || checking}
               onClick={() => {
@@ -309,6 +318,7 @@ export function GitlabSettings() {
             />
             {connected ? (
               <Button
+                size="sm"
                 stableWidth
                 variant="ghost"
                 disabled={busy}
@@ -322,6 +332,7 @@ export function GitlabSettings() {
               </Button>
             ) : null}
             <Button
+              size="sm"
               variant="primary"
               stableWidth
               reserveLabels={[t("Retry save and test")]}
@@ -441,10 +452,6 @@ export function AzureDevOpsSettings() {
       <Row
         label={t("Account")}
         stacked={!checking && !(connected && !editing)}
-        persistence={{
-          mode: "explicit",
-          state: operation === "save" ? "saving" : token ? "dirty" : "idle",
-        }}
         info={t(
           "Connect your ADO organization with a personal access token (Boards + Repos read & write for comments). The token is stored locally and Disconnect deletes it.",
         )}
@@ -457,6 +464,7 @@ export function AzureDevOpsSettings() {
               {savedUrl}
             </Text>
             <Button
+              size="sm"
               stableWidth
               disabled={busy || checking}
               onClick={() => {
@@ -501,6 +509,7 @@ export function AzureDevOpsSettings() {
             />
             {connected ? (
               <Button
+                size="sm"
                 stableWidth
                 variant="ghost"
                 disabled={busy}
@@ -514,6 +523,7 @@ export function AzureDevOpsSettings() {
               </Button>
             ) : null}
             <Button
+              size="sm"
               variant="primary"
               stableWidth
               reserveLabels={[t("Retry save and test")]}
@@ -675,10 +685,6 @@ export function LinearSettings() {
       />
       <Row
         stacked={!checking && !(connected && !editing)}
-        persistence={{
-          mode: "explicit",
-          state: operation === "save" ? "saving" : token ? "dirty" : "idle",
-        }}
         label={t("API key")}
         info={t(
           "Create a personal API key in Linear → Settings → Security & Access. Disconnect deletes it.",
@@ -688,10 +694,15 @@ export function LinearSettings() {
           <InboxAccountChecking />
         ) : connected && !editing ? (
           <div className="inbox-account-fields" data-state="summary">
-            <Text size="caption" tone="secondary">
+            <Text size="caption" tone="muted">
               {t("API key saved on this computer")}
             </Text>
-            <Button stableWidth disabled={busy || checking} onClick={() => setEditing(true)}>
+            <Button
+              size="sm"
+              stableWidth
+              disabled={busy || checking}
+              onClick={() => setEditing(true)}
+            >
               {t("Edit")}
             </Button>
             <InboxAccountActions
@@ -718,6 +729,7 @@ export function LinearSettings() {
             />
             {connected ? (
               <Button
+                size="sm"
                 stableWidth
                 variant="ghost"
                 disabled={busy}
@@ -730,6 +742,7 @@ export function LinearSettings() {
               </Button>
             ) : null}
             <Button
+              size="sm"
               variant="primary"
               stableWidth
               reserveLabels={[t("Retry save and test")]}

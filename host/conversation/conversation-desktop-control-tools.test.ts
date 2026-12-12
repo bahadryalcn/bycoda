@@ -243,11 +243,13 @@ describe("desktop conversation tool authority", () => {
     expect(f.approved).toHaveBeenCalledOnce();
     expect(f.request).toHaveBeenCalledTimes(2);
   });
-  it("lets one new-app approval cover that launch, and shares one dialog between parallel calls", async () => {
+  it("reviews the first launch separately and shares app approval between parallel reads", async () => {
     const f = fixture();
     await f.call("desktop.launch", { requestId: "new", app: "Chrome" }, thread);
-    expect(f.approved).toHaveBeenCalledOnce();
-    expect(f.approved.mock.calls[0][0].operation).toEqual({ kind: "app", app: "Chrome" });
+    expect(f.approved.mock.calls.map(([input]) => input.operation)).toEqual([
+      { kind: "app", app: "Chrome" },
+      { kind: "launch", requestId: "new", app: "Chrome" },
+    ]);
     expect(await f.request.mock.calls[0][2]!()).toBe(true);
     const parallel = fixture();
     await Promise.all([
@@ -264,6 +266,30 @@ describe("desktop conversation tool authority", () => {
     expect(f.approved).not.toHaveBeenCalled();
     expect(f.allowApp).not.toHaveBeenCalled();
     expect(f.request).toHaveBeenCalledOnce();
+  });
+  it("requires separate exact launch approval when joining a pending app approval", async () => {
+    const f = fixture();
+    await Promise.all([
+      f.call("desktop.windows.list", { app: "Mail" }, thread),
+      f.call("desktop.launch", { requestId: "launch-mail", app: "Mail" }, thread),
+    ]);
+    expect(f.approved.mock.calls.map(([input]) => input.operation)).toEqual([
+      { kind: "app", app: "Mail" },
+      { kind: "launch", requestId: "launch-mail", app: "Mail" },
+    ]);
+  });
+  it("does not remember an app after the requesting authority is revoked", async () => {
+    const f = fixture();
+    let authorized = true;
+    f.approved.mockImplementationOnce(async (input) => {
+      authorized = false;
+      return { approved: true, operationHash: input.operationHash };
+    });
+    await expect(
+      f.call("desktop.windows.list", { app: "Mail" }, thread, async () => authorized),
+    ).rejects.toThrow("authority was revoked");
+    expect(f.allowApp).not.toHaveBeenCalled();
+    expect(f.request).not.toHaveBeenCalled();
   });
   it("dispatches nothing for a new app the owner refused, a locked desktop or an option-like name", async () => {
     const denied = fixture();

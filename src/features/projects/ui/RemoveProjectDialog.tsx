@@ -105,7 +105,7 @@ export function RemoveProjectDialog({
             action={{ label: t("Try again"), onClick: () => setRevision((value) => value + 1) }}
           />
         ) : sessions == null ? (
-          <LoadingText>{t("Loading…")}</LoadingText>
+          <LoadingText />
         ) : null}
         {confirmDisabled ? (
           <Alert tone="danger">

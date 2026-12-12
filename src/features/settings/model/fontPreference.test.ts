@@ -10,8 +10,8 @@ import {
 } from "./fontPreference";
 
 describe("font preferences", () => {
-  it("defaults to the system font", () => {
-    expect(APPEARANCE_DEFAULTS.interfaceFont).toBe(SYSTEM_FONT);
+  it("defaults interface font to Inter and code font to system", () => {
+    expect(APPEARANCE_DEFAULTS.interfaceFont).toBe("Inter");
     expect(APPEARANCE_DEFAULTS.codeFont).toBe(SYSTEM_FONT);
     expect(resolveFontFamily(SYSTEM_FONT)).toBeUndefined();
   });

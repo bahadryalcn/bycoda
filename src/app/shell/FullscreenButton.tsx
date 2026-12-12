@@ -76,7 +76,7 @@ export function FullscreenButton() {
         data-tauri-drag-region="false"
         onClick={toggle}
       >
-        <Icon className="icon-sm" strokeWidth={1.75} />
+        <Icon className="icon-sm" strokeWidth={1.5} />
       </Button>
     </>
   );

@@ -166,9 +166,8 @@ it("confirms persisted routing on its save button and clears confirmation on edi
         }),
       ),
     );
-    expect(
-      [...container.querySelectorAll("button")].some((button) => button.textContent === "Saved"),
-    ).toBe(true);
+    expect(container.textContent).toContain("Saved");
+    expect(container.textContent).not.toContain("Discard");
     expect(container.textContent).not.toContain("Saved.");
     await edit("0.7");
     expect(
@@ -194,14 +193,12 @@ it("keeps automatic tasks compact until customization is requested", async () =>
     );
     expect(container.querySelector('input[inputmode="decimal"]')).toBeNull();
     expect(container.textContent).not.toContain("unsaved change");
+    expect(container.textContent).not.toContain("Save routing");
     expect(container.textContent).toContain("Automatic: local models first");
     await act(async () =>
       [...container.querySelectorAll("button")].find((b) => b.textContent === "Customize")!.click(),
     );
     expect(container.querySelector('input[inputmode="decimal"]')).toBeNull();
-    await act(async () =>
-      [...container.querySelectorAll("button")].find((b) => b.textContent === "Customize")!.click(),
-    );
     expect(container.querySelector('button[aria-haspopup="dialog"]')).not.toBeNull();
   } finally {
     await act(async () => root.unmount());

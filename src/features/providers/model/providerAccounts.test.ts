@@ -472,20 +472,35 @@ describe("shared CLI accounts", () => {
   it("stores a local name, kind and colour without touching profile accounts", () => {
     const changed = vi.fn();
     const unsubscribe = subscribeProviderAccounts(changed);
-    saveSharedCliAccount({ provider: "antigravity", label: "  Google   work ", kind: "work" });
-    saveSharedCliAccount({ provider: "antigravity", color: "teal" });
+    saveSharedCliAccount({ provider: "opencode", label: "  Google   work ", kind: "work" });
+    saveSharedCliAccount({ provider: "opencode", color: "teal" });
     unsubscribe();
-    expect(sharedCliAccount("antigravity")).toEqual({
+    expect(sharedCliAccount("opencode")).toEqual({
       id: DEFAULT_PROVIDER_ACCOUNT_ID,
-      provider: "antigravity",
+      provider: "opencode",
       label: "Google work",
       kind: "work",
       color: "teal",
     });
-    expect(sharedCliAccount("opencode").label).toBe("");
     expect(changed).toHaveBeenCalledTimes(2);
-    saveSharedCliAccount({ provider: "antigravity", kind: undefined });
-    expect(sharedCliAccount("antigravity").kind).toBe("work");
+    saveSharedCliAccount({ provider: "opencode", kind: undefined });
+    expect(sharedCliAccount("opencode").kind).toBe("work");
+  });
+
+  it("keeps the former Antigravity CLI profile when adding an isolated default", () => {
+    localStorage.setItem(
+      "bycoda.sharedCliAccounts.v1",
+      JSON.stringify({
+        antigravity: { label: "Personal", kind: "personal", color: "teal" },
+      }),
+    );
+    expect(supportsProviderAccounts("antigravity")).toBe(true);
+    saveProviderAccount({ provider: "antigravity", id: "work", label: "Work" });
+    setDefaultProviderAccount("antigravity", "work");
+    expect(providerAccounts("antigravity")).toMatchObject([
+      { id: "default", label: "Personal", color: "teal" },
+      { id: "work", isDefault: true },
+    ]);
   });
 
   it("ignores malformed shared account storage", () => {

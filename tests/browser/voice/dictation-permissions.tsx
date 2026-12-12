@@ -10,6 +10,7 @@ import { VoiceCompanionView } from "../../../src/features/voice/ui/companion/Voi
 import voiceStyles from "../../../src/features/voice/ui/VoiceCompanion.module.css";
 import { VoiceSettings } from "../../../src/features/voice/ui/VoiceSettings";
 import { DictationSettings } from "../../../src/features/voice/ui/DictationSettings";
+import { DictationIsland } from "../../../src/features/voice/ui/DictationIsland";
 import { DictationButton } from "../../../src/features/voice/ui/DictationButton";
 import { ComposerDictationPreview } from "../../../src/features/sessions/ui/ComposerDictationPreview";
 import { insertDictatedText } from "../../../src/features/sessions/ui/composerTextareaEdit";
@@ -46,6 +47,13 @@ saveVoiceSettings({
   ...loadVoiceSettings(),
   enabled: params.get("companion") === "1",
   dictationEnabled: params.get("dictation") !== "0",
+  ...(params.has("windows")
+    ? {
+        dictationGlobal: true,
+        dictationMode: "pushToTalk" as const,
+        dictationHoldMs: 1000,
+      }
+    : {}),
   ...(params.has("stress") ? dictationSettingsData(params.get("data") ?? "demo") : {}),
   ...(params.get("engine") === "local" ? { dictationEngine: "local" } : {}),
   // `?engine=openrouter` shows the OpenRouter key row; `?tts=elevenlabs` the ElevenLabs key row.
@@ -451,6 +459,37 @@ function Fixture() {
   const [data, setData] = useState(params.get("data") ?? "demo");
   const [draft, setDraft] = useState("Unsent draft remains here.");
   const [error, setError] = useState("");
+  if (params.get("surface") === "island") {
+    return (
+      <main style={{ width: 328, margin: "20px auto" }}>
+        <DictationIsland
+          view={{
+            id: "session",
+            title: "Desktop voice and keyboard shortcuts",
+            state: "listening",
+            started: Date.now() - 23000,
+            canCancel: true,
+          }}
+          action={setError}
+          subscribeLevel={(report) => {
+            report(0.7);
+            return () => {};
+          }}
+        />
+        <DictationIsland
+          view={{
+            id: "ready",
+            title: "Dictation is ready",
+            state: "result",
+            started: 0,
+            canCopy: true,
+          }}
+          action={setError}
+        />
+        <output>{error}</output>
+      </main>
+    );
+  }
   return (
     <main style={{ padding: 24, maxInlineSize: 960, marginInline: "auto" }}>
       <p>Fixture evidence · synthetic microphone and Host transport</p>

@@ -77,13 +77,9 @@ export function liveAgentsFromSessions(
   return sessions
     .map((session) => ({ session, wait: waitOf(session), issue: sessionTurnStatus(session) }))
     .filter(
-      ({ session, wait, issue }) =>
+      ({ session, wait }) =>
         isLiveAgentSession(session, wait) &&
-        (isWorking(session) ||
-          wait !== null ||
-          issue === "failed" ||
-          issue === "usage-limited" ||
-          unseenFinishedIds.has(session.id)),
+        (isWorking(session) || wait !== null || unseenFinishedIds.has(session.id)),
     )
     .map(({ session, wait, issue }) =>
       toLiveAgent(session, unseenFinishedIds.has(session.id), wait, issue),

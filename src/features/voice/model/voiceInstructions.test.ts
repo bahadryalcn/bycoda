@@ -99,8 +99,9 @@ it("tells the assistant to ask instead of going silent after a failure or a drop
 it("routes build requests to a session by default and answers from recorded work state", () => {
   expect(VOICE_SHARED_POLICY).toContain("goes by default to a normal coding session");
   expect(VOICE_SHARED_POLICY).toContain(
-    "Use give_jobs, tasks, epics or crews only when the owner explicitly asks",
+    "never put a single build or fix for one project into give_jobs unless the owner asked",
   );
+  expect(VOICE_SHARED_POLICY).toContain("Use tasks, epics or crews only when the owner names");
   expect(VOICE_SHARED_POLICY).toContain("Ask at most one clarifying question");
   expect(VOICE_SHARED_POLICY).toContain(
     'the seeded block titled "Work this voice assistant started"',
@@ -159,4 +160,30 @@ it("presents requested text in the call drawer, updates it in place and never ov
   expect(VOICE_SHARED_POLICY).toMatch(/copy block/i);
   expect(VOICE_SHARED_POLICY).toMatch(/call it again to update the same view/i);
   expect(VOICE_SHARED_POLICY).toMatch(/only status completed means the owner can see it/i);
+});
+
+it("routes multi-part, background and ordered work to durable jobs on every route", () => {
+  for (const prompt of [voiceInstructions("tr"), VOICE_SHARED_POLICY]) {
+    expect(prompt).toContain("call give_jobs once with one job per piece");
+    expect(prompt).toContain("Pieces that can run independently get no after and run in parallel");
+    expect(prompt).toContain("sets after to that job's index");
+    expect(prompt).toContain("Never split one coherent change into several jobs");
+    expect(prompt).toContain('never ask the owner to say "continue" for them');
+    expect(prompt).toContain(
+      "More work for an existing or named session stays on workspace.sessions.submit",
+    );
+    expect(prompt).toContain("is answered, not started");
+  }
+});
+
+it("admits the delegations the policy describes and refuses discussion about them", () => {
+  for (const speech of [
+    "arka planda hallet: login hatasını düzelt",
+    "bunları ayrı ayrı yürüt",
+    "do these one after another: update the changelog, then bump the version",
+  ])
+    expect(voiceWorkRefusal(speech, "give_jobs")).toBeUndefined();
+  expect(voiceWorkRefusal("Bunu arka planda mı yapsak?", "give_jobs")).toMatchObject({
+    reason: "discussion",
+  });
 });

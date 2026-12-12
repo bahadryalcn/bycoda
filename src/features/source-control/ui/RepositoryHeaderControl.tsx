@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useFormat } from "../../../shared/i18n";
 import { pathKey } from "../../../shared/lib/paths";
+import { popupSizeMinWidth } from "../../../shared/lib/popover";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { PickerList, usePickerList } from "../../../shared/ui/picker";
@@ -49,19 +50,15 @@ export function RepositoryPickerTrigger({
   const search = useRef<HTMLInputElement>(null);
 
   const selected = items.find((item) => pathKey(item.path) === pathKey(selectedPath)) ?? items[0];
-  const dirtyCount = items.filter((item) => item.changes > 0 || item.hasPointer).length;
 
   const needle = query.trim().toLocaleLowerCase();
   const filtered = items.filter((item) =>
     `${item.label}\n${item.branch ?? ""}\n${item.path}`.toLocaleLowerCase().includes(needle),
   );
-  const activeGroup = filtered.filter(
-    (item) => item.changes > 0 || item.ahead > 0 || item.hasPointer,
-  );
-  const cleanGroup = filtered.filter(
-    (item) => item.changes === 0 && item.ahead === 0 && !item.hasPointer,
-  );
-  const ordered = [...activeGroup, ...cleanGroup];
+  const changed = (item: RepositorySwitchItem) => item.changes > 0 || item.hasPointer;
+  const activeGroup = filtered.filter(changed);
+  const otherGroup = filtered.filter((item) => !changed(item));
+  const ordered = [...activeGroup, ...otherGroup];
 
   const close = () => {
     setOpen(false);
@@ -79,18 +76,17 @@ export function RepositoryPickerTrigger({
 
   const list = usePickerList({
     options: ordered.map((item) => {
-      const isActive = item.changes > 0 || item.ahead > 0 || item.hasPointer;
       return {
         value: pathKey(item.path),
         title: <CheckoutIdentity icon={false} title={item.label} detail={item.branch} />,
         textValue: `${item.label} ${item.branch ?? ""} ${item.path}`,
         group:
-          activeGroup.length > 0 && cleanGroup.length > 0
-            ? isActive
+          activeGroup.length > 0 && otherGroup.length > 0
+            ? changed(item)
               ? t("Uncommitted changes")
-              : t("Clean")
+              : t("Repositories")
             : undefined,
-        icon: <FolderGit2 className="icon-sm shrink-0" tone="secondary" />,
+        icon: <FolderGit2 className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />,
         trailing: (
           <span className="flex shrink-0 items-center gap-1">
             {item.hasPointer ? (
@@ -121,10 +117,6 @@ export function RepositoryPickerTrigger({
   });
 
   if (!selected) return null;
-  const counterText =
-    dirtyCount > 0
-      ? `${format.formatNumber(dirtyCount)}/${format.formatNumber(items.length)}`
-      : format.formatNumber(items.length);
 
   return (
     <>
@@ -140,23 +132,40 @@ export function RepositoryPickerTrigger({
         tooltip={selected.path}
         data-repository-picker=""
         className="max-w-36 shrink-0 gap-1"
-        endIcon={<ChevronDown aria-hidden className="icon-xs shrink-0" tone="secondary" />}
+        endIcon={
+          <ChevronDown
+            aria-hidden
+            className="icon-xs shrink-0"
+            tone="secondary"
+            strokeWidth={1.5}
+          />
+        }
         onClick={() => (open ? close() : setOpen(true))}
       >
-        <Text size="caption" weight="medium" tone="primary" truncate className="min-w-0">
+        <FolderGit2
+          aria-hidden
+          data-repository-icon=""
+          className="icon-sm hidden"
+          strokeWidth={1.5}
+        />
+        <Text
+          data-repository-name=""
+          size="caption"
+          weight="medium"
+          tone="primary"
+          truncate
+          className="min-w-0"
+        >
           {selected.label}
         </Text>
-        <Badge size="xs" tone={dirtyCount > 0 ? "warning" : "neutral"} appearance="subtle">
-          {counterText}
-        </Badge>
       </Button>
       {open ? (
         <Popover
           anchor={anchor}
           side="bottom"
           align="start"
-          minWidth={280}
-          maxHeight={360}
+          minWidth={popupSizeMinWidth("lg")}
+          maxHeight={420}
           kind="dialog"
           aria-label={t("Repositories")}
           onDismiss={close}
@@ -167,6 +176,12 @@ export function RepositoryPickerTrigger({
             size="md"
             label={t("Repositories")}
             placeholder={t("Search repositories…")}
+            trailing={
+              <Badge size="xs" tone="neutral" appearance="subtle">
+                {needle ? `${format.formatNumber(filtered.length)}/` : ""}
+                {format.formatNumber(items.length)}
+              </Badge>
+            }
             value={query}
             onValueChange={(value) => {
               setQuery(value);
@@ -189,8 +204,8 @@ export function RepositoryPickerTrigger({
 }
 
 /**
- * Compact 1-line quick-jump bar shown ONLY when 4+ repositories exist and at least 2 have
- * uncommitted changes, letting you bounce between dirty repositories without opening the picker.
+ * Keep changes outside the selected repository directly reachable, even when just one
+ * sibling accounts for the entire Changes tab count.
  */
 export function DirtyRepositoryRail({
   items,
@@ -202,10 +217,12 @@ export function DirtyRepositoryRail({
   onSelect: (path: string) => void;
 }) {
   useLocale();
-  const format = useFormat();
   const dirty = items.filter((item) => item.changes > 0 || item.hasPointer);
-  if (items.length <= INLINE_REPOSITORY_LIMIT || dirty.length < 2) return null;
-  const cleanCount = items.length - dirty.length;
+  if (
+    items.length <= INLINE_REPOSITORY_LIMIT ||
+    !dirty.some((item) => pathKey(item.path) !== pathKey(selectedPath))
+  )
+    return null;
   return (
     <div
       {...surfaceAttributes(
@@ -214,6 +231,9 @@ export function DirtyRepositoryRail({
       )}
       data-dirty-repository-rail=""
     >
+      <Text size="caption" tone="secondary" className="shrink-0 @max-[300px]/changes:hidden">
+        {t("Changes")}
+      </Text>
       {dirty.map((item) => {
         const active = pathKey(item.path) === pathKey(selectedPath);
         return (
@@ -241,11 +261,6 @@ export function DirtyRepositoryRail({
           </Button>
         );
       })}
-      {cleanCount > 0 ? (
-        <Text size="caption" tone="muted" className="ms-auto shrink-0 pe-1 tabular-nums">
-          +{format.formatNumber(cleanCount)}
-        </Text>
-      ) : null}
     </div>
   );
 }

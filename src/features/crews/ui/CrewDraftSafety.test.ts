@@ -88,6 +88,7 @@ it.each([false, true])("retires only the submitted owner note, newer edit: %s", 
     ),
   );
   const textarea = container.querySelector("textarea")!;
+  expect(textarea.closest("[data-workflow-prompt]")?.textContent).toContain("Send");
   const type = (value: string) =>
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(

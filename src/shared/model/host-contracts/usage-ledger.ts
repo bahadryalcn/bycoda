@@ -120,6 +120,8 @@ export type UsageLedgerQueryResult = {
   coverage: {
     retentionDays: number;
     lastIndexedAt: number | null;
+    /** Persisted summary returned while the Host refreshes its CLI index. */
+    refreshing?: boolean;
     truncatedRollups: boolean;
     truncatedSessions: boolean;
   };

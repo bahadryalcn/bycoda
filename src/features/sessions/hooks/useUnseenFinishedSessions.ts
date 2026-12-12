@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { isLiveAgentSession } from "../model/liveAgents";
 import type { Session } from "../model/session";
 import { nextUnseenFinishedSessions } from "../model/sessionDone";
-import { sessionIssue } from "../model/sessionIssue";
+import { sessionTurnStatus } from "../model/sessionIssue";
 import { publishUnseenFinished } from "../model/unseenFinishedStore";
 
 export function useUnseenFinishedSessions(
@@ -21,7 +21,12 @@ export function useUnseenFinishedSessions(
     sessionsForDoneRef.current !== sessions
   ) {
     const failedIds = new Set(
-      sessions.filter((session) => sessionIssue(session) === "failed").map((session) => session.id),
+      sessions
+        .filter((session) => {
+          const status = sessionTurnStatus(session);
+          return status === "failed" || status === "usage-limited";
+        })
+        .map((session) => session.id),
     );
     const nextUnseen = nextUnseenFinishedSessions({
       previousBusyIds: busyForDoneRef.current,

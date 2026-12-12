@@ -230,6 +230,26 @@ describe("PrMergeControl", () => {
     );
   });
 
+  it("gives every merge strategy a leading icon and separates merge methods, actions, and close", async () => {
+    await render(
+      detail({
+        mergeMethods: ["merge", "squash", "rebase"],
+        mergeState: "behind",
+        behindBy: 2,
+        viewer: { ...detail().viewer, canUpdateBranch: true },
+        capabilities: { ...detail().capabilities, updateBranch: true },
+      }),
+    );
+    await openMenu();
+    const menu = document.querySelector('[role="menu"]')!;
+    const rows = [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+    expect(rows.length).toBeGreaterThanOrEqual(6);
+    for (const row of rows) {
+      expect(row.querySelector("svg")).not.toBeNull();
+    }
+    expect(menu.querySelectorAll('[role="separator"]')).toHaveLength(2);
+  });
+
   it("refuses an action without a full head SHA", async () => {
     await render(detail({ headSha: "abc" }));
     await act(async () => primary().click());

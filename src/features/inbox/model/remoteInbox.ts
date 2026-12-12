@@ -194,15 +194,60 @@ export type RemoteInboxOperation =
       prAction: RemoteInboxPrAction;
       expectedHeadOid?: string;
     };
+type MessageAccount = { accountId: string; accountRevision: number };
+export type RemoteMessageOperation =
+  | { action: "message-accounts" }
+  | (MessageAccount & { action: "message-list" })
+  | (MessageAccount & { action: "message-page"; threadId: string; before?: string })
+  | (MessageAccount & { action: "message-reply"; threadId: string; body: string });
+
+// Keep this parser separate from work-item tools. Mail access belongs to the paired owner.
+export function parseMessageOperation(input: Record<string, unknown>): RemoteMessageOperation {
+  const { action, accountId, accountRevision, threadId, before, body } = input;
+  if (action === "message-accounts") return { action };
+  const valid = (value: unknown, max: number): value is string =>
+    typeof value === "string" && value.length > 0 && value.length <= max && !/[\r\n\0]/.test(value);
+  if (
+    !valid(accountId, 200) ||
+    typeof accountRevision !== "number" ||
+    !Number.isSafeInteger(accountRevision) ||
+    accountRevision < 1
+  )
+    throw new Error("Invalid messaging account.");
+  if (action === "message-list") return { action, accountId, accountRevision };
+  if (!valid(threadId, 2048)) throw new Error("Invalid conversation.");
+  if (action === "message-page" && (before == null || valid(before, 2048)))
+    return { action, accountId, accountRevision, threadId, ...(before ? { before } : {}) };
+  if (
+    action === "message-reply" &&
+    typeof body === "string" &&
+    body.trim() &&
+    body.length <= 32000 &&
+    !body.includes("\0")
+  )
+    return { action, accountId, accountRevision, threadId, body };
+  throw new Error("Invalid messaging request.");
+}
+
+export function isMessageOperation(
+  operation: RemoteInboxOperation | RemoteMessageOperation,
+): operation is RemoteMessageOperation {
+  return operation.action.startsWith("message-");
+}
+
 export type DesktopInboxJob = {
   id: string;
-  operation: RemoteInboxOperation;
+  operation: RemoteInboxOperation | RemoteMessageOperation;
   deadline?: number;
   /** Name of the device that asked, when the Host knows it. */
   requestedBy?: string;
 };
 export type DesktopInboxReply = { id: string; result?: unknown; error?: string };
-export type DesktopInboxPayload = { version: number; replies?: DesktopInboxReply[] };
+export type DesktopInboxPayload = {
+  version: number;
+  messaging?: boolean;
+  replies?: DesktopInboxReply[];
+};
 export type RemoteInboxJobState = "queued" | "running" | "completed" | "failed" | "uncertain";
 export type RemoteInboxReceipt = {
   id: string;
@@ -210,7 +255,7 @@ export type RemoteInboxReceipt = {
   result?: unknown;
   error?: string;
 };
-export type RemoteInboxAvailability = { available: boolean; reason?: string };
+export type RemoteInboxAvailability = { available: boolean; messaging?: boolean; reason?: string };
 
 export function safeInboxError(error: unknown): string {
   return String(error)
@@ -236,8 +281,9 @@ const text = (value: unknown, label: string, maximum = 500, empty = false): stri
     throw new Error(`Invalid inbox ${label}.`);
   return value;
 };
-export function inboxOperationWrites(operation: RemoteInboxOperation): boolean {
+export function inboxOperationWrites(operation: DesktopInboxJob["operation"]): boolean {
   return (
+    operation.action === "message-reply" ||
     operation.action === "comment" ||
     operation.action === "jira-comment-images" ||
     operation.action === "pr-action" ||

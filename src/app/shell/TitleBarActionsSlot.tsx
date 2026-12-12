@@ -42,6 +42,11 @@ const { subscribe: subscribeActions, get: getActions, set: setActions } = create
  */
 const { subscribe: subscribeControls, get: getControls, set: setControls } = createSlot();
 const { subscribe: subscribeOverflow, get: getOverflow, set: setOverflow } = createSlot();
+const {
+  subscribe: subscribeNotifications,
+  get: getNotifications,
+  set: setNotifications,
+} = createSlot();
 
 export type TitleBarOverflowContribution = {
   items: readonly DropdownMenuItem[];
@@ -111,9 +116,14 @@ export function useTitleBarOverflowSlot(): HTMLElement | null {
   return useSyncExternalStore(subscribeOverflow, getOverflow, noElement);
 }
 
+/** The element the notification bell renders into at the title bar's trailing edge, or null. */
+export function useTitleBarNotificationsSlot(): HTMLElement | null {
+  return useSyncExternalStore(subscribeNotifications, getNotifications, noElement);
+}
+
 /**
  * Render once at the title bar's trailing edge, before the native window buttons:
- * Terminal -> Conversation tools -> Split panes (layoutControl) -> single merged `...`.
+ * Terminal -> Conversation tools -> Split panes (layoutControl) -> Notifications -> single merged `...`.
  */
 export function TitleBarControlsSlot({ layoutControl }: { layoutControl?: ReactNode }) {
   return (
@@ -125,6 +135,7 @@ export function TitleBarControlsSlot({ layoutControl }: { layoutControl?: ReactN
     >
       <div ref={setControls} className="contents" />
       {layoutControl}
+      <span ref={setNotifications} className="inline-flex empty:hidden" />
       <div ref={setOverflow} className="contents" />
     </div>
   );

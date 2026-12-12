@@ -27,6 +27,8 @@ mod desktop_inbox_review;
 mod desktop_shortcut;
 mod desktop_talk_shortcut;
 mod diagnostics;
+#[path = "voice/dictation_island.rs"]
+mod dictation_island;
 mod external_editor;
 mod file_access;
 mod fs;
@@ -42,6 +44,7 @@ mod harness;
 mod host_lifecycle;
 mod host_ws;
 mod html_preview;
+mod inbox_cache;
 mod inbox_media;
 mod inline_visual;
 mod integrations;
@@ -386,9 +389,10 @@ async fn open_host_tools_window(
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
-/// wry's own WebView2 browser arguments; replacing them must keep these.
+/// wry's own WebView2 browser arguments plus grayscale font antialiasing on Windows;
+/// replacing them must keep these.
 const WEBVIEW_DEFAULT_ARGS: &str =
-    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-lcd-text";
 
 /// The browser arguments for an opt-in local DevTools port, or None. WebView2
 /// ignores `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` because wry always passes
@@ -406,13 +410,17 @@ fn webview_debug_args(port: Option<&str>) -> Option<String> {
 fn webview_debug_context(mut context: tauri::Context<tauri::Wry>) -> tauri::Context<tauri::Wry> {
     if cfg!(windows) {
         let port = std::env::var("BYCODA_WEBVIEW_DEBUG_PORT").ok();
-        if let Some(args) = webview_debug_args(port.as_deref()) {
-            log::info!(
-                "WebView DevTools protocol enabled on 127.0.0.1 (BYCODA_WEBVIEW_DEBUG_PORT)"
-            );
-            for window in &mut context.config_mut().app.windows {
-                window.additional_browser_args = Some(args.clone());
+        let args = match webview_debug_args(port.as_deref()) {
+            Some(debug_args) => {
+                log::info!(
+                    "WebView DevTools protocol enabled on 127.0.0.1 (BYCODA_WEBVIEW_DEBUG_PORT)"
+                );
+                debug_args
             }
+            None => WEBVIEW_DEFAULT_ARGS.to_owned(),
+        };
+        for window in &mut context.config_mut().app.windows {
+            window.additional_browser_args = Some(args.clone());
         }
     }
     context
@@ -458,6 +466,7 @@ pub fn run() {
                 .with_filter(|label| {
                     !voice_overlay::is_voice_overlay(label)
                         && !desktop_control_window::is_indicator(label)
+                        && !dictation_island::is_island(label)
                 })
                 .build(),
         )
@@ -472,9 +481,11 @@ pub fn run() {
         .manage(ssh_execution::SshExecutionReviews::default())
         .manage(std::sync::Arc::new(ssh_execution::SshExecutions::default()))
         .manage(window_transfer::WindowTransferState::new())
+        .manage(dictation_island::State::default())
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 dictation_key::window_gone(webview.label());
+                dictation_island::owner_gone(webview.app_handle(), webview.label());
             }
             native_window_lifecycle::on_page_load(webview, payload);
             package_smoke::on_page_load(webview, payload);
@@ -800,6 +811,10 @@ pub fn run() {
             fs::git_github_pr_checks,
             inbox_media::fetch_inbox_media,
             inbox_media::cancel_inbox_media,
+            inbox_cache::inbox_cache_fence,
+            inbox_cache::inbox_cached_list,
+            inbox_cache::inbox_save_list,
+            inbox_cache::inbox_purge_cache,
             gitlab::checks::gitlab_pr_checks,
             gitlab::checks::gitlab_check_details,
             gitlab::checks::gitlab_list_projects,
@@ -835,6 +850,10 @@ pub fn run() {
             messaging::commands::messaging_save_account,
             messaging::commands::messaging_remove_account,
             messaging::commands::messaging_forget_previews,
+            messaging::commands::messaging_cached_threads,
+            messaging::commands::messaging_cached_thread,
+            messaging::commands::idle::messaging_watch_inbox,
+            messaging::commands::idle::messaging_stop_watch,
             messaging::commands::messaging_list_threads,
             messaging::commands::messaging_thread_messages,
             messaging::commands::messaging_reply,
@@ -1032,6 +1051,10 @@ pub fn run() {
             desktop_talk_shortcut::desktop_talk_shortcut_configure,
             dictation_key::dictation_key_watch,
             dictation_key::dictation_key_unwatch,
+            dictation_island::dictation_island_update,
+            dictation_island::dictation_island_action,
+            dictation_island::dictation_insert_target,
+            dictation_island::dictation_insert_text,
             #[cfg(target_os = "macos")]
             menu::autosave_set_enabled,
             open_new_window,
@@ -1175,6 +1198,7 @@ pub fn run() {
                 .state::<window_transfer::WindowTransferState>()
                 .forget_focus(&label);
             voice_overlay::window_destroyed(handle, &label);
+            dictation_island::owner_gone(handle, &label);
             dictation_key::window_gone(&label);
             local_browser_preview::detach_window(&label);
             window_transfer::window_closed(handle, &label);

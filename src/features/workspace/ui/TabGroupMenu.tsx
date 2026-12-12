@@ -11,8 +11,8 @@ import { t, useLocale } from "../../../shared/i18n";
 import {
   AppWindow,
   ImagePlus,
+  Palette,
   Pencil,
-  RefreshCw,
   SquarePlus,
   Trash2,
   Ungroup,
@@ -49,6 +49,8 @@ export type TabGroupMenuExtraItem = {
   id: string;
   label: string;
   description?: string;
+  /** Current value shown muted at the row end, on the label's line (a tag such as Work). */
+  value?: string;
   icon: IconComponent;
   /** A status dot on the icon's corner; `label` names it for assistive tech. */
   badge?: { tone: "success" | "warning" | "danger"; label: string };
@@ -208,10 +210,12 @@ export function TabGroupMenu({
     return true;
   };
 
-  const appearance = (
+  // One inner edge for every appearance section: the panel flyout's inset, or the row column
+  // (surface + content + px-1) when the form sits in a submenu beside rows.
+  const appearanceBody = (
     <>
       {logoProject ? (
-        <div className="mb-2 flex items-center gap-2 px-0.5">
+        <div className="flex items-center gap-2">
           <Button
             iconOnly
             label={logoPath ? t("Change project logo") : t("Add project logo")}
@@ -289,7 +293,7 @@ export function TabGroupMenu({
               }}
               className="grid shrink-0 place-items-center"
             >
-              <Trash2 className="icon-sm" strokeWidth={1.75} />
+              <Trash2 className="icon-sm" strokeWidth={1.5} />
             </Button>
           ) : null}
         </div>
@@ -302,7 +306,7 @@ export function TabGroupMenu({
         />
       ) : null}
 
-      <div className="mb-3 flex items-center gap-2 px-0.5" data-project-icon-preview="">
+      <div className="flex items-center gap-2" data-project-icon-preview="">
         <ProjectMascot
           project={name.trim() || mascotProject || label}
           color={
@@ -323,17 +327,16 @@ export function TabGroupMenu({
           type="button"
           onClick={() => cycleProjectMonogramVariant(name.trim() || mascotProject || label)}
         >
-          <RefreshCw className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
+          <Pencil className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
           {t("Change")}
         </Button>
       </div>
 
-      <SectionLabel as="div" className="mb-1.5">
-        {t("Color")}
-      </SectionLabel>
-      <div className="mb-3">
+      <div className="flex flex-col gap-1" data-appearance-color="">
+        <SectionLabel as="div">{t("Color")}</SectionLabel>
+        {/* Compact 2×5 grid; the negative start margin puts the first dot (not its hit area) on the edge. */}
         <ColorSwatchRow
-          className="grid grid-cols-5 justify-items-center gap-1"
+          className="-ms-[calc((var(--ui-control-height-sm)-var(--ui-icon-sm))/2)] grid w-max grid-cols-5 justify-items-center gap-x-1.5 gap-y-1 px-0"
           colors={TAB_GROUP_COLORS}
           colorIndex={colorIndex}
           customColor={customColor}
@@ -347,12 +350,10 @@ export function TabGroupMenu({
       </div>
 
       {customPickerOpen ? (
-        <div className="mb-3">
-          <ColorPickerPopover
-            value={customColor ?? normalizeHex(currentColor)}
-            onChange={(color) => onCustomColorChange(groupId, color)}
-          />
-        </div>
+        <ColorPickerPopover
+          value={customColor ?? normalizeHex(currentColor)}
+          onChange={(color) => onCustomColorChange(groupId, color)}
+        />
       ) : null}
 
       {railBackgrounds && onRailBackgroundChange ? (
@@ -365,11 +366,16 @@ export function TabGroupMenu({
       ) : null}
     </>
   );
+  const appearance = (inset: boolean) => (
+    <div className={`flex flex-col gap-3 ${inset ? "px-1 py-1" : ""}`} data-appearance-form="">
+      {appearanceBody}
+    </div>
+  );
 
   const action = (
     item: Pick<
       TabGroupMenuExtraItem,
-      "id" | "label" | "icon" | "description" | "danger" | "disabled" | "badge"
+      "id" | "label" | "icon" | "description" | "value" | "danger" | "disabled" | "badge"
     >,
     extra: Partial<DropdownMenuAction> = {},
   ): DropdownMenuAction => {
@@ -379,11 +385,12 @@ export function TabGroupMenu({
       id: item.id,
       label: item.label,
       description: item.description,
+      value: item.value,
       danger: item.danger,
       disabled: item.disabled || Boolean(logoBusy),
       icon: item.badge ? (
         <span className="relative grid shrink-0 place-items-center">
-          <Icon className="icon-sm" strokeWidth={1.75} />
+          <Icon className="icon-sm" strokeWidth={1.5} />
           <StatusDot
             label={item.badge.label}
             tone={item.badge.tone}
@@ -391,7 +398,7 @@ export function TabGroupMenu({
           />
         </span>
       ) : (
-        <Icon className="icon-sm" strokeWidth={1.75} />
+        <Icon className="icon-sm" strokeWidth={1.5} />
       ),
       ...extra,
     };
@@ -400,7 +407,7 @@ export function TabGroupMenu({
   const appearanceForm: DropdownMenuItem = {
     kind: "content",
     id: "appearance-form",
-    node: appearance,
+    node: appearance(true),
   };
   const appearanceActions = appearanceItems?.length
     ? [SEP, ...appearanceItems.map((item) => action(item))]
@@ -410,12 +417,13 @@ export function TabGroupMenu({
     {
       kind: "content",
       id: "name",
+      // px-1 puts the field on the row column: its edges meet the row icons and chevrons.
       node: (
-        <>
+        <div className="flex flex-col gap-1 px-1 pb-1">
           <TextField
-            fieldClassName="mb-2 min-w-0 flex-1"
+            fieldClassName="min-w-0 flex-1"
             label={nameCaption}
-            startAdornment={<Pencil className="icon-sm" strokeWidth={1.75} />}
+            startAdornment={<Pencil className="icon-sm" strokeWidth={1.5} />}
             value={name}
             disabled={Boolean(logoBusy)}
             onChange={(e) => setName(e.target.value)}
@@ -430,17 +438,17 @@ export function TabGroupMenu({
             aria-invalid={nameProblem ? true : undefined}
           />
           {nameProblem ? <Alert tone="danger">{nameProblem}</Alert> : null}
-        </>
+        </div>
       ),
     },
     ...(info ? [{ kind: "content", id: "info", node: info } as const] : []),
     ...(compactAppearance
       ? [
           action(
-            { id: "appearance", label: t("Appearance"), icon: ImagePlus },
+            { id: "appearance", label: t("Appearance"), icon: Palette },
             appearanceActions.length
               ? { submenu: [appearanceForm, ...appearanceActions], submenuWidth: APPEARANCE_WIDTH }
-              : { panel: appearance, submenuWidth: APPEARANCE_WIDTH },
+              : { panel: appearance(false), submenuWidth: APPEARANCE_WIDTH },
           ),
         ]
       : [appearanceForm, ...appearanceActions]),

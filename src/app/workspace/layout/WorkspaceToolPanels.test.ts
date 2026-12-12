@@ -26,6 +26,7 @@ vi.mock("../../../features/assistant/model/assistantClient", async (original) =>
   useAssistantIdentity: () => ({ title: "Assistant Emir", room: "Room · Emir" }),
 }));
 const assistantFailure = vi.hoisted(() => ({ failing: false }));
+const serverLoad = vi.hoisted(() => ({ pending: null as Promise<void> | null }));
 vi.mock("../surfaces/lazySurfaces", () => {
   const view = () => createElement(ToolHeader, null, "Tool header");
   return {
@@ -40,10 +41,63 @@ vi.mock("../surfaces/lazySurfaces", () => {
     NotesView: view,
     SocialView: view,
     TasksView: view,
-    ServersView: view,
+    ServersView: () => {
+      if (serverLoad.pending) throw serverLoad.pending;
+      return view();
+    },
     CrewsView: view,
   };
 });
+
+it.each([false, true])(
+  "keeps one stable tool title beside the rail (compact: %s)",
+  async (compact) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const node = document.createElement("div");
+    const root = createRoot(node);
+    const render = (serversViewOpen: boolean) =>
+      root.render(
+        createElement(WorkspaceToolPanels, {
+          visibleRecents: [],
+          projectCwd: "/repo",
+          sidebarCwd: "/repo",
+          inboxViewOpen: true,
+          serversViewOpen,
+          compactProjectRail: compact,
+          compactRailActive: compact,
+          projectRailOpen: !compact,
+        } as unknown as WorkspaceToolPanelsProps),
+      );
+    const titles = () =>
+      [...node.querySelectorAll(".tool-navigation")]
+        .filter((el) => !el.closest('.hidden,[style*="display: none"]'))
+        .map((el) => el.textContent);
+    try {
+      await act(async () => render(false));
+      expect(titles()).toEqual(["Inbox"]);
+      let resolve!: () => void;
+      serverLoad.pending = new Promise<void>((done) => {
+        resolve = done;
+      });
+      await act(async () => render(true));
+      expect(titles()).toEqual(["Servers"]);
+      expect(node.textContent).not.toContain("Back to workspace");
+      await act(async () => {
+        serverLoad.pending = null;
+        resolve();
+      });
+      expect(titles()).toEqual(["Servers"]);
+      expect(node.querySelector('[role="tablist"]')).toBeNull();
+      expect(node.querySelector('[aria-label="Open in new window"]')).toBeTruthy();
+      await act(async () => render(false));
+      expect(titles()).toEqual(["Inbox"]);
+    } finally {
+      serverLoad.pending = null;
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  },
+);
 
 it.each([false, true])(
   "switches tools locally without offering or mounting a standalone terminal (detached: %s)",
@@ -134,6 +188,18 @@ it.each([false, true])(
         cwd: "/repo",
         grouped: true,
       });
+      closeOverlay.mockClear();
+      await act(async () => {
+        window.dispatchEvent(
+          new CustomEvent("bycoda:open-assistant", { detail: { tab: "settings" } }),
+        );
+      });
+      expect(closeOverlay).toHaveBeenCalledWith(false);
+      expect(
+        tabs()
+          .find((tab) => tab.textContent === "Room · Emir")
+          ?.getAttribute("aria-selected"),
+      ).toBe("true");
     } finally {
       localStorage.clear();
       await act(async () => root.unmount());

@@ -8,7 +8,7 @@ import { ASSISTANT_FOLDERS_MAX } from "../../../../../shared/model/assistantFold
 import { Alert } from "../../../../../shared/ui/Alert";
 import { Button } from "../../../../../shared/ui/Button";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { FolderPlus, X } from "../../../../../shared/ui/icons";
 import { Row, Toggle } from "../../../../../shared/ui/settings";
 import type { assistantRequest } from "../../../model/assistantClient";
@@ -31,7 +31,10 @@ export function AssistantFoldersSettings({
   request: typeof assistantRequest;
   saveRef?: { current: (() => Promise<void>) | null };
   onDraftStateChange?: (state: FoldersDraftState) => void;
-  accessRef?: { current: ((runWithoutAsking: boolean) => void) | null };
+  /** Commands, then file changes; file changes follow commands when omitted. */
+  accessRef?: {
+    current: ((runWithoutAsking: boolean, allowChangesWithoutAsking?: boolean) => void) | null;
+  };
 }) {
   const state = useAssistantFolders(request, saveRef, onDraftStateChange);
   const { draft } = state;
@@ -41,14 +44,23 @@ export function AssistantFoldersSettings({
     if (!accessRef) return;
     accessRef.current =
       state.saved && !state.pending
-        ? (runWithoutAsking) =>
-            state.change({ runWithoutAsking, allowChangesWithoutAsking: runWithoutAsking })
+        ? (runWithoutAsking, allowChangesWithoutAsking = runWithoutAsking) =>
+            state.change({ runWithoutAsking, allowChangesWithoutAsking })
         : null;
     return () => {
       accessRef.current = null;
     };
   });
-  if (state.loading && !state.saved) return <LoadingText>{t("Loading folders…")}</LoadingText>;
+  if (state.loading && !state.saved)
+    return (
+      <SkeletonList
+        label={t("Loading folders…")}
+        rows={showPermissionControls ? 3 : 1}
+        lines={2}
+        trailing={showPermissionControls ? "switch" : "none"}
+        density="comfortable"
+      />
+    );
   if (!state.saved)
     return (
       <Row label={t("Assistant folders")} stacked>

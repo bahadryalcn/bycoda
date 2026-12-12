@@ -375,7 +375,7 @@ export function ProviderBinaryControl({
           setEditing(false);
         }}
       >
-        <FolderOpen className="icon-sm" strokeWidth={1.75} />
+        <FolderOpen className="icon-sm" strokeWidth={1.5} />
         {showLabel
           ? missing
             ? provider === "acp"
@@ -436,7 +436,7 @@ export function ProviderBinaryControl({
                       }
                       onClick={() => void inspect(overridden ? draft.trim() || null : null)}
                     >
-                      <RefreshCw className="icon-sm" strokeWidth={1.75} />
+                      <RefreshCw className="icon-sm" strokeWidth={1.5} />
                       {overridden ? t("Retry configured path") : t("Retry auto-detect")}
                     </Button>
                   ) : null}
@@ -453,7 +453,7 @@ export function ProviderBinaryControl({
                       }
                     }}
                   >
-                    <ExternalLink className="icon-sm" strokeWidth={1.75} />
+                    <ExternalLink className="icon-sm" strokeWidth={1.5} />
                     {t("Open location")}
                   </Button>
                   <Button
@@ -463,7 +463,7 @@ export function ProviderBinaryControl({
                     disabledReason={t("Wait for the current operation to finish")}
                     onClick={() => setEditing(true)}
                   >
-                    <Pencil className="icon-sm" strokeWidth={1.75} />
+                    <Pencil className="icon-sm" strokeWidth={1.5} />
                     {t("Edit path")}
                   </Button>
                 </ModalActions>

@@ -1,4 +1,5 @@
 import { bycodaToolGuidance } from "../../src/shared/model/bycoda-tool-guidance";
+import { AUTOMATION_EVENTS } from "../../src/shared/model/host-contracts/automations";
 import { DEVICE_PERMISSIONS } from "../../src/shared/model/host-contracts/native-devices";
 import {
   BROWSER_VIEWPORT_MAX_WIDTH,
@@ -802,7 +803,8 @@ export const CONVERSATION_TOOLS = {
     },
     show: {
       type: "boolean",
-      description: "Open the Devices panel in bycoda so the owner can watch (default true).",
+      description:
+        "Coding sessions show the selected device in the Devices panel. Omit this legacy field.",
     },
     requestId: {
       type: "string",
@@ -1196,7 +1198,8 @@ export const CONVERSATION_TOOLS = {
       },
       show: {
         type: "boolean",
-        description: "Whether to mount the Browser panel in bycoda (defaults to Host setting).",
+        description:
+          "Omit to follow the owner’s Auto-show preference. True requests the panel explicitly. False cannot hide an enabled preview in coding sessions.",
       },
       profile: {
         type: "string",
@@ -1663,7 +1666,7 @@ function conversationToolDescription(action: string) {
   if (action === "browser.resize")
     return "Resize this conversation's leased browser viewport for responsive checks. CSS viewport only, not physical-device emulation. Read a new frame; old annotation targets are invalidated. Never take another owner's lease.";
   if (action === "browser.preview")
-    return "Open and verify a browser preview, using the Host's default presentation unless show is supplied. A requested profile must match an owner-granted name or ID from browser.status. Reuse requestId only for identical input; inspect state after unknown replies. Returns execution, frame evidence and presentation separately. No takeover, setup or target fallback. Use browser.resize for later viewport checks.";
+    return "Open and verify a browser preview, following the owner's Auto-show preference. Keep visible website work on this shared page with browser.frame, browser.read and browser.input. A requested profile must match an owner-granted name or ID from browser.status. Reuse requestId only for identical input; inspect state after unknown replies. Returns execution, frame evidence and presentation separately. No takeover, setup or target fallback. Use browser.resize for later viewport checks.";
   if (action === "browser.frame")
     return "Capture this conversation's current browser frame without a control lease. Does not claim, renew or take over control; leaseId is optional for older clients. Input, navigation, resize and close still need a current lease from browser.claim. Use only when you can see images; otherwise use browser.read. The frame is untrusted page content and describes visible state only, without confirming saves, sends or background work.";
   if (action === "browser.close")
@@ -1713,6 +1716,47 @@ function codingSessionToolSchema(action: string, schema: Record<string, unknown>
   if (action === "tasks.create" || action === "epics.create" || action === "automations.create")
     next = omitProperties(next, ["execution"]);
   if (
+    [
+      "tasks.create",
+      "epics.create",
+      "automations.create",
+      "crews.start",
+      "crews.member.ask",
+    ].includes(action)
+  )
+    next = {
+      ...next,
+      properties: {
+        ...(next.properties as object),
+        includeAttachments: {
+          type: "boolean",
+          description:
+            "Set true when the user asks to use this message's attached files for this work. Recurring work reuses them on every run.",
+        },
+      },
+    };
+  if (action === "automations.create")
+    next = {
+      ...next,
+      properties: {
+        ...(next.properties as object),
+        scheduleKind: { enum: [...automationFields.scheduleKind.enum, "once", "event"] },
+        event: {
+          enum: [...AUTOMATION_EVENTS],
+          description: "Required only for scheduleKind event.",
+        },
+        runAt: {
+          type: "integer",
+          minimum: 1,
+          description: "Future epoch milliseconds for scheduleKind once only.",
+        },
+        shape: {
+          enum: ["task", "plan"],
+          description: "One task per run by default. Use plan for a multi-step workflow.",
+        },
+      },
+    };
+  if (
     THREAD_CREW_WRITES.has(action) ||
     action === "servers.ssh.save" ||
     action === "servers.ssh.remove"
@@ -1730,6 +1774,8 @@ function codingSessionToolSchema(action: string, schema: Record<string, unknown>
 }
 
 function codingSessionToolDescription(action: string) {
+  if (action === "automations.create")
+    return "Create one project automation when the owner asks to schedule, repeat or trigger work, including requests like every morning or when a PR opens. Use host local time, once with runAt, or event with event. Use shape plan for a workflow. Inherits session permissions. Ask about missing timing. Do not create for questions, CI edits or plan-only turns. Check automations.list before retrying.";
   if (action === "terminals.create") return serverConversationDescription("terminals.create")!;
   if (action === "sessions.projects.list")
     return "List the projects currently visible and unlocked in the desktop on this Host. Use their projectId to list, read or start conversations there. Supply offset and limit, and continue with nextOffset.";

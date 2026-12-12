@@ -103,6 +103,7 @@ export function quoteOffsets(
 export function resolveTranscriptSelection(
   selection: TranscriptSelection,
 ): TranscriptSelection | null {
+  if (selection.responseText !== undefined && selection.occurrence !== undefined) return selection;
   if (!selection.resolveSource) return selection;
   const source = selection.resolveSource();
   return source ? { ...selection, ...source } : null;

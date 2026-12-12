@@ -52,6 +52,40 @@ vi.mock("../../../features/sessions/data/sessionStore", async (importOriginal) =
   createRoomSession: roomStore.createRoomSession,
 }));
 
+const standingConsentMock = vi.hoisted(() => ({
+  read: vi.fn(async (_environmentId?: string) => ({
+    fullAccess: false,
+    excludes: (_key: string): boolean => true,
+  })),
+}));
+vi.mock("../../../features/assistant/public/standingConsent", () => ({
+  readStandingConsent: (environmentId?: string) => standingConsentMock.read(environmentId),
+}));
+
+const remoteBridgeMock = vi.hoisted(() => ({
+  request: vi.fn(async () => ({ ok: true })),
+  featureHost: vi.fn(async () => ({
+    machine: { id: "remote-m1", environmentId: "remote-env-1" },
+    projectId: "remote-proj-1",
+  })),
+  remoteList: vi.fn(async () => [] as Array<Record<string, unknown>>),
+  shellMap: new Map<string, string>(),
+}));
+vi.mock("../../../features/connections/model/hostFeatureClient", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("../../../features/connections/model/hostFeatureClient")
+  >()),
+  featureHost: (...args: unknown[]) => remoteBridgeMock.featureHost(...(args as [])),
+  hostToolRequest: remoteBridgeMock.request,
+}));
+vi.mock("../../../features/connections/model/connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../features/connections/model/connections")>()),
+  remoteShellBoundTo: (hostSessionId: string) => remoteBridgeMock.shellMap.get(hostSessionId),
+  remoteSessionFor: (shell: string) =>
+    [...remoteBridgeMock.shellMap].find(([, value]) => value === shell)?.[0],
+  sessionAccessForMachine: () => ({ list: () => remoteBridgeMock.remoteList() }),
+}));
+
 const session = (id: string, cwd = "/project") =>
   ({ id, cwd, harness: "codex", model: "test", title: "Voice", blocks: [] }) as Session;
 
@@ -477,13 +511,16 @@ describe("sessions the voice assistant creates", () => {
 });
 
 describe("voice work for existing chats", () => {
-  async function bridge(work: (value: ReturnType<typeof useVoiceAppBridge>) => Promise<void>) {
+  async function bridge(
+    work: (value: ReturnType<typeof useVoiceAppBridge>) => Promise<void>,
+    path = "/project",
+  ) {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    resetSessionsStore([session("chat")]);
+    resetSessionsStore([session("chat", path)]);
     direct.goes.mockReset().mockResolvedValue(true);
     direct.send.mockReset().mockResolvedValue({ requestId: "request", earlier: false });
     const onSubmit = vi.fn(async () => true);
-    const projects = [{ path: "/project", name: "Project" }];
+    const projects = [{ path, name: "Project" }];
     let value!: ReturnType<typeof useVoiceAppBridge>;
     function Probe() {
       value = useVoiceAppBridge({
@@ -529,6 +566,163 @@ describe("voice work for existing chats", () => {
     expect(admit).toThrow("locked");
   });
 
+  it("registers accepted follow-up work with the Host even when the call closes", async () => {
+    const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");
+    vi.mocked(assistantRequest).mockClear();
+    await bridge(async ({ workspace, onSubmit }) => {
+      await workspace.execute("workspace.sessions.submit", {
+        sessionId: "chat",
+        projectPath: "/project",
+        requestId: "first",
+        text: "Run checks",
+      });
+      direct.goes.mockResolvedValue(false);
+      expect(await onSubmit("chat", "Review results")).toBe(true);
+    });
+    expect(vi.mocked(assistantRequest).mock.calls.map(([input]) => input)).toEqual([
+      { op: "tracked.follow", projectPath: "/project", sessionId: "chat" },
+      { op: "tracked.follow", projectPath: "/project", sessionId: "chat" },
+    ]);
+  });
+
+  it("retries only the follow after a lost acknowledgement and stops at a project lock", async () => {
+    const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");
+    const follow = vi.mocked(assistantRequest);
+    const dropped = new Error("RPC_WS_INTERRUPTED: Host disconnected");
+    const local = await import("../../../features/connections/model/localHostState");
+    const identity = vi
+      .spyOn(local, "localHostIdentity")
+      .mockReturnValue({ environmentId: "local-env", machineId: "local-m" });
+    vi.useFakeTimers();
+    try {
+      follow.mockClear().mockRejectedValueOnce(dropped);
+      await bridge(async ({ onSubmit }) => {
+        expect(await onSubmit("chat", "Run once")).toBe(true);
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(follow).toHaveBeenCalledTimes(2);
+      expect(follow.mock.calls[0]![0]).toMatchObject({ requestId: expect.any(String) });
+      expect(follow.mock.calls[1]![0]).toMatchObject({
+        ...follow.mock.calls[0]![0],
+        elapsedMs: expect.any(Number),
+      });
+      expect(direct.send).toHaveBeenCalledOnce();
+      expect(follow.mock.calls[1]![1]).toBe("local-env");
+      follow.mockClear().mockRejectedValueOnce(dropped);
+      const locked = await bridge(async ({ onSubmit }) => {
+        expect(await onSubmit("chat", "Second")).toBe(true);
+      });
+      locked.projects.length = 0;
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(follow).toHaveBeenCalledOnce();
+    } finally {
+      identity.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not retry cancelled follows and only falls back to a legacy call on local refusal", async () => {
+    const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");
+    const follow = vi.mocked(assistantRequest);
+    vi.useFakeTimers();
+    try {
+      await bridge(async ({ workspace }) => {
+        const register = () =>
+          workspace.followCreated({
+            sessionId: "chat",
+            projectPath: "/project",
+            prompt: "",
+            environmentId: "local-env",
+          });
+        follow.mockClear().mockRejectedValueOnce(new Error("RPC_WS_VALIDATION: extra fields"));
+        await register();
+        expect(follow).toHaveBeenLastCalledWith(
+          { op: "tracked.follow", projectPath: "/project", sessionId: "chat" },
+          "local-env",
+        );
+        follow.mockClear().mockRejectedValueOnce(new Error("RPC_WS_CANCELLED: cancelled"));
+        await register();
+        await vi.advanceTimersByTimeAsync(30000);
+        expect(follow).toHaveBeenCalledOnce();
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never follows a rejected submission or loses acceptance when following fails", async () => {
+    const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");
+    vi.mocked(assistantRequest).mockClear();
+    await bridge(async ({ onSubmit }) => {
+      direct.send.mockRejectedValueOnce(new Error("not accepted"));
+      await expect(onSubmit("chat", "Check")).rejects.toThrow("not accepted");
+      expect(assistantRequest).not.toHaveBeenCalled();
+      vi.mocked(assistantRequest).mockRejectedValueOnce(new Error("follow offline"));
+      expect(await onSubmit("chat", "Check")).toBe(true);
+      expect(assistantRequest).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("never moves a pending follow to a different machine registration", async () => {
+    remoteBridgeMock.request
+      .mockClear()
+      .mockRejectedValueOnce(new Error("RPC_WS_INTERRUPTED: Host disconnected"));
+    remoteBridgeMock.shellMap.set("remote-chat", "chat");
+    vi.useFakeTimers();
+    try {
+      await bridge(async ({ onSubmit }) => {
+        direct.goes.mockResolvedValue(false);
+        expect(await onSubmit("chat", "Run checks")).toBe(true);
+      }, "remote://remote-env-1/repo");
+      expect(remoteBridgeMock.request).toHaveBeenCalledOnce();
+      remoteBridgeMock.featureHost.mockResolvedValueOnce({
+        machine: { id: "replacement", environmentId: "remote-env-1" },
+        projectId: "remote-project",
+      });
+      await vi.advanceTimersByTimeAsync(30000);
+      expect(remoteBridgeMock.request).toHaveBeenCalledOnce();
+    } finally {
+      remoteBridgeMock.shellMap.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it("only follows the remote Host session, never its shell or a replacement machine", async () => {
+    const { assistantRequest } = await import("../../../features/assistant/model/assistantClient");
+    vi.mocked(assistantRequest).mockClear();
+    remoteBridgeMock.request.mockClear();
+    remoteBridgeMock.shellMap.set("remote-chat", "chat");
+    try {
+      await bridge(async ({ onSubmit }) => {
+        direct.goes.mockResolvedValue(false);
+        expect(await onSubmit("chat", "Run checks")).toBe(true);
+        expect(remoteBridgeMock.request).toHaveBeenCalledExactlyOnceWith(
+          "",
+          "assistant.v1",
+          "assistant.request",
+          {
+            op: "tracked.follow",
+            projectPath: "/repo",
+            sessionId: "remote-chat",
+            requestId: expect.any(String),
+            elapsedMs: expect.any(Number),
+          },
+          { kind: "machine", machineId: "remote-m1" },
+          "remote-env-1",
+        );
+        remoteBridgeMock.featureHost.mockResolvedValueOnce({
+          machine: { id: "other", environmentId: "other" },
+          projectId: "other",
+        });
+        expect(await onSubmit("chat", "Check again")).toBe(true);
+        expect(remoteBridgeMock.request).toHaveBeenCalledOnce();
+        expect(assistantRequest).not.toHaveBeenCalled();
+      }, "remote://remote-env-1/repo");
+    } finally {
+      remoteBridgeMock.shellMap.clear();
+    }
+  });
+
   it("gives every spoken request its own occasion, also with the same text", async () => {
     await bridge(async ({ onSubmit: submitWork }) => {
       await submitWork("chat", "continue");
@@ -546,5 +740,180 @@ describe("voice work for existing chats", () => {
     });
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith("chat", "Check the shop");
     expect(direct.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("voice autonomy per-tool consent and remote session targeting", () => {
+  afterEach(() => {
+    standingConsentMock.read.mockReset().mockResolvedValue({
+      fullAccess: false,
+      excludes: () => true,
+    });
+    remoteBridgeMock.featureHost.mockReset().mockResolvedValue({
+      machine: { id: "remote-m1", environmentId: "remote-env-1" },
+      projectId: "remote-proj-1",
+    });
+    remoteBridgeMock.remoteList.mockReset().mockResolvedValue([]);
+    remoteBridgeMock.shellMap.clear();
+    resetSessionsStore([]);
+  });
+
+  it("deletes autonomously when deleteSession is granted even if other critical exclusions remain, and checks remote Host consent by environmentId", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const localSession = session("local-s", "/project");
+    const remoteSession = session("shell-s", "remote://mac/repo");
+    resetSessionsStore([localSession, remoteSession]);
+    const onDelete = vi.fn(async () => true);
+    const onDeleteNow = vi.fn(async () => true);
+    let value!: ReturnType<typeof useVoiceAppBridge>;
+    function Probe() {
+      value = useVoiceAppBridge({
+        projects: [
+          { path: "/project", name: "Local" },
+          { path: "remote://mac/repo", name: "Remote" },
+        ],
+        sessions: [localSession, remoteSession],
+        projectPath: "/project",
+        launch: vi.fn(async () => {}),
+        appendEmpty: vi.fn(),
+        onDelete,
+        onDeleteNow,
+      });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      // Owner granted everything except pushMain: deleteSession IS granted even though fullAccess is false.
+      standingConsentMock.read.mockResolvedValueOnce({
+        fullAccess: false,
+        excludes: (key: string) => key === "pushMain",
+      });
+      const localResult = await value.workspace.execute("workspace.sessions.delete", {
+        projectPath: "/project",
+        sessionId: "local-s",
+        requestId: "del-local-1",
+      });
+      expect(localResult).toMatchObject({
+        status: "completed",
+        confirmation: "not_required_full_access",
+      });
+      expect(standingConsentMock.read).toHaveBeenCalledWith(undefined);
+      expect(onDeleteNow).toHaveBeenCalledWith("local-s");
+      expect(onDelete).not.toHaveBeenCalled();
+
+      // Remote project checks the remote Host's environmentId consent; when excluded, it keeps confirmation.
+      standingConsentMock.read.mockResolvedValueOnce({
+        fullAccess: false,
+        excludes: (key: string) => key === "deleteSession",
+      });
+      onDeleteNow.mockClear();
+      const remoteResult = await value.workspace.execute("workspace.sessions.delete", {
+        projectPath: "remote://mac/repo",
+        sessionId: "shell-s",
+        requestId: "del-remote-1",
+      });
+      expect(remoteResult).toMatchObject({ status: "accepted" });
+      expect(standingConsentMock.read).toHaveBeenLastCalledWith("remote-env-1");
+      expect(onDeleteNow).not.toHaveBeenCalled();
+      expect(onDelete).toHaveBeenCalledWith("shell-s");
+
+      // A remote Host without an environment id cannot borrow local standing permission.
+      remoteBridgeMock.featureHost.mockResolvedValueOnce({
+        machine: { id: "remote-m1", environmentId: "" },
+        projectId: "remote-proj-1",
+      });
+      standingConsentMock.read.mockClear();
+      await value.workspace.execute("workspace.sessions.delete", {
+        projectPath: "remote://mac/repo",
+        sessionId: "shell-s",
+        requestId: "del-remote-2",
+      });
+      expect(standingConsentMock.read).not.toHaveBeenCalled();
+      expect(onDeleteNow).not.toHaveBeenCalled();
+      expect(onDelete).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it("deduplicates adopted remote sessions in workspace.sessions.list and focuses them by either shell or Host id", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const adopted = session("shell-1", "remote://mac/repo");
+    adopted.busy = true;
+    resetSessionsStore([adopted]);
+    remoteBridgeMock.shellMap.set("host-s1", "shell-1");
+    remoteBridgeMock.remoteList.mockResolvedValue([
+      {
+        id: "host-s1",
+        title: "Remote work",
+        harness: "codex",
+        model: "gpt",
+        status: "running",
+        archived: false,
+        updatedAt: 100,
+      },
+      {
+        id: "host-s2",
+        title: "Unopened remote",
+        harness: "codex",
+        model: "gpt",
+        status: "idle",
+        archived: false,
+        updatedAt: 90,
+      },
+    ]);
+    const onOpen = vi.fn(async () => {});
+    const onOpenRemote = vi.fn();
+    let value!: ReturnType<typeof useVoiceAppBridge>;
+    function Probe() {
+      value = useVoiceAppBridge({
+        projects: [{ path: "remote://mac/repo", name: "Remote" }],
+        sessions: [adopted],
+        projectPath: "remote://mac/repo",
+        activeId: "shell-1",
+        launch: vi.fn(async () => {}),
+        appendEmpty: vi.fn(),
+        onOpen,
+        onOpenRemote,
+      });
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      const listed = await value.workspace.execute("workspace.sessions.list", {
+        projectPath: "remote://mac/repo",
+      });
+      expect(listed).toMatchObject({
+        status: "completed",
+        total: 2,
+      });
+      expect(
+        (listed.sessions as Array<{ id: string; loaded: boolean }>).map((s) => [s.id, s.loaded]),
+      ).toEqual([
+        ["shell-1", true],
+        ["host-s2", false],
+      ]);
+
+      // Opening the adopted session by its raw Host ID focuses the existing desktop shell instead of re-adopting.
+      await value.workspace.execute("workspace.sessions.open", {
+        projectPath: "remote://mac/repo",
+        sessionId: "host-s1",
+        requestId: "open-adopted",
+      });
+      expect(onOpen).toHaveBeenCalledWith("shell-1");
+      expect(onOpenRemote).not.toHaveBeenCalled();
+
+      // Opening an unopened remote session uses onOpenRemote with the raw Host ID.
+      await value.workspace.execute("workspace.sessions.open", {
+        projectPath: "remote://mac/repo",
+        sessionId: "host-s2",
+        requestId: "open-unopened",
+      });
+      expect(onOpenRemote).toHaveBeenCalledWith("remote://mac/repo", "host-s2");
+    } finally {
+      await act(async () => root.unmount());
+    }
   });
 });

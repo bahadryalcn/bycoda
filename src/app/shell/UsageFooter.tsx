@@ -102,11 +102,12 @@ type UsageProviderEntry = {
 
 /**
  * Provider usage as quiet text: one chip per provider, each opening its details. `single`
- * is the form for a rail or the title bar: one icon button for the fullest provider.
+ * keeps the fullest provider in the title bar. The rail rotates one percentage at a time.
  * Terminal props keep the terminal controls beside the strip where no title bar hosts them.
  */
 export function UsageFooter({
   embedded = false,
+  rail = false,
   single = false,
   providers,
   session,
@@ -123,6 +124,7 @@ export function UsageFooter({
   onManageAccounts,
 }: {
   embedded?: boolean;
+  rail?: boolean;
   single?: boolean;
   providers: RateLimitProvider[];
   session?: UsageFooterSession;
@@ -153,6 +155,7 @@ export function UsageFooter({
   const [openProvider, setOpenProvider] = useState<RateLimitProvider | null>(null);
   const [rotationIndex, setRotationIndex] = useState(0);
   const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [stripVisible, setStripVisible] = useState(true);
   const popoverAnchor = useRef<HTMLDivElement>(null);
   const inflight = useRef<Promise<void> | null>(null);
@@ -184,7 +187,12 @@ export function UsageFooter({
   const codex = useRateLimitQuery("codex", codexAccountId, wantCodex);
   const opencode = useRateLimitQuery("opencode", "default", wantOpencode);
   const grok = useRateLimitQuery("grok", "default", wantGrok);
-  const antigravity = useRateLimitQuery("antigravity", "default", wantAntigravity);
+  const agyAccounts = useProviderAccounts("antigravity");
+  const agyAccountId =
+    session?.harness === "antigravity"
+      ? sessionProviderAccountIdIn(agyAccounts, session)
+      : defaultProviderAccountIdIn(agyAccounts);
+  const antigravity = useRateLimitQuery("antigravity", agyAccountId, wantAntigravity);
   const claude = claudeAccountAvailable
     ? cachedClaude
     : unavailableRateLimits("claude", "This conversation uses a removed account");
@@ -407,7 +415,8 @@ export function UsageFooter({
             iconOnly: single,
             now,
             refreshing,
-            onRefresh: () => refresh("antigravity"),
+            accountId: agyAccountId,
+            onRefresh: () => refresh("antigravity", agyAccountId),
           },
         }
       : null,
@@ -428,9 +437,9 @@ export function UsageFooter({
     return observeVisible(element, setStripVisible);
   }, [rotating]);
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Advances the sidebar usage rotation on a 25s timer while visible and idle.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Advances sidebar usage only while visible and idle.
   useEffect(() => {
-    if (!rotating || hovered || openProvider !== null || !stripVisible) return;
+    if (!rotating || hovered || focused || openProvider !== null || !stripVisible) return;
     if (
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
@@ -438,11 +447,14 @@ export function UsageFooter({
       return;
     }
     const count = providerEntries.length;
-    const timer = window.setInterval(() => {
-      setRotationIndex((current) => (current + 1) % count);
-    }, USAGE_ROTATION_MS);
+    const timer = window.setInterval(
+      () => {
+        setRotationIndex((current) => (current + 1) % count);
+      },
+      rail ? 12_000 : USAGE_ROTATION_MS,
+    );
     return () => window.clearInterval(timer);
-  }, [rotating, hovered, openProvider, stripVisible, providerEntries.length]);
+  }, [rotating, rail, hovered, focused, openProvider, stripVisible, providerEntries.length]);
 
   const dismissPopover = useDismissPopover((next) => {
     if (!next) setOpenProvider(null);
@@ -488,7 +500,7 @@ export function UsageFooter({
               tooltip={HARNESS_TITLE[entry.provider]}
               onClick={() => setOpenProvider(entry.provider)}
             >
-              <HarnessIcon harness={entry.provider} className="icon-xs shrink-0" />
+              <HarnessIcon harness={entry.provider} className="icon-sm shrink-0" />
               {disconnected ? (
                 <StatusDot tone="warning" appearance="solid" />
               ) : hasWindows ? (
@@ -526,13 +538,13 @@ export function UsageFooter({
     providerEntries.length > 0 ? (fullestIndex + rotationIndex) % providerEntries.length : 0;
   const primaryEntry = providerEntries[primaryIndex];
   const secondaryEntry =
-    providerEntries.length > 1
+    !rail && providerEntries.length > 1
       ? providerEntries[(primaryIndex + 1) % providerEntries.length]
       : undefined;
 
   const strip =
     session?.harness === "pi" ? (
-      <PiUsage model={session.model} now={now} iconOnly={single} />
+      <PiUsage model={session.model} now={now} iconOnly={single} rail={rail} />
     ) : showUsage ? (
       single ? (
         fullest ? (
@@ -554,7 +566,7 @@ export function UsageFooter({
           >
             <UsageProviderChip
               {...primaryEntry.props}
-              compactStat
+              compactStat={rail ? "rail" : true}
               expanded={activeEntry?.provider === primaryEntry.provider}
               onTriggerClick={() => toggleProvider(primaryEntry.provider)}
             />
@@ -588,7 +600,7 @@ export function UsageFooter({
         ))
       )
     ) : session ? (
-      <SessionChip key={session.id ?? session.harness} session={session} single={single} />
+      <SessionChip key={session.id ?? session.harness} session={session} single={single || rail} />
     ) : null;
 
   return (
@@ -599,7 +611,7 @@ export function UsageFooter({
       aria-label={ariaLabel}
       {...surfaceAttributes(
         embedded ? {} : { frame: "pane", edge: "top" },
-        single
+        single || rail
           ? "flex shrink-0 items-center justify-center"
           : `flex h-(--ui-control-height-compact) min-w-0 items-center gap-1 ${embedded ? "flex-1" : "shrink-0 px-1.5"}`,
       )}
@@ -612,7 +624,13 @@ export function UsageFooter({
         <div
           ref={popoverAnchor}
           data-provider-usage
-          className="@container/usage flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden"
+          className={
+            rail
+              ? "flex items-center"
+              : "@container/usage flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden"
+          }
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
         >
@@ -633,7 +651,7 @@ export function UsageFooter({
         <UsageFooterDetailsPopover
           key={activeEntry.provider}
           entry={activeEntry}
-          popoverSide={single && embedded ? "right" : "top"}
+          popoverSide={rail || (single && embedded) ? "right" : "top"}
           providerSwitcher={providerSwitcher}
           anchor={popoverAnchor}
           dismiss={dismissPopover}
@@ -748,7 +766,7 @@ export function TerminalControls({
           disabledReason={terminalUnavailableReason ?? undefined}
           onClick={onTerminalClick}
         >
-          <Terminal className="icon-sm" aria-hidden />
+          <Terminal className="icon-md" strokeWidth={1.5} aria-hidden />
         </Button>
       ) : null}
       {tools ? <ConversationToolsButton tools={tools} /> : null}
@@ -927,6 +945,7 @@ function RunningTerminalChip({
             id: terminal.id,
             label: terminal.process,
             description: terminal.label,
+            icon: <Terminal className="icon-sm" strokeWidth={1.5} />,
           }))}
           onPick={toggle}
           onClose={() => setMenuOpen(false)}

@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 const { limits, filters, profiles, loadRateLimits, loadPolledRateLimits } = vi.hoisted(() => ({
-  profiles: { empty: false, antigravity: false, limitsVisible: true },
+  profiles: { empty: false, antigravity: false, limitsVisible: true, extra: false },
   loadRateLimits: vi.fn(),
   loadPolledRateLimits: vi.fn(),
   filters: {
@@ -42,19 +42,25 @@ vi.mock("../../../integrations/harness/core/availabilityState", async (importOri
   ...(await importOriginal<
     typeof import("../../../integrations/harness/core/availabilityState")
   >()),
-  isHarnessAvailable: (provider: string) => provider === "antigravity" && profiles.antigravity,
+  isHarnessAvailable: (provider: string) =>
+    provider === "antigravity"
+      ? profiles.antigravity
+      : profiles.extra && ["pi", "opencode"].includes(provider),
 }));
 vi.mock("./UsageOverview", () => ({
   UsageOverview: ({
+    activeTime,
     limits,
     onRefresh,
   }: {
+    activeTime?: import("react").ReactNode;
     limits: (filters: import("../model/usageAnalytics").UsageFilters) => import("react").ReactNode;
     onRefresh: () => void;
   }) =>
     createElement(
       "div",
       null,
+      activeTime,
       createElement("button", { onClick: onRefresh, "data-refresh": true }, "Refresh"),
       createElement(Activity, {
         mode: profiles.limitsVisible ? "visible" : "hidden",
@@ -71,6 +77,21 @@ vi.mock("./UsageActiveTime", () => ({
 }));
 import { UsagePage } from "./UsagePage";
 import { RevealedSetting } from "../../../shared/ui/settings";
+
+it("includes installed OpenCode and both Pi quota sources and respects the provider filter", () => {
+  profiles.extra = true;
+  try {
+    const markup = () => renderToStaticMarkup(createElement(UsagePage));
+    expect(markup()).toContain("OpenCode · Default account");
+    filters.provider = ["pi"];
+    expect(markup()).toContain("Pi · Anthropic");
+    expect(markup()).toContain("Pi · OpenAI Codex");
+    expect(markup()).not.toContain("OpenCode · Default account");
+  } finally {
+    profiles.extra = false;
+    filters.provider = [];
+  }
+});
 
 it("uses the Grok row by itself when no Claude or Codex profiles exist", () => {
   profiles.empty = true;

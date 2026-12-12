@@ -200,7 +200,7 @@ export function loadPolledRateLimits(
  * instead of adding their own: the providers rate-limit this endpoint.
  */
 export function loadFreshRateLimits(
-  provider: RateLimitProvider,
+  provider: QuotaSource,
   accountId = "default",
   maxAgeMs: number,
 ): Promise<ProviderRateLimits> {

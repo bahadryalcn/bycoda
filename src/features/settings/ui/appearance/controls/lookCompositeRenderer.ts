@@ -14,12 +14,14 @@ import {
 } from "../../../model/appearancePreferences";
 import { resolveFontFamily } from "../../../model/fontPreference";
 import { interactionStepPercent, loadInteractionTint } from "../../../model/interactionTint";
+import { EDGE_SCENES } from "../../../model/themeRanges";
 import { THEME_IMAGE_DEFAULTS } from "../../../model/themeSuggestionFields";
 import {
   ensureAccentContrast,
   hslToHex,
   type ThemeSuggestion,
 } from "../../../model/themeSuggestions";
+import { drawEdgePattern } from "../../live-background/edgeScenes";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 
 export const COMPOSITE_WIDTH = 1280;
@@ -187,6 +189,14 @@ function drawLiveSceneBackdrop(
   ctx.beginPath();
   ctx.rect(x, y, w, h);
   ctx.clip();
+
+  const edge = EDGE_SCENES.find((name) => name === scene);
+  if (edge) {
+    ctx.translate(x, y);
+    drawEdgePattern(ctx, edge, w, h, 1.4, ink, accent, alpha);
+    ctx.restore();
+    return;
+  }
 
   const grad = ctx.createRadialGradient(
     x + w * 0.55,

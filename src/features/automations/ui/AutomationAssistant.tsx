@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import type { Attachment } from "../../sessions/public/attachments";
 import { invoke } from "@tauri-apps/api/core";
 import { t, getLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
-import { TextareaField } from "../../../shared/ui/TextareaField";
+import { WorkflowPrompt, workflowDialogClass } from "../../tasks/public/WorkflowPrompt";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
@@ -43,6 +44,11 @@ export function AutomationAssistant({
     {},
   );
   const [busy, setBusy] = useState(false);
+  const [readingFiles, setReadingFiles] = useState(false);
+  const [attachments, setAttachments, retireFiles] = useRetainedState<Attachment[]>(
+    `${stateKey}:files`,
+    [],
+  );
   const [outcome, setOutcome] = useState<{ summary: string; details: string } | null>(null);
   const mounted = useRef(true);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Tracks this dialog's lifetime so its pending external delivery cannot clear or close a replacement draft.
@@ -52,8 +58,8 @@ export function AutomationAssistant({
       mounted.current = false;
     };
   }, []);
-  const latest = useRef({ scope, project, prompt, choice, settings });
-  latest.current = { scope, project, prompt, choice, settings };
+  const latest = useRef({ scope, project, prompt, choice, settings, attachments });
+  latest.current = { scope, project, prompt, choice, settings, attachments };
   const launch = async () => {
     const submitted = latest.current;
     if (busy) return;
@@ -65,6 +71,7 @@ export function AutomationAssistant({
       await onLaunch(
         {
           cwd: target,
+          ...(attachments.length ? { attachments } : {}),
           ...choice,
           modelSettings: settings,
           reveal: true,
@@ -81,6 +88,8 @@ export function AutomationAssistant({
         current.project === submitted.project &&
         current.choice === submitted.choice &&
         current.settings === submitted.settings &&
+        current.attachments === submitted.attachments &&
+        retireFiles(submitted.attachments, []) &&
         retirePrompt(submitted.prompt, "")
       )
         onClose();
@@ -92,14 +101,20 @@ export function AutomationAssistant({
     }
   };
   // An empty request needs no explanation; only a missing project does.
-  const blockedReason = scope === "project" && !project ? t("Choose a project") : undefined;
+  const blockedReason = readingFiles
+    ? t("Reading…")
+    : (scope === "project" ? !project : attachments.length > 0)
+      ? t("Choose a project")
+      : undefined;
   const blocked = !prompt.trim() || Boolean(blockedReason);
   // With no open project and nothing recent there is only the general scope to choose.
   const scopeChoice = Boolean(cwd) || recents.length > 0;
   return (
     <Modal
       title={t("AI assistant")}
-      size="md"
+      size="lg"
+      fitViewport={false}
+      className={workflowDialogClass}
       onClose={onClose}
       footer={
         <ModalActions reason={blockedReason} reasonId="automation-assistant-reason">
@@ -115,51 +130,57 @@ export function AutomationAssistant({
         </ModalActions>
       }
     >
-      <div className="grid gap-3">
-        <TextareaField
+      <div className="grid min-w-0 gap-3">
+        <WorkflowPrompt
+          files={{
+            value: attachments,
+            onChange: setAttachments,
+            reading: readingFiles,
+            onReading: setReadingFiles,
+            disabledReason: scope !== "project" ? t("Choose a project to continue.") : undefined,
+          }}
           label={t("AI assistant")}
-          hideLabel
           autoFocus
           value={prompt}
-          rows={4}
+          minRows={4}
           placeholder={t("Describe the automation you want to create or change…")}
-          onChange={(event) => setPrompt(event.target.value)}
+          onChange={setPrompt}
+          toolbar={
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {scopeChoice ? (
+                <SegmentedControl
+                  label={t("Scope")}
+                  value={scope}
+                  onValueChange={setScope}
+                  options={[
+                    { value: "project", label: t("Project") },
+                    { value: "general", label: t("General") },
+                  ]}
+                />
+              ) : null}
+              {scope === "project" ? (
+                <SearchableProjectPicker
+                  cwd={project}
+                  recents={recents}
+                  onSelectProject={setProject}
+                />
+              ) : null}
+              <span className="flex min-w-0 items-center">
+                <ModelPicker
+                  harness={choice.harness}
+                  model={choice.model}
+                  project={scope === "project" ? project : ""}
+                  values={settings}
+                  onSettingsChange={setSettings}
+                  onChange={(harness, model) => {
+                    setChoice({ harness, model });
+                    setSettings({});
+                  }}
+                />
+              </span>
+            </div>
+          }
         />
-        <div className="grid min-w-0 gap-3">
-          {scopeChoice ? (
-            <SegmentedControl
-              label={t("Scope")}
-              value={scope}
-              onValueChange={setScope}
-              options={[
-                { value: "project", label: t("Project") },
-                { value: "general", label: t("General") },
-              ]}
-            />
-          ) : null}
-          <div className="flex min-w-0 flex-wrap items-center gap-3">
-            {scope === "project" ? (
-              <SearchableProjectPicker
-                cwd={project}
-                recents={recents}
-                onSelectProject={setProject}
-              />
-            ) : null}
-            <span className="flex min-w-0 items-center">
-              <ModelPicker
-                harness={choice.harness}
-                model={choice.model}
-                project={scope === "project" ? project : ""}
-                values={settings}
-                onSettingsChange={setSettings}
-                onChange={(harness, model) => {
-                  setChoice({ harness, model });
-                  setSettings({});
-                }}
-              />
-            </span>
-          </div>
-        </div>
         {outcome ? <ErrorNotice title={outcome.summary} detail={outcome.details} /> : null}
       </div>
     </Modal>

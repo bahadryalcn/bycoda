@@ -1,7 +1,6 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { MoreHorizontal } from "../../../shared/ui/icons";
 import styles from "./WorkspaceToolbar.module.css";
 
@@ -9,47 +8,34 @@ import styles from "./WorkspaceToolbar.module.css";
 export function WorkspaceToolbar({
   children,
   active,
-  items,
-  onPick,
+  menu,
 }: {
   children: ReactNode;
   active: boolean;
-  items: DropdownMenuItem[];
-  onPick: (id: string, anchor: HTMLButtonElement) => void;
+  /** The compact panel behind More actions; null hides the overflow button. */
+  menu: ((anchor: HTMLButtonElement, close: () => void) => ReactNode) | null;
 }) {
   const t = useT();
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   return (
     <div className={styles.toolbar} data-session-selection-keep data-tauri-drag-region="false">
       <div className={styles.inline}>{children}</div>
-      {items.length > 0 ? (
+      {menu ? (
         <div className={styles.overflow}>
           <Button
-            ref={anchor}
             iconOnly
             label={t("More actions")}
             variant="ghost"
             motion="none"
-            selected={open || active}
-            aria-haspopup="menu"
-            aria-expanded={open}
-            onClick={() => setOpen(!open)}
+            selected={anchor !== null || active}
+            aria-haspopup="dialog"
+            aria-expanded={anchor !== null}
+            data-session-view-trigger=""
+            onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
           >
             <MoreHorizontal className="icon-sm" />
           </Button>
-          {open ? (
-            <DropdownMenu
-              anchor={anchor}
-              label={t("More actions")}
-              items={items}
-              closeOnSelect
-              onClose={() => setOpen(false)}
-              onPick={(id) => {
-                if (anchor.current) onPick(id, anchor.current);
-              }}
-            />
-          ) : null}
+          {anchor ? menu(anchor, () => setAnchor(null)) : null}
         </div>
       ) : null}
     </div>

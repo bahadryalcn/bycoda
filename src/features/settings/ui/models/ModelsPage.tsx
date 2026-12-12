@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { t, useLocale } from "../../../../shared/i18n";
 import { ErrorDetails } from "../../../../shared/ui/ErrorDetails";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { errorText } from "../../../../shared/lib/errors";
 import { HARNESSES, HARNESS_TITLE } from "../../../sessions";
 import type { HarnessId } from "../../../sessions/public/session";
@@ -80,6 +81,7 @@ import { BykitSettingsPage } from "../ToolSettings";
 import { ProviderDefaultsScope, defaultsScopeInfo } from "../providerDefaultsTargetsPicker";
 import { ProviderDefaultsSaveBar, type DefaultsSaveState } from "../ProviderDefaultsSaveBar";
 import { hasProjectOverrides } from "../providerDefaultsScope";
+import { SettingsGroupsSkeleton } from "../SettingsSkeleton";
 import {
   useSettingsPageReset,
   SettingsFeedback,
@@ -370,14 +372,14 @@ export function ModelsPage({
       ) : null}
       {/* Background work reads top-down: models, groups, who uses what, limits; one Save. */}
       <div id={settingDomId("models-roles")} data-setting-id="models-roles" hidden={tab !== "work"}>
-        <div className="grid gap-4">
+        <div className="settings-topics">
           <SettingsHostPicker scope={scope} />
-          <div id={settingDomId("models-order")} data-setting-id="models-order">
+          <div id={settingDomId("models-order")} data-setting-id="models-order" className="min-w-0">
             {/* Only a connected machine reaches the editor; any other state is reported instead. */}
             {!scope.selected ? (
               <SettingsHostNotice scope={scope} />
             ) : pickedRouting.pending ? (
-              <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+              <Skeleton label={t("Loading…")} placeholder={<SettingsGroupsSkeleton rows={6} />} />
             ) : pickedRouting.data ? (
               <HostModelSource
                 machine={scope.selected}

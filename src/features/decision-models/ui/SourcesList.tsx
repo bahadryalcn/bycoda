@@ -1,4 +1,5 @@
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { testedSources } from "../model/routingEditor";
 import { automaticSources, sameSource } from "../model/presentation";
@@ -41,9 +42,10 @@ export function SourcesList({
   }
   if (sources === null) {
     return (
-      <LoadingText delay={false} inset="panel">
-        {t("Loading…")}
-      </LoadingText>
+      <Skeleton
+        className="px-2"
+        placeholder={<SkeletonList rows={2} leading="icon" lines={2} trailing="control" />}
+      />
     );
   }
   if (sources.length === 0) {

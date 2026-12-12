@@ -105,7 +105,13 @@ export function SocialShellBar({
           variant="ghost"
           size="sm"
           tooltip={aiStopped ? t("Resume AI") : t("Stop all AI")}
-          startIcon={<StatusDot tone={aiStopped ? "warning" : "success"} />}
+          startIcon={
+            <StatusDot
+              tone={
+                loading ? "neutral" : !hostOnline ? "danger" : aiStopped ? "warning" : "success"
+              }
+            />
+          }
           onClick={toggleAi}
           {...gateProps(
             client && hostOnline && !loading

@@ -245,6 +245,30 @@ it("names the account on an advisor model that more than one account offers", ()
   ]);
 });
 
+it("names a provider once when its account has the same name", () => {
+  const value = encodeSubagents([ref(codex)])!;
+  const models = setting(CROSS_SUBAGENTS_KEY, { [CROSS_SUBAGENTS_KEY]: value });
+  act(() =>
+    root.render(
+      createElement(DelegationSelectionControl, {
+        label: "Subagents",
+        setting: {
+          ...models,
+          options: models.options.map((option) => ({
+            ...option,
+            accountLabel: HARNESS_TITLE.codex,
+          })),
+        },
+        value,
+        onChange: vi.fn(),
+      }),
+    ),
+  );
+  expect(container.querySelector("[data-delegation-model]")?.textContent).toBe(
+    `GPT 6.1 Sol${HARNESS_TITLE.codex}`,
+  );
+});
+
 it("lists every custom subagent inline, each with its own remove action", () => {
   const both = encodeSubagents([ref(codex), ref(cursor)])!;
   const onChange = renderControl({ [CROSS_SUBAGENTS_KEY]: both });

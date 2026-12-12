@@ -204,7 +204,9 @@ export function EpicCard({
   ];
   const actions = (
     <div className="epic-card-actions">
-      {pending ? <Spinner size="xs" tone="secondary" delay className="mx-1.5" /> : null}
+      <span className="inline-grid size-3 shrink-0 place-items-center">
+        {pending ? <Spinner size="xs" tone="secondary" delay /> : null}
+      </span>
       {onOpenPlanner ? (
         <Button variant="secondary" size="sm" onClick={onOpenPlanner}>
           {t("Open planner")}

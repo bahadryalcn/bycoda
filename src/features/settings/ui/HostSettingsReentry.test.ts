@@ -149,3 +149,48 @@ it("shows known device sources and access while the Host confirms them", async (
   expect(toggle?.getAttribute("aria-checked")).toBe("true");
   expect(toggle?.disabled).toBe(true);
 });
+
+it("reports a load failure with Retry on AgentDevicesRow instead of a save error", async () => {
+  mock.devices.mockRejectedValue(new Error("Host offline"));
+  await act(async () => root.render(createElement(AgentDevicesRow, { description: "" })));
+  expect(container.textContent).toContain("Could not load devices");
+  expect(container.textContent).not.toContain("Could not save changes");
+  mock.devices.mockResolvedValue(true);
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Retry",
+  )!;
+  expect(retry).toBeTruthy();
+  await act(async () => retry.click());
+  expect(container.textContent).not.toContain("Could not load devices");
+  expect(
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Agents can use devices"]')
+      ?.getAttribute("aria-checked"),
+  ).toBe("true");
+});
+
+it("keeps Remove enabled on imported browser profiles even when agent access is off", async () => {
+  mock.request.mockImplementation((_, __, method) =>
+    Promise.resolve(
+      method === "browser.profiles.sources"
+        ? { defaultBrowser: null, sources: [] }
+        : {
+            agentAccess: false,
+            claudeChrome: false,
+            autoShow: true,
+            recordingFps: 4,
+            defaultProfileId: null,
+            profiles: [{ id: "work", name: "Work profile", agents: true }],
+          },
+    ),
+  );
+  await act(async () => root.render(createElement(BrowserProfileSettings)));
+  const toggle = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Allow agents to use Work profile"]',
+  );
+  const remove = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Remove profile Work profile"]',
+  );
+  expect(toggle?.disabled).toBe(true);
+  expect(remove?.disabled).toBe(false);
+});

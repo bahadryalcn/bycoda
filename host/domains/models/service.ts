@@ -10,7 +10,10 @@ export interface ModelsPorts {
   read(projectId: unknown, progressive: boolean, refresh: boolean): Promise<object>;
   accounts(): Promise<
     Partial<
-      Record<"codex" | "claude" | "grok", Array<{ id: string; label: string; color?: string }>>
+      Record<
+        "codex" | "claude" | "grok" | "antigravity",
+        Array<{ id: string; label: string; color?: string }>
+      >
     >
   >;
   providers: readonly string[];

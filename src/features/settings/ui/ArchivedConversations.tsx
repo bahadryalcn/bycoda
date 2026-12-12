@@ -9,6 +9,7 @@ import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Group, SettingsFeedback } from "../../../shared/ui/settings";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { looksLikeProject } from "../../projects/public/recents";
@@ -16,6 +17,32 @@ import type { SessionSummary } from "../../sessions";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { sessionDisplayTitle } from "../../sessions/public/session";
 import { CollectionToolbar } from "./SettingsCollection";
+
+function ArchiveRows({ rows }: { rows: number }) {
+  const t = useT();
+  return (
+    <Skeleton
+      label={t("Loading…")}
+      placeholder={
+        <div className="archive-settings-list">
+          {Array.from({ length: rows }, (_, index) => (
+            <div key={index} className="settings-collection-row">
+              <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
+                <SkeletonBar shape="square" height="var(--ui-icon-sm)" />
+                <SkeletonBar width={index % 2 ? "38%" : "56%"} />
+              </div>
+              <SkeletonBar width="4rem" height="0.625rem" />
+              <div className="settings-collection-actions">
+                <SkeletonBar width="4rem" height="var(--ui-control-height-compact)" />
+                <SkeletonBar shape="square" height="var(--ui-icon-sm)" />
+              </div>
+            </div>
+          ))}
+        </div>
+      }
+    />
+  );
+}
 
 export type ArchiveConversationProps = {
   cwd: string;
@@ -95,7 +122,7 @@ export function ArchivedConversations({
           {t("Open a project to see its archived conversations.")}
         </SettingsFeedback>
       ) : sessionsStatus?.state === "loading" && archived.length === 0 ? (
-        <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+        <ArchiveRows rows={3} />
       ) : sessionsStatus?.state === "unavailable" && archived.length === 0 ? (
         <SettingsFeedback
           state="error"
@@ -133,7 +160,7 @@ export function ArchivedConversations({
           {!sessionsReady ? (
             <div className="archive-settings-partial">
               {sessionsStatus?.state === "loading" ? (
-                <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+                <ArchiveRows rows={2} />
               ) : (
                 <SettingsFeedback
                   state="warning"
@@ -179,68 +206,78 @@ export function ArchivedConversations({
               stateKey={`archive-conversations:${cwd}`}
               estimateSize={44}
               windowThreshold={24}
-              renderItem={({ session, title }) => (
-                <ActionHost {...surfaceAttributes({ radius: "none" }, "settings-collection-row")}>
-                  <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
-                  <Button
-                    className="min-w-0 flex-1"
-                    align="start"
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    onClick={() => onOpenSession(session.id)}
-                  >
-                    {title}
-                  </Button>
-                  <Text size="caption" tone="secondary" className="shrink-0 tabular-nums">
-                    {formatArchiveDate(session.updatedAt)}
-                  </Text>
-                  <div className="settings-collection-actions">
-                    <Button
-                      className="shrink-0"
-                      loading={!!pending[`unarchive:${session.id}`]}
-                      disabled={!!pending[`delete:${session.id}`]}
-                      disabledReason={t("Wait for the current operation to finish")}
-                      onClick={() =>
-                        void run(`unarchive:${session.id}`, () =>
-                          onArchiveSession(session.id, false),
-                        ).catch(() => {})
-                      }
-                    >
-                      {t("Unarchive")}
-                    </Button>
-                    <ConfirmMorph
-                      label={t("Delete")}
-                      tone="danger"
-                      confirmMode="press"
-                      disabled={!!pending[`unarchive:${session.id}`]}
-                      onConfirm={() =>
-                        run(`delete:${session.id}`, () => onDeleteSession(session.id), {
-                          recordError: false,
-                        })
-                      }
-                    />
-                  </div>
-                  {errors[`unarchive:${session.id}`] ? (
-                    <div className="settings-collection-feedback">
-                      <SettingsFeedback
-                        state="error"
-                        details={errors[`unarchive:${session.id}`]}
-                        action={{
-                          label: t("Retry"),
-                          onClick: () =>
-                            void run(`unarchive:${session.id}`, () =>
-                              onArchiveSession(session.id, false),
-                            ).catch(() => {}),
-                        }}
-                        onDismiss={() => clearError(`unarchive:${session.id}`)}
+              renderItem={({ session, title }) => {
+                const updatedDate = formatArchiveDate(session.updatedAt);
+                return (
+                  <ActionHost {...surfaceAttributes({ radius: "none" }, "settings-collection-row")}>
+                    <div className="flex min-w-0 flex-1 basis-48 items-center gap-2">
+                      <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
+                      <Button
+                        className="min-w-0 flex-1"
+                        align="start"
+                        variant="ghost"
+                        size="sm"
+                        truncate
+                        type="button"
+                        onClick={() => onOpenSession(session.id)}
                       >
-                        {t("The conversation could not be unarchived.")}
-                      </SettingsFeedback>
+                        {title}
+                      </Button>
                     </div>
-                  ) : null}
-                </ActionHost>
-              )}
+                    {updatedDate ? (
+                      <Text size="caption" tone="secondary" className="shrink-0 tabular-nums">
+                        {updatedDate}
+                      </Text>
+                    ) : null}
+                    <div className="settings-collection-actions">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="shrink-0"
+                        loading={!!pending[`unarchive:${session.id}`]}
+                        disabled={!!pending[`delete:${session.id}`]}
+                        disabledReason={t("Wait for the current operation to finish")}
+                        onClick={() =>
+                          void run(`unarchive:${session.id}`, () =>
+                            onArchiveSession(session.id, false),
+                          ).catch(() => {})
+                        }
+                      >
+                        {t("Restore")}
+                      </Button>
+                      <ConfirmMorph
+                        label={t("Delete")}
+                        tone="danger"
+                        confirmMode="press"
+                        disabled={!!pending[`unarchive:${session.id}`]}
+                        onConfirm={() =>
+                          run(`delete:${session.id}`, () => onDeleteSession(session.id), {
+                            recordError: false,
+                          })
+                        }
+                      />
+                    </div>
+                    {errors[`unarchive:${session.id}`] ? (
+                      <div className="settings-collection-feedback">
+                        <SettingsFeedback
+                          state="error"
+                          details={errors[`unarchive:${session.id}`]}
+                          action={{
+                            label: t("Retry"),
+                            onClick: () =>
+                              void run(`unarchive:${session.id}`, () =>
+                                onArchiveSession(session.id, false),
+                              ).catch(() => {}),
+                          }}
+                          onDismiss={() => clearError(`unarchive:${session.id}`)}
+                        >
+                          {t("The conversation could not be unarchived.")}
+                        </SettingsFeedback>
+                      </div>
+                    ) : null}
+                  </ActionHost>
+                );
+              }}
             />
           )}
         </div>

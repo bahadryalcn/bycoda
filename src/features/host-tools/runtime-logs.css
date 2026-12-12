@@ -36,53 +36,9 @@
   gap: 10px;
 }
 
-.runtime-logs-disclosure {
-  border-block-end: 1px solid var(--color-stroke);
-  min-inline-size: 0;
-}
-
-.runtime-logs-disclosure > summary {
-  padding-block: 8px;
-  color: var(--runtime-log-muted);
-  font-size: var(--ui-font-caption);
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-
-.runtime-logs-disclosure > summary:focus-visible {
-  outline: var(--ui-focus-width) solid var(--ui-focus-ring-color);
-  outline-offset: var(--ui-focus-offset);
-}
-
-.runtime-logs-disclosure > summary:active {
-  background: var(--ui-surface-pressed);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .runtime-logs-disclosure > summary:hover {
-    color: var(--color-content);
-  }
-}
-
-.runtime-logs-advanced-content {
-  display: grid;
-  gap: 10px;
-  padding-block: 4px 12px;
-}
-
-.runtime-logs-disclosure .runtime-logs-monitor-setup {
-  margin-block-end: 12px;
-}
-
-.runtime-logs-monitor-setup > strong,
-.runtime-logs-monitor-list strong {
+.runtime-logs-monitor-setup > strong {
   font-size: var(--ui-font-caption);
   font-weight: 500;
-}
-
-.runtime-logs-monitor-list {
-  display: grid;
-  gap: 8px;
 }
 
 .runtime-logs-monitor {
@@ -100,12 +56,8 @@
   font-size: var(--ui-font-caption);
 }
 
-.runtime-logs-heading,
-.runtime-logs-title,
-.runtime-logs-status,
 .runtime-logs-stream-actions,
 .runtime-logs-footer,
-.runtime-logs-footer-actions,
 .runtime-logs-selection {
   display: flex;
   align-items: center;
@@ -113,37 +65,8 @@
   min-inline-size: 0;
 }
 
-.runtime-logs-heading,
 .runtime-logs-footer {
   justify-content: space-between;
-}
-
-.runtime-logs-heading h3 {
-  font-size: var(--ui-font-title);
-  font-weight: 500;
-  flex-shrink: 0;
-}
-
-.runtime-logs-title {
-  flex: 1;
-}
-
-.runtime-logs-title > svg {
-  flex-shrink: 0;
-  color: var(--runtime-log-muted);
-}
-
-.runtime-logs-host {
-  color: var(--runtime-log-muted);
-  font-size: var(--ui-font-caption);
-  min-inline-size: 0;
-  white-space: nowrap;
-  overflow: clip;
-  text-overflow: ellipsis;
-}
-
-.runtime-logs-status {
-  flex-shrink: 0;
 }
 
 .runtime-logs-controls {
@@ -184,17 +107,9 @@
   min-inline-size: 0;
 }
 
-.runtime-logs-stream-actions,
-.runtime-logs-footer-actions {
+.runtime-logs-stream-actions {
   flex-wrap: nowrap;
   gap: 0;
-}
-
-.runtime-logs-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 .runtime-logs-filter {
@@ -286,11 +201,6 @@
   flex: none;
 }
 
-.runtime-log-details-trigger {
-  margin-inline-start: auto;
-  white-space: nowrap;
-}
-
 .runtime-log-message {
   margin: 0;
 }
@@ -335,44 +245,6 @@
   overflow-wrap: anywhere;
 }
 
-.runtime-logs-empty {
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 8px;
-  block-size: 100%;
-  min-block-size: 120px;
-  padding: 20px;
-  text-align: center;
-}
-
-.runtime-logs-empty-icons {
-  display: flex;
-  gap: 10px;
-  margin-block-end: 2px;
-}
-
-.runtime-logs-empty-icons > svg:first-child {
-  color: var(--runtime-log-browser);
-}
-
-.runtime-logs-empty-icons > svg:last-child {
-  color: var(--runtime-log-server);
-}
-
-.runtime-logs-empty strong {
-  font-size: var(--ui-font-caption);
-  font-weight: 500;
-}
-
-.runtime-logs-empty p {
-  max-inline-size: 44ch;
-  margin: 0;
-  font-size: var(--ui-font-caption);
-  line-height: 1.6;
-  color: var(--runtime-log-muted);
-}
-
 .runtime-logs-selection {
   gap: 6px;
   color: var(--runtime-log-muted);
@@ -383,46 +255,6 @@
   margin: 0;
   overflow-wrap: break-word;
   color: var(--runtime-log-muted);
-}
-
-.runtime-logs-sources {
-  padding-block-start: 7px;
-  border-block-start: 1px solid var(--color-stroke);
-  font-size: var(--ui-font-caption);
-  color: var(--runtime-log-muted);
-}
-
-.runtime-logs-sources ul {
-  list-style: none;
-  margin-block: 8px 0;
-  padding: 0;
-}
-
-.runtime-logs-sources li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding-block: 5px;
-  border-block-end: 1px solid var(--color-stroke);
-}
-
-.runtime-logs-sources li strong {
-  flex: 1;
-  min-inline-size: 0;
-  font-weight: 500;
-  color: var(--color-content);
-  overflow-wrap: anywhere;
-}
-
-.runtime-logs-sources li p {
-  flex-basis: 100%;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.runtime-logs-sources > p {
-  margin-block: 8px 0;
 }
 
 /* Keep capture, source and level controls in the same surface as the stream. */

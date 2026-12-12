@@ -6,6 +6,7 @@ import {
   ModelSettingsSchema,
   SessionProviderSchema,
   SessionRuntimeModeSchema,
+  WorkAttachmentsSchema,
 } from "./session-commands";
 import { HostTaskSchema } from "./tasks";
 
@@ -154,6 +155,7 @@ export const CrewAssignmentSchema = z.strictObject({
   requestFingerprint: text.optional(),
 });
 export const CrewRunSchema = z.strictObject({
+  attachments: WorkAttachmentsSchema.optional(),
   title: text.optional(),
   sourceTaskId: text.optional(),
   requestedBySessionId: text.optional(),
@@ -169,6 +171,7 @@ export const CrewRunSchema = z.strictObject({
       candidate: CrewCandidateSchema,
       runtimeMode: SessionRuntimeModeSchema,
       prompt: text,
+      attachments: WorkAttachmentsSchema.optional(),
     })
     .optional(),
   requestFingerprint: text.optional(),
@@ -190,6 +193,7 @@ export const CrewRunSchema = z.strictObject({
 // Read-only views cannot carry the launch/pending-delivery payload or member
 // instructions. Reuse the full Task DTO while declaring its actual redactions.
 export const CrewTaskViewSchema = HostTaskSchema.omit({
+  attachments: true,
   retryFeedback: true,
 }).extend({
   prompt: z.literal(""),
@@ -212,6 +216,7 @@ export const CrewTaskViewSchema = HostTaskSchema.omit({
     .optional(),
 });
 export const CrewRunViewSchema = CrewRunSchema.omit({
+  attachments: true,
   launch: true,
   pendingDelivery: true,
 }).extend({
@@ -411,6 +416,7 @@ export const CrewsStartParamsSchema = z.strictObject({
   ...project,
   definitionId: text,
   prompt: text,
+  attachments: WorkAttachmentsSchema.optional(),
   requestId: text,
   newConversation: z.boolean().optional(),
 });
@@ -421,6 +427,7 @@ export const CrewsAssignParamsSchema = z.strictObject({
   memberId: text,
   title: text,
   prompt: text,
+  attachments: WorkAttachmentsSchema.optional(),
   files: z.array(text).optional(),
   integration: z.boolean().optional(),
   required: z.array(CrewCapabilitySchema).optional(),
@@ -517,6 +524,7 @@ export const CrewsActiveListResultSchema = z.strictObject({
 
 /** Runs one library member in its own conversation; `handle` or `memberId` selects it. */
 export const CrewsMemberAskParamsSchema = z.strictObject({
+  attachments: WorkAttachmentsSchema.optional(),
   ...project,
   requestId: z.string().min(1).max(200),
   /** Exactly one of `memberId` or `handle`; the Host rejects both or neither. */

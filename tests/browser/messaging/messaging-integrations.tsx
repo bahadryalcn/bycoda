@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
@@ -90,6 +91,9 @@ const settingsAccounts: MessagingAccount[] = [
 
 const messagingAccounts: MessagingAccount[] = [
   ...settingsAccounts,
+  ...(state === "multi-slack"
+    ? [account("slack-studio", "slack", "Studio", "Studio Team", {})]
+    : []),
   account("discord-guild", "discord", "Release bot", "release-bot#4821", {
     channelIds: ["1098765432101234567", "1098765432101234568", "1098765432101234569"],
   }),
@@ -257,6 +261,10 @@ const roadmapMessages: ThreadMessage[] = [
     author: "Priya Raman",
     authorAddress: "priya.raman@example.com",
     body: "Attached the final deck. Can you confirm the timeline before Friday?",
+    emailContent: {
+      html: "<p>Attached the final deck. Can you confirm the timeline before Friday?</p>",
+      inlineImages: [],
+    },
     at: minutes(4),
     outbound: false,
     attachments: [{ name: "Q4-roadmap-review-final-v3-with-appendix.pdf", size: 2_516_582 }],
@@ -318,14 +326,28 @@ mockIPC(
         return view === "messages" ? messagingAccounts : settingsAccounts;
       case "messaging_list_threads":
         if (state === "empty") return [];
+        if (args.accountId === "slack-studio")
+          return [
+            thread("launch", "slack-studio", "slack", "#launch", ["Ana"], "Ready for release.", 8),
+          ];
         if (args.accountId === "email-old")
           throw new Error("IMAP login failed: the server rejected the saved app password.");
         return threads.filter((item) => item.accountId === args.accountId);
+      case "messaging_watch_inbox":
+        return false;
+      case "messaging_stop_watch":
       case "messaging_forget_previews":
+      case "messaging_cached_threads":
+      case "messaging_cached_thread":
         return null;
       case "messaging_thread_messages":
         return { messages: threadMessages(String(args.accountId), String(args.threadId)) };
       case "messaging_microsoft_device_start":
+        if (params.get("customId") === "true" && !args.clientId) {
+          throw new Error(
+            "Microsoft sign-in needs an app registration. Add a client ID in advanced options.",
+          );
+        }
         return {
           handle: "fixture-device-handle",
           userCode: "K7QF2MXP",
@@ -419,6 +441,9 @@ writeReplyDraftBody(
 );
 
 function SettingsFixture() {
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  );
   return (
     <div
       className="bycoda-settings bycoda-settings-workbench flex min-w-0 flex-col text-content"
@@ -439,7 +464,9 @@ function SettingsFixture() {
               className="bycoda-settings-content bycoda-settings-form min-w-0 w-full"
             >
               <RevealedSetting.Provider value={tab}>
-                <IntegrationsPage />
+                <QueryClientProvider client={client}>
+                  <IntegrationsPage />
+                </QueryClientProvider>
               </RevealedSetting.Provider>
             </div>
           </div>

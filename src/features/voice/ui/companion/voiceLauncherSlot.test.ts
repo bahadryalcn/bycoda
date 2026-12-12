@@ -55,17 +55,42 @@ it("docks into the rendered footer copy, never a hidden one", () => {
   expect(slot?.hasAttribute("data-active")).toBe(true);
 });
 
-const launcher = (name: string, state: "off" | "listening" = "off") =>
+const launcher = (
+  name: string,
+  state: "off" | "listening" = "off",
+  avatar: string | undefined = undefined,
+) =>
   createElement(VoiceLauncher, {
     ref: null,
     visual: "orb",
     name,
-    avatar: undefined,
+    avatar,
     state,
     onOpen: () => {},
   } as Parameters<typeof VoiceLauncher>[0]);
 
-it("shows the assistant avatar with a status dot, docked or floating", () => {
+it("shows the custom assistant avatar without visible name text when docked", () => {
+  act(() =>
+    root.render(
+      createElement(
+        Fragment,
+        null,
+        createElement("div", { id: "wide" }, createElement(VoiceLauncherSlot)),
+        launcher("Emir", "listening", "preset:robot"),
+      ),
+    ),
+  );
+  const button = document.querySelector("#wide button");
+  expect(button?.getAttribute("aria-label")).toBe("Talk to Emir");
+  expect(button?.textContent).toBe("");
+  expect(button?.querySelector('[data-state] [data-surface-radius="circle"] img')).not.toBeNull();
+  expect(button?.querySelector("[data-state]")?.getAttribute("data-state")).toBe("listening");
+  expect(button?.querySelector("[data-state] [data-tone]")?.getAttribute("data-tone")).toBe(
+    "success",
+  );
+});
+
+it("uses the shared assistant icon when no custom avatar is set", () => {
   act(() =>
     root.render(
       createElement(
@@ -76,20 +101,17 @@ it("shows the assistant avatar with a status dot, docked or floating", () => {
           { id: "compact" },
           createElement(VoiceLauncherSlot, { compact: true }),
         ),
-        launcher("Emir", "listening"),
+        launcher("Emir", "off"),
       ),
     ),
   );
   const button = document.querySelector("#compact button");
   expect(button?.getAttribute("aria-label")).toBe("Talk to Emir");
-  expect(button?.querySelector('[data-state] [data-surface-radius="circle"] img')).not.toBeNull();
-  expect(button?.querySelector("[data-state]")?.getAttribute("data-state")).toBe("listening");
-  expect(button?.querySelector("[data-state] [data-tone]")?.getAttribute("data-tone")).toBe(
-    "success",
-  );
+  expect(button?.querySelector("svg")).not.toBeNull();
+  expect(button?.querySelector("img")).toBeNull();
 });
 
-it("keeps the voice visual before the assistant has a name", () => {
+it("keeps the floating voice button label before the assistant has a name", () => {
   act(() => root.render(launcher("")));
   expect(document.querySelector("[data-avatar]")).toBeNull();
   expect(document.body.textContent).toContain("Voice");

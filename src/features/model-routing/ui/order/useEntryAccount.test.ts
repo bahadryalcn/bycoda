@@ -62,18 +62,43 @@ it("follows store writes to the selected account", () => {
 });
 
 it("tracks Personal, Work and Shared kinds for Antigravity, OpenCode and profile accounts", () => {
-  render({ harness: "antigravity" as Entry["harness"] });
+  const entry: Entry = { harness: "antigravity", providerAccountId: "account-studio" };
+  act(
+    () =>
+      void saveProviderAccount({
+        id: "account-studio",
+        provider: "antigravity",
+        label: "Studio",
+        kind: "work",
+      }),
+  );
+  render(entry);
+  expect(renders.at(-1)!.supported).toBe(true);
+  expect(renders.at(-1)!.account?.label).toBe("Studio");
+  expect(renders.at(-1)!.kind).toBe("work");
+  expect(entryAccountKind(entry)).toBe("work");
+  act(
+    () =>
+      void editProviderAccount("antigravity", "account-studio", {
+        label: "Studio",
+        kind: "shared",
+      }),
+  );
+  expect(renders.at(-1)!.kind).toBeUndefined();
+  expect(entryAccountKind(entry)).toBeUndefined();
+
+  render({ harness: "opencode" });
   expect(renders.at(-1)!.supported).toBe(false);
   expect(renders.at(-1)!.kind).toBe("personal");
-  expect(entryAccountKind({ harness: "antigravity" })).toBe("personal");
+  expect(entryAccountKind({ harness: "opencode" })).toBe("personal");
 
-  act(() => saveSharedCliAccount({ provider: "antigravity", kind: "work" }));
+  act(() => saveSharedCliAccount({ provider: "opencode", kind: "work" }));
   expect(renders.at(-1)!.kind).toBe("work");
-  expect(entryAccountKind({ harness: "antigravity" })).toBe("work");
+  expect(entryAccountKind({ harness: "opencode" })).toBe("work");
 
-  act(() => saveSharedCliAccount({ provider: "antigravity", kind: "shared" }));
+  act(() => saveSharedCliAccount({ provider: "opencode", kind: "shared" }));
   expect(renders.at(-1)!.kind).toBeUndefined();
-  expect(entryAccountKind({ harness: "antigravity" })).toBeUndefined();
+  expect(entryAccountKind({ harness: "opencode" })).toBeUndefined();
 
   act(() => void saveProviderAccount({ id: "account-s", provider: "claude", label: "Shared" }));
   act(() => void editProviderAccount("claude", "account-s", { label: "Shared", kind: "shared" }));

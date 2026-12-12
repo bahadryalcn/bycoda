@@ -72,28 +72,20 @@ export function ResolvedRoutingModel({
   const account = compact ? entryProviderAccount(target, source) : undefined;
   const name = compact ? source.resolve(target.harness, target.model).name : undefined;
   return (
-    // One line: the arrow, icon and name stay together and a long name truncates.
-    <span className="inline-flex max-w-full min-w-0 items-center gap-1">
-      {compact ? (
-        <>
-          <span className="sr-only">{t("Now uses")}</span>
-          <span aria-hidden>→</span>
-        </>
-      ) : (
-        t("Now uses")
-      )}
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 align-middle">
+      {compact ? <span className="sr-only">{t("Now uses")}</span> : t("Now uses")}
       <ModelLabel
         model={target.model}
         harness={target.harness}
-        name={
-          account && name
-            ? t("{p0} · {p1}", {
-                p0: name,
-                p1: entryAccountName(target.harness, account, source),
-              })
-            : name
-        }
+        name={name}
+        className={account ? "max-w-[65%] shrink-0" : undefined}
       />
+      {account && name ? (
+        <Text as="span" size="caption" tone="muted" truncate className="min-w-0">
+          {" · "}
+          {entryAccountName(target.harness, account, source)}
+        </Text>
+      ) : null}
     </span>
   );
 }

@@ -2,6 +2,7 @@ import { isSameProject, resolveCanonicalProject } from "../domains/projects/work
 import { parseHostTask } from "./routing-input";
 import { forEachAsync, mapAsync } from "../async-collections";
 import { assertExpectedConfiguration } from "../configurationConflict";
+import { assertExpectedWorkEdit } from "../work/attachment-refs";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -84,7 +85,7 @@ export async function save(context: TaskContext, raw: unknown): Promise<HostTask
     const previous = await context.find(input.id);
     if ((raw as { expectedAbsent?: unknown }).expectedAbsent === true && previous)
       throw new Error("Task ID already exists. Choose a new ID.");
-    assertExpectedConfiguration(raw, previous, parseHostTask);
+    assertExpectedWorkEdit(raw, previous, parseHostTask);
     if (workCrewId(input) && previous && (previous.crewRunId || hasUnmergedBranch(previous)))
       throw new Error(
         "Create a separate crew task; this task already belongs to a crew or has retained branch work.",
@@ -143,7 +144,10 @@ export async function save(context: TaskContext, raw: unknown): Promise<HostTask
       previous.stop?.repair === "limit"
         ? { stop: restartHold(now) }
         : {}),
-      ...(input.prompt.trim().replace(/\s+/g, " ") !== previous.prompt.trim().replace(/\s+/g, " ")
+      ...(input.prompt.trim().replace(/\s+/g, " ") !==
+        previous.prompt.trim().replace(/\s+/g, " ") ||
+      (input.attachments !== undefined &&
+        !isDeepStrictEqual(input.attachments, previous.attachments ?? []))
         ? {
             reviewFailureCount: 0,
             blockedTakeover: undefined,

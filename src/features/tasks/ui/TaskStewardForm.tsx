@@ -1,14 +1,14 @@
-import { useId, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { ModalActions, ModalFooter } from "../../../shared/ui/Modal";
 import { NumberField } from "../../../shared/ui/NumberField";
-import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Surface } from "../../../shared/ui/Surface";
-import { TextareaField } from "../../../shared/ui/TextareaField";
+import { Select } from "../../../shared/ui/Select";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { Text } from "../../../shared/ui/Text";
+import { WorkflowPrompt } from "../public/WorkflowPrompt";
 import { TimePicker } from "../../../shared/ui/TimePicker";
 import { AUTOMATION_WEEKDAYS, automationWeekdayName } from "../../automations/public/automations";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
@@ -63,7 +63,7 @@ const SCHEDULE_OPTIONS = [
       return t("Weekly");
     },
   },
-] as const;
+];
 
 /** Creates or edits a scheduled steward while keeping its project and save identity. */
 export function StewardForm({
@@ -102,13 +102,16 @@ export function StewardForm({
     onChange({ ...draft, [key]: value });
   const localAccounts = Boolean(target && isLocalSyncMachine(target));
   const title = draft.id ? t("Edit steward") : t("New steward");
-  const reason = !looksLikeProject(draft.cwd)
-    ? t("Choose project")
-    : !machine
-      ? taskClientErrors.machine()
-      : !draft.model.length
-        ? taskClientErrors.agent()
-        : undefined;
+  const [readingFiles, setReadingFiles] = useState(false);
+  const reason = readingFiles
+    ? t("Reading…")
+    : !looksLikeProject(draft.cwd)
+      ? t("Choose project")
+      : !machine
+        ? taskClientErrors.machine()
+        : !draft.model.length
+          ? taskClientErrors.agent()
+          : undefined;
   const number = (
     label: string,
     key: "maxProposals" | "maxOpen" | "minute",
@@ -144,150 +147,152 @@ export function StewardForm({
       <div className="task-form-body">
         <FieldGroup variant="bare" disabled={saving} inert={saving}>
           <div className="task-form-fields">
-            <div className="task-target-chips">
-              {!draft.id ? (
-                <SearchableProjectPicker
-                  appearance="filled"
-                  disabled={saving}
-                  cwd={draft.cwd}
-                  recents={recents}
-                  onSelectProject={(cwd) => {
-                    if (cwd === draft.cwd) return;
-                    onChange({
-                      ...draft,
-                      cwd,
-                      // Another project is another create intent.
-                      creationId: crypto.randomUUID(),
-                      modelChoice: undefined,
-                      providerAccountId: undefined,
-                    });
-                  }}
-                />
-              ) : null}
-              <TargetChips
-                project={
-                  draft.id
-                    ? {
-                        value: draft.cwd,
-                        options: [],
-                        currentLabel: projectDisplayNameFrom(draft.cwd, projectLabels),
-                      }
-                    : undefined
-                }
-                model={
-                  <TaskModelChoiceField
-                    machine={target}
-                    routingRole="steward"
-                    value={draft.modelChoice}
-                    supported={routingSupported}
-                    onChange={(choice) => update("modelChoice", choice)}
-                    fixedLabel={<ModelLabel harness={draft.harness} model={draft.model} />}
-                    fixed={
-                      <ModelPicker
-                        presentation="chip"
-                        harness={draft.harness}
-                        model={draft.model}
-                        values={draft.modelSettings}
-                        project={draft.cwd}
-                        accountChoices={localAccounts}
-                        accountId={draft.providerAccountId}
-                        onChange={(harness, model, providerAccountId) =>
-                          onChange({
-                            ...draft,
-                            harness,
-                            model,
-                            providerAccountId:
-                              localAccounts && supportsProviderAccounts(harness)
-                                ? (providerAccountId ?? defaultProviderAccountId(harness))
-                                : harness === draft.harness
-                                  ? draft.providerAccountId
-                                  : undefined,
-                            modelChoice: routingSupported
-                              ? (draft.modelChoice ?? { kind: "fixed" })
-                              : undefined,
-                            modelSettings:
-                              harness === draft.harness && model === draft.model
-                                ? draft.modelSettings
-                                : defaultModelSettings(resolveModel(harness, model)),
-                          })
-                        }
-                        onSettingsChange={(modelSettings) => update("modelSettings", modelSettings)}
-                      />
-                    }
-                  />
-                }
-                access={
-                  draft.harness !== "fx" ? (
-                    <AccessPicker
-                      value={draft.runtimeMode}
-                      onChange={(runtimeMode) => update("runtimeMode", runtimeMode)}
-                    />
-                  ) : null
-                }
-              />
-            </div>
-            {!routingSupported || !draft.modelChoice || draft.modelChoice.kind === "fixed" ? (
-              <TaskAccountPicker
-                harness={draft.harness}
-                accountId={draft.providerAccountId}
-                local={localAccounts}
-              />
-            ) : null}
-            <TextareaField
+            <WorkflowPrompt
+              files={{
+                value: draft.attachments,
+                onChange: (attachments) => update("attachments", attachments),
+                reading: readingFiles,
+                onReading: setReadingFiles,
+              }}
+              harness={draft.harness}
+              cwd={draft.cwd}
+              autoFocus
+              disabled={saving}
               label={t("Focus")}
               value={draft.focus}
-              onChange={(event) => update("focus", event.target.value)}
+              onChange={(value) => update("focus", value)}
               placeholder={t(
                 "What should it look for? e.g. follow docs/ROADMAP.md, or find bugs and missing tests",
               )}
-              rows={2}
-              fieldClassName="w-full"
+              toolbar={
+                <div className="task-target-chips">
+                  {!draft.id ? (
+                    <SearchableProjectPicker
+                      appearance="ghost"
+                      disabled={saving}
+                      cwd={draft.cwd}
+                      recents={recents}
+                      onSelectProject={(cwd) => {
+                        if (cwd === draft.cwd) return;
+                        onChange({
+                          ...draft,
+                          cwd,
+                          // Another project is another create intent.
+                          creationId: crypto.randomUUID(),
+                          modelChoice: undefined,
+                          providerAccountId: undefined,
+                        });
+                      }}
+                    />
+                  ) : null}
+                  <TargetChips
+                    project={
+                      draft.id
+                        ? {
+                            value: draft.cwd,
+                            options: [],
+                            currentLabel: projectDisplayNameFrom(draft.cwd, projectLabels),
+                          }
+                        : undefined
+                    }
+                    model={
+                      <TaskModelChoiceField
+                        machine={target}
+                        routingRole="steward"
+                        value={draft.modelChoice}
+                        supported={routingSupported}
+                        onChange={(choice) => update("modelChoice", choice)}
+                        fixedLabel={<ModelLabel harness={draft.harness} model={draft.model} />}
+                        fixed={
+                          <ModelPicker
+                            presentation="chip"
+                            harness={draft.harness}
+                            model={draft.model}
+                            values={draft.modelSettings}
+                            project={draft.cwd}
+                            accountChoices={localAccounts}
+                            accountId={draft.providerAccountId}
+                            onChange={(harness, model, providerAccountId) =>
+                              onChange({
+                                ...draft,
+                                harness,
+                                model,
+                                providerAccountId:
+                                  localAccounts && supportsProviderAccounts(harness)
+                                    ? (providerAccountId ?? defaultProviderAccountId(harness))
+                                    : harness === draft.harness
+                                      ? draft.providerAccountId
+                                      : undefined,
+                                modelChoice: routingSupported
+                                  ? (draft.modelChoice ?? { kind: "fixed" })
+                                  : undefined,
+                                modelSettings:
+                                  harness === draft.harness && model === draft.model
+                                    ? draft.modelSettings
+                                    : defaultModelSettings(resolveModel(harness, model)),
+                              })
+                            }
+                            onSettingsChange={(modelSettings) =>
+                              update("modelSettings", modelSettings)
+                            }
+                          />
+                        }
+                      />
+                    }
+                    access={
+                      draft.harness !== "fx" ? (
+                        <AccessPicker
+                          toolbar="labeled"
+                          value={draft.runtimeMode}
+                          onChange={(runtimeMode) => update("runtimeMode", runtimeMode)}
+                        />
+                      ) : null
+                    }
+                  />
+                  {!routingSupported || !draft.modelChoice || draft.modelChoice.kind === "fixed" ? (
+                    <TaskAccountPicker
+                      harness={draft.harness}
+                      accountId={draft.providerAccountId}
+                      local={localAccounts}
+                    />
+                  ) : null}
+                </div>
+              }
             />
-
-            <section className="task-ops-section">
-              <SectionLabel>{t("Schedule")}</SectionLabel>
-              <Surface
-                frame="pane"
-                radius="row"
-                dividers="pane"
-                padding="sm"
-                className="task-form-rows"
-              >
-                <TaskFormRow label={t("Frequency")}>
-                  <SearchableSelect
+            <div {...surfaceAttributes({ dividers: "pane" }, "task-form-rows")}>
+              <TaskFormRow label={t("Schedule")}>
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Select
                     hideLabel
-                    variant="pill"
-                    searchable={false}
-                    label={t("Schedule")}
+                    controlWidth="compact"
+                    label={t("Frequency")}
                     value={draft.scheduleKind}
                     options={SCHEDULE_OPTIONS}
-                    onChange={(value) =>
+                    onValueChange={(value) =>
                       update("scheduleKind", value as StewardDraft["scheduleKind"])
                     }
                   />
-                </TaskFormRow>
-                {draft.scheduleKind === "weekly" ? (
-                  <TaskFormRow label={t("Day of week")}>
-                    <SearchableSelect
+                  {draft.scheduleKind === "weekly" ? (
+                    <Select
                       hideLabel
-                      variant="pill"
-                      searchable={false}
+                      controlWidth="compact"
                       label={t("Day of week")}
                       value={String(draft.dayOfWeek)}
                       options={AUTOMATION_WEEKDAYS.map((day) => ({
                         value: String(day),
                         label: automationWeekdayName(day),
                       }))}
-                      onChange={(value) => update("dayOfWeek", Number(value))}
+                      onValueChange={(value) => update("dayOfWeek", Number(value))}
                     />
-                  </TaskFormRow>
-                ) : null}
-                {draft.scheduleKind === "hourly" ? (
-                  <TaskFormRow label={t("Minute")}>
-                    {number(t("Minute"), "minute", 59, 0)}
-                  </TaskFormRow>
-                ) : (
-                  <TaskFormRow label={t("Time")}>
+                  ) : null}
+                  {draft.scheduleKind === "hourly" ? (
+                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                      <Text size="secondary" tone="secondary">
+                        {t("Minute")}
+                      </Text>
+                      {number(t("Minute"), "minute", 59, 0)}
+                    </div>
+                  ) : (
                     <TimePicker
                       hideLabel
                       label={t("Time")}
@@ -296,35 +301,22 @@ export function StewardForm({
                         if (value) update("time", value);
                       }}
                     />
-                  </TaskFormRow>
+                  )}
+                </div>
+              </TaskFormRow>
+              <TaskFormSwitch
+                label={t("Start suggestions automatically")}
+                checked={draft.autoStart}
+                onChange={(checked) => update("autoStart", checked)}
+              />
+            </div>
+            {draft.autoStart ? (
+              <InlineMessage tone="warning">
+                {t(
+                  "Suggestions will run without you reviewing the idea first. Each still waits for your review before it is merged.",
                 )}
-              </Surface>
-            </section>
-
-            <section className="task-ops-section">
-              <SectionLabel>{t("Suggestions")}</SectionLabel>
-              <Surface
-                frame="pane"
-                radius="row"
-                dividers="pane"
-                padding="sm"
-                className="task-form-rows"
-              >
-                <TaskFormSwitch
-                  label={t("Start suggestions automatically")}
-                  checked={draft.autoStart}
-                  onChange={(checked) => update("autoStart", checked)}
-                />
-                {draft.autoStart ? (
-                  <InlineMessage tone="warning">
-                    {t(
-                      "Suggestions will run without you reviewing the idea first. Each still waits for your review before it is merged.",
-                    )}
-                  </InlineMessage>
-                ) : null}
-              </Surface>
-            </section>
-
+              </InlineMessage>
+            ) : null}
             <TaskMoreOptions
               summary={[
                 draft.maxProposals !== DEFAULT_MAX_PROPOSALS &&
@@ -341,20 +333,14 @@ export function StewardForm({
                       })),
               ]}
             >
-              <Surface
-                frame="pane"
-                radius="row"
-                dividers="pane"
-                padding="sm"
-                className="task-form-rows"
-              >
+              <div {...surfaceAttributes({ dividers: "pane" }, "task-form-rows")}>
                 <TaskFormRow label={t("Max suggestions per run")}>
                   {number(t("Max suggestions per run"), "maxProposals", MAX_PROPOSALS_LIMIT)}
                 </TaskFormRow>
                 <TaskFormRow label={t("Pause at open suggestions")}>
                   {number(t("Pause at open suggestions"), "maxOpen", MAX_OPEN_LIMIT)}
                 </TaskFormRow>
-              </Surface>
+              </div>
             </TaskMoreOptions>
           </div>
         </FieldGroup>

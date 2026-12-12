@@ -1,7 +1,7 @@
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
@@ -281,45 +281,56 @@ export function ToolInspectionPanel({
       : []),
   ];
 
-  // One quiet code-block surface: the sections are spaced, not ruled, and the
-  // single icon group (Copy, Wrap) lives on the first heading instead of a bar of its own.
+  const hasSectionHeadings = presentation.length > 1;
+  const hasError = sections.some((section) => section.error);
   return (
     <Surface
       ref={surface}
       variant="card"
+      frame={hasError ? "danger" : "card"}
+      tone={hasError ? "danger" : undefined}
       padding="none"
       data-tool-inspection
-      className="flex min-w-0 flex-col gap-2 overflow-clip pb-2"
+      className="flex min-w-0 flex-col gap-2 overflow-clip"
     >
       {presentation.map(({ section, json }, index) => {
         const layout = layoutOf(section);
+        const inlineActions = !hasSectionHeadings && !layout && !json;
         return (
-          <section key={index} className="min-w-0">
-            <div className="flex min-h-7 items-center justify-between gap-2 pe-1 ps-3">
-              <div className="flex min-w-0 items-center gap-2">
-                {/* A lone section is named by its own disclosure, so only several need headings. */}
-                {presentation.length > 1 ? (
-                  <SectionLabel as="h4">{catalogText(t, section.title)}</SectionLabel>
-                ) : (
-                  <span />
-                )}
-                {layout ? (
-                  <SegmentedControl
-                    size="sm"
-                    label={t("Diff view")}
-                    value={layout.layout}
-                    onValueChange={(value) => setDiffChoice(value as DiffLayoutChoice)}
-                    options={[
-                      { value: "unified", label: t("Unified") },
-                      {
-                        value: "split",
-                        label: t("Split"),
-                        disabled: !layout.splitAvailable,
-                      },
-                    ]}
-                  />
-                ) : null}
-              </div>
+          <section
+            key={index}
+            className={inlineActions ? "grid min-w-0 grid-cols-[minmax(0,1fr)_auto]" : "min-w-0"}
+          >
+            <div
+              className={
+                inlineActions
+                  ? "col-start-2 row-start-1 self-start py-1 pe-1.5"
+                  : "flex min-h-7 items-center justify-end gap-2 pt-1 pe-1.5 ps-3"
+              }
+            >
+              {hasSectionHeadings || layout ? (
+                <div className="me-auto flex min-w-0 items-center gap-2">
+                  {hasSectionHeadings ? (
+                    <SectionLabel as="h4">{catalogText(t, section.title)}</SectionLabel>
+                  ) : null}
+                  {layout ? (
+                    <SegmentedControl
+                      size="sm"
+                      label={t("Diff view")}
+                      value={layout.layout}
+                      onValueChange={(value) => setDiffChoice(value as DiffLayoutChoice)}
+                      options={[
+                        { value: "unified", label: t("Unified") },
+                        {
+                          value: "split",
+                          label: t("Split"),
+                          disabled: !layout.splitAvailable,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
               {index === 0 ? (
                 <div className="flex items-center gap-2">
                   <FloatingButtonGroup
@@ -344,7 +355,7 @@ export function ToolInspectionPanel({
                 tabIndex={0}
                 {...surfaceAttributes(
                   { focusRing: "inset" },
-                  "max-h-80 overflow-auto overscroll-contain py-1",
+                  "max-h-80 overflow-auto overscroll-contain pt-1 pb-2",
                 )}
               >
                 <ToolInspectionSplitDiff text={section.text} wrap={wrap} />
@@ -368,7 +379,10 @@ export function ToolInspectionPanel({
                 wrap={wrap}
                 {...surfaceAttributes(
                   { focusRing: "inset" },
-                  "max-h-80 overflow-auto overscroll-contain px-3 py-1",
+                  "max-h-80 overflow-auto overscroll-contain " +
+                    (inlineActions
+                      ? "col-start-1 row-start-1 self-start py-1.5 ps-3 pe-2"
+                      : "px-3 pt-1 pb-2"),
                 )}
               >
                 {section.diff ? (
@@ -383,7 +397,12 @@ export function ToolInspectionPanel({
               </OutputBlock>
             )}
             {(section.truncated && section.text && !remote) || section.legacy ? (
-              <Text as="p" size="caption" tone="secondary" className="px-3 pt-1">
+              <Text
+                as="p"
+                size="caption"
+                tone="secondary"
+                className="col-span-full px-3 pt-0.5 pb-2"
+              >
                 {section.legacy
                   ? t("Only a shortened preview was saved for this older tool call.")
                   : t("Content shortened to keep this conversation responsive.")}
@@ -393,17 +412,15 @@ export function ToolInspectionPanel({
         );
       })}
       {!sections.length && block.tool?.outputTruncated && !remote ? (
-        <Text as="p" size="caption" tone="secondary" className="px-3 pt-2">
+        <Text as="p" size="caption" tone="secondary" className="px-3 py-2">
           {t("Output left out to keep this run small.")}
         </Text>
       ) : null}
       {remote ? (
         remoteStatus === "pending" ? (
-          <div className="px-3 pt-1">
-            <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
-          </div>
+          <Skeleton lines={3} label={t("Loading full output…")} className="px-3 py-2" />
         ) : remoteStatus === "failed" ? (
-          <div className="px-3 pt-1">
+          <div className="px-3 py-2">
             <InlineError
               retry={
                 canLoadRemote

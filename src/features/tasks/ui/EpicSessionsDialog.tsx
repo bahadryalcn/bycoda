@@ -62,7 +62,7 @@ export function EpicSessionsDialog({
                 <OverflowTooltip
                   label={`${task.branch} ${task.worktreeCwd ?? task.workspace?.checkoutCwd ?? task.cwd}`}
                 >
-                  <Text size="caption" tone="secondary" truncate>
+                  <Text size="caption" tone="muted" truncate>
                     {task.branch}
                   </Text>
                 </OverflowTooltip>
@@ -82,7 +82,7 @@ export function EpicSessionsDialog({
                     {t("Open worker session")}
                   </Button>
                 ) : (
-                  <Text size="caption" tone="secondary">
+                  <Text size="caption" tone="muted">
                     {t("Session will appear when this task starts.")}
                   </Text>
                 )}

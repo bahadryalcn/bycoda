@@ -103,14 +103,14 @@ const KIND_OPTIONS: {
     get label() {
       return t("Issues");
     },
-    icon: <CircleDot className="icon-sm shrink-0" strokeWidth={1.75} />,
+    icon: <CircleDot className="icon-sm shrink-0" strokeWidth={1.5} />,
   },
   {
     id: "pr",
     get label() {
       return t("Pull requests");
     },
-    icon: <GitPullRequest className="icon-sm shrink-0" strokeWidth={1.75} />,
+    icon: <GitPullRequest className="icon-sm shrink-0" strokeWidth={1.5} />,
   },
 ];
 
@@ -190,7 +190,6 @@ export function InboxFiltersMenu({
       width={source === "jira" ? 344 : INBOX_FILTER_MENU_WIDTH}
       maxHeight={480}
       flow="scroll"
-      solid={source === "jira"}
       ignore={anchor ? "[data-filter-trigger]" : undefined}
       onDismiss={onClose}
       kind="dialog"
@@ -198,10 +197,8 @@ export function InboxFiltersMenu({
       onContextMenu={(event) => event.preventDefault()}
       variant="panel"
     >
-      <div
-        className={`flex items-center justify-between gap-2 ${source === "jira" ? "mb-3" : "mbs-2"}`}
-      >
-        <Text size={source === "jira" ? "body" : "caption"} tone="secondary" weight="medium">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <Text size="body" tone="secondary" weight="medium">
           {t("Filter inbox")}
         </Text>
         {showClearFilters ? (

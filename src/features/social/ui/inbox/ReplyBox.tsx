@@ -363,7 +363,7 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
             <Button
               variant="ghost"
               size="sm"
-              startIcon={<Sparkles className="icon-sm" strokeWidth={1.75} />}
+              startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} />}
               onClick={requestSuggestion}
               loading={busy === "suggest"}
               loadingLabel={t("Generating…")}

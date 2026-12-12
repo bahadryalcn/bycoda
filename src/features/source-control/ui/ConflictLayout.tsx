@@ -248,19 +248,19 @@ export function ConflictLayout({
           {
             value: "stacked",
             label: t("Sources above"),
-            icon: <PanelTop className="icon-sm" aria-hidden />,
+            icon: <PanelTop className="icon-sm" strokeWidth={1.5} aria-hidden />,
             iconOnly: true,
           },
           {
             value: "columns",
             label: t("Side by side"),
-            icon: <SplitSquare className="icon-sm" aria-hidden />,
+            icon: <SplitSquare className="icon-sm" strokeWidth={1.5} aria-hidden />,
             iconOnly: true,
           },
           {
             value: "inline",
             label: t("Result only"),
-            icon: <File className="icon-sm" aria-hidden />,
+            icon: <File className="icon-sm" strokeWidth={1.5} aria-hidden />,
             iconOnly: true,
           },
         ]}
@@ -295,7 +295,7 @@ export function ConflictLayout({
             }
           }}
         >
-          <Link className="icon-sm" />
+          <Link className="icon-sm" strokeWidth={1.5} />
         </Button>
       ) : null}
     </div>
@@ -329,7 +329,7 @@ export function ConflictLayout({
         }
         onClick={() => controls.select(stepConflict(controls.state, -1))}
       >
-        <ChevronUp className="icon-sm" />
+        <ChevronUp className="icon-sm" strokeWidth={1.5} />
       </Button>
       <Button
         variant="ghost"
@@ -348,7 +348,7 @@ export function ConflictLayout({
         }
         onClick={() => controls.select(stepConflict(controls.state, 1))}
       >
-        <ChevronDown className="icon-sm" />
+        <ChevronDown className="icon-sm" strokeWidth={1.5} />
       </Button>
     </div>
   ) : null;

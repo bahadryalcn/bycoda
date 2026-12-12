@@ -1,6 +1,10 @@
+import { Button } from "../../../shared/ui/Button";
+import { Plus } from "../../../shared/ui/icons";
+import { WorkStart } from "../public/WorkStart";
 import { useT } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import type { SprintBoardController } from "../model/sprintClient";
 import { sprintProjectKey, type SprintProjectRef } from "../model/hostSprints";
@@ -14,7 +18,9 @@ export function SprintCatalog({
   projectKey,
   environmentId,
   onSelect,
+  create,
 }: {
+  create: { onClick: () => void; disabled: boolean; disabledReason: string };
   board: SprintBoardController;
   projects: readonly SprintProjectRef[];
   projectKey?: string;
@@ -22,21 +28,20 @@ export function SprintCatalog({
   onSelect: (id: string) => void;
 }) {
   const t = useT();
-  const catalog = useSprintCatalog(board.machines);
+  const owner =
+    board.coordinator && !board.error && (board.supported || board.loading)
+      ? board.coordinator
+      : undefined;
+  const catalog = useSprintCatalog(board.machines, owner?.environmentId);
   const accessible = new Set(projects.map(sprintProjectKey));
   const sources = [...catalog.sources];
-  if (board.coordinator && board.supported && !board.error) {
-    const index = sources.findIndex(
-      (source) => source.machine.environmentId === board.coordinatorEnvironmentId,
-    );
-    const current = {
-      machine: board.coordinator,
+  if (owner && board.supported) {
+    sources.push({
+      machine: owner,
       sprints: board.sprints,
       failed: false,
       error: null,
-    };
-    if (index < 0) sources.push(current);
-    else sources[index] = current;
+    });
   }
   const rows = sources
     .sort((a, b) => a.machine.name.localeCompare(b.machine.name))
@@ -61,10 +66,34 @@ export function SprintCatalog({
   const failures = sources.filter(
     (source) => source.failed && (!environmentId || source.machine.environmentId === environmentId),
   );
+  const loading = catalog.loading || board.initialLoading;
+  const readable = !failures.length && !board.error && board.supported;
+  if (!rows.length && !loading && readable && !projectKey && !environmentId) {
+    return (
+      <WorkStart
+        kind="sprint"
+        label={t("New sprint")}
+        description={t("Group tasks by date and track progress.")}
+        {...create}
+      />
+    );
+  }
+  const createAction = (
+    <Button
+      variant="primary"
+      startIcon={<Plus className="icon-xs" />}
+      aria-haspopup="dialog"
+      {...create}
+    >
+      {t("New sprint")}
+    </Button>
+  );
   return (
     <>
+      {!rows.length ? <div className="flex justify-end">{createAction}</div> : null}
       {rows.length ? (
         <SprintList
+          createAction={createAction}
           rows={rows}
           accessible={accessible}
           machines={board.machines}
@@ -75,15 +104,18 @@ export function SprintCatalog({
             onSelect(selected.id);
           }}
         />
-      ) : catalog.loading ? (
-        <SurfaceLoading label={t("Loading sprints…")} />
-      ) : !failures.length ? (
-        <EmptyState
-          size="inline"
-          description={
-            projectKey || environmentId ? t("No sprints match these filters.") : t("No sprints yet")
+      ) : loading ? (
+        <Skeleton
+          label={t("Loading sprints…")}
+          placeholder={
+            <div className="sprint-collection-layout">
+              <SkeletonList rows={2} heading framed lines={2} seed={1} />
+              <SkeletonList rows={2} heading framed lines={2} seed={2} />
+            </div>
           }
         />
+      ) : readable ? (
+        <EmptyState size="inline" description={t("No sprints match these filters.")} />
       ) : null}
       {failures.map((source) =>
         source.error ? (

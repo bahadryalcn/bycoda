@@ -1,4 +1,5 @@
 import { projectKey } from "../../../shared/lib/paths";
+import { isImeComposition } from "../../../shared/lib/keyboard";
 import { useState } from "react";
 import { useDictionaryDraft } from "../model/voiceSettingsDrafts";
 import { loadVoiceSettings, normalizeVoiceSettings } from "../model/voiceSettings";
@@ -160,6 +161,9 @@ export function DictationDictionarySettings({
               value={term}
               maxLength={200}
               onChange={(event) => updateDraft({ term: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !isImeComposition(event.nativeEvent)) save();
+              }}
               autoFocus
               autoComplete="off"
             />
@@ -179,6 +183,7 @@ export function DictationDictionarySettings({
             />
             <div className="flex flex-wrap gap-2">
               <Button
+                variant="primary"
                 size="sm"
                 disabled={!hasTerm || (editing === "new" && full) || duplicateError}
                 disabledReason={
@@ -230,7 +235,9 @@ export function DictationDictionarySettings({
         </Row>
       ) : null}
       {entries.length === 0 ? (
-        <EmptyState size="inline" inset="row" description={t("No terms yet.")} />
+        editing === null ? (
+          <EmptyState size="inline" inset="row" description={t("No terms yet.")} />
+        ) : null
       ) : (
         <Row label={t("Terms")} stacked>
           <ContinuousList

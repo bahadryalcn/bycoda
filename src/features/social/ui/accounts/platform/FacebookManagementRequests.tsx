@@ -6,7 +6,6 @@ import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/DescriptionList";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
 import { Surface } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
 import {
@@ -159,7 +158,7 @@ export function FacebookManagementRequests({
           size="sm"
           disabled={work.is("list")}
           disabledReason={t("Wait for the current operation to finish")}
-          loading={work.is("list") && items !== undefined}
+          loading={work.is("list")}
           onClick={() => void load().catch(() => undefined)}
         >
           {t("Refresh")}
@@ -168,7 +167,6 @@ export function FacebookManagementRequests({
           {t("Changes the assistant proposes wait here for your approval.")}
         </Text>
       </div>
-      {!items && work.is("list") ? <LoadingText>{t("Loading…")}</LoadingText> : null}
       {items?.length === 0 ? (
         <EmptyState size="inline" description={t("No requests waiting.")} />
       ) : null}

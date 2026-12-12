@@ -25,7 +25,7 @@ const PTY_QUEUE_CHUNKS: usize = 64;
 /// Keystrokes or pastes queued for a terminal whose child is not reading.
 const WRITE_QUEUE_LEN: usize = 256;
 pub(crate) mod command;
-mod status;
+pub(crate) mod status;
 #[cfg(unix)]
 mod unix_child;
 use status::PtyStatus;

@@ -115,11 +115,11 @@ export function ProviderDefaultsForm({
   choiceAbove?: boolean;
   providerControl?: ReactNode;
   /**
-   * Global target: the helper rows (advisor, image models, subagents, their effort ceiling) edit
-   * the All providers layer or this provider's own values, chosen by `control`.
+   * Global target: the helper rows (advisor, image models, subagents, their effort ceiling) show
+   * this provider's values over the All providers layer; the save bar's Apply to decides where
+   * an edit is saved.
    */
   helpers?: {
-    control: ReactNode;
     scopeDefaults: ProviderSessionDefaults;
     inheritedDefaults: ProviderSessionDefaults;
     onChange: (next: ProviderSessionDefaults) => void;
@@ -171,7 +171,10 @@ export function ProviderDefaultsForm({
       recheckedSignedOut.current.add(key);
       const [provider, account] = key.split(":");
       if (
-        (provider === "claude" || provider === "codex" || provider === "grok") &&
+        (provider === "claude" ||
+          provider === "codex" ||
+          provider === "grok" ||
+          provider === "antigravity") &&
         account &&
         isHarnessAvailable(provider)
       ) {
@@ -246,6 +249,7 @@ export function ProviderDefaultsForm({
   const inheritLabel = accountId ? t("Use Bycoda defaults") : t("Use the All projects value");
   const resetLabel = inherits ? inheritLabel : t("Reset to automatic");
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Fetch the Host catalog when an available provider has no live models yet.
   useEffect(() => {
     if (!available || hasLiveCatalog(harness)) return;
     refreshProviderCatalog(harness).catch(() => undefined);
@@ -273,8 +277,9 @@ export function ProviderDefaultsForm({
       id={section === "delegation" ? "models-delegation" : "agent-clis"}
       layout="full"
       title={section === "delegation" ? null : t("Provider settings")}
+      action={section === "delegation" ? undefined : providerControl}
     >
-      {providerControl}
+      {section === "delegation" ? providerControl : null}
       {scopeControl}
       {section !== "delegation" ? (
         <>
@@ -417,7 +422,6 @@ export function ProviderDefaultsForm({
       ) : null}
       {section === "delegation" ? (
         <>
-          {helpers?.control}
           <ProviderDefaultExtras extras={delegationRows(extras)} {...helperRows} />
         </>
       ) : (
@@ -449,7 +453,6 @@ export function ProviderDefaultsForm({
       {main}
       {delegation.length ? (
         <Group id="models-delegation" layout="full" title={t("Helpers and delegation")}>
-          {helpers?.control}
           <ProviderDefaultExtras extras={delegation} {...helperRows} />
         </Group>
       ) : null}

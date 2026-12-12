@@ -1,6 +1,7 @@
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { FailureState } from "../../../../shared/ui/FailureState";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../shared/ui/Text";
 import { useEffect, useState } from "react";
 import { t } from "../../../../shared/i18n";
@@ -107,7 +108,14 @@ export function NeedsHumanList({
       />
     );
 
-  if (items === null) return <LoadingText delay={false}>{t("Loading…")}</LoadingText>;
+  if (items === null)
+    return (
+      <Skeleton
+        delay={false}
+        label={t("Loading…")}
+        placeholder={<SkeletonList leading="icon" lines={2} rows={2} density="compact" seed={8} />}
+      />
+    );
 
   if (items.length === 0)
     return quietWhenEmpty ? null : <EmptyHint message={t("Nothing is waiting for you.")} />;

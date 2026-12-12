@@ -1037,6 +1037,7 @@ it("composes a scoped mobile preview and mounted project panel through the real 
   });
   const args = {
     requestId: "same-preview",
+    show: false,
     url: "http://127.0.0.1:3000/",
     width: 390,
     height: 844,
@@ -1061,6 +1062,13 @@ it("composes a scoped mobile preview and mounted project panel through the real 
   const before = browser.mock.calls.length;
   await s.call(token, "conversation:browser.preview", args);
   expect(browser).toHaveBeenCalledTimes(before);
+  expect(ui).toHaveBeenCalledOnce();
+  const opened = await s.call(token, "conversation:browser.open", {
+    url: args.url,
+    leaseId: "own-lease",
+  });
+  expect(opened.body.result.isError).toBeUndefined();
+  expect(ui).toHaveBeenCalledTimes(2);
   expect(
     browser.mock.calls.every(
       ([, params]) => params.projectId === s.project.id && params.sessionId === created.sessionId,

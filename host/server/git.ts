@@ -1,4 +1,5 @@
 import { hostGitExec } from "../git/git-exec-pool";
+import { sessionWorkReader } from "../work/session-items";
 import { openDevServerBrowser } from "../dev-servers/dev-server-browser";
 import { createDevServersService } from "../domains/dev-servers/service";
 import { createFileService } from "../domains/files/service";
@@ -41,11 +42,13 @@ import {
   writeHostFile,
 } from "../workspaces/workspace";
 import type { ServerBindings } from "./bindings";
+import { withWorkFiles, validateWorkFiles } from "../attachments/work-attachments";
 import { loadWorkVisibility } from "./work-visibility";
 export function createGitRuntime(
   dependencies: Pick<
     ServerBindings,
     | "engine"
+    | "attachmentOwnership"
     | "desktop"
     | "providers"
     | "catalogs"
@@ -181,7 +184,7 @@ export function createGitRuntime(
     ...tasks,
     save: withOwnerWords(
       store,
-      tasks.save,
+      withWorkFiles(dependencies, "task", tasks.save),
       ownerSaves.task((id) => dependencies.tasks.get(id)),
     ),
   };
@@ -190,7 +193,7 @@ export function createGitRuntime(
     ...epics,
     create: withOwnerWords(
       store,
-      epics.create,
+      withWorkFiles(dependencies, "epic", epics.create),
       ownerSaves.epic(async (id) => (await dependencies.epics.read(id)) ?? undefined),
     ),
     replan: withOwnerWords(store, epics.replan, ownerSaves.feedback),
@@ -208,7 +211,7 @@ export function createGitRuntime(
             exists: async (id) => Boolean(await dependencies.epics.read(id)),
           },
           automations: {
-            save: (raw) => dependencies.automations.save(raw),
+            save: (raw, sourceSessionId) => dependencies.automations.save(raw, sourceSessionId),
             exists: async (id) =>
               (await dependencies.automations.list()).some((automation) => automation.id === id),
           },
@@ -224,12 +227,24 @@ export function createGitRuntime(
     compose,
     createdNothing: (error) => error instanceof WorkRequestUsedError,
   });
-  const workService = { compose: withOwnerWords(store, work.compose, ownerSaves.work) };
+  const workService = {
+    compose: withOwnerWords(
+      store,
+      withWorkFiles(dependencies, "draft", work.compose),
+      ownerSaves.work,
+    ),
+    forSession: sessionWorkReader(
+      store,
+      [dependencies.epics.ready, dependencies.automations.ready],
+      visibility,
+    ),
+  };
   // `createTasksRuntime` has waited for the tasks and epics, so the owner's message never waits
   // for them. The engine holds the writer here, so an epic is only written: its planner starts
   // after the commit.
   const composeMessage = composeWith((raw) => dependencies.epics.admit(raw));
   dependencies.engine.composeWork = async (draft, options) => {
+    await validateWorkFiles(dependencies, draft);
     await recordMessageTask(store, draft);
     return composeMessage(draft, options);
   };

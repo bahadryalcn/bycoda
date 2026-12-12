@@ -4,19 +4,18 @@ import { notifyProjectPathsChanged, subscribeProjectPathsChanged } from "./recen
 const SECTION_ORDER_KEY = "bycoda.projectRailSectionOrder";
 const SECTION_COLLAPSE_KEY = "bycoda.projectRailSectionCollapse";
 
-export type CollapsibleRailSection = "pinned" | "groups" | "crews" | "projects";
+export type CollapsibleRailSection = "pinned" | "crews" | "projects";
 
 export function loadRailSectionCollapse(): Record<CollapsibleRailSection, boolean> {
   try {
     const stored = JSON.parse(localStorage.getItem(SECTION_COLLAPSE_KEY) ?? "null");
     return {
       pinned: stored?.pinned === true,
-      groups: stored?.groups === true,
       crews: stored?.crews === true,
       projects: stored?.projects === true,
     };
   } catch {
-    return { pinned: false, groups: false, crews: false, projects: false };
+    return { pinned: false, crews: false, projects: false };
   }
 }
 
@@ -37,9 +36,8 @@ export const RAIL_SECTION_IDS = [
   "last-sessions",
   "no-project",
   "pinned",
-  "groups",
-  "crews",
   "projects",
+  "crews",
 ] as const;
 
 export type RailSectionId = (typeof RAIL_SECTION_IDS)[number];
@@ -48,15 +46,14 @@ export const RAIL_SECTION_LABELS: Record<RailSectionId, string> = {
   "last-sessions": "All sessions",
   "no-project": "Standalone chats",
   pinned: "Pinned",
-  groups: "Groups",
-  crews: "Crews",
   projects: "Projects",
+  crews: "Crews",
 };
 
 const KNOWN = new Set<string>(RAIL_SECTION_IDS);
 
 /** Sections added after orders were saved, placed beside their neighbour rather than last. */
-const INSERT_BEFORE: Partial<Record<RailSectionId, RailSectionId>> = { crews: "projects" };
+const INSERT_BEFORE: Partial<Record<RailSectionId, RailSectionId>> = {};
 
 /**
  * A stored order made safe: unknown ids and repeats are dropped, and sections

@@ -111,10 +111,54 @@
 
 .branchHeader {
   display: flex;
+  flex: none;
+  flex-wrap: wrap;
   min-block-size: max(36px, var(--ui-control-height-compact));
   align-items: center;
   gap: 4px;
   padding-inline: 6px;
+}
+.branchPicker {
+  display: flex;
+  min-inline-size: 0;
+  max-inline-size: 65%;
+  flex: 0 1 auto;
+}
+.branchHeader:has([data-repository-picker]) .branchPicker {
+  max-inline-size: min(12rem, 50% - 20px);
+}
+.branchHeader:has([data-repository-picker]) [data-repository-picker] {
+  max-inline-size: min(9rem, 50% - 20px);
+}
+@container changes (inline-size < 220px) {
+  .branchHeader:has([data-repository-picker]) .branchPicker svg:has(+ [data-branch-label]) {
+    display: none;
+  }
+}
+@container changes (300px <= inline-size < 420px) {
+  .branchHeader:has([data-repository-picker]) :is(.branchPicker, [data-repository-picker]) {
+    max-inline-size: calc(50% - 52px);
+  }
+}
+/* The active repository already has a labelled shortcut immediately below this row. */
+@container changes (inline-size < 340px) {
+  .branchHeader:has(~ [data-dirty-repository-rail] [aria-current="true"]) {
+    [data-repository-name] {
+      display: none;
+    }
+    [data-repository-icon] {
+      display: block;
+    }
+    .branchPicker {
+      flex: 1 1 0;
+      max-inline-size: none;
+    }
+  }
+}
+.commitBar {
+  flex: none;
+  max-block-size: 55%;
+  overflow-y: auto;
 }
 .branchSlots {
   display: flex;

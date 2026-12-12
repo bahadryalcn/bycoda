@@ -1,4 +1,5 @@
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
@@ -143,9 +144,11 @@ export function OutreachBoard({ client, lists, onChanged }: OutreachBoardProps) 
 
       {error ? <InlineError details={error}>{t("Could not read sequences.")}</InlineError> : null}
       {sequences === undefined && !error ? (
-        <LoadingText delay={false} className="audience-muted">
-          {t("Loading sequences…")}
-        </LoadingText>
+        <Skeleton
+          delay={false}
+          label={t("Loading sequences…")}
+          placeholder={<SkeletonList lines={2} rows={3} trailing="control" framed seed={7} />}
+        />
       ) : null}
       {sequences && !sequences.length ? (
         <EmptyHint

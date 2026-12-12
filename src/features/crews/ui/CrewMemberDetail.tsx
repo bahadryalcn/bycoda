@@ -3,7 +3,6 @@ import { useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
-import { Surface } from "../../../shared/ui/Surface";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import type { CrewAgent } from "../model/crew";
 import type { ProjectCrews, useProjectCrews } from "../model/crewClient";
@@ -64,7 +63,7 @@ export function CrewMemberDetail({
   const updatesProfile = !!source && source.projectId === projectId;
   const libraryName = link ? link.profile.name : source?.name;
   return (
-    <Surface variant="card" padding="md" className="mt-1 mb-3 flex min-w-0 flex-col gap-4">
+    <div className="my-3 flex min-w-0 flex-col gap-3">
       <section
         aria-label={t("Member library")}
         className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2"
@@ -156,6 +155,6 @@ export function CrewMemberDetail({
         reviews={reviews.section}
         onMoreOpen={reviews.onOpen}
       />
-    </Surface>
+    </div>
   );
 }

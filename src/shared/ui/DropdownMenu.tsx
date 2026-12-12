@@ -15,7 +15,7 @@ import { MenuRow } from "./MenuRow";
 import { LAYER } from "../lib/layers";
 import { observeResize } from "../lib/observeResize";
 import { popupSizeMinWidth } from "../lib/popover";
-import { Popover, popupListClassName, type PopoverAnchor } from "./Popover";
+import { Popover, type PopoverAnchor } from "./Popover";
 import { PopoverSearchHeader } from "./PopoverSearchHeader";
 import { Check, ChevronLeft, ChevronRight } from "./icons";
 import { Badge } from "./Badge";
@@ -77,9 +77,37 @@ type Controller = {
   closeOnSelect?: boolean;
 };
 
-type Branch = { id: string; anchor: HTMLElement; keyboard: boolean };
+type Branch = {
+  id: string;
+  anchor: HTMLElement;
+  keyboard: boolean;
+  placement: { gap: number; alignOffset: number };
+};
 
 const SUBMENU_CLOSE_MS = 120;
+/** Visible space between a menu's outer edge and the flyout it opens. */
+const FLYOUT_GAP = 4;
+
+/**
+ * Flyout placement against its row: the gap clears the parent's inline inset (padding and
+ * border) so the flyout sits FLYOUT_GAP outside the parent edge, and the cross-axis offset lifts
+ * the flyout by its own top inset (the same list padding and frame border) so its first row
+ * lines up with the row that opened it.
+ */
+export function flyoutPlacement(surface: HTMLElement | null, side: "left" | "right") {
+  if (!surface) return { gap: FLYOUT_GAP, alignOffset: 0 };
+  const frame = surface.parentElement ? getComputedStyle(surface.parentElement) : null;
+  const own = getComputedStyle(surface);
+  const px = (value: string | undefined) => Number.parseFloat(value ?? "") || 0;
+  const inline =
+    side === "right"
+      ? px(own.paddingRight) + px(frame?.borderRightWidth)
+      : px(own.paddingLeft) + px(frame?.borderLeftWidth);
+  return {
+    gap: inline + FLYOUT_GAP,
+    alignOffset: -(px(own.paddingTop) + px(frame?.borderTopWidth)),
+  };
+}
 /** Content-width menus fall back to this minimum until their anchor can be measured. */
 const CONTENT_MIN_WIDTH = 228;
 
@@ -114,7 +142,6 @@ export function DropdownMenu({
   width = size ? popupSizeMinWidth(size) : 228,
   gap,
   maxHeight,
-  frosted,
   closeOnSelect,
   search,
   highlight,
@@ -168,7 +195,6 @@ export function DropdownMenu({
       width={width}
       gap={gap}
       maxHeight={maxHeight}
-      frosted={frosted}
       search={search}
       highlight={highlight}
       initialActiveId={initialActiveId}
@@ -190,8 +216,8 @@ type SurfaceProps = {
   align: "start" | "center" | "end";
   width: number | "content";
   gap?: number;
+  alignOffset?: number;
   maxHeight?: number;
-  frosted?: boolean;
   search?: DropdownMenuSearch;
   highlight?: "focus" | "state";
   initialActiveId?: string;
@@ -218,8 +244,8 @@ function MenuSurface({
   align,
   width,
   gap,
+  alignOffset,
   maxHeight,
-  frosted,
   search,
   highlight,
   initialActiveId,
@@ -332,7 +358,12 @@ function MenuSurface({
     cancelClose();
     setBranch((current) =>
       current?.id !== action.id
-        ? { id: action.id, anchor: row, keyboard }
+        ? {
+            id: action.id,
+            anchor: row,
+            keyboard,
+            placement: flyoutPlacement(surface.current, branchSide),
+          }
         : keyboard && !current.keyboard
           ? { ...current, keyboard }
           : current,
@@ -510,7 +541,9 @@ function MenuSurface({
         onFocus={virtual ? () => setActiveId(item.id) : undefined}
         aria-label={item.label}
         aria-description={
-          item.disabled && item.disabledReason ? item.disabledReason : item.description
+          item.disabled && item.disabledReason
+            ? item.disabledReason
+            : (item.description ?? item.value)
         }
         aria-haspopup={hasBranch ? "menu" : undefined}
         aria-expanded={hasBranch ? branch?.id === item.id : undefined}
@@ -553,6 +586,15 @@ function MenuSurface({
           </span>
         )}
         {item.trailing}
+        {item.value ? (
+          <span
+            className={`${slot.trailing} ${slot.shortcut}`}
+            data-menu-value=""
+            aria-hidden="true"
+          >
+            {item.value}
+          </span>
+        ) : null}
         {item.checked != null ? (
           <span className={slot.trailing} aria-hidden="true">
             {item.checked ? <Check /> : null}
@@ -567,7 +609,7 @@ function MenuSurface({
           <BranchIndicator
             data-branch-indicator
             className={`icon-sm shrink-0 ${slot.trailing}`}
-            strokeWidth={1.75}
+            strokeWidth={1.5}
           />
         ) : null}
       </MenuRow>
@@ -598,15 +640,17 @@ function MenuSurface({
       ),
     )
   );
+  const placement = branch?.placement;
   const flyout =
-    open && branch ? (
+    open && branch && placement ? (
       open.panel ? (
         <Popover
           key={`${open.id}:panel:${branch.keyboard}`}
           anchor={branch.anchor}
           side={branchSide}
           align="start"
-          gap={4}
+          gap={placement.gap}
+          alignOffset={placement.alignOffset}
           width={open.submenuWidth ?? 296}
           kind="dialog"
           autoFocus={branch.keyboard}
@@ -631,8 +675,9 @@ function MenuSurface({
           items={open.submenu ?? []}
           side={branchSide}
           align="start"
+          alignOffset={placement.alignOffset}
           width={open.submenuWidth ?? 228}
-          gap={2}
+          gap={placement.gap}
           maxHeight={open.submenuMaxHeight}
           takeFocus={branch.keyboard}
           back={() => closeBranch(true)}
@@ -692,8 +737,8 @@ function MenuSurface({
       align={align}
       minWidth={width === "content" ? contentWidth : width}
       gap={gap}
+      alignOffset={alignOffset}
       maxHeight={maxHeight}
-      frosted={frosted}
       layer={depth ? LAYER.submenu + depth - 1 : undefined}
       ignore={ignore}
       onContextMenu={(event) => event.preventDefault()}
@@ -711,7 +756,7 @@ function MenuSurface({
       }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave ?? (branch ? scheduleClose : undefined)}
-      className={`bycoda-arc ${styles.menu} ${search ? styles.searchable : popupListClassName}`}
+      className={`bycoda-arc ${styles.menu} ${search ? styles.searchable : slot.list}`}
     >
       {search ? (
         <>
@@ -741,7 +786,7 @@ function MenuSurface({
               activate(highlighted, document.getElementById(rowId(highlighted.id)), true);
             }}
           />
-          <div id={`${uid}-rows`} className={`${styles.body} ${popupListClassName}`}>
+          <div id={`${uid}-rows`} className={`${styles.body} ${slot.list}`}>
             {rowsMarkup}
           </div>
         </>

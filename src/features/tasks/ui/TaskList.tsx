@@ -55,7 +55,7 @@ type ListItem =
 
 /**
  * The task list: tasks and epics in sections by state (needs you, blocked, running, to do, done),
- * each with a small header and a count. A row names its task, one muted meta line and its next
+ * with a count only when the filter bar doesn't already show it. A row names its task, one muted meta line and its next
  * action; everything else is in the row's overflow. An epic is a parent row: closed by default,
  * open by itself while it needs the owner, and open it lists its tasks as indented rows. Rows
  * keep their `machineId:id` key, so selection, the open detail and the virtual window do not
@@ -63,6 +63,8 @@ type ListItem =
  */
 export function TaskList({
   tasks,
+  filterCounts,
+  selectedFilter,
   epics = [],
   epicTasks,
   renderEpic,
@@ -80,6 +82,8 @@ export function TaskList({
   stateKey = "task-list",
 }: {
   stateKey?: string;
+  filterCounts?: ReadonlyMap<string, number>;
+  selectedFilter?: string | null;
   /** Epics listed as parent rows, each in the section of its own state. */
   epics?: readonly BoardEpic[];
   /** An epic's tasks, in plan order, listed under it while it is open. */
@@ -270,9 +274,15 @@ export function TaskList({
           const section = sectionCounts.get(item.key);
           return (
             <>
-              {section ? (
+              {section && section.group !== selectedFilter ? (
                 <div className="task-list-heading">
-                  <SectionLabel as="h3" count={section.count} data-task-group={section.group}>
+                  <SectionLabel
+                    as="h3"
+                    count={
+                      filterCounts?.get(section.group) === section.count ? undefined : section.count
+                    }
+                    data-task-group={section.group}
+                  >
                     {taskGroupLabel(section.group)}
                   </SectionLabel>
                 </div>

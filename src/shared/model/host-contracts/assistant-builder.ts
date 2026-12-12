@@ -26,6 +26,13 @@ export const AssistantProfileProposalSchema = AssistantProfilePatchSchema.omit({
 });
 export type AssistantProfileProposal = z.infer<typeof AssistantProfileProposalSchema>;
 
+/** Legacy clients can still send these access fields on the wire. The builder excludes them. */
+export const AssistantBuilderProfileSchema = AssistantProfileProposalSchema.omit({
+  confirmJobs: true,
+  allowRoutineQuestions: true,
+  planApproval: true,
+});
+
 export const AssistantBuilderTurnSchema = z.strictObject({
   role: z.enum(["assistant", "owner"]),
   text: z.string().min(1).max(2000),

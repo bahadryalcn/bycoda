@@ -18,7 +18,7 @@ export function InterfaceSection({ appearance }: { appearance: AppearanceSetting
       <InterfaceRowStripingGroup appearance={appearance} />
       <ScrollbarGroup />
       <AppearanceSaveFeedback
-        settingIds={["ui-scale", "diff-palette", "scrollbar-style", "glass-blur"]}
+        settingIds={["ui-scale", "diff-palette", "scrollbar-style", "glass-blur", "glass-opacity"]}
       />
     </AppearanceSection>
   );

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { EDGE_SCENES } from "../../model/themeRanges";
+import { createEdgeScene } from "./edgeScenes";
 import {
   createCodeVisageScene,
   createLatentFaceScene,
@@ -15,11 +17,14 @@ const palette: LiveBackgroundPalette = {
   monoFont: "monospace",
 };
 
+const gradient = { addColorStop() {} };
+
 /** Capture rendered geometry and paint state, without a real GPU or timing loop. */
 function recordingContext() {
   const calls: unknown[][] = [];
   const context = new Proxy({} as CanvasRenderingContext2D, {
     get(_target, key) {
+      if (key === "createLinearGradient") return () => gradient;
       return (...args: unknown[]) => calls.push([key, ...args]);
     },
     set(_target, key, value) {
@@ -36,6 +41,9 @@ const scenes = [
   ["serene face", createSereneFaceScene],
   ["neural tree", createNeuralTreeScene],
   ["thought weaver", createThoughtWeaverScene],
+  ...EDGE_SCENES.map(
+    (name) => [name, (colors: LiveBackgroundPalette) => createEdgeScene(name, colors)] as const,
+  ),
 ] as const;
 
 describe.each(scenes)("%s conversation response", (_name, createScene) => {

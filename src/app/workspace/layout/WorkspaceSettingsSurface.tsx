@@ -12,7 +12,10 @@ import type { WorktreeManagementRequest } from "../../../features/source-control
 import { SettingsView } from "../surfaces/lazySurfaces";
 import { NavigationBoundary } from "../../shell/NavigationBoundary";
 import { RecoveryBoundary } from "../../../shared/ui/RecoveryBoundary";
-import { SettingsLoadingSurface } from "../../../features/settings/ui/SettingsLoadingSurface";
+import {
+  SettingsLoadingSurface,
+  SettingsPageHeader,
+} from "../../../features/settings/ui/SettingsLoadingSurface";
 
 type SettingsProps = ComponentProps<typeof SettingsView>;
 type QuickDeleteProps = ComponentProps<typeof QuickDeleteWorktreeDialog>;
@@ -217,7 +220,16 @@ function WorkspaceSettingsSurfaceComponent({
           </div>
         </Modal>
       ) : settingsOpen ? (
-        <NavigationBoundary name="Settings" onBack={onCloseSettings}>
+        <NavigationBoundary
+          name="Settings"
+          onBack={onCloseSettings}
+          fallback={
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+              <SettingsPageHeader onClose={closeSettings} />
+              <SettingsLoadingSurface section={settingsSection} />
+            </div>
+          }
+        >
           {settingsView(false)}
         </NavigationBoundary>
       ) : null}

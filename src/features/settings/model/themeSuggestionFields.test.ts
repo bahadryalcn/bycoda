@@ -41,14 +41,14 @@ describe("sanitizeThemeGroup", () => {
   it("clamps numbers to their range", () => {
     expect(
       sanitizeThemeGroup("typography", {
-        interfaceTextSize: 20,
+        interfaceTextSize: 24,
         codeSize: 40,
         terminalSize: 2,
         textColor: "custom",
         textColorCustom: "#22C55E",
       }),
     ).toEqual({
-      interfaceTextSize: 16,
+      interfaceTextSize: 20,
       codeSize: 18,
       terminalSize: 11,
       textColor: "custom",
@@ -60,7 +60,7 @@ describe("sanitizeThemeGroup", () => {
         textColor: "neon",
         textColorCustom: "bad",
       }),
-    ).toEqual({ interfaceTextSize: 13 });
+    ).toEqual({ interfaceTextSize: 11 });
     expect(
       sanitizeThemeGroup("image", {
         emptyOpacity: 100,
@@ -94,11 +94,13 @@ describe("sanitizeThemeGroup", () => {
     expect(
       sanitizeThemeGroup("interface", {
         glassBlur: "theme",
+        glassOpacity: 120,
         scrollbarColor: "custom",
         scrollbarCustomColor: "#AABBCC",
       }),
     ).toEqual({
       glassBlur: "theme",
+      glassOpacity: 100,
       scrollbarColor: "custom",
       scrollbarCustomColor: "#aabbcc",
     });

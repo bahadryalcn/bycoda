@@ -3,13 +3,12 @@ import { t, useLocale } from "../../../../shared/i18n";
 import { Alert } from "../../../../shared/ui/Alert";
 import { Button } from "../../../../shared/ui/Button";
 import { Code } from "../../../../shared/ui/Code";
-import { CopyButton } from "../../../../shared/ui/CopyButton";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { Divider } from "../../../../shared/ui/Divider";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { LoadingText } from "../../../../shared/ui/LoadingText";
-import { Modal } from "../../../../shared/ui/Modal";
+import { Modal, ModalActions, ModalFooter } from "../../../../shared/ui/Modal";
 import { SearchableSelect } from "../../../../shared/ui/SearchableSelect";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Surface } from "../../../../shared/ui/Surface";
@@ -17,7 +16,9 @@ import { Tab, TabList, TabPanel, Tabs } from "../../../../shared/ui/Tabs";
 import { Text } from "../../../../shared/ui/Text";
 import { TextField } from "../../../../shared/ui/TextField";
 import { OverflowTooltip } from "../../../../shared/ui/Tooltip";
-import { RefreshCw } from "../../../../shared/ui/icons";
+import { Copy } from "../../../../shared/ui/icons";
+import { useCopyFeedback } from "../../../../shared/hooks/useCopyFeedback";
+import { copyText } from "../../../../platform/tauri/clipboard";
 import {
   CONNECT_SCHEME_PREFIX,
   decodeConnectScheme,
@@ -41,7 +42,7 @@ import {
 import { issueCopy } from "../tunnelCopy";
 import { useTunnelSession, type TunnelSession } from "../useTunnelSession";
 import type { LocalConnectSchemeState } from "./NetworkNodeInspector";
-import "./network-view.css";
+import "./connect-modal.css";
 
 export type UnifiedConnectTab = "computer" | "phone" | "share";
 
@@ -208,11 +209,13 @@ function ShareLinkTabBody({
   session,
   savedDraft,
   onStarted,
+  onCancel,
 }: {
   machine: RemoteMachine;
   session: TunnelSession;
   savedDraft?: TunnelDraft;
   onStarted?: () => void;
+  onCancel: () => void;
 }) {
   const formId = useId();
   const temporaryDraft = useTunnelDraft();
@@ -221,7 +224,7 @@ function ShareLinkTabBody({
   const { state, action } = session;
 
   return (
-    <div className="network-connect-section">
+    <div className="connect-modal-section">
       {state.issue ? (
         <Alert tone="danger">{issueCopy(state.issue, session.remoteName)}</Alert>
       ) : null}
@@ -231,10 +234,16 @@ function ShareLinkTabBody({
         machineLabel={machineDisplayName(machine)}
         formId={formId}
         onStart={start}
-        submit={
+      />
+      <ModalFooter>
+        <ModalActions>
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            {t("Cancel")}
+          </Button>
           <Button
             stableWidth
             type="submit"
+            form={formId}
             variant="primary"
             loading={state.pending && action === "start"}
             disabled={!canStart}
@@ -242,9 +251,109 @@ function ShareLinkTabBody({
           >
             {t("Share")}
           </Button>
-        }
-      />
+        </ModalActions>
+      </ModalFooter>
     </div>
+  );
+}
+
+/**
+ * This computer's one-time connect link. One click creates the link when there is none (or it
+ * expired) and copies it as soon as it arrives; the link and its remaining time stay readable.
+ */
+function ShareConnectLink({
+  scheme,
+  loading,
+  error,
+  remaining,
+  expired,
+  onGenerate,
+}: {
+  scheme: LocalConnectSchemeState | null;
+  loading: boolean;
+  error?: ConnectSchemeFeedback;
+  remaining: number | null;
+  expired: boolean;
+  onGenerate?: () => void;
+}) {
+  const url = scheme && !expired ? scheme.url : undefined;
+  const copyFeedback = useCopyFeedback({ resetKeys: [url] });
+  const [copyWhenReady, setCopyWhenReady] = useState(false);
+  const copy = copyFeedback.copy;
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Copies the link the click asked for once the Host returns it; an error ends the wait.
+  useEffect(() => {
+    if (!copyWhenReady || loading) return;
+    if (url) copy(() => copyText(url));
+    if (url || error) setCopyWhenReady(false);
+  }, [copyWhenReady, loading, url, error, copy]);
+
+  const copyLink = () => {
+    if (url) {
+      copy(() => copyText(url));
+      return;
+    }
+    if (!onGenerate) return;
+    setCopyWhenReady(true);
+    onGenerate();
+  };
+
+  return (
+    <section className="connect-modal-section" aria-label={t("Share this computer's connect link")}>
+      <div className="connect-modal-heading">
+        <div className="connect-modal-heading-text">
+          <SectionLabel as="h3">{t("Share this computer's connect link")}</SectionLabel>
+          <Text size="caption" tone="muted">
+            {t(
+              "Create a one-time link using this computer's LAN, Tailscale, or Remote access shares.",
+            )}
+          </Text>
+        </div>
+        {onGenerate || url ? (
+          <Button
+            stableWidth
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="shrink-0"
+            loading={loading || copyFeedback.pending || copyWhenReady}
+            success={copyFeedback.copied}
+            successLabel={t("Copied")}
+            startIcon={<Copy aria-hidden="true" className="icon-sm" />}
+            onClick={copyLink}
+          >
+            {t("Copy connect link")}
+          </Button>
+        ) : null}
+      </div>
+      {scheme ? (
+        <Surface variant="inset" padding="sm">
+          <div className="connect-modal-link">
+            <OverflowTooltip label={scheme.url}>
+              <Text as="div" size="caption" truncate className="min-w-0 flex-1">
+                <Code>{scheme.url}</Code>
+              </Text>
+            </OverflowTooltip>
+            <div className="connect-modal-link-meta">
+              {scheme.routes && scheme.routes.length > 0 ? (
+                <Text size="caption" tone="muted">
+                  {scheme.routes.join(" · ")}
+                </Text>
+              ) : null}
+              {remaining !== null ? (
+                <Text size="caption" tone={expired ? "warning" : "muted"}>
+                  {expired ? t("Expired") : t("{p0}s left", { p0: remaining })}
+                </Text>
+              ) : null}
+            </div>
+          </div>
+        </Surface>
+      ) : null}
+      {copyFeedback.failed ? (
+        <InlineMessage tone="danger">{t("Copy failed. Try again.")}</InlineMessage>
+      ) : null}
+      {error ? <InlineError details={error.details}>{error.title}</InlineError> : null}
+    </section>
   );
 }
 
@@ -307,6 +416,7 @@ export function UnifiedConnectModal({
   const shareProps = shareMachine && {
     machine: shareMachine,
     savedDraft: shareDraftFor?.(shareMachine),
+    onCancel: onClose,
     onStarted: () => {
       onShareStarted?.();
       onClose();
@@ -321,17 +431,23 @@ export function UnifiedConnectModal({
     pasteInputRef.current?.focus();
     pasteInputRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
   };
+  const canConnectLink = Boolean(parsedLink?.ok && onPairConnectScheme) && !busy;
+  const connectLink = () => {
+    if (parsedLink?.ok && onPairConnectScheme && !busy && !pairingConnectScheme)
+      void onPairConnectScheme(parsedLink.payload, trimmedLink);
+  };
 
   return (
     <Modal
       title={t("Connect")}
-      size="lg"
+      size="md"
+      height="tall"
       fitViewport
       fieldEscape="field"
       closeDisabled={busy || pairingConnectScheme}
       onClose={onClose}
     >
-      <div className="network-connect-modal">
+      <div className="connect-modal">
         <Tabs value={tab} onValueChange={setTab}>
           <TabList label={t("What to connect")}>
             <Tab value="computer">{t("Computer")}</Tab>
@@ -340,10 +456,16 @@ export function UnifiedConnectModal({
           </TabList>
 
           <TabPanel value="computer" tabIndex={-1}>
-            <div className="network-connect-panel-body">
-              {/* 1. Paste connect link */}
-              <section className="network-connect-section" aria-label={t("Paste connect link")}>
-                <div className="network-connect-row">
+            <div className="connect-modal-body">
+              {/* 1. Paste connect link: Enter or Connect submits. */}
+              <section className="connect-modal-section" aria-label={t("Paste connect link")}>
+                <form
+                  className="connect-modal-inline-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    connectLink();
+                  }}
+                >
                   <TextField
                     ref={pasteInputRef}
                     label={t("Paste connect link")}
@@ -353,25 +475,32 @@ export function UnifiedConnectModal({
                     placeholder={`${CONNECT_SCHEME_PREFIX}…`}
                     autoCapitalize="none"
                     spellCheck={false}
-                    fieldClassName="network-connect-field"
+                    fieldClassName="connect-modal-grow"
                     onChange={(event) => {
                       setPastedLink(event.target.value);
                       setConnectLinkTarget(null);
                       setLinkCheckedAt(Date.now());
                     }}
                   />
-                  {parsedLink?.ok && onPairConnectScheme ? (
+                  {onPairConnectScheme ? (
                     <Button
-                      type="button"
+                      stableWidth
+                      type="submit"
                       variant="primary"
                       loading={pairingConnectScheme}
-                      disabled={busy}
-                      onClick={() => void onPairConnectScheme(parsedLink.payload, trimmedLink)}
+                      disabled={!canConnectLink}
+                      disabledReason={
+                        busy
+                          ? t("Working…")
+                          : parsedLink && !parsedLink.ok
+                            ? schemeParseErrorLabel(parsedLink.error)
+                            : t("Paste connect link")
+                      }
                     >
                       {t("Connect")}
                     </Button>
                   ) : null}
-                </div>
+                </form>
 
                 {connectLinkTarget ? (
                   <InlineMessage tone="info">
@@ -390,8 +519,8 @@ export function UnifiedConnectModal({
 
                 {parsedLink?.ok ? (
                   <Surface variant="inset" padding="sm">
-                    <div className="network-connect-preview-body">
-                      <div className="network-inspector-header">
+                    <div className="connect-modal-section">
+                      <div className="connect-modal-heading">
                         <Text size="secondary" weight="medium" tone="primary">
                           {parsedLink.payload.name}
                         </Text>
@@ -403,7 +532,7 @@ export function UnifiedConnectModal({
                       </div>
                       <Surface as="ul" padding="none" dividers="pane" className="flex flex-col">
                         {parsedLink.payload.routes.map((route) => (
-                          <li key={`${route.kind}:${route.url}`} className="network-inspector-row">
+                          <li key={`${route.kind}:${route.url}`} className="connect-modal-route">
                             <Text size="caption" weight="medium" tone="secondary">
                               {schemeRouteKindLabel(route.kind)}
                             </Text>
@@ -427,88 +556,22 @@ export function UnifiedConnectModal({
               {onGenerateConnectScheme || localConnectScheme ? (
                 <>
                   <Divider />
-                  {/* 2. Share this computer's connect link */}
-                  <section
-                    className="network-connect-section"
-                    aria-label={t("Share this computer's connect link")}
-                  >
-                    <div className="network-inspector-header">
-                      <SectionLabel as="h3">{t("Share this computer's connect link")}</SectionLabel>
-                      {onGenerateConnectScheme && localConnectScheme ? (
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          loading={localConnectSchemeLoading}
-                          startIcon={<RefreshCw aria-hidden="true" className="icon-sm" />}
-                          onClick={onGenerateConnectScheme}
-                        >
-                          {t("Refresh")}
-                        </Button>
-                      ) : null}
-                    </div>
-                    {localConnectScheme ? (
-                      <>
-                        <div className="network-inspector-inline">
-                          <OverflowTooltip label={localConnectScheme.url}>
-                            <Text as="div" size="caption" truncate className="min-w-0 flex-1">
-                              <Code>{localConnectScheme.url}</Code>
-                            </Text>
-                          </OverflowTooltip>
-                          <CopyButton
-                            size="sm"
-                            label={t("Copy link")}
-                            text={localConnectScheme.url}
-                            resetKeys={[localConnectScheme.url]}
-                            disabled={localExpired}
-                          />
-                        </div>
-                        <div className="network-inspector-inline">
-                          {localConnectScheme.routes && localConnectScheme.routes.length > 0 ? (
-                            <Text size="caption" tone="muted">
-                              {localConnectScheme.routes.join(" · ")}
-                            </Text>
-                          ) : null}
-                          {remaining !== null ? (
-                            <Text size="caption" tone={localExpired ? "warning" : "muted"}>
-                              {localExpired ? t("Expired") : t("{p0}s left", { p0: remaining })}
-                            </Text>
-                          ) : null}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="network-inspector-inline">
-                        <Text size="caption" tone="muted" className="flex-1">
-                          {t(
-                            "Create a one-time link using this computer's LAN, Tailscale, or Remote access shares.",
-                          )}
-                        </Text>
-                        {onGenerateConnectScheme ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            loading={localConnectSchemeLoading}
-                            onClick={onGenerateConnectScheme}
-                          >
-                            {t("Generate link")}
-                          </Button>
-                        ) : null}
-                      </div>
-                    )}
-                    {localConnectSchemeError ? (
-                      <InlineError details={localConnectSchemeError.details}>
-                        {localConnectSchemeError.title}
-                      </InlineError>
-                    ) : null}
-                  </section>
+                  {/* 2. Share this computer's connect link: one click creates and copies it. */}
+                  <ShareConnectLink
+                    scheme={localConnectScheme ?? null}
+                    loading={localConnectSchemeLoading}
+                    error={localConnectSchemeError}
+                    remaining={remaining}
+                    expired={localExpired}
+                    onGenerate={onGenerateConnectScheme}
+                  />
                 </>
               ) : null}
 
               <Divider />
 
               {/* 3. Found nearby + manual SSH / Host URL disclosure */}
-              <section className="network-connect-section" aria-label={t("Found nearby")}>
+              <section className="connect-modal-section" aria-label={t("Found nearby")}>
                 <SectionLabel as="h3">{t("Found nearby")}</SectionLabel>
                 <DiscoveredMachines
                   saved={machines}
@@ -521,20 +584,25 @@ export function UnifiedConnectModal({
               </section>
 
               {machineForm ? (
-                <Disclosure
-                  variant="compact"
-                  open={manualOpen}
-                  onOpenChange={setManualOpen}
-                  summary={t("Manual SSH or Host URL")}
-                >
-                  <div className="network-connect-section">{machineForm}</div>
-                </Disclosure>
+                <>
+                  <Divider />
+                  <Disclosure
+                    variant="compact"
+                    open={manualOpen}
+                    onOpenChange={setManualOpen}
+                    summary={t("Manual SSH or Host URL")}
+                  >
+                    <div className="connect-modal-section connect-modal-disclosure-body">
+                      {machineForm}
+                    </div>
+                  </Disclosure>
+                </>
               ) : null}
             </div>
           </TabPanel>
 
           <TabPanel value="phone" tabIndex={-1}>
-            <div className="network-connect-panel-body">
+            <div className="connect-modal-body">
               {phonePairing ? (
                 phonePairing.state.stage === "closed" ? (
                   <LoadingText>{t("Checking phone access…")}</LoadingText>
@@ -566,7 +634,7 @@ export function UnifiedConnectModal({
           </TabPanel>
 
           <TabPanel value="share" tabIndex={-1}>
-            <div className="network-connect-panel-body">
+            <div className="connect-modal-body">
               {ordered.length === 0 ? (
                 <EmptyState
                   size="inline"

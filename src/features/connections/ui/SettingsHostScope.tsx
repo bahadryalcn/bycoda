@@ -3,6 +3,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { t, useT } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 import { Select } from "../../../shared/ui/Select";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import {
@@ -124,8 +125,7 @@ export type SettingsHostScope = ReturnType<typeof useSettingsHostScope>;
  */
 export function SettingsHostNotice({ scope, lead }: { scope: SettingsHostScope; lead?: string }) {
   const t = useT();
-  if (scope.loading || scope.checking)
-    return <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>;
+  if (scope.loading || scope.checking) return <LoadingText inset="row" />;
   const retry = { label: t("Retry"), onClick: scope.retry };
   if (scope.error)
     return (

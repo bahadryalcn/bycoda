@@ -9,6 +9,7 @@ import { InlineError } from "../../../../shared/ui/InlineError";
 import { assistantRequest as ownerRequest, operationId } from "../../model/assistantClient";
 import {
   AssistantJobBatch,
+  AssistantJobRefusedError,
   assistantJobBriefTitle,
   assistantJobProjectIds,
   assistantJobVisible,
@@ -340,7 +341,7 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
       jobBatch.current = new AssistantJobBatch(async (request) => {
         if (request.op === "jobs.create") {
           if (request.kind !== "quick" && !assistantJobVisible(request, canSeeProject))
-            throw new Error(t("The selected project is no longer visible."));
+            throw new AssistantJobRefusedError(t("The selected project is no longer visible."));
           if (
             request.kind === "quick" &&
             (request.quickAction.kind === "note"
@@ -348,7 +349,7 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
               : visibility.current.canonicalSnapshot?.capabilities.quickAutomations !== true ||
                 !canSeeProject(request.quickAction.projectId))
           )
-            throw new Error(
+            throw new AssistantJobRefusedError(
               request.quickAction.kind === "note"
                 ? "Quick note jobs are unavailable on this Host."
                 : "Quick automation jobs are unavailable for this project.",
@@ -382,7 +383,14 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
         );
       if (!rows.every(visibleDraft))
         throw new Error(t("The selected project is no longer visible."));
-      await jobBatch.current!.start(rows.map(reviewedDraft));
+      const batch = jobBatch.current!;
+      const previousAccepted = batch.accepted.length;
+      try {
+        await batch.start(rows.map(reviewedDraft));
+      } catch (cause) {
+        if (batch.accepted.length > previousAccepted) await refresh().catch(() => {});
+        throw cause;
+      }
       await refresh();
     });
     if (result) {

@@ -85,3 +85,17 @@ it("starts Claude thresholds at 200K in 50K steps", () => {
     Array.from({ length: 17 }, (_, index) => 200_000 + index * 50_000),
   );
 });
+
+it("offers Antigravity the same window control, launched per session by the Host", () => {
+  const model: AgentModel = {
+    id: "antigravity:gemini",
+    name: "Gemini",
+    harness: "antigravity",
+    contextWindow: 300_000,
+  };
+  const enhanced = withAutoCompactSettings(model);
+  expect(enhanced.settings?.find((setting) => setting.id === "autoCompactWindow")).toMatchObject({
+    label: "Auto-compact window",
+    options: [{ value: "default" }, { value: "200000" }, { value: "250000" }, { value: "300000" }],
+  });
+});

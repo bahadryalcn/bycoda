@@ -147,6 +147,79 @@ export function ChatPage() {
           />
         </Row>
         <Row
+          id="model-controls"
+          feedback={feedback("model-controls")}
+          label={t("Extras summary")}
+          modified={modelControls !== MODEL_CONTROLS_DEFAULT && !pending("model-controls")}
+          onReset={() => onModelControls(MODEL_CONTROLS_DEFAULT)}
+          description={t("Choose whether Extras also shows your active options.")}
+        >
+          <Segmented
+            label={t("Extras summary")}
+            value={modelControls}
+            options={[
+              {
+                value: "menu",
+                get label() {
+                  return t("Compact");
+                },
+              },
+              {
+                value: "beside",
+                get label() {
+                  return t("Show active choices");
+                },
+              },
+            ]}
+            onChange={(value) => onModelControls(value as ModelControls)}
+            disabled={pending("model-controls")}
+          />
+        </Row>
+        <Row
+          id="auto-continue-interrupted"
+          feedback={feedback("auto-continue-interrupted")}
+          label={t("Automatically continue interrupted turns")}
+          modified={
+            autoContinue !== AUTO_CONTINUE_INTERRUPTED_DEFAULT &&
+            !pending("auto-continue-interrupted")
+          }
+          onReset={() => onAutoContinue(AUTO_CONTINUE_INTERRUPTED_DEFAULT)}
+          info={
+            <InfoPopover className="shrink-0">
+              <p>
+                {t(
+                  "When {p0} quit in the middle of a turn and the transcript shows it was cut off, send Continue at the next launch. Turns that finished or are still running are never continued, and nothing is sent when you have queued messages. When off, the chat shows an Interrupted - Continue action instead.",
+                  { p0: PRODUCT_IDENTITY.displayName },
+                )}
+              </p>
+            </InfoPopover>
+          }
+        >
+          <Toggle
+            label={t("Automatically continue interrupted turns")}
+            on={autoContinue}
+            onChange={onAutoContinue}
+            disabled={pending("auto-continue-interrupted")}
+          />
+        </Row>
+        <HelperModelsSettings />
+        <Row
+          id="import-history"
+          label={t("Conversations from other coding agents")}
+          description={t(
+            "Bring in local conversations from Claude Code, Codex, Cursor, Grok, OpenCode, Pi, omp, Hermes, Antigravity and OpenClaw.",
+          )}
+        >
+          <Button
+            size="sm"
+            onClick={() => window.dispatchEvent(new Event(OPEN_SESSION_IMPORT_EVENT))}
+          >
+            {t("Import history")}
+          </Button>
+        </Row>
+      </Group>
+      <Group title={t("Limits")}>
+        <Row
           id="resume-at-reset"
           feedback={feedback("resume-at-reset")}
           label={t("Resume at reset")}
@@ -236,77 +309,6 @@ export function ChatPage() {
             disabled={pending("usage-limit-failover")}
           />
         </Row>
-        <Row
-          id="auto-continue-interrupted"
-          feedback={feedback("auto-continue-interrupted")}
-          label={t("Automatically continue interrupted turns")}
-          modified={
-            autoContinue !== AUTO_CONTINUE_INTERRUPTED_DEFAULT &&
-            !pending("auto-continue-interrupted")
-          }
-          onReset={() => onAutoContinue(AUTO_CONTINUE_INTERRUPTED_DEFAULT)}
-          info={
-            <InfoPopover className="shrink-0">
-              <p>
-                {t(
-                  "When {p0} quit in the middle of a turn and the transcript shows it was cut off, send Continue at the next launch. Turns that finished or are still running are never continued, and nothing is sent when you have queued messages. When off, the chat shows an Interrupted - Continue action instead.",
-                  { p0: PRODUCT_IDENTITY.displayName },
-                )}
-              </p>
-            </InfoPopover>
-          }
-        >
-          <Toggle
-            label={t("Automatically continue interrupted turns")}
-            on={autoContinue}
-            onChange={onAutoContinue}
-            disabled={pending("auto-continue-interrupted")}
-          />
-        </Row>
-        <Row
-          id="model-controls"
-          feedback={feedback("model-controls")}
-          label={t("Extras summary")}
-          modified={modelControls !== MODEL_CONTROLS_DEFAULT && !pending("model-controls")}
-          onReset={() => onModelControls(MODEL_CONTROLS_DEFAULT)}
-          description={t("Choose whether Extras also shows your active options.")}
-        >
-          <Segmented
-            label={t("Extras summary")}
-            value={modelControls}
-            options={[
-              {
-                value: "menu",
-                get label() {
-                  return t("Compact");
-                },
-              },
-              {
-                value: "beside",
-                get label() {
-                  return t("Show active choices");
-                },
-              },
-            ]}
-            onChange={(value) => onModelControls(value as ModelControls)}
-            disabled={pending("model-controls")}
-          />
-        </Row>
-        <Row
-          id="import-history"
-          label={t("Conversations from other coding agents")}
-          description={t(
-            "Bring in local conversations from Claude Code, Codex, Cursor, Grok, OpenCode, Pi, omp, Hermes, Antigravity and OpenClaw.",
-          )}
-        >
-          <Button onClick={() => window.dispatchEvent(new Event(OPEN_SESSION_IMPORT_EVENT))}>
-            {t("Import history")}
-          </Button>
-        </Row>
-      </Group>
-
-      <Group title={t("Helper models")}>
-        <HelperModelsSettings />
       </Group>
       <TemplatesSettings />
     </div>

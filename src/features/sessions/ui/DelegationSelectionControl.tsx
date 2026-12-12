@@ -58,8 +58,8 @@ function wireValue(setting: ModelSetting, next: "auto" | "off" | string[]): stri
 /**
  * Subagents or image models: Automatic, Custom or Off, and while Custom every chosen model in
  * view. Subagents list their models with an Add model picker; image models, a short fixed set,
- * show as a checklist. Choosing Custom stores nothing until a model is picked; removing the last
- * model turns the choice Off.
+ * show as a checklist. Choosing Custom stores nothing until a model is picked and opens the Add
+ * model picker at once; removing the last model turns the choice Off.
  */
 export function DelegationSelectionControl({
   setting,
@@ -91,7 +91,7 @@ export function DelegationSelectionControl({
   };
   return (
     <div
-      className={`flex ${mode === "custom" ? "w-160 max-w-full" : "w-full"} min-w-0 flex-col items-end gap-1`}
+      className={`flex ${mode === "custom" ? "w-160 max-w-full @min-[28rem]/settings-row:flex-row @min-[28rem]/settings-row:flex-wrap @min-[28rem]/settings-row:items-center @min-[28rem]/settings-row:justify-end" : "w-full"} min-w-0 flex-col items-end gap-2`}
     >
       <SegmentedControl
         label={name}
@@ -133,6 +133,8 @@ export function DelegationSelectionControl({
               label={name}
               selected={picked}
               limit={DELEGATION_LIMITS.subagentModels}
+              // Choosing Custom with nothing picked goes straight to the picker: one click, not two.
+              openOnMount={pickingCustom && picked.length === 0}
               disabled={disabled}
               disabledReason={disabledReason}
               onChange={commit}

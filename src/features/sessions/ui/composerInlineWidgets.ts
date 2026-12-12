@@ -33,6 +33,10 @@ const iconPaths = {
   quote: "M4 7h6v7l-3 3m7-10h6v7l-3 3",
   "file-comment": "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z",
   terminal: "m4 17 6-5-6-5m8 12h8",
+  device: "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z m5 16h.01",
+  logs: "M6 3h8l4 4v13H6z M14 3v5h4 M9 12h6m-6 4h4",
+  browser:
+    "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20z M2 12h20 M12 2a15 15 0 0 1 0 20 M12 2a15 15 0 0 0 0 20",
 };
 
 function icon(document: Document, path: keyof typeof iconPaths) {
@@ -53,12 +57,16 @@ function referenceIcon(ref: InlineReference): keyof typeof iconPaths {
     case "file-comment":
     case "terminal":
       return ref.kind;
+    case "tool":
+      if (ref.tone === "device" || ref.tone === "logs" || ref.tone === "browser") return ref.tone;
+      return "logs";
     case "url":
       return "link";
     case "file":
     case "mcp":
       return "code";
     case "attachment":
+      if (ref.tone === "browser") return "browser";
       if (ref.tone === "image") return "image";
       if (/\.json$/i.test(ref.label)) return "json";
       if (/\.(?:csv|tsv|xlsx?)$/i.test(ref.label)) return "spreadsheet";

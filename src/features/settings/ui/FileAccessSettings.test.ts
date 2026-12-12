@@ -27,8 +27,9 @@ const container = document.createElement("div");
 // The information button precedes the action, so find the action by its name.
 const changeButton = () =>
   [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent?.trim() === "Change file access…",
+    (button) => button.textContent?.trim() === "Manage",
   )!;
+const statusBadge = () => container.querySelector<HTMLElement>("[data-variant='label']");
 let root = createRoot(container);
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -41,9 +42,13 @@ it("shows saved access and reflects a native downgrade", async () => {
   await act(async () => root.render(createElement(FileAccessSettings)));
   expect(getFileAccessMode).toHaveBeenCalledOnce();
   expect(container.textContent).toContain("All files allowed");
+  expect(statusBadge()?.dataset.size).toBe("sm");
+  expect(statusBadge()?.dataset.tone).toBe("success");
+  expect(changeButton().dataset.buttonSize).toBe("sm");
   await act(async () => changeButton().click());
   expect(configureFileAccess).toHaveBeenCalledWith(true);
   expect(container.textContent).toContain("Selected folders only");
+  expect(statusBadge()?.dataset.tone).toBe("info");
 });
 
 it("keeps the saved status and offers retry when native consent fails", async () => {
@@ -76,10 +81,9 @@ it("reports unavailable status after an initial read failure without implying co
     "Could not read file access status. Retry to check current access.",
   );
   expect(container.textContent).not.toContain("Could not confirm the file access operation.");
-  const change = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent?.trim() === "Change file access…",
-  )!;
+  const change = changeButton();
   expect(change.getAttribute("aria-disabled")).toBe("true");
+  expect(statusBadge()?.dataset.tone).toBe("neutral");
   const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent?.trim() === "Retry",
   )!;
@@ -147,9 +151,7 @@ it("ignores a read that finishes after the surface closed", async () => {
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   await act(async () => root.render(createElement(FileAccessSettings)));
   // The loading notice is delayed, so the pending read shows as a locked action.
-  const change = [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Change file access"),
-  )!;
+  const change = changeButton();
   expect(change.getAttribute("aria-disabled")).toBe("true");
   await act(async () => root.unmount());
   await act(async () => finish("all-files"));

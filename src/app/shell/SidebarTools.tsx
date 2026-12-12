@@ -22,6 +22,7 @@ import {
   VoiceRoom,
 } from "../../shared/ui/icons";
 import type { ToolId } from "../model/toolWindows";
+import { preloadToolSurface } from "../workspace/surfaces/lazySurfaces";
 import { RailToolGroup, type RailTool } from "./RailToolGroup";
 
 type SidebarTool = Omit<RailTool, "id" | "icon"> & {
@@ -143,7 +144,12 @@ export function useSidebarTools({
       onSelect: () => openAssistantRoom(),
     },
   ];
-  return tools.filter((tool) => tool.available);
+  return tools
+    .filter((tool) => tool.available)
+    .map((tool) => ({
+      ...tool,
+      onIntent: tool.onSelect && !tool.active ? () => preloadToolSurface(tool.id) : undefined,
+    }));
 }
 
 export function countVisibleSidebarTools(toolCount: number, slots: number): number {
@@ -195,7 +201,7 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
     kind: "item",
     id: tool.id,
     label: tool.dot ? t("Inbox, new items") : tool.label,
-    icon: <Icon className="icon-sm" strokeWidth={1.75} />,
+    icon: <Icon className="icon-sm" strokeWidth={1.5} />,
     shortcut: tool.shortcut ?? undefined,
     checked: tool.active || undefined,
     selectionRole: "radio",
@@ -220,7 +226,7 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
         label={label}
         tools={visible.map(({ icon: Icon, ...tool }) => ({
           ...tool,
-          icon: <Icon className="icon-sm" strokeWidth={1.75} />,
+          icon: <Icon className="icon-md" strokeWidth={1.5} />,
         }))}
         overflow={
           <Button
@@ -245,7 +251,7 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
             }
             onClick={() => setOpen(!open)}
           >
-            <MoreHorizontal className="icon-sm" />
+            <MoreHorizontal className="icon-md" strokeWidth={1.5} />
           </Button>
         }
       />

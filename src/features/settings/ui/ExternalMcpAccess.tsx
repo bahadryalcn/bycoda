@@ -2,16 +2,16 @@ import { ActionHost } from "../../../shared/ui/ActionHost";
 import { Text } from "../../../shared/ui/Text";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { Group, Select, SettingsFeedback } from "../../../shared/ui/settings";
+import { Group, Row, Select, SettingsFeedback } from "../../../shared/ui/settings";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
+import { Code } from "../../../shared/ui/Code";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
 import { TextField } from "../../../shared/ui/TextField";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
@@ -19,12 +19,14 @@ import { SearchInput } from "../../../shared/ui/SearchInput";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Popover } from "../../../shared/ui/Popover";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { CircleHelp, RefreshCw } from "../../../shared/ui/icons";
 import { remoteRequest } from "../../connections/public/connections";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import type { HostProject, RemoteMachine } from "../../connections";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import styles from "./ExternalMcpAccess.module.css";
+import "./SettingsCollection.css";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import {
   mcpGroupLabel,
@@ -195,8 +197,10 @@ function CreateToken({
       size="sm"
       footer={
         secret ? (
-          <ModalActions start={<CopyButton text={secret} label={t("Copy token")} />}>
+          <ModalActions start={<CopyButton size="sm" text={secret} label={t("Copy token")} />}>
             <Button
+              variant="primary"
+              size="sm"
               onClick={() => {
                 setSecret(null);
                 onClose();
@@ -207,11 +211,12 @@ function CreateToken({
           </ModalActions>
         ) : (
           <ModalActions>
-            <Button disabled={busy} onClick={onClose}>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
               {t("Cancel")}
             </Button>
             <Button
               variant="primary"
+              size="sm"
               type="submit"
               form={formId}
               loading={busy}
@@ -454,16 +459,18 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
           <Button
             ref={info}
             variant="ghost"
+            size="sm"
             iconOnly
             label={t("MCP connection examples")}
             aria-expanded={help}
             aria-haspopup="dialog"
             onClick={() => setHelp(!help)}
           >
-            <CircleHelp className="icon-sm" strokeWidth={1.75} />
+            <CircleHelp className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             variant="ghost"
+            size="sm"
             iconOnly
             label={t("Refresh tokens")}
             loading={loading && Boolean(data) && !errorTitle}
@@ -471,10 +478,11 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
             disabledReason={t("Wait for the current operation to finish")}
             onClick={() => void refresh()}
           >
-            <RefreshCw className="icon-sm" strokeWidth={1.75} />
+            <RefreshCw className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
-            variant="primary"
+            variant="secondary"
+            size="sm"
             disabled={!data?.projects.length || loading || !!errorTitle || revoking !== null}
             disabledReason={
               !data?.projects.length && !loading && !errorTitle
@@ -499,8 +507,27 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
         </SettingsFeedback>
       )}
       {loading && !data && (
-        <SettingsFeedback state="loading">{t("Loading tokens…")}</SettingsFeedback>
+        <div className="px-3.5 py-2.5">
+          <SkeletonList
+            rows={3}
+            lines={2}
+            trailing="control"
+            density="comfortable"
+            seed={4}
+            label={t("Loading tokens…")}
+          />
+        </div>
       )}
+      {data ? (
+        <Row label={t("Address")} info={t("This address connects to bycoda on this computer.")}>
+          <div className={styles.actions}>
+            <Code size="caption" className="min-w-0 break-all">
+              {endpoint}
+            </Code>
+            <CopyButton iconOnly size="sm" text={endpoint} label={t("Copy address")} />
+          </div>
+        </Row>
+      ) : null}
       {data ? (
         <ExternalMcpRemoteAccess
           machine={data.machine}
@@ -540,7 +567,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
                 { value: "revoked", label: t("Revoked") },
               ]}
             />
-            {data ? (
+            {data && (query.trim() || filter !== "all") ? (
               <InlineMessage
                 tone="neutral"
                 icon={null}
@@ -580,69 +607,80 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
         />
       ) : null}
       <ScrollArea axis="both" gutter="stable" className="grid max-h-80 empty:hidden">
-        {shownTokens.map((grant) => (
-          <ActionHost key={grant.id} variant="settings" separator className={styles.row}>
-            <div className={styles.identity}>
-              <span>{grant.name || t("Unnamed MCP client")}</span>
-              {grant.oauth ? (
-                <Text size="caption" tone="secondary" leading="inherit">
-                  {t("OAuth client")} · {t("Returns to {p0}", { p0: grant.oauth.redirectHost })}
+        {shownTokens.map((grant) => {
+          const status = grantStatus(grant, now);
+          return (
+            <ActionHost
+              key={grant.id}
+              variant="settings"
+              separator
+              className={`settings-collection-row ${styles.row}`}
+            >
+              <div className={styles.identity}>
+                <div className={styles.titleLine}>
+                  <Text as="span" size="secondary" weight="medium" tone="primary" truncate>
+                    {grant.name || t("Unnamed MCP client")}
+                  </Text>
+                  {status !== "active" ? (
+                    <Badge size="sm" tone={status === "revoked" ? "danger" : "warning"}>
+                      {status === "revoked" ? t("Revoked") : t("Expired")}
+                    </Badge>
+                  ) : null}
+                </div>
+                <Text as="p" size="caption" tone="secondary" leading="normal">
+                  {data?.projects.find((p) => p.id === grant.projectId)?.name ?? grant.projectId}
+                  {grant.oauth ? (
+                    <>
+                      {" · "}
+                      <span>{`${t("OAuth client")} · ${t("Returns to {p0}", { p0: grant.oauth.redirectHost })}`}</span>
+                    </>
+                  ) : null}
+                  {status !== "revoked" ? (
+                    <>
+                      {" · "}
+                      {t("Expires {p0}", {
+                        p0: format.formatDate(grant.expiresAt, {
+                          dateStyle: "medium",
+                          timeStyle: "short",
+                        }),
+                      })}
+                    </>
+                  ) : null}
                 </Text>
-              ) : null}
-              <Text size="caption" tone="secondary" leading="inherit">
-                {data?.projects.find((p) => p.id === grant.projectId)?.name ?? grant.projectId}{" "}
-                <Badge
-                  tone={
-                    { revoked: "danger", expired: "warning", active: "success" }[
-                      grantStatus(grant, now)
-                    ] as "danger" | "warning" | "success"
-                  }
-                >
-                  {
-                    { revoked: t("Revoked"), expired: t("Expired"), active: t("Active") }[
-                      grantStatus(grant, now)
-                    ]
-                  }
-                </Badge>
-              </Text>
-              <Text size="caption" tone="secondary" leading="inherit">
-                {t("Expires")}:{" "}
-                {format.formatDate(grant.expiresAt, { dateStyle: "medium", timeStyle: "short" })}
-              </Text>
-              <section>
-                <SectionLabel as="h3">{t("Scopes")}</SectionLabel>
-                <div className="flex flex-wrap gap-1.5">
+                <div role="group" aria-label={t("Scopes")} className={styles.scopes}>
                   {Object.entries(grant.scopes).map(([group, modes]) => {
                     const permissions = modes
                       .map((mode) => (mode === "read" ? t("Read") : t("Write")))
                       .join(", ");
-                    const scope = `${mcpGroupLabel(group)}: ${permissions}`;
                     return (
-                      <Badge key={group} size="xs">
-                        {scope}
+                      <Badge key={group} size="sm">
+                        {`${mcpGroupLabel(group)}: ${permissions}`}
                       </Badge>
                     );
                   })}
                 </div>
-              </section>
-            </div>
-            {grant.revokedAt === undefined && (
-              <ConfirmMorph
-                label={t("Revoke token")}
-                prompt={t('Revoke token "{p0}"? Connected clients will lose access immediately.', {
-                  p0: grant.name || t("Unnamed MCP client"),
-                })}
-                tone="danger"
-                confirmMode="press"
-                confirmLabel={t("Revoke token")}
-                pendingLabel={t("Revoking…")}
-                doneLabel={t("Revoked")}
-                disabled={loading || (revoking !== null && revoking !== grant.id)}
-                onConfirm={() => revoke(grant)}
-              />
-            )}
-          </ActionHost>
-        ))}
+              </div>
+              {grant.revokedAt === undefined && (
+                <ConfirmMorph
+                  label={t("Revoke token")}
+                  prompt={t(
+                    'Revoke token "{p0}"? Connected clients will lose access immediately.',
+                    {
+                      p0: grant.name || t("Unnamed MCP client"),
+                    },
+                  )}
+                  tone="danger"
+                  confirmMode="press"
+                  confirmLabel={t("Revoke token")}
+                  pendingLabel={t("Revoking…")}
+                  doneLabel={t("Revoked")}
+                  disabled={loading || (revoking !== null && revoking !== grant.id)}
+                  onConfirm={() => revoke(grant)}
+                />
+              )}
+            </ActionHost>
+          );
+        })}
       </ScrollArea>
       {help && (
         <Popover
@@ -657,13 +695,12 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
             <div className={styles.help}>
               <p>
                 {t(
-                  "Set BYCODA_MCP_TOKEN in the client environment, then restart the client. Keep it out of URLs and configuration files.",
+                  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.",
                 )}
               </p>
-              <p>{t("This address connects to bycoda on this computer.")}</p>
               <p>
                 {t(
-                  "Clients that support OAuth need only the address: approve their request here with the code the browser shows.",
+                  "Set BYCODA_MCP_TOKEN in the client environment, then restart the client. Keep it out of URLs and configuration files.",
                 )}
               </p>
               <Text as="strong" size="inherit" tone="inherit" weight="medium">
@@ -672,14 +709,14 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
               <OutputBlock frame="filled" scroll>
                 {examples.claude}
               </OutputBlock>
-              <CopyButton text={examples.claude} label={t("Copy Claude Code example")} />
+              <CopyButton size="sm" text={examples.claude} label={t("Copy Claude Code example")} />
               <Text as="strong" size="inherit" tone="inherit" weight="medium">
                 Codex · config.toml
               </Text>
               <OutputBlock frame="filled" scroll>
                 {examples.codex}
               </OutputBlock>
-              <CopyButton text={examples.codex} label={t("Copy Codex example")} />
+              <CopyButton size="sm" text={examples.codex} label={t("Copy Codex example")} />
             </div>
           </Text>
         </Popover>

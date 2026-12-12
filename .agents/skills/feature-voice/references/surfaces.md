@@ -17,6 +17,9 @@ Repository-relative owners; follow entry points and adjacent tests, not a file i
 - Global tool dispatch: [voice management](../../feature-voice-management/SKILL.md)
   owns the bridge; `host/conversation/` and native relay enforce exact desktop approval.
   Runtime logs, Social and session authority keep their domain owners.
+- Windows dictation: `dictationShortcut.ts` routes the saved key to a composer or
+  `dictationIslandHost.ts`. The native adapter in `src-tauri/src/voice/` keeps the
+  indicator separate from the companion and binds external insertion to one field.
 - Native adapters: `src-tauri/src/` owns presence, privacy_settings, voice_overlay,
   voice_generation_retirement and remote dispatch. Overlay bootstrap belongs to
   `apps/desktop/src/`; native window adapters retain lifecycle authority.

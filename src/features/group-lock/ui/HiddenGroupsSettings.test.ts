@@ -10,6 +10,7 @@ import { GroupLockSettings, type GroupLockControls } from "./GroupLockSettings";
 
 const writes = vi.hoisted(() => ({
   relock: vi.fn(),
+  lockable: null as null | ((id: string) => Promise<boolean>),
   restore: null as null | ((id: string, temporary: boolean) => Promise<boolean>),
 }));
 vi.mock("../model/groupLock", async (original) => {
@@ -17,6 +18,8 @@ vi.mock("../model/groupLock", async (original) => {
   return {
     ...model,
     setRelockOnLaunch: writes.relock,
+    makeGroupLockable: (id: string) =>
+      writes.lockable ? writes.lockable(id) : model.makeGroupLockable(id),
     restoreHiddenGroup: (id: string, temporary: boolean) =>
       writes.restore ? writes.restore(id, temporary) : model.restoreHiddenGroup(id, temporary),
   };
@@ -25,8 +28,19 @@ vi.mock("../model/groupLock", async (original) => {
 const controls: GroupLockControls = {
   Group: ({ id, title, description, children }) =>
     createElement("section", { id }, title, description, children),
-  Row: ({ label, description, children, feedback }) =>
-    createElement("div", null, label, description, children, feedback),
+  Row: ({ id, label, description, children, feedback, dependsOn, disabled }) =>
+    createElement(
+      "div",
+      {
+        id,
+        "data-dependent": dependsOn !== undefined ? "true" : undefined,
+        "data-disabled": disabled ? "true" : undefined,
+      },
+      label,
+      description,
+      createElement("div", { className: "settings-row-control" }, children),
+      feedback ? createElement("div", { className: "settings-row-feedback" }, feedback) : null,
+    ),
   Toggle: ({ label, on, onChange, disabled }) =>
     createElement("button", {
       disabled,
@@ -41,6 +55,7 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("crypto", webcrypto);
   writes.relock.mockReset().mockResolvedValue(true);
+  writes.lockable = null;
   writes.restore = null;
   localStorage.clear();
   window.dispatchEvent(new StorageEvent("storage", { key: null }));
@@ -169,6 +184,7 @@ it("shows complete long management identity only after hidden-group authorizatio
 });
 
 it("disables only the preference with a pending write and retains local retry feedback", async () => {
+  await setLockPassword("correct-password");
   let finish!: (saved: boolean) => void;
   writes.relock.mockImplementationOnce(
     () =>
@@ -190,9 +206,44 @@ it("disables only the preference with a pending write and retains local retry fe
   expect(idle.disabled).toBe(false);
   await act(async () => relock.click());
   expect(writes.relock).toHaveBeenCalledOnce();
-  await vi.waitFor(() => expect(container.textContent).toContain("Saving…"));
+  await vi.waitFor(() =>
+    expect(
+      container
+        .querySelector("#group-lock-startup .settings-row-control")
+        ?.textContent?.includes("Saving…"),
+    ).toBe(true),
+  );
+  expect(
+    container.querySelector("#group-lock-startup .settings-row-feedback")?.textContent ?? "",
+  ).not.toContain("Saving…");
   await act(async () => finish(false));
   expect(relock.disabled).toBe(false);
   expect(container.textContent).toContain("Applied in this window, but not saved.");
   expect(button("Retry")).toBeDefined();
+});
+
+it("renders Saving inline beside group protection toggle without dependsOn indent", async () => {
+  saveProjectGroups([
+    { id: "secret", name: "My secret project group", collapsed: false },
+    { id: "firisbe", name: "Firisbe", collapsed: false },
+  ]);
+  await setLockPassword("correct-password");
+  let finishLockable!: (saved: boolean) => void;
+  writes.lockable = () =>
+    new Promise<boolean>((resolve) => {
+      finishLockable = resolve;
+    });
+  await act(async () => root.render(createElement(GroupLockSettings, { controls })));
+  expect(container.querySelector("#group-lock-startup")?.hasAttribute("data-dependent")).toBe(
+    false,
+  );
+  const toggle = container.querySelector<HTMLButtonElement>('[aria-label="Firisbe is lockable"]')!;
+  await act(async () => toggle.click());
+  await vi.waitFor(() =>
+    expect(container.querySelector(".privacy-group-toggle")?.textContent?.includes("Saving…")).toBe(
+      true,
+    ),
+  );
+  expect(container.querySelector(".privacy-save-feedback")).toBeNull();
+  await act(async () => finishLockable(true));
 });

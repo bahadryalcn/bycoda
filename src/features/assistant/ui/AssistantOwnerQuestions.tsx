@@ -1,5 +1,5 @@
 import { describeRemoteError } from "../../connections/public/remoteFailure";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -435,9 +435,23 @@ function OwnerQuestionCard({
           }}
         />
       ) : (
-        <LoadingText delay={false} className={styles.status}>
-          {t("Loading…")}
-        </LoadingText>
+        <Skeleton
+          label={t("Loading…")}
+          className={styles.status}
+          placeholder={
+            <div className="grid w-full gap-3">
+              <SkeletonBar width="55%" height="0.875rem" />
+              <div className="grid gap-2">
+                <SkeletonBar width="100%" height="var(--ui-control-height-compact)" />
+                <SkeletonBar width="100%" height="var(--ui-control-height-compact)" />
+              </div>
+              <div className="flex justify-end gap-2">
+                <SkeletonBar width="4.5rem" height="var(--ui-control-height-compact)" />
+                <SkeletonBar width="5.5rem" height="var(--ui-control-height-compact)" />
+              </div>
+            </div>
+          }
+        />
       )}
       {problem && (!ready || snoozed || stale) ? (
         <InlineError details={problem.details}>{problem.message}</InlineError>

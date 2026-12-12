@@ -12,6 +12,7 @@ import {
 import { userBlockRecall } from "../../src/features/sessions/model/editLastTurn";
 import { executionUserIndex } from "../../src/features/sessions/model/executionTurn";
 import type { Block } from "../../src/features/sessions/model/session";
+import { currentWorkFiles } from "../attachments/work-attachments";
 import { isSessionErrorBlock } from "../../src/features/sessions/model/sessionIssue";
 import {
   isOwnerStopNotice,
@@ -109,7 +110,13 @@ export function createOwnerCrews(ports: {
   files(cwd: string): Promise<readonly string[]>;
   delegate(
     target: CrewMentionTarget,
-    input: { projectId: string; sessionId: string; prompt: string; requestId: string },
+    input: {
+      projectId: string;
+      sessionId: string;
+      prompt: string;
+      requestId: string;
+      attachments?: ReturnType<typeof currentWorkFiles>;
+    },
   ): Promise<CrewStart>;
   notify?(sessionId: string, text: string): void;
 }): MessageReferences["crews"] {
@@ -173,7 +180,11 @@ export function createOwnerCrews(ports: {
           .digest("hex")
           .slice(0, 40)}`;
         try {
+          const source = blocks.findLast(
+            (block) => block.role === "user" && (block.ownerMessageId ?? block.id) === original.id,
+          );
           const started = await ports.delegate(target, {
+            ...(source?.attachments?.length ? { attachments: currentWorkFiles([source]) } : {}),
             projectId: session.projectId,
             sessionId: session.id,
             prompt,

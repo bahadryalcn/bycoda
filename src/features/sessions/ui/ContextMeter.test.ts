@@ -288,9 +288,9 @@ it("animates only the HTML pulse box around the bolt SVG, and only while working
   expect(container.querySelector(".context-signal-frame")!.hasAttribute("data-working")).toBe(
     false,
   );
-  // At rest the ring is bare and small.
+  // At rest the ring is bare and keeps its working size, so the composer row never shifts.
   expect(container.querySelector(".context-speed-pulse")).toBeNull();
-  expect(container.querySelector(".context-signal")!.getAttribute("data-size")).toBe("sm");
+  expect(container.querySelector(".context-signal")!.getAttribute("data-size")).toBe("md");
 });
 
 it("shows the percentage in the meter's tone only from the warning ratio", async () => {

@@ -116,7 +116,7 @@ describe("accent color setting", () => {
     migrateWorkbenchPalette();
     expect(loadThemeHue()).toBe(216);
     expect(loadThemeSaturation()).toBe(24);
-    expect(loadThemeDarkLightness()).toBe(4);
+    expect(loadThemeDarkLightness()).toBe(THEME_DARK_LIGHTNESS_DEFAULT);
     expect(loadAccentColor()).toBe(ACCENT_COLOR_DEFAULT);
 
     // After migration an explicit choice matching the former palette stays put.
@@ -381,8 +381,8 @@ describe("dark theme lightness setting", () => {
   });
 
   it("defaults to the existing dark background lightness", () => {
-    expect(THEME_DARK_LIGHTNESS_DEFAULT).toBe(4);
-    expect(loadThemeDarkLightness()).toBe(4);
+    expect(THEME_DARK_LIGHTNESS_DEFAULT).toBe(7);
+    expect(loadThemeDarkLightness()).toBe(7);
   });
 
   it("persists true black and clamps overly light values", () => {

@@ -46,7 +46,7 @@ export type TerminalFontSource = (typeof TERMINAL_FONT_SOURCES)[number];
  */
 export const CANVAS_BACKGROUNDS = ["pure", "tinted"] as const;
 export type CanvasBackground = (typeof CANVAS_BACKGROUNDS)[number];
-export const CANVAS_BACKGROUND_DEFAULT: CanvasBackground = "pure";
+export const CANVAS_BACKGROUND_DEFAULT: CanvasBackground = "tinted";
 /** Reading surface behind assistant replies: a column of the reply, the whole column, or none. */
 export const TRANSCRIPT_SURFACES = APPEARANCE_CHOICES.transcriptSurface;
 export type TranscriptSurface = (typeof TRANSCRIPT_SURFACES)[number];
@@ -89,7 +89,7 @@ export function fileRefHueVars(
 export const APPEARANCE_DEFAULTS = {
   ...FILE_TONE_DEFAULTS,
   transcriptFileRefs: "plain" as FileRefStyle,
-  interfaceFont: "System",
+  interfaceFont: "Inter",
   interfaceTextSize: APPEARANCE_RANGES.interfaceTextSize.default,
   textColor: TEXT_COLOR_DEFAULT,
   textColorCustom: TEXT_COLOR_CUSTOM_DEFAULT,
@@ -106,7 +106,7 @@ export const APPEARANCE_DEFAULTS = {
   surfaceContrast: 100,
   accentReadability: ACCENT_READABILITY_DEFAULT,
   canvasBackground: CANVAS_BACKGROUND_DEFAULT,
-  controlDensity: "compact",
+  controlDensity: "comfortable",
   chatWidth: "comfortable",
   userMessageOpacity: 42,
   transcriptSurface: "reply",
@@ -220,7 +220,13 @@ export function normalizeAppearancePreferences(
 ): AppearancePreferences {
   const value = { ...input, ...transcriptFieldsFromLegacy(input) };
   return {
-    interfaceFont: normalizeFontPreference(value.interfaceFont),
+    interfaceFont:
+      typeof value.interfaceFont !== "string" || !value.interfaceFont.trim()
+        ? APPEARANCE_DEFAULTS.interfaceFont
+        : normalizeFontPreference(value.interfaceFont) === "System" &&
+            value.interfaceFont.trim().toLowerCase() !== "system"
+          ? APPEARANCE_DEFAULTS.interfaceFont
+          : normalizeFontPreference(value.interfaceFont),
     interfaceTextSize: inRange(
       "interfaceTextSize",
       value.interfaceTextSize,
@@ -278,12 +284,12 @@ export function normalizeAppearancePreferences(
     accentReadability: isAccentReadability(value.accentReadability)
       ? value.accentReadability
       : ACCENT_READABILITY_DEFAULT,
-    // Only an explicit "tinted" opts out; records without the field resolve to the Pure default.
-    canvasBackground: value.canvasBackground === "tinted" ? "tinted" : CANVAS_BACKGROUND_DEFAULT,
+    // Only an explicit "pure" opts into pure black/white; missing values resolve to the Tinted default.
+    canvasBackground: value.canvasBackground === "pure" ? "pure" : CANVAS_BACKGROUND_DEFAULT,
     controlDensity:
-      value.controlDensity === "comfortable" || value.controlDensity === "touch"
+      value.controlDensity === "compact" || value.controlDensity === "touch"
         ? value.controlDensity
-        : "compact",
+        : APPEARANCE_DEFAULTS.controlDensity,
     chatWidth:
       value.chatWidth === "wide" || value.chatWidth === "full" ? value.chatWidth : "comfortable",
     userMessageOpacity: inRange(

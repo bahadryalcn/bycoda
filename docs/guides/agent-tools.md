@@ -74,6 +74,10 @@ Host on this computer. Agents still send nothing without your approval.
 Live view does not claim device control or start the Host. Log and server
 refreshes pause while hidden and retain their existing backoff behavior.
 
+When an agent opens a device in a coding chat, the Devices panel follows the
+selected simulator or emulator, even if a physical phone is also connected.
+An annotation in progress keeps its captured screen.
+
 The Devices tab has two switches. **Use devices** shows or removes the Devices
 tool in conversation tool views; turning it off stops nothing that is already
 running on a Host. **Agents can use devices** is stored on this computer's Host:
@@ -243,20 +247,26 @@ unmatched servers and unavailable forwarding use the project's Host Browser.
 local Host, browser profiles, automatic preview presentation, recording frame rate,
 and the default viewport, including Full HD (1920 × 1080). **Browser panel frame rate** sets
 the Host Browser's maximum live stream rate, up to 60 fps. The rate you see depends
-on the page, machine and connection. A preview can
-request its own visibility, and a recording can request its own supported frame
+on the page, machine and connection. With **Auto-show browser preview** on, the
+coding agent's shared page appears even if the agent requests a hidden preview.
+Turn it off to show only explicitly requested previews. Private `headless.page`
+checks use a separate browser and do not stream to this panel.
+A recording can request its own supported frame
 rate. Browser recordings default to 10 frames per second.
 
 Use **Import browser profile** to choose an installed browser profile (Chrome, Edge,
-Brave, Vivaldi, Opera, Chromium, Helium, Firefox or Zen). The row shows your default
-browser, and its profile is preselected. Bycoda copies the profile's cookie files to a
+Brave, Vivaldi, Opera, Chromium, Helium, Firefox or Zen). The picker preselects your
+default browser's profile. Bycoda copies the profile's cookie files to a
 temporary folder, lets the browser itself decrypt them in a hidden run, and stores
 the cookies on the computer; the temporary copy is deleted. Close the source browser
 first, because an open browser can lock its cookie file. On Windows, Chrome, Edge,
 Brave and some other Chromium browsers may protect cookies with app-bound encryption.
-To import a protected Chromium profile directly, open its remote debugging page
+For a protected profile, the picker keeps your selection. Choose **Sign in to create
+a profile** for a separate sign-in window. **Open settings** asks the selected browser
+to show its remote debugging page without changing permissions. If it does not open,
+use **Copy URL** and paste it into that browser. Its remote debugging page
 (`chrome://inspect/#remote-debugging`, `edge://inspect/#remote-debugging` or
-`brave://inspect/#remote-debugging`), enable remote debugging, keep the browser open,
+`brave://inspect/#remote-debugging`) lets you enable remote debugging. Keep the browser open,
 run **Import** (or **Retry**), and approve the browser's prompt; Bycoda reads the
 decrypted cookies over local DevTools without copying locked profile files. Firefox and Zen cookies
 import directly. **From file…** in the same dialog imports a Playwright storage-state
@@ -752,9 +762,11 @@ Older Claude and Codex delegation selections without an account refer to the fix
 Default account. The picker recognizes these selections without changing their
 stored account or switching them to the conversation's current account.
 
-Host advisors and subagents appear in their parent's activity dock, including finished
-runs of the current turn and runs still working from earlier turns. Runs that finished in
-an earlier turn stay in the transcript cards and the subagent history menu. Each dock row places a larger status mark beside its title: working bars,
+The activity dock lists the current turn's advisors and background commands alongside
+the session's subagents. While the parent works, provider icons show running subagents.
+Those waiting for input have a separate count. Outcome counts include completed runs
+from earlier turns in the list. Advisors are listed but never counted.
+Each dock row places a larger status mark beside its title: working bars,
 a success check, a failure cross, a stop square or an interruption alert.
 They do not appear in conversation lists, search results or workspace tabs.
 Every conversation, parent and child, runs on its Host, and child runs keep their

@@ -10,12 +10,16 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { FilterTrigger } from "../../../shared/ui/FilterTrigger";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Sash } from "../../../shared/ui/Sash";
 import { SearchInput, SearchInputGroup } from "../../../shared/ui/SearchInput";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Select } from "../../../shared/ui/Select";
+import { Text } from "../../../shared/ui/Text";
+import { Tooltip } from "../../../shared/ui/Tooltip";
+import { MessageThreadListSkeleton } from "./MessagingSkeletons";
 import { ChevronLeft, RefreshCw, Search, Settings } from "../../../shared/ui/icons";
 import { useMessageThreads } from "../hooks/useMessageThreads";
+import { useMailboxWatch } from "../hooks/useMailboxWatch";
 import { useWindowActive } from "../hooks/useWindowActive";
 import {
   DEFAULT_MESSAGE_FILTERS,
@@ -38,6 +42,15 @@ import { MessageThreadList } from "./MessageThreadList";
 import { MessageThreadView } from "./MessageThreadView";
 import { MessagesFilterMenu } from "./MessagesFilterMenu";
 import { MailComposeAction } from "./MailComposeAction";
+import { MessagingProviderMark } from "./MessagingProviderMark";
+import {
+  filterSlackThreads,
+  formatSlackWorkspaceLabel,
+  isSlackSetupError,
+  orderSlackThreads,
+  slackWorkspaceShortLabel,
+  type SlackScopeFilter,
+} from "./slackPresentation";
 
 const MIN_WIDTH = 240;
 const MAX_WIDTH = 420;
@@ -73,15 +86,39 @@ export function MessagesPanel({
     null,
     "view",
   );
+  const [slackWorkspaceId, setSlackWorkspaceId] = useRetainedState<string | null>(
+    "inbox:messages:slack:workspace",
+    null,
+    "view",
+  );
+  const isSlack = provider === "slack";
   const mailbox =
     provider === "email" ? accounts.find((account) => account.id === mailboxId) : undefined;
-  const selectedMailboxId = mailbox?.id ?? null;
-  const shownAccounts = mailbox ? [mailbox] : accounts;
-  const stateKey = mailbox ? `${serviceKey}:mailbox:${mailbox.id}` : serviceKey;
+  const slackWorkspace = isSlack
+    ? accounts.find((account) => account.id === slackWorkspaceId)
+    : undefined;
+  const scopedAccount = mailbox ?? slackWorkspace;
+  const selectedAccountId = scopedAccount?.id ?? null;
+  const shownAccounts = scopedAccount ? [scopedAccount] : accounts;
+  const stateKey = mailbox
+    ? `${serviceKey}:mailbox:${mailbox.id}`
+    : slackWorkspace
+      ? `${serviceKey}:workspace:${slackWorkspace.id}`
+      : serviceKey;
   const openSettings = () => openMessagingSettings(provider);
   const { threads, failures, loading, loaded, refresh, refreshAccounts, patchThread } =
-    useMessageThreads(allAccounts, provider, active, selectedMailboxId);
+    useMessageThreads(allAccounts, provider, active, selectedAccountId);
+  useMailboxWatch(
+    accounts,
+    active && loaded && provider === "email",
+    mailbox?.id ?? null,
+    refreshAccounts,
+  );
   const [search, setSearch] = useRetainedState(`${stateKey}:search`, "");
+  const [slackScope, setSlackScope] = useRetainedState<SlackScopeFilter>(
+    `${stateKey}:slack-kind`,
+    "all",
+  );
   // Deferred with its scope so a switch never applies another mailbox's search.
   const query = useMemo(() => ({ stateKey, search }), [stateKey, search]);
   const deferredQuery = useDeferredValue(query);
@@ -114,11 +151,17 @@ export function MessagesPanel({
   });
 
   const visible = useMemo(
-    () => filterThreads(threads, filters, listSearch),
-    [threads, filters, listSearch],
+    () =>
+      isSlack
+        ? orderSlackThreads(
+            filterSlackThreads(threads, filters, listSearch, slackScope, accounts),
+            slackScope,
+          )
+        : filterThreads(threads, filters, listSearch),
+    [isSlack, threads, filters, listSearch, slackScope, accounts],
   );
   const filterCount = messageFilterCount(filters);
-  const narrowed = filterCount > 0 || search.trim().length > 0;
+  const narrowed = filterCount > 0 || search.trim().length > 0 || (isSlack && slackScope !== "all");
   const selected =
     threads.find((thread) => threadKey(thread) === selectedKey) ??
     (selectedKey && !loaded ? null : (visible[0] ?? null));
@@ -126,8 +169,13 @@ export function MessagesPanel({
     ? accounts.find((account) => account.id === selected.accountId)
     : undefined;
   const accountLabels =
-    !selectedMailboxId && accounts.length > 1
-      ? new Map(accounts.map((account) => [account.id, account.label || account.identity]))
+    !selectedAccountId && (provider === "email" || accounts.length > 1)
+      ? new Map(
+          accounts.map((account) => [
+            account.id,
+            isSlack ? slackWorkspaceShortLabel(account) : account.label || account.identity,
+          ]),
+        )
       : null;
   const disconnected = shownAccounts.filter((account) => !account.connected);
   const connectedCount = shownAccounts.length - disconnected.length;
@@ -140,7 +188,14 @@ export function MessagesPanel({
           p0: failures[0].account.label || failures[0].account.identity,
         })
       : t("Could not refresh {p0} accounts.", { p0: String(failures.length) });
-  const showFilter = provider !== "email" || (!selectedMailboxId && accounts.length > 1);
+  const failureDetail = failures
+    .map(({ account, error }) =>
+      failures.length === 1 ? error : `${account.label || account.identity}: ${error}`,
+    )
+    .join("\n");
+  const hasSlackSetupFailure = isSlack && failures.some(({ error }) => isSlackSetupError(error));
+  const showFilter =
+    (provider !== "email" && !isSlack) || (!selectedAccountId && accounts.length > 1);
 
   const selectThread = useStableCallback((thread: MessageThread) => {
     markThreadSeen(thread);
@@ -155,7 +210,14 @@ export function MessagesPanel({
   const resetNarrowing = () => {
     setFilters(DEFAULT_MESSAGE_FILTERS);
     setSearch("");
+    if (isSlack) setSlackScope("all");
   };
+  const filteredEmptyDescription =
+    isSlack && slackScope !== "all" && filterCount === 0 && search.trim().length === 0
+      ? slackScope === "channels"
+        ? t("No channels in this workspace view.")
+        : t("No direct messages in this workspace view.")
+      : t("No conversations match these filters.");
 
   const listBody =
     connectedCount === 0 ? (
@@ -163,34 +225,70 @@ export function MessagesPanel({
         context="panel"
         illustration="connect-computer"
         title={
-          mailbox
-            ? t("{p0} is not connected.", { p0: mailbox.label || mailbox.identity })
+          scopedAccount
+            ? t("{p0} is not connected.", {
+                p0: isSlack
+                  ? slackWorkspaceShortLabel(scopedAccount)
+                  : scopedAccount.label || scopedAccount.identity,
+              })
             : provider === "email"
               ? t("No mail account connected")
               : t("No {p0} account connected", { p0: messagingSourceLabel(provider) })
         }
-        description={t("Reconnect a messaging account to read its conversations.")}
+        description={
+          isSlack
+            ? accounts.length === 0
+              ? t(
+                  "Connect a Slack workspace with browser sign-in or a bot token to read channels and direct messages.",
+                )
+              : t("Reconnect a Slack workspace in Settings to read channels and direct messages.")
+            : t("Reconnect a messaging account to read its conversations.")
+        }
         action={{ label: t("Open settings"), onClick: openSettings }}
       />
     ) : threads.length === 0 && allFailed ? (
-      <FailureState
-        context="panel"
-        illustration="unreachable"
-        description={t("Could not load messages.")}
-        onRetry={retryFailed}
-        retrying={loading}
-      />
+      isSlack ? (
+        <FailureState
+          context="panel"
+          illustration="unreachable"
+          title={t("Could not load Slack conversations.")}
+          error={failureDetail}
+          action={{ label: t("Open settings"), onClick: openSettings }}
+          onRetry={retryFailed}
+          retrying={loading}
+        />
+      ) : (
+        <FailureState
+          context="panel"
+          illustration="unreachable"
+          description={t("Could not load messages.")}
+          onRetry={retryFailed}
+          retrying={loading}
+        />
+      )
     ) : threads.length === 0 && !loaded ? (
-      <LoadingText layout="fill" />
+      <MessageThreadListSkeleton mail={provider === "email"} label={t("Loading conversations…")} />
     ) : visible.length === 0 ? (
       narrowed ? (
         <EmptyState
           kind="filtered"
           context="panel"
           illustration="search-empty"
-          description={t("No conversations match these filters.")}
+          description={filteredEmptyDescription}
           onReset={resetNarrowing}
           resetLabel={t("Clear filters")}
+        />
+      ) : isSlack ? (
+        <EmptyState
+          kind="empty"
+          context="panel"
+          illustration="chat-empty"
+          title={t("No conversations yet.")}
+          description={t(
+            "Channels and direct messages appear here once your workspace has activity. If you use a bot token, invite the bot to channels with /invite.",
+          )}
+          action={{ label: t("Refresh"), onClick: refresh }}
+          secondaryAction={{ label: t("Open settings"), onClick: openSettings }}
         />
       ) : (
         <EmptyState
@@ -204,8 +302,9 @@ export function MessagesPanel({
       <MessageThreadList
         threads={visible}
         selectedKey={selected ? threadKey(selected) : null}
-        stateKey={`${stateKey}:${JSON.stringify(filters)}`}
+        stateKey={`${stateKey}:${JSON.stringify(filters)}:${isSlack ? slackScope : ""}`}
         accountLabels={accountLabels}
+        slackScope={isSlack ? slackScope : "all"}
         onSelect={selectThread}
       />
     );
@@ -221,13 +320,14 @@ export function MessagesPanel({
       >
         {sourceRow}
         {provider === "email" && accounts.length > 0 ? (
-          <div className="flex shrink-0 items-center gap-1 px-2 pt-1">
+          <div className="flex shrink-0 items-center gap-1 px-2 py-1">
             <div className="min-w-0 flex-1">
               <Select
                 label={t("Account")}
                 hideLabel
+                fieldSize="sm"
                 controlWidth="fill"
-                value={selectedMailboxId ?? ""}
+                value={mailbox?.id ?? ""}
                 options={[
                   { value: "", label: t("All mail accounts") },
                   ...accounts.map((account) => ({
@@ -244,23 +344,81 @@ export function MessagesPanel({
             <Button
               iconOnly
               variant="ghost"
+              size="sm"
               label={t("Manage messaging accounts")}
               onClick={openSettings}
+              className="shrink-0"
             >
-              <Settings className="icon-sm" strokeWidth={1.75} />
+              <Settings className="icon-sm" strokeWidth={1.5} />
             </Button>
-            <MailComposeAction accounts={accounts} preferredAccountId={selectedMailboxId} />
+            <MailComposeAction accounts={accounts} preferredAccountId={mailbox?.id ?? null} />
+          </div>
+        ) : null}
+        {isSlack && accounts.length > 0 ? (
+          <div className="flex shrink-0 items-center gap-1 px-2 py-1">
+            {accounts.length > 1 ? (
+              <div className="min-w-0 flex-1">
+                <Select
+                  label={t("Workspace")}
+                  hideLabel
+                  fieldSize="sm"
+                  controlWidth="fill"
+                  value={slackWorkspace?.id ?? ""}
+                  options={[
+                    { value: "", label: t("All workspaces") },
+                    ...accounts.map((account) => ({
+                      value: account.id,
+                      label: formatSlackWorkspaceLabel(account),
+                    })),
+                  ]}
+                  onValueChange={(id) => setSlackWorkspaceId(id || null)}
+                />
+              </div>
+            ) : (
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 px-1">
+                <MessagingProviderMark
+                  provider="slack"
+                  tone="secondary"
+                  className="block icon-sm shrink-0"
+                />
+                <Tooltip label={formatSlackWorkspaceLabel(accounts[0])} when="overflow" asChild>
+                  <Text
+                    size="secondary"
+                    tone="primary"
+                    weight="medium"
+                    truncate
+                    className="min-w-0 flex-1"
+                  >
+                    {formatSlackWorkspaceLabel(accounts[0])}
+                  </Text>
+                </Tooltip>
+              </div>
+            )}
+            <Button
+              iconOnly
+              variant="ghost"
+              size="sm"
+              label={t("Manage Slack workspaces")}
+              onClick={openSettings}
+              className="shrink-0"
+            >
+              <Settings className="icon-sm" strokeWidth={1.5} />
+            </Button>
           </div>
         ) : null}
         <div className="flex h-9 shrink-0 items-center gap-1 px-2">
           <SearchInputGroup appearance="field" className="min-w-0 flex-1">
-            <Search className="pointer-events-none icon-xs shrink-0" tone="secondary" />
+            <Search
+              className="pointer-events-none icon-sm shrink-0"
+              strokeWidth={1.5}
+              tone="secondary"
+            />
             <SearchInput
               focusOwner="group"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder={t("Filter conversations")}
-              aria-label={t("Filter conversations")}
+              placeholder={isSlack ? t("Search channels and DMs") : t("Filter conversations")}
+              aria-label={isSlack ? t("Search channels and DMs") : t("Filter conversations")}
               spellCheck={false}
               autoComplete="off"
             />
@@ -281,6 +439,7 @@ export function MessagesPanel({
             iconOnly
             label={t("Refresh messages")}
             variant="ghost"
+            size="sm"
             type="button"
             disabled={loading}
             loading={
@@ -289,14 +448,34 @@ export function MessagesPanel({
             onClick={refresh}
             className="shrink-0"
           >
-            <RefreshCw className="icon-sm" strokeWidth={1.75} />
+            <RefreshCw className="icon-sm" strokeWidth={1.5} />
           </Button>
         </div>
+        {isSlack && connectedCount > 0 && (threads.length > 0 || slackScope !== "all") ? (
+          <div className="flex shrink-0 items-center px-2 pb-1">
+            <SegmentedControl
+              size="sm"
+              label={t("Conversation type")}
+              value={slackScope}
+              onValueChange={(value) => setSlackScope(value as SlackScopeFilter)}
+              options={[
+                { value: "all", label: t("All") },
+                { value: "channels", label: t("Channels") },
+                { value: "dms", label: t("DMs"), ariaLabel: t("Direct messages") },
+              ]}
+            />
+          </div>
+        ) : null}
         {failures.length > 0 && !(threads.length === 0 && allFailed) ? (
           <div className="flex shrink-0 flex-col gap-1 px-3 py-1">
             <InlineMessage
               tone="warning"
               retry={{ onRetry: retryFailed, pending: loading }}
+              action={
+                hasSlackSetupFailure
+                  ? { label: t("Open settings"), onClick: openSettings }
+                  : undefined
+              }
               extra={
                 <ErrorDetails
                   title={failureHeadline}
@@ -340,8 +519,12 @@ export function MessagesPanel({
             "inbox-detail-back shrink-0 px-2 py-1",
           )}
         >
-          <Button variant="ghost" onClick={() => setDetailScope(null)}>
-            <ChevronLeft className="icon-sm" aria-hidden="true" />
+          <Button
+            variant="ghost"
+            size="sm"
+            startIcon={<ChevronLeft className="icon-sm" strokeWidth={1.5} />}
+            onClick={() => setDetailScope(null)}
+          >
             {t("Back")}
           </Button>
         </div>
@@ -353,13 +536,29 @@ export function MessagesPanel({
               account={selectedAccount}
               onSent={onSent}
             />
+          ) : isSlack && connectedCount === 0 ? (
+            <div className="flex h-full min-h-0 flex-col">
+              <EmptyState
+                context="page"
+                illustration="connect-computer"
+                title={t("Connect Slack to get started")}
+                description={t(
+                  "Add or reconnect a Slack workspace in Settings to browse channels and direct messages.",
+                )}
+                action={{ label: t("Open settings"), onClick: openSettings }}
+              />
+            </div>
           ) : (
             <div className="flex h-full min-h-0 flex-col">
               <EmptyState
                 context="page"
                 illustration="chat-empty"
                 title={t("Select a conversation")}
-                description={t("Pick a conversation from the list to read and reply.")}
+                description={
+                  isSlack
+                    ? t("Pick a channel or direct message from the list to read and reply.")
+                    : t("Pick a conversation from the list to read and reply.")
+                }
               />
             </div>
           )}
@@ -369,6 +568,7 @@ export function MessagesPanel({
         <MessagesFilterMenu
           anchor={filterRef}
           accounts={shownAccounts}
+          provider={provider}
           filters={filters}
           onChange={setFilters}
           onManageAccounts={openSettings}

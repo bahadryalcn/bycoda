@@ -29,6 +29,113 @@ test("presented session form creates the edited draft in the selected project", 
 });
 type FixtureVoice = typeof import("./voice-visual-styles-mocks").fixtureVoice;
 
+test("voice restores work after a busy Host refuses the first project lookup", async ({ page }) => {
+  await page.goto("/tests/browser/voice/voice-visual-styles.html?global&tracked-work");
+  await page.evaluate(() => {
+    const voice = (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!;
+    voice.ownerRequests.length = 0;
+    voice.projectListFailures = 1;
+  });
+  await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const voice = (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!;
+        return voice.ownerRequests
+          .filter(({ input }) => input.op === "projects.list")
+          .map(({ expectedEnvironmentId }) => expectedEnvironmentId);
+      }),
+    )
+    .toEqual(["fixture-host", "fixture-host"]);
+  await expect(page.getByRole("button", { name: "Work 1", exact: true })).toBeVisible();
+});
+
+for (const { theme, width } of [...workViewports, ...themeByWidth([1280, 800], "light")]) {
+  test(`voice tracks Room work in mini and full screen ${theme} ${width}`, async ({ page }) => {
+    const directory = join(process.cwd(), "temp/verification/voice-unified/voice");
+    await mkdir(directory, { recursive: true });
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/voice/voice-visual-styles.html?global&tracked-work&theme=${theme}`,
+    );
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
+    const panel = page.locator("section[data-voice-state]");
+    await panel.getByRole("button", { name: "Start voice", exact: true }).click();
+    const speak = (value: string) =>
+      page.evaluate((text) => {
+        (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!.speech(text);
+      }, value);
+    await speak("switch voice view to mini");
+    await expect(panel).toHaveAttribute("data-compact", "true");
+    const work = panel.getByRole("button", { name: "Work 1", exact: true });
+    await expect(work).toBeVisible();
+    await expect(panel.getByText("Running · 1/4 · Release checks", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Mute microphone", exact: true })).toBeVisible();
+    await panel.screenshot({ path: join(directory, `${theme}-${width}-compact.png`) });
+    await work.click();
+    await expect(panel).not.toHaveAttribute("data-compact");
+    await expect(page.getByRole("progressbar", { name: "Release checks" })).toBeVisible();
+    await speak("switch voice view to fullscreen");
+    await expect(panel).toHaveAttribute("data-full-screen", "true");
+    if (!(await panel.getByRole("progressbar", { name: "Release checks" }).isVisible()))
+      await work.click();
+    const progress = panel.getByRole("progressbar", { name: "Release checks" });
+    await expect(progress).toHaveAttribute("aria-valuenow", "1");
+    await expect(progress).toHaveAttribute("aria-valuemax", "4");
+    await expect(panel.getByText("Hidden release checks")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Mute microphone", exact: true })).toBeVisible();
+    await panel.screenshot({ path: join(directory, `${theme}-${width}-full.png`) });
+    await page.evaluate(() => {
+      const voice = (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!;
+      const job = voice.jobs.find(({ id }) => id === "room-release-checks");
+      job.progress = { done: 3, total: 4 };
+      job.status = "waiting";
+      voice.speech("switch voice view to fullscreen");
+    });
+    await expect(progress).toHaveAttribute("aria-valuenow", "3");
+    const jobRow = (name: string) =>
+      panel
+        .getByRole("listitem")
+        .filter({ has: page.getByRole("button", { name: new RegExp(name) }) });
+    await expect(jobRow("Release checks")).toContainText("Waiting");
+    // A second job may share its worker with the first one. Each job still has its own receipt.
+    await page.evaluate(() => {
+      const voice = (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!;
+      const source = voice.jobs.find(({ id }) => id === "room-release-checks");
+      voice.jobs.push({
+        ...source,
+        id: "build",
+        title: "Package release",
+        status: "running",
+        progress: { done: 2, total: 5 },
+      });
+      voice.speech("switch voice view to fullscreen");
+    });
+    await expect(panel.getByRole("button", { name: "Work 2", exact: true })).toBeVisible();
+    for (const name of ["Release checks", "Package release"]) {
+      const title = panel.getByText(name, { exact: true });
+      await expect(title).toBeVisible();
+      expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    await expect(jobRow("Package release")).toContainText("Running");
+    await expect(jobRow("Package release")).toContainText("2 / 5");
+    await expect(jobRow("Release checks")).toContainText("Waiting");
+    await expect(jobRow("Release checks")).toContainText("3 / 4");
+    await panel.screenshot({ path: join(directory, `${theme}-${width}-multiple.png`) });
+    // The project was re-imported on the same Host while the voice call remained open.
+    await page.evaluate(() => {
+      const voice = (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!;
+      const next = voice.jobs.find(({ id }) => id === "build");
+      next.projectId = "reimported";
+      next.title = "New build";
+      voice.speech("switch voice view to fullscreen");
+    });
+    await expect(jobRow("New build")).toContainText("Running");
+    await expect(panel.getByText("Hidden release checks")).toHaveCount(0);
+  });
+}
+
 for (const { theme, width } of workViewports)
   test(`voice caption stays centered after exiting fullscreen ${theme} ${width}`, async ({
     page,
@@ -420,8 +527,7 @@ for (const { theme, width } of workViewports) {
       path: join(captures, `${theme}-${width}-fullscreen-room-notice.png`),
     });
     await expect(target).toBeVisible();
-    // Product defect (open): the dock hides the Conversation button while a question is pending,
-    // so the controls re-center and Disconnect moves 24px under the pointer.
+    // A pending question must preserve the Conversation slot so Disconnect stays under the pointer.
     expect(await disconnect.boundingBox()).toEqual(controlsBefore);
     const bounds = (await panel.boundingBox())!;
     const center = bounds.x + bounds.width / 2;

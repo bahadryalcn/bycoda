@@ -80,6 +80,9 @@ export type ChangesActions = {
 };
 
 type Props = {
+  onRefresh?: () => void;
+  onManageWorktrees?: () => void;
+  headerDisabled?: boolean;
   toolbar?: boolean;
   onRevealChanges?: () => void;
   /** Set on a repository section of several: adds the single-repository toggle to the menu. */
@@ -148,6 +151,9 @@ async function orElse<T>(work: () => Promise<T>, fallback: T): Promise<T> {
 
 /** The header "…" button and the source-control menu it opens. */
 export function GitActionsMenu({
+  onRefresh,
+  onManageWorktrees,
+  headerDisabled,
   toolbar = false,
   onRevealChanges,
   repositoryScope,
@@ -207,7 +213,7 @@ export function GitActionsMenu({
       actions,
       updateNotice: supported === false ? HOST_UPDATE_NOTICE : null,
       busy: busy !== null,
-      generating,
+      generating: !!generating,
       branch,
       hasCommits: Boolean(index?.head),
       hasRemote: Boolean(index?.remote),
@@ -754,7 +760,7 @@ export function GitActionsMenu({
                 }
                 onClick={() => void handle(id)}
               >
-                <Icon className="icon-sm" />
+                <Icon className="icon-sm" strokeWidth={1.5} />
               </Button>
             );
           })
@@ -776,17 +782,42 @@ export function GitActionsMenu({
         {busy === GIT_MENU_BUSY ? (
           <Spinner />
         ) : (
-          <MoreHorizontal className="icon-md" strokeWidth={2} />
+          <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
         )}
       </Button>
       {anchor ? (
         <ExplorerMenu
           anchor={anchor}
-          items={items}
+          items={[
+            ...(onRefresh
+              ? [
+                  {
+                    kind: "item" as const,
+                    id: "refresh-panel",
+                    label: t("Refresh source control"),
+                    disabled: headerDisabled,
+                  },
+                ]
+              : []),
+            ...(onManageWorktrees
+              ? [
+                  {
+                    kind: "item" as const,
+                    id: "manage-worktrees",
+                    label: t("Manage worktrees…"),
+                    disabled: headerDisabled,
+                  },
+                ]
+              : []),
+            ...(onRefresh || onManageWorktrees ? [{ kind: "sep" as const }] : []),
+            ...items,
+          ]}
           ariaLabel={t("Branch actions")}
           width={232}
           onPick={(id) => {
             setAnchor(null);
+            if (id === "refresh-panel") return onRefresh?.();
+            if (id === "manage-worktrees") return onManageWorktrees?.();
             void handle(id);
           }}
           onClose={() => setAnchor(null)}

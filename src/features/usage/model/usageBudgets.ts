@@ -1,4 +1,6 @@
 import { pathKey } from "../../../shared/lib/paths";
+import { QUOTA_POLL_MS, type QuotaSource } from "../../../shared/model/provider-quota";
+import { HARNESSES } from "../../../shared/model/harnessIdentity";
 import type { Session } from "../../sessions/model/session";
 import type { ProviderRateLimits } from "../../providers/model/rateLimits";
 import type { UsageRow } from "../../providers/model/providerUsage";
@@ -18,7 +20,7 @@ export type UsageBudget = {
   capacity: number;
   /** The allocated percentage of capacity. */
   percent: number;
-  provider: "codex" | "claude";
+  provider: QuotaSource;
   accountId: string;
   action: "monitor" | "block";
 };
@@ -39,7 +41,9 @@ export function normalizeBudget(value: unknown): UsageBudget | null {
     !["all", "weekly", "fiveHour"].includes(b.period) ||
     !["tokens", "accountPercent"].includes(b.metric) ||
     !["monitor", "block"].includes(b.action) ||
-    !["codex", "claude"].includes(b.provider) ||
+    typeof b.provider !== "string" ||
+    !Object.prototype.hasOwnProperty.call(QUOTA_POLL_MS, b.provider) ||
+    ((b.provider === "opencode" || b.provider.startsWith("pi-")) && b.accountId !== "default") ||
     ![b.id, b.target, b.label, b.accountId].every(
       (s) => typeof s === "string" && s.trim().length > 0 && s.length <= 4096,
     ) ||
@@ -172,7 +176,7 @@ export function sessionBudgetTokens(
     if (!m || m.inputTokens == null || m.outputTokens == null) return null;
     // Codex input already contains cached input. Claude reports it separately.
     const provider = block.turnModel?.harness ?? session.harness;
-    if (!["codex", "claude"].includes(provider)) return null;
+    if (!HARNESSES.includes(provider)) return null;
     const values = [m.inputTokens, m.outputTokens, m.cacheReadTokens ?? 0, m.cacheWriteTokens ?? 0];
     if (values.some((n) => !Number.isFinite(n) || n < 0)) return null;
     total += budgetWeightedTokens({

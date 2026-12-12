@@ -797,14 +797,20 @@ it("badges unread log entries on the trigger until they are marked read", () => 
   );
   act(() => render([]));
   const badge = () => button("Notifications").querySelector("[data-notification-badge]");
-  expect(badge()?.textContent).toBe("2");
-  expect(badge()?.getAttribute("data-count-badge-tone")).toBe("accent");
+  const countText = () =>
+    button("Notifications").querySelector("[data-notification-count]")?.textContent;
+  expect(badge()).not.toBeNull();
+  expect(badge()?.textContent).toBe("");
+  expect(badge()?.getAttribute("data-tone")).toBe("accent");
+  expect(countText()).toBe("2");
   // Looking at the sheet does not mark anything read.
   act(() => button("Notifications").click());
-  expect(badge()?.textContent).toBe("2");
+  expect(badge()).not.toBeNull();
+  expect(countText()).toBe("2");
   expect(document.body.textContent).not.toContain("2 unread");
   act(() => button("Mark all read").click());
   expect(badge()).toBeNull();
+  expect(countText()).toBeUndefined();
   expect(button("Mark all read")).toBeUndefined();
   expect(Number(localStorage.getItem(NOTIFICATION_SEEN_KEY))).toBeGreaterThan(2001);
 });
@@ -877,15 +883,18 @@ it("adds waiting requests to the new count and uses the warning tone", () => {
   localStorage.setItem(NOTIFICATION_HISTORY_KEY, JSON.stringify([logEntry({ occurredAt: 2000 })]));
   act(() => render([notice("work", "question")]));
   const badge = button("Notifications").querySelector("[data-notification-badge]");
-  expect(badge?.textContent).toBe("2");
-  expect(badge?.getAttribute("data-count-badge-tone")).toBe("warning");
+  expect(badge).not.toBeNull();
+  expect(badge?.textContent).toBe("");
+  expect(badge?.getAttribute("data-tone")).toBe("warning");
+  expect(button("Notifications").querySelector("[data-notification-count]")?.textContent).toBe("2");
 });
 
-it("caps the visible count and describes the full number", () => {
+it("shows a quiet unread dot and describes the full number", () => {
   const notices = Array.from({ length: 100 }, (_, index) => notice(`pending-${index}`));
   act(() => renderWith(notices, { popupNotices: [] }));
   const bell = button("Notifications");
-  expect(bell.querySelector("[data-notification-badge]")?.textContent).toBe("99+");
+  expect(bell.querySelector("[data-notification-badge]")).not.toBeNull();
+  expect(bell.querySelector("[data-notification-badge]")?.textContent).toBe("");
   expect(document.getElementById(bell.getAttribute("aria-describedby")!)?.textContent).toBe("100");
 });
 
@@ -926,6 +935,17 @@ it("opens a history conversation from its row and reports an unavailable one", a
   open.mockResolvedValueOnce(true as never);
   await act(async () => body().click());
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("opens a history conversation in one click without expanding the row", async () => {
+  const open = vi.fn(async () => true);
+  act(() => renderWith([notice("work", "question")], { onOpenHistorySession: open }));
+  act(() => renderWith([], { onOpenHistorySession: open }));
+  openHistory();
+  const row = historyRows()[0];
+  expect(row.querySelector("[aria-expanded='true']")).toBeNull();
+  await act(async () => rowButton(row, "Open").click());
+  expect(open).toHaveBeenCalledWith("work", "/projects/work");
 });
 
 const OWNER_SECRET = "synthetic-owner-typed-secret";

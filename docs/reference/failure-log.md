@@ -7,7 +7,55 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Session work
+
+A workflow prompt looked like chat but only saved text. Test a real file through
+the editor, Host storage and worker launch. Cover queued retries, recipe steps
+and older clients that omit attachments when saving.
+
+The Assistant access panel used checked boxes for restrictions and clearing
+them granted access. Keep checked permissions positive in both full and
+scoped views. Verify the saved native exceptions, computer mode and folder
+permissions after toggling the whole list and reopening settings.
+
+Workflow shortcut buttons contain both an illustration and an arrow. Test the
+named button for keyboard access and target the SVG containing `use` for pointer
+activation of the artwork. A generic SVG locator matches both.
+
+The New automation dialog covered the page's assistant action. Place the
+action inside the active dialog and verify a real click, then check that
+returning from the assistant preserves the draft.
+
+An interrupted planner reply let Resume submit the same job twice. Retry only
+proven pre-dispatch failures. Reconcile unknown outcomes by job ID. Test both
+paths across restart and verify that a lost follow receipt cannot rearm a
+completed or unfollowed session.
+
+An epic's children appeared as standalone chat tasks. SQL reads the stored field
+`$.goalId` even though the task model exposes `epicId`. Test queries against a
+persisted parent and child together.
+
+Session fixtures with work controls enabled need a `QueryClientProvider` for
+the session's work query. Exercise the visible row and notification together.
+
+Older event runs can lack event metadata. Use the run's trigger before falling
+back to current automation settings, or event rows can appear scheduled.
+
+If Chromium reports `net::ERR_NO_BUFFER_SPACE` during fixture navigation, retry
+the affected case with one worker before changing page readiness checks.
+
+## Mail reader
+
+Following the chat timeline to the bottom hid the sender and opening lines of tall
+emails. Check the sender in a short viewport on first open and keep subsequent
+scrolling under reader control.
+
 ## Releases
+
+### Workspace changes missing from a release
+
+- **What happened:** A local development build used a different checkout from the published desktop build. The release included the chat fixes but missed the workspace changes.
+- **Rule:** Identify the checkout behind each requested surface, compare its working tree and branch with the release source, and verify the intended commits and representative files before tagging.
 
 ### A macOS update resets privacy grants
 
@@ -270,6 +318,12 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 existing chat, set `remoteSessionStarted` and seed the session store with its
 workspace identity or retained worktree path. The draft path reads creation
 policy before a workspace has been selected.
+
+### Live background checks
+
+Changing every cell at once exceeded the reply pixel budget. Keep the grid
+fixed and light only local groups. Group picker reload checks by scene family
+so adding options keeps full persistence coverage within the test timeout.
 
 ### A transcript fixture had the wrong subagent approval and window state
 

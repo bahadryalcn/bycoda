@@ -1,3 +1,6 @@
+import type { Attachment } from "../../sessions/model/session";
+import { workFileRefs } from "../public/workFileRefs";
+import { withWorkFiles } from "../public/workFiles";
 import type { ModelRoutingItemChoice } from "../../../shared/model/host-contracts/model-routing";
 import { defaultModelSettings, resolveModel } from "../../sessions/public/models";
 import { remoteRequest } from "../../connections/public/connections";
@@ -46,6 +49,7 @@ export type BoardSteward = HostSteward & {
 
 /** What the steward form edits. A draft with an ID edits that steward. */
 export type StewardDraft = {
+  attachments?: Attachment[];
   id?: string;
   /** The Host's copy of the steward as this edit opened. Edits only: the Host
    * refuses the save when the steward changed elsewhere meanwhile. A create
@@ -125,6 +129,7 @@ export function draftFromSteward(steward: BoardSteward): StewardDraft {
     expectedConfiguration: hostStewardSnapshot(steward),
     cwd: steward.cwd,
     focus: steward.focus,
+    ...workFileRefs(steward.attachments),
     scheduleKind: steward.scheduleKind,
     minute: steward.minute,
     time: steward.time,
@@ -166,6 +171,7 @@ export function hostStewardFromDraft(
     time: draft.time,
     dayOfWeek: draft.dayOfWeek,
     focus: draft.focus.trim(),
+    ...workFileRefs(draft.attachments),
     maxProposals: draft.maxProposals,
     maxOpen: draft.maxOpen,
     autoStart: draft.autoStart,
@@ -245,24 +251,30 @@ export async function saveSteward(
   const machine = backgroundMachineFor(machines, draft.cwd);
   if (!machine) throw new Error(taskClientErrors.machine());
   const project = await hostProjectFor(machine, draft.cwd);
-  const saved = await remoteRequest<HostSteward>(
-    machine.id,
-    "stewards.save",
-    {
-      steward: {
-        ...hostStewardFromDraft(
-          draft,
-          draft.id ?? draft.creationId ?? crypto.randomUUID(),
-          project.id,
-        ),
-        // Only an edit compares against what it opened; a create is keyed by its creation ID.
-        ...(draft.id && draft.expectedConfiguration
-          ? { expectedConfiguration: draft.expectedConfiguration }
-          : {}),
-      },
-    },
-    false,
-    true,
+  const saved = await withWorkFiles(
+    machine,
+    draft.attachments,
+    () =>
+      remoteRequest<HostSteward>(
+        machine.id,
+        "stewards.save",
+        {
+          steward: {
+            ...hostStewardFromDraft(
+              draft,
+              draft.id ?? draft.creationId ?? crypto.randomUUID(),
+              project.id,
+            ),
+            // Only an edit compares against what it opened; a create is keyed by its creation ID.
+            ...(draft.id && draft.expectedConfiguration
+              ? { expectedConfiguration: draft.expectedConfiguration }
+              : {}),
+          },
+        },
+        false,
+        true,
+      ),
+    draft.expectedConfiguration?.attachments,
   );
   return boardStewardsFromHost(machine, [project], [saved])[0];
 }

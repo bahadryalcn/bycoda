@@ -1,12 +1,12 @@
 import type { AssistantProfilePatch } from "../../../shared/model/host-contracts/assistant";
 import {
-  AssistantProfileProposalSchema,
+  AssistantBuilderProfileSchema,
   type AssistantBuilderTurn,
   type AssistantProfileProposal,
 } from "../../../shared/model/host-contracts/assistant-builder";
 import { formatNumber, t } from "../../../shared/i18n";
 
-export type BuilderFieldKey = keyof AssistantProfileProposal;
+export type BuilderFieldKey = keyof typeof AssistantBuilderProfileSchema.shape;
 
 /** The interview contract allows 30 turns and 2000 characters per turn. */
 export const BUILDER_MAX_TURNS = 30;
@@ -24,7 +24,7 @@ export function appendBuilderTurn(
 
 /** The draft's proposable fields, so the model sees what is decided. Invalid stored values are left out. */
 export function proposalFromDraft(draft: AssistantProfilePatch): AssistantProfileProposal {
-  const shape = AssistantProfileProposalSchema.shape;
+  const shape = AssistantBuilderProfileSchema.shape;
   const picked: Record<string, unknown> = {};
   for (const key of Object.keys(shape) as BuilderFieldKey[]) {
     const value = draft[key];
@@ -116,13 +116,6 @@ const FIELDS: readonly FieldDef[] = [
           ? t("Only when I return")
           : t("Also for important events"),
   ),
-  field("confirmJobs", () => t("Confirm jobs before starting"), yesNo),
-  field("allowRoutineQuestions", () => t("Answer routine worker questions"), yesNo),
-  field(
-    "planApproval",
-    () => t("Plan approval"),
-    (v) => (v === "always" ? t("Always") : v === "large" ? t("Big jobs only") : t("Never")),
-  ),
   field(
     "dailyTokenBudget",
     () => t("Daily token budget"),
@@ -203,7 +196,12 @@ export function builderPatch(
   options: { persona?: string; avatar?: string } = {},
 ): AssistantProfilePatch {
   const patch: Record<string, unknown> = {};
-  for (const entry of entries) if (checked.has(entry.key)) patch[entry.key] = entry.value;
+  for (const entry of entries)
+    if (
+      checked.has(entry.key) &&
+      Object.prototype.hasOwnProperty.call(AssistantBuilderProfileSchema.shape, entry.key)
+    )
+      patch[entry.key] = entry.value;
   if (checked.has("persona") && options.persona !== undefined)
     patch.persona = options.persona.slice(0, 2000);
   if (options.avatar) patch.avatar = options.avatar;

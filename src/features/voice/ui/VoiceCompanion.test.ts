@@ -221,13 +221,14 @@ vi.mock("../model/realtimeVoice", () => ({
     }
   },
 }));
+const { saveWork } = vi.hoisted(() => ({ saveWork: vi.fn() }));
 // Each companion mount gets its own in-memory work ledger, so tests never share started work.
 vi.mock("../model/voiceWorkLedger", async (original) => {
   const actual = await original<typeof import("../model/voiceWorkLedger")>();
   return {
     ...actual,
     sharedVoiceWorkLedger: () =>
-      new actual.VoiceWorkLedger({ storage: { load: () => [], save: () => {} } }),
+      new actual.VoiceWorkLedger({ storage: { load: () => [], save: saveWork } }),
   };
 });
 vi.mock("../model/voiceAssistant", () => ({ converseWithAssistant: mock.assistant }));
@@ -4121,6 +4122,226 @@ it("starts proposed jobs directly and tells the model which wait and why", async
     next: expect.stringContaining("report mode"),
   });
 });
+it.each(["Cancel", "Check and retry", "Release then retry"])(
+  "tracks confirmed jobs after a sibling loses its receipt, then handles %s",
+  async (action) => {
+    assistantHost.snapshot.profile.confirmJobs = false;
+    localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+    await setup();
+    await acceptCloudSpeech("Create two jobs for Alpha");
+    const base = assistantHost.request.getMockImplementation()!;
+    const accepted = new Map<string, string>();
+    let lost = false;
+    assistantHost.request.mockImplementation(async (input, environment) => {
+      const result = await base(input, environment);
+      if (input.op === "jobs.create") {
+        accepted.set(input.title, result.job.id);
+        if (input.title === "Second" && !lost) {
+          lost = true;
+          throw new Error("Job receipt lost");
+        }
+      }
+      return result;
+    });
+    try {
+      let receipt!: Promise<unknown>;
+      await act(async () => {
+        receipt = mock.realtime.tool("give_jobs", {
+          jobs: ["First", "Second"].map((title) => ({ title, request: title, projectPath: "/a" })),
+        });
+      });
+      const work = () =>
+        saveWork.mock.lastCall?.[0].filter(({ tool }: { tool: string }) => tool === "give_jobs");
+      const firstWork = expect.objectContaining({ jobIds: [accepted.get("First")] });
+      const partial = {
+        status: "partial",
+        jobs: [{ id: accepted.get("First") }],
+        unresolved: [{ title: "Second", reason: "unconfirmed" }],
+      };
+      expect(work()).toEqual([firstWork]);
+      if (action === "Release then retry") {
+        const delivered = vi.fn();
+        void receipt.then(delivered);
+        await act(async () =>
+          mock.realtime.error("network", true, { recoverable: true, code: "socket-closed" }),
+        );
+        expect(delivered.mock.lastCall?.[0]).toMatchObject(partial);
+      }
+      await act(async () => {
+        [...page.querySelectorAll("button")]
+          .find((button) => button.textContent === "Details")!
+          .click();
+      });
+      await act(async () => {
+        [...page.querySelectorAll("button")]
+          .find(
+            (button) => button.textContent === (action === "Cancel" ? "Cancel" : "Check and retry"),
+          )!
+          .click();
+      });
+      if (action === "Cancel") {
+        await expect(receipt).resolves.toMatchObject(partial);
+        expect(work()).toEqual([firstWork]);
+      } else {
+        if (action === "Check and retry")
+          await expect(receipt).resolves.toMatchObject({ status: "accepted" });
+        expect(work()).toEqual([
+          expect.objectContaining({ jobIds: [accepted.get("First"), accepted.get("Second")] }),
+        ]);
+        const creates = assistantHost.request.mock.calls.filter(
+          ([input]) => input.op === "jobs.create",
+        );
+        expect(creates.map(([input]) => input.title)).toEqual(["First", "Second", "Second"]);
+        expect(creates[1][0].idempotencyKey).toBe(creates[2][0].idempotencyKey);
+      }
+    } finally {
+      assistantHost.request.mockImplementation(base);
+    }
+  },
+);
+it("admits only one concurrent voice job review and settles both tool calls", async () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  await setup();
+  await acceptCloudSpeech("Create a job for Alpha");
+  const propose = (title: string) =>
+    mock.realtime.tool("give_jobs", { jobs: [{ title, request: title, projectPath: "/a" }] });
+  let first!: Promise<unknown>;
+  let second!: Promise<unknown>;
+  await act(async () => {
+    first = propose("First proposal");
+    second = propose("Second proposal");
+  });
+  expect(page.querySelector('input[value="First proposal"]')).not.toBeNull();
+  expect(page.querySelector('input[value="Second proposal"]')).toBeNull();
+  await expect(second).resolves.toMatchObject({ status: "rejected" });
+  await act(async () => {
+    [...page.querySelectorAll("button")]
+      .find((button) => button.textContent === "Start jobs")!
+      .click();
+  });
+  await expect(first).resolves.toMatchObject({
+    status: "accepted",
+    jobs: [{ title: "First proposal" }],
+  });
+  expect(
+    assistantHost.request.mock.calls.filter(([input]) => input.op === "jobs.create"),
+  ).toHaveLength(1);
+});
+
+it("requires editable review if confirmation turns on during the batch snapshot", async () => {
+  assistantHost.snapshot.profile.confirmJobs = false;
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  await setup();
+  await acceptCloudSpeech("Create a job for Alpha");
+  const base = assistantHost.request.getMockImplementation()!;
+  let reads = 0;
+  assistantHost.request.mockImplementation(async (input, environment) => {
+    if (input.op === "snapshot" && ++reads === 2) assistantHost.snapshot.profile.confirmJobs = true;
+    return base(input, environment);
+  });
+  try {
+    let receipt!: Promise<unknown>;
+    await act(async () => {
+      receipt = mock.realtime.tool("give_jobs", {
+        jobs: [{ title: "Policy changed", request: "Owner request", projectPath: "/a" }],
+      });
+    });
+    expect(assistantHost.request.mock.calls.some(([input]) => input.op === "jobs.create")).toBe(
+      false,
+    );
+    const field = page.querySelector<HTMLInputElement>('input[value="Policy changed"]')!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(field, "Approved title");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      [...page.querySelectorAll("button")]
+        .find((button) => button.textContent === "Start jobs")!
+        .click();
+    });
+    await expect(receipt).resolves.toMatchObject({
+      status: "accepted",
+      jobs: [{ title: "Approved title" }],
+    });
+  } finally {
+    assistantHost.request.mockImplementation(base);
+  }
+});
+
+it("does not admit a job review after its project locks during the capability read", async () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  await setup();
+  await acceptCloudSpeech("Create a job for Alpha");
+  const base = assistantHost.request.getMockImplementation()!;
+  let release!: () => void;
+  const capabilities = new Promise<void>((resolve) => (release = resolve));
+  assistantHost.request.mockImplementation(async (input, environment) => {
+    if (input.op === "snapshot") await capabilities;
+    return base(input, environment);
+  });
+  const locked = vi.spyOn(groupLock, "isProjectLocked");
+  try {
+    let receipt!: Promise<unknown>;
+    await act(async () => {
+      receipt = mock.realtime.tool("give_jobs", {
+        jobs: [{ title: "Private proposal", request: "Owner request", projectPath: "/a" }],
+      });
+    });
+    locked.mockImplementation((path) => path === "/a");
+    await act(async () => release());
+    await expect(receipt).resolves.toMatchObject({ status: "cancelled" });
+    expect(page.querySelector('input[value="Private proposal"]')).toBeNull();
+    expect(assistantHost.request.mock.calls.some(([input]) => input.op === "jobs.create")).toBe(
+      false,
+    );
+  } finally {
+    release();
+    locked.mockRestore();
+    assistantHost.request.mockImplementation(base);
+  }
+});
+
+it("settles a hidden direct job with its actual receipt after the connection drops", async () => {
+  assistantHost.snapshot.profile.confirmJobs = false;
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  await setup();
+  await acceptCloudSpeech("Create a job for Alpha");
+  const base = assistantHost.request.getMockImplementation()!;
+  let release!: () => void;
+  const acknowledgement = new Promise<void>((resolve) => (release = resolve));
+  assistantHost.request.mockImplementation(async (input, environment) => {
+    if (input.op === "jobs.create") await acknowledgement;
+    return base(input, environment);
+  });
+  try {
+    let receipt!: Promise<unknown>;
+    await act(async () => {
+      receipt = mock.realtime.tool("give_jobs", {
+        jobs: [{ title: "Direct job", request: "Owner request", projectPath: "/a" }],
+      });
+    });
+    expect(assistantHost.request.mock.calls.some(([input]) => input.op === "jobs.create")).toBe(
+      true,
+    );
+    const reported = vi.fn();
+    void receipt.then(reported);
+    await act(async () =>
+      mock.realtime.error("network", true, { recoverable: true, code: "socket-closed" }),
+    );
+    expect(reported).not.toHaveBeenCalled();
+    expect(page.textContent).not.toContain("Review jobs before starting");
+    await act(async () => release());
+    await expect(receipt).resolves.toMatchObject({
+      status: "accepted",
+      jobs: [{ title: "Direct job" }],
+    });
+  } finally {
+    release();
+    assistantHost.request.mockImplementation(base);
+  }
+});
+
 it("reviews and edits a job before an explicit Start creates it", async () => {
   localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
   await setup();

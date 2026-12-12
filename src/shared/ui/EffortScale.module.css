@@ -29,6 +29,13 @@
   gap: var(--space-1);
   block-size: 3.25rem;
 }
+/* Keep every effort choice clickable when Automatic is on. In a settings row the
+   switch and end labels already give the scale its own header and footer. */
+@container settings-row (inline-size > 0px) {
+  .scale:has(> .header [role="switch"]) > .bars {
+    block-size: var(--ui-control-height);
+  }
+}
 button.bar {
   flex: 1;
   min-inline-size: 0;

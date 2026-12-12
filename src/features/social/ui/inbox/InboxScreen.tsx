@@ -5,10 +5,12 @@ import { t, useLocale } from "../../../../shared/i18n";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { Button } from "../../../../shared/ui/Button";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
+import { RefreshCw } from "../../../../shared/ui/icons";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { socialQueryScope } from "../../model/socialQuery";
 import { Switch } from "../../../../shared/ui/Switch";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
 import type { SocialScreenProps } from "../shell/screens";
 import { inboxApi } from "./inboxApi";
 import { matchesInboxText } from "./inboxRefresh";
@@ -163,6 +165,7 @@ function HostInboxScreen({ client, projectId, active, target, onNavigate }: Soci
           <Button
             variant="secondary"
             size="sm"
+            startIcon={<RefreshCw className="icon-sm" aria-hidden />}
             loading={checking}
             loadingLabel={t("Checking…")}
             onClick={() =>
@@ -221,7 +224,12 @@ function HostInboxScreen({ client, projectId, active, target, onNavigate }: Soci
           !list.isError &&
           !snapshot.isError ? (
             snapshot.isPending ? (
-              <LoadingText layout="fill">{t("Loading accounts…")}</LoadingText>
+              <Skeleton
+                label={t("Loading accounts…")}
+                placeholder={
+                  <SkeletonList leading="avatar" lines={2} rows={5} trailing="text" seed={10} />
+                }
+              />
             ) : accounts.length === 0 ? (
               <EmptyState
                 kind="empty"
@@ -270,7 +278,7 @@ function HostInboxScreen({ client, projectId, active, target, onNavigate }: Soci
             />
           )}
         </div>
-        <div {...surfaceAttributes({ frame: "pane", edge: "inline-start" }, "inbox-detail")}>
+        <div {...surfaceAttributes({ frame: "pane", edge: "responsive-start" }, "inbox-detail")}>
           <ConversationView
             key={selectedId}
             client={client}

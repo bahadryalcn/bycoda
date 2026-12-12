@@ -15,6 +15,7 @@ it("samples only on demand, coalesces requests and bounds history in count and b
   expect(value.samples).toHaveLength(RESOURCE_SAMPLE_LIMIT);
   expect(Buffer.byteLength(JSON.stringify(value))).toBeLessThan(64 * 1024);
   expect(value.childProcessesIncluded).toBe(false);
+  expect(value.samples[0].process.peakRssBytes).toBeGreaterThan(0);
   expect(JSON.stringify(value)).not.toContain("device-a");
   diagnostics.close();
   expect(diagnostics.read("device-a").samples).toHaveLength(1);

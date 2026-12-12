@@ -48,15 +48,17 @@ export function AccountHeader({
         <div className={styles.identityCard}>
           <AccountAvatar user={user} size="lg" />
           <div className={styles.identity}>
-            <Heading size="section" truncate>
-              {user.displayName || user.email}
-            </Heading>
+            <div className={styles.nameLine}>
+              <Heading size="section" truncate>
+                {user.displayName || user.email}
+              </Heading>
+              <Badge size="sm" tone="accent">
+                {planLabel(entitlements.planTier)}
+              </Badge>
+            </div>
             <Text size="caption" tone="secondary" leading="inherit" className={styles.email}>
               <PrivateEmail email={user.email} />
             </Text>
-            <div className={styles.facts}>
-              <Badge tone="accent">{planLabel(entitlements.planTier)}</Badge>
-            </div>
           </div>
           <Button
             variant="secondary"

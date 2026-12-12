@@ -377,11 +377,13 @@ describe("voice workspace owner actions", () => {
   it("deletes without the owner flow only under Full access", async () => {
     const onDelete = vi.fn().mockResolvedValue(true);
     const onDeleteNow = vi.fn().mockResolvedValue(true);
-    const full = await setup({ onDelete, onDeleteNow, fullAccess: async () => true }).execute(
+    const fullAccessSpy = vi.fn(async (_projectPath?: string) => true);
+    const full = await setup({ onDelete, onDeleteNow, fullAccess: fullAccessSpy }).execute(
       "workspace.sessions.delete",
       args,
     );
     expect(full).toMatchObject({ status: "completed", confirmation: "not_required_full_access" });
+    expect(fullAccessSpy).toHaveBeenCalledWith("/project");
     expect(onDeleteNow).toHaveBeenCalledWith("first");
     expect(onDelete).not.toHaveBeenCalled();
     for (const fullAccess of [async () => false, async () => Promise.reject(new Error("x"))]) {

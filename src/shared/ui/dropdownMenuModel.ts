@@ -13,6 +13,11 @@ export type DropdownMenuAction = {
   content?: ReactNode;
   /** Secondary text or glyphs after the label, before the check or chevron (a parent folder). */
   trailing?: ReactNode;
+  /**
+   * The row's current value (a tag, a mode), shown muted on the same line before the chevron and
+   * announced as the row description. Keeps a one-line row where `description` would add a line.
+   */
+  value?: string;
   shortcut?: string;
   title?: string;
   disabled?: boolean;
@@ -75,8 +80,6 @@ export interface DropdownMenuProps {
   width?: number | "content";
   gap?: number;
   maxHeight?: number;
-  /** Uses the same frosted surface as anchored detail popovers. */
-  frosted?: boolean;
   /**
    * Whether picking a row closes the menu. Defaults to true, except checkbox rows that stay open
    * for the next toggle. A row's own `closeOnSelect` wins.

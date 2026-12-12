@@ -360,6 +360,7 @@ export function AddServerModal({
       onClose={() => {
         if (!adding.current) onClose();
       }}
+      initialFocus={hubMode && !editing ? "[data-mcp-server-name]" : undefined}
       fitViewport
       footer={
         <ModalActions>
@@ -386,23 +387,26 @@ export function AddServerModal({
             setError({ title: t("The MCP server could not be saved."), detail: errorText(cause) }),
           );
         }}
-        className="space-y-4"
+        className="grid gap-4"
       >
         {editing ? null : hubMode ? (
           <>
             {!globalOnly ? (
-              <SegmentedControl
-                label={t("Scope")}
-                value={scope}
-                onValueChange={(value) => setScope(value as Scope)}
-                options={[
-                  { value: "project", label: t("Project"), disabled: busy || added },
-                  { value: "user", label: t("Global"), disabled: busy || added },
-                ]}
-              />
+              <Field label={t("Scope")}>
+                <SegmentedControl
+                  label={t("Scope")}
+                  value={scope}
+                  onValueChange={(value) => setScope(value as Scope)}
+                  options={[
+                    { value: "project", label: t("Project"), disabled: busy || added },
+                    { value: "user", label: t("Global"), disabled: busy || added },
+                  ]}
+                />
+              </Field>
             ) : null}
             {nameInJson === null ? (
               <TextField
+                data-mcp-server-name=""
                 label={t("Name")}
                 value={name}
                 disabled={busy || added}
@@ -415,7 +419,7 @@ export function AddServerModal({
           </>
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <McpPicker
                 disabled={busy || added || !providerAvailable}
                 label={t("Provider")}
@@ -458,16 +462,18 @@ export function AddServerModal({
         )}
 
         {hubMode ? (
-          <SegmentedControl
-            label={t("Setup method")}
-            value={format}
-            onValueChange={(value) => setFormat(value as SetupFormat)}
-            options={[
-              { value: "url", label: t("URL"), disabled: busy || added },
-              { value: "command", label: t("Command"), disabled: busy || added },
-              { value: "json", label: t("JSON"), disabled: busy || added },
-            ]}
-          />
+          <Field label={t("Setup method")}>
+            <SegmentedControl
+              label={t("Setup method")}
+              value={format}
+              onValueChange={(value) => setFormat(value as SetupFormat)}
+              options={[
+                { value: "url", label: t("URL"), disabled: busy || added },
+                { value: "command", label: t("Command"), disabled: busy || added },
+                { value: "json", label: t("JSON"), disabled: busy || added },
+              ]}
+            />
+          </Field>
         ) : (
           <McpPicker
             label={t("Setup method")}
@@ -484,7 +490,7 @@ export function AddServerModal({
         )}
 
         {format === "url" ? (
-          <div className="space-y-4">
+          <div className="grid gap-4">
             <TextField
               label={t("Server URL")}
               required
@@ -495,7 +501,7 @@ export function AddServerModal({
               placeholder="https://example.com/mcp"
             />
             {hubMode ? (
-              <div className="space-y-3">
+              <div className="grid gap-4">
                 <Field label={t("OAuth client")}>
                   <SegmentedControl
                     label={t("OAuth client")}
@@ -508,7 +514,7 @@ export function AddServerModal({
                   />
                 </Field>
                 {oauthMode === "manual" ? (
-                  <div className="space-y-3">
+                  <div className="grid gap-4">
                     <TextField
                       label={t("Client ID")}
                       required
@@ -551,7 +557,7 @@ export function AddServerModal({
                       summary={t("Advanced OAuth")}
                       defaultOpen={Boolean(issuer || tokenEndpoint)}
                     >
-                      <div className="space-y-3 pt-2">
+                      <div className="grid gap-4 pt-2">
                         <TextField
                           label={t("Issuer URL")}
                           type="url"
@@ -580,7 +586,7 @@ export function AddServerModal({
             ) : null}
           </div>
         ) : format === "command" ? (
-          <div className="space-y-3">
+          <div className="grid gap-4">
             <TextField
               label={t("Command")}
               required

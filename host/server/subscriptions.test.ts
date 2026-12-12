@@ -268,7 +268,6 @@ it("pushes desktop directory changes, removals and privacy loss without a sessio
     const { runtime, state, live, events, open } = environmentRuntime();
     open();
     await vi.advanceTimersByTimeAsync(500);
-    expect(typeof live.onDirectoryChange).toBe("function");
     state.projects = [];
     live.onDirectoryChange!();
     await vi.advanceTimersByTimeAsync(500);

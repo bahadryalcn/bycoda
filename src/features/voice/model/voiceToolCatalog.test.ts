@@ -112,6 +112,66 @@ describe("voice tool discovery", () => {
     );
   });
 
+  it("discovers camelCase domains, PC/integration/remote/command tools and verb synonyms", () => {
+    const catalog = readVoiceToolCatalog({ tools: voiceToolCatalog() });
+    // CamelCase feature name "pullRequests" must match localized and English queries.
+    for (const query of ["birleştirme isteği", "pull request", "pr"])
+      expect(
+        selectVoiceTools(catalog, { query, limit: 20 }).tools.map((t) => t.action),
+        query,
+      ).toContain("pullRequests.assistantWatch");
+
+    // Command execution, SSH server operations, desktop PC/clipboard, remote hosts, MCP integrations.
+    expect(
+      selectVoiceTools(catalog, { query: "komut çalıştır" }).tools.map((t) => t.action),
+    ).toContain("commands.run");
+    expect(
+      selectVoiceTools(catalog, { query: "sunucuda çalıştır" }).tools.map((t) => t.action),
+    ).toContain("servers.ssh.execute");
+    expect(
+      selectVoiceTools(catalog, { query: "sunucuyu sil" }).tools.map((t) => t.action),
+    ).toContain("servers.ssh.remove");
+    expect(
+      selectVoiceTools(catalog, { query: "otomasyonu çalıştır" }).tools.map((t) => t.action),
+    ).toContain("automations.runNow");
+    expect(
+      selectVoiceTools(catalog, { query: "otomasyonu durdur" }).tools.map((t) => t.action),
+    ).toContain("automations.stopRun");
+    expect(
+      selectVoiceTools(catalog, { query: "ayarları güncelle" }).tools.map((t) => t.action),
+    ).toContain("preferences.patch");
+    expect(selectVoiceTools(catalog, { query: "görevi oku" }).tools.map((t) => t.action)).toContain(
+      "tasks.get",
+    );
+    expect(
+      selectVoiceTools(catalog, { query: "uygulamayı başlat" }).tools.map((t) => t.action),
+    ).toContain("desktop.launch");
+    expect(selectVoiceTools(catalog, { query: "pc pano" }).tools.map((t) => t.action)).toContain(
+      "desktop.clipboard",
+    );
+    expect(
+      selectVoiceTools(catalog, { query: "uzak bilgisayar" }).tools.map((t) => t.action),
+    ).toContain("remote.grants.list");
+    expect(
+      selectVoiceTools(catalog, { query: "entegrasyon" }).tools.map((t) => t.action),
+    ).toContain("mcp.servers.list");
+    expect(selectVoiceTools(catalog, { query: "dosyaya yaz" }).tools[0]?.action).toBe(
+      "files.write",
+    );
+  });
+
+  it("validates requiresProject boolean metadata on catalog entries", () => {
+    const valid = readVoiceToolCatalog({
+      tools: [{ ...tool("tasks.list"), requiresProject: true }],
+    });
+    expect(valid[0]?.requiresProject).toBe(true);
+    expect(() =>
+      readVoiceToolCatalog({
+        tools: [{ ...tool("tasks.list"), requiresProject: "yes" }],
+      }),
+    ).toThrow("invalid tool");
+  });
+
   it("ranks exact and action-word matches before family and description matches", () => {
     const catalog = [
       { ...tool("tasks.update"), description: "Update a task; may list its notes." },

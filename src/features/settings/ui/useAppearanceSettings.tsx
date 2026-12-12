@@ -147,6 +147,7 @@ import {
   type CollapsedProjectRailMode,
 } from "../model/settings";
 import { saveGlassBlur } from "../model/glassBlur";
+import { saveGlassOpacity } from "../model/glassOpacity";
 import { DEFAULT_AGENT_DEFAULTS } from "../../tasks/public/agentDefaults";
 
 function useThemeStorageState<T>(load: () => T) {
@@ -540,6 +541,7 @@ export function useAppearanceSettings(
     resetSessionRows();
     resetGroupDelay();
     saveGlassBlur(null);
+    saveGlassOpacity(null);
     saveTranscriptLayout(TRANSCRIPT_LAYOUT_DEFAULT);
     saveStreamingTextMode(DEFAULT_AGENT_DEFAULTS.streamingTextMode);
     // Saved themes and the image library are user data; only the current image is removed.

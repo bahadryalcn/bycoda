@@ -62,7 +62,7 @@ export function SessionWorkingStatus({
             : "inline-flex shrink-0 items-center gap-1 text-(--color-active)"
         }
       >
-        {held ? <Clock className="icon-xs" strokeWidth={1.75} aria-hidden /> : <TerminalSpinner />}
+        {held ? <Clock className="icon-xs" strokeWidth={1.5} aria-hidden /> : <TerminalSpinner />}
         {labelled ? (
           <span
             aria-hidden

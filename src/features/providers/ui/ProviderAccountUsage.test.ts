@@ -74,11 +74,11 @@ it("keeps exhausted quota dangerous even when showing zero remaining", async () 
   expect(container.textContent).toContain("0% left");
 });
 
-it("exposes loading placeholders only while limits are unavailable", async () => {
+it("exposes one loading status only while limits are unavailable", async () => {
   await act(async () =>
     root.render(createElement(AccountUsageMeters, { now: 0, limits: undefined })),
   );
-  await vi.waitFor(() => expect(container.querySelectorAll('[role="status"]')).toHaveLength(2));
+  await vi.waitFor(() => expect(container.querySelectorAll('[role="status"]')).toHaveLength(1));
   await act(async () =>
     root.render(
       createElement(AccountUsageMeters, {

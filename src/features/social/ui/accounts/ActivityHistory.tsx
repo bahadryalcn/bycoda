@@ -1,7 +1,8 @@
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { ErrorDetails } from "../../../../shared/ui/ErrorDetails";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { useEffect, useState } from "react";
@@ -215,9 +216,11 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
         <InlineError details={heldWrite.details}>{heldWrite.failureTitle}</InlineError>
       ) : null}
       {loading && !entries.length ? (
-        <LoadingText delay={false} className="social-muted">
-          {t("Loading…")}
-        </LoadingText>
+        <Skeleton
+          delay={false}
+          label={t("Loading…")}
+          placeholder={<SkeletonList leading="icon" lines={2} rows={4} trailing="text" seed={2} />}
+        />
       ) : null}
       {!loading && !entries.length && !hasMore && !loadProblem ? (
         <EmptyState

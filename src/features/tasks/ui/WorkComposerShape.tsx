@@ -1,61 +1,61 @@
 import { t, useLocale } from "../../../shared/i18n";
-import { Select } from "../../../shared/ui/Select";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import type { ComposerPlan, ComposerShape } from "../model/workComposerDraft";
 import { EpicConcurrencyOption } from "./EpicFormParts";
-import { TaskFormRow, TaskFormSwitch } from "./TaskFormFields";
+import { TaskFormSwitch } from "./TaskFormFields";
 
-/** How the work runs: done directly, or planned first into an epic with its own options (K1). */
 export function WorkComposerShape({
   shape,
-  plan,
   planOffered,
-  repeat,
   disabled,
   onShapeChange,
+}: {
+  shape: ComposerShape;
+  planOffered: boolean;
+  disabled?: boolean;
+  onShapeChange: (shape: ComposerShape) => void;
+}) {
+  useLocale();
+  return (
+    <SegmentedControl
+      label={t("How")}
+      value={shape}
+      disabled={disabled}
+      options={[
+        { value: "task", label: t("Task") },
+        { value: "plan", label: t("Plan first"), disabled: !planOffered },
+      ]}
+      onValueChange={(next) => onShapeChange(next === "plan" ? "plan" : "task")}
+    />
+  );
+}
+
+/** A repeat plans each run with Host defaults. Only one-off plans configure these. */
+export function WorkPlanOptions({
+  plan,
+  disabled,
   onPlanChange,
   onPlanValidityChange,
 }: {
-  shape: ComposerShape;
   plan: ComposerPlan;
-  /** The Host can plan work; otherwise only Do it directly is offered. */
-  planOffered: boolean;
-  /** A repeat plans each run with the Host defaults, so plan options do not apply. */
-  repeat: boolean;
   disabled?: boolean;
-  onShapeChange: (shape: ComposerShape) => void;
   onPlanChange: (plan: ComposerPlan) => void;
   onPlanValidityChange: (valid: boolean) => void;
 }) {
   useLocale();
   return (
     <>
-      <TaskFormRow label={t("How")}>
-        <Select
-          hideLabel
-          label={t("How")}
-          value={shape}
-          options={[
-            { value: "task", label: t("Do it directly"), disabled },
-            { value: "plan", label: t("Plan first"), disabled: disabled || !planOffered },
-          ]}
-          onValueChange={(next) => onShapeChange(next === "plan" ? "plan" : "task")}
-        />
-      </TaskFormRow>
-      {shape === "plan" && !repeat ? (
-        <>
-          <TaskFormSwitch
-            label={t("Review the plan before starting")}
-            checked={plan.approvePlan}
-            disabled={disabled}
-            onChange={(approvePlan) => onPlanChange({ ...plan, approvePlan })}
-          />
-          <EpicConcurrencyOption
-            value={plan.maxRunningTasks ?? 0}
-            onChange={(value) => onPlanChange({ ...plan, maxRunningTasks: value || undefined })}
-            onValidityChange={onPlanValidityChange}
-          />
-        </>
-      ) : null}
+      <TaskFormSwitch
+        label={t("Review the plan before starting")}
+        checked={plan.approvePlan}
+        disabled={disabled}
+        onChange={(approvePlan) => onPlanChange({ ...plan, approvePlan })}
+      />
+      <EpicConcurrencyOption
+        value={plan.maxRunningTasks ?? 0}
+        onChange={(value) => onPlanChange({ ...plan, maxRunningTasks: value || undefined })}
+        onValidityChange={onPlanValidityChange}
+      />
     </>
   );
 }

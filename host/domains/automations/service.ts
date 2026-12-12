@@ -20,7 +20,8 @@ export interface HostAutomationsServicePorts {
     withAuthorization<T>(authorized: () => Promise<boolean>, work: () => Promise<T>): Promise<T>;
     list(): Promise<dto.HostAutomation[]>;
     preview(schedule: unknown): dto.AutomationPreview;
-    save(automation: unknown): Promise<dto.HostAutomation>;
+    save(automation: unknown, sourceSessionId?: string): Promise<dto.HostAutomation>;
+    stopRun?(id: string, runId: string): Promise<{ run: dto.HostAutomationRun }>;
     delete(id: string): Promise<void>;
     runs(id: string): Promise<dto.HostAutomationRun[]>;
     runNow(id: string): Promise<dto.HostAutomationRun>;
@@ -122,7 +123,9 @@ export function createHostAutomationsService(ports: HostAutomationsServicePorts)
           touchAutomation(access, current);
           touchAutomation(access, automation);
         }
-        return ports.automations.save(v.automation);
+        return v.sourceSessionId
+          ? ports.automations.save(v.automation, v.sourceSessionId)
+          : ports.automations.save(v.automation);
       }),
     delete: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       execute(dto.AutomationsIdParamsSchema, p, c, o, true, async (v) => {
@@ -133,6 +136,11 @@ export function createHostAutomationsService(ports: HostAutomationsServicePorts)
       execute(dto.AutomationsIdParamsSchema, p, c, o, false, (v) =>
         ports.automations.runs(v.automationId),
       ),
+    stopRun: (p: unknown, c: HostDomainContext) =>
+      execute(dto.AutomationsStopRunParamsSchema, p, c, {}, true, async (v) => {
+        if (!ports.automations.stopRun) throw new Error("Automation stop is unavailable.");
+        return (await ports.automations.stopRun(v.automationId, v.runId)).run;
+      }),
     runNow: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       execute(dto.AutomationsIdParamsSchema, p, c, o, true, (v) =>
         ports.automations.runNow(v.automationId),

@@ -6,6 +6,7 @@ import { noteImageFile } from "../notes/note-assets";
 import { hostInbox } from "../notes/host-inbox";
 import { ProviderInboxBridge } from "../providers/provider-inbox";
 import { createOwnerCrews } from "../sessions/owner-crews";
+import { validateWorkFiles } from "../attachments/work-attachments";
 import { REFERENCE_LIMITS } from "../sessions/message-references";
 import { createMessageReferences } from "../sessions/owner-message";
 import { messageSkillText } from "../sessions/message-context";
@@ -23,6 +24,7 @@ export function createConversationRuntime(
   dependencies: Pick<
     ServerBindings,
     | "engine"
+    | "attachmentOwnership"
     | "automations"
     | "projectSessionList"
     | "tasks"
@@ -52,7 +54,8 @@ export function createConversationRuntime(
       if (!complete) throw new Error("The file list is not complete");
       return paths;
     },
-    delegate: async (target, { projectId, sessionId, prompt, requestId }) => {
+    delegate: async (target, { projectId, sessionId, prompt, requestId, attachments }) => {
+      if (attachments?.length) await validateWorkFiles(dependencies, { attachments });
       // Only the owner's message gets here. Recorded first, because the call can start the run.
       await recordOwnerWords(
         dependencies.engine.store.db,
@@ -61,7 +64,13 @@ export function createConversationRuntime(
         [messageSkillText(prompt)],
       );
       if (target.kind === "member") {
-        const input = { requestId, memberId: target.id, prompt, parentSessionId: sessionId };
+        const input = {
+          requestId,
+          memberId: target.id,
+          prompt,
+          attachments,
+          parentSessionId: sessionId,
+        };
         const asked = (await dependencies.crews.call(
           "crews.member.ask",
           input,
@@ -77,6 +86,8 @@ export function createConversationRuntime(
         undefined,
         undefined,
         true,
+        undefined,
+        attachments,
       );
       // A run that waits for a model starts by itself later, so it did not fail.
       if (run.routingWait) return { id: run.id, waiting: run.error };

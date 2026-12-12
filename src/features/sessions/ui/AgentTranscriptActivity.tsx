@@ -47,6 +47,7 @@ import { WebSearchRow } from "./WebSearchRow";
 import { isWebSearchBlock } from "../model/searchSources";
 import { SubagentRow, SubagentStack } from "./SubagentCards";
 import { SessionErrorNotice } from "./SessionErrorNotice";
+import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { DiffStat } from "../../../shared/ui/DiffStat";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -460,11 +461,11 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
       </Disclosure>
       {open && !revealed && !needsAttention && !foldScroller && phase.steps.length > 3 ? (
         boundedWindow ? (
-          <Button variant="link" motion="none" onClick={() => setFull(true)}>
+          <Button variant="link" size="xs" motion="none" onClick={() => setFull(true)}>
             {t("Show more")}
           </Button>
         ) : full ? (
-          <Button variant="link" motion="none" onClick={() => setFull(false)}>
+          <Button variant="link" size="xs" motion="none" onClick={() => setFull(false)}>
             {t("Show less")}
           </Button>
         ) : null
@@ -579,7 +580,7 @@ export function ActivityPhaseIcon({
   useLocale();
   const props = {
     className: `size-3.5 shrink-0 text-(--transcript-ink-chrome) ${className}`,
-    strokeWidth: 1.75,
+    strokeWidth: 1.5,
   };
   if (kind === "edit") return <ChatEdit {...props} />;
   if (kind === "research") return <ChatExplore {...props} />;
@@ -718,14 +719,14 @@ function ActivityInterjectionRow({ block }: { block: Block }) {
     <span className="min-w-0 flex-1 truncate font-sans text-ui-body">
       <span className="text-(--transcript-ink-chrome)">{chrome.label}</span>
       {chrome.severityText ? (
-        <span
-          {...surfaceAttributes(
-            { tone: INTERJECTION_TONE[meta.severity ?? "nit"], radius: "pill" },
-            `ms-1.5 px-2 py-px text-ui-caption ${chrome.severityClass}`,
-          )}
+        <Badge
+          size="xs"
+          appearance="subtle"
+          tone={INTERJECTION_TONE[meta.severity ?? "nit"]}
+          className="ms-1.5 align-middle"
         >
           {chrome.severityText}
-        </span>
+        </Badge>
       ) : null}
       {summary ? (
         <span className="text-(--transcript-ink-chrome)">
@@ -791,7 +792,7 @@ export function ActivityThinkingRow({
   // While reasoning streams in, the line itself carries the shared sweep. Brain, as on the
   // turn's activity line, so thinking wears one mark wherever it shows.
   const icon = bare ? null : (
-    <Brain className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.75} />
+    <Brain className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
   );
   const label = block.streaming ? (
     <WorkingIndicator
@@ -869,7 +870,7 @@ function ActivityNoteRow({
   const [open, setOpen] = useRetainedDisclosure<boolean>(`ActivityNoteRow:${block.id}`, false);
   const text = proseSummary(block.text);
   const icon = bare ? null : (
-    <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.75} />
+    <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
   );
 
   if (!expandable) {
@@ -981,10 +982,9 @@ function ActivityToolRow({
   onOpenDiff?: (path: string) => void;
 }) {
   const t = useT();
-  // null = the reader has not toggled yet: a failed command then shows its output by itself.
-  const [override, setErrorOpen] = useRetainedDisclosure<boolean | null>(
+  const [errorOpen, setErrorOpen] = useRetainedDisclosure<boolean>(
     `ActivityToolRow:${block.id}`,
-    null,
+    false,
   );
   const appCall = bycodaToolCall(block);
   const label = toolCallLabel(block, cwd);
@@ -995,7 +995,6 @@ function ActivityToolRow({
   const command =
     block.tool?.preview?.kind === "shell" ||
     isExecuteTool(block.tool?.kind, block.text || block.tool?.title);
-  const errorOpen = override ?? (command && state === "rejected" && hasResult);
   const bodyMounted = useClosingMount(errorOpen);
   if (appCall) {
     return <BycodaCallRow block={block} call={appCall} live={live} onApproval={onApproval} />;
@@ -1070,7 +1069,7 @@ function ActivityToolRow({
           summary={rowContent}
         >
           {bodyMounted ? (
-            <div className={`min-w-0 py-1 ${bare ? "" : "ps-5"}`}>
+            <div className={`min-w-0 pt-1 pb-2 ${bare ? "" : "ps-6"}`}>
               <ToolInspectionPanel block={block} active={errorOpen} />
             </div>
           ) : null}
@@ -1086,7 +1085,7 @@ function ActivityToolRow({
       {pending ? <ApprovalControls block={block} onApproval={onApproval} /> : null}
       {errorDetail && !errorOpen ? (
         <p
-          className={`m-0 line-clamp-2 min-w-0 break-words text-ui-caption text-(--ui-tone-danger-fg) ${bare ? "" : "ps-5"}`}
+          className={`m-0 line-clamp-2 min-w-0 break-words pt-0.5 pb-1.5 text-ui-caption text-(--ui-tone-danger-fg) ${bare ? "px-2" : "ps-6 pe-2"}`}
         >
           {errorSummaryLine(errorDetail)}
         </p>
@@ -1200,13 +1199,17 @@ function BycodaCallRow({
           }
           summary={summary}
         >
-          {bodyMounted ? <ToolInspectionPanel block={block} active={errorOpen} /> : null}
+          {bodyMounted ? (
+            <div className="min-w-0 pt-1 pb-2">
+              <ToolInspectionPanel block={block} active={errorOpen} />
+            </div>
+          ) : null}
         </Disclosure>
       ) : (
         <Disclosure variant="step" collapsible={false} summary={summary} />
       )}
       {hasError && block.tool?.detail?.trim() ? (
-        <p className="m-0 line-clamp-2 min-w-0 break-words py-1 ps-5 text-ui-caption text-(--ui-tone-danger-fg)">
+        <p className="m-0 line-clamp-2 min-w-0 break-words px-2 pt-0.5 pb-1.5 text-ui-caption text-(--ui-tone-danger-fg)">
           {errorSummaryLine(block.tool.detail)}
         </p>
       ) : null}
@@ -1219,12 +1222,10 @@ function ActivityToolIcon({ state }: { state: ToolCallState }) {
   useLocale();
   // Still even while live: the running label's sweep is the row's only motion.
   if (state === "pending") {
-    return <ChatPending className="icon-sm shrink-0" tone="secondary" strokeWidth={1.75} />;
+    return <ChatPending className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />;
   }
 
-  return (
-    <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.75} />
-  );
+  return <ChatNote className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />;
 }
 
 /** Failure stays marked. Running and success do not get a trailing icon. */
@@ -1245,7 +1246,7 @@ function ToolCallStatusIcon({
     );
   }
   if (state === "rejected") {
-    return <ChatFailed className="icon-sm shrink-0 text-(--ui-tone-danger-fg)" strokeWidth={2} />;
+    return <ChatFailed className="icon-sm shrink-0 text-(--ui-tone-danger-fg)" />;
   }
   return null;
 }
@@ -1459,7 +1460,11 @@ function ToolCallSummary({
         ) : canOpen ? (
           <Button
             motion="none"
-            className="-my-0.5 w-auto min-w-0 max-w-full text-start"
+            size="xs"
+            controlHeight="content"
+            padding={{ inline: "xs", block: "none" }}
+            tone={failed ? "danger" : undefined}
+            className="-ms-1 w-auto min-w-0 max-w-full text-start"
             variant="item"
             type="button"
             tooltip={target}
@@ -1684,7 +1689,6 @@ function interjectionChrome(
 ): {
   label: string;
   severityText?: string;
-  severityClass: string;
 } {
   const label =
     meta.customType === "advisor"
@@ -1700,13 +1704,7 @@ function interjectionChrome(
         : meta.severity === "nit"
           ? t("Nit")
           : undefined;
-  const severityClass =
-    meta.severity === "blocker"
-      ? "text-(--ui-tone-danger-fg)"
-      : meta.severity === "concern"
-        ? "text-(--ui-tone-warning-fg)"
-        : "text-(--transcript-ink-chrome)";
-  return { label, severityText, severityClass };
+  return { label, severityText };
 }
 
 /** Severity pills: the Surface tone behind the tone's own text colour. */
@@ -1735,7 +1733,7 @@ export function InterjectionDivider({
 
   const meta = block.interjection;
   if (!meta) return null;
-  const { label, severityText, severityClass } = interjectionChrome(meta, t);
+  const { label, severityText } = interjectionChrome(meta, t);
   return (
     <div className={embedded ? "py-2" : "px-4 py-2"}>
       <div
@@ -1749,14 +1747,9 @@ export function InterjectionDivider({
         <div className="flex items-center gap-2 font-sans text-ui-caption text-(--transcript-ink-chrome)">
           <span>{label}</span>
           {severityText ? (
-            <span
-              {...surfaceAttributes(
-                { tone: INTERJECTION_TONE[meta.severity ?? "nit"], radius: "pill" },
-                `px-2 py-px text-ui-caption ${severityClass}`,
-              )}
-            >
+            <Badge size="xs" appearance="subtle" tone={INTERJECTION_TONE[meta.severity ?? "nit"]}>
               {severityText}
-            </span>
+            </Badge>
           ) : null}
         </div>
         {block.text ? (

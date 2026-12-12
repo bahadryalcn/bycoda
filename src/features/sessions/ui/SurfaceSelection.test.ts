@@ -74,7 +74,7 @@ it("quotes the selected text with its source and saves note provenance", async (
     mode: "quote",
   });
   await selectText();
-  await act(async () => action("Add to notes").click());
+  await act(async () => action("Note").click());
   expect(createNote).toHaveBeenCalledWith({
     title: "Selected paragraph",
     body: "@report.docx\n\nSelected paragraph",
@@ -144,7 +144,7 @@ it("supports textarea keyboard selection and omits disabled note actions", async
     await wait();
   });
   expect(toolbar()?.textContent).toContain("Add to chat");
-  expect(toolbar()?.querySelector('button[aria-label="Add to notes"]')).toBeNull();
+  expect(toolbar()?.querySelector('button[aria-label="Note"]')).toBeNull();
   await act(async () => action("Add to chat").click());
   expect((onAdd.mock.calls[0][0] as CustomEvent).detail.text).toBe("selected");
   await act(async () => {

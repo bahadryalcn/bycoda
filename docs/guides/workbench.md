@@ -241,6 +241,8 @@ The window has no permanent bottom bar. Conversation tools and the terminal sit 
 right of the title bar; view refresh, sound and fullscreen are in the **More** menu
 beside them. A bar appears at the bottom only for a pending prompt, and a session opened
 in its own window keeps these controls in its footer.
+The compact project rail shows one provider's quota at a time. It switches every
+12 seconds unless you hover, focus the button, open details or prefer reduced motion.
 Click a provider's quota summary to open its usage panel. Where the panel lists
 accounts, browsing them leaves the conversation's selected account in place.
 **Refresh usage** reloads the displayed provider and account. **Refresh current
@@ -352,9 +354,14 @@ the current project or in **No project**. Click its joined arrow and select
 **Choose project**, or right-click the main button to open the project picker
 directly. Choosing another project opens its **Sessions** list with the new
 conversation selected. The separate **More actions** menu contains conversation
-search, selection and filters in **No project** and in narrow panes. Inbox, Crews, Servers,
-Notes, Social Media, Work and the Assistant Room appear in the same order in the expanded
-sidebar and compact rail. The expanded project rail uses up to two rows. The project
+search, selection and filters in **No project** and in narrow panes. The expanded
+sidebar and compact rail show the same tool shortcuts. Use them to switch tools.
+The header shows the current tool and window actions, including while the tool loads.
+Without a rail, grouped tool windows keep their tabs or narrow-window picker
+available while a tool loads. The search icon shows progress until the dialog
+is ready. Press Escape to cancel opening it. The full-page Settings view keeps
+its back button while loading.
+The expanded project rail uses up to two rows. The project
 picker header uses one row. **More tools** shows the tools that do not fit.
 Hover or focus an icon for its name and shortcut. The rail scrolls in short windows
 while Account and Settings remain at the bottom. A **Recovered work** icon appears

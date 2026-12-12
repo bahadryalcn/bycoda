@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import type { RemoteMachine } from "../../connections";
 import { Button } from "../../../shared/ui/Button";
 import { ChevronRight } from "../../../shared/ui/icons";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Select } from "../../../shared/ui/Select";
+import { WorkFilter } from "../public/WorkFilter";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { sprintStateLabel } from "../model/statusLabels";
@@ -21,7 +21,9 @@ export function SprintList({
   accessible,
   onSelect,
   machines = [],
+  createAction,
 }: {
+  createAction?: ReactNode;
   rows: readonly (HostSprint & {
     catalogKey?: string;
     serverName?: string;
@@ -46,19 +48,29 @@ export function SprintList({
   const manyServers = machines.length > 1;
   return (
     <>
-      {filtering ? (
-        <Select
-          hideLabel
-          className="sprint-state-filter"
-          label={t("Sprint status")}
-          value={stateFilter}
-          onValueChange={setChosen}
-          options={[
-            { value: "all", label: t("All") },
-            ...present.map((value) => ({ value, label: sprintStateLabel(value) })),
-          ]}
-        />
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {filtering ? (
+          <section aria-label={t("Sprint status")} className="flex flex-wrap items-center gap-1">
+            <WorkFilter
+              label={t("All")}
+              count={rows.length}
+              selected={stateFilter === "all"}
+              onSelect={() => setChosen("all")}
+            />
+            {present.map((state) => (
+              <WorkFilter
+                key={state}
+                label={sprintStateLabel(state)}
+                tone={state === "active" ? "accent" : state === "completed" ? "success" : "muted"}
+                count={rows.filter((row) => row.state === state).length}
+                selected={stateFilter === state}
+                onSelect={() => setChosen(state === stateFilter ? "all" : state)}
+              />
+            ))}
+          </section>
+        ) : null}
+        {createAction ? <div className="ms-auto">{createAction}</div> : null}
+      </div>
       <div className="sprint-collection-layout">
         {columns.map((states) => (
           <div key={states[0]} className="sprint-collection-column">
@@ -71,9 +83,11 @@ export function SprintList({
               }
               return (
                 <section key={state} aria-label={sprintStateLabel(state)} className="sprint-group">
-                  <SectionLabel count={sprints.length}>
-                    <SprintStatusBadge state={state} />
-                  </SectionLabel>
+                  {stateFilter === "all" ? (
+                    <SectionLabel>
+                      <SprintStatusBadge state={state} />
+                    </SectionLabel>
+                  ) : null}
                   <Surface
                     as="ul"
                     frame="card"
@@ -117,12 +131,12 @@ export function SprintList({
                               </Text>
                               <span className="sprint-catalog-meta">
                                 {dates ? (
-                                  <Text as="span" tone="secondary" size="caption" truncate>
+                                  <Text as="span" tone="muted" size="caption" truncate>
                                     {dates}
                                   </Text>
                                 ) : null}
                                 {scope ? (
-                                  <Text as="span" tone="secondary" size="caption" truncate>
+                                  <Text as="span" tone="muted" size="caption" truncate>
                                     {scope}
                                   </Text>
                                 ) : null}

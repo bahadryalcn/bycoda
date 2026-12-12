@@ -57,6 +57,7 @@ export function BranchOriginRow({
           <Button
             motion="none"
             variant="ghost"
+            size="xs"
             type="button"
             className="min-w-0"
             onClick={() => branch.openSource(origin.sessionId, origin.blockId)}

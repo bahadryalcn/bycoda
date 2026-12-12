@@ -18,6 +18,59 @@ async function setPermission(page: Page, state: "granted" | "denied" | "prompt")
   }, state);
 }
 
+for (const { theme, width } of [
+  ...themeByWidth([1280, 800]),
+  ...themeByWidth([1280, 800], "dark"),
+]) {
+  test(`Windows dictation shortcut settings ${theme} ${width}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "platform", { value: "Win32" });
+      Object.assign(window, { isTauri: true });
+    });
+    await page.setViewportSize({ width, height: 960 });
+    await page.goto(
+      `/tests/browser/voice/dictation-permissions.html?theme=${theme}&surface=settings&windows`,
+    );
+    const send = page.locator('[data-setting-id="dictation-send-on-release"]');
+    await expect(send).toBeVisible();
+    await expect(page.locator('[data-setting-id="dictation-mode"]')).toContainText("Push to talk");
+    await expect(page.locator('[data-setting-id="dictation-hold-time"]')).toContainText("1 second");
+    await send.evaluate((row) => row.scrollIntoView({ block: "center" }));
+    await page.screenshot({
+      path: join(
+        process.cwd(),
+        `temp/verification/windows-dictation/settings-${theme}-${width}.png`,
+      ),
+      animations: "disabled",
+    });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+  });
+  test(`Windows dictation island ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      `/tests/browser/voice/dictation-permissions.html?theme=${theme}&surface=island`,
+    );
+    await expect(page.getByText("Desktop voice and keyboard shortcuts")).toBeVisible();
+    const island = page.locator("[data-dictation-island=listening]");
+    expect(await island.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.locator("main").screenshot({
+      path: join(process.cwd(), `temp/verification/windows-dictation/island-${theme}-${width}.png`),
+    });
+    for (const [name, action] of [
+      ["Stop dictation", "stop"],
+      ["Cancel", "cancel"],
+      ["Copy", "copy"],
+    ]) {
+      await page.getByRole("button", { name, exact: true }).click();
+      await expect(page.locator("output")).toHaveText(action);
+    }
+  });
+}
+
 for (const { theme, width } of themeByWidth([1280, 800, 480])) {
   test(`live text is faded until it is final ${theme} ${width}`, async ({ page }) => {
     const output = join(process.cwd(), "temp/verification/dictation-live-text");

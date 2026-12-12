@@ -284,6 +284,7 @@ function DelegatedAdvisorRow({
           <Button
             motion="none"
             iconOnly
+            size="sm"
             variant="ghost"
             type="button"
             label={
@@ -297,7 +298,7 @@ function DelegatedAdvisorRow({
             onClick={delegated.onStop}
             className="shrink-0"
           >
-            <Square className="icon-xs" strokeWidth={1.75} aria-hidden />
+            <Square className="icon-xs" strokeWidth={1.5} aria-hidden />
           </Button>
         ) : null
       }
@@ -405,6 +406,7 @@ function SubagentPanel({
     <Button
       motion="none"
       iconOnly
+      size="sm"
       variant="ghost"
       type="button"
       label={
@@ -418,7 +420,7 @@ function SubagentPanel({
       onClick={delegated.onStop}
       className="shrink-0"
     >
-      <Square className="icon-xs" strokeWidth={1.75} aria-hidden />
+      <Square className="icon-xs" strokeWidth={1.5} aria-hidden />
     </Button>
   ) : null;
 
@@ -489,7 +491,7 @@ function SubagentPanel({
         {stopButton}
       </div>
       {rowFooter ? (
-        <div className="mt-1 flex min-w-0 flex-col items-start gap-1.5 ps-5 pb-1">
+        <div className="mt-1 flex min-w-0 flex-col items-start gap-1.5 ps-6 pb-1">
           {failedReason ? <InlineError live="off" details={failedReason} /> : null}
           {delegated?.onRetry ? <SubagentRetryButton onRetry={delegated.onRetry} /> : null}
           {delegated?.resultReceived ? (
@@ -499,7 +501,7 @@ function SubagentPanel({
               className="flex items-center gap-1"
               data-delegation-result-received
             >
-              <Check className="icon-xs" aria-hidden />
+              <Check className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden />
               {t("Result received by the main agent")}
             </Text>
           ) : null}

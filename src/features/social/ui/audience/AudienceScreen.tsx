@@ -1,5 +1,6 @@
 import { redactDiagnosticText } from "@bycoda/account-contracts";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { useRef, useState } from "react";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
@@ -9,7 +10,17 @@ import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { SearchInput } from "../../../../shared/ui/SearchInput";
 import { SubTabs } from "../../../../shared/ui/SubTabs";
 import { TabPanel, Tabs } from "../../../../shared/ui/Tabs";
-import { MoreHorizontal } from "../../../../shared/ui/icons";
+import {
+  FilePlus,
+  ListBullet,
+  ListFilter,
+  MoreHorizontal,
+  Plus,
+  Search,
+  ShieldOff,
+  X,
+  Zap,
+} from "../../../../shared/ui/icons";
 import type { SocialList, SocialPerson } from "../../model/audience";
 import type { SocialScreenProps } from "../shell/screens";
 import { DisabledReason, type ActionGate } from "../common/DisabledReason";
@@ -254,20 +265,51 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
         }
       : { disabled: false };
   const menuItems = [
-    { kind: "item" as const, id: "import", label: t("Import people…") },
-    { kind: "item" as const, id: "newList", label: t("New list…") },
-    { kind: "item" as const, id: "segment", label: t("New segment…") },
+    {
+      kind: "item" as const,
+      id: "import",
+      label: t("Import people…"),
+      icon: <FilePlus className="icon-sm" aria-hidden="true" />,
+    },
+    {
+      kind: "item" as const,
+      id: "newList",
+      label: t("New list…"),
+      icon: <Plus className="icon-sm" aria-hidden="true" />,
+    },
+    {
+      kind: "item" as const,
+      id: "segment",
+      label: t("New segment…"),
+      icon: <ListFilter className="icon-sm" aria-hidden="true" />,
+    },
   ];
   const bulkItems = [
-    { kind: "item" as const, id: "list", label: t("Add to list…") },
-    { kind: "item" as const, id: "tag", label: t("Add a tag…") },
-    { kind: "item" as const, id: "sequence", label: t("Add to sequence…") },
+    {
+      kind: "item" as const,
+      id: "list",
+      label: t("Add to list…"),
+      icon: <ListBullet className="icon-sm" aria-hidden="true" />,
+    },
+    {
+      kind: "item" as const,
+      id: "tag",
+      label: t("Add a tag…"),
+      icon: <Plus className="icon-sm" aria-hidden="true" />,
+    },
+    {
+      kind: "item" as const,
+      id: "sequence",
+      label: t("Add to sequence…"),
+      icon: <Zap className="icon-sm" aria-hidden="true" />,
+    },
     ...(activeList?.kind === "static"
       ? [
           {
             kind: "item" as const,
             id: "remove",
             label: t("Remove from this list"),
+            icon: <X className="icon-sm" aria-hidden="true" />,
             disabled: Boolean(memberLimitReason),
             description: memberLimitReason,
           },
@@ -277,6 +319,7 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
       kind: "item" as const,
       id: "optout",
       label: t("Stop contacting…"),
+      icon: <ShieldOff className="icon-sm" aria-hidden="true" />,
       danger: true,
     },
   ];
@@ -351,6 +394,7 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
               <DisabledReason
                 variant="primary"
                 size="sm"
+                startIcon={<Search className="icon-sm" aria-hidden="true" />}
                 {...findState}
                 onClick={() => setDialog({ kind: "find" })}
               >
@@ -396,6 +440,7 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
             </ul>
             <Button
               variant="link"
+              size="sm"
               loading={bulkBusy}
               onClick={() => {
                 void optOutSelected(optOutFailures.map(({ personId }) => personId)).catch(
@@ -447,9 +492,20 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
               ) : null}
 
               {data.loading && !people.length ? (
-                <LoadingText delay={false} className="audience-muted">
-                  {t("Loading people…")}
-                </LoadingText>
+                <Skeleton
+                  delay={false}
+                  label={t("Loading people…")}
+                  placeholder={
+                    <SkeletonList
+                      leading="avatar"
+                      lines={2}
+                      rows={5}
+                      trailing="text"
+                      framed
+                      seed={5}
+                    />
+                  }
+                />
               ) : null}
               {data.error?.searchUnsupported ? (
                 <InlineError action={{ label: t("Clear search"), onClick: () => changeQuery("") }}>

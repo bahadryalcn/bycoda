@@ -8,6 +8,7 @@ import type {
   WorkDraft,
 } from "../../src/shared/model/host-contracts/work-draft";
 import { workDefaults } from "./defaults";
+import { workDestination } from "../../src/shared/model/host-contracts/work-draft";
 
 export { workDefaults } from "./defaults";
 
@@ -17,7 +18,7 @@ export interface WorkComposePorts {
   tasks: Pick<HostTasks, "ready" | "get" | "save">;
   epics: { create(raw: unknown): Promise<{ id: string }>; exists(id: string): Promise<boolean> };
   automations: {
-    save(raw: unknown): Promise<{ id: string }>;
+    save(raw: unknown, sourceSessionId?: string): Promise<{ id: string }>;
     exists(id: string): Promise<boolean>;
   };
 }
@@ -38,7 +39,7 @@ function refuse(fields: Record<string, unknown>, message: string) {
   if (kept.length) throw new Error(`${message} (${kept.map(([name]) => name).join(", ")}).`);
 }
 
-type Route = { kind: WorkComposeResult["kind"]; create: () => Promise<unknown> };
+type Route = { create: () => Promise<unknown> };
 
 function route(ports: WorkComposePorts, draft: WorkDraft, id: string): Route {
   const title = titleOf(draft);
@@ -46,6 +47,7 @@ function route(ports: WorkComposePorts, draft: WorkDraft, id: string): Route {
   const targets = draft.workspace?.targets;
   const reviewer = draft.review?.reviewer ?? undefined;
   const execution = {
+    ...(draft.attachments?.length ? { attachments: draft.attachments } : {}),
     harness: draft.execution.harness,
     model: draft.execution.model,
     modelSettings: draft.execution.modelSettings ?? {},
@@ -78,30 +80,33 @@ function route(ports: WorkComposePorts, draft: WorkDraft, id: string): Route {
       dayOfWeek: 0,
     };
     return {
-      kind: "automation",
       create: () =>
-        ports.automations.save({
-          id,
-          name: title,
-          prompt: draft.request,
-          projectId: draft.projectIds[0] ?? "",
-          ...execution,
-          ...(agent ? {} : { executor: draft.executor }),
-          ...(draft.helpers ? { helpers: draft.helpers } : {}),
-          ...schedule,
-          ...(repeat.trigger ? { trigger: repeat.trigger } : {}),
-          ...(draft.maxRunMinutes ? { maxRunMinutes: draft.maxRunMinutes } : {}),
-          // Absent on a plan: the automation parser applies K13 (one run a day).
-          ...(repeat.limits?.maxRunsPerDay ? { maxRunsPerDay: repeat.limits.maxRunsPerDay } : {}),
-          ...(repeat.limits?.missedRunGraceMinutes === undefined
-            ? {}
-            : { missedRunGraceMinutes: repeat.limits.missedRunGraceMinutes }),
-          ...(draft.workspace?.isolate === undefined ? {} : { isolate: draft.workspace.isolate }),
-          ...(draft.shape === "plan" ? { action: "plan" } : {}),
-          ...(draft.review?.enabled === undefined ? {} : { review: draft.review.enabled }),
-          enabled: true,
-          expectedAbsent: true,
-        }),
+        ports.automations.save(
+          {
+            id,
+            name: title,
+            ...(!draft.title ? { autoTitles: { name: true } } : {}),
+            prompt: draft.request,
+            projectId: draft.projectIds[0] ?? "",
+            ...execution,
+            ...(agent ? {} : { executor: draft.executor }),
+            ...(draft.helpers ? { helpers: draft.helpers } : {}),
+            ...schedule,
+            ...(repeat.trigger ? { trigger: repeat.trigger } : {}),
+            ...(draft.maxRunMinutes ? { maxRunMinutes: draft.maxRunMinutes } : {}),
+            // Absent on a plan: the automation parser applies K13 (one run a day).
+            ...(repeat.limits?.maxRunsPerDay ? { maxRunsPerDay: repeat.limits.maxRunsPerDay } : {}),
+            ...(repeat.limits?.missedRunGraceMinutes === undefined
+              ? {}
+              : { missedRunGraceMinutes: repeat.limits.missedRunGraceMinutes }),
+            ...(draft.workspace?.isolate === undefined ? {} : { isolate: draft.workspace.isolate }),
+            ...(draft.shape === "plan" ? { action: "plan" } : {}),
+            ...(draft.review?.enabled === undefined ? {} : { review: draft.review.enabled }),
+            enabled: true,
+            expectedAbsent: true,
+          },
+          draft.origin.kind === "session" ? draft.origin.sessionId : undefined,
+        ),
     };
   }
 
@@ -118,7 +123,6 @@ function route(ports: WorkComposePorts, draft: WorkDraft, id: string): Route {
     if (draft.review?.verifyCommand && draft.projectIds.length > 1)
       throw new Error("A check command applies to one project; plan this in one project.");
     return {
-      kind: "goal",
       create: () =>
         ports.epics.create({
           id,
@@ -161,7 +165,6 @@ function route(ports: WorkComposePorts, draft: WorkDraft, id: string): Route {
 
   const projectId = draft.projectIds[0]!;
   return {
-    kind: "task",
     create: () =>
       createWork(
         { store: ports.store, tasks: ports.tasks },
@@ -206,7 +209,7 @@ export const workRecordId = (requestId: string) => `work-${digest(requestId).sli
 
 /** Which owner a draft goes to, known before review. */
 export const workKind = (draft: Pick<WorkDraft, "shape" | "when">): WorkComposeResult["kind"] =>
-  draft.when.kind === "repeat" ? "automation" : draft.shape === "plan" ? "goal" : "task";
+  workDestination(draft.shape, draft.when.kind);
 
 /**
  * The one creation call every surface uses: routes a parsed draft to `createWork`, the epics
@@ -214,7 +217,7 @@ export const workKind = (draft: Pick<WorkDraft, "shape" | "when">): WorkComposeR
  * the first result, a different draft under that id is refused. The record id derives from the
  * request, so a restart between the receipt and the creation retries into the same create-only id.
  * With `sameMessage`, the request id stands for one chat message. The task it made is the result
- * even when the chat's model settings have changed since. Different words are still refused.
+ * even when the chat's model settings have changed since. Different words or files are refused.
  */
 export async function composeWork(
   ports: WorkComposePorts,
@@ -223,12 +226,14 @@ export async function composeWork(
 ): Promise<WorkComposeResult> {
   const key = digest(draft.requestId).slice(0, 40);
   const id = workRecordId(draft.requestId);
-  if (options.sameMessage && workKind(draft) === "task") {
+  const kind = workKind(draft);
+  if (options.sameMessage && kind === "task") {
     const made = await ports.tasks.get(id);
     if (
       made &&
       made.projectId === draft.projectIds[0] &&
       made.request === draft.request &&
+      digest(made.attachments ?? []) === digest(draft.attachments ?? []) &&
       made.origin?.kind === "session" &&
       draft.origin.kind === "session" &&
       made.origin.sessionId === draft.origin.sessionId
@@ -237,7 +242,7 @@ export async function composeWork(
   }
   const plan = route(ports, draft, id);
   const result: WorkComposeResult = {
-    kind: plan.kind,
+    kind,
     id,
     ...(draft.sprintIntent ? { sprint: "pending" as const } : {}),
   };
@@ -258,12 +263,12 @@ export async function composeWork(
       throw new WorkRequestUsedError("different");
   });
   const exists = () =>
-    plan.kind === "task"
+    kind === "task"
       ? ports.tasks.get(id).then(Boolean)
-      : plan.kind === "goal"
+      : kind === "goal"
         ? ports.epics.exists(id)
         : ports.automations.exists(id);
-  if (plan.kind !== "task" && (await exists())) return result;
+  if (kind !== "task" && (await exists())) return result;
   try {
     // createWork replays its own receipt; epics and automations are create-only by id.
     await plan.create();

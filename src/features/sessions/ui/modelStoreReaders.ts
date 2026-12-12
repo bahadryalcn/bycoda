@@ -21,8 +21,8 @@ import type { ModelSource } from "./modelSource";
 
 // Revisions are call arguments so React Compiler retains each external store dependency.
 export function modelEnabledAtRevision(source: ModelSource, id: string, _revision: number) {
-  // Host catalogs already apply the preferences of the computer that runs the model.
-  return source.id !== undefined || isModelEnabled(id);
+  // Remote Host catalogs apply that machine's preferences; this computer's local sync follows local Settings immediately.
+  return (source.id !== undefined && !source.local) || isModelEnabled(id);
 }
 
 export function pickerProviderAtRevision(

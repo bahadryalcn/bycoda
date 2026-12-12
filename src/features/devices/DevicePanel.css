@@ -35,6 +35,13 @@
   min-inline-size: 0;
   overflow: hidden;
 }
+.device-panel-stage > .device-panel-progress {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  z-index: 1;
+  pointer-events: none;
+}
 .device-panel-viewport {
   inline-size: 100%;
   block-size: 100%;

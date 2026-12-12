@@ -1,4 +1,5 @@
 import { mapAsync } from "../async-collections";
+import { writeAttachmentChunk } from "../attachments/attachments";
 import type { WorkSubmission } from "../../src/shared/model/host-contracts/work";
 import { buildTaskStop } from "../../src/shared/model/host-contracts/task-stop";
 import { createGitRepository } from "../git/git-repository.test-support";
@@ -2432,6 +2433,40 @@ describe("an epic saved with other work", () => {
   });
 });
 describe("epic merging and work limits", () => {
+  it("delivers the same uploaded image to the planner, workers and acceptance reviewer", async () => {
+    const f = await setup();
+    const data =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    const bytes = Buffer.from(data, "base64");
+    const image = {
+      id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+      name: "target.png",
+      kind: "image",
+      mimeType: "image/png",
+      size: bytes.length,
+    };
+    await writeAttachmentChunk(f.store, { id: image.id, offset: 0, size: image.size, data });
+    // Single-task plans skip the final review.
+    await f.plan(
+      planReply([
+        { key: "one", project: f.lead.cwd },
+        { key: "two", project: f.lead.cwd, dependsOn: ["one"] },
+      ]),
+      { attachments: [image], isolate: false, finalReview: true },
+    );
+    for (const key of ["one", "two"]) {
+      const task = (await f.planned())[key];
+      expect(task.attachments).toEqual([image]);
+      await f.finish(task.sessionId!, "Completed");
+      await f.advance();
+    }
+    expect(await f.epic()).toMatchObject({ finalAcceptance: { status: "running" } });
+    expect(f.turns).toHaveLength(4);
+    for (const { input } of f.turns) {
+      expect(input.attachments).toMatchObject([image]);
+      expect(readFileSync(input.attachments![0].path!)).toEqual(bytes);
+    }
+  });
   it("defaults newly planned epic tasks to the current checkout", async () => {
     const f = await setup();
     await f.plan(planReply([{ key: "one", project: f.lead.cwd }]), { isolate: undefined });

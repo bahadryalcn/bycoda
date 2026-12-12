@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { finishDictations, reportDictation } from "./dictationActivity";
+import { cancelDictations, finishDictations, reportDictation } from "./dictationActivity";
 
 const owner = Symbol("run");
 afterEach(() => {
@@ -10,6 +10,20 @@ afterEach(() => {
 
 const run = (stop: () => void | Promise<void>) =>
   reportDictation(owner, { state: "listening", visible: true, stop });
+
+it("discards runs that can cancel and finishes the others", () => {
+  const other = Symbol("other");
+  const stop = vi.fn();
+  const cancel = vi.fn();
+  reportDictation(owner, { state: "listening", visible: true, stop: vi.fn(), cancel });
+  reportDictation(other, { state: "listening", visible: false, stop });
+  expect(cancelDictations()).toBe(true);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(stop).toHaveBeenCalledOnce();
+  reportDictation(other, undefined);
+  reportDictation(owner, undefined);
+  expect(cancelDictations()).toBe(false);
+});
 
 it("has nothing to wait for without dictation", () => {
   expect(finishDictations()).toBeUndefined();

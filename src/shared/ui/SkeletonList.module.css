@@ -58,4 +58,7 @@
   flex-direction: column;
   gap: var(--space-2);
   min-inline-size: 0;
+  /* Keep proportional line lengths on wide panels and anchor actions at the row end. */
+  max-inline-size: 38rem;
+  margin-inline-end: auto;
 }

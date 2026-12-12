@@ -21,6 +21,8 @@ import { VOICE_MICROPHONE_STEP_MS, voiceConnectionStep } from "./voiceConnection
 import { t } from "../../../shared/i18n";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { renderSystemSpeech, shouldRenderSystemSpeech } from "./systemSpeechRender";
+import { isEchoOfSpeech } from "./localVoiceEcho";
+import { joinTranscripts, splitForRecognition } from "./localVoiceSegments";
 
 export type SpeechBinding = { sessionId?: string; sequence: number };
 type Callbacks = {
@@ -56,6 +58,9 @@ type SpeechPart = {
 
 /** New speech needed before the current turn is recognized again for display. */
 const PREVIEW_SECONDS = 0.9;
+/** Room echo trails the reply by about this long; speech that began then may still be it. */
+const ECHO_TAIL_MS = 500;
+const RECOGNITION_FAILED = "Local speech recognition failed. Please speak again.";
 
 /** Local audio capture + local ASR. No remote audio or provider credentials. */
 export class LocalVoice {
@@ -114,6 +119,14 @@ export class LocalVoice {
   private acceptedSpeechEpoch = 0;
   private bindings = new Set<SpeechBinding>();
   private binding?: SpeechBinding;
+  /** Chunks of the open turn the VAD handed over at its length cap, recognized in order. A failed
+   * one is `undefined`. The turn's last chunk joins them, so a long turn is answered once, whole. */
+  private carried: Promise<LocalVoiceTranscript | undefined>[] = [];
+  /** What the assistant said in the current reply, to tell its echo from the owner's words. */
+  private spoken: string[] = [];
+  /** Turns whose first words came while the reply played, or just after. */
+  private overlapped = new WeakSet<SpeechBinding>();
+  private playbackEndedAt?: number;
   private playbackEpoch = 0;
   private speechId?: string;
   private playback = new Map<AudioBufferSourceNode, SpeechPart>();
@@ -188,12 +201,21 @@ export class LocalVoice {
         this.audio.sampleRate,
         () => {
           this.speechEpoch++;
+          this.carried = [];
           this.binding = { ...this.callbacks.start() };
           this.bindings.add(this.binding);
+          if (
+            this.playbackActive ||
+            (this.playbackEndedAt !== undefined &&
+              elapsedSince(this.playbackEndedAt) < ECHO_TAIL_MS)
+          )
+            this.overlapped.add(this.binding);
           this.callbacks.state("speaking");
         },
-        (audio) => {
-          if (this.binding) void this.transcribe(audio, this.binding, this.speechEpoch);
+        (audio, continued) => {
+          if (!this.binding) return;
+          if (continued) this.carry(audio);
+          else void this.transcribe(audio, this.binding, this.speechEpoch);
         },
         () => {
           if (this.binding) this.bindings.delete(this.binding);
@@ -254,6 +276,7 @@ export class LocalVoice {
     return {
       endSilence: smart ? 1.3 : (this.conversation.turnEndSilence ?? 1.2),
       manualTurnEnd: this.conversation.manualTurnEnd,
+      closeSplitTurns: true,
       pause: smart
         ? (audio: Int16Array, pauseId: number) => {
             if (this.binding) void this.endpoint(audio, pauseId, this.binding, this.speechEpoch);
@@ -324,7 +347,8 @@ export class LocalVoice {
     const audio = this.vad?.current(
       this.previewed + Math.max(rate * PREVIEW_SECONDS, this.previewed * 0.1),
     );
-    if (!audio) return;
+    // The Host recognizes about 30 s at a time; a longer manual turn is shown once it is sent.
+    if (!audio || audio.length > rate * 25) return;
     this.previewed = audio.length;
     const id = this.partialId;
     this.previewing = localVoiceBackend
@@ -332,6 +356,7 @@ export class LocalVoice {
         this.info.lease,
         pcmBase64(resamplePcm(audio, rate)),
         /^[a-z]{2}$/.test(this.hint) ? this.hint : undefined,
+        this.conversation.languageLock,
       )
       .then(
         (result) => {
@@ -354,7 +379,49 @@ export class LocalVoice {
     this.callbacks.partial?.(undefined);
   }
 
+  /** Recognizes the audio in pieces the Host accepts and joins their words. */
+  private async recognize(lease: string, audio: Int16Array): Promise<LocalVoiceTranscript> {
+    const rate = this.audio!.sampleRate;
+    const parts: LocalVoiceTranscript[] = [];
+    for (const piece of splitForRecognition(audio, rate)) {
+      if (this.closed) throw new Error("Local voice disconnected.");
+      parts.push(
+        await localVoiceBackend.transcribe(
+          lease,
+          pcmBase64(resamplePcm(piece, rate)),
+          /^[a-z]{2}$/.test(this.hint) ? this.hint : undefined,
+          this.conversation.languageLock,
+        ),
+      );
+    }
+    return parts.length === 1 ? parts[0] : joinTranscripts(parts);
+  }
+
+  /** A chunk of a turn that is still going: recognized now, answered with the rest of the turn. */
+  private carry(audio: Int16Array) {
+    if (!this.info || this.closed) return;
+    this.requests++;
+    const chunk = this.recognize(this.info.lease, audio).catch(() => undefined);
+    this.carried.push(chunk);
+    void chunk.finally(() => {
+      this.requests--;
+    });
+  }
+
+  /** The words of the earlier chunks of this turn with the last chunk's; throws if one failed. */
+  private async joinCarried(
+    earlier: Promise<LocalVoiceTranscript | undefined>[],
+    last: LocalVoiceTranscript | undefined,
+  ): Promise<LocalVoiceTranscript> {
+    const parts = await Promise.all(earlier);
+    if (parts.some((part) => !part) || (!last && !parts.length))
+      throw new Error(RECOGNITION_FAILED);
+    return joinTranscripts([...(parts as LocalVoiceTranscript[]), ...(last ? [last] : [])]);
+  }
+
   private async transcribe(audio: Int16Array, binding: SpeechBinding, epoch: number) {
+    const earlier = this.carried;
+    this.carried = [];
     if (!this.info || this.closed) return;
     if (this.requests >= 2) {
       this.bindings.delete(binding);
@@ -367,16 +434,13 @@ export class LocalVoice {
       // The Host accepts two recognitions at a time, so a third waits for the preview.
       if (this.requests > 1 && this.previewing) await this.previewing;
       if (this.closed || epoch <= this.acceptedSpeechEpoch) return;
-      const result = await localVoiceBackend.transcribe(
-        this.info.lease,
-        pcmBase64(resamplePcm(audio, this.audio!.sampleRate)),
-        /^[a-z]{2}$/.test(this.hint) ? this.hint : undefined,
-      );
+      // A long turn can end with nothing but silence after its last chunk.
+      const tail = audio.length ? await this.recognize(this.info.lease, audio) : undefined;
+      const result = earlier.length ? await this.joinCarried(earlier, tail) : tail!;
       if (!this.closed && epoch > this.acceptedSpeechEpoch)
         this.acceptTranscript(result, binding, epoch);
     } catch {
-      if (!this.closed)
-        this.callbacks.error("Local speech recognition failed. Please speak again.");
+      if (!this.closed) this.callbacks.error(RECOGNITION_FAILED);
     } finally {
       this.bindings.delete(binding);
       this.requests--;
@@ -401,12 +465,23 @@ export class LocalVoice {
         this.info.lease,
         pcmBase64(resamplePcm(audio, this.audio!.sampleRate)),
         /^[a-z]{2}$/.test(this.hint) ? this.hint : undefined,
+        this.conversation.languageLock,
       );
       if (this.closed || epoch !== this.speechEpoch || !("text" in result)) return;
       // The speaker may have continued while the check ran; then the turn goes on.
       if (!this.vad?.commit(pauseId)) return;
       ended = true;
-      this.acceptTranscript(result, binding, epoch);
+      const earlier = this.carried;
+      this.carried = [];
+      try {
+        this.acceptTranscript(
+          earlier.length ? await this.joinCarried(earlier, result) : result,
+          binding,
+          epoch,
+        );
+      } catch {
+        if (!this.closed) this.callbacks.error(RECOGNITION_FAILED);
+      }
       this.bindings.delete(binding);
     } catch {
       // The fallback silence still transcribes the turn.
@@ -424,6 +499,8 @@ export class LocalVoice {
       ? removeSpeechFillers(spoken, { language: result.language || this.language })
       : spoken;
     if (!text || epoch <= this.acceptedSpeechEpoch) return;
+    // The reply heard back through the microphone is no turn: it must neither answer nor interrupt.
+    if (this.overlapped.has(binding) && isEchoOfSpeech(text, this.spoken)) return;
     if (this.callbacks.interceptTranscript?.({ ...result, text }, binding)) {
       // A consumed spoken turn still supersedes older recognitions. It does not
       // promote the UI sequence or interrupt the answer being acknowledged.
@@ -447,6 +524,8 @@ export class LocalVoice {
   /** Speaks `text`, replacing current speech, or after it with `append` (streamed replies). */
   speak(text: string, append = false, delivered?: () => void): boolean {
     if (this.closed) return false;
+    if (!append) this.spoken = [];
+    this.spoken.push(text.slice(0, 700));
     // A truncated utterance cannot prove delivery of the entire supplied text.
     if (text.length > 700) delivered = undefined;
     if (this.config?.natural) {
@@ -702,6 +781,7 @@ export class LocalVoice {
   private setPlayback(active: boolean) {
     if (this.playbackActive === active) return;
     this.playbackActive = active;
+    if (!active) this.playbackEndedAt = monotonicNow();
     // While the reply plays, echo residue and breaths must not interrupt it.
     this.vad?.setStrict(active);
     this.callbacks.playback?.(active);
@@ -747,6 +827,7 @@ export class LocalVoice {
     this.muted = value;
     this.level.current = 0;
     this.vad?.reset();
+    this.carried = [];
     this.clearPartial();
     this.speechEpoch++;
     this.acceptedSpeechEpoch = this.speechEpoch;
@@ -797,6 +878,7 @@ export class LocalVoice {
       this.triedMicrophone = choice;
       if (previous === wanted) return;
       this.vad?.reset();
+      this.carried = [];
       this.clearPartial();
       this.level.current = 0;
       this.swappingMicrophone = true;
@@ -896,6 +978,7 @@ export class LocalVoice {
     this.level.current = 0;
     this.silence();
     this.vad?.reset();
+    this.carried = [];
     this.clearPartial();
     if (this.heartbeat) clearInterval(this.heartbeat);
     navigator.mediaDevices?.removeEventListener?.("devicechange", this.deviceChanged);

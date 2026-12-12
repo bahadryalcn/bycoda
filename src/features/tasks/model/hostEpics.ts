@@ -1,3 +1,5 @@
+import { parseWorkFiles } from "../public/workFileRefs";
+import type { RemoteAttachment } from "../../connections/model/protocol";
 import { errorText } from "../../../shared/lib/errors";
 import { SprintIntentSchema } from "../../../shared/model/host-contracts/epics";
 import {
@@ -76,6 +78,7 @@ export type HostEpicInput = {
   title: string;
   /** The main job, as the owner wrote it. */
   prompt: string;
+  attachments?: RemoteAttachment[];
   /** The host's IDs for the projects the work may be spread over. */
   projectIds: string[];
   /** The project the planner runs in; one of `projectIds`. */
@@ -396,6 +399,7 @@ export function parseHostEpic(input: unknown): HostEpicInput {
     id: v.id,
     title: v.title.trim(),
     prompt: v.prompt,
+    ...parseWorkFiles(v.attachments),
     projectIds,
     leadProjectId: v.leadProjectId,
     ...(executor ? { executor } : {}),

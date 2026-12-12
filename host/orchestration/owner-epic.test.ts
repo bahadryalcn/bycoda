@@ -48,7 +48,7 @@ const input = (patch: object = {}) => ({
   messageId: "row",
   blockId: "command",
   request: "Rebuild the checkout",
-  attachments: false,
+  attachments: [],
   cards: false,
   ...patch,
 });
@@ -138,11 +138,17 @@ describe("runOwnerEpic", () => {
     expect(create).toHaveBeenCalledOnce();
   });
 
+  it("passes the message's uploaded reference to the epic planner", async () => {
+    const create = compose();
+    const attachments = [{ id: "a", name: "a.png", size: 5, kind: "image", mimeType: "image/png" }];
+    await runOwnerEpic(create, input({ attachments }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ attachments }));
+  });
+
   it.each([
     ["a chat without a project", { value: chat({ projectId: PROJECTLESS_SCOPE.id }) }],
     ["a managed chat", { value: chat({ managedBy: { assistant: true } }) }],
     ["a delegated chat", { value: chat({}, { modelSettings: { [DELEGATION_PARENT_KEY]: "{}" } }) }],
-    ["attachments", { attachments: true }],
     ["cards", { cards: true }],
     ["an empty request", { request: " \n" }],
     ["/task", { request: "/task Fix it" }],

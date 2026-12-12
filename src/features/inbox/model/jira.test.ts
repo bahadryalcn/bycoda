@@ -21,6 +21,7 @@ import {
 } from "./jira";
 import { clearInboxCache, listInboxItems, inboxItemStatus, inboxStartDraft } from "./githubTasks";
 import { inboxTrackerDescription } from "./inboxContext";
+import { fetchJiraInboxPage } from "./jiraInboxPage";
 import { clearPendingInboxSelfActivity, consumeInboxSelfActivity } from "./inboxSelfActivity";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -70,6 +71,39 @@ beforeEach(() => {
 });
 
 describe("Jira inbox", () => {
+  it("shares a cursor read without combining different pages", async () => {
+    await Promise.all(
+      ["first", "first", "second"].map((cursor) => fetchJiraInboxPage(query, cursor)),
+    );
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+  it("shares equal Jira reads and reuses only a fresh matching revision", async () => {
+    const options = { updatedAt: issue.updatedAt, maxAgeMs: 60_000 };
+    const read = () =>
+      Promise.all([
+        jiraIssueDetails(issue.identifier, options),
+        jiraIssueThread(issue.identifier, options),
+      ]);
+    await Promise.all([read(), read()]);
+    await read();
+    expect(invoke).toHaveBeenCalledTimes(2);
+    options.updatedAt = "2026-09-24T00:00:00Z";
+    await read();
+    expect(invoke).toHaveBeenCalledTimes(4);
+    options.maxAgeMs = 0;
+    await read();
+    expect(invoke).toHaveBeenCalledTimes(6);
+  });
+
+  it("coalesces matching list filters only until the account changes", async () => {
+    const list = (id: string) => listJiraIssues({ ...query, projectIds: [id] });
+    const reads = [list("1"), list("1"), list("2")];
+    await Promise.resolve();
+    clearJiraCache();
+    await Promise.all([...reads, list("1")]);
+    expect(invoke).toHaveBeenCalledTimes(3);
+  });
+
   it("retains loaded filter choices across narrower reads and clears them with account caches", async () => {
     await listJiraIssues({ assignedToMe: false, state: "all", projectIds: [] });
     vi.mocked(invoke).mockResolvedValueOnce([]);

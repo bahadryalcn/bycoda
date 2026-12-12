@@ -31,3 +31,10 @@
     min-inline-size: 100%;
   }
 }
+/* A narrow list (the details pane is open beside it) keeps name and address readable; the same
+   group and tag chips stay one click away in the details pane. */
+@container server-catalog (max-width: 28rem) {
+  [data-servers-layout="list"] .server-organize {
+    display: none;
+  }
+}

@@ -13,6 +13,18 @@ export async function handleTasksRpc(
   request: OwnerRpcRequest,
 ): Promise<void> {
   switch (request.input.method) {
+    case "work.forSession":
+      request.result = await dependencies.workService.forSession(
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "automations.stopRun":
+      request.result = await dependencies.automationsService.stopRun(
+        request.params,
+        request.domainContext,
+      );
+      break;
     case "automations.propose":
       request.result = await dependencies.automationsService.propose(
         request.params,

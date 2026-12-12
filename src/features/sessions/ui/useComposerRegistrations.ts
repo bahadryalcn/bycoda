@@ -2,8 +2,14 @@ import { useEffect, type Dispatch, type RefObject, type SetStateAction } from "r
 import { registerDeviceImageComposer } from "../../devices/deviceImageComposer";
 import { registerBrowserComposer } from "../../host-tools/browserComposer";
 import { registerLogsComposer } from "../../host-tools/logsComposer";
+import { useT } from "../../../shared/i18n";
 import { MAX_ATTACHMENTS, mergeAttachments } from "../model/attachments";
 import { tokensForIncoming } from "../model/attachmentTokens";
+import {
+  chatCitationToken,
+  type ComposerCitation,
+  type ToolContextCitation,
+} from "../model/chatCitation";
 import type { Attachment } from "../model/session";
 import { applyTextareaEdit } from "./composerTextareaEdit";
 
@@ -15,10 +21,12 @@ type Options = {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   /** The Composer's attachment list; this hook only reads and replaces it in handlers. */
   attachmentsRef: RefObject<Attachment[]>;
+  citationsRef: RefObject<ComposerCitation[]>;
   draftRevisionRef: RefObject<number>;
   canMutateDraft: () => boolean;
   addAttachments: (incoming: Attachment[]) => void;
   setAttachments: Dispatch<SetStateAction<Attachment[]>>;
+  replaceCitations: (next: ComposerCitation[]) => void;
   setPasteError: (value: string | null) => void;
   syncHasText: (text: string) => void;
 };
@@ -36,13 +44,16 @@ export function useComposerRegistrations({
   attachmentsSupported,
   inputRef,
   attachmentsRef,
+  citationsRef,
   draftRevisionRef,
   canMutateDraft,
   addAttachments,
   setAttachments,
+  replaceCitations,
   setPasteError,
   syncHasText,
 }: Options) {
+  const t = useT();
   useEffect(() => {
     if (!sessionId || !cwd || disabled) return;
     return registerBrowserComposer(cwd, sessionId, (file) => {
@@ -63,22 +74,36 @@ export function useComposerRegistrations({
 
   useEffect(() => {
     if (!sessionId || !cwd || disabled) return;
-    return registerDeviceImageComposer(cwd, sessionId, (file, context) => {
+    return registerDeviceImageComposer(cwd, sessionId, (file, context, meta) => {
       if (!canMutateDraft()) return false;
       const el = inputRef.current;
       const previous = attachmentsRef.current;
       if (!el || !attachmentsSupported || previous.length >= MAX_ATTACHMENTS) return false;
       const next = mergeAttachments(previous, [file]);
       if (!next.some((entry) => entry.id === file.id)) return false;
-      const token = tokensForIncoming(previous, next.slice(previous.length)).trim();
-      const text = `${el.value}${el.value ? "\n\n" : ""}${token}\n${context}`;
-      // Accept the image and context in one synchronous draft edit. A refusal
-      // above leaves both the existing text and the attachment list untouched.
-      applyTextareaEdit(el, text, text.length);
+      const imageToken = tokensForIncoming(previous, next.slice(previous.length)).trim();
+      const citation: ToolContextCitation = {
+        version: 1,
+        id: crypto.randomUUID(),
+        text: meta?.contextLine ?? context,
+        comment: meta?.comment ?? "",
+        tool: {
+          kind: "device",
+          label: meta?.label || file.name,
+          ...(meta?.detail ? { detail: meta.detail } : {}),
+        },
+      };
+      const quoteToken = chatCitationToken(citationsRef.current.length);
+      const separator = el.value && !/\s$/.test(el.value) ? " " : "";
+      const text = `${el.value}${separator}${imageToken} ${quoteToken} `;
+      // Accept the image and device metadata chip in one synchronous draft edit.
+      // Register the citation before dispatching the input event so `citationsAfterEdit` keeps it live.
+      replaceCitations([...citationsRef.current, citation]);
       attachmentsRef.current = next;
       setAttachments(next);
-      setPasteError(null);
       draftRevisionRef.current += 1;
+      applyTextareaEdit(el, text, text.length);
+      setPasteError(null);
       syncHasText(el.value);
       el.focus();
       return true;
@@ -89,9 +114,11 @@ export function useComposerRegistrations({
     disabled,
     attachmentsSupported,
     attachmentsRef,
+    citationsRef,
     canMutateDraft,
     draftRevisionRef,
     inputRef,
+    replaceCitations,
     setAttachments,
     setPasteError,
     syncHasText,
@@ -99,16 +126,41 @@ export function useComposerRegistrations({
 
   useEffect(() => {
     if (!sessionId || !cwd || disabled) return;
-    return registerLogsComposer(cwd, sessionId, (text) => {
+    return registerLogsComposer(cwd, sessionId, (text, meta) => {
       const el = inputRef.current;
       if (!canMutateDraft()) return false;
       if (!el || !text) return false;
+      const citation: ToolContextCitation = {
+        version: 1,
+        id: crypto.randomUUID(),
+        text,
+        comment: meta?.comment ?? "",
+        tool: {
+          kind: meta?.kind ?? "logs",
+          label: meta?.label || t("Logs"),
+          ...(meta?.detail ? { detail: meta.detail } : {}),
+        },
+      };
+      const quoteToken = chatCitationToken(citationsRef.current.length);
+      const separator = el.value && !/\s$/.test(el.value) ? " " : "";
+      const next = `${el.value}${separator}${quoteToken} `;
+      replaceCitations([...citationsRef.current, citation]);
       draftRevisionRef.current += 1;
-      const next = `${el.value}${el.value ? "\n\n" : ""}${text}`;
       applyTextareaEdit(el, next, next.length);
       syncHasText(el.value);
       el.focus();
       return true;
     });
-  }, [cwd, sessionId, disabled, canMutateDraft, draftRevisionRef, inputRef, syncHasText]);
+  }, [
+    cwd,
+    sessionId,
+    disabled,
+    canMutateDraft,
+    citationsRef,
+    draftRevisionRef,
+    inputRef,
+    replaceCitations,
+    syncHasText,
+    t,
+  ]);
 }

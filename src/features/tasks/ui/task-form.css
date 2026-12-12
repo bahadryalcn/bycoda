@@ -142,8 +142,3 @@
   min-inline-size: 0;
   padding: var(--ui-space-2) var(--ui-space-3);
 }
-
-/* Cap the description while leaving space for the other controls. */
-[data-task-prompt] textarea {
-  max-block-size: clamp(10rem, 28dvh, 20rem);
-}

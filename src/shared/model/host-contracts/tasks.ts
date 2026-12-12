@@ -3,7 +3,11 @@ import { ModelRoutingItemChoiceSchema, ModelRoutingTargetSchema } from "./model-
 import { SafeCounterSchema } from "./schemas";
 import { WorkExecutorSchema, WorkHelpersSchema, WorkResolvedSchema } from "./work-executor";
 import { TaskStopSchema, TaskWaitSchema } from "./task-stop";
-import { SessionProviderSchema, SessionRuntimeModeSchema } from "./session-commands";
+import {
+  SessionProviderSchema,
+  SessionRuntimeModeSchema,
+  WorkAttachmentsSchema,
+} from "./session-commands";
 import {
   EpicBudgetSchema,
   EpicBudgetUsageSchema,
@@ -61,6 +65,7 @@ const inputFields = {
   id: z.string(),
   title: z.string(),
   prompt: z.string(),
+  attachments: WorkAttachmentsSchema.optional(),
   projectId: z.string(),
   modelChoice: ModelRoutingItemChoiceSchema.optional(),
   harness: SessionProviderSchema,

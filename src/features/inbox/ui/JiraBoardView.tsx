@@ -17,7 +17,7 @@ import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { GripVertical } from "../../../shared/ui/icons";
+import { ArrowDown, ArrowRight, ArrowUp, GripVertical } from "../../../shared/ui/icons";
 import { Heading } from "../../../shared/ui/Heading";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
@@ -736,11 +736,22 @@ export function JiraBoardView({
       kind: "item",
       id: `destination:${index}`,
       label: target.name,
+      icon: <ArrowRight className="icon-sm" strokeWidth={1.5} />,
     }));
     if (canRank && position > 0)
-      items.push({ kind: "item", id: "earlier", label: t("Rank earlier") });
+      items.push({
+        kind: "item",
+        id: "earlier",
+        label: t("Rank earlier"),
+        icon: <ArrowUp className="icon-sm" strokeWidth={1.5} />,
+      });
     if (canRank && position >= 0 && position < ordered.length - 1)
-      items.push({ kind: "item", id: "later", label: t("Rank later") });
+      items.push({
+        kind: "item",
+        id: "later",
+        label: t("Rank later"),
+        icon: <ArrowDown className="icon-sm" strokeWidth={1.5} />,
+      });
     return (
       <ActionHost
         as="article"

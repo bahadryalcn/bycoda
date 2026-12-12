@@ -243,7 +243,7 @@ export function TerminalTools({
           <SearchInput
             ref={inputRef}
             clearable={false}
-            className={styles.field}
+            containerClassName={styles.field}
             aria-label={t("Find in terminal")}
             placeholder={t("Find in terminal")}
             value={query}
@@ -284,6 +284,8 @@ export function TerminalTools({
             <LiveText
               size="caption"
               tone="muted"
+              leading="none"
+              truncate
               text={
                 query && !found
                   ? t("No matches")
@@ -550,7 +552,7 @@ export function TerminalTools({
   };
   const overlayAppearance = actionContentAttributes(
     { phase: "hover-overlay", hidden: typing, open: mode === "search" || menuOpen || helpOpen },
-    styles.overlay,
+    mode === "search" ? `${styles.overlay} ${styles.searchOverlay}` : styles.overlay,
   );
   const toolbar = (
     <div className={styles.menuTrigger}>

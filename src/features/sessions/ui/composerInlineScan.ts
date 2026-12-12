@@ -11,6 +11,18 @@ import { splitCitationTokens } from "../model/citationTokens";
 import { chipCitationLabel, isChipCitation } from "../model/chatCitation";
 import { scopedMentionRanges } from "../model/composerMentionScopes";
 import type { InlineReference, InlineReferenceContext } from "./composerInlineReferences";
+import { truncateGraphemes } from "../../../shared/lib/text/truncate";
+import type { BrowserAnnotationAttachment } from "../../../shared/lib/browserAnnotation";
+
+function browserAttachmentLabel(annotation: BrowserAnnotationAttachment): string {
+  const selector = annotation.element.selector.trim();
+  if (selector) return truncateGraphemes(selector, 44);
+  try {
+    return truncateGraphemes(new globalThis.URL(annotation.pageUrl).host || annotation.pageUrl, 44);
+  } catch {
+    return truncateGraphemes(annotation.pageUrl || annotation.element.tag || "Browser", 44);
+  }
+}
 
 /** Scanner order is the tie-break between candidates with the same range: earlier wins. */
 const LINK = 0;
@@ -149,14 +161,19 @@ function scanLines(
   const slice = text.slice(from, to);
   for (const match of findTokens(slice, attachments, NO_CODE)) {
     const file = attachments[match.index];
+    const browser = file.browserAnnotation;
     found[ATTACHMENT]!.push({
       start: from + match.start,
       end: from + match.end,
       kind: "attachment",
       value: file.id,
-      label: file.name,
-      detail: formatAttachmentSize(file.size) ?? undefined,
-      tone: attachmentPresentation(file).kind,
+      label: browser ? browserAttachmentLabel(browser) : file.name,
+      detail: browser
+        ? browser.comment.trim()
+          ? truncateGraphemes(browser.comment.trim(), 28)
+          : (formatAttachmentSize(file.size) ?? undefined)
+        : (formatAttachmentSize(file.size) ?? undefined),
+      tone: browser ? "browser" : attachmentPresentation(file).kind,
     });
   }
   if (slice.includes("; ref=")) {
@@ -214,9 +231,10 @@ function scanLines(
       found[QUOTE]!.push({
         start,
         end,
-        kind: chip?.terminal ? "terminal" : chip ? "file-comment" : "quote",
+        kind: chip?.terminal ? "terminal" : chip?.tool ? "tool" : chip ? "file-comment" : "quote",
         value: chip ? chip.id : part.token,
         label: chip ? chipCitationLabel(chip) : part.token.slice(1, -1),
+        ...(chip?.tool ? { tone: chip.tool.kind, detail: chip.tool.detail } : {}),
       });
       start = end;
     } else start += part.text.length;

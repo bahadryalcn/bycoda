@@ -61,7 +61,7 @@ function CandidateRow({
   const sources = [...new Set(machine.sources.map((source) => sourceLabel(source)))];
   if (machine.group === "shared") sources.unshift(t("Shared with you"));
   return (
-    <div className="flex flex-wrap items-center gap-3 px-3 py-2">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2">
       <MachineIcon machine={machine} />
       <div className="flex min-w-0 flex-1 items-baseline gap-2">
         <Text truncate weight="medium" tone="primary">
@@ -74,13 +74,20 @@ function CandidateRow({
         ) : null}
       </div>
       {pair ? (
-        <Button stableWidth variant="secondary" disabled={busy} onClick={() => onPair(pair)}>
+        <Button
+          stableWidth
+          size="sm"
+          variant="secondary"
+          disabled={busy}
+          onClick={() => onPair(pair)}
+        >
           {t("Use account")}
         </Button>
       ) : null}
       {hasDirect ? (
         <Button
           stableWidth
+          size="sm"
           variant="secondary"
           disabled={busy}
           onClick={() => onUseConnectLink?.(machine)}
@@ -91,6 +98,7 @@ function CandidateRow({
       {plan || (!pair && !hasDirect) ? (
         <Button
           stableWidth
+          size="sm"
           variant="secondary"
           disabled={busy || (!plan && !pair)}
           disabledReason={
@@ -199,7 +207,7 @@ export function DiscoveredMachines({
     />
   );
   return (
-    <section aria-label={t("Available to add")} className="flex flex-col gap-2">
+    <section aria-label={t("Available to add")} className="flex flex-col gap-3">
       {/* Search earns its row only once the list is long enough to scan. */}
       {open.length > MACHINE_SEARCH_FROM || searching ? (
         <SearchInput
@@ -214,15 +222,21 @@ export function DiscoveredMachines({
       ) : null}
       {signedOut ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Text tone="muted">{t("Sign in to also find computers on your account.")}</Text>
-          <Button variant="secondary" onClick={() => void signIn().catch(() => undefined)}>
+          <Text size="caption" tone="muted">
+            {t("Sign in to also find computers on your account.")}
+          </Text>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => void signIn().catch(() => undefined)}
+          >
             {t("Sign in")}
           </Button>
         </div>
       ) : null}
       {shown.length > 0
         ? groupBySource(shown).map(({ label, machines: rows }) => (
-            <div key={label} className="flex flex-col gap-1">
+            <div key={label} className="flex flex-col gap-1.5">
               {showGroupLabels ? <SectionLabel count={rows.length}>{label}</SectionLabel> : null}
               <Surface variant="card" padding="none" dividers="card" className="overflow-hidden">
                 {rows.map((machine) => row(machine, !showGroupLabels))}
@@ -251,7 +265,7 @@ export function DiscoveredMachines({
         />
       ) : null}
       {unreachable.length > 0 ? (
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1.5">
           <SectionLabel
             collapsible
             expanded={unreachableOpen}

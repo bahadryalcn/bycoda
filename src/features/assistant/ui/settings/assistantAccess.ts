@@ -1,13 +1,10 @@
 import type { AssistantProfilePatch } from "../../../../shared/model/host-contracts/assistant";
 import type { DesktopControlConfiguration } from "../../../../shared/model/host-contracts/desktop-control";
-import {
-  applyAssistantWorkPreset,
-  ASSISTANT_WORK_PRESETS,
-  assistantWorkPreset,
-} from "../../model/assistantWorkPresets";
+import { applyAssistantWorkPreset, assistantWorkPreset } from "../../model/assistantWorkPresets";
 
-export type AssistantAccessChoice = "ask" | "full" | "autonomy";
-type ComputerAccess = Pick<
+/** The one access choice: everything asks, or Full access with the owner's own exceptions. */
+export type AssistantAccessChoice = "ask" | "full";
+export type ComputerAccess = Pick<
   DesktopControlConfiguration,
   "enabled" | "permissionMode" | "allowPhysicalInput"
 >;
@@ -110,7 +107,91 @@ export function computerPermissionMode(
     : "ask";
 }
 
-/** A label describes every current draft and the native grant, never just the job permission. */
+/**
+ * A power Full access can keep asking for. The critical keys live in the native grant; physical
+ * input in the computer draft; commands and file changes in the folder draft.
+ */
+export type AccessException =
+  | CriticalExclusions[number]
+  | "physicalInput"
+  | "commands"
+  | "fileChanges";
+
+export const ACCESS_EXCEPTIONS: readonly AccessException[] = [
+  ...DEFAULT_CRITICAL_EXCLUSIONS,
+  "physicalInput",
+  "commands",
+  "fileChanges",
+];
+
+/** The drafts that together make up the access in force. */
+export type AccessState = {
+  computer: ComputerAccess;
+  commands: boolean;
+  changes: boolean;
+  exclusions: CriticalExclusions;
+};
+
+/** Every power that still asks, in the order the panel lists them. */
+export function accessExceptions(state: AccessState): AccessException[] {
+  return ACCESS_EXCEPTIONS.filter((key) => {
+    if (key === "physicalInput") return !state.computer.allowPhysicalInput;
+    if (key === "commands") return !state.commands;
+    if (key === "fileChanges") return !state.changes;
+    return state.exclusions.includes(key);
+  });
+}
+
+export function changeCriticalExclusions(
+  current: CriticalExclusions,
+  key: CriticalExclusions[number] | "all",
+  ask: boolean,
+): CriticalExclusions {
+  if (key === "all") return ask ? [...DEFAULT_CRITICAL_EXCLUSIONS] : [];
+  const others = current.filter((item) => item !== key);
+  return ask ? [...others, key] : others;
+}
+
+/** Change the listed powers without replacing the owner's worker or job settings. */
+export function accessExceptionChange(
+  state: AccessState,
+  key: AccessException | "all",
+  ask: boolean,
+): {
+  profile: Pick<
+    AssistantProfilePatch,
+    "permissionLevel" | "permissionProjectIds" | "criticalExclusions"
+  >;
+  computer: { permissionMode: ComputerAccess["permissionMode"]; allowPhysicalInput: boolean };
+  commands: boolean;
+  changes: boolean;
+} {
+  const critical = key !== "physicalInput" && key !== "commands" && key !== "fileChanges";
+  const exclusions = critical
+    ? changeCriticalExclusions(state.exclusions, key, ask)
+    : [...state.exclusions];
+  const profile = {
+    permissionLevel: "everything" as const,
+    permissionProjectIds: [],
+    criticalExclusions: exclusions,
+  };
+  return {
+    profile,
+    computer: {
+      permissionMode: computerPermissionMode(profile),
+      allowPhysicalInput:
+        key === "all" || key === "physicalInput" ? !ask : state.computer.allowPhysicalInput,
+    },
+    commands: key === "all" || key === "commands" ? !ask : state.commands,
+    changes: key === "all" || key === "fileChanges" ? !ask : state.changes,
+  };
+}
+
+/**
+ * A label describes every current draft and the native grant, never just the job permission.
+ * Full access is the full job controls plus an "everything" grant; whatever still asks is listed
+ * as an exception instead of turning the choice into "custom".
+ */
 export function assistantAccessMode(
   profile: AssistantProfilePatch,
   computer: ComputerAccess | undefined,
@@ -119,34 +200,23 @@ export function assistantAccessMode(
   consent: ReturnType<typeof effectiveConsent> = "loading",
 ): AssistantAccessChoice | "custom" | "loading" {
   if (!computer || commands === undefined || consent === "loading") return "loading";
-  if (!computer.enabled || !computer.allowPhysicalInput) return "custom";
+  if (!profile.execution || !computer.enabled) return "custom";
   const work = assistantWorkPreset(profile);
   if (
-    profile.execution &&
-    work === "free" &&
-    computer.permissionMode === "full" &&
-    commands &&
-    changes &&
+    // Both presets carry the same job controls; "full-autonomy" only also pins exclusions.
+    (work === "free" || work === "full-autonomy") &&
     consent.level === "everything" &&
-    consent.exclusions.length === 0
+    computer.permissionMode ===
+      computerPermissionMode({
+        permissionLevel: "everything",
+        criticalExclusions: consent.exclusions,
+      })
   )
     return "full";
-  // Full autonomy keeps Computer use, commands and file changes asking: only spend is lifted.
   if (
-    profile.execution &&
-    work === "full-autonomy" &&
-    computer.permissionMode === "ask" &&
-    !commands &&
-    !changes &&
-    consent.level === "everything" &&
-    !consent.exclusions.includes("spend") &&
-    consent.exclusions.length === ASSISTANT_WORK_PRESETS["full-autonomy"].criticalExclusions?.length
-  )
-    return "autonomy";
-  if (
-    profile.execution &&
     work === "ask" &&
     computer.permissionMode === "ask" &&
+    computer.allowPhysicalInput &&
     !commands &&
     !changes &&
     consent.level === "ask"
@@ -157,19 +227,14 @@ export function assistantAccessMode(
 
 /**
  * Called only by an explicit owner choice; mounting settings never expands grants.
- * Full autonomy grants everything with every exclusion but spend. Full access grants everything with no critical exclusions (the owner may re-add some);
+ * Full access runs Chief and workers with full access, no job confirmation, no plan approval
+ * and a native "everything" grant with no exceptions (the owner may re-check some).
  * Work and ask drops any broad grant and restores every exclusion.
  */
 export function assistantAccessPatch(
   profile: AssistantProfilePatch,
   choice: AssistantAccessChoice,
 ): AssistantProfilePatch {
-  if (choice === "autonomy")
-    return {
-      ...applyAssistantWorkPreset(profile, "full-autonomy"),
-      permissionLevel: "everything",
-      permissionProjectIds: [],
-    };
   return {
     ...applyAssistantWorkPreset(profile, choice === "full" ? "free" : "ask"),
     permissionLevel: choice === "full" ? "everything" : "ask",

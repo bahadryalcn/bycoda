@@ -10,6 +10,7 @@ import { Modal } from "../../../shared/ui/Modal";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { Text } from "../../../shared/ui/Text";
 import { Trash2 } from "../../../shared/ui/icons";
+import { workflowDialogClass } from "../../tasks/public/WorkflowPrompt";
 import { parseCrewAgent, type CrewAgent, type SavedCrewAgent } from "../model/crew";
 import type { ProjectCrews, useProjectCrews } from "../model/crewClient";
 import { catalogCandidate, catalogModels, newCrewMember } from "../model/crewRoster";
@@ -130,7 +131,9 @@ export function CrewLibraryProfileDialog({
   return (
     <Modal
       title={saved ? saved.name : t("New library member")}
-      size="md"
+      size="lg"
+      fitViewport={false}
+      className={workflowDialogClass}
       onClose={requestClose}
       footer={
         <>
@@ -168,6 +171,11 @@ export function CrewLibraryProfileDialog({
               onClick={() => save(true)}
             >
               {t("Copy to all projects")}
+            </Button>
+          ) : null}
+          {!saved ? (
+            <Button variant="ghost" disabled={pending} onClick={requestClose}>
+              {t("Cancel")}
             </Button>
           ) : null}
           <Button

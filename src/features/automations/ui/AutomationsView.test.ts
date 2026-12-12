@@ -258,12 +258,15 @@ it("keeps creation available when one remote machine is offline and retries with
     expect(container.textContent).not.toContain("Automations unavailable");
     expect(container.textContent).not.toContain("Create your first automation");
     const create = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
-      (button) => button.textContent?.trim() === "New automation",
+      (button) =>
+        (button.getAttribute("aria-label") ?? button.textContent?.trim()) === "New automation",
     )!;
     expect(create).toBeDefined();
     // The editor opens directly: no template page in between.
     await act(async () => create.click());
-    const name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
+    const name = document.querySelector<HTMLInputElement>(
+      '[role="dialog"] [aria-label="Automation name"]',
+    )!;
     await changeInput(name, "Offline-safe draft");
     lists.mockResolvedValue([]);
     const retry = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
@@ -282,7 +285,9 @@ it("keeps creation available when one remote machine is offline and retries with
 });
 
 it("shows an initial Host-read failure instead of claiming there are no automations", async () => {
-  vi.spyOn(hostAutomationClient, "probeMachines").mockRejectedValue(new Error("Host read failed"));
+  vi.spyOn(hostAutomationClient, "probeMachines").mockRejectedValue(
+    new Error("Host read failed\n    at probeMachines (host.ts:12:3)"),
+  );
   await act(async () => root.render(createElement(AutomationsView, props())));
   await vi.waitFor(() => expect(container.textContent).toContain("Automations unavailable"));
   // The raw Host text sits behind the shared Details view.
@@ -475,12 +480,9 @@ it("reports an unreadable automation list as unavailable with a retry instead of
   await act(async () => root.render(createElement(AutomationsView, props("/work/project"))));
   await vi.waitFor(() => expect(container.textContent).toContain("Automations unavailable"));
   expect(container.textContent).not.toContain("Create your first automation");
-  await act(async () =>
-    Array.from(container.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.trim() === "Show details")!
-      .click(),
-  );
-  // The detail is shown once, not again in a banner.
+  // A short reason is visible once, without a duplicate generic sentence or disclosure.
+  expect(container.textContent).not.toContain("Automations could not be read.");
+  expect(container.textContent).not.toContain("Show details");
   expect(container.textContent?.match(/Host list is locked/g)).toHaveLength(1);
   probe.mockResolvedValue({
     capable: [LOCAL_MACHINE],
@@ -494,7 +496,8 @@ it("reports an unreadable automation list as unavailable with a retry instead of
   )!;
   await act(async () => retry.click());
   await vi.waitFor(() => expect(container.querySelector('[data-kind="unavailable"]')).toBeNull());
-  expect(container.textContent).toContain("No automations yet");
+  expect(container.querySelectorAll('[aria-label="New automation"]')).toHaveLength(1);
+  expect(container.querySelector('[data-work-start="repeat"] svg')).not.toBeNull();
 });
 
 it("keeps an edited automation draft and saves the edited values", async () => {
@@ -826,6 +829,26 @@ it("blocks duplicate run actions and deletion while a manual run is pending", as
   expect(run.disabled).toBe(false);
 });
 
+it("runs directly from the list and keeps progress on the initiating button", async () => {
+  await renderControlEditor();
+  const run = container.querySelector<HTMLButtonElement>(
+    '.automation-list button[aria-label^="Run "]',
+  )!;
+  expect(run).toBeTruthy();
+  let finish!: () => void;
+  fakeHost.run.mockReturnValue(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await act(async () => run.click());
+  expect(run.getAttribute("aria-busy")).toBe("true");
+  await act(async () => run.click());
+  expect(fakeHost.run).toHaveBeenCalledOnce();
+  await act(async () => finish());
+  expect(run.getAttribute("aria-busy")).toBeNull();
+});
+
 it("keeps toggle progress on its automation and allows retry after a failed change", async () => {
   await renderControlEditor();
   let fail!: (reason: Error) => void;
@@ -906,19 +929,21 @@ it("locks editable fields while keeping save feedback focusable", async () => {
 it("locks new automation creation until its submitted snapshot finishes saving", async () => {
   await renderControlEditor();
   const findButton = (text: string) =>
-    Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+    Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
       (node) => node.textContent?.trim() === text,
     )!;
   await act(async () => findButton("New automation").click());
   // The editor opens at once, and its footer offers the templates.
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label^="Template"]')!.click(),
+    document.querySelector<HTMLButtonElement>('button[aria-label^="Template"]')!.click(),
   );
   const template = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
     (option) => option.textContent?.includes("Find critical bugs"),
   )!;
   await act(async () => template.click());
-  const name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
+  const name = document.querySelector<HTMLInputElement>(
+    '[role="dialog"] [aria-label="Automation name"]',
+  )!;
   await changeInput(name, "Created review");
   const settle = fakeHost.save.getMockImplementation()!;
   let finish!: () => void;
@@ -938,7 +963,7 @@ it("locks new automation creation until its submitted snapshot finishes saving",
   // A new draft is already the editor, so there is no second New automation to start over with.
   expect(findButton("New automation")).toBeUndefined();
   await act(async () => findButton("Cancel").click());
-  expect(container.querySelector('[aria-label="Automation name"]')).toBe(name);
+  expect(document.querySelector('[role="dialog"] [aria-label="Automation name"]')).toBe(name);
   expect(fakeHost.save).toHaveBeenCalledOnce();
   await act(async () => finish());
   const savedName = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
@@ -1074,6 +1099,22 @@ it("keeps same-ID local and host automations independent and preserves the host 
   }
 });
 
+it("keeps event runs distinct from the current time schedule without event metadata", async () => {
+  await openHistory("Event history", [
+    {
+      id: "event-run",
+      automationId: "history-automation",
+      trigger: "event",
+      scheduledFor: 1,
+      createdAt: 1,
+      status: "succeeded",
+    },
+  ]);
+  const row = container.querySelector('[data-run-status="succeeded"]');
+  expect(row?.textContent).toContain("Event");
+  expect(row?.textContent).not.toContain("Scheduled");
+});
+
 it("keeps a failed run's full error outside its disabled session button", async () => {
   const error = "Complete failure detail. ".repeat(80);
   await openHistory("Failed history", [
@@ -1087,9 +1128,8 @@ it("keeps a failed run's full error outside its disabled session button", async 
       error,
     },
   ]);
-  const details = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Details: Automation run failed or was skipped."]',
-  )!;
+  const details = container.querySelector<HTMLButtonElement>('[aria-label^="Details: Failed"]')!;
+  expect(container.textContent).not.toContain("Automation run failed or was skipped.");
   expect(details.closest("li")?.querySelector('button[aria-disabled="true"]')).not.toBeNull();
   await act(async () => details.click());
   expect(document.body.textContent).toContain(error);

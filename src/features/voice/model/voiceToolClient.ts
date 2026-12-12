@@ -9,6 +9,10 @@ import {
   type AssistantVoiceDisclosureSource,
 } from "../../../shared/model/assistantVoiceContext";
 import {
+  voiceDesktopInputAction,
+  voiceThreadToolAllowed,
+} from "../../../shared/model/voiceToolScope";
+import {
   isVoiceToolFamily,
   readVoiceToolCatalog,
   VOICE_TOOL_ACTION,
@@ -45,25 +49,34 @@ export type VoiceToolCall = {
 
 export const VOICE_TOOLS_CAPABILITY = "voice.tools.v1";
 
+const isTrimmedId = (value: string, max: number) =>
+  value.length > 0 && value.length <= max && value.trim() === value;
+
+const isObservationAction = (action: string) =>
+  ["observations.read", "observations.ack", "observations.resnapshot"].includes(action);
+
+function targetEnvironmentId(target: VoiceToolTarget): string | undefined {
+  return target.causalContext?.environmentId ?? target.environmentId;
+}
+
 function source(target: VoiceToolTarget): { sessionId?: string; threadId?: string } {
   if (!target.cwd.trim() && !target.threadId)
     throw new Error("Open a verified assistant conversation before using tools.");
   if (!target.cwd.trim() && target.sessionId !== undefined)
     throw new Error("A coding session requires its exact project target.");
-  if (target.sessionId !== undefined && (!target.sessionId.trim() || target.sessionId.length > 300))
+  if (target.sessionId !== undefined && !isTrimmedId(target.sessionId, 300))
     throw new Error("The voice tool session is invalid.");
   const sessionId =
     target.sessionId && target.cwd.startsWith("remote://")
       ? (remoteSessionFor(target.sessionId) ?? target.sessionId)
       : target.sessionId;
-  if (target.threadId !== undefined && (!target.threadId.trim() || target.threadId.length > 200))
+  if (target.threadId !== undefined && !isTrimmedId(target.threadId, 200))
     throw new Error("The assistant thread identity is invalid.");
   if (
     target.causalContext &&
     (target.cwd.startsWith("remote://") ||
       !target.threadId ||
-      !target.causalContext.id.trim() ||
-      target.causalContext.id.length > 200)
+      !isTrimmedId(target.causalContext.id, 200))
   )
     throw new Error("The voice tool result could not be verified. Check its original operation.");
   if (target.cwd.startsWith("remote://") && !sessionId)
@@ -76,12 +89,18 @@ function source(target: VoiceToolTarget): { sessionId?: string; threadId?: strin
   };
 }
 
-/** Most recently discovered tool ids per exact target; only used to reject ids that never existed. */
+/** Most recently discovered tool ids per exact target; only used to reject ids that never existed
+ * or project-only ids called without a projectPath. */
 const MAX_DISCOVERED_TARGETS = 20;
-const discoveredIds = new Map<string, string[]>();
+const discoveredIds = new Map<string, { ids: string[]; requiresProject: Set<string> }>();
 
 function targetKey(target: VoiceToolTarget): string {
-  return JSON.stringify([target.cwd, target.sessionId, target.threadId, target.environmentId]);
+  return JSON.stringify([
+    target.cwd,
+    target.sessionId,
+    target.threadId,
+    targetEnvironmentId(target),
+  ]);
 }
 
 export function forgetDiscoveredVoiceTools() {
@@ -94,10 +113,14 @@ function rememberCatalog(
 ) {
   const key = targetKey(target);
   discoveredIds.delete(key);
-  discoveredIds.set(
-    key,
-    catalog.map((tool) => `${tool.family}:${tool.action}`),
-  );
+  discoveredIds.set(key, {
+    ids: catalog.map((tool) => `${tool.family}:${tool.action}`),
+    requiresProject: new Set(
+      catalog
+        .filter((tool) => tool.requiresProject === true)
+        .map((tool) => `${tool.family}:${tool.action}`),
+    ),
+  });
   if (discoveredIds.size > MAX_DISCOVERED_TARGETS)
     discoveredIds.delete(discoveredIds.keys().next().value as string);
 }
@@ -134,11 +157,15 @@ export async function discoverVoiceTools(
   target: VoiceToolTarget,
   selection: VoiceToolSelection = {},
 ) {
+  const threadTarget =
+    !target.cwd.startsWith("remote://") && target.sessionId && target.threadId
+      ? { ...target, sessionId: undefined }
+      : undefined;
   try {
     const context = source(target);
     const response = !target.cwd.trim()
       ? await (
-          await captureVoiceToolHost(target.environmentId)
+          await captureVoiceToolHost(targetEnvironmentId(target))
         ).request<unknown>("voice.tools.list", context)
       : await hostFeatureRequest<unknown>(
           target.cwd,
@@ -147,11 +174,25 @@ export async function discoverVoiceTools(
           context,
         );
     const catalog = readVoiceToolCatalog(response);
-    rememberCatalog(target, catalog);
+    if (threadTarget) {
+      const threadTools = catalog.filter(
+        (tool) =>
+          voiceThreadToolAllowed(tool.family, tool.action) &&
+          !(tool.family === "conversation" && voiceDesktopInputAction(tool.action)),
+      );
+      rememberCatalog(threadTarget, threadTools);
+      rememberCatalog(
+        target,
+        catalog.filter((tool) => !threadTools.includes(tool)),
+      );
+    } else {
+      rememberCatalog(target, catalog);
+    }
     return selectVoiceTools(catalog, selection);
   } catch (error) {
     // A failed refresh must not leave an older catalog that could reject a now-valid tool.
     discoveredIds.delete(targetKey(target));
+    if (threadTarget) discoveredIds.delete(targetKey(threadTarget));
     throw error;
   }
 }
@@ -169,19 +210,15 @@ export async function callVoiceTool(
     !call.input ||
     typeof call.input !== "object" ||
     Array.isArray(call.input) ||
-    (call.requestId !== undefined && (!call.requestId.trim() || call.requestId.length > 300)) ||
+    (call.requestId !== undefined && !isTrimmedId(call.requestId, 300)) ||
     (target.causalContext && !call.requestId) ||
     (call.accountId !== undefined &&
       (!(
         call.family === "social" ||
-        (call.family === "conversation" &&
-          ["observations.read", "observations.ack", "observations.resnapshot"].includes(
-            call.action,
-          ))
+        (call.family === "conversation" && isObservationAction(call.action))
       ) ||
         !!target.cwd.trim() ||
-        !call.accountId.trim() ||
-        call.accountId.length > 200)) ||
+        !isTrimmedId(call.accountId, 200))) ||
     (!target.cwd.trim() &&
       call.family === "social" &&
       call.action !== "accounts.list" &&
@@ -189,11 +226,20 @@ export async function callVoiceTool(
   )
     throw new Error("The voice tool request is invalid.");
   const known = discoveredIds.get(targetKey(target));
-  if (known && !known.includes(`${call.family}:${call.action}`))
+  const fullId = `${call.family}:${call.action}`;
+  if (known && !known.ids.includes(fullId))
     // Nothing is sent: an invented family/action pair never reaches the Host.
     throw new Error(
-      `[VOICE_TOOL_UNKNOWN] Unknown voice tool ${call.family}:${call.action}. Nearest catalog ids: ${nearestToolIds(known, `${call.family}:${call.action}`).join(", ")}. Call app_tools_list again to refresh.`,
+      `[VOICE_TOOL_UNKNOWN] Unknown voice tool ${fullId}. Nearest catalog ids: ${nearestToolIds(known.ids, fullId).join(", ")}. Call app_tools_list again to refresh.`,
     );
+  if (!target.cwd.trim() && known?.requiresProject.has(fullId))
+    throw new Error(
+      `Voice tool ${fullId} requires an explicit visible projectPath. Discover projects with workspace.projects.list and retry with projectPath.`,
+    );
+  const nativeLibrary =
+    call.family === "conversation" &&
+    isObservationAction(call.action) &&
+    (call.input.nativeLibrary === true || call.input.source === "native-session");
   const params = {
     ...context,
     family: call.family,
@@ -208,13 +254,12 @@ export async function callVoiceTool(
   let expectedSource: AssistantVoiceDisclosureSource | undefined;
   const result = !target.cwd.trim()
     ? await (async () => {
-        const bound = await captureVoiceToolHost(
-          target.causalContext?.environmentId ?? target.environmentId,
-        );
+        const bound = await captureVoiceToolHost(targetEnvironmentId(target));
         expectedSource = {
           environmentId: bound.machine.environmentId,
           threadId: context.threadId!,
           ...(call.accountId ? { accountId: call.accountId } : {}),
+          ...(nativeLibrary ? { nativeLibrary: true } : {}),
           family: call.family,
           action: call.action,
         };
@@ -228,6 +273,7 @@ export async function callVoiceTool(
             projectId: bound.projectId,
             threadId: context.threadId!,
             ...(context.sessionId ? { sessionId: context.sessionId } : {}),
+            ...(nativeLibrary ? { nativeLibrary: true } : {}),
             family: call.family,
             action: call.action,
           };
@@ -265,7 +311,8 @@ export async function callVoiceTool(
       ) ||
       disclosure.source.sessionId !== expectedSource.sessionId ||
       disclosure.source.projectId !== expectedSource.projectId ||
-      disclosure.source.accountId !== expectedSource.accountId
+      disclosure.source.accountId !== expectedSource.accountId ||
+      disclosure.source.nativeLibrary !== expectedSource.nativeLibrary
     )
       throw new Error("The voice tool result could not be verified. Check its original operation.");
   } else if (!disclosure.verified) {

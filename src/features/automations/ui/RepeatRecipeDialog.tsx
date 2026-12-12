@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import type { Attachment } from "../../sessions/public/attachments";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -7,9 +8,11 @@ import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { TextField } from "../../../shared/ui/TextField";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
+import { workflowDialogClass } from "../../tasks/public/WorkflowPrompt";
 import type { HostTask } from "../../tasks/public/hostTasks";
 import { useAutomationRoutingHost } from "../hooks/useAutomationRoutingHost";
 import { recipeFromTask } from "../model/automationRecipe";
+import { automationName } from "../model/automationDraftRules";
 import { createAutomationTrigger, newAutomationDraft } from "../model/automations";
 import {
   backgroundMachines,
@@ -31,6 +34,8 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
   const [prefill] = useState(() => recipeFromTask(task));
   const [name, setName] = useState(prefill.name);
   const [steps, setSteps] = useState(prefill.recipe.steps);
+  const [readingFiles, setReadingFiles] = useState(false);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [saving, setSaving] = useState<"save" | "run" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const routing = useAutomationRoutingHost(task.machineId);
@@ -40,13 +45,14 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
     staleTime: 30_000,
     retry: false,
   });
-  const valid = name.trim().length > 0 && recipeStepsValid(steps);
+  const displayName = automationName({ name, prompt: "", workRecipe: { version: 1, steps } });
+  const valid = !readingFiles && !!displayName && recipeStepsValid(steps);
   const blocked = saving
     ? undefined
-    : !machines.data
-      ? t("Loading…")
-      : !name.trim()
-        ? t("Add a name to continue.")
+    : readingFiles
+      ? t("Reading…")
+      : !machines.data
+        ? t("Loading…")
         : !valid
           ? t("Fill in every step first.")
           : undefined;
@@ -75,8 +81,9 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
           ? {}
           : { workspaceMode: task.isolate ? ("worktree" as const) : ("current" as const) }),
         workRecipe: { version: 1, steps },
+        ...(attachments.length ? { attachments } : {}),
       };
-      const saved = await saveHostAutomation(machines.data ?? [], draft);
+      const saved = await saveHostAutomation(machines.data ?? [], draft, task.attachments);
       if (run) await runHostAutomationNow(saved);
       toast.show({
         tone: "success",
@@ -94,6 +101,7 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
     <Modal
       title={t("Make it repeat")}
       size="lg"
+      className={workflowDialogClass}
       onClose={() => {
         if (!saving) onClose();
       }}
@@ -128,6 +136,7 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
       <div className="grid min-w-0 gap-3">
         <TextField
           label={t("Recipe name")}
+          placeholder={displayName || t("Name (optional)")}
           value={name}
           disabled={!!saving}
           maxLength={200}
@@ -137,6 +146,12 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
           steps={steps}
           disabled={!!saving}
           defaults={{
+            sharedFiles: {
+              value: attachments,
+              onChange: setAttachments,
+              reading: readingFiles,
+              onReading: setReadingFiles,
+            },
             machine: routing.machineId ? { id: routing.machineId } : undefined,
             routingSupported: routing.supported,
             cwd: task.cwd,

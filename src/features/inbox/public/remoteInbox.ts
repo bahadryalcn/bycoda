@@ -3,6 +3,8 @@ export {
   REMOTE_INBOX_PROVIDERS,
   REMOTE_INBOX_VERSION,
   inboxOperationWrites,
+  isMessageOperation,
+  type RemoteMessageOperation,
   nativeInboxCommand,
   safeInboxError,
   type DesktopInboxJob,

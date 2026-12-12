@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from "react";
 import { createStore } from "../../../shared/lib/store";
 import type { WorkSourceFilter } from "./workSource";
+import type { AutomationOpenTarget } from "./taskLinks";
 
 /** Ask the workspace to show the Work board; the board applies the pending filter itself. */
 export const OPEN_WORK_BOARD_EVENT = "bycoda:open-work-board";
 
 /** Where the Work board should land: the filters another tool links to. */
 export type WorkBoardTarget = {
+  automation?: AutomationOpenTarget;
   source?: WorkSourceFilter;
   /** A crew definition id: the work that crew runs. */
   crewId?: string;

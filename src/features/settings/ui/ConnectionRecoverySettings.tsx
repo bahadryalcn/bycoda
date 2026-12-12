@@ -19,7 +19,7 @@ export function RemoteReconnectGroup({ leading }: { leading?: ReactNode } = {}) 
     () => true,
   );
   return (
-    <Group title={null}>
+    <Group title={t("Connection")}>
       {leading}
       <Row
         id="remote-auto-reconnect"

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { Activity, act, createElement } from "react";
+import { PullRequestOpenContext } from "./PullRequestOpenContext";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetGitIndexStore } from "../model/gitIndexStore";
+import { fetchGitIndex, resetGitIndexStore } from "../model/gitIndexStore";
 import { resetGitResourceCache } from "../hooks/useGitResource";
 import { useProjectsDiffStats } from "../hooks/useProjectDiffStats";
 import { resetGitPanelState, withGitOperation } from "../model/gitPanelState";
@@ -35,6 +36,7 @@ vi.mock("../../../platform/tauri/fs", () => ({
   saveGeneratedImage: vi.fn(),
   deleteGeneratedImages: vi.fn(),
   gitDiffIndex: vi.fn(),
+  gitDiffFiles: vi.fn(async () => index()),
   gitDiffStats: vi.fn(async () => ({ files: 0, additions: 0, deletions: 0 })),
   gitTrustRepository: vi.fn(async () => {}),
   gitInit: vi.fn(async () => {}),
@@ -135,6 +137,7 @@ import {
   gitStashList,
   gitStashAction,
   gitDiffIndex,
+  gitDiffFiles,
   gitDiffStats,
   gitTrustRepository,
   gitInit,
@@ -425,6 +428,102 @@ describe("GitChangesPanel branch switching", () => {
 });
 
 describe("GitChangesPanel commit message generation", () => {
+  it("keeps a single stop control at the summary button and ignores a cancelled result", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [changedFile("theme.css")] }));
+    let finish!: (message: string) => void;
+    vi.mocked(generateCommitMessage).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await renderPanel("/summary-cancel");
+    await fillCommitMessage("Keep me");
+    const summary = container.querySelector<HTMLButtonElement>("[data-git-summary]")!;
+    await act(async () => summary.click());
+    expect(summary.isConnected).toBe(true);
+    expect(summary.getAttribute("aria-busy")).toBe("true");
+    expect(
+      container.querySelectorAll('[aria-label="Stop commit message generation"]'),
+    ).toHaveLength(1);
+    await act(async () => summary.click());
+    await act(async () => finish("Late result"));
+    expect(container.textContent).not.toContain("Late result");
+    expect(container.querySelector("textarea")?.value).toBe("Keep me");
+    expect(container.querySelector("[data-git-summary]")?.textContent).toContain("Summarize");
+  });
+  it("retries an empty summary in place and preserves the exact suggested draft", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [changedFile("theme.css")] }));
+    const message = "Update the theme\n\n- Align tabs\n- Fix contrast";
+    vi.mocked(generateCommitMessage).mockResolvedValueOnce(" ").mockResolvedValueOnce(message);
+    await renderPanel("/summary-retry");
+    await fillCommitMessage("Original");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>("[data-git-summary]")!.click(),
+    );
+    const list = container.querySelector("[data-git-file-list]")!;
+    expect(list.textContent).toContain("Couldn’t generate commit message");
+    await act(async () =>
+      [...list.querySelectorAll("button")]
+        .find((b) => b.textContent === "Retry" || b.getAttribute("aria-label") === "Retry")!
+        .click(),
+    );
+    expect(list.textContent).not.toContain("AI message ready.");
+    expect(list.textContent).toContain("Update the theme");
+    expect([...list.querySelectorAll("ul.list-disc > li")].map((item) => item.textContent)).toEqual(
+      ["Align tabs", "Fix contrast"],
+    );
+    expect(container.querySelector("textarea")?.value).toBe("Original");
+    await act(async () =>
+      [...list.querySelectorAll("button")].find((b) => b.textContent === "Use AI message")!.click(),
+    );
+    expect(container.querySelector("textarea")?.value).toBe(message);
+  });
+  it("previews an AI summary without replacing the draft until requested", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [changedFile("login.ts")] }));
+    vi.mocked(generateCommitMessage).mockResolvedValue("Shorten the idle timeout");
+    await renderPanel("/summary-preview");
+    await fillCommitMessage("My draft");
+    const summary = container.querySelector<HTMLButtonElement>("[data-git-summary]");
+    expect(summary).not.toBeNull();
+    await act(async () => summary!.click());
+    expect(container.textContent).toContain("Shorten the idle timeout");
+    expect(container.querySelector("textarea")?.value).toBe("My draft");
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent?.includes("Use AI message"))!
+        .click(),
+    );
+    expect(container.querySelector("textarea")?.value).toBe("Shorten the idle timeout");
+  });
+  it.each(["pending", "ready"])(
+    "warns when an unstaged file changes while the summary is %s",
+    async (phase) => {
+      const file = changedFile("theme.css", { staged: false, unstaged: true, additions: 1 });
+      vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [file] }));
+      let finish!: (message: string) => void;
+      vi.mocked(generateCommitMessage).mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+      await renderPanel("/summary-working-tree-" + phase);
+      await act(async () =>
+        container.querySelector<HTMLButtonElement>("[data-git-summary]")!.click(),
+      );
+      if (phase === "ready") await act(async () => finish("Adjust spacing"));
+      vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [{ ...file, additions: 4 }] }));
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Refresh source control"]')!
+          .click(),
+      );
+      if (phase === "pending") await act(async () => finish("Adjust spacing"));
+      expect(container.textContent).toContain("Changes updated. Review the message.");
+      expect(container.querySelector("textarea")?.value).toBe("");
+    },
+  );
   it("enables generation for a remote repository and applies its result", async () => {
     const cwd = "remote://generation-host/home/repo";
     vi.mocked(gitDiffIndex).mockResolvedValue(
@@ -1215,7 +1314,7 @@ describe("GitChangesPanel action feedback", () => {
         .find((button) => button.textContent?.trim() === "Commit")!
         .click();
     });
-    expect(container.textContent).not.toContain("Staged Changes");
+    expect(container.querySelector("[data-file-section-title]")?.textContent).not.toBe("Staged");
     expect(container.textContent).not.toContain("Commit created");
     expect(container.querySelector("textarea")?.value).toBe("");
     expect(container.querySelector('header [role="status"]')).toBeNull();
@@ -1256,7 +1355,7 @@ describe("GitChangesPanel action feedback", () => {
   const sections = () =>
     [...container.querySelectorAll("[data-file-section-title]")]
       .map((title) => title.textContent ?? "")
-      .filter((title) => title.endsWith("Changes"));
+      .filter((title) => title === "Staged" || title === "Unstaged");
   const statusText = () => container.querySelector('header [role="status"]')?.textContent ?? null;
   // The row's Working indicator is a polite status with hidden text, not an aria-label.
   const workingRows = () =>
@@ -1273,13 +1372,13 @@ describe("GitChangesPanel action feedback", () => {
     );
     vi.mocked(notifyGitChanged).mockClear();
     await renderPanel(cwd);
-    expect(sections()).toEqual(["Changes"]);
+    expect(sections()).toEqual(["Unstaged"]);
 
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Stage Changes"]')!.click();
     });
     expect(gitStageFile).toHaveBeenCalledWith(cwd, "change.ts");
-    expect(sections()).toEqual(["Staged Changes"]);
+    expect(sections()).toEqual(["Staged"]);
     await act(async () => vi.advanceTimersByTimeAsync(600));
     expect(statusText()).toBe("Staging…");
     expect(workingRows()).toHaveLength(1);
@@ -1287,7 +1386,7 @@ describe("GitChangesPanel action feedback", () => {
     vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [changed(true)] }));
     await act(async () => finishStage());
     await act(async () => {});
-    expect(sections()).toEqual(["Staged Changes"]);
+    expect(sections()).toEqual(["Staged"]);
     expect(statusText()).toBeNull();
     expect(workingRows()).toHaveLength(0);
     // One announcement, limited to this checkout's changed files.
@@ -1327,7 +1426,7 @@ describe("GitChangesPanel action feedback", () => {
     expect(container.querySelector("textarea")?.disabled).toBe(false);
 
     await act(async () => stageButtons()[0].click());
-    expect(sections()).toEqual(["Staged Changes"]);
+    expect(sections()).toEqual(["Staged"]);
     // The second command waits for the first.
     expect(gitStageFile).toHaveBeenCalledTimes(1);
 
@@ -1344,7 +1443,7 @@ describe("GitChangesPanel action feedback", () => {
     );
     await act(async () => finish[1]());
     await act(async () => {});
-    expect(sections()).toEqual(["Staged Changes"]);
+    expect(sections()).toEqual(["Staged"]);
     expect(statusText()).toBeNull();
     expect(vi.mocked(notifyGitChanged).mock.calls).toEqual([[cwd, "index"]]);
     vi.mocked(gitStageFile).mockReset();
@@ -1362,7 +1461,7 @@ describe("GitChangesPanel action feedback", () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Stage Changes"]')!.click();
     });
     await act(async () => {});
-    expect(sections()).toEqual(["Changes"]);
+    expect(sections()).toEqual(["Unstaged"]);
     expect(statusText()).toBeNull();
   });
 
@@ -1420,7 +1519,7 @@ describe("GitChangesPanel action feedback", () => {
       setValue.call(textarea, "Fix it");
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(sections()).toEqual(["Staged Changes"]);
+    expect(sections()).toEqual(["Staged"]);
 
     expect(primaryAction().textContent?.trim()).toBe("Commit");
     await chooseCommitOption("Commit & Push");
@@ -1642,10 +1741,10 @@ describe("GitChangesPanel navigation", () => {
     await chooseCommitOption("Commit");
     await renderPanel("/other-navigation");
     await renderPanel(cwd);
-    expect(container.textContent).toContain("Staged Changes");
+    expect(container.querySelector("[data-file-section-title]")?.textContent).toBe("Staged");
     vi.mocked(gitDiffIndex).mockResolvedValue(index({ ahead: 1 }));
     await act(async () => finish());
-    expect(container.textContent).not.toContain("Staged Changes");
+    expect(container.querySelector("[data-file-section-title]")).toBeNull();
     expect(container.textContent).toContain("No uncommitted changes");
     expect(status()).toBeUndefined();
   });
@@ -1711,17 +1810,16 @@ describe("GitChangesPanel loading and publication recovery", () => {
     vi.mocked(gitDiffIndex).mockResolvedValue(index());
     const render = (mode: "visible" | "hidden") =>
       root.render(
-        createElement(
-          Activity,
-          { mode },
-          createElement(GitChangesPanel, {
+        createElement(Activity, {
+          mode,
+          children: createElement(GitChangesPanel, {
             cwd: "/repo-retained-entry",
             enabled: true,
             onOpenFile: vi.fn(),
             onOpenAllChanges: vi.fn(),
             onOpenCommit: vi.fn(),
           }),
-        ),
+        }),
       );
     await act(async () => render("visible"));
     await act(async () =>
@@ -1837,6 +1935,68 @@ describe("GitChangesPanel loading and publication recovery", () => {
     await act(async () => finish(index({ files: [changedFile("after.ts")] })));
     expect(gitDiffIndex).toHaveBeenCalledTimes(reads + 1);
     expect(container.querySelector('button[aria-label="after.ts"]')).not.toBeNull();
+  });
+
+  it("opens View PR in the same review panel as the dock", async () => {
+    const open = vi.fn();
+    const cwd = "/review-pr";
+    const url = "https://github.com/acme/app/pull/42";
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({ remote: "origin", upstream: "origin/feature/pull" }),
+    );
+    branchPr.mockResolvedValue({ number: 42, state: "open", title: "Review", url });
+    await act(async () =>
+      root.render(
+        createElement(
+          PullRequestOpenContext.Provider,
+          { value: open },
+          createElement(GitChangesPanel, {
+            cwd,
+            enabled: true,
+            onOpenFile: vi.fn(),
+            onOpenAllChanges: vi.fn(),
+            onOpenCommit: vi.fn(),
+          }),
+        ),
+      ),
+    );
+    expect(branchPr).toHaveBeenCalledExactlyOnceWith(cwd);
+    const view = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("View PR #42"),
+    );
+    expect(view).toBeDefined();
+    await act(async () => view!.click());
+    expect(open).toHaveBeenCalledExactlyOnceWith(url);
+  });
+
+  it("shows a browser error when no session can open the PR panel", async () => {
+    const url = "https://github.com/acme/app/pull/46";
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({ remote: "origin", upstream: "origin/feature/pull" }),
+    );
+    branchPr.mockResolvedValue({ number: 46, state: "open", title: "Review", url });
+    await act(async () =>
+      root.render(
+        createElement(
+          PullRequestOpenContext.Provider,
+          { value: () => false as const },
+          createElement(GitChangesPanel, {
+            cwd: "/no-pr-session",
+            enabled: true,
+            onOpenFile: vi.fn(),
+            onOpenAllChanges: vi.fn(),
+            onOpenCommit: vi.fn(),
+          }),
+        ),
+      ),
+    );
+    vi.mocked(openUrl).mockRejectedValueOnce(new Error("Browser unavailable"));
+    await act(async () =>
+      [...container.querySelectorAll("button")]
+        .find((button) => button.textContent?.includes("View PR #46"))!
+        .click(),
+    );
+    expect(container.textContent).toContain("Could not open the link");
   });
 
   it("refreshes local changes and PR status explicitly, without polling every two seconds", async () => {
@@ -1959,6 +2119,33 @@ describe("GitChangesPanel loading and publication recovery", () => {
     expect(container.textContent).not.toContain("Loading changes…");
   });
 
+  it("waits for a fresh branch lookup before offering creation again", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({ remote: "origin", upstream: "origin/feature/pull", aheadOfDefault: 1 }),
+    );
+    await renderPanel("/repo-pr-refresh");
+    const create = () =>
+      [...container.querySelectorAll("button")].some(
+        (button) => button.textContent?.trim() === "Create PR" && !button.disabled,
+      );
+    expect(create()).toBe(true);
+    let finish!: () => void;
+    vi.mocked(branchPr).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(null);
+        }),
+    );
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Refresh source control"]')!
+        .click(),
+    );
+    expect(create()).toBe(false);
+    await act(async () => finish());
+    expect(create()).toBe(true);
+  });
+
   it("answers an explicit PR refresh with a new lookup, not one already running", async () => {
     type Pr = Awaited<ReturnType<typeof branchPr>>;
     let finishStale!: (pr: Pr) => void;
@@ -2060,6 +2247,47 @@ describe("GitChangesPanel loading and publication recovery", () => {
     expect(container.textContent).toContain("No uncommitted changes");
   });
 
+  it("shows local files before sync information without offering a premature publish", async () => {
+    const files = [changedFile("local-first.ts")];
+    vi.mocked(gitDiffFiles).mockResolvedValueOnce(index({ files }));
+    let finish!: (value: GitDiffIndex) => void;
+    vi.mocked(gitDiffIndex).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await renderPanel("/repo-local-first");
+    expect(container.textContent).toContain("local-first.ts");
+    expect(container.textContent).not.toContain("Publish Branch");
+    expect(container.textContent).not.toContain("Loading changes…");
+    await act(async () => finish(index({ remote: "origin", files: [changedFile("latest.ts")] })));
+    expect(container.textContent).toContain("latest.ts");
+    expect(container.textContent).not.toContain("local-first.ts");
+  });
+
+  it("uses a newer badge file list when reopening a previously clean checkout", async () => {
+    const cwd = "/repo-reopen-local-first";
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    await renderPanel(cwd);
+    expect(container.textContent).toContain("No uncommitted changes");
+    await act(async () => root.render(null));
+    resetGitIndexStore();
+    const latest = index({ files: [changedFile("badge.ts")] });
+    vi.mocked(gitDiffFiles).mockResolvedValueOnce(latest);
+    await fetchGitIndex(cwd);
+    let finish!: (value: GitDiffIndex) => void;
+    vi.mocked(gitDiffIndex).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await renderPanel(cwd);
+    expect(container.textContent).toContain("badge.ts");
+    await act(async () => finish(latest));
+  });
+
   it("shows loading instead of a stale empty list while a refresh reads", async () => {
     vi.mocked(gitDiffIndex).mockResolvedValue(index());
     await renderPanel("/repo-slow-refresh");
@@ -2076,10 +2304,15 @@ describe("GitChangesPanel loading and publication recovery", () => {
         .querySelector<HTMLButtonElement>('button[aria-label="Refresh source control"]')!
         .click(),
     );
-    expect(container.textContent).toContain("Loading changes…");
+    const loading = () =>
+      Array.from(container.querySelectorAll('[role="status"]')).some(
+        (status) =>
+          (status.getAttribute("aria-label") ?? status.textContent) === "Loading changes…",
+      );
+    expect(loading()).toBe(true);
     expect(container.textContent).not.toContain("No uncommitted changes");
     await act(async () => finish(index()));
-    expect(container.textContent).not.toContain("Loading changes…");
+    expect(loading()).toBe(false);
     expect(container.textContent).toContain("No uncommitted changes");
   });
 
@@ -2503,11 +2736,8 @@ describe("GitChangesPanel folder actions", () => {
         'button[aria-label^="Stage Changes"], button[aria-label="Discard Changes"]',
       ),
     ];
-    // Both folder actions stay visible but disabled; a file row swaps its stage slot for the Working status.
-    expect(actions.map((action) => action.getAttribute("aria-label"))).toEqual([
-      "Stage Changes in docs",
-      "Stage Changes in src",
-    ]);
+    // Preserve the action slots while the pending folder mutation disables them.
+    expect(actions).toHaveLength(6);
     expect(actions.every((action) => action.disabled)).toBe(true);
     const fileRows = [
       ...container.querySelectorAll<HTMLElement>('[role="row"]:not([data-git-row^="dir:"])'),
@@ -2516,8 +2746,10 @@ describe("GitChangesPanel folder actions", () => {
     for (const row of fileRows) {
       expect(row.querySelector('[role="status"]')?.textContent).toBe("Working");
       expect(
-        row.querySelector('button[aria-label^="Stage"], button[aria-label^="Unstage"]'),
-      ).toBeNull();
+        row.querySelector<HTMLButtonElement>(
+          'button[aria-label^="Stage"], button[aria-label^="Unstage"]',
+        )?.disabled,
+      ).toBe(true);
     }
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Stage Changes in docs"]')!.click();

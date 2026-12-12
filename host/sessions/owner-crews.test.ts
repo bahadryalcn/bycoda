@@ -42,6 +42,21 @@ function setup(
 }
 
 describe("/crew", () => {
+  it("passes only the named message's uploaded files to the crew without local paths", async () => {
+    const text = "/crew:docs Check the screenshot";
+    const file = {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      kind: "image" as const,
+      size: 1,
+      name: "ui.png",
+      mimeType: "image/png",
+    };
+    const t = setup([
+      user("command", text, { ownerMessageId: "m", attachments: [{ ...file, path: "/local" }] }),
+    ]);
+    await t.crews({ id: "m", text }, session);
+    expect(t.delegate.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ attachments: [file] }));
+  });
   it.each([
     "/crew:release-team Ship it",
     '/crew:"Release Team" Ship it',
@@ -326,7 +341,13 @@ describe("a message sent again after its turn failed", () => {
 
     it("finds them through steers and renumbered files, with the same requests", async () => {
       const file = (id: string) =>
-        ({ id, name: `${id}.png`, mimeType: "image/png", kind: "image", size: 1 }) as Attachment;
+        ({
+          id: id.repeat(8) + "-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          name: `${id}.png`,
+          mimeType: "image/png",
+          kind: "image",
+          size: 1,
+        }) as Attachment;
       const [one, two] = attachmentTokens([file("a"), file("b")]);
       const request = `${text} with ${one}`;
       const steer = user("s1", `${also} with ${one}`, {
@@ -453,7 +474,13 @@ describe("a message sent again after its turn failed", () => {
 
     it("finds them when Retry numbers a steer's file again, and when the phone does not", async () => {
       const file = (id: string) =>
-        ({ id, name: `${id}.png`, mimeType: "image/png", kind: "image", size: 1 }) as Attachment;
+        ({
+          id: id.repeat(8) + "-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          name: `${id}.png`,
+          mimeType: "image/png",
+          kind: "image",
+          size: 1,
+        }) as Attachment;
       const [one, two] = attachmentTokens([file("a"), file("b")]);
       const prompt = `${text} with ${one}`;
       const added = `${also} with ${one}`;

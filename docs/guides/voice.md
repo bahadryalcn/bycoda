@@ -68,13 +68,39 @@ the request to repeat lost speech cannot play on the chosen speaker.
 ## Dictation controls
 
 Open **Dictation settings** from the language menu beside the message box microphone.
-With the cursor in a message box, **hold** the dictation key to start dictation. It is
+By default, **hold** the dictation key with the cursor in a message box. It is
 Ctrl+Shift+M on Windows and Linux, or Command+Shift+M on macOS, at first. Dictation stays
 on when you let go. Press the key again, anywhere in the same bycoda window, to stop.
 A short press never starts dictation, so using the same keys for something else cannot
 open the microphone. **Hold time** sets how long to hold the key (0.6 seconds at first).
-The key does not send the message or control the voice companion. It works only in
-bycoda: dictation is not system-wide and never types into another app.
+By default the key leaves a draft. It never controls the voice companion.
+
+### Windows shortcuts and the floating indicator
+
+In **Settings > Dictation > Shortcuts**, choose **Windows** under **Shortcut scope**
+to use your assigned key while bycoda is minimized, in the tray or behind another
+app. Exiting bycoda turns the key off. Your local or cloud recognition settings
+still apply.
+
+- **Hold to start** keeps listening after release. Press again to stop.
+- **Tap to toggle** starts or stops on a short, clean tap.
+- **Push to talk** listens after the hold time and finishes on release. Choose
+  **1 second** or another duration from 0.2 to 2 seconds. **Send on release** is
+  optional and off by default. It waits for final words before using the chat's
+  normal Send action. If the background draft already had text or attachments,
+  or if recognition fails, review the draft and send it yourself.
+
+With **Last active chat**, the floating indicator names the selected chat while
+you dictate outside bycoda. If no chat can take the words, use **Copy** on the
+indicator. **Preview and copy** offers copy outside the message box.
+**Insert into focused field** can insert finished text directly into a supported
+Windows Edit or RichEdit field if the same field and caret are still active.
+Other fields, including custom web editors, may only offer copy. No shortcut
+sends Enter to another app. The clipboard changes only when you choose Copy.
+
+Choose the top or bottom of the screen, and **Always** to keep the indicator
+visible even while the message box is in view. Stop finishes recognition. Cancel
+discards pending recognition and leaves words already in the draft.
 
 **Dictation key** shows the key. Select it to open **Keybindings**, where you can record
 a new key for **Voice: Dictate**, reset it or turn it off. Besides ordinary shortcuts you
@@ -84,11 +110,11 @@ hold. Some keys depend on the system:
 
 - **Windows app:** Caps Lock and combinations with the Win key, such as Ctrl+Win, also
   work. While bycoda waits for such a key, Caps Lock does not change its light or your
-  typing, and Ctrl+Win does not open the Start menu. bycoda listens only while its window
-  is in front and a message box has the cursor or dictation is on. It never stores or
+  typing, and Ctrl+Win does not open the Start menu. With the default bycoda scope,
+  the window must be in front with a message box focused or dictation on. It never stores or
   sends other keys, and needs no extra permission. Keys sent by other programs are
   ignored. If your screen reader uses Caps Lock as its own key, choose another key.
-  If bycoda stops responding, the key works normally again within about 15 seconds.
+  A listener that stops receiving renewals expires automatically.
 - **macOS:** combinations of ⌘, ⌃, ⌥ and ⇧ work without an extra permission. Caps Lock
   cannot be used, because macOS does not report when it is released.
 - **Linux and the browser:** Caps Lock and Win combinations cannot be used.
@@ -182,11 +208,19 @@ still shows when the assistant is preparing or playing a reply. When
 no sidebar is visible the button floats at the bottom right of the window. For a new
 assistant, work through the setup steps: **Identity**, **Voice provider**
 (**Check connection**), **Speaker** (**Listen** previews the voice), **Microphone**
-(optional), **Work mode**, **Presence and hours** and **Review**. An existing
+(optional) and **Review**. Change permissions in **Room > Settings > Access**. An existing
 assistant goes directly to voice setup. Continue to review and start even if you
 skipped either audio test. Existing device settings prefill setup; the assistant has
 no default name. The microphone opens only when you choose to talk: **Start voice**
-or **Talk**. Closing voice never stops coding work.
+or **Talk**. Closing voice never stops coding work. The Host follows a new turn
+in an existing project chat as well as the first turn in a new chat. For ongoing
+supervision, use [Assistant jobs](assistant.md#running-around-the-clock).
+
+The compact call shows the active work count, status and progress when available.
+Select the checklist with the count to open **Work**. Full screen shows each
+job separately, even when several share a session. Only jobs visible in the call
+scope appear. On the phone, the minimized call shows the work count. Expand the
+call to see the job needing attention first. Tap **Jobs** to review or pause work.
 
 The call screen shows the orb, the spoken words and the call controls. The
 words you are saying are faded until they are final; only final words reach the
@@ -288,8 +322,9 @@ only the older voice persona's saved rules still reach the prompt. Names and rul
 operation authority and cannot approve external sends or bypass permission gates.
 
 Spoken language defaults to **Auto**, independently of the interface language.
-A chosen language overrides detection; OpenAI transcription receives its language
-code and local playback keeps that language. Voice previews let you hear the
+A chosen language overrides detection for Local conversations and OpenAI transcription.
+Local conversations use it even when Dictation has a different language. Local playback
+keeps that language. Voice previews let you hear the
 configured provider without opening the microphone. Auto remembers the last supported
 language from accepted owner speech, using actual recognition metadata or a confident
 text match. Ambiguous words preserve the previous language. Room briefings use that
@@ -411,10 +446,11 @@ Sounds switch still controls these cues. Escape dismisses the card without disco
 replace application approval dialogs. Jobs start directly unless **Confirm jobs before
 starting** is on in assistant settings. Then multi-job requests show an editable
 review with a project per job; nothing is created until **Start jobs**. Accepted
-jobs keep running independently. When a job waits instead of starting, the assistant
-says why: report mode, outside working hours, budget, paused, no worker model, or
-turned off. After an uncertain result, retry checks existing
-Host jobs and retains the original request keys.
+jobs keep running on the Host when the call ends. If one submission fails,
+independent jobs can still start. A dependent job waits for its predecessor.
+Report mode, working hours, the budget, a pause, a missing worker model or a
+disabled assistant can hold work. After an uncertain result, retry checks
+existing Host jobs and retains the original request keys.
 
 When returning after sleep, the assistant may read the Host's welcome-back
 briefing through speakers only, according to its conversation-start preference.
@@ -598,6 +634,11 @@ updates the activity entry without replaying the action. Cards asking for your
 choice or job review can wait for your answer; closing voice cancels that wait.
 
 ## Audio stays on this computer
+
+Long local turns are recognized in sections and answered together. A pause at a
+section boundary no longer sends the first section as a separate instruction.
+In manual mode, **Finish** still decides when the turn is ready. If recognition
+fails for a section, repeat the request so the assistant has all its instructions.
 
 The local bycoda Host runs Faster Whisper in an on-demand hidden Python process.
 It uses an already cached multilingual `Systran/faster-whisper-small`, `base` or
@@ -882,16 +923,29 @@ onset alone does not cancel the reply or stop playback.
 
 An ordinary build or fix request ("make me a small game") goes to a normal coding
 session in the matching project and the assistant says in one sentence where it
-sent it. Tracked Assistant jobs, tasks and epics are used only when you ask for
-them. A short answer to its question (a project name, "yes", "start") continues
+sent it. Ask the assistant to handle several jobs independently, in order or in
+the background to have the Host track them after you hang up. For example,
+“Investigate the sync error and update the setup guide in parallel. Tell me when
+both are done.” A short answer to its question (a project name, "yes", "start") continues
 the request it belongs to. While it waits for your answer or approval the status
 line says so, and while a tool runs it names the tool.
+
+If a Local turn reaches its tool limit during an unfinished change, the assistant
+can make one additional handoff to a project job or coding session. It still
+checks your scope and approval settings. A missing receipt leaves delivery
+unconfirmed. After reconnecting, the assistant checks recent matching work
+before creating a second job or session.
 
 Sessions, jobs and projects the assistant starts are followed without a reminder.
 When one finishes, fails, stalls or waits for you, the assistant says so in a live
 call (even with narration turned off) or sends a push when no call is open. A push
 for work waiting on you arrives even when you are away or in quiet hours; a finished
 item respects quiet hours. Say "stop following it" to end that.
+
+If the desktop loses its Host connection just after a chat accepts a message,
+it can retry registering the follow for up to ten minutes while the app stays
+open. This works after you hang up. It requires the same Host and a visible
+project. The chat message is sent only once.
 
 Voice can send work to a started chat whose tab is asleep. If that chat is busy or has
 a draft, voice says why it was not sent. An open chat can still refuse work after taking
@@ -914,12 +968,13 @@ reason is the technical text of another program, its first line is shown below a
 connection drops while you speak, the assistant asks you to repeat what it missed.
 
 With **Full access** saved under Settings, Assistant, Access (standing permission
-**Everything**, no exceptions), voice asks for no confirmation: deleting a job, a
-note or a session you named happens directly, and a deleted session keeps its
-worktree. Sessions the assistant opens use its worker permission, and epics it
-creates skip plan approval when plan approval is set to never. Without that saved
-permission every operation still asks first, even when the worker itself is set to
-Full access.
+**Everything**, no exceptions), voice can delete a named job, note or session
+directly. Session deletion checks the target computer's saved **Everything**
+permission and its **Delete session** exception. An unrelated exception keeps
+its own confirmation. An unknown grant or a missing remote computer identity
+keeps the session confirmation. Deleting a session keeps its worktree.
+Sessions use the assistant's worker permission. That setting alone does not
+grant standing approval. Epics skip plan approval when it is set to never.
 
 The same saved Full access also covers Git push and merge, social sends, saved SSH
 commands, Inbox comments, reviews and pull request changes, and Jira reads and board

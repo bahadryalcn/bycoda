@@ -8,6 +8,7 @@ import {
   Check,
   Copy,
   FilePlusCorner,
+  Languages,
   MessageSquarePlus,
   Sparkles,
   X,
@@ -26,11 +27,7 @@ import {
 } from "../../../shared/ui/FloatingButtonGroup";
 import { resolveTranscriptSelection, type TranscriptSelection } from "../model/transcriptSelection";
 import { sameRect } from "../model/selectionGeometry";
-import {
-  translationTargets,
-  type TranslationTarget,
-  type TextActionTarget,
-} from "../model/translation";
+import { loadLastTranslationLanguage, type TextActionTarget } from "../model/translation";
 
 type Props = {
   selection: TranscriptSelection | null;
@@ -39,7 +36,7 @@ type Props = {
   addToChatLabel?: string;
   onAddToNotes?: (text: string) => void | Promise<void>;
   onDismiss: () => void;
-  onTranslate?: (target: TextActionTarget) => void;
+  onTranslate?: (target: TextActionTarget, selection: TranscriptSelection) => void;
   sessionId?: string;
   allowReprompt?: boolean;
   extraActions?: {
@@ -156,8 +153,8 @@ export function TranscriptSelectionMenu({
     comment: string;
     open: boolean;
   } | null>(null);
-  // Focusing the comment field collapses the browser range. Keep the exact
-  // captured selection, not a fresh reading of the now-collapsed DOM range.
+  // Focusing the comment field collapses the browser range. Keep the exact captured selection,
+  // not a fresh reading of the now-collapsed DOM range.
   const selection =
     citationDraft?.open && citationDraft.sessionId === sessionId
       ? citationDraft.selection
@@ -169,37 +166,18 @@ export function TranscriptSelectionMenu({
     : null;
 
   const rail = useRef<HTMLDivElement>(null);
+
   const [menuWidth, setMenuWidth] = useState<number>();
   useLayoutEffect(() => {
     const toolbar = rail.current?.firstElementChild;
     if (!(toolbar instanceof HTMLElement)) return;
-    // Targets arrive asynchronously. Measure the intrinsic tray, not the already
-    // viewport-clamped popup. Include menu padding (16, --ui-space-2 per side) and frame border (2).
-    const measure = () => setMenuWidth(toolbar.offsetWidth + 18);
+    // Measure the intrinsic tray (which owns its own 4px inset) plus 1px frame border per side.
+    const measure = () => setMenuWidth(toolbar.offsetWidth + 2);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(toolbar);
     return () => observer.disconnect();
   }, [selectionKey, citationDraft?.open]);
-
-  const [targets, setTargets] = useState<{ text: string; values: TranslationTarget[] } | null>(
-    null,
-  );
-  useEffect(() => {
-    if (!selection || !onTranslate) return;
-    let cancelled = false;
-    void translationTargets(selection.text).then(
-      (values) => {
-        if (!cancelled) setTargets({ text: selection.text, values });
-      },
-      () => {
-        if (!cancelled) setTargets({ text: selection.text, values: ["en", "zh"] });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [selection?.text, Boolean(onTranslate)]);
 
   // Scrolling (also auto-scroll while a reply streams) or resizing moves the text under the menu.
   // Follow the live range instead of dropping the selection; only the loss of the selected text
@@ -221,7 +199,7 @@ export function TranscriptSelectionMenu({
       frame = 0;
       const next = selection.measure?.();
       if (!next) {
-        // An open comment keeps the user's draft and its frozen source; only the anchor is lost.
+        // An open comment keeps its frozen source; only the anchor is lost.
         if (!commentOpen) dismiss();
         return;
       }
@@ -234,7 +212,7 @@ export function TranscriptSelectionMenu({
       );
     };
     const onMove = (event: Event) => {
-      // Scrolling the action rail or comment must not move or discard its selection.
+      // Scrolling the action rail or comment editor must not move or discard its selection.
       if (
         event.target instanceof Element &&
         event.target.closest("[data-citation-comment], [data-selection-menu]")
@@ -293,35 +271,14 @@ export function TranscriptSelectionMenu({
       void run(id, onSelect);
     },
   });
-  // The two most used actions, Copy and the add action, keep a text label. Every other action is an
-  // icon button: its label is the accessible name and the hover hint, and a translate button shows
-  // its target glyph. One divider separates the two groups.
+  // Every action shows a short, readable label alongside its icon in a consistent order:
+  // Cite (or Add to chat), Copy, Translate (and Reprompt when enabled), Note.
   const items: FloatingButtonGroupAction[] = [];
-  const iconActions: FloatingButtonGroupAction[] = [];
-  items.push({
-    ...action(
-      "copy",
-      copied === selectionKey ? t("Copied") : t("Copy"),
-      copied === selectionKey ? <Check /> : <Copy />,
-      () => {},
-    ),
-    reserveLabels: [t("Copied")],
-    onSelect: () =>
-      void run(
-        "copy",
-        async () => {
-          await (onCopy ? onCopy() : copyMessage(selection.text));
-          setCopied(selectionKey);
-        },
-        false,
-      ),
-  });
   if (onAddToChat)
     items.push({
       ...action(
         "chat",
-        addToChatLabel ??
-          (sessionId && selection.responseId ? t("Add citation") : t("Add to chat")),
+        addToChatLabel ?? (sessionId && selection.responseId ? t("Cite") : t("Add to chat")),
         <MessageSquarePlus />,
         () => onAddToChat(selection.text),
       ),
@@ -347,38 +304,45 @@ export function TranscriptSelectionMenu({
         }));
       },
     });
+  items.push({
+    ...action(
+      "copy",
+      copied === selectionKey ? t("Copied") : t("Copy"),
+      copied === selectionKey ? <Check /> : <Copy />,
+      () => {},
+    ),
+    reserveLabels: [t("Copied")],
+    onSelect: () =>
+      void run(
+        "copy",
+        async () => {
+          await (onCopy ? onCopy() : copyMessage(selection.text));
+          setCopied(selectionKey);
+        },
+        false,
+      ),
+  });
   for (const extra of extraActions ?? [])
-    iconActions.push(
-      action(extra.id, extra.label, extra.icon, () => extra.onSelect(selection.text)),
-    );
+    items.push(action(extra.id, extra.label, extra.icon, () => extra.onSelect(selection.text)));
   if (onTranslate) {
+    items.push(
+      action("translate", t("Translate"), <Languages />, () => {
+        const captured = resolveTranscriptSelection(selection) ?? selection;
+        onTranslate(loadLastTranslationLanguage(), captured);
+      }),
+    );
     if (allowReprompt)
-      iconActions.push(
-        action("reprompt", t("Reprompt"), <Sparkles />, () => onTranslate("reprompt")),
+      items.push(
+        action("reprompt", t("Reprompt"), <Sparkles />, () => {
+          const captured = resolveTranscriptSelection(selection) ?? selection;
+          onTranslate("reprompt", captured);
+        }),
       );
-    for (const target of targets?.text === selection.text ? targets.values : []) {
-      iconActions.push(
-        action(
-          `translate-${target}`,
-          target === "en" ? t("Translate to English") : t("Translate to Chinese"),
-          <Text size="caption" tone="inherit">
-            {target === "en" ? "EN" : "中"}
-          </Text>,
-          () => onTranslate(target),
-        ),
-      );
-    }
   }
   if (onAddToNotes)
-    iconActions.push(
-      action("notes", t("Add to notes"), <FilePlusCorner />, () => onAddToNotes(selection.text)),
-    );
-  const actionIds = [...items, ...iconActions].map(({ id }) => id);
-  const toolbarItems: FloatingButtonGroupItem[] = [
-    ...items,
-    ...(iconActions.length > 0 ? [{ type: "separator" as const, id: "icon-actions" }] : []),
-    ...iconActions.map((item) => ({ ...item, iconOnly: true })),
-  ];
+    items.push(action("notes", t("Note"), <FilePlusCorner />, () => onAddToNotes(selection.text)));
+  const actionIds = items.map(({ id }) => id);
+  const toolbarItems: FloatingButtonGroupItem[] = items;
 
   if (citationDraft?.open && citationDraft.sessionId === sessionId) {
     const closeComment = () => {
@@ -476,7 +440,6 @@ export function TranscriptSelectionMenu({
         if (reason === "escape") window.getSelection()?.removeAllRanges();
         onDismiss();
       }}
-      variant="compact"
       data-selection-menu
     >
       {/* The rail owns scrolling on short viewports. */}
@@ -485,7 +448,7 @@ export function TranscriptSelectionMenu({
           label={t("Selected text actions")}
           items={toolbarItems}
           orientation="horizontal"
-          size="sm"
+          size="xs"
           preserveSelection
           className={styles.toolbar}
         />

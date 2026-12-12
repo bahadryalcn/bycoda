@@ -2,7 +2,11 @@ import { z } from "zod";
 import { ModelRoutingItemChoiceSchema, ModelRoutingTargetSchema } from "./model-routing";
 import { SafeCounterSchema } from "./schemas";
 import { WorkExecutorSchema, WorkHelpersSchema } from "./work-executor";
-import { SessionProviderSchema, SessionRuntimeModeSchema } from "./session-commands";
+import {
+  SessionProviderSchema,
+  SessionRuntimeModeSchema,
+  WorkAttachmentsSchema,
+} from "./session-commands";
 
 /** A sprint new work should join; the sprint Host applies it on its next ingest (B01, B02). */
 export const SprintIntentSchema = z.strictObject({
@@ -64,6 +68,7 @@ export const HostEpicInputSchema = z.strictObject({
   id: z.string(),
   title: z.string(),
   prompt: z.string(),
+  attachments: WorkAttachmentsSchema.optional(),
   projectIds: z.array(z.string()),
   leadProjectId: z.string(),
   executor: WorkExecutorSchema.optional(),

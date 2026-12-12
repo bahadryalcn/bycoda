@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { Button } from "../../../shared/ui/Button";
-import { Spinner } from "../../../shared/ui/Spinner";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
 import { Switch } from "../../../shared/ui/Switch";
 import type { DiscoveredSkill } from "../../../platform/tauri/fs";
@@ -96,7 +96,11 @@ export function SkillMachinesPanel({
               ) : null}
             </Text>
             <div className={styles.machineActions}>
-              {saving ? <Spinner size="xs" delay label={t("Saving…")} /> : null}
+              {saving ? (
+                <LoadingText as="span" size="caption" tone="secondary">
+                  {t("Saving…")}
+                </LoadingText>
+              ) : null}
               {entry && !here ? (
                 <Button variant="ghost" size="sm" onClick={() => onView(entry)}>
                   {t("View")}

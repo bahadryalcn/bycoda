@@ -12,6 +12,7 @@ import {
 } from "../../group-lock/public/projectLock";
 import { accountGeneration, subscribeMessagingCaches } from "../model/messagingCache";
 import { resolveMessageReference } from "../model/resolveMessageReference";
+import { ThreadMessagesSkeleton } from "./MessagingSkeletons";
 import { MessageThreadView } from "./MessageThreadView";
 
 export function MessageThreadDocument({
@@ -58,7 +59,13 @@ export function MessageThreadDocument({
       />
     );
   }
-  if (!query.data) return <SurfaceLoading />;
+  if (!query.data) {
+    return (
+      <SurfaceLoading title={t("Loading conversation…")}>
+        <ThreadMessagesSkeleton mail={target.provider === "email"} />
+      </SurfaceLoading>
+    );
+  }
   return (
     <MessageThreadView
       key={generation}

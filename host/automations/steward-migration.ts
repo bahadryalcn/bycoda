@@ -59,6 +59,7 @@ export async function migrateSteward(
       template: { kind: "project-scan", sourceStewardId: steward.id },
       name: configuration?.name ?? "Project scan",
       prompt: steward.focus || "Inspect project and propose next work.",
+      ...(steward.attachments ? { attachments: steward.attachments } : {}),
       projectId: steward.projectId,
       harness: steward.harness,
       providerAccountId: steward.providerAccountId,

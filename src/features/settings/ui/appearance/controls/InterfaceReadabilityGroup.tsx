@@ -11,6 +11,15 @@ import {
   saveGlassBlur,
   subscribeGlassBlur,
 } from "../../../model/glassBlur";
+import {
+  applyGlassOpacity,
+  GLASS_OPACITY_MAX,
+  GLASS_OPACITY_MIN,
+  GLASS_OPACITY_THEME_DEFAULT,
+  loadGlassOpacity,
+  saveGlassOpacity,
+  subscribeGlassOpacity,
+} from "../../../model/glassOpacity";
 import { DraftSlider } from "./DraftSlider";
 import { AppearanceContrast } from "../../AppearanceContrast";
 import { Text } from "../../../../../shared/ui/Text";
@@ -34,13 +43,20 @@ const DIFF_OPTIONS: readonly {
 ];
 
 /**
- * Contrast, panel and menu blur, and diff colors. Diff colors are swatch cards, each painted with
+ * Contrast, panel and menu blur and opacity, and diff colors. Diff colors are swatch cards, each painted with
  * its own palette.
  */
 export function InterfaceReadabilityGroup({ appearance: a }: { appearance: AppearanceSettings }) {
   useLocale();
   const glassBlur = useSyncExternalStore(subscribeGlassBlur, loadGlassBlur, loadGlassBlur);
-  const themeBlur = GLASS_BLUR_THEME_DEFAULT[useColorScheme() === "light" ? "light" : "dark"];
+  const glassOpacity = useSyncExternalStore(
+    subscribeGlassOpacity,
+    loadGlassOpacity,
+    loadGlassOpacity,
+  );
+  const scheme = useColorScheme() === "light" ? "light" : "dark";
+  const themeBlur = GLASS_BLUR_THEME_DEFAULT[scheme];
+  const themeOpacity = GLASS_OPACITY_THEME_DEFAULT[scheme];
   return (
     <Group title={t("Readability")}>
       <AppearanceContrast appearance={a} />
@@ -61,6 +77,25 @@ export function InterfaceReadabilityGroup({ appearance: a }: { appearance: Appea
           max={GLASS_BLUR_MAX}
           apply={applyGlassBlur}
           commit={saveGlassBlur}
+        />
+      </Row>
+      <Row
+        id="glass-opacity"
+        label={t("Panel and menu opacity")}
+        info={t(
+          "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.",
+        )}
+        modified={glassOpacity !== null}
+        onReset={() => saveGlassOpacity(null)}
+      >
+        <DraftSlider
+          label={t("Panel and menu opacity")}
+          value={glassOpacity ?? themeOpacity}
+          format={(next) => (next === GLASS_OPACITY_MAX ? t("Solid") : `${next}%`)}
+          min={GLASS_OPACITY_MIN}
+          max={GLASS_OPACITY_MAX}
+          apply={applyGlassOpacity}
+          commit={saveGlassOpacity}
         />
       </Row>
       <Row

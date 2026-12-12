@@ -34,7 +34,7 @@ export function ProjectIconPicker({
     <div className="flex flex-col gap-2 px-0.5" data-project-icon-picker>
       <div className="flex items-center gap-2">
         {folder && name === null ? (
-          <Folder className="size-6 shrink-0" aria-hidden />
+          <Folder className="size-6 shrink-0" strokeWidth={1.5} aria-hidden />
         ) : (
           <ProjectMascot
             project={project}
@@ -48,6 +48,7 @@ export function ProjectIconPicker({
         </Text>
         <Button
           variant="ghost"
+          size="sm"
           motion="none"
           type="button"
           aria-label={folder ? t("Use default") : t("Use automatic project icon")}

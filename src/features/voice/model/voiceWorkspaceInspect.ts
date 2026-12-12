@@ -40,7 +40,7 @@ export type VoiceWorkspaceInspectDeps = {
     limit: number,
   ) => Promise<{ hits: VoiceInspectSearchHit[]; partial?: boolean }>;
   today?: () => Promise<{ data: TodayData | null; partial?: boolean }>;
-  mcp?: () => Promise<{
+  mcp?: (projectPath?: string) => Promise<{
     servers: readonly VoiceInspectMcpRow[];
     error?: string;
     partial?: boolean;
@@ -128,8 +128,8 @@ export function createVoiceInspect(registry: {
     ],
     [
       "workspace.mcp.status",
-      "List MCP servers configured for the current project with enabled state and connection status. Never returns commands, environment values, headers or tokens.",
-      {},
+      "List MCP servers configured for a visible project (or the current project when projectPath is omitted) with enabled state and connection status. Never returns commands, environment values, headers or tokens.",
+      { projectPath: { type: "string", minLength: 1, maxLength: 4096 } },
       [],
     ],
   ].map(([name, description, properties, required]) => ({
@@ -266,7 +266,21 @@ export function createVoiceInspect(registry: {
       };
     }
     if (action === "workspace.mcp.status") {
-      const loaded = await voiceInspectDeadline((deps.mcp ?? unavailable)());
+      let requestedPath: string | undefined;
+      if (args.projectPath !== undefined) {
+        if (
+          typeof args.projectPath !== "string" ||
+          !args.projectPath.trim() ||
+          args.projectPath.length > 4096
+        )
+          throw new Error("Invalid projectPath.");
+        const project = ctx.projects.find((entry) =>
+          sameProjectPath(entry.path, args.projectPath as string),
+        );
+        if (!project) throw new Error("Project is not currently available or is locked.");
+        requestedPath = project.path;
+      }
+      const loaded = await voiceInspectDeadline((deps.mcp ?? unavailable)(requestedPath));
       // Explicit allowlist: connection records may carry commands, env values or headers.
       const servers = (loaded?.servers ?? []).slice(0, VOICE_MCP_MAX).map((row) => ({
         name: truncateGraphemes(String(row.name), 120),

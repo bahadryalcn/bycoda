@@ -8,6 +8,7 @@ import {
   type NormalizedJsonWire,
 } from "../normalized-wire";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { legacyWorkResult } from "../../attachments/work-attachments";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
@@ -132,6 +133,7 @@ export type HostWebSocketOptions = {
 };
 
 type Peer = {
+  legacyMobileWork?: boolean;
   socket: WebSocket;
   principal: HostWsPrincipal;
   id: string;
@@ -442,6 +444,7 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       }
       peer.initializing = true;
       const hello = ConnectionHelloParamsSchema.parse(request.params);
+      peer.legacyMobileWork = hello.clientKind === "mobile" && !hello.workAttachments;
       if (hello.environmentId !== options.environmentId) {
         failure(
           peer,
@@ -674,6 +677,14 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
             }
             if (!samePlainJson(initialWire, checked.data))
               capture = normalizeJsonField(checked.data, "result");
+          }
+          if (
+            peer.legacyMobileWork &&
+            /^(tasks|automations|epics|stewards|crews|sprints|work)\./.test(request.method)
+          ) {
+            const wire = readNormalizedJsonWire(capture).wire;
+            const legacy = legacyWorkResult(wire);
+            if (legacy !== wire) capture = normalizeJsonField(legacy, "result");
           }
           if (!lease) return capture;
           return options.bulk!.encodeNormalizedCapture(

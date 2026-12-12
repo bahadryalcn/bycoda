@@ -79,7 +79,6 @@ import { useT } from "../../../shared/i18n";
 import { isVoiceSetupError, VoiceRecoveryAction } from "../../voice/ui/MicrophoneRecoveryAction";
 import type { QueueAction } from "../model/queueAction";
 import { useComposerSpelling } from "../../settings/public/composerSpelling";
-import { ComposerTips } from "./ComposerTips";
 import { useWorkspaceCreation } from "../../workspaces/model/workspaceCreation";
 import {
   bundledHostWaitsForSessions,
@@ -392,6 +391,8 @@ import { useComposerFileDrop } from "./useComposerFileDrop";
 import { useComposerRegistrations } from "./useComposerRegistrations";
 type Props = {
   enabled?: boolean;
+  /** Title of the session, named by the floating dictation indicator. */
+  sessionTitle?: string;
   focused: boolean;
   /** Bump to force a refocus even when `focused` was already true (e.g. window regains OS focus). */
   focusToken?: number;
@@ -430,6 +431,8 @@ type Props = {
   hideTopBar?: boolean;
   /** Disables pasted, dropped and menu attachments for text-only surfaces such as side questions. */
   allowAttachments?: boolean;
+  /** Only the main chat draft receives files from the surrounding session pane. */
+  paneDrop?: boolean;
   /** Embedded conversations show their fixed execution identity in the panel header. */
   hideIdentityControls?: boolean;
   /** Keeps Orchestrator mode and /orchestrator out of conversations that cannot run it. */
@@ -668,6 +671,7 @@ const undispatched = <T extends object>(card: T | undefined) =>
 
 export const Composer = memo(function Composer({
   enabled = true,
+  sessionTitle,
   focused,
   focusToken,
   hotkeys = false,
@@ -678,6 +682,7 @@ export const Composer = memo(function Composer({
   subagents,
   onOpenSubagent,
   inputAriaLabel,
+  paneDrop,
   disabled = false,
   harness,
   model,
@@ -1641,10 +1646,12 @@ export const Composer = memo(function Composer({
     attachmentsSupported,
     inputRef: ref,
     attachmentsRef,
+    citationsRef,
     draftRevisionRef,
     canMutateDraft,
     addAttachments,
     setAttachments,
+    replaceCitations,
     setPasteError,
     syncHasText,
   });
@@ -2240,6 +2247,7 @@ export const Composer = memo(function Composer({
 
   useComposerFileDrop({
     enabled,
+    paneDrop,
     disabled: liveQuestionActive ? liveQuestion.held : disabled,
     attachmentsSupported: liveQuestionActive ? liveQuestion.canAttach : attachmentsSupported,
     boxRef,
@@ -4386,9 +4394,11 @@ export const Composer = memo(function Composer({
           const copied = selectedAttachments(selection.value, selection.start, selection.end);
           await copyMessage(copied?.text ?? selection.text, copied?.selected);
         }}
-        onTranslate={(target) => {
+        onTranslate={(target, captured) => {
           if (!canMutateDraft()) return;
-          const selection = translationSelection.selection;
+          const selection =
+            (captured as ComposerTranslationSelection | undefined) ??
+            translationSelection.selection;
           if (selection) setTranslationRequest({ selection, target });
         }}
       />
@@ -4402,6 +4412,8 @@ export const Composer = memo(function Composer({
           )}
           target={translationRequest.target}
           context={translationContext}
+          anchor={translationRequest.selection.rect}
+          side="top"
           onClose={() => setTranslationRequest(null)}
           onApply={(translation) => {
             if (!canMutateDraft()) throw new Error("Composer input is temporarily closed.");
@@ -4812,7 +4824,7 @@ export const Composer = memo(function Composer({
                 data-composer-chips=""
                 className={`flex items-start ps-3 pt-1.5 ${draftActions ? "" : "pe-3"}`}
               >
-                <div className="flex min-w-0 flex-1 flex-wrap gap-1.5 pt-0.5">
+                <div className="flex min-w-0 flex-1 flex-wrap items-start gap-(--ui-space-1) pt-0.5">
                   {selectedChoice && inlineChoices ? (
                     <Badge
                       tone="accent"
@@ -5128,9 +5140,6 @@ export const Composer = memo(function Composer({
                 {hideTopBar || hideBranchPicker ? sessionDirectoryPicker : null}
               </div>
             </div>
-            {/* Without the context row below, the tip sits with the trailing
-                actions instead of adding an extra row inside the writing surface. */}
-            {hideTopBar || hideBranchPicker ? <ComposerTips active={focused && !disabled} /> : null}
             <ComposerAddMenu
               className={compact ? "hidden" : undefined}
               usageGuide="composer-plus"
@@ -5214,7 +5223,7 @@ export const Composer = memo(function Composer({
                 onClick={exitEditMode}
                 className="shrink-0"
               >
-                <X className="icon-xs" />
+                <X className="icon-sm" strokeWidth={1.5} />
                 <span>{t("Cancel edit")}</span>
               </Button>
             ) : null}
@@ -5235,7 +5244,7 @@ export const Composer = memo(function Composer({
                 disabled={disabled || worktreeRemoved}
                 disabledReason={worktreeRemoved ? undefined : t("Action unavailable.")}
               >
-                <Undo2 className="icon-sm" />
+                <Undo2 className="icon-sm" strokeWidth={1.5} />
               </Button>
             ) : null}
             <div
@@ -5257,30 +5266,48 @@ export const Composer = memo(function Composer({
                   working={busy && enabled}
                 />
               ) : null}
-              <DictationButton
-                ref={dictationRef}
-                sessionId={sessionId}
-                projectId={projectKey(cwd)}
-                editorRef={ref}
-                disabled={
-                  disabled ||
-                  (liveQuestionActive && (liveQuestion.held || !liveQuestion.acceptsExternalText))
-                }
-                onText={(text, final, run, raw) => {
-                  const el = ref.current;
-                  if (!el) return;
-                  if (liveQuestionActive) {
-                    if (!liveQuestion.held && liveQuestion.acceptsExternalText)
-                      insertDictatedText(el, text, final, run, raw);
-                    else keepDictatedText(el, text, final, run, raw);
-                    return;
+              {/* Dictation announces its status and shows it in the mic's fixed-size control. */}
+              <div className="contents [&>[role=status]]:sr-only">
+                <DictationButton
+                  ref={dictationRef}
+                  sessionId={sessionId}
+                  title={sessionTitle}
+                  projectId={projectKey(cwd)}
+                  editorRef={ref}
+                  selected={enabled && hotkeys}
+                  // Without the focus only an empty draft may go: the owner cannot see it.
+                  sendOnReleaseReady={(background) =>
+                    canMutateDraft() &&
+                    !liveQuestionActive &&
+                    (!background ||
+                      (!ref.current?.value.trim() &&
+                        !attachmentsRef.current.length &&
+                        !citationsRef.current.length &&
+                        !inboxCard &&
+                        !noteCard &&
+                        !handoffCard))
                   }
-                  if (canMutateDraft()) insertDictatedText(el, text, final, run, raw);
-                  // The draft cannot change now. Final text waits for Insert.
-                  else keepDictatedText(el, text, final, run, raw);
-                }}
-                onError={liveQuestionActive ? liveQuestion.setAttachmentNotice : setPasteError}
-              />
+                  onSendOnRelease={() => submit(ref.current?.value ?? "")}
+                  disabled={
+                    disabled ||
+                    (liveQuestionActive && (liveQuestion.held || !liveQuestion.acceptsExternalText))
+                  }
+                  onText={(text, final, run, raw) => {
+                    const el = ref.current;
+                    if (!el) return;
+                    if (liveQuestionActive) {
+                      if (!liveQuestion.held && liveQuestion.acceptsExternalText)
+                        insertDictatedText(el, text, final, run, raw);
+                      else keepDictatedText(el, text, final, run, raw);
+                      return;
+                    }
+                    if (canMutateDraft()) insertDictatedText(el, text, final, run, raw);
+                    // The draft cannot change now. Final text waits for Insert.
+                    else keepDictatedText(el, text, final, run, raw);
+                  }}
+                  onError={liveQuestionActive ? liveQuestion.setAttachmentNotice : setPasteError}
+                />
+              </div>
               {liveQuestionActive && liveQuestion.presentation ? (
                 <>
                   <Button
@@ -5295,22 +5322,29 @@ export const Composer = memo(function Composer({
                         : undefined
                     }
                     loadingLabel={
-                      liveQuestion.leadingIcon ? liveQuestion.presentation.pendingLabel : undefined
+                      liveQuestion.leadingIcon &&
+                      liveQuestion.sending &&
+                      !liveQuestion.presentation.dismissing
+                        ? liveQuestion.presentation.pendingLabel
+                        : undefined
                     }
                     startIcon={
                       liveQuestion.leadingIcon ? (
-                        <liveQuestion.presentation.SubmitIcon />
+                        <liveQuestion.presentation.SubmitIcon
+                          className="icon-sm"
+                          strokeWidth={1.5}
+                        />
                       ) : undefined
                     }
                     endIcon={
                       liveQuestion.leadingIcon ? undefined : (
-                        <liveQuestion.presentation.SubmitIcon />
+                        <liveQuestion.presentation.SubmitIcon
+                          className="icon-sm"
+                          strokeWidth={1.5}
+                        />
                       )
                     }
-                    stableWidth={liveQuestion.leadingIcon}
-                    reserveLabels={
-                      liveQuestion.last ? [t("Send again"), t("Connection issue")] : undefined
-                    }
+                    stableWidth={false}
                     aria-describedby={
                       liveQuestion.presentation.status ? liveQuestion.statusId : undefined
                     }
@@ -5325,6 +5359,7 @@ export const Composer = memo(function Composer({
                     <Button
                       variant="secondary"
                       tone="danger"
+                      size="sm"
                       motion="none"
                       iconOnly
                       label={t("Stop")}
@@ -5334,7 +5369,7 @@ export const Composer = memo(function Composer({
                       loadingLabel={t("Stopping…")}
                       onClick={stopPendingSend}
                     >
-                      <Square className="size-2.5 fill-current stroke-none" />
+                      <Square className="icon-sm fill-current" strokeWidth={1.5} />
                     </Button>
                   ) : null}
                 </>
@@ -5358,7 +5393,7 @@ export const Composer = memo(function Composer({
                     shortcut="Enter"
                     disabled={!hasValue || worktreeRemoved || disabled || parentClosed}
                     disabledReason={actionBlockedReason ?? t("Action unavailable.")}
-                    startIcon={<Check className="icon-sm" strokeWidth={2} />}
+                    startIcon={<Check className="icon-sm" strokeWidth={1.5} />}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={saveQueuedEdit}
                   >
@@ -5543,12 +5578,11 @@ export const Composer = memo(function Composer({
                 </>
               ) : null}
               {hasProject && sessionDirectoryPicker ? (
-                <div data-composer-directories className="flex min-w-0 justify-end">
+                <div data-composer-directories className="ms-auto flex min-w-0 justify-end">
                   {sessionDirectoryPicker}
                 </div>
               ) : null}
             </div>
-            <ComposerTips active={focused && !disabled} />
             {hasProject && draftWorkspace ? (
               <div className="basis-full pb-1 empty:hidden">
                 <WorkspaceCreationStatus

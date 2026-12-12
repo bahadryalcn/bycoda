@@ -374,7 +374,7 @@ function NonModalSheet({
       variant="ghost"
       onClick={onClose}
     >
-      <X className="size-3.5" strokeWidth={1.75} />
+      <X className="size-3.5" strokeWidth={1.5} />
     </Button>
   );
   const fillsPane = end && !viewport && expanded;

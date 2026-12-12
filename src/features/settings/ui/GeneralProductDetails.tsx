@@ -209,9 +209,9 @@ function ProductLink({
           onClick={() => run("copy").catch(() => undefined)}
         >
           {copied ? (
-            <Check aria-hidden className="icon-xs" strokeWidth={1.75} />
+            <Check aria-hidden className="icon-xs" strokeWidth={1.5} />
           ) : (
-            <Copy aria-hidden className="icon-xs" strokeWidth={1.75} />
+            <Copy aria-hidden className="icon-xs" strokeWidth={1.5} />
           )}
         </Button>
       )}

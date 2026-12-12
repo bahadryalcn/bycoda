@@ -72,6 +72,9 @@ it("shows only the badge once access is ready", async () => {
   const host = await render();
   expect(host.querySelectorAll('button:not([aria-label="Help"])')).toHaveLength(0);
   expect(host.textContent).toContain("Allowed");
+  const badge = host.querySelector<HTMLElement>("[data-variant='label']");
+  expect(badge?.dataset.size).toBe("sm");
+  expect(badge?.dataset.tone).toBe("success");
 });
 
 it("shows the OS prompt in place and skips the guide when access is granted", async () => {
@@ -108,6 +111,25 @@ it("opens the guide from Review access without prompting", async () => {
   await act(async () => button(host, "Review access")!.click());
   expect(state.request).not.toHaveBeenCalled();
   expect(host.querySelector("[data-testid=setup-dialog]")).not.toBeNull();
+});
+
+it.each([
+  ["granted", "Allowed", undefined],
+  ["denied", "Not allowed", "Review access"],
+  ["unknown", "Status unavailable", "Review access"],
+  ["not-determined", "Not requested", "Allow"],
+] as const)("shows the %s notification status beside its action", async (value, label, action) => {
+  state.entry = {
+    id: "notifications",
+    state: value,
+    canRequest: value === "not-determined",
+    canOpenSettings: true,
+  };
+  const host = await render("notifications");
+  expect(host.textContent).toContain(label);
+  expect([...host.querySelectorAll("button")].map((control) => control.textContent)).toEqual(
+    action ? [action] : [],
+  );
 });
 
 it.each(["accessibility", "screen-recording"] as const)(

@@ -145,6 +145,28 @@ describe("runVoiceWork", () => {
     expect(execute).toHaveBeenCalledOnce();
   });
 
+  it("does not recreate a session after losing its receipt across reconnect", async () => {
+    const work = ledger();
+    await runVoiceWork(
+      work,
+      voiceWorkCall("app_tool_call", create("first")),
+      "build a game",
+      async () => ({
+        status: "uncertain",
+      }),
+    );
+    const execute = vi.fn(async () => ({ status: "accepted", sessionId: "duplicate" }));
+    const retry = await runVoiceWork(
+      work,
+      voiceWorkCall("app_tool_call", create("second")),
+      "build a game",
+      execute,
+      work.entries()[0]!.startedAt + 1,
+    );
+    expect(execute).not.toHaveBeenCalled();
+    expect(retry).toMatchObject({ status: "uncertain", workId: "first" });
+  });
+
   it("never guards stops or other commands", async () => {
     const work = ledger();
     const execute = vi.fn(async () => ({ status: "accepted" }));

@@ -645,13 +645,9 @@ describe("sidebar session bulk actions", () => {
     act(() => render());
     expect(bar()).toBeNull();
     act(() =>
-      container.querySelector<HTMLElement>('[data-session-tools] [aria-label="Layout"]')!.click(),
+      container.querySelector<HTMLElement>('[data-session-tools] [aria-label="View"]')!.click(),
     );
-    act(() =>
-      [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')]
-        .find((item) => item.textContent?.includes("Select sessions"))!
-        .click(),
-    );
+    act(() => document.querySelector<HTMLElement>('[data-view-action="select"]')!.click());
     expect(container.querySelectorAll("[data-session-checkbox]")).toHaveLength(3);
     clickCard("session-2");
     clickCard("session-3");
@@ -3501,4 +3497,29 @@ it("aligns worked duration on the left in All sessions detailed rows when no bra
     container.querySelector('[data-session-card="global-branched"] [data-session-row-branch]'),
   );
   expect(branchedMeta.firstElementChild).not.toBe(branchedWorked);
+  expect(branchedWorked.textContent).toBe("12s");
+  expect(branchedWorked.getAttribute("aria-label")).toBe("12s worked");
+  expect(branchedWorked.getAttribute("data-tone")).toBe("muted");
+});
+
+it("hides sub-second 0s worked durations in All sessions detailed rows", async () => {
+  saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density: "detailed" });
+  const zeroWorked = {
+    ...props.sessions[0],
+    id: "global-zero",
+    cwd: "/workspace/zero",
+    branch: "main",
+    workedMs: 0,
+  };
+  props.lastSessionsOpen = true;
+  props.lastSessionsData = {
+    rows: [zeroWorked],
+    loading: false,
+    error: null,
+    refresh: vi.fn(),
+  };
+  await act(async () => render());
+  expect(
+    container.querySelector('[data-session-card="global-zero"] [data-session-row-worked]'),
+  ).toBeNull();
 });

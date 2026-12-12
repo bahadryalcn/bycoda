@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
 import { themeByWidth } from "../support/uiLayoutAssertions";
+import { attachWorkImage } from "../tasks/workPromptFiles";
 const shots = "temp/verification/2026-10-25-crew-management-v2";
 
 async function chooseCrewWorkView(page: Page, scope: Locator, name: string | RegExp) {
@@ -7,6 +8,26 @@ async function chooseCrewWorkView(page: Page, scope: Locator, name: string | Reg
   await page.getByRole("option", { name, exact: true }).click();
 }
 
+for (const { theme, width } of ["light", "dark"].flatMap((theme) =>
+  [800, 1280].map((width) => ({ theme, width })),
+)) {
+  test(`crew assignment files stay with the assignment ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
+    const work = await openWork(page);
+    const prompt = work.locator("[data-workflow-prompt]");
+    await prompt.getByRole("button", { name: /Send to|Coordinator/ }).click({ timeout: 5000 });
+    await page.getByRole("option", { name: "UI", exact: true }).click({ timeout: 5000 });
+    const preview = await attachWorkImage(prompt);
+    await page.screenshot({
+      path: `temp/verification/work-attachments-desktop/crew-${theme}-${width}.png`,
+    });
+    await prompt.getByText("Note", { exact: true }).click();
+    await expect(preview).toHaveCount(0);
+    await prompt.locator("label").filter({ hasText: "Assign" }).click();
+    await expect(preview).toBeVisible();
+  });
+}
 for (const { theme, width } of themeByWidth([800, 1280])) {
   test(`member library collection visual ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -849,10 +870,8 @@ test("adds a new member when the library is empty and shows role problems in pla
   await coordinator.focus();
   await coordinator.press("Space");
   await expect(coordinator).toBeChecked();
-  await dialog
-    .getByRole("group", { name: "Suggested roles" })
-    .getByRole("button", { name: "Project lead" })
-    .click();
+  await dialog.getByRole("button", { name: "Suggested roles" }).click();
+  await page.getByRole("menuitem", { name: "Project lead" }).click();
   await expect(dialog.getByRole("textbox", { name: "Member name" })).toHaveValue("Project lead");
   await dialog.getByRole("textbox", { name: "Member name" }).fill("Mobile release lead");
   await page.getByRole("button", { name: "Add to crew" }).click();
@@ -1068,7 +1087,7 @@ test("editing is one page: roster first, more options one disclosure away, and f
     has: page.getByRole("textbox", { name: "Member name", exact: true }),
   });
   await expect(
-    editedMember.getByRole("button", { name: "Codex Codex fixture", exact: true }).last(),
+    editedMember.getByRole("button", { name: "Codex Codex fixture", exact: true }),
   ).toBeVisible();
   await expect(dialog.getByText("Owner quality estimate")).toHaveCount(0);
   await dialog.getByRole("textbox", { name: "Member name" }).fill("Frontend");
@@ -1456,53 +1475,101 @@ test("a long roster scrolls under an opaque header and keeps the footer actions"
   await expect(dialog.getByText("All changes saved", { exact: true })).toBeInViewport();
 });
 
-for (const { theme, width } of themeByWidth([1280, 800])) {
-  test(`crews page tabs, filter and layout (${theme}, ${width}px)`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(`/tests/browser/crews/crews.html?manyCrews&work-model&theme=${theme}`);
-    await page.getByRole("button", { name: "Crews page", exact: true }).click();
-    const content = page.locator("[data-app-crews]");
-    await expect(content.getByRole("heading", { name: "Crews", exact: true })).toBeVisible();
-    await expect(content.getByRole("tab")).toHaveText(["Teams", "Members"]);
-    await content.getByRole("tab", { name: "Teams", exact: true }).click();
-    const teams = content.getByRole("list", { name: "Crews", exact: true });
-    const team = teams.getByRole("listitem").first();
-    await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
-    await expect(team.getByText("Needs decision", { exact: true })).toBeVisible();
-    const capture = async (layout: "teams" | "list") => {
-      const box = (await content.boundingBox())!;
+for (const width of [800, 1280])
+  for (const theme of ["light", "dark"]) {
+    test(`crews page tabs, filter and layout (${theme}, ${width}px)`, async ({
+      page,
+    }, testInfo) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        `/tests/browser/crews/crews.html?deletedDefinition&library=empty&work-model&theme=${theme}`,
+      );
+      await page.getByRole("button", { name: "Crews page", exact: true }).click();
+      await expect(page.getByRole("button", { name: "New crew", exact: true })).toBeVisible();
+      await expect(page.getByRole("list", { name: "How it works" })).toHaveCount(0);
       await page.screenshot({
-        path: `temp/verification/work-design/crews/${layout}-${theme}-${width}-${testInfo.project.name}.png`,
-        clip: { ...box, height: Math.min(box.height, 900 - box.y) },
+        path: `temp/verification/workflow-desk/teams-empty-${theme}-${width}.png`,
         animations: "disabled",
       });
-    };
-    await capture("teams");
-    await team.getByRole("button", { name: "Build settings page", exact: true }).click();
-    const work = page.getByRole("dialog", { name: "Crew work", exact: true });
-    await expect(work.locator('[data-crew-run="run"]')).toBeVisible();
-    await page.keyboard.press("Escape");
-    await team.getByRole("button", { name: "Crew work", exact: true }).click();
-    await expect(page.getByLabel("Work board")).toHaveText("crew:crew");
-    await content.getByRole("button", { name: "Status: All statuses", exact: true }).click();
-    await page.getByRole("option", { name: "Needs attention", exact: true }).click();
-    await expect(teams.getByRole("listitem")).toHaveCount(1);
-    await expect(team.getByRole("heading", { name: "Website Crew", exact: true })).toBeVisible();
-    await content.getByRole("textbox", { name: "Filter crews" }).fill("no such crew");
-    await expect(content.getByText("No matching crews")).toBeVisible();
-    await content.getByRole("button", { name: "Reset filters", exact: true }).click();
-    await expect(teams.getByRole("listitem")).toHaveCount(8);
-    await content.getByRole("radio", { name: "List", exact: true }).click();
-    await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
-    await expect(team.getByRole("button", { name: "Crew work", exact: true })).toBeVisible();
-    await capture("list");
-    await content.getByRole("tab", { name: "Members", exact: true }).click();
-    await expect(content.getByRole("region", { name: "Member library" })).toBeVisible();
-    // The crews' work is on the Work board, one click from the header.
-    await content.getByRole("button", { name: "View team work", exact: true }).click();
-    await expect(page.getByLabel("Work board")).toHaveText("source:crew");
-  });
-}
+      await page.locator('[data-work-start="crew"] svg:has(use)').click();
+      await expect(crewEditor(page)).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/new-crew-${theme}-${width}.png`,
+      });
+      await page.keyboard.press("Escape");
+      await page.getByRole("tab", { name: "Members", exact: true }).click();
+      const newMember = page.locator('[data-work-start="member"]');
+      await expect(newMember).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/members-empty-${theme}-${width}.png`,
+      });
+      await newMember.press("Enter");
+      const profile = page.getByRole("dialog", { name: "New library member" });
+      await expect(profile.locator("[data-workflow-prompt]")).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/member-${theme}-${width}.png`,
+      });
+      await page.setViewportSize({ width: 390, height: 740 });
+      await expect(
+        profile
+          .locator("[data-workflow-prompt] textarea")
+          .evaluate((el) => getComputedStyle(el, "::placeholder").whiteSpace),
+      ).resolves.toBe("pre-wrap");
+      await expect
+        .poll(() => profile.evaluate((el) => el.scrollWidth <= el.clientWidth))
+        .toBe(true);
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/mobile-member-${theme}-${width}.png`,
+      });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/tests/browser/crews/crews.html?manyCrews&work-model&theme=${theme}`);
+      await page.getByRole("button", { name: "Crews page", exact: true }).click();
+      const content = page.locator("[data-app-crews]");
+      await expect(content.getByRole("heading", { name: "Crews", exact: true })).toBeVisible();
+      await expect(content.getByRole("tab")).toHaveText(["Teams", "Members"]);
+      await content.getByRole("tab", { name: "Teams", exact: true }).click();
+      const teams = content.getByRole("list", { name: "Crews", exact: true });
+      const team = teams.getByRole("listitem").first();
+      await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
+      await expect(team.getByText("Needs decision", { exact: true })).toBeVisible();
+      const capture = async (layout: "teams" | "list") => {
+        const box = (await content.boundingBox())!;
+        await page.screenshot({
+          path: `temp/verification/work-design/crews/${layout}-${theme}-${width}-${testInfo.project.name}.png`,
+          clip: { ...box, height: Math.min(box.height, 900 - box.y) },
+          animations: "disabled",
+        });
+      };
+      await capture("teams");
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/teams-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+      await team.getByRole("button", { name: "Build settings page", exact: true }).click();
+      const work = page.getByRole("dialog", { name: "Crew work", exact: true });
+      await expect(work.locator('[data-crew-run="run"]')).toBeVisible();
+      await page.keyboard.press("Escape");
+      await team.getByRole("button", { name: "Crew work", exact: true }).click();
+      await expect(page.getByLabel("Work board")).toHaveText("crew:crew");
+      await content.getByRole("button", { name: "Needs attention · 1", exact: true }).click();
+      await expect(teams.getByRole("listitem")).toHaveCount(1);
+      await expect(team.getByRole("heading", { name: "Website Crew", exact: true })).toBeVisible();
+      await content.getByRole("textbox", { name: "Filter crews" }).fill("no such crew");
+      await expect(content.getByText("No matching crews")).toBeVisible();
+      await content.getByRole("button", { name: "Reset filters", exact: true }).click();
+      await expect(teams.getByRole("listitem")).toHaveCount(8);
+      await content.getByRole("radio", { name: "List", exact: true }).click();
+      await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
+      await expect(team.getByRole("button", { name: "Crew work", exact: true })).toBeVisible();
+      await capture("list");
+      await content.getByRole("tab", { name: "Members", exact: true }).click();
+      await expect(content.getByRole("region", { name: "Member library" })).toBeVisible();
+      // The crews' work is on the Work board, one click from the header.
+      await content.getByRole("button", { name: "View team work", exact: true }).click();
+      await expect(page.getByLabel("Work board")).toHaveText("source:crew");
+    });
+  }
 
 test("crews are managed on the Crews page; settings no longer hold a sidebar toggle", async ({
   page,

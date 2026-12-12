@@ -55,6 +55,7 @@ export function DesktopControlSettings({
   saveRef,
   refreshRef,
   accessRef,
+  showPermissionControls = true,
 }: {
   onDraftStateChange?: (state: DesktopControlDraftState) => void;
   saveRef?: { current: (() => Promise<void>) | null };
@@ -64,8 +65,12 @@ export function DesktopControlSettings({
    * physical input on; a changed standing permission only moves the mode.
    */
   accessRef?: {
-    current: ((mode: DesktopPermissionMode, preset?: boolean) => void) | null;
+    current:
+      | ((mode: DesktopPermissionMode, preset?: boolean, allowPhysicalInput?: boolean) => void)
+      | null;
   };
+  /** False while the Assistant access exceptions own the physical input choice. */
+  showPermissionControls?: boolean;
 }) {
   const [draft, setDraft] = useState(() => lastDesktopState?.configuration);
   const [saved, setSaved] = useState(() => lastDesktopState?.configuration);
@@ -173,7 +178,7 @@ export function DesktopControlSettings({
     if (!accessRef) return;
     accessRef.current =
       draft && !pending && !stopping
-        ? (permissionMode, preset = false) => {
+        ? (permissionMode, preset = false, allowPhysicalInput) => {
             setDraft((current) =>
               current
                 ? {
@@ -181,7 +186,12 @@ export function DesktopControlSettings({
                     ...(preset ? { enabled: true } : {}),
                     permissionMode,
                     allowAllApps: permissionMode === "full",
-                    ...(preset || permissionMode === "full" ? { allowPhysicalInput: true } : {}),
+                    // An explicit owner exception wins over what a mode turns on.
+                    ...(allowPhysicalInput !== undefined
+                      ? { allowPhysicalInput }
+                      : preset || permissionMode === "full"
+                        ? { allowPhysicalInput: true }
+                        : {}),
                   }
                 : current,
             );
@@ -369,6 +379,41 @@ export function DesktopControlSettings({
       )}
     </>
   );
+  const driverField = draft && (
+    <Row
+      label={t("Driver")}
+      info={
+        <InfoTooltip>
+          {t(
+            "The native helper that reads and controls apps. Cua Driver works in the background without taking focus.",
+          )}
+        </InfoTooltip>
+      }
+    >
+      <Select
+        hideLabel
+        label={t("Driver")}
+        value={draft.driver ?? "agent-desktop"}
+        disabled={pending || stopping}
+        disabledReason={t("Wait for the current operation to finish")}
+        options={DESKTOP_DRIVERS.map((value) => ({
+          value,
+          label: value === "cua-driver" ? "Cua Driver" : "agent-desktop",
+        }))}
+        onChange={(value) => {
+          const driver = DESKTOP_DRIVERS.find((item) => item === value);
+          // A new driver needs its own verified helper; the setup row fills it in.
+          if (driver && driver !== draft.driver)
+            setDraft({
+              ...draft,
+              driver,
+              binaryPath: "",
+              binarySha256: "",
+            });
+        }}
+      />
+    </Row>
+  );
   const rows = (
     <>
       {draft && (
@@ -389,41 +434,7 @@ export function DesktopControlSettings({
         </Row>
       )}
 
-      {draft && (
-        <Row
-          label={t("Driver")}
-          info={
-            <InfoTooltip>
-              {t(
-                "The native helper that reads and controls apps. Cua Driver works in the background without taking focus.",
-              )}
-            </InfoTooltip>
-          }
-        >
-          <Select
-            hideLabel
-            label={t("Driver")}
-            value={draft.driver ?? "agent-desktop"}
-            disabled={pending || stopping}
-            disabledReason={t("Wait for the current operation to finish")}
-            options={DESKTOP_DRIVERS.map((value) => ({
-              value,
-              label: value === "cua-driver" ? "Cua Driver" : "agent-desktop",
-            }))}
-            onChange={(value) => {
-              const driver = DESKTOP_DRIVERS.find((item) => item === value);
-              // A new driver needs its own verified helper; the setup row fills it in.
-              if (driver && driver !== draft.driver)
-                setDraft({
-                  ...draft,
-                  driver,
-                  binaryPath: "",
-                  binarySha256: "",
-                });
-            }}
-          />
-        </Row>
-      )}
+      {!embedded && driverField}
       {(!embedded || draft?.enabled) && systemPermissions}
       <DesktopHelperSetup
         key={draft?.driver ?? "agent-desktop"}
@@ -496,23 +507,24 @@ export function DesktopControlSettings({
           />
         </Row>
       )}
-      {(embedded || draft.permissionMode !== "full" || !draft.allowPhysicalInput) && (
-        <Row
-          label={t("Physical input")}
-          info={
-            <InfoTooltip>
-              {t("Allows pointer and focus changes, only on your direct request.")}
-            </InfoTooltip>
-          }
-        >
-          <Toggle
-            label={t("Allow physical input")}
-            on={draft.allowPhysicalInput}
-            disabled={pending}
-            onChange={(allowPhysicalInput) => setDraft({ ...draft, allowPhysicalInput })}
-          />
-        </Row>
-      )}
+      {showPermissionControls &&
+        (embedded || draft.permissionMode !== "full" || !draft.allowPhysicalInput) && (
+          <Row
+            label={t("Physical input")}
+            info={
+              <InfoTooltip>
+                {t("Allows pointer and focus changes, only on your direct request.")}
+              </InfoTooltip>
+            }
+          >
+            <Toggle
+              label={t("Allow physical input")}
+              on={draft.allowPhysicalInput}
+              disabled={pending}
+              onChange={(allowPhysicalInput) => setDraft({ ...draft, allowPhysicalInput })}
+            />
+          </Row>
+        )}
     </>
   );
   const errorLine = error && (
@@ -593,6 +605,7 @@ export function DesktopControlSettings({
         {errorLine}
         {draft && (
           <Disclosure summary={t("Advanced helper settings")} variant="row" chevron="end">
+            {driverField}
             {!draft.enabled && systemPermissions}
             {permissions}
             {custom}

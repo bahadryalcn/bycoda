@@ -79,6 +79,10 @@ export const ruleScopes = {
   "transcript-reply-fill": "TSX in src/features/sessions/ui (excluding tests)",
   "endless-animation-cost": "every CSS file in src (excluding tests)",
   "root-has-selector": "every CSS file in src (excluding tests)",
+  "rail-section-caption": "TSX in src/app/shell and src/features (excluding tests)",
+  "shell-chrome-icon-size":
+    "src/app/shell/SidebarTools.tsx, SidebarAccountFooter.tsx and TitleBar.tsx",
+  "settings-row-saving-feedback": "TSX in src/features (excluding tests)",
 };
 
 export const rules = {
@@ -131,8 +135,14 @@ export const rules = {
   "transcript-reply-fill":
     "background fill or backdrop filter on a transcript element that is not the data-transcript-reply surface; the reply surface owns the fill, so the chrome around it stays transparent",
   "icon-size-class": "size-3/3.5/4/5 on a shared icon component (use icon-* sizes)",
+  "rail-section-caption":
+    'rail section header on caption type: SectionLabel variant="rail" or RailSectionHeader with size="caption", or caption Text inside a data-rail-section-header row (rail headers use size="secondary", 14px, like All sessions, Standalone chats, Projects, Pinned and Crews)',
+  "shell-chrome-icon-size":
+    "undersized shell chrome icon in SidebarTools, SidebarAccountFooter or TitleBar: icon-xs/size-3/size-3.5 on an icon, or icon-sm on the icon of an icon-only Button/IconButton (chrome icons are icon-md, 16px, strokeWidth 1.5)",
+  "settings-row-saving-feedback":
+    "Settings Row renders Saving/loading feedback in unsavedNote or feedback (inserts a second line and shifts rows below; place the spinner/Saving indicator inline beside the row control instead)",
   "icon-numeric-size": "numeric size={n} prop",
-  "icon-stroke-width": "strokeWidth other than 1.75 or 2",
+  "icon-stroke-width": "strokeWidth other than 1.5 or 2",
   "lucide-import": "direct lucide-react import outside src/shared/ui/icons.tsx",
   "loading-motion":
     "hand-written animate-spin/pulse/shimmer loading (use Spinner, LoadingText or Skeleton)",
@@ -181,7 +191,7 @@ export const rules = {
   "loader-icon-spinner":
     "Loader/Loader2/LoaderCircle icon used as a spinner (use Spinner from src/shared/ui)",
   "font-weight":
-    "font-semibold/font-bold or CSS font-weight above 500 (the type scale uses 400 and 500 only)",
+    "font-bold or CSS font-weight above 600 (the type scale uses 400, 500 and 600 only)",
   "theme-palette-literal":
     "literal palette paint in feature code (use a semantic --ui-* or --color-* CSS role or a semantic themePalette role)",
   "arbitrary-spacing":
@@ -196,7 +206,7 @@ export const rules = {
   "deprecated-import":
     "named import of a shared/ui export whose catalog status is deprecated (use its @instead)",
   "modal-padded-child":
-    '<Modal>/<Sheet> without padding="none" or scroll="none" whose first child adds its own padding (the body already pads; drop the child padding or set padding="none")',
+    '<Modal>/<Sheet> without padding="none" or scroll="none" whose first child adds its own padding, or <Modal minimalHeader> without padding="none" (use a standard header or own the chrome and --modal-close-clearance with padding="none")',
   "feedback-action-slot":
     "JSX element or Button passed to action/actions of Alert, InlineMessage, InlineError, Toast, EmptyState or FailureState (pass a structured { label, onClick } object; `extra` is the escape)",
   "native-message-dialog":
@@ -657,7 +667,7 @@ const twRules = [
       String.raw`(?:bg|text|border(?:-[trblxyse])?|divide|ring|outline|fill|stroke|from|via|to)-(?:background-base|stroke|content)\/(?:\d+|\[[^\]\s]+\]|\([^)\s]+\))`,
     ),
   ],
-  ["font-weight", tw(String.raw`font-(?:semibold|bold|extrabold|black)` + end)],
+  ["font-weight", tw(String.raw`font-(?:bold|extrabold|black)` + end)],
 ];
 const hoverBackground = new RegExp(
   String.raw`(?<![\w\-:])(?:${variantChars}+:)*hover:bg-[\w\-[(]`,
@@ -848,7 +858,7 @@ export function scanFile(file, text, definitions) {
           add("color-base-hue", valueOffset + match.index);
         if (
           property === "font-weight" &&
-          /\b(?:[6-9]\d\d|5(?:0[1-9]|[1-9]\d)|bold|bolder)\b/.test(value)
+          /\b(?:[7-9]\d\d|6(?:0[1-9]|[1-9]\d)|bold|bolder)\b/.test(value)
         )
           add("font-weight", valueOffset);
       }
@@ -930,7 +940,7 @@ export function scanFile(file, text, definitions) {
   }
   for (const match of source.matchAll(/\bstrokeWidth=\{?\s*["']?(\d*\.?\d+)/g)) {
     const tag = containing(match.index);
-    if (tag && /^[A-Z]/.test(tag.name) && !["1.75", "2"].includes(match[1]))
+    if (tag && /^[A-Z]/.test(tag.name) && !["1.5", "2"].includes(match[1]))
       add("icon-stroke-width", match.index);
   }
 
@@ -955,6 +965,14 @@ export function scanFile(file, text, definitions) {
   }
 
   const icons = sharedIconNames(source);
+  // Shell chrome (top-left tools, account footer, title bar) keeps one 16px icon step.
+  const shellChrome =
+    /^(?:src\/app\/shell\/(?:SidebarTools|SidebarAccountFooter|SidebarUpdate|TitleBar|WorkspaceControls|UsageFooter)\.tsx|src\/features\/host-tools\/ConversationToolsButton\.tsx)$/.test(
+      file,
+    );
+  const isIconTag = (name) => icons.has(name) || /^(?:[A-Z]\w*)?Icon$/.test(name);
+  const railHeaderScope =
+    !isCss && /^src\/(?:app\/shell|features)\//.test(file) && !isTestPath(file);
   const catalog = definitions.catalog;
   if (catalog?.deprecated.size) {
     const importPattern =
@@ -983,10 +1001,22 @@ export function scanFile(file, text, definitions) {
     if ((tag.name === "Modal" || tag.name === "Sheet") && !tag.span.endsWith("/>")) {
       const attrs = topLevel(tag.span);
       const child = tags[index + 1];
-      // A braced padding/scroll value (topLevel blanks it to `padding= `) is unknown at scan time: skip rather than guess.
+      const hasUnknownPaddingOrScroll = /\s(?:padding|scroll)=(?!["'])/.test(attrs);
+      const hasNonePadding = /\spadding=["']none["']/.test(attrs);
+      const hasNonePaddingOrScroll = /\s(?:padding|scroll)=["']none["']/.test(attrs);
+      // A minimalHeader modal floats its close button over the top-end corner, so it requires
+      // padding="none" and dedicated chrome/clearance rather than a default-padded body.
       if (
-        !/\s(?:padding|scroll)=(?!["'])/.test(attrs) &&
-        !/\s(?:padding|scroll)=["']none["']/.test(attrs) &&
+        tag.name === "Modal" &&
+        /\sminimalHeader(?:\s|>|$)/.test(attrs) &&
+        !hasUnknownPaddingOrScroll &&
+        !hasNonePadding
+      )
+        add("modal-padded-child", tag.start);
+      // A braced padding/scroll value (topLevel blanks it to `padding= `) is unknown at scan time: skip rather than guess.
+      else if (
+        !hasUnknownPaddingOrScroll &&
+        !hasNonePaddingOrScroll &&
         child &&
         /^\s*$/.test(source.slice(tag.end + 1, child.start)) &&
         paddingUtility.test(classNameText(child.span))
@@ -995,6 +1025,53 @@ export function scanFile(file, text, definitions) {
     }
     const attributes = topLevel(tag.span);
     if (icons.has(tag.name) && iconSizeClass.test(tag.span)) add("icon-size-class", tag.start);
+    if (railHeaderScope) {
+      const railCaption = /\ssize=["']caption["']/.test(attributes);
+      if (
+        railCaption &&
+        (tag.name === "RailSectionHeader" ||
+          (tag.name === "SectionLabel" && /\svariant=["']rail["']/.test(attributes)))
+      )
+        add("rail-section-caption", tag.start);
+      if (/\sdata-rail-section-header(?=[\s=/>])/.test(attributes)) {
+        const subtree = subtreeOf(source, tag);
+        for (const inner of subtree.matchAll(
+          /<(?:Text|TabLabel)(?=[\s/>])[^>]*\ssize=["']caption["']/g,
+        ))
+          add("rail-section-caption", tag.start + inner.index);
+      }
+    }
+    if (shellChrome && isIconTag(tag.name)) {
+      const iconClass = classNameText(tag.span);
+      if (/(?<![\w-])(?:icon-xs|size-3|size-3\.5)(?![\w.-])/.test(iconClass))
+        add("shell-chrome-icon-size", tag.start);
+    }
+    if (
+      shellChrome &&
+      (tag.name === "IconButton" ||
+        (tag.name === "Button" && /\siconOnly(?=[\s=/>])/.test(attributes)))
+    ) {
+      const subtree = subtreeOf(source, tag);
+      for (const inner of jsxTags(subtree))
+        if (
+          inner.start > 0 &&
+          isIconTag(inner.name) &&
+          /(?<![\w-])icon-sm(?![\w-])/.test(classNameText(inner.span))
+        )
+          add("shell-chrome-icon-size", tag.start + inner.start);
+    }
+    if (
+      file.startsWith("src/features/") &&
+      (tag.name === "Row" || tag.name === "SettingRow") &&
+      /\s(?:unsavedNote|feedback)\s*=\s*\{/.test(tag.span)
+    ) {
+      const propMatch = /\s(?:unsavedNote|feedback)\s*=\s*\{/.exec(tag.span);
+      if (propMatch) {
+        const expr = tag.span.slice(propMatch.index);
+        if (/(?:<LoadingText\b|t\(["']Saving)/.test(expr))
+          add("settings-row-saving-feedback", tag.start + propMatch.index);
+      }
+    }
     // title="" only suppresses an inherited tooltip; it renders nothing.
     const title = attributes.search(/\stitle\s*=/);
     const emptyTitle = /^\stitle\s*=\s*(?:""|'')/.test(attributes.slice(title));

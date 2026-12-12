@@ -10,7 +10,7 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Text } from "../../../shared/ui/Text";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import { requestAddToChat } from "../../sessions/public/quoteDraft";
@@ -60,7 +60,16 @@ export function PrGuideTab({ cwd, pullRequest, headSha }: Props) {
 
   let body;
   if (guide.isPending && !guide.isError) {
-    body = <LoadingText inset="panel" className="justify-center" />;
+    body = (
+      <SkeletonList
+        rows={4}
+        lines={2}
+        leading="icon"
+        seed={1}
+        className="p-4"
+        label={t("Loading…")}
+      />
+    );
   } else if (!guide.data) {
     body = (
       <FailureState

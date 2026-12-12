@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { runProviderOperation } from "../../../integrations/harness/core/hostOperation";
 import { useEffect, useState } from "react";
 import {
   editProviderAccount,
@@ -20,6 +21,11 @@ export async function readProviderAccountIdentity(
   accountId: string,
 ): Promise<ProviderAccountIdentity | null> {
   try {
+    if (provider === "antigravity")
+      return await runProviderOperation<ProviderAccountIdentity | null>({
+        name: "antigravity.identity",
+        accountId,
+      });
     return await invoke<ProviderAccountIdentity | null>("provider_account_identity", {
       provider,
       accountId,

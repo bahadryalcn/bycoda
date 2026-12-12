@@ -3,6 +3,13 @@ import { useRef, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button, type ButtonSize } from "../../../shared/ui/Button";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
+import {
+  ArrowRight,
+  ExternalLink,
+  MessageSquare,
+  Settings,
+  UserRound,
+} from "../../../shared/ui/icons";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import type { AccountState } from "../model/accountState";
 import { openFeedbackDialog } from "../model/feedbackDialog";
@@ -85,10 +92,23 @@ export function AccountMenu({
         kind: "item",
         id: "settings",
         label: t("Account settings"),
+        icon: <Settings className="icon-sm" strokeWidth={1.5} />,
       },
-      { kind: "item" as const, id: "feedback", label: t("Send feedback") },
+      {
+        kind: "item" as const,
+        id: "feedback",
+        label: t("Send feedback"),
+        icon: <MessageSquare className="icon-sm" strokeWidth={1.5} />,
+      },
       ...(accountWebUrl()
-        ? [{ kind: "item" as const, id: "web", label: t("Manage account on the web") }]
+        ? [
+            {
+              kind: "item" as const,
+              id: "web",
+              label: t("Manage account on the web"),
+              icon: <ExternalLink className="icon-sm" strokeWidth={1.5} />,
+            },
+          ]
         : []),
       { kind: "sep" },
       user
@@ -96,11 +116,14 @@ export function AccountMenu({
             kind: "item",
             id: "sign-out",
             label: t("Sign out"),
+            danger: true,
+            icon: <ArrowRight className="icon-sm" strokeWidth={1.5} />,
           }
         : {
             kind: "item",
             id: "sign-in",
             label: t("Sign in"),
+            icon: <UserRound className="icon-sm" strokeWidth={1.5} />,
             disabled: state.phase === "signing-in" || state.phase === "starting",
           },
     );

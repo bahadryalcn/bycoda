@@ -497,11 +497,18 @@ export class LocalVoiceService {
     audio: unknown,
     language?: unknown,
     endpoint?: unknown,
+    languageLock?: unknown,
   ): Promise<LocalVoiceTranscript> {
     this.checkLease(lease);
+    if (
+      languageLock !== undefined &&
+      (typeof languageLock !== "string" || !/^[a-z]{2,3}$/.test(languageLock))
+    )
+      throw new Error("Invalid voice language.");
     const data = {
       ...validateVoiceAudio(audio, language),
       ...(endpoint === true ? { endpoint } : {}),
+      ...(languageLock ? { languageLock } : {}),
     };
     if (this.outstanding >= MAX_OUTSTANDING_REQUESTS) throw busyError();
     await this.ensureWorker();

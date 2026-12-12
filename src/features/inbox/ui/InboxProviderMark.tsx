@@ -68,5 +68,5 @@ export function InboxProviderMark({
       </svg>
     );
   }
-  return <Inbox className={className} tone={tone} strokeWidth={1.75} />;
+  return <Inbox className={className} tone={tone} strokeWidth={1.5} />;
 }

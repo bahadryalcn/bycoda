@@ -50,10 +50,13 @@ export function sprintCatalogKey(
 }
 
 /** Query-owned server snapshots survive view changes; route identities never share cached records. */
-export function useSprintCatalog(machines: readonly RemoteMachine[]) {
+export function useSprintCatalog(machines: readonly RemoteMachine[], boardOwner?: string) {
   const visible = useQueryVisible();
   useForegroundQueryFamilyPolling(SPRINT_CATALOG_QUERY_KEY, 15_000);
-  const routes = [...new Map(machines.map((machine) => [machine.environmentId, machine])).values()];
+  // The planning board already polls its owner and publishes the same snapshot to this cache.
+  const routes = [
+    ...new Map(machines.map((machine) => [machine.environmentId, machine])).values(),
+  ].filter((machine) => machine.environmentId !== boardOwner);
   const answers = useQueries({
     queries: routes.map((machine) => ({
       queryKey: [...SPRINT_CATALOG_QUERY_KEY, machine.id, machine.environmentId, machine.endpoint],

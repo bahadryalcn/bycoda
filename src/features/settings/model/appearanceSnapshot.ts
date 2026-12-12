@@ -25,6 +25,7 @@ import {
   type ThemePreference,
 } from "./appearance";
 import { loadGlassBlur, normalizeGlassBlur } from "./glassBlur";
+import { loadGlassOpacity, normalizeGlassOpacity } from "./glassOpacity";
 import { loadAppearancePreferences, normalizeAppearancePreferences } from "./appearancePreferences";
 import type { AppearancePreferences } from "./appearancePreferences";
 import { savedMotionChoice } from "./decorativeMotion";
@@ -97,6 +98,8 @@ export type AppearanceSnapshot = {
   };
   /** Panel and menu blur in px; `null` follows the theme. Absent in looks saved earlier. */
   panelBlur?: number | null;
+  /** Panel and menu opacity in percent (100 is solid); `null` follows the theme. Absent in looks saved earlier. */
+  panelOpacity?: number | null;
   live?: { scene: LiveBackground; intensity: number };
   image?: {
     scope: ChatBackgroundScope;
@@ -146,6 +149,7 @@ export function captureAppearanceSnapshot(): AppearanceSnapshot {
       windowGlass: loadWindowGlass(),
     },
     panelBlur: loadGlassBlur(),
+    panelOpacity: loadGlassOpacity(),
     live: {
       scene: loadLiveBackground(),
       intensity: loadLiveBackgroundIntensity(),
@@ -241,6 +245,11 @@ export function normalizeAppearanceSnapshot(input: unknown): AppearanceSnapshot 
   else if (typeof raw.panelBlur === "number") {
     const blur = normalizeGlassBlur(raw.panelBlur);
     if (blur !== null) snapshot.panelBlur = blur;
+  }
+  if (raw.panelOpacity === null) snapshot.panelOpacity = null;
+  else if (typeof raw.panelOpacity === "number") {
+    const opacity = normalizeGlassOpacity(raw.panelOpacity);
+    if (opacity !== null) snapshot.panelOpacity = opacity;
   }
   put(
     "live",

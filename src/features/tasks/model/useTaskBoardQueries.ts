@@ -35,6 +35,7 @@ import { listBoardStewardResults, rememberBoardSteward, type BoardSteward } from
 import { listMachineLimits, type MachineLimits } from "./settingsClient";
 import { HOST_TASKS, HOST_TASKS_TODO } from "./hostTasks";
 import { HOST_EPICS } from "./hostEpics";
+import { WORK_COMPOSE_CAPABILITY } from "../../../shared/model/host-contracts/work-draft";
 import { HOST_STEWARDS } from "./hostStewards";
 import { HOST_SETTINGS } from "./hostSettings";
 import { describeRemoteError } from "../../connections/public/remoteFailure";
@@ -311,6 +312,10 @@ export function useTaskBoardQueries(
       ),
       todoCapable: capable(HOST_TASKS_TODO),
       epicCapable: capable(HOST_EPICS),
+      composeCapable: machines.filter((_, index) => {
+        const capabilities = descriptions[index]?.data?.capabilities;
+        return capabilities?.includes(HOST_TASKS) && capabilities.includes(WORK_COMPOSE_CAPABILITY);
+      }),
       stewardCapable: stewardMachines.filter((_, index) =>
         stewardDescriptions[index]?.data?.capabilities.includes(HOST_STEWARDS),
       ),

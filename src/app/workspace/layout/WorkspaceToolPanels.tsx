@@ -1,6 +1,5 @@
 import type { WorkspaceSessionPaneProps } from "./WorkspaceMainArea";
 import { CrewCoordinatorSession } from "../surfaces/CrewCoordinatorSession";
-import { OverlayNav } from "../../shell/TitleBar";
 import { AssistantView } from "../surfaces/lazySurfaces";
 import { isProjectLocked } from "../../../features/group-lock/model/groupLock";
 import { invoke } from "@tauri-apps/api/core";
@@ -17,9 +16,6 @@ import { assistantJobTasksEpic } from "../../../features/assistant/model/assista
 import type { RemoteMachine, HostSession } from "../../../features/connections/model/protocol";
 import { useStableHandlers } from "../../../shared/hooks/useStableHandlers";
 import { useHeldValue } from "../helpers/stableProps";
-import { WindowControls } from "../../shell/WindowControls";
-import { IS_MAC } from "../../../platform/tauri/platform";
-import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { memo, useEffect, useMemo, useState, type ContextType } from "react";
 import { useExperimentalFeature } from "../../../features/settings/public/experimentalFeatures";
 import { ServerAgentContext } from "../../../features/connections/public/serverAgent";
@@ -29,10 +25,9 @@ import { setCrewsPageOpen, useCrewsPageOpen } from "../../../features/crews/mode
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import type { ConversationTools } from "../../../features/host-tools/SessionHostTools";
 import { lazySurface } from "../../../shared/ui/lazySurface";
-import { ToolNavigation } from "../../shell/ToolNavigation";
 import type { ComponentProps, Dispatch, SetStateAction } from "react";
 import type { AuxiliaryToolId, WorkspaceToolId, ToolWindow } from "../../model/toolWindows";
-import { NavigationBoundary } from "../../shell/NavigationBoundary";
+import { NavigationBoundary, ToolPaneHeader } from "../../shell/NavigationBoundary";
 import { ToolNavigationContext, ToolPanel } from "../../shell/ToolNavigation";
 import {
   AutomationsView,
@@ -222,15 +217,6 @@ function WorkspaceToolPanelsComponent({
       !isProjectLocked(path) && visibleRecents.some((project) => key(project.path) === key(path))
     );
   });
-  const assistantNavigation = useAssistantRoomRequests({
-    setInboxViewOpen,
-    setNotesViewOpen,
-    setServersViewOpen,
-    setAutomationsViewOpen,
-    setSocialBoardShown,
-    setTaskBoardShown,
-    setAuxiliaryTool,
-  });
   const onLeaveInbox = navigation?.onBack ?? leaveInbox;
   const onLeaveNotes = navigation?.onBack ?? leaveNotes;
   const onLeaveServers = navigation?.onBack ?? leaveServers;
@@ -243,16 +229,8 @@ function WorkspaceToolPanelsComponent({
     ...railPlacement,
     onToggleSidebar,
   };
-  const auxiliaryHeader = (
-    <PaneHeader
-      dragRegion
-      chromeInset={detachedSessionWindow}
-      leading={detachedSessionWindow ? <OverlayNav onBack={onLeaveAutomations} /> : undefined}
-      trailing={IS_MAC ? null : <WindowControls />}
-    >
-      <ToolNavigation />
-    </PaneHeader>
-  );
+  const auxiliaryHeader = <ToolPaneHeader onBack={onLeaveAutomations} />;
+  const toggleSidebar = useStableCallback(onToggleSidebar);
   // The provider value keeps its identity across workspace renders, so tool
   // headers only re-render when navigation state changes.
   const navigationBack = useStableCallback(navigation?.onBack);
@@ -281,6 +259,12 @@ function WorkspaceToolPanelsComponent({
   const includeServers = !toolWindow || toolWindow.grouped || toolWindow.active === "servers";
   const includeAuxiliaryTools = !!setAuxiliaryTool;
   const grouped = toolWindow?.grouped ?? true;
+  const rail =
+    !toolWindow && railPlacement.besideRail
+      ? compactRailActive
+        ? ("compact" as const)
+        : ("expanded" as const)
+      : undefined;
   const onSelectTool = useStableCallback((tool: WorkspaceToolId) => {
     if (tool === "social" && !socialExperimental) return;
     setFilePickerOpen(false);
@@ -306,10 +290,13 @@ function WorkspaceToolPanelsComponent({
     setSocialBoardShown(tool === "social");
     setTaskBoardShown(tool === "tasks");
   });
+  const assistantNavigation = useAssistantRoomRequests(onSelectTool);
   const toolNavigation = useMemo(
     () => ({
       history,
       active: activeTool,
+      onToggleSidebar: toggleSidebar,
+      rail,
       cwd: toolCwd,
       notesEnabled,
       includeServers,
@@ -320,6 +307,8 @@ function WorkspaceToolPanelsComponent({
     [
       history,
       activeTool,
+      toggleSidebar,
+      rail,
       toolCwd,
       notesEnabled,
       includeServers,
@@ -330,7 +319,8 @@ function WorkspaceToolPanelsComponent({
   );
   return (
     <ToolNavigationContext.Provider value={toolNavigation}>
-      <ToolPanel active={automationsViewOpen && auxiliaryTool === "assistant"}>
+      {assistantNavigation.leaveDialog}
+      <ToolPanel active={activeTool === "assistant"}>
         <NavigationBoundary name="Assistant" onBack={onLeaveAutomations}>
           {auxiliaryHeader}
           <AssistantView
@@ -542,7 +532,7 @@ function WorkspaceToolPanelsComponent({
           />
         </NavigationBoundary>
       </ToolPanel>
-      <ToolPanel active={automationsViewOpen && auxiliaryTool === "conversation-tools"}>
+      <ToolPanel active={activeTool === "conversation-tools"}>
         <NavigationBoundary name="Conversation tools" onBack={onLeaveAutomations}>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {auxiliaryHeader}
@@ -554,19 +544,15 @@ function WorkspaceToolPanelsComponent({
           </div>
         </NavigationBoundary>
       </ToolPanel>
-      <ToolPanel active={automationsViewOpen && auxiliaryTool === "terminal"} keepEffects>
+      <ToolPanel active={activeTool === "terminal"} keepEffects>
         <NavigationBoundary name="Terminal" onBack={onLeaveAutomations}>
           {auxiliaryHeader}
           <div className="min-h-0 min-w-0 flex-1">
-            <TerminalView
-              id={terminalId}
-              cwd={projectCwd}
-              active={automationsViewOpen && auxiliaryTool === "terminal"}
-            />
+            <TerminalView id={terminalId} cwd={projectCwd} active={activeTool === "terminal"} />
           </div>
         </NavigationBoundary>
       </ToolPanel>
-      <ToolPanel active={serversViewOpen && !crewsOpen} keepEffects>
+      <ToolPanel active={activeTool === "servers"} keepEffects>
         <NavigationBoundary name="Servers" onBack={onLeaveServers}>
           <ServerAgentContext.Provider value={serverAgent ?? null}>
             <ServersView
@@ -577,7 +563,7 @@ function WorkspaceToolPanelsComponent({
           </ServerAgentContext.Provider>
         </NavigationBoundary>
       </ToolPanel>
-      <ToolPanel active={inboxViewOpen}>
+      <ToolPanel active={activeTool === "inbox"}>
         <NavigationBoundary name="Inbox" onBack={onLeaveInbox ?? onLeaveAutomations}>
           <InboxView
             key={pullRequestsOnly ? "pullRequests" : "inbox"}
@@ -599,7 +585,7 @@ function WorkspaceToolPanelsComponent({
           />
         </NavigationBoundary>
       </ToolPanel>
-      <ToolPanel active={notesViewOpen}>
+      <ToolPanel active={activeTool === "notes"}>
         <NavigationBoundary name="Notes" onBack={onLeaveNotes}>
           <NotesView
             {...toolRail}
@@ -609,7 +595,7 @@ function WorkspaceToolPanelsComponent({
           />
         </NavigationBoundary>
       </ToolPanel>
-      <ToolPanel active={automationsViewOpen && socialBoardShown && socialExperimental}>
+      <ToolPanel active={activeTool === "social"}>
         <NavigationBoundary name="Social Media" onBack={onLeaveAutomations}>
           <SocialView
             onOpenSession={onOpenSocialSession}
@@ -621,7 +607,9 @@ function WorkspaceToolPanelsComponent({
         </NavigationBoundary>
       </ToolPanel>
       {/* Workflows: "tasks" shows work items and sprints, "automations" Repeats, "crews" Crews. */}
-      <ToolPanel active={(automationsViewOpen && !auxiliaryTool && !socialBoardShown) || crewsOpen}>
+      <ToolPanel
+        active={activeTool === "tasks" || activeTool === "automations" || activeTool === "crews"}
+      >
         <NavigationBoundary
           name="Workflows"
           onBack={crewsOpen ? onLeaveServers : onLeaveAutomations}

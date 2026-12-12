@@ -15,7 +15,7 @@ import { RefreshCw } from "../../../shared/ui/icons";
 import { Button } from "../../../shared/ui/Button";
 import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { UsageMeter as QuotaMeter } from "../../../shared/ui/UsageMeter";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { useShowRemainingUsage } from "../../settings/model/displayPrefs";
 
 const STATUS_TONE: Record<AccountStatusTone, BadgeTone> = {
@@ -105,7 +105,7 @@ export function AccountUsageRefresh({ usage }: { usage: AccountUsage }) {
       loading={usage.refreshing}
       onClick={usage.refresh}
     >
-      <RefreshCw className="icon-sm" strokeWidth={1.75} />
+      <RefreshCw className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
 }
@@ -150,12 +150,7 @@ export function AccountUsageMeters({
     const loading = !limits || limits.status === "idle" || limits.status === "fetching";
     // The row's status line already explains why there is no data, so nothing reserves its space.
     if (!loading) return null;
-    return (
-      <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-2">
-        <MeterSkeleton />
-        <MeterSkeleton />
-      </div>
-    );
+    return <MetersSkeleton />;
   }
 
   return (
@@ -239,7 +234,22 @@ export function UsageMeter({
   );
 }
 
-function MeterSkeleton() {
+/** The meters' own shape (title line, thin bar) twice, under one busy status for the row. */
+function MetersSkeleton() {
   useLocale();
-  return <Skeleton className="w-36" lines={2} label={t("Loading…")} />;
+  return (
+    <Skeleton
+      label={t("Loading…")}
+      placeholder={
+        <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-2" aria-hidden="true">
+          {[0, 1].map((slot) => (
+            <div key={slot} className="grid w-36 gap-1.5">
+              <SkeletonBar width="100%" height="0.75rem" />
+              <SkeletonBar width="100%" height="0.375rem" />
+            </div>
+          ))}
+        </div>
+      }
+    />
+  );
 }

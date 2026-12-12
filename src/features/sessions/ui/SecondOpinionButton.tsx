@@ -355,6 +355,7 @@ export function SecondOpinionButton({
         <Button
           className={triggerClassName}
           iconOnly
+          size="sm"
           label={label}
           variant={triggerVariant}
           ref={setButton}
@@ -369,7 +370,7 @@ export function SecondOpinionButton({
             setOpen((value) => !value);
           }}
         >
-          <Icon className="icon-sm" strokeWidth={1.75} />
+          <Icon className="icon-sm" strokeWidth={1.5} />
         </Button>
       )}
       {open && button ? (

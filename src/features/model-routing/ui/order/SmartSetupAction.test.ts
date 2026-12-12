@@ -3,7 +3,11 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { SmartSetupAction } from "./SmartSetupAction";
+import {
+  SmartSetupAction,
+  SmartSetupStatusMessage,
+  type SmartSetupStatus,
+} from "./SmartSetupAction";
 import { orderDraft, type OrderDraft } from "../../model/modelRoutingDraft";
 import {
   applySmartSetup,
@@ -264,8 +268,8 @@ it("shows pending state while planning and drops the result after unmount", asyn
   const { edits, container, root } = await mount();
   await planWithAi(container);
   expect(ai(container).getAttribute("aria-busy")).toBe("true");
-  // The pending action names the planner itself; no separate planning notice.
-  expect(ai(container).textContent).toBe("Planning with Sol · Codex · Work");
+  expect(ai(container).textContent).toBe("Planning…");
+  expect(ai(container).hasAttribute("data-tooltip-owner")).toBe(true);
   expect(unavailable(primary(container))).toBe(true);
   const signal = vi.mocked(planSmartSetup).mock.calls[0]![2].signal!;
   await act(() => root.unmount());
@@ -282,9 +286,7 @@ it("cancels planning without applying a late answer", async () => {
   vi.mocked(planSmartSetup).mockImplementation(() => new Promise((resolve) => (finish = resolve)));
   const { edits, container } = await mount(true);
   await planWithAi(container);
-  const cancel = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Cancel",
-  );
+  const cancel = container.querySelector<HTMLButtonElement>('button[aria-label="Cancel"]');
   await act(async () => cancel!.click());
   expect(vi.mocked(planSmartSetup).mock.calls[0]![2].signal?.aborted).toBe(true);
   await act(async () => finish({ candidates: [candidate], plan }));
@@ -320,7 +322,13 @@ it("passes optional userPrompt, applies returned defaults, and surfaces failure 
     plannedBy: "Sol",
   });
   const { container } = await mount(true, undefined, onApplyDefaults);
-  const input = container.querySelector<HTMLInputElement>("input")!;
+  const instructions = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="AI setup instructions"]',
+  )!;
+  await act(async () => instructions.click());
+  const input = document.querySelector<HTMLInputElement>(
+    '[role="dialog"][aria-label="AI setup instructions"] input',
+  )!;
   expect(input).toBeTruthy();
   await act(async () => {
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -346,5 +354,49 @@ it("passes optional userPrompt, applies returned defaults, and surfaces failure 
   await planWithAi(container);
   expect(container.querySelector('[role="status"]')?.textContent).toContain(
     "Sol could not complete the plan (rate limit exceeded). Rules prepared the draft.",
+  );
+});
+
+it("uses the navigation surface for AI setup and lets the toolbar own the status", async () => {
+  vi.mocked(setupCandidates).mockReturnValue([candidate]);
+  vi.mocked(rulePlan).mockReturnValue(plan);
+  vi.mocked(applySmartSetup).mockReturnValue(start());
+  const statuses: (SmartSetupStatus | undefined)[] = [];
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  roots.push(root);
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  await act(() =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(SmartSetupAction, {
+          variant: "outline",
+          catalogChoices: [],
+          onChoice: () => {},
+          onStatusChange: (next) => statuses.push(next),
+          onEdit: (operation) => {
+            operation(start());
+            return true;
+          },
+        }),
+      ),
+    ),
+  );
+  expect(primary(container).getAttribute("data-button-variant")).toBe("outline");
+  expect(
+    container
+      .querySelector('[role="group"][aria-label="Set up with AI"]')
+      ?.getAttribute("data-surface"),
+  ).toBe("navigation");
+  await act(async () => primary(container).click());
+  expect(container.querySelector('[role="status"]')).toBeNull();
+  expect(statuses.at(-1)).toMatchObject({ method: "rules" });
+
+  await act(() => root.render(createElement(SmartSetupStatusMessage, { status: statuses.at(-1) })));
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(
+    "Rules prepared the draft.",
   );
 });

@@ -128,6 +128,7 @@ export async function handleJobSubmitFailure(
       {
         ...job,
         status: "waiting",
+        epicMissingTicks: undefined,
         summary: `Planner submission outcome is unknown. ${String(error).slice(0, 1000)}`,
         updatedAt: now,
       } as never,

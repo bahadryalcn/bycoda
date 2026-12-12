@@ -2,6 +2,8 @@ import { readFile, readdir, realpath, stat, symlink, lstat, mkdir, rm } from "no
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { desktopDataDirs } from "./desktop-data-dirs";
+import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { providerLaunch, resolveProvider } from "../process";
 import { providerAccountColorValue } from "../../src/features/providers/model/providerAccounts";
 
 // Mirrors the desktop app's account profiles (src-tauri/src/harness.rs
@@ -24,6 +26,22 @@ const PROFILES = {
     shared: ["CODEX_HOME", ".codex"],
     set: ["CODEX_HOME"],
     remove: ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"],
+  },
+  antigravity: {
+    label: "Antigravity",
+    set: ["HOME", "USERPROFILE"],
+    remove: [
+      "GEMINI_API_KEY",
+      "GOOGLE_API_KEY",
+      "GOOGLE_APPLICATION_CREDENTIALS",
+      "GOOGLE_GENAI_USE_VERTEXAI",
+      "AGY_ACCOUNT",
+      "AGY_ADC_AUTH",
+      "AGY_LLM_GATEWAY_API_KEY",
+      "ANTIGRAVITY_GEMINI_DIR",
+      "ANTIGRAVITY_APP_DATA_DIR",
+      "GEMINI_HOME",
+    ],
   },
   grok: {
     label: "Grok Build",
@@ -94,6 +112,7 @@ export async function hostProviderAccounts(
         )
           ids.add(entry.name);
       }
+      if (provider === "antigravity") continue;
       const registry = join(root, "terminal-profiles.json");
       const registrySize = (await stat(registry).catch(() => null))?.size;
       if (registrySize !== undefined && registrySize <= 256 * 1024) {
@@ -217,6 +236,10 @@ async function claudeDefaultDuplicate(
 /** Whether a profile directory holds a sign-in. Returns a boolean only; contents are never returned. */
 async function hasSignedInEvidence(provider: ProfileProvider, dir: string): Promise<boolean> {
   if (!(await isDirectory(dir))) return false;
+  if (provider === "antigravity") {
+    if (!(await isDirectory(join(dir, ".gemini", "antigravity-cli")))) return false;
+    return Boolean(await agyIdentity(dir).catch(() => null));
+  }
   if (provider === "claude") {
     if (await isFile(join(dir, ".credentials.json"))) return true;
     const email = (await claudeOauthAccount(join(dir, ".claude.json")))?.emailAddress;
@@ -247,11 +270,14 @@ export async function providerAccountDir(
   accountId: string,
   givenRoots?: string[],
 ): Promise<string | null> {
+  if (provider === "antigravity" && accountId.startsWith(TERMINAL_PREFIX)) return null;
   const roots = givenRoots ?? (await desktopDataDirs());
   for (const root of roots) {
     const dir = accountId.startsWith(TERMINAL_PREFIX)
       ? await terminalProfile(root, provider, accountId)
       : managedAccountDir(root, provider, accountId);
+    if (provider === "antigravity" && dir && (await lstat(dir).catch(() => null))?.isSymbolicLink())
+      throw new Error("Antigravity account home must be a private directory");
     if (dir && (await isDirectory(dir))) return dir;
   }
   return null;
@@ -337,12 +363,45 @@ export async function providerAccountEnvironment(
     throw new Error(
       `This ${profile.label} account is not available on the host computer. Sign in to it or add it in bycoda's Accounts settings there, or choose another account.`,
     );
+  if (provider === "antigravity") return agyEnvironment(dir);
   if (!id.startsWith(TERMINAL_PREFIX)) {
-    const [variable, folder] = profile.shared;
+    const [variable, folder] = PROFILES[provider].shared;
     await linkSharedAgents(env[variable] || join(homedir(), folder), dir);
   }
   return {
     set: Object.fromEntries(profile.set.map((key) => [key, dir])),
     remove: [...profile.remove],
   };
+}
+
+// agy otherwise shares the OS keyring even across separate data directories.
+function agyEnvironment(dir: string): ProviderAccountEnvironment {
+  return {
+    set: {
+      ...Object.fromEntries(PROFILES.antigravity.set.map((key) => [key, dir])),
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+    },
+    remove: [...PROFILES.antigravity.remove],
+  };
+}
+
+async function agyIdentity(dir?: string) {
+  const profile = dir ? agyEnvironment(dir) : null;
+  const env = { ...process.env, ...profile?.set };
+  for (const key of profile?.remove ?? []) delete env[key];
+  const launch = await providerLaunch(await resolveProvider("antigravity"), ["login", "--status"]);
+  const { stdout, stderr } = await execFileAsync(launch.command, launch.args, {
+    env,
+    windowsHide: true,
+    encoding: "utf8",
+    timeout: 10000,
+    maxBuffer: 65536,
+  });
+  const email = /Signed in as\s+([^\s@]+@[^\s@]+)/i.exec(stdout + "\n" + stderr)?.[1];
+  return email ? { email } : null;
+}
+
+export async function antigravityIdentity(id: string) {
+  const profile = await providerAccountEnvironment({ provider: "antigravity", id });
+  return agyIdentity(profile?.set.HOME).catch(() => null);
 }

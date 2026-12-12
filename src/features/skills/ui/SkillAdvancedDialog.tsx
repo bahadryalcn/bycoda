@@ -4,8 +4,9 @@ import { Modal } from "../../../shared/ui/Modal";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
+import { CopyButton } from "../../../shared/ui/CopyButton";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { t } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 import { joinPath } from "../../../shared/lib/paths";
@@ -74,21 +75,39 @@ export function SkillAdvancedDialog({ cwd, onClose }: { cwd: string; onClose: ()
                 {row.path}
               </Text>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              label={t("Open {p0} folder", { p0: row.label })}
-              onClick={() => {
-                setError("");
-                revealPath(row.path).catch((reason: unknown) => setError(errorText(reason)));
-              }}
-            >
-              <FolderOpen className="icon-sm" aria-hidden />
-            </Button>
+            <div className="flex shrink-0 items-center gap-1">
+              <CopyButton
+                iconOnly
+                size="sm"
+                variant="ghost"
+                label={t("Copy path")}
+                text={row.path}
+                resetKeys={[row.path]}
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                label={t("Open {p0} folder", { p0: row.label })}
+                onClick={() => {
+                  setError("");
+                  revealPath(row.path).catch((reason: unknown) => setError(errorText(reason)));
+                }}
+              >
+                <FolderOpen className="icon-sm" strokeWidth={1.5} aria-hidden />
+              </Button>
+            </div>
           </div>
         ))}
-        {homeQuery.isPending ? <LoadingText>{t("Loading…")}</LoadingText> : null}
+        {homeQuery.isPending ? (
+          <SkeletonList
+            rows={1}
+            lines={2}
+            trailing="control"
+            density="comfortable"
+            label={t("Loading…")}
+          />
+        ) : null}
         {homeQuery.isError ? (
           <InlineError
             details={errorText(homeQuery.error)}

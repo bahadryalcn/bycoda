@@ -6,6 +6,7 @@ import {
   ModelSettingsSchema,
   SessionProviderSchema,
   SessionRuntimeModeSchema,
+  WorkAttachmentsSchema,
 } from "./session-commands";
 
 // The existing owner retains ID/text/time semantics, defaults and scheduling.
@@ -31,6 +32,7 @@ export const HostStewardInputSchema = z.strictObject({
   modelSettings: ModelSettingsSchema.optional(),
   runtimeMode: SessionRuntimeModeSchema,
   focus: z.string().optional(),
+  attachments: WorkAttachmentsSchema.optional(),
   maxProposals: SafeCounterSchema.min(1).max(10).optional(),
   maxOpen: SafeCounterSchema.min(1).max(30).optional(),
   autoStart: z.boolean().optional(),

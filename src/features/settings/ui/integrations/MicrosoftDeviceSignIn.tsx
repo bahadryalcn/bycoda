@@ -35,15 +35,19 @@ export function MicrosoftDeviceSignIn({
   clientId,
   tenant,
   disabled = false,
+  disabledReason,
   signedIn = false,
+  onStartError,
   onSignedIn,
 }: {
   purpose: MicrosoftDevicePurpose;
   clientId?: string;
   tenant?: string;
   disabled?: boolean;
+  disabledReason?: string;
   /** Tokens already exist (saved account or finished flow); the action reads "Sign in again". */
   signedIn?: boolean;
+  onStartError?: (detail: string) => void;
   onSignedIn: (handle: string) => void;
 }) {
   useLocale();
@@ -51,6 +55,9 @@ export function MicrosoftDeviceSignIn({
   const [browserError, setBrowserError] = useState<string | null>(null);
   const request = useRef(0);
   const signedInCallback = useStableCallback(onSignedIn);
+  const startErrorCallback = useStableCallback((detail: string) => {
+    onStartError?.(detail);
+  });
 
   useEffect(
     () => () => {
@@ -115,12 +122,15 @@ export function MicrosoftDeviceSignIn({
       setPhase({ kind: "waiting", start });
       openSignIn(start, generation);
     } catch (err: unknown) {
-      if (generation === request.current)
+      if (generation === request.current) {
+        const detail = errorText(err);
         setPhase({
           kind: "failed",
           title: t("Microsoft sign-in could not start."),
-          detail: errorText(err),
+          detail,
         });
+        startErrorCallback(detail);
+      }
     }
   };
 
@@ -178,11 +188,12 @@ export function MicrosoftDeviceSignIn({
     <div className="integration-device">
       <div className="integration-actions">
         <Button
+          variant={signedIn || phase.kind === "done" ? "secondary" : "primary"}
           stableWidth
           loading={phase.kind === "starting"}
           loadingLabel={t("Starting sign-in…")}
           disabled={disabled}
-          disabledReason={t("Wait for the current operation to finish")}
+          disabledReason={disabledReason ?? t("Wait for the current operation to finish")}
           onClick={() => {
             begin().catch(() => undefined);
           }}

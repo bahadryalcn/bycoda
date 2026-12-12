@@ -147,27 +147,11 @@
 .host-tools-machine .host-tools-machine-trigger {
   max-inline-size: 14rem;
 }
-.host-tool-section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  min-inline-size: 0;
-}
 .host-tool-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.host-tool-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 8px;
-}
-.host-tool-grow {
-  flex: 1 1 220px;
-  min-inline-size: 0;
 }
 .host-tool-field {
   display: grid;
@@ -209,9 +193,6 @@
   color: var(--host-tool-muted);
   line-height: 1.7;
 }
-.host-tool-help > .host-tool-toolbar {
-  margin-block-start: 10px;
-}
 .host-tool-preview {
   border: 1px solid var(--ui-card-border);
   border-radius: var(--ui-radius-card);
@@ -227,19 +208,6 @@
 .host-tool-location {
   color: var(--host-tool-muted);
   overflow-wrap: anywhere;
-}
-.host-tool-controls {
-  display: grid;
-  gap: 12px;
-}
-.host-tool-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  justify-self: start;
-}
-.host-tools .host-tool-coordinate {
-  inline-size: 90px;
 }
 @media (hover: hover) and (pointer: fine) {
   .host-tool-help summary:hover {
@@ -271,13 +239,6 @@
   min-inline-size: 0;
   gap: 8px;
 }
-.host-browser-toolbar-status {
-  color: var(--ui-text-secondary);
-  font-size: var(--ui-font-secondary);
-}
-.host-browser-action-spacer {
-  flex: 1;
-}
 .host-browser-panel .host-tool-location {
   overflow: clip;
   text-overflow: ellipsis;
@@ -296,9 +257,6 @@
   min-inline-size: 0;
   padding: 12px;
   align-content: start;
-}
-.host-browser-empty {
-  min-block-size: min(520px, 60dvh);
 }
 .host-browser-target {
   overflow-wrap: anywhere;
@@ -333,16 +291,6 @@
 .host-browser-side .host-browser-selection {
   grid-column: 1 / -1;
 }
-.host-browser-type {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.host-browser-state {
-  display: grid;
-  gap: 2px;
-  min-inline-size: 0;
-}
 @container host-browser (min-width: 960px) {
   .host-browser-workspace[data-has-selection="true"] {
     grid-template-columns: minmax(0, 1fr) 300px;
@@ -356,10 +304,6 @@
   }
 }
 @container host-browser (max-width: 480px) {
-  .host-browser-toolbar-status {
-    flex-basis: 100%;
-    order: 1;
-  }
   .host-browser-stage {
     padding: 4px;
   }

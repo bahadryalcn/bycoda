@@ -70,6 +70,8 @@ pub(super) enum Signal {
     Press,
     /// The key was held long enough to turn dictation on.
     Hold,
+    Release,
+    Cancel,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -264,7 +264,7 @@ fn create(app: &AppHandle) -> Result<WebviewWindow, String> {
     Ok(window)
 }
 #[cfg(target_os = "windows")]
-fn show_without_focus(window: &WebviewWindow) -> Result<(), String> {
+pub(crate) fn show_without_focus(window: &WebviewWindow) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
     let hwnd = window.hwnd().map_err(|error| error.to_string())?.0;
     // `.focused(false)` covers initial creation only; a later Tao show uses SW_SHOW.
@@ -274,7 +274,7 @@ fn show_without_focus(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 #[cfg(target_os = "macos")]
-fn show_without_focus(window: &WebviewWindow) -> Result<(), String> {
+pub(crate) fn show_without_focus(window: &WebviewWindow) -> Result<(), String> {
     let pointer = window.ns_window().map_err(|error| error.to_string())?;
     // Ordinary Tauri show makes this a key window; ordering alone preserves the active app.
     unsafe {
@@ -283,7 +283,7 @@ fn show_without_focus(window: &WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-fn show_without_focus(window: &WebviewWindow) -> Result<(), String> {
+pub(crate) fn show_without_focus(window: &WebviewWindow) -> Result<(), String> {
     window.show().map_err(|error| error.to_string())
 }
 #[cfg(target_os = "windows")]

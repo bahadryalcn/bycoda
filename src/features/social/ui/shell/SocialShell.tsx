@@ -1,3 +1,4 @@
+import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { t, useLocale } from "../../../../shared/i18n";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
@@ -178,7 +179,7 @@ export function SocialShell({
         </InlineMessage>
       ) : null}
       <SocialFirstRun machineId={machineId} />
-      <div className="social-shell-navigation">
+      <div {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "social-shell-navigation")}>
         <SocialNav active={sections.screen} onSelect={sections.navigate} />
         {onOpenSession && onSessionMount ? (
           <Button

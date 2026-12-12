@@ -56,6 +56,7 @@ Undo and Redo move attachment paste and cut edits together with their draft text
 Plain-text copies include named attachment references. Bycoda keeps the copied bytes in
 the current app profile so pasting a reference back from a text editor can restore the
 attachment. If the copied record is unavailable, the reference stays in the draft as text.
+Drop files anywhere in a desktop chat to attach them to its draft. In split view, drop over the conversation you want. Dropping outside the chat keeps the destination's own behavior.
 Each draft holds up to 20 attachments. When a selection exceeds the remaining space, the composer attaches the files that fit and reports the limit.
 Copied folders appear as paths at their original inline position or after the message if they had no inline reference.
 You can also copy or cut a selection containing attachment references in the chat composer.
@@ -66,6 +67,8 @@ Markdown replies and document previews up to 131,072 characters parse without a 
 When Host delegation is unavailable for a turn, the conversation notice uses your app language. Automatic without an effort ceiling permits built-in subagents; otherwise subagents remain limited to your selected models and effort ceiling. Model-facing fallback guidance stays in English.
 
 Tool rows keep the conversation compact. A group of steps stays folded under its header, also while it runs; select the header to see the steps. A step that waits for your approval opens its group. Long command lines end in an ellipsis. Select the command row or its output chevron to inspect the saved command and result. Use **Changes** beside an edit to inspect its saved code or patch. Expanded text can be selected and copied. A failed command opens its output by itself; close it to hide it again. Edit rows show the number of added and removed lines. In the command inspector, an edit's diff switches between **Unified** and **Split**; Split needs a wide enough inspector and diffs of up to 1,200 lines. A failed call shows its error before any earlier output. The summary skips terminal control codes so startup sequences do not hide the error text.
+
+Command and tool output starts collapsed. Failed rows show a failure icon and can be expanded to inspect the error. Approval prompts stay visible while they need a decision.
 
 Command details and Copy preserve retained output indentation, blank output and final line breaks. A log containing the failure message remains available alongside the error. Chat messages arrive whole up to 1 MB. Large tool and command outputs keep a compact summary until you expand the row or open Command details, which loads the full output automatically. Any message the Host had to send in part loads by itself when it comes into view (newest first), while blocks over 1 MB wait for **Load full output**. If loading full output from a connected machine fails, its summary stays visible and **Retry** requests the same content again. It loads while the conversation keeps running, unless that output itself has changed.
 
@@ -416,7 +419,7 @@ A complete JSON code block in a reply opens as a tree with a **Tree** and **Raw*
 
 On desktop, use **Download** on a file attachment card to choose where to save a copy. The action also works with formats such as ZIP that the conversation does not preview. Attachment copies are limited to 20 MiB.
 
-CSV and TSV file tabs offer **Preview** and **Source**. Switching views retains source edits. The preview displays the saved file; unsaved changes remain in Source. Delimited values are displayed as text, without evaluating formulas.
+CSV and TSV file tabs offer **Preview** and **Source**. You can return to **Preview** while the editor loads. Switching views retains source edits. The preview displays the saved file; unsaved changes remain in Source. Delimited values are displayed as text, without evaluating formulas.
 
 Document previews are limited to 25 MiB. Connected project files are checked before downloading. Large media uses a local authorized file or an on-demand disk copy instead of keeping the whole video in JavaScript memory. The owning Host serves session attachment previews up to 20 MiB through the session's authorized reader.
 

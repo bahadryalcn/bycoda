@@ -78,7 +78,7 @@ export function WorkspaceControls({
           disabledReason={canRefresh ? undefined : t("This view updates on its own.")}
           onClick={refreshView}
         >
-          <RefreshCw className="icon-sm" />
+          <RefreshCw className="icon-md" strokeWidth={1.5} />
         </Button>
         <SoundsButton />
         <FullscreenButton />
@@ -134,9 +134,9 @@ function WorkspaceControlsMenu({
       id: "fullscreen",
       label: fullscreen.label,
       icon: fullscreen.fullscreen ? (
-        <Minimize2 className="icon-sm" strokeWidth={1.75} />
+        <Minimize2 className="icon-sm" strokeWidth={1.5} />
       ) : (
-        <Maximize2 className="icon-sm" strokeWidth={1.75} />
+        <Maximize2 className="icon-sm" strokeWidth={1.5} />
       ),
       shortcut: fullscreen.shortcut ?? undefined,
     },
@@ -158,7 +158,7 @@ function WorkspaceControlsMenu({
         data-tauri-drag-region="false"
         onClick={() => setOpen(!open)}
       >
-        <MoreHorizontal className="icon-sm" />
+        <MoreHorizontal className="icon-md" strokeWidth={1.5} />
       </Button>
       {open ? (
         <DropdownMenu

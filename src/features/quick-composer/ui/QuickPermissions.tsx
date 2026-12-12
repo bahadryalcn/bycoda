@@ -17,7 +17,7 @@ export function QuickPermissionIcon({
     <Icon
       className={className}
       tone={mode === "full-access" ? "warning" : undefined}
-      strokeWidth={1.75}
+      strokeWidth={1.5}
     />
   );
 }

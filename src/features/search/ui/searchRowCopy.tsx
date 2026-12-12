@@ -26,7 +26,7 @@ export function rowCopy(
   }
   if (hit.kind === "message") {
     return {
-      icon: <MessageSquare className="icon-sm" tone="secondary" strokeWidth={1.75} />,
+      icon: <MessageSquare className="icon-sm" tone="secondary" strokeWidth={1.5} />,
       title: terminalText(hit.title).text,
       preview: <Highlight text={hit.preview || hit.title} query={query} />,
       meta: projectDisplayNameFrom(hit.cwd, labels),

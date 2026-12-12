@@ -205,7 +205,7 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
   const [view, setView] = useState<View>("Today");
   const [setup, setSetup] = useState<boolean | "voice">(false);
   const [returnMessage, setReturnMessage] = useState("");
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState<false | "access" | "personal" | "work">(false);
   const [trash, setTrash] = useState(false);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const [healthAnchor, setHealthAnchor] = useState<HTMLElement | null>(null);
@@ -417,7 +417,7 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
   const manual = useManualSupervision(
     snapshot,
     projects,
-    snapshot?.profile.setupComplete === true && (view === "Sessions" || settings),
+    snapshot?.profile.setupComplete === true && (view === "Sessions" || Boolean(settings)),
     environmentId,
   );
   const currentProject = projects.find((project) => project.path === props.projectPath);
@@ -440,7 +440,7 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
   ) {
     setAppliedNavigation({ tab: props.initialTab, token: props.navigationToken });
     const target = props.initialTab;
-    if (target === "settings") setSettings(true);
+    if (target === "settings") setSettings("access");
     else if (target) {
       const match = tabs.find((tab) => tab.toLowerCase() === target);
       if (match) setView(match);

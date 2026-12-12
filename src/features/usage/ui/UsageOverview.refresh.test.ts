@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { clearUsageLoadCache } from "../model/usageLoadCache";
 import type { UsageFilters } from "../model/usageAnalytics";
-import { act, createElement } from "react";
+import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { RevealedSetting } from "../../../shared/ui/settings";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -45,9 +45,9 @@ const noMachineUsage = {
 };
 vi.mock("../hooks/useMachineUsage", () => ({ useMachineUsage: () => noMachineUsage }));
 vi.mock("./UsageVisualizations", () => ({
-  UsageTrend: (props: unknown) => {
+  UsageTrend: ({ controls, ...props }: { controls: import("react").ReactNode }) => {
     chart(props);
-    return null;
+    return controls;
   },
   UsageShare: (props: unknown) => {
     share(props);
@@ -161,6 +161,61 @@ const selectPreset = async (value: string) =>
   });
 const until = () =>
   invoke.mock.calls.filter(([command]) => command === "usage.turns.read").at(-1)![1].untilMs;
+it("reads rollups without session scans or legacy reports on a ledger Host", async () => {
+  invoke.mockResolvedValue({ rollups: [], sessions: [], coverage: {} });
+  await render(0);
+  expect(invoke).toHaveBeenCalledWith(
+    "usage.ledger.query",
+    expect.objectContaining({ includeSessions: false }),
+  );
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(fetchUsage).not.toHaveBeenCalled();
+  const since = invoke.mock.calls[0][1].sinceMs;
+  await act(async () =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === "Projects")!.click(),
+  );
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke.mock.calls[1][1].sinceMs).toBeGreaterThan(since);
+  expect(invoke.mock.calls[1][1].includeSessions).not.toBe(false);
+});
+it("paints the persisted summary while one refresh finishes", async () => {
+  const pending = Promise.withResolvers<unknown>();
+  const row = {
+    slot: Math.floor(Date.now() / 1000) - 300,
+    provider: "antigravity",
+    accountId: "default",
+    accountLabel: "Test",
+    model: "gemini",
+    project: "/app",
+    input: 100,
+    output: 2,
+    cacheRead: 0,
+    cacheWrite5m: 0,
+    cacheWrite1h: 0,
+    durationMs: 60000,
+    meteredTurns: 1,
+  };
+  invoke
+    .mockResolvedValueOnce({ rollups: [row], sessions: [], coverage: { refreshing: true } })
+    .mockReturnValueOnce(pending.promise);
+  await render(0);
+  expect(JSON.stringify(chart.mock.lastCall)).toContain('"input":100');
+  expect(chart.mock.lastCall?.[0].metric).toBe("tokens");
+  await act(async () =>
+    pending.resolve({ rollups: [{ ...row, input: 200 }], sessions: [], coverage: {} }),
+  );
+  expect(JSON.stringify(chart.mock.lastCall)).toContain('"input":200');
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(fetchUsage).not.toHaveBeenCalled();
+});
+it("starts one pair of local reads when Dev replays the mount effect", async () => {
+  await act(async () =>
+    root.render(createElement(StrictMode, null, createElement(UsageOverview, { refresh: 0 }))),
+  );
+  for (const method of ["usage.turns.read", "usage.ledger.query"]) {
+    expect(invoke.mock.calls.filter(([command]) => command === method)).toHaveLength(1);
+  }
+});
 it("renders local usage with built-in estimates while prices load and ignores a superseded price read", async () => {
   vi.setSystemTime(new Date(2026, 9, 19, 10, 20));
   invoke.mockResolvedValue({
@@ -208,7 +263,9 @@ it("renders local usage with built-in estimates while prices load and ignores a 
 it("shows account usage while the recorded turns are still loading", async () => {
   vi.setSystemTime(new Date(2026, 9, 19, 10, 20));
   const turns = Promise.withResolvers<{ turns: []; truncated: boolean }>();
-  invoke.mockReturnValue(turns.promise);
+  invoke.mockImplementation((method) =>
+    method === "usage.turns.read" ? turns.promise : Promise.resolve(null),
+  );
   await render(0);
   expect(JSON.stringify(chart.mock.lastCall)).toContain('"input":10');
   expect(host.querySelector(".usage-metrics strong")?.textContent).not.toBe("—");

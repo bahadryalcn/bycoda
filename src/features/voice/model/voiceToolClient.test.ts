@@ -93,6 +93,129 @@ describe("voice tool client", () => {
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(request).not.toHaveBeenCalled();
   });
+
+  it("aligns global discovery cache with causalContext.environmentId and blocks requiresProject calls without a project", async () => {
+    const receive = vi.fn();
+    rpc.mockResolvedValueOnce({
+      tools: [
+        { ...descriptor, action: "desktop.status", name: "conversation_desktop_status" },
+        {
+          ...descriptor,
+          action: "tasks.list",
+          name: "conversation_tasks_list",
+          requiresProject: true,
+        },
+      ],
+    });
+    await discoverVoiceTools({ cwd: "", threadId: "room", environmentId: "host" });
+    rpc.mockClear();
+    const globalWithCausal = {
+      cwd: "",
+      threadId: "room",
+      causalContext: { id: "ctx", environmentId: "host", receive },
+    };
+    await expect(
+      callVoiceTool(globalWithCausal, {
+        family: "conversation",
+        action: "desktop.invented",
+        input: {},
+        requestId: "r-bad",
+      }),
+    ).rejects.toThrow(/^\[VOICE_TOOL_UNKNOWN\]/);
+    await expect(
+      callVoiceTool(globalWithCausal, {
+        family: "conversation",
+        action: "tasks.list",
+        input: {},
+        requestId: "r-needs-proj",
+      }),
+    ).rejects.toThrow(/requires an explicit visible projectPath/);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("verifies nativeLibrary disclosure provenance against the requested observation input", async () => {
+    const receive = vi.fn();
+    const captured = {
+      cwd: "",
+      threadId: "room",
+      causalContext: { id: "ctx", environmentId: "host", receive },
+    };
+    const call = {
+      family: "conversation" as const,
+      action: "observations.read",
+      input: { nativeLibrary: true },
+      requestId: "obs-1",
+    };
+    const source = {
+      environmentId: "host",
+      threadId: "room",
+      family: "conversation" as const,
+      action: "observations.read",
+      nativeLibrary: true as const,
+    };
+    rpc.mockResolvedValueOnce({
+      value: { items: [] },
+      voiceContext: { status: "unknown" },
+      voiceDisclosure: {
+        id: "d1",
+        contextId: "ctx",
+        requestId: "obs-1",
+        verified: false,
+        source,
+      },
+    });
+    expect(await callVoiceTool(captured, call)).toEqual({ items: [] });
+    expect(receive).toHaveBeenCalledWith(
+      { status: "unknown" },
+      expect.objectContaining({ source }),
+      "obs-1",
+      source,
+    );
+    // Missing nativeLibrary in disclosure source when requested must fail verification.
+    rpc.mockResolvedValueOnce({
+      value: { items: [] },
+      voiceContext: { status: "unknown" },
+      voiceDisclosure: {
+        id: "d2",
+        contextId: "ctx",
+        requestId: "obs-1",
+        verified: false,
+        source: {
+          environmentId: "host",
+          threadId: "room",
+          family: "conversation",
+          action: "observations.read",
+        },
+      },
+    });
+    await expect(callVoiceTool(captured, call)).rejects.toThrow("could not be verified");
+    // Forged nativeLibrary on a regular global call must also fail verification.
+    rpc.mockResolvedValueOnce({
+      value: {},
+      voiceContext: { status: "unknown" },
+      voiceDisclosure: {
+        id: "d3",
+        contextId: "ctx",
+        requestId: "pref-1",
+        verified: false,
+        source: {
+          environmentId: "host",
+          threadId: "room",
+          family: "conversation",
+          action: "preferences.read",
+          nativeLibrary: true,
+        },
+      },
+    });
+    await expect(
+      callVoiceTool(captured, {
+        family: "conversation",
+        action: "preferences.read",
+        input: {},
+        requestId: "pref-1",
+      }),
+    ).rejects.toThrow("could not be verified");
+  });
   it("returns authenticated unscoped desktop data without retrying or inventing content provenance", async () => {
     const receive = vi.fn(),
       captured = {
@@ -439,6 +562,21 @@ describe("voice tool client catalog refresh", () => {
   beforeEach(() => {
     forgetDiscoveredVoiceTools();
     request.mockReset();
+  });
+  it("uses mixed discovery to check thread calls after dispatch drops the session", async () => {
+    const thread = { cwd: "C:/mixed", threadId: "room" };
+    const mixed = { ...thread, sessionId: "s" };
+    const terminal = { ...descriptor, action: "terminals.create" };
+    const desktop = { ...descriptor, action: "desktop.click" };
+    request.mockResolvedValueOnce({ tools: [terminal, desktop] });
+    await discoverVoiceTools(mixed);
+    await expect(
+      callVoiceTool(thread, { family: "conversation", action: "terminals.creat", input: {} }),
+    ).rejects.toThrow(/Nearest catalog ids: conversation:terminals.create\./);
+    await expect(
+      callVoiceTool(thread, { family: "conversation", action: desktop.action, input: {} }),
+    ).rejects.toThrow(/VOICE_TOOL_UNKNOWN/);
+    expect(request).toHaveBeenCalledTimes(1);
   });
   it("lets a previously unknown tool through after a rediscovery that lists it, and drops the cache when discovery fails", async () => {
     const local = { cwd: "C:/refresh", sessionId: "s" };

@@ -7,6 +7,7 @@ import {
   prefersReducedMotion,
 } from "../../../model/decorativeMotion";
 import { loadGlassBlur } from "../../../model/glassBlur";
+import { loadGlassOpacity } from "../../../model/glassOpacity";
 import { loadCollapsedProjectRailMode, loadStreamingTextMode } from "../../../model/settings";
 import { loadSessionListDisplay } from "../../../../sessions/public/sessionListDisplay";
 import type { ThemeBackgroundMode } from "../../../model/themeSuggestionFields";
@@ -23,6 +24,7 @@ export function currentAppearanceForModel(backgroundMode?: ThemeBackgroundMode):
     transcriptLayout: loadTranscriptLayout(),
     streaming: loadStreamingTextMode(),
     panelBlur: loadGlassBlur(),
+    panelOpacity: loadGlassOpacity(),
     collapsedProjectRail: loadCollapsedProjectRailMode(),
     groupDelayMs: loadSessionListDisplay().groupDelayMs,
     followSystemMotion: loadFollowSystemMotionEnabled(),

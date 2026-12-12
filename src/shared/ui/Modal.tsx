@@ -130,8 +130,6 @@ type Props = {
   surface?: "floating" | "workspace-panel";
   /** Use the shared opaque floating ground for a preview or editor with its own visual context. */
   solid?: boolean;
-  /** Translucent shared glass for reading dialogs; popup grounds all use the floating surface, so this is kept for callers. */
-  frosted?: boolean;
   /** Keep taller dialogs inside the viewport, scrolling their content. Off: a top-anchored palette capped at 80% of the window. */
   fitViewport?: boolean;
   /**
@@ -208,7 +206,6 @@ export function ModalPanel({
   className,
   surface,
   solid,
-  frosted = false,
   fitViewport = true,
   placement = "center",
   panelStyle,
@@ -371,9 +368,7 @@ export function ModalPanel({
                 .filter(Boolean)
                 .join(" ")}
             >
-              {!popupHost && (!docked || expanded) ? (
-                <PopupBackdrop solid={solid} frosted={frosted} />
-              ) : null}
+              {!popupHost && (!docked || expanded) ? <PopupBackdrop solid={solid} /> : null}
               <div className="modal-panel relative z-[1] flex min-h-0 flex-1 flex-col">
                 <PanelHeader
                   className={

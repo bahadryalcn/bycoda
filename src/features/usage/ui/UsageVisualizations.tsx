@@ -222,6 +222,7 @@ const timeGroupKey = (sample: UsageSample, group: Exclude<TimeGroup, "none">): s
       : sample[group];
 
 export function UsageTrend({
+  controls,
   buckets,
   series: allSeries,
   metric,
@@ -231,6 +232,7 @@ export function UsageTrend({
   colors,
   dimension,
 }: {
+  controls?: React.ReactNode;
   buckets: UsageBucket[];
   series: UsageBreakdown[];
   metric: UsageMetric;
@@ -250,12 +252,15 @@ export function UsageTrend({
   const [tableOpen, setTableOpen] = useState(false);
   // Series without any value in the interval only add flat lines and $0 tooltip rows.
   const series = useMemo(() => allSeries.filter((entry) => entry[metric] > 0), [allSeries, metric]);
-  const unplottedCount = useMemo(
-    () => allSeries.filter((entry) => entry[metric] <= 0 && hasBreakdownActivity(entry)).length,
+  const unplotted = useMemo(
+    () =>
+      allSeries.filter(
+        (entry) => hasBreakdownActivity(entry) && !breakdownMetricAvailable(entry, metric),
+      ),
     [allSeries, metric],
   );
   const emptyChartLabel =
-    unplottedCount > 0
+    unplotted.length > 0
       ? `${metricName(metric)}: ${t("Unavailable")}`
       : t("No usage recorded in this period.");
   const point = buckets.find((bucket) => bucket.key === active);
@@ -315,9 +320,15 @@ export function UsageTrend({
           </Text>
         </div>
         <div className="usage-controls">
+          {controls}
           <UsageChartKindControl panel="trend" kind={kind} onChange={setKind} />
         </div>
       </div>
+      {dimension === "provider" && unplotted.length > 0 && (
+        <Text as="p" size="caption" tone="muted" className="usage-muted">
+          {t("Unavailable")} · {unplotted.map((item) => usageProviderLabel(item.key)).join(", ")}
+        </Text>
+      )}
       {buckets.length === 1 ? (
         <div className="usage-single-period">
           <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-muted">
@@ -509,8 +520,8 @@ export function UsageShare({
               value: row[metric],
               color: usageChartColor(colors, row.key),
             }))}
-          size={200}
-          thickness={24}
+          size={158}
+          thickness={19}
           formatValue={(value) => formatMetric(value, metric)}
           groupBelow={0}
           legendAction="select"
@@ -560,12 +571,14 @@ export function UsageShare({
                   leading="inherit"
                 >
                   {!available
-                    ? "—"
+                    ? t("Unavailable")
                     : `${metric === "cost" && row.unpricedTokens > 0 ? "≥ " : ""}${formatMetric(row[metric], metric)}`}
                 </Text>
-                <Text as="span" size="caption" tone="muted" leading="inherit">
-                  {share === null ? "—" : formatUsagePercent(share)}
-                </Text>
+                {share !== null && (
+                  <Text as="span" size="caption" tone="muted" leading="inherit">
+                    {formatUsagePercent(share)}
+                  </Text>
+                )}
               </Button>
               {kind === "bar" ? (
                 <span className="usage-rank-track" aria-hidden="true">
@@ -770,6 +783,7 @@ export function HourDetails({
 }
 
 export function TimeDistribution({
+  controls,
   samples,
   metric,
   onSelect,
@@ -777,6 +791,7 @@ export function TimeDistribution({
   window,
   colors,
 }: {
+  controls?: React.ReactNode;
   samples: UsageSample[];
   metric: UsageMetric;
   onSelect: (window: UsageWindow) => void;
@@ -1041,17 +1056,16 @@ export function TimeDistribution({
             <div>
               {/* The grouping select beside it names the bars, so the title does not repeat it. */}
               <Heading size="item" level={3}>
-                {t("Usage over time")}
+                {t("Time analysis")}
               </Heading>
               <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-muted">
-                {metricName(metric)}
-                {/* The line chart has no average readout of its own, so the header carries it. */}
                 {hourlyKind === "line"
-                  ? ` · ${hourlyAverageLabel} ${formatMetric(hourlyAverage, metric)}`
-                  : ""}
+                  ? `${hourlyAverageLabel} ${formatMetric(hourlyAverage, metric)}`
+                  : null}
               </Text>
             </div>
             <div className="usage-controls">
+              {controls}
               <UsageChartKindControl panel="hourly" kind={hourlyKind} onChange={setHourlyKind} />
               <Select
                 hideLabel

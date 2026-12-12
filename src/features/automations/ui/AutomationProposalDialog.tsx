@@ -67,6 +67,11 @@ export function AutomationProposalDialog() {
                   {proposal.instruction}
                 </span>
               </DescriptionItem>
+              {(state.attachments ?? state.saveInput?.attachments)?.map((file) => (
+                <DescriptionItem key={file.id} term={t("Attachment")}>
+                  {file.name}
+                </DescriptionItem>
+              ))}
             </DescriptionList>
             <DescriptionList columns="auto">
               <DescriptionItem term={t("Host")}>{state.machine?.name ?? ""}</DescriptionItem>

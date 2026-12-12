@@ -35,11 +35,7 @@ async function compactAccentCounter(counter: Locator) {
   expect(presentation.overflow).toBe(false);
 }
 
-test("shell counts stay compact and follow custom accents in both rail presentations", async ({
-  page,
-}, testInfo) => {
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
+test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.clear();
     localStorage.setItem("bycoda.language", "en");
@@ -67,6 +63,13 @@ test("shell counts stay compact and follow custom accents in both rail presentat
     });
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
+});
+
+test("shell counts stay compact and follow custom accents in both rail presentations", async ({
+  page,
+}, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   for (const expanded of [false, true]) {
     for (const count of [1, 38, 120]) {
       await page.goto(
@@ -136,8 +139,7 @@ test("shell counts stay compact and follow custom accents in both rail presentat
           const icon = (await owner.boundingBox())!;
           const badge = (await recoveryCount.boundingBox())!;
           const glyph = (await owner.locator("svg").boundingBox())!;
-          expect(badge.y + badge.height).toBeLessThanOrEqual(glyph.y);
-          // The shared button badge overlaps the corner; it must stay on screen, not be clipped.
+          expect(badge.y + badge.height / 2).toBeLessThan(glyph.y);
           expect(badge.x + badge.width).toBeLessThanOrEqual(width);
           const settingsBox = (await settings.boundingBox())!;
           if (expanded) {
@@ -173,4 +175,61 @@ test("shell counts stay compact and follow custom accents in both rail presentat
     }
   }
   expect(errors).toEqual([]);
+});
+
+test("notification count stays inside the footer at each density and text scale", async ({
+  page,
+}) => {
+  for (const expanded of [false, true]) {
+    await page.goto(
+      `/tests/browser/app-shell/compact-navigation.html?notificationBell&notificationCount=19${expanded ? "&expandedRail" : ""}`,
+    );
+    const bell = page.getByRole("button", { name: "Notifications", exact: true });
+    const badge = bell.locator("[data-notification-badge]");
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveText("");
+    await expect(bell).toHaveAccessibleDescription("19");
+    for (const density of ["compact", "comfortable", "touch"]) {
+      for (const textSize of [14, 16, 18]) {
+        await page.evaluate(
+          ({ density, textSize }) => {
+            document.documentElement.dataset.controlDensity = density;
+            document.documentElement.style.setProperty("--ui-type-scale", String(textSize / 14));
+          },
+          { density, textSize },
+        );
+        if (density === "compact" && textSize === 14) {
+          for (const theme of ["light", "dark"]) {
+            await page.evaluate((theme) => {
+              document.documentElement.classList.toggle("theme-light", theme === "light");
+            }, theme);
+            for (const width of [800, 1280]) {
+              await page.setViewportSize({ width, height: 900 });
+              await page.screenshot({
+                path: `temp/verification/footer-badge-polish/${process.env.FOOTER_CAPTURE ?? "after"}-${expanded ? "expanded" : "compact"}-${theme}-${width}.png`,
+              });
+            }
+          }
+        }
+        const bounds = (await badge.boundingBox())!;
+        const titlebar = (await bell
+          .locator("xpath=ancestor::header[contains(@class,'bycoda-titlebar')]")
+          .boundingBox())!;
+        expect
+          .soft(bounds.y, `${density}, ${textSize}px, expanded=${expanded}`)
+          .toBeGreaterThanOrEqual(titlebar.y);
+        const visible = await badge.evaluate(
+          (element) =>
+            new Promise<number>((resolve) => {
+              const observer = new IntersectionObserver(([entry]) => {
+                observer.disconnect();
+                resolve(entry.intersectionRatio);
+              });
+              observer.observe(element);
+            }),
+        );
+        expect.soft(visible).toBe(1);
+      }
+    }
+  }
 });

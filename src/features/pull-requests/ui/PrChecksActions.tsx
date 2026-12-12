@@ -117,7 +117,7 @@ export function PrChecksActions({ cwd, detail }: { cwd: string; detail: PullRequ
             variant="secondary"
             type="button"
             loading={rerunning}
-            startIcon={<RotateCcw className="icon-sm" strokeWidth={1.75} />}
+            startIcon={<RotateCcw className="icon-sm" strokeWidth={1.5} />}
             onClick={rerun}
             data-pr-checks-action="rerun"
           >
@@ -130,7 +130,7 @@ export function PrChecksActions({ cwd, detail }: { cwd: string; detail: PullRequ
             variant="secondary"
             type="button"
             aria-haspopup="dialog"
-            startIcon={<ShieldCheck className="icon-sm" strokeWidth={1.75} />}
+            startIcon={<ShieldCheck className="icon-sm" strokeWidth={1.5} />}
             onClick={approve}
             data-pr-checks-action="approve"
           >

@@ -84,7 +84,10 @@ export function ComposerInlineEditor({
     setMenu({ reference, anchor }),
   );
   const openLabel = useStableCallback((reference: InlineReference) =>
-    reference.kind === "attachment" || reference.kind === "file" || reference.kind === "terminal"
+    reference.kind === "attachment" ||
+    reference.kind === "file" ||
+    reference.kind === "terminal" ||
+    reference.kind === "tool"
       ? t("Open {p0}", { p0: reference.label })
       : reference.label,
   );
@@ -242,7 +245,9 @@ export function ComposerInlineEditor({
       <Text as="div" size="body" tone="neutral">
         <div ref={mount} className={styles.mount} />
       </Text>
-      {active && reference?.kind === "file-comment" && references.citationSources ? (
+      {active &&
+      (reference?.kind === "file-comment" || reference?.kind === "tool") &&
+      references.citationSources ? (
         <ComposerCitations
           key={reference.value}
           citations={references.citationSources}

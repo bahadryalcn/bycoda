@@ -196,7 +196,10 @@ function helperAccount(
   if (!isRemoteProvider(provider)) return "unclear";
   if (!place.catalog || defaults.kind === "reading" || defaults.kind === "failed") return "reading";
   const accounts =
-    provider === "claude" || provider === "codex" || provider === "grok"
+    provider === "claude" ||
+    provider === "codex" ||
+    provider === "grok" ||
+    provider === "antigravity"
       ? (place.catalog.accounts?.[provider] ?? [])
       : [];
   const project =

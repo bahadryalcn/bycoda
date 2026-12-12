@@ -18,15 +18,16 @@ vi.mock("../../connections/public/remoteCapabilities", () => ({
   GIT_ACTIONS: "git.actions",
   useRemoteSupports: () => true,
 }));
+const reloadPr = vi.hoisted(() => vi.fn());
 vi.mock("../hooks/usePrStatus", () => ({
   usePrStatus: (_cwd: string, branch: string | undefined) => ({
     pr:
-      branch && branch !== "outdated-host" && branch !== "no-pr"
+      branch && !["outdated-host", "no-pr", "pending"].includes(branch)
         ? { state: "open", url: "https://github.com/o/r/pull/7", number: 7, title: "PR" }
         : null,
-    loading: false,
+    loading: branch === "pending",
     error: null,
-    reload: vi.fn(),
+    reload: reloadPr,
     unsupported: branch === "outdated-host",
   }),
 }));
@@ -179,6 +180,18 @@ it("hides and restores dock sections from the panel context menu and remembers t
   expect(dockSections()).toEqual(["graph"]);
 });
 
+it("keeps background PR loading out of the dock and shows the selected branch in the popup", async () => {
+  await act(async () =>
+    root.render(createElement(Panel, { pullRequestBranch: "pending", hasRemote: true })),
+  );
+  expect(dockButton("pullRequest").textContent).toBe("Pull request");
+  await act(async () => dockButton("pullRequest").click());
+  const body = document.querySelector("[data-git-pull-request-empty]")!;
+  expect(body.textContent).toContain("pending");
+  expect(body.textContent).not.toContain("No open pull request");
+  expect(body.textContent).not.toContain("Create PR");
+});
+
 it("opens Stashes, Pull request (empty + Create PR) and Graph inside upward popovers", async () => {
   const onCreatePr = vi.fn();
   await act(async () =>
@@ -200,9 +213,16 @@ it("opens Stashes, Pull request (empty + Create PR) and Graph inside upward popo
   expect(document.querySelector("[data-stash-popover-body]")).toBeNull();
   expect(document.querySelector("[data-git-pull-request-empty]")).not.toBeNull();
   expect(document.body.textContent).toContain("No open pull request");
-  await act(async () =>
-    document.querySelector<HTMLButtonElement>('button[aria-label="Create PR"]')!.click(),
-  );
+  const refresh = document.querySelector<HTMLButtonElement>(
+    '[data-git-pull-request-empty] button[aria-label="Refresh"]',
+  )!;
+  await act(async () => refresh.click());
+  expect(reloadPr).toHaveBeenCalledOnce();
+  const createPr = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Create PR",
+  )!;
+  expect(createPr).toBeDefined();
+  await act(async () => createPr.click());
   expect(onCreatePr).toHaveBeenCalledOnce();
 
   // Graph popover

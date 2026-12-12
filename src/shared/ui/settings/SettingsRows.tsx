@@ -57,7 +57,7 @@ export function SettingResetButton({
       onClick={onReset}
       disabled={disabled}
     >
-      <RotateCcw aria-hidden className="icon-xs" strokeWidth={1.75} />
+      <RotateCcw aria-hidden className="icon-xs" strokeWidth={1.5} />
     </Button>
   );
 }
@@ -345,7 +345,8 @@ export function Group({
                 {hasTitle ? (
                   <Heading
                     id={headingId}
-                    size={layerEditor ? "item" : "section"}
+                    size="item"
+                    level={layerEditor ? undefined : 3}
                     tone="primary"
                     leading={layerEditor ? "normal" : undefined}
                     className="settings-section-title"

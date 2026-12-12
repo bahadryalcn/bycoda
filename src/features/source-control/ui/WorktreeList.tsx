@@ -51,6 +51,12 @@ export function useWorktreeList({
     key == null ? undefined : shown.rows.find((row) => pathKey(row.path) === key);
   const shownAgents = shown.rows.filter((row) => row.group === "agent").length;
   const totalAgents = rows.filter((row) => row.group === "agent").length;
+  const changed = shown.rows.filter((row) => row.group === "changes").length;
+  const groupLabel = (row: WorktreeRow) => {
+    if (row.group === "agent") return worktreeGroupLabel("agent", totalAgents);
+    if (!changed || changed === shown.rows.length) return undefined;
+    return row.group === "changes" ? worktreeGroupLabel("changes", changed) : t("Worktrees");
+  };
   return usePickerList({
     options: [
       ...shown.rows.map((row) => ({
@@ -64,14 +70,11 @@ export function useWorktreeList({
           </Tooltip>
         ),
         textValue: `${row.title} ${row.folder}`,
-        group: worktreeGroupLabel(
-          row.group,
-          rows.filter((other) => other.group === row.group).length,
-        ),
+        group: groupLabel(row),
         icon: row.agent ? (
-          <Bot className="icon-sm shrink-0" tone="secondary" />
+          <Bot className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
         ) : (
-          <GitBranch className="icon-sm shrink-0" tone="secondary" />
+          <GitBranch className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
         ),
         trailing: (
           <>
@@ -97,11 +100,16 @@ export function useWorktreeList({
               group: shownAgents === 0 ? undefined : worktreeGroupLabel("agent", totalAgents),
               icon:
                 shownAgents === 0 ? (
-                  <Bot className="icon-sm shrink-0" tone="secondary" />
+                  <Bot className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
                 ) : undefined,
               trailing:
                 shownAgents === 0 ? (
-                  <ChevronRight aria-hidden className="icon-xs shrink-0" tone="secondary" />
+                  <ChevronRight
+                    aria-hidden
+                    className="icon-xs shrink-0"
+                    tone="secondary"
+                    strokeWidth={1.5}
+                  />
                 ) : undefined,
               disabled,
             },

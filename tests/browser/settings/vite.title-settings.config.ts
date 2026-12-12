@@ -37,6 +37,7 @@ export default defineConfig({
     emptyOutDir: false,
     rolldownOptions: { input: resolve("tests/browser/settings/title-settings.html") },
   },
+  preview: { host: "127.0.0.1", port: 1479, strictPort: true },
   server: {
     host: "127.0.0.1",
     port: 1479,

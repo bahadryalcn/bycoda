@@ -16,7 +16,7 @@ for (const { theme, width } of themeByWidth([390, 1280])) {
     const details = page.getByRole("region", { name: "Server details" });
     await details
       .getByRole("tablist", { name: "Server tools" })
-      .getByRole("tab", { name: "Organization", exact: true })
+      .getByRole("tab", { name: "Settings", exact: true })
       .click();
     await details.getByRole("button", { name: "SSH settings", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "SSH settings", exact: true });

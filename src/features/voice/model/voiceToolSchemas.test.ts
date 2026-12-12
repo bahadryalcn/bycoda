@@ -21,4 +21,14 @@ it("keeps the app_tools_list limit and project hint aligned with the client", ()
   const list = tool("app_tools_list");
   expect((list.parameters.properties as any).limit.maximum).toBe(VOICE_TOOL_MAX_LIMIT);
   expect(list.description).toContain("requiresProject");
+  expect(list.description).toContain("mcp");
+  expect(list.description).toContain("inbox");
+  expect(list.description).toContain("servers");
+  expect(list.description).toContain("remote");
+  expect((list.parameters.properties as any).projectPath.minLength).toBe(1);
+  expect((list.parameters.properties as any).sessionId.minLength).toBe(1);
+  const call = tool("app_tool_call");
+  expect((call.parameters.properties as any).projectPath.minLength).toBe(1);
+  expect((call.parameters.properties as any).sessionId.minLength).toBe(1);
+  expect(tool("give_jobs").description).not.toContain("as a number");
 });

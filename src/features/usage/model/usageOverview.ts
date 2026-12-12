@@ -102,6 +102,7 @@ const PROVIDER_LABEL: Record<ProviderAccountProvider, string> = {
   claude: "Claude Code",
   codex: "Codex",
   grok: "Grok Build",
+  antigravity: "Antigravity",
 };
 
 function dayKey(date: Date): string {

@@ -10,7 +10,7 @@ import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { InboxCodeSkeleton, InboxDetailSkeleton } from "./InboxLoadingSkeletons";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
@@ -404,7 +404,7 @@ export function InboxDetail({
           disabledReason={externalUrl || item.url ? undefined : t("No link available")}
           onClick={() => openUrlSafely(externalUrl || item.url)}
         >
-          <ExternalLink className="icon-sm" strokeWidth={1.75} />
+          <ExternalLink className="icon-sm" strokeWidth={1.5} />
           <span className="@max-[420px]/linked:hidden">{externalActionLabel}</span>
         </Button>
       ) : null}
@@ -419,7 +419,7 @@ export function InboxDetail({
           tone="secondary"
           className="me-0.5 inline-flex shrink-0 items-center gap-1"
         >
-          <MessageMultiple className="icon-sm" strokeWidth={1.75} />
+          <MessageMultiple className="icon-sm" strokeWidth={1.5} />
           {t("Related")} {relatedSessions.length === 1 ? t("thread") : t("threads")}
         </Text>
         {relatedSessions.map((session) => {
@@ -476,12 +476,11 @@ export function InboxDetail({
   ) : undefined;
   const codeBody =
     diffLoading && !prDiff ? (
-      <LoadingText inset="panel" className="justify-center" />
+      <InboxCodeSkeleton label={t("Loading diff…")} />
     ) : diffError && !prDiff ? (
       <ErrorNotice title={t("Could not load the code changes.")} detail={diffError} />
     ) : prDiff ? (
       <>
-        {diffLoading ? <LoadingText /> : null}
         {diffError ? (
           <ErrorNotice title={t("Could not load the code changes.")} detail={diffError} />
         ) : null}
@@ -598,7 +597,7 @@ export function InboxDetail({
                       />
                       {onDiscuss ? (
                         <Button variant="secondary" type="button" onClick={onDiscuss}>
-                          <MessageSquare className="icon-sm" strokeWidth={1.75} /> {t("Ask")}
+                          <MessageSquare className="icon-sm" strokeWidth={1.5} /> {t("Ask")}
                         </Button>
                       ) : null}
                     </>
@@ -700,7 +699,7 @@ export function InboxDetail({
                   />
                 </PrTimelineTab>
               ) : loading && !details ? (
-                <LoadingText inset="panel" className="justify-center" />
+                <InboxDetailSkeleton header={false} />
               ) : error && !details ? (
                 <ErrorNotice
                   title={t("Could not load this item.")}
@@ -845,7 +844,7 @@ export function InboxDetail({
                       <>
                         {githubWorkspace ? null : <span aria-hidden>·</span>}
                         <span className="inline-flex min-w-0 items-center gap-1">
-                          <GitCompare className="icon-xs shrink-0" strokeWidth={1.75} />
+                          <GitCompare className="icon-xs shrink-0" strokeWidth={1.5} />
                           <span className="min-w-0 wrap-anywhere">
                             {baseRef} ← {headRef}
                           </span>
@@ -945,7 +944,7 @@ export function InboxDetail({
                     ) : null}
                     {onDiscuss ? (
                       <Button variant="secondary" size="md" type="button" onClick={onDiscuss}>
-                        <MessageSquare className="icon-sm" strokeWidth={1.75} /> {t("Ask")}
+                        <MessageSquare className="icon-sm" strokeWidth={1.5} /> {t("Ask")}
                       </Button>
                     ) : null}
                   </div>
@@ -964,7 +963,7 @@ export function InboxDetail({
                         disabledReason={item.url ? undefined : t("No link available")}
                         onClick={() => openUrlSafely(item.url)}
                       >
-                        <ExternalLink className="icon-sm" strokeWidth={1.75} />
+                        <ExternalLink className="icon-sm" strokeWidth={1.5} />
                         {externalActionLabel}
                       </Button>
                     )}
@@ -1017,7 +1016,7 @@ export function InboxDetail({
               ) : isPr && tab === "checks" ? (
                 checksBody
               ) : loading && !details ? (
-                <LoadingText inset="panel" className="justify-center" />
+                <InboxDetailSkeleton header={false} />
               ) : error && !details ? (
                 <ErrorNotice
                   title={t("Could not load this item.")}

@@ -276,7 +276,7 @@ export function ModelPanel({
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => source.refresh(browser.harnesses)}
                   >
-                    <RefreshCw className="icon-sm" strokeWidth={1.75} />
+                    <RefreshCw className="icon-sm" strokeWidth={1.5} />
                   </Button>
                 ) : null}
                 {showProviderSettings ? (
@@ -293,7 +293,7 @@ export function ModelPanel({
                       openProviderSettings();
                     }}
                   >
-                    <Settings className="icon-sm" strokeWidth={1.75} />
+                    <Settings className="icon-sm" strokeWidth={1.5} />
                   </Button>
                 ) : null}
               </span>

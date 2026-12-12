@@ -67,7 +67,7 @@ export function InlineBlameToggle({ reason }: { reason: string | null }) {
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => saveInlineBlame(!on)}
     >
-      <GitCommitVertical className="icon-sm" strokeWidth={1.75} />
+      <GitCommitVertical className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
 }

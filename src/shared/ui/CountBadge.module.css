@@ -3,17 +3,18 @@
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  block-size: 0.875rem;
-  min-inline-size: 0.875rem;
-  padding-inline: var(--ui-space-1);
+  block-size: calc(0.8125rem * var(--ui-type-scale, 1));
+  min-inline-size: calc(0.8125rem * var(--ui-type-scale, 1));
+  padding-inline: 3px;
   border-radius: var(--radius-pill);
   /* Resting: a plain number on the canvas (the ring colour masks the icon under it). */
   background: var(--color-background-base);
   color: var(--text-secondary);
   box-shadow: 0 0 0 1.5px var(--color-background-base);
-  font-size: var(--ui-font-caption);
-  font-weight: 500;
+  font-size: calc(0.625rem * var(--ui-type-scale, 1));
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   line-height: 1;
   white-space: nowrap;
 }
@@ -26,7 +27,7 @@
   color: var(--ui-tone-warning-on-solid);
 }
 .badge[data-single-digit] {
-  inline-size: 0.875rem;
+  inline-size: calc(0.8125rem * var(--ui-type-scale, 1));
   padding-inline: 0;
 }
 .badge[data-count-badge-tone="danger"] {

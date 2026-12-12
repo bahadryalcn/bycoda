@@ -127,16 +127,19 @@ export function SshIdentityField({
         }}
         disabled={disabled || selecting || loading}
         loading={loading}
-        placeholder={loading ? t("Loading…") : t("SSH agent and default keys")}
+        placeholder={t("SSH agent and default keys")}
         options={[{ value: "", label: t("SSH agent and default keys") }, ...options]}
         footer={({ close }) => (
           <Button
             variant="ghost"
+            size="sm"
+            align="start"
+            fullWidth
             aria-label={`${t("Choose key file…")}: ${pathLabel}`}
             disabled={disabled}
             disabledReason={disabled ? t("Wait for the current action to finish.") : undefined}
             loading={selecting}
-            startIcon={<Folder aria-hidden className="icon-sm" />}
+            startIcon={<Folder aria-hidden className="icon-sm" strokeWidth={1.5} />}
             onClick={() => {
               close();
               void browse();

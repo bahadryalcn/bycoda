@@ -6,7 +6,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { t } from "../../../../shared/i18n";
 import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
 import { ConfirmDialog } from "../../../../shared/ui/ConfirmDialog";
-import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../../shared/ui/Skeleton";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { LiveText } from "../../../../shared/ui/LiveText";
@@ -131,11 +131,25 @@ export function ConversationPanel(props: ConversationPanelProps) {
             </InlineError>
           )}
           {transcript === "loading" && (
-            <div className={styles.messageSkeleton}>
-              <Skeleton lines={3} />
-              <Skeleton lines={2} aria-hidden />
-              <Skeleton lines={3} aria-hidden />
-            </div>
+            <Skeleton
+              label={t("Loading…")}
+              placeholder={
+                <div className="flex w-full flex-col gap-5">
+                  {[0, 1].map((turn) => (
+                    <div key={turn} className="flex flex-col gap-4">
+                      <div className="flex justify-end">
+                        <SkeletonBar width={turn ? "34%" : "44%"} height="2.25rem" />
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <SkeletonBar width="94%" />
+                        <SkeletonBar width={turn ? "70%" : "86%"} />
+                        <SkeletonBar width={turn ? "48%" : "62%"} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              }
+            />
           )}
           {(transcript === "empty" || transcript === "filtered" || transcript === "closed") && (
             <EmptyState

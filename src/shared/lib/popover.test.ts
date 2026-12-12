@@ -209,3 +209,24 @@ describe("popupListWidth", () => {
     expect(popupListWidth(1200, 900)).toBe(800);
   });
 });
+
+describe("placePopover alignOffset", () => {
+  it("lifts a side flyout by its own top inset so its first row meets the trigger row", () => {
+    const position = placePopover(anchor(300, 200, 220, 32), menu, viewport, {
+      side: "right",
+      align: "start",
+      gap: 9,
+      alignOffset: -5,
+    });
+    expect(position).toMatchObject({ side: "right", left: 529, top: 195 });
+  });
+
+  it("still clamps the shifted flyout to the viewport padding", () => {
+    const position = placePopover(anchor(300, 4, 220, 32), menu, viewport, {
+      side: "right",
+      align: "start",
+      alignOffset: -5,
+    });
+    expect(position.top).toBe(8);
+  });
+});

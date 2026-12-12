@@ -275,7 +275,7 @@ it("does not take focus on open and saves a typed name on blur or Enter", () => 
   expect(onRename).toHaveBeenCalledWith("private", "Renamed");
 });
 
-it("cycles the automatic project icon look when clicking Change without closing the menu", () => {
+it("cycles the automatic project icon hue when clicking Change without closing the menu", () => {
   localStorage.clear();
   const onClose = vi.fn();
   renderMenu(vi.fn(), { onClose, mascotProject: "bycoda", label: "bycoda" });
@@ -283,12 +283,38 @@ it("cycles the automatic project icon look when clicking Change without closing 
     document.querySelector<SVGSVGElement>(
       "[data-project-icon-preview] svg[data-project-monogram]",
     )!;
-  const beforeShape = icon().getAttribute("data-project-monogram-shape");
   const beforeHue = icon().getAttribute("data-project-monogram-hue");
 
   act(() => button("Change").click());
 
-  expect(icon().getAttribute("data-project-monogram-shape")).not.toBe(beforeShape);
   expect(icon().getAttribute("data-project-monogram-hue")).not.toBe(beforeHue);
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("shows an extra item's current value on its own line's end, not as a second line", () => {
+  renderMenu(vi.fn(), {
+    extraItems: [
+      {
+        id: "tag",
+        label: "Tag",
+        value: "Work",
+        icon: BellOff,
+        submenu: [{ kind: "item", id: "work", label: "Work" }],
+      },
+    ],
+  });
+  const item = button("Tag");
+  expect(item.hasAttribute("data-described")).toBe(false);
+  expect(item.getAttribute("aria-description")).toBe("Work");
+  expect(item.querySelector("[data-menu-value]")?.textContent).toBe("Work");
+});
+
+it("lays the appearance sections on one edge with the colors in a 2×5 grid", () => {
+  renderMenu(vi.fn(), { compactAppearance: false });
+  const form = document.querySelector<HTMLElement>("[data-appearance-form]")!;
+  expect(form).not.toBeNull();
+  const swatches = form.querySelector("[data-appearance-color] > div:last-child")!;
+  expect(swatches.className).toContain("grid-cols-5");
+  expect(swatches.querySelectorAll("button")).toHaveLength(10);
+  expect(form.querySelector(".px-0\\.5")).toBeNull();
 });

@@ -114,9 +114,10 @@ export type VoiceWorkspaceActionsDeps = {
   onCreateProject?: (request: VoiceProjectCreate) => Promise<string>;
   /** Resolves the new session id, or names a session that exists but refused the submitted work. */
   onCreate?: (request: VoiceSessionCreate) => Promise<string | { notSubmitted: string }>;
-  /** Asks the Host to follow a session voice just created with work, so the owner hears the outcome. */
+  /** Follows one submitted turn on its original Host, including work in an existing chat. */
   onFollowCreated?: (request: {
     sessionId: string;
+    environmentId?: string;
     projectPath: string;
     prompt: string;
   }) => Promise<void>;
@@ -227,7 +228,7 @@ export const voiceWorkspaceTools = [
   ],
   [
     "workspace.sessions.delete",
-    "Request the existing owner-confirmed deletion flow for one exact session. A request is not completed deletion.",
+    "Delete one exact session through the existing owner-confirmed deletion flow, or directly when autonomous session deletion is already granted for that Host. An accepted request is not completed deletion; only completed confirms deletion ran.",
     mutation,
     ["sessionId", "projectPath", "requestId"],
   ],

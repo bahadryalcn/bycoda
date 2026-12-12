@@ -34,6 +34,7 @@ export class DevicePreviews {
     owner: string,
     authorized: () => boolean | Promise<boolean> = () => true,
     control?: { owner: string; signal: AbortSignal },
+    present?: (deviceId: string) => Promise<unknown>,
   ) {
     expoPreviewUrl(input.url);
     this.expireSettled();
@@ -108,7 +109,7 @@ export class DevicePreviews {
       );
     });
     this.outsideScope(() => {
-      const running = this.run(job, acceptedInput, control);
+      const running = this.run(job, acceptedInput, control, present);
       this.work.add(running);
       void running.finally(() => this.work.delete(running)).catch(() => {});
     });
@@ -222,6 +223,7 @@ export class DevicePreviews {
     job: Preview,
     input: PreviewInput,
     control?: { owner: string; signal: AbortSignal },
+    present?: (deviceId: string) => Promise<unknown>,
   ) {
     job.state = "running";
     const owner = control?.owner ?? `preview:${job.id}`;
@@ -239,7 +241,7 @@ export class DevicePreviews {
         job.id,
         input,
         async (track) => {
-          if (!(await this.runOwned(job, input, owner, lease.leaseId, track)))
+          if (!(await this.runOwned(job, input, owner, lease.leaseId, track, present)))
             throw new Error("DEVICE_PREVIEW_UNCONFIRMED");
         },
       );
@@ -270,6 +272,7 @@ export class DevicePreviews {
     owner: string,
     leaseId: string,
     track: <T>(work: Promise<T>) => Promise<T>,
+    present?: (deviceId: string) => Promise<unknown>,
   ) {
     job.state = "running";
     let setupStarted = false;
@@ -338,6 +341,9 @@ export class DevicePreviews {
           job.deviceId = booted.id;
         }
       });
+      // Android assigns the running ID on boot. Desktop presentation is independent
+      // of Expo verification and must not hold the device lease waiting for a window.
+      void present?.(job.deviceId).catch(() => {});
       await stage("server", async () => {
         sdk = (await this.manifest(input.url, platform)).sdkVersion;
       });

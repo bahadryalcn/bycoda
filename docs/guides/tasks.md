@@ -1,13 +1,65 @@
 # Tasks: progress and recovery
 
-The **Work** tool has three tabs. **Work items** shows tasks and epics. **Sprints**
-groups them for planning and reporting. **Automations** shows schedules, recipes and
-the stewards that scan projects for suggestions. The Automations shortcut, links from a task
-to its automation and automation notifications open this tab. Settings → Workspace has one
-**Work** switch for all three tabs. A saved repeat that runs on a project's Host shows its
+Start in **Workflows › Work items**. The shortcuts open the same editable work form.
+
+- **New work** creates one task.
+- **New epic** splits a goal into tasks. You can review the plan before work starts.
+- **New automation** runs either kind of work on a schedule or after an event on a compatible Host.
+
+The form previews the steps for plans and reviewed work. Use **Sprints** to group work by date
+and **Crews** to manage teams that can carry out assignments. Both are optional.
+Select **Needs you** to see pending decisions, including tasks inside plans and crew
+runs. The regular list keeps these tasks grouped under their parent.
+
+## Steps and files
+
+In **Automations**, choose **Steps** to edit a sequence. Select a row to change
+its instructions. **Add step** adds an agent task. **Add decision** pauses the
+run for your answer. A blank step title uses the first line of its instructions
+or question. Drag a handle or focus it and press Alt + Up or Down to reorder.
+**Undo** restores the last removed step and its files while the editor stays open.
+
+Attach images or files to a project task, epic, automation, steward or crew request.
+In the desktop composer, use the file button, paste an image or drop files. Remove
+a chip to exclude it before saving. The project Host keeps a copy for later runs.
+A recipe step receives its own files together with the shared files, up to 20 in
+total. Editing a schedule changes future runs. General automations without a
+project cannot take files.
+
+In project chat, attach the files and describe how the task, plan or repeat should
+use them. The agent can include files from the current message. A recurring job
+will reuse those files each time. With `/task` or Orchestrator, the attachments go
+directly with the request.
+
+## Work from a conversation
+
+In a regular project chat, ask the agent to create a task, manage a plan, or schedule
+work. For example, “Check for broken links every weekday at 09:00” can create a schedule
+without a slash command. Include the timing or trigger and the intended outcome.
+Questions about workflows and edits to a repository's CI configuration do not request
+a new schedule. Existing permissions and plan approvals still apply.
+
+On compatible Hosts, the chat shows the most recently updated linked item above the
+messages. Select **+N** to see the others. Open a title for the full task, plan or
+automation. A plan keeps its child tasks together. The strip stays hidden in chats
+without linked work. Older automations without a recorded source chat remain available
+under **Workflows › Automations**.
+
+**Run now** starts one occurrence. **Stop run** targets the current occurrence.
+**Pause** and **Resume** control future triggers. Stopping a running task moves it
+to **Blocked**. Choose **Retry** to queue it again. Open the details when a plan
+needs approval or a task needs instructions.
+
+**Automations** shows schedules, recipes and the stewards that scan projects for
+suggestions. The Automations shortcut, task links and automation notifications open
+this tab. A saved repeat that runs on a project's Host shows its
 schedule and recent runs; **Edit** opens it in the **New work** form, which keeps what each run
 makes (a task or an epic) and whether its work is reviewed. Repeats on this computer, recipes and
 General repeats keep the automation editor.
+
+Open **AI assistant** from Automations or directly inside **New automation**.
+Choose Project or General next to the model in the composer. Opening the
+assistant leaves your automation draft intact.
 
 List view scrolls through all loaded tasks without numbered pages. Bulk selection
 and the open task remain selected while offscreen rows are recycled. Search and
@@ -62,16 +114,17 @@ Local project options can appear while other sources are still loading. Sprint d
 
 ## Creating a task
 
-Open **New work** to start or save a task, plan an epic, or set up a repeat. **How** offers
-**Do it directly** for a task and **Plan first** for an epic. Planning shows plan approval
-and task concurrency. **When** offers **Now**, **Later** and **Repeat**. Choosing **Repeat**
+Click an illustrated shortcut to open its composer. Enter instructions and choose
+the project, model, permissions and workspace in the same box. Switch between
+**Task** and **Plan first** without losing the draft. Planning shows plan approval
+and task concurrency. Choose **Now**, **Later** or **Repeat**. Choosing **Repeat**
 shows the trigger. Saving a schedule opens it under **Automations** and clears the automation
 filters. An unfinished automation draft stays open until you save or close it. **New epic**
 beside **New work** opens the same form on **Plan first**. **Plan this** starts it with an
 existing task's request and project.
 
 Enter instructions or a title for a To do item. An empty title comes from the first line
-of the instructions. The chips choose the machine, project, model, access and working copy.
+of the instructions.
 **More options** holds the time limit, check command, subagents, run budget, required
 resources, **Run with** and reviewer. **Template** applies a saved setup or saves the
 current one. When a choice would leave settings behind, the form names them above the
@@ -124,7 +177,7 @@ effort cap the settings allow, whichever model it runs on. The worker, its revie
 coordinator and members follow the same helper policy.
 
 A task's menu offers **Add to sprint** when a sprint can hold it. **Make it repeat** on a
-finished task saves its request and run choices as a recipe under **Work › Automations**.
+finished task saves its request and run choices as a recipe under **Workflows › Automations**.
 
 ## Understanding progress
 

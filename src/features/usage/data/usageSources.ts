@@ -47,12 +47,17 @@ export function readRecordedTurns(sinceMs: number, untilMs: number): Promise<Usa
 export async function readLocalUsageLedger(
   sinceMs: number,
   untilMs: number,
+  includeSessions = true,
 ): Promise<UsageLedgerQueryResult | null> {
   try {
-    return await localHostRequest<UsageLedgerQueryResult>(HOST_USAGE_LEDGER_QUERY_METHOD, {
+    const ledger = await localHostRequest<UsageLedgerQueryResult>(HOST_USAGE_LEDGER_QUERY_METHOD, {
+      ...(!includeSessions && { includeSessions: false }),
       sinceMs: Math.max(0, Math.floor(sinceMs)),
       ...(Number.isFinite(untilMs) && untilMs > 0 ? { untilMs: Math.floor(untilMs) } : {}),
     });
+    return Array.isArray(ledger?.rollups) && Array.isArray(ledger.sessions) && ledger.coverage
+      ? ledger
+      : null;
   } catch {
     return null;
   }
@@ -66,25 +71,41 @@ export function loadUsageSources(
   accounts: readonly ProviderAccount[],
   sinceMs: number,
   untilMs: number,
+  dashboard?: { includeSessions: boolean; preview: (result: UsageLedgerQueryResult) => boolean },
 ): UsageSources {
+  // Voice reports consume raw turns. The dashboard only needs them on legacy Hosts.
+  const ledger = dashboard
+    ? readLocalUsageLedger(sinceMs, untilMs, dashboard.includeSessions).then(async (result) => {
+        if (!result?.coverage.refreshing || !dashboard.preview(result)) return result;
+        return (await readLocalUsageLedger(sinceMs, untilMs, dashboard.includeSessions)) ?? result;
+      })
+    : Promise.resolve(null);
   return {
-    reports: Promise.all(
-      accounts.map(async (account): Promise<UsageAccountRead> => {
-        try {
-          const report = await fetchProviderUsage(
-            account.provider,
-            account.id,
-            Math.floor(sinceMs / 900_000) * 900_000,
-          );
-          return { account, rows: report.rows, failed: false };
-        } catch {
-          return { account, rows: [], failed: true };
-        }
-      }),
+    reports: ledger.then((result) =>
+      result
+        ? []
+        : Promise.all(
+            accounts.map(async (account): Promise<UsageAccountRead> => {
+              try {
+                const report = await fetchProviderUsage(
+                  account.provider,
+                  account.id,
+                  Math.floor(sinceMs / 900_000) * 900_000,
+                );
+                return { account, rows: report.rows, failed: false };
+              } catch {
+                return { account, rows: [], failed: true };
+              }
+            }),
+          ),
     ),
-    turns: readRecordedTurns(sinceMs, untilMs).catch(() => null),
+    turns: ledger.then((result) =>
+      result
+        ? { turns: [], truncated: false }
+        : readRecordedTurns(sinceMs, untilMs).catch(() => null),
+    ),
     prices: fetchModelPrices().catch(() => null),
-    ledger: readLocalUsageLedger(sinceMs, untilMs),
+    ledger,
   };
 }
 
@@ -125,8 +146,10 @@ type ReadLedger = (
   machineId: string,
   sinceMs: number,
   untilMs?: number,
+  includeSessions?: boolean,
 ) => Promise<UsageLedgerQueryResult>;
 export type MachineUsageReadOptions = {
+  includeSessions?: boolean;
   untilMs?: number;
   readRows?: ReadRows;
   readLedger?: ReadLedger;
@@ -139,9 +162,10 @@ const defaultReadRows: ReadRows = (machineId, sinceMs) =>
     HOST_USAGE_ROWS_METHOD,
   );
 
-const defaultReadLedger: ReadLedger = (machineId, sinceMs, untilMs) =>
+const defaultReadLedger: ReadLedger = (machineId, sinceMs, untilMs, includeSessions) =>
   withTimeout(
     remoteRequest<UsageLedgerQueryResult>(machineId, HOST_USAGE_LEDGER_QUERY_METHOD, {
+      ...(includeSessions === false && { includeSessions: false }),
       sinceMs,
       ...(untilMs != null && Number.isFinite(untilMs) && untilMs > 0
         ? { untilMs: Math.floor(untilMs) }
@@ -177,7 +201,20 @@ export function loadMachineUsage(
     machines.map(async (machine): Promise<MachineUsageRead> => {
       if (readLedger) {
         try {
-          const ledger = await readLedger(machine.id, clampedSince, options.untilMs);
+          let ledger = await readLedger(
+            machine.id,
+            clampedSince,
+            options.untilMs,
+            options.includeSessions,
+          );
+          if (ledger.coverage.refreshing) {
+            ledger = await readLedger(
+              machine.id,
+              clampedSince,
+              options.untilMs,
+              options.includeSessions,
+            ).catch(() => ledger);
+          }
           return {
             machine,
             status: "ok",

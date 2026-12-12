@@ -99,6 +99,7 @@ export const RemoteAttachmentSchema = z.strictObject({
   kind: z.enum(["image", "audio", "file"]),
   size: SafeCounterSchema,
 });
+export const WorkAttachmentsSchema = z.array(RemoteAttachmentSchema).max(20);
 export const NoteComposerCardSchema = z.strictObject({
   id: text,
   slug: text,

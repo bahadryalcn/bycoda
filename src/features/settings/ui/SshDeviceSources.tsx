@@ -130,11 +130,12 @@ export function SshDeviceSourceRow({
             setMenu((current) => (current ? undefined : anchor));
           }}
         >
-          <MoreHorizontal className="icon-md" strokeWidth={1.75} aria-hidden />
+          <MoreHorizontal className="icon-md" strokeWidth={1.5} aria-hidden />
         </Button>
         {menu ? (
           <DropdownMenu
             anchor={menu}
+            align="end"
             label={t("Source actions")}
             items={menuItems}
             onClose={() => setMenu(undefined)}
@@ -217,21 +218,25 @@ export function SshDeviceSourceDialog({
         </ModalActions>
       }
     >
-      {candidates.length === 0 ? (
-        <EmptyState
-          size="inline"
-          description={t("No saved SSH server is left to add. Save one in Servers first.")}
-        />
-      ) : (
-        <RadioGroup
-          label={t("Saved SSH server")}
-          variant="list"
-          value={choice}
-          onValueChange={setChoice}
-          options={candidates.map(option)}
-        />
-      )}
-      {error ? <InlineError details={error}>{t("Could not add this source.")}</InlineError> : null}
+      <div className="grid gap-3">
+        {candidates.length === 0 ? (
+          <EmptyState
+            size="inline"
+            description={t("No saved SSH server is left to add. Save one in Servers first.")}
+          />
+        ) : (
+          <RadioGroup
+            label={t("Saved SSH server")}
+            variant="list"
+            value={choice}
+            onValueChange={setChoice}
+            options={candidates.map(option)}
+          />
+        )}
+        {error ? (
+          <InlineError details={error}>{t("Could not add this source.")}</InlineError>
+        ) : null}
+      </div>
     </Modal>
   );
 }

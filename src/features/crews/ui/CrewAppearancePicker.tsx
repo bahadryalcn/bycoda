@@ -45,7 +45,7 @@ export function CrewAppearancePicker({
     <>
       <Button
         ref={trigger}
-        variant="secondary"
+        variant="ghost"
         iconOnly
         label={t("Crew icon and color")}
         aria-haspopup="dialog"

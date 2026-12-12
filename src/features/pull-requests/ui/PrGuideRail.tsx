@@ -56,7 +56,7 @@ export function PrGuideRail({ stops, current, seen, onSelect }: Props) {
                   </Text>
                   {opened ? (
                     <span className="ms-auto inline-flex shrink-0 items-center">
-                      <Check className="icon-xs" aria-hidden="true" />
+                      <Check className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
                       <span className="sr-only">{t("Seen")}</span>
                     </span>
                   ) : null}

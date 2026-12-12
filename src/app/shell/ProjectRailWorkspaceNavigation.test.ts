@@ -511,7 +511,8 @@ it("keeps rail add actions visible at rest and adapts project-add controls acros
   );
   expect(onOpenProject).toHaveBeenCalledTimes(2);
 
-  // Expand again and populate with a project + group: starter disappears, inline add appears, group '+' stays visible.
+  // Expand again and populate with a project + group: starter disappears, no bottom add chrome,
+  // and both group '+' and project '+' stay visible inside the unified Projects header.
   await act(async () => projectsToggle.click());
   saveProjectGroups([{ id: "team", name: "Team", collapsed: false }]);
   await mount({
@@ -520,12 +521,10 @@ it("keeps rail add actions visible at rest and adapts project-add controls acros
   });
   expect(host.querySelector("[data-project-empty-starter]")).toBeNull();
   expect(host.querySelector("[data-project-collapsed-add]")).toBeNull();
+  expect(host.querySelector("[data-project-inline-add]")).toBeNull();
+  expect(host.querySelector('[data-project-group="team"]')).not.toBeNull();
   const groupAdd = host.querySelector<HTMLButtonElement>('button[aria-label="New project group"]')!;
   expect(groupAdd.hasAttribute("data-action-reveal")).toBe(false);
-  const inlineAdd = host.querySelector<HTMLButtonElement>("[data-project-inline-add]")!;
-  expect(inlineAdd).not.toBeNull();
-  await act(async () => inlineAdd.click());
-  expect(onOpenProject).toHaveBeenCalledTimes(3);
 
   // Active search filter hides add chrome and preserves the "No projects found" inline empty state.
   await mount({
@@ -537,4 +536,25 @@ it("keeps rail add actions visible at rest and adapts project-add controls acros
   expect(host.querySelector("[data-project-inline-add]")).toBeNull();
   expect(host.querySelector("[data-project-collapsed-add]")).toBeNull();
   expect(host.textContent).toContain("No projects found");
+});
+
+it("keeps collapsed workspace monogram icons full color while muting only the row label", async () => {
+  saveProjectGroups([
+    {
+      id: "wallet",
+      name: "Wallet",
+      collapsed: true,
+      customColor: "#2563eb",
+      workspaceFile: "G:/wallet/wallet.code-workspace",
+    },
+  ]);
+  await render("~", ["G:/wallet/api", "G:/wallet/mobile"]);
+  const groupRow = host.querySelector<HTMLElement>(
+    '[data-project-group="wallet"] [data-group-row]',
+  )!;
+  expect(groupRow.getAttribute("data-tone")).toBe("muted");
+  const icon = groupRow.querySelector<SVGElement>("[data-project-monogram]")!;
+  expect(icon).not.toBeNull();
+  expect(icon.getAttribute("data-tone")).toBeNull();
+  expect(icon.querySelector("path")?.getAttribute("fill-opacity")).toBe("1");
 });

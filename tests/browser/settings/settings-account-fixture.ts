@@ -40,3 +40,25 @@ export function signedInAccountCommand(command: string): unknown {
       return undefined;
   }
 }
+
+/**
+ * `?account=signedOut`: a configured build with no session. Sign-in starts and stays pending in the
+ * "browser" until the person stops it, so the signed-out and signing-in views both render.
+ * `?account=unavailable`: a build without account configuration.
+ */
+export function signedOutAccountCommand(command: string, configured = true): unknown {
+  switch (command) {
+    case "account_status":
+      return { configured, signedIn: false, apiBaseUrl: FIXTURE_API, environment: "staging" };
+    case "account_sign_in_start":
+      return { handle: "fixture-flow", authorizeUrl: `${FIXTURE_API}/authorize`, expiresIn: 600 };
+    case "plugin:opener|open_url":
+      return null;
+    case "account_sign_in_poll":
+      return { status: "pending" };
+    case "account_sign_in_cancel":
+      return null;
+    default:
+      return undefined;
+  }
+}

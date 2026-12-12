@@ -42,14 +42,14 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
       padding="sm"
       className="note-mini-card flex items-start gap-2"
     >
-      <File className="icon-sm mt-0.5 shrink-0" tone="secondary" strokeWidth={1.75} />
+      <File className="icon-sm mt-0.5 shrink-0" tone="secondary" strokeWidth={1.5} />
       <div className="flex min-w-0 flex-1 flex-col text-start">
         <Text size="secondary" tone="primary" weight="medium" leading="snug" wrap="anywhere">
           {card.title || t("Untitled")}
         </Text>
         <Text
           size="caption"
-          tone="secondary"
+          tone="muted"
           className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5"
         >
           <span className="shrink-0">{t("Note")}</span>
@@ -86,7 +86,7 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
           label={t("Remove note {p0}", { p0: card.title || t("Untitled") })}
           className="-my-0.5 -me-1 shrink-0"
         >
-          <X className="icon-sm" strokeWidth={2} />
+          <X className="icon-sm" strokeWidth={1.5} />
         </Button>
       ) : null}
     </Surface>

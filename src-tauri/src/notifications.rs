@@ -43,18 +43,31 @@ pub enum Permission {
 
 #[tauri::command]
 pub async fn notification_permission(app: AppHandle) -> Permission {
-    platform::permission(&app).await
+    read_notification_permission(&app)
+        .await
+        .unwrap_or(platform::PERMISSION_FALLBACK)
 }
 
 /// Read-only capability and OS permission probe. Never requests permission.
 #[tauri::command]
 pub async fn assistant_notification_capability(app: AppHandle) -> serde_json::Value {
-    serde_json::json!({"version":1,"permission":platform::permission(&app).await})
+    serde_json::json!({"version":1,"permission":notification_permission(app).await})
 }
 
 #[tauri::command]
 pub async fn request_notification_permission(app: AppHandle) -> Permission {
-    platform::request_permission(&app).await
+    ask_notification_permission(&app)
+        .await
+        .unwrap_or(platform::PERMISSION_FALLBACK)
+}
+
+/// An observed OS state, without the notification delivery fallback.
+pub(crate) async fn read_notification_permission(app: &AppHandle) -> Option<Permission> {
+    platform::permission(app).await
+}
+
+pub(crate) async fn ask_notification_permission(app: &AppHandle) -> Option<Permission> {
+    platform::request_permission(app).await
 }
 
 /// Returns true only once the platform reports the banner as scheduled.
@@ -423,13 +436,13 @@ mod platform {
         .flatten()
     }
 
-    pub(super) async fn permission(_app: &AppHandle) -> Permission {
-        wait(query_permission(), Some(DISPATCH_TIMEOUT))
-            .await
-            .unwrap_or(Permission::Denied)
+    pub(super) const PERMISSION_FALLBACK: Permission = Permission::Denied;
+
+    pub(super) async fn permission(_app: &AppHandle) -> Option<Permission> {
+        wait(query_permission(), Some(DISPATCH_TIMEOUT)).await
     }
 
-    pub(super) async fn request_permission(app: &AppHandle) -> Permission {
+    pub(super) async fn request_permission(app: &AppHandle) -> Option<Permission> {
         wait(start_request(), None).await;
         permission(app).await
     }
@@ -663,12 +676,14 @@ mod platform {
 
     use super::Permission;
 
-    pub(super) async fn permission(_app: &AppHandle) -> Permission {
-        Permission::Granted
+    pub(super) const PERMISSION_FALLBACK: Permission = Permission::Granted;
+
+    pub(super) async fn permission(_app: &AppHandle) -> Option<Permission> {
+        None
     }
 
-    pub(super) async fn request_permission(_app: &AppHandle) -> Permission {
-        Permission::Granted
+    pub(super) async fn request_permission(app: &AppHandle) -> Option<Permission> {
+        permission(app).await
     }
 
     pub(super) async fn show(
@@ -790,23 +805,26 @@ mod platform {
         blocked_from_setting(notifier.Setting().ok())
     }
 
+    pub(super) const PERMISSION_FALLBACK: Permission = Permission::Granted;
+
     /// Asks the toast system, which reflects the per-app toggle, the user-wide
-    /// switch and group policy. There is no prompt to show, so a request just
-    /// re-reads the same state.
-    pub(super) async fn permission(app: &AppHandle) -> Permission {
+    /// switch and group policy.
+    pub(super) async fn permission(app: &AppHandle) -> Option<Permission> {
         let app_id = app.config().identifier.clone();
         let blocked = tauri::async_runtime::spawn_blocking(move || toasts_blocked(&app_id))
             .await
             .ok()
             .flatten();
-        if blocked == Some(true) {
-            Permission::Denied
-        } else {
-            Permission::Granted
-        }
+        blocked.map(|blocked| {
+            if blocked {
+                Permission::Denied
+            } else {
+                Permission::Granted
+            }
+        })
     }
 
-    pub(super) async fn request_permission(app: &AppHandle) -> Permission {
+    pub(super) async fn request_permission(app: &AppHandle) -> Option<Permission> {
         // Windows has no authorization dialog; Settings owns the decision.
         permission(app).await
     }
@@ -964,12 +982,14 @@ mod platform {
 
     use super::Permission;
 
-    pub(super) async fn permission(_app: &AppHandle) -> Permission {
-        Permission::Unsupported
+    pub(super) const PERMISSION_FALLBACK: Permission = Permission::Unsupported;
+
+    pub(super) async fn permission(_app: &AppHandle) -> Option<Permission> {
+        None
     }
 
-    pub(super) async fn request_permission(_app: &AppHandle) -> Permission {
-        Permission::Unsupported
+    pub(super) async fn request_permission(app: &AppHandle) -> Option<Permission> {
+        permission(app).await
     }
 
     pub(super) async fn show(

@@ -300,6 +300,47 @@ for (const action of ["Process details", "Stop", "Restart"]) {
   });
 }
 
+test("agent work shows the shared page and the targeted emulator in one conversation dock", async ({
+  page,
+}) => {
+  for (const theme of ["light", "dark"]) {
+    await page.goto(`${fixture}?devicesReady&agentWatching&theme=${theme}`);
+    const show = (input: Record<string, unknown>) =>
+      page.evaluate((input) => (window as any).hostToolsUiApi("ui.tools.open", input), input);
+    const dock = page.locator(".tools-workspace-dock");
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      await show({ tab: "browser", projectHost: true });
+      await expect(dock.locator("input").filter({ visible: true }).first()).toHaveValue(
+        "https://example.test/agent",
+      );
+      await expect(dock.locator(".host-browser-panel img").first()).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/live-preview/browser-${theme}-${width}.png`,
+      });
+      await show({ tab: "devices", projectHost: true, deviceId: "second-emulator" });
+      await expect(
+        dock.getByText("Second Android emulator", { exact: true }).first(),
+      ).toBeVisible();
+      await expect(dock.locator("[data-device-screen] img")).toBeVisible();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (window as any).hostToolCalls.some(
+              (call: { method: string; params: { deviceId?: string } }) =>
+                call.method === "devices.capture" && call.params.deviceId === "second-emulator",
+            ),
+          ),
+        )
+        .toBe(true);
+      await expect(dock.locator(".tools-workspace-pane")).toHaveCount(1);
+      await page.screenshot({
+        path: `temp/verification/live-preview/devices-${theme}-${width}.png`,
+      });
+    }
+  }
+});
+
 test("direct UI API opens devices on the right, selects a Mac, moves and closes only its conversation panel", async ({
   page,
 }) => {

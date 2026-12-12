@@ -4,7 +4,13 @@ import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../../shared/ui/Heading";
-import { ChevronRight, ListBullet, MoreHorizontal, Play } from "../../../../shared/ui/icons";
+import {
+  ChevronRight,
+  ListBullet,
+  MoreHorizontal,
+  Pencil,
+  Play,
+} from "../../../../shared/ui/icons";
 import { openWorkBoardAt } from "../../../tasks/public/workBoard";
 import { StatusText } from "../../../../shared/ui/StatusText";
 import { Surface } from "../../../../shared/ui/Surface";
@@ -77,7 +83,7 @@ export function CrewTeamItem({
       {crewRunTitle(single)}
     </Button>
   ) : runs.length > 1 ? (
-    <Text size="caption" tone="secondary">
+    <Text size="caption" tone="muted">
       {t("{p0} ongoing", { p0: runs.length })}
     </Text>
   ) : null;
@@ -112,7 +118,7 @@ export function CrewTeamItem({
               {stateLabel}
             </StatusText>
           </div>
-          <Text as="p" size="caption" tone="secondary" wrap="anywhere">
+          <Text as="p" size="caption" tone="muted" wrap="anywhere">
             {[
               scope,
               crew.agents.length === 1
@@ -157,8 +163,14 @@ export function CrewTeamItem({
         >
           {t("Crew work")}
         </Button>
-        <Button variant="ghost" onClick={() => onPick("edit")}>
-          {t("Edit crew")}
+        <Button
+          variant="ghost"
+          iconOnly
+          label={t("Edit crew")}
+          tooltip={t("Edit crew")}
+          onClick={() => onPick("edit")}
+        >
+          <Pencil className="icon-sm" />
         </Button>
         <Button
           ref={trigger}

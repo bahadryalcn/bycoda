@@ -6,7 +6,6 @@ import { Checkbox } from "../../../shared/ui/Checkbox";
 import { Field } from "../../../shared/ui/Field";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { PasswordField } from "../../../shared/ui/PasswordField";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { Select } from "../../../shared/ui/Select";
@@ -14,6 +13,7 @@ import { TextField } from "../../../shared/ui/TextField";
 import { RefreshCw } from "../../../shared/ui/icons";
 import type { TunnelProvider, TunnelTarget } from "../../../integrations/external-tunnels";
 import { issueCopy } from "./tunnelCopy";
+import "./external-tunnels.css";
 import type { TunnelSession } from "./useTunnelSession";
 
 /** The start form's inputs, kept by the caller so a closed dialog does not lose them. */
@@ -126,7 +126,7 @@ export function TunnelStartForm({
   // Funnel publishes this Host only, so choosing it moves the choice to remote access.
   const funnel = provider === "tailscale";
   return (
-    <div className="external-tunnel-form">
+    <div className="external-tunnel-form external-tunnel-start">
       <RadioGroup
         label={t("What to share")}
         value={target}
@@ -161,65 +161,80 @@ export function TunnelStartForm({
           },
         ]}
       />
-      <Field label={t("Provider")}>
-        <Select
-          hideLabel
-          label={t("Tunnel provider")}
-          value={provider}
-          onValueChange={(value) => {
-            if (state.pending) return;
-            setProvider(value as TunnelProvider);
-            if (value === "tailscale") setTarget("host");
-          }}
-          options={[
-            { value: "cloudflare", label: "Cloudflare" },
-            { value: "ngrok", label: "ngrok" },
-            { value: "tailscale", label: t("Tailscale Funnel (public)") },
-          ]}
-        />
-      </Field>
-      <div className="external-tunnel-actions">
-        <Button
-          type="button"
-          variant="ghost"
-          iconOnly
-          label={t("Check again")}
-          disabled={state.pending}
-          onClick={() => void controller.refresh(true)}
-        >
-          <RefreshCw className="icon-sm" aria-hidden />
-        </Button>
-        {state.phase === "loading" ? (
-          <LoadingText>{t("Checking tunnel access…")}</LoadingText>
-        ) : null}
-        <InfoPopover label={t("Tunnel setup")}>
-          {provider === "ngrok" ? (
-            <p>
-              {t(
-                "Provider CLI and authentication must be available on the selected computer. Local URLs and ports refer to that computer.",
-              )}
-            </p>
-          ) : null}
-          {provider === "tailscale" ? (
-            <p>
-              {remoteName
-                ? t(
-                    "Tailscale Funnel publishes {p0} on the internet at a ts.net address. It differs from Tailscale (private), which only your own devices can reach. Funnel must be allowed for your tailnet.",
-                    { p0: remoteName },
-                  )
-                : t(
-                    "Tailscale Funnel publishes this computer on the internet at a ts.net address. It differs from Tailscale (private), which only your own devices can reach. Funnel must be allowed for your tailnet.",
+      <div className="external-tunnel-fields">
+        <Field label={t("Provider")}>
+          <div className="external-tunnel-provider">
+            <Select
+              hideLabel
+              controlWidth="fill"
+              label={t("Tunnel provider")}
+              value={provider}
+              onValueChange={(value) => {
+                if (state.pending) return;
+                setProvider(value as TunnelProvider);
+                if (value === "tailscale") setTarget("host");
+              }}
+              options={[
+                { value: "cloudflare", label: "Cloudflare" },
+                { value: "ngrok", label: "ngrok" },
+                { value: "tailscale", label: t("Tailscale Funnel (public)") },
+              ]}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              iconOnly
+              label={t("Check again")}
+              loading={state.phase === "loading"}
+              disabled={state.pending}
+              onClick={() => void controller.refresh(true)}
+            >
+              <RefreshCw className="icon-sm" aria-hidden />
+            </Button>
+            <InfoPopover label={t("Tunnel setup")}>
+              {provider === "ngrok" ? (
+                <p>
+                  {t(
+                    "Provider CLI and authentication must be available on the selected computer. Local URLs and ports refer to that computer.",
                   )}
-            </p>
-          ) : null}
-          {provider === "cloudflare" ? (
-            <p>
-              {t(
-                "Cloudflare Quick Tunnels need no account. URLs are temporary and SSE is not supported.",
-              )}
-            </p>
-          ) : null}
-        </InfoPopover>
+                </p>
+              ) : null}
+              {provider === "tailscale" ? (
+                <p>
+                  {remoteName
+                    ? t(
+                        "Tailscale Funnel publishes {p0} on the internet at a ts.net address. It differs from Tailscale (private), which only your own devices can reach. Funnel must be allowed for your tailnet.",
+                        { p0: remoteName },
+                      )
+                    : t(
+                        "Tailscale Funnel publishes this computer on the internet at a ts.net address. It differs from Tailscale (private), which only your own devices can reach. Funnel must be allowed for your tailnet.",
+                      )}
+                </p>
+              ) : null}
+              {provider === "cloudflare" ? (
+                <p>
+                  {t(
+                    "Cloudflare Quick Tunnels need no account. URLs are temporary and SSE is not supported.",
+                  )}
+                </p>
+              ) : null}
+            </InfoPopover>
+          </div>
+        </Field>
+        {target === "dev-server" ? (
+          <TextField
+            label={t("Port or local address")}
+            id={`${id}-url`}
+            form={formId}
+            value={localUrl}
+            disabled={state.pending}
+            placeholder="3000"
+            onChange={(event) => setLocalUrl(event.target.value)}
+            autoCapitalize="none"
+            spellCheck={false}
+            fieldClassName="min-w-0"
+          />
+        ) : null}
       </div>
       {(provider === "ngrok" || provider === "tailscale") && selected && !selected.installed ? (
         <InlineMessage tone="warning">
@@ -307,24 +322,11 @@ export function TunnelStartForm({
         }}
       >
         {target === "dev-server" ? (
-          <>
-            <TextField
-              label={t("Port or local address")}
-              id={`${id}-url`}
-              value={localUrl}
-              disabled={state.pending}
-              placeholder="3000"
-              onChange={(event) => setLocalUrl(event.target.value)}
-              autoCapitalize="none"
-              spellCheck={false}
-              fieldClassName="min-w-0 flex-1"
-            />
-            <Alert tone="warning">
-              {t(
-                "Anyone with the link can open this app. bycoda puts no sign-in in front of it, so the app needs its own.",
-              )}
-            </Alert>
-          </>
+          <Alert tone="warning">
+            {t(
+              "Anyone with the link can open this app. bycoda puts no sign-in in front of it, so the app needs its own.",
+            )}
+          </Alert>
         ) : null}
         {target === "host" && provider === "cloudflare" ? (
           overview?.automaticHostAccess === true ? (

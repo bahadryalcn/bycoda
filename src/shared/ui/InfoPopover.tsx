@@ -31,7 +31,7 @@ export function InfoTooltip({
     <Tooltip asChild label={children}>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard focus reveals the passive explanation. */}
       <span role="img" aria-label={name} tabIndex={0} className={classes}>
-        {icon ?? <Info aria-hidden className="icon-sm" strokeWidth={1.75} />}
+        {icon ?? <Info aria-hidden className="icon-sm" strokeWidth={1.5} />}
       </span>
     </Tooltip>
   );
@@ -81,7 +81,7 @@ export function InfoPopover({
         aria-controls={open ? contentId : undefined}
         onClick={() => setOpen((current) => !current)}
       >
-        {icon ?? <Info aria-hidden className="icon-sm" strokeWidth={1.75} />}
+        {icon ?? <Info aria-hidden className="icon-sm" strokeWidth={1.5} />}
       </Button>
       {open ? (
         <Popover

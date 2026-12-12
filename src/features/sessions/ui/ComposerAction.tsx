@@ -58,9 +58,9 @@ export function ComposerAction({
   const sending = !!sendingLabel && !submitting;
   const idleLabel = onResume ? t("Resume") : label;
   const idleIcon = onResume ? (
-    <Play className="icon-sm fill-current" aria-hidden />
+    <Play className="icon-sm fill-current" strokeWidth={1.5} aria-hidden />
   ) : (
-    <ArrowUp className="icon-sm" strokeWidth={2} />
+    <ArrowUp className="icon-sm" strokeWidth={1.5} />
   );
   const refused = !!refusedReason;
   if ((disabled || refused) && !busy && !submitting && !sending) {
@@ -82,12 +82,16 @@ export function ComposerAction({
   if (busy) {
     const queueIsPrimary = followUpAction === "queue";
     const showFollowUp = (hasValue && allowBusySubmit && !disabled) || !!submitting;
+    // Keep the action text and icon slot stable while the submission status changes.
+    const followUpLoading = queueIsPrimary ? !!submitting : submitting === "send" || sending;
+    const pendingLabel = sending ? sendingLabel : submittingLabel;
     return (
       <>
         {showFollowUp ? (
           <>
             {onQueue && !queueIsPrimary ? (
               <Button
+                variant="ghost"
                 motion="none"
                 iconOnly
                 label={t("Queue message")}
@@ -100,7 +104,7 @@ export function ComposerAction({
                 disabledReason={refusedReason ?? t("Wait for the current action to finish.")}
                 onClick={onQueue}
               >
-                <ListEnd className="icon-sm" strokeWidth={1.75} />
+                <ListEnd className="icon-sm" strokeWidth={1.5} />
               </Button>
             ) : null}
             <Button
@@ -115,15 +119,17 @@ export function ComposerAction({
               }
               data-usage-guide={queueIsPrimary ? "queue-button" : undefined}
               // A typed message can still be queued while the previous one is sent.
-              loading={queueIsPrimary ? !!submitting : submitting === "send" || sending}
-              loadingLabel={sending ? sendingLabel : submittingLabel}
+              loading={followUpLoading}
+              loadingLabel={busyLabel ? undefined : pendingLabel}
+              aria-label={followUpLoading ? pendingLabel : undefined}
+              tooltip={followUpLoading && busyLabel ? pendingLabel : undefined}
               disabled={refused || (!queueIsPrimary && submitting === "queue")}
               disabledReason={refusedReason ?? t("Wait for the current action to finish.")}
               startIcon={
                 followUpAction === "steer" ? (
                   <span className="composer-steer-icon icon-sm" aria-hidden="true" />
                 ) : busyLabel ? (
-                  <ListEnd className="icon-sm" strokeWidth={1.75} />
+                  <ListEnd className="icon-sm" strokeWidth={1.5} />
                 ) : undefined
               }
               onClick={onSend}
@@ -131,7 +137,7 @@ export function ComposerAction({
               {busyLabel ? (
                 <span className="composer-action-label">{busyLabel}</span>
               ) : (
-                <ArrowUp className="icon-sm" strokeWidth={2} />
+                <ArrowUp className="icon-sm" strokeWidth={1.5} />
               )}
             </Button>
           </>
@@ -145,7 +151,7 @@ export function ComposerAction({
             loading
             loadingLabel={sendingLabel}
           >
-            <ArrowUp className="icon-sm" strokeWidth={2} />
+            <ArrowUp className="icon-sm" strokeWidth={1.5} />
           </Button>
         ) : null}
         <Button
@@ -160,7 +166,7 @@ export function ComposerAction({
           loadingLabel={t("Stopping…")}
           onClick={onStop}
         >
-          <Square className="size-2.5 fill-current stroke-none" />
+          <Square className="icon-sm fill-current" strokeWidth={1.5} />
         </Button>
       </>
     );
@@ -174,6 +180,7 @@ export function ComposerAction({
       {/* After the turn, delegated subagents may still run: Queue waits for them. */}
       {onQueue && hasValue ? (
         <Button
+          variant="ghost"
           motion="none"
           iconOnly
           label={t("Queue message")}
@@ -186,7 +193,7 @@ export function ComposerAction({
           disabledReason={refusedReason ?? t("Wait for the current action to finish.")}
           onClick={onQueue}
         >
-          <ListEnd className="icon-sm" strokeWidth={1.75} />
+          <ListEnd className="icon-sm" strokeWidth={1.5} />
         </Button>
       ) : null}
       <Button

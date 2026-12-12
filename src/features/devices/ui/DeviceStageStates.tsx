@@ -5,7 +5,8 @@ import { t, useLocale } from "../../../shared/i18n/technical";
 import { Button } from "../../../shared/ui/Button";
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { StateIllustration } from "../../../shared/ui/StateIllustration";
 import type { DeviceSummary } from "../types";
 import { DevicePlatformIcon } from "./DevicePlatformIcon";
@@ -231,9 +232,9 @@ export function DeviceWaitingState({
   onSelect: (id: string, booted: boolean) => void;
 }) {
   useLocale();
-  // With no observed devices, or while the header Refresh action owns the spinner, avoid a second loader.
+  // While the header Refresh button owns the spinner, avoid a second loader; initial load shows a list skeleton.
   if (loadingDevices)
-    return devices.length && !refreshing ? (
+    return !refreshing ? (
       <Text
         as="div"
         size="caption"
@@ -241,7 +242,14 @@ export function DeviceWaitingState({
         leading="inherit"
         className="device-panel-waiting"
       >
-        <LoadingText>{t("Loading devices…")}</LoadingText>
+        <SkeletonList
+          rows={3}
+          leading="icon"
+          lines={2}
+          seed={2}
+          label={t("Loading devices…")}
+          className="device-panel-device-list"
+        />
       </Text>
     ) : null;
   if (device && !device.booted)
@@ -297,7 +305,20 @@ export function DeviceWaitingState({
         ) : null}
       </Text>
     );
-  if (device?.booted && !error)
+  if (device?.booted && !error) {
+    if (live)
+      return (
+        <Skeleton
+          label={t("Loading device screen…")}
+          className="max-w-full"
+          placeholder={
+            <SkeletonBar
+              width="min(100cqw, calc(100cqh * 0.46))"
+              height="min(100cqh, calc(100cqw / 0.46))"
+            />
+          }
+        />
+      );
     return (
       <Text
         as="div"
@@ -306,15 +327,12 @@ export function DeviceWaitingState({
         leading="inherit"
         className="device-panel-waiting"
       >
-        {live ? (
-          <LoadingText>{t("Loading device screen…")}</LoadingText>
-        ) : (
-          <p className="device-panel-waiting-text">
-            <LiveText text={t("Resume live view to follow the device screen.")} />
-          </p>
-        )}
+        <p className="device-panel-waiting-text">
+          <LiveText text={t("Resume live view to follow the device screen.")} />
+        </p>
       </Text>
     );
+  }
   // An error means discovery failed, so the alert above explains it instead of "no devices".
   if (!devices.length && !error)
     return (

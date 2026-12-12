@@ -354,11 +354,13 @@ export function OnboardingAppearance() {
             }))}
           />
         </Section>
-        <SwitchRow
-          label={t("Decorative animations")}
-          checked={motion}
-          onChange={saveDecorativeMotionEnabled}
-        />
+        <div className="onboarding-section">
+          <SwitchRow
+            label={t("Decorative animations")}
+            checked={motion}
+            onChange={saveDecorativeMotionEnabled}
+          />
+        </div>
       </div>
     </>
   );

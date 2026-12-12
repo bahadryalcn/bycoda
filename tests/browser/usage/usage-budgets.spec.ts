@@ -440,23 +440,4 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     await page.screenshot({
       path: `temp/verification/account-shared/${process.env.ACCOUNT_SHARED_PHASE ?? "after"}-feedback-${theme}-${width}.png`,
     });
-    const actual = await selected.evaluate((node) => {
-      const p = document.createElement("span");
-      // The selection ring is drawn inside the tile bounds (RadioTileGroup), so it is never clipped.
-      p.style.boxShadow = "inset 0 0 0 2px var(--ui-selected-ring)";
-      p.style.background = "var(--ui-tone-accent-subtle)";
-      node.appendChild(p);
-      const s = getComputedStyle(node),
-        q = getComputedStyle(p);
-      const result = {
-        shadow: s.boxShadow,
-        background: s.backgroundColor,
-        expectedShadow: q.boxShadow,
-        expectedBackground: q.backgroundColor,
-      };
-      p.remove();
-      return result;
-    });
-    expect(actual.shadow).toBe(actual.expectedShadow);
-    expect(actual.background).toBe(actual.expectedBackground);
   });

@@ -4,9 +4,11 @@ Open **Settings > Usage & limits** for usage reports, provider quotas and local
 budgets. This page sits beside Providers in the Agents group. The usage summary
 in the sidebar and existing provider-usage links open it directly.
 
-Token totals and recorded time appear as soon as the local logs are read. Cost estimates
-use built-in prices until the model price list arrives. Open **Limits** to load quotas and
-budget rules. Switching between Usage tabs preserves an unfinished budget edit.
+**Overview** shows active time, provider shares and model totals. A saved summary can
+appear while the Host refreshes its index. Charts start with the metric covering the
+most providers. Select **Estimated cost**, **Total tokens** or **Agent time** to change
+the comparison. Cost estimates use built-in prices until the model
+price list arrives. The information button explains coverage and missing prices.
 
 With other machines saved under **Connections > Computers**, Usage also reads their
 provider logs through each machine's Host and adds them to every figure. The **Machine**
@@ -21,7 +23,8 @@ preset, adjust the Start or End hour/minute columns, then Apply. The end instant
 exclusive. Typing local `YYYY-MM-DDTHH:mm` endpoints remains available; invalid or
 reversed endpoints cannot be applied. Escape or Cancel discards the draft.
 
-**Projects** starts with ranked usage and provider shares. Expand **Show as table**
+**Projects** loads recorded sessions for the selected period and ranks projects by
+the chosen metric. Hover a shortened CLI session name for its full ID. Expand **Show as table**
 for sortable exact values and further drilldown. **Export CSV** downloads the current
 filtered breakdown.
 
@@ -30,7 +33,9 @@ project breakdown. Clicking narrows the selected interval. A single day keeps th
 same time-and-date columns as a full week. Measurement notes are available from
 the information controls; missing prices and unavailable readings remain explicit.
 
-The **Limits & budgets** view compares provider accounts in compact rows. Each row
+**Limits** compares account quotas and keeps unfinished budget edits when switching tabs.
+Enabled OpenCode and Pi installations can show their available quotas here. Pi uses
+Anthropic and OpenAI Codex quotas, so those readings are not duplicated in history. Each row
 keeps its account identity, observation time, available quota windows, reset times,
 color menu and retry together. A failed refresh keeps the last known limits and
 their original observation time visible. Bycoda waits longer between repeated
@@ -109,7 +114,7 @@ Usage detail tables scroll through all loaded records without numbered pages.
 Sorting, drilldown and exact measurement availability remain available while the
 table recycles offscreen rows.
 
-Open **Settings → Provider usage → Usage budgets** to create, edit or remove a budget.
+Open **Settings > Usage & limits > Limits > Usage budgets** to create, edit or remove a budget.
 Choose a project folder, a session or a workspace from the project rail. Multiple
 matching rules apply together; each shows its own reading.
 
@@ -126,9 +131,9 @@ matching rules apply together; each shows its own reading.
   reserve part of the provider's allowance. Only turns using that account count
   toward its threshold rule.
 
-Token project/workspace readings use the same local provider logs as the Usage
-overview and match recorded working folders. Worktrees recorded under distinct
-folders are separate unless those folders belong to the same workspace.
+Rolling project, workspace and machine budgets use local Host usage summaries across
+providers. All-time and legacy reads rely on Claude Code and Codex logs. When those
+logs cannot cover other providers in the selected scope, usage is unknown.
 Reports have 15-minute buckets and include the oldest intersecting
 bucket conservatively. Session readings use complete, provider-reported turn
 metrics. Missing metrics, unsupported providers and partial history are unknown,

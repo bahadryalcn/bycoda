@@ -56,12 +56,13 @@ it("retains saved data and the draft on storage failure, then reports successful
   expect(loadPromptTemplates()[0].name).toBe("Updated draft");
 });
 
-it("updates a clean editor when templates change elsewhere", async () => {
+it("hides the save bar when there are no unsaved changes and updates a clean editor when templates change elsewhere", async () => {
+  expect(container.querySelector('[data-settings-save-bar="prompt-templates"]')).toBeNull();
   await act(async () => savePromptTemplates([{ ...original, name: "Updated elsewhere" }]));
   expect(container.querySelector<HTMLInputElement>('[aria-label="Template name"]')?.value).toBe(
     "Updated elsewhere",
   );
-  expect(button("Save templates").disabled).toBe(true);
+  expect(container.querySelector('[data-settings-save-bar="prompt-templates"]')).toBeNull();
   expect(container.textContent).not.toContain("unsaved change");
 });
 

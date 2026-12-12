@@ -3,6 +3,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspaceSourceControl } from "./WorkspaceSourceControl";
+import { DirtyRepositoryRail } from "./RepositoryHeaderControl";
 import { resetRetainedState } from "../../../shared/hooks/useRetainedState";
 import type { Worktree } from "../model/worktrees";
 import { saveWorkspaceProjectNames } from "../../workspace/model/tabGroups";
@@ -138,15 +139,45 @@ it("switches to a searchable repository picker popover for 4+ repositories", asy
   const trigger = host.querySelector<HTMLButtonElement>("[data-repository-picker]")!;
   expect(trigger).not.toBeNull();
   expect(trigger.textContent).toContain("platform");
-  expect(trigger.textContent).toContain("5");
+  expect(trigger.textContent).not.toContain("5");
 
   await act(async () => trigger.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("5");
   const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
   expect(options).toHaveLength(5);
   const billing = options.find((node) => node.textContent?.includes("billing"))!;
   await act(async () => billing.click());
   expect(activePanel().dataset.cwd).toBe("/w/billing");
   expect(host.querySelector("[data-repository-picker]")?.textContent).toContain("billing");
+});
+
+it("distinguishes repositories with identical names in the picker", async () => {
+  await render(["/w/a/dto", "/w/b/dto", "/w/mobile", "/w/auth"]);
+  await act(async () => host.querySelector<HTMLButtonElement>("[data-repository-picker]")!.click());
+  const options = [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent);
+  expect(options).toContainEqual(expect.stringContaining("a/dto"));
+  expect(options).toContainEqual(expect.stringContaining("b/dto"));
+});
+
+it("offers a direct route to the single changed repository when another one is selected", async () => {
+  const items = ["api", "web", "billing", "docs"].map((label) => ({
+    label,
+    path: "/w/" + label,
+    changes: label === "web" ? 3 : 0,
+    ahead: 0,
+    behind: 0,
+  }));
+  const onSelect = vi.fn();
+  await act(async () =>
+    root.render(createElement(DirtyRepositoryRail, { items, selectedPath: "/w/api", onSelect })),
+  );
+  expect(switchPaths()).toEqual(["/w/web"]);
+  await clickRepo("/w/web");
+  expect(onSelect).toHaveBeenCalledWith("/w/web");
+  await act(async () =>
+    root.render(createElement(DirtyRepositoryRail, { items, selectedPath: "/w/web", onSelect })),
+  );
+  expect(switchPaths()).toEqual([]);
 });
 
 it("restores workspace repository choice after remount and app reload", async () => {

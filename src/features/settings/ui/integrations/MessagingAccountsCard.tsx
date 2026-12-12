@@ -4,7 +4,7 @@ import { ActionHost } from "../../../../shared/ui/ActionHost";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { useRef, useState, type ComponentType, type ReactNode } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
-import { InfoTooltip } from "../../../../shared/ui/InfoPopover";
+import { Badge } from "../../../../shared/ui/Badge";
 import { Button } from "../../../../shared/ui/Button";
 import { LoadingText } from "../../../../shared/ui/LoadingText";
 import { ScrollArea } from "../../../../shared/ui/ScrollArea";
@@ -79,115 +79,128 @@ export function MessagingAccountsCard({
 
   return (
     <>
-      <Row
-        stacked
-        label={null}
-        info={t("Credentials are stored on this computer. Disconnect removes them.")}
-        feedback={
-          error ? (
-            <SettingsFeedback
-              state="error"
-              extra={<ErrorDetails detail={error} />}
-              action={{
-                label: t("Retry"),
-                pending: loading,
-                onClick: () => {
-                  reload().catch(() => undefined);
-                },
-              }}
+      {loading || error || !empty ? (
+        <Row
+          stacked
+          label={null}
+          info={t("Credentials are stored on this computer. Disconnect removes them.")}
+          feedback={
+            error ? (
+              <SettingsFeedback
+                state="error"
+                extra={<ErrorDetails detail={error} />}
+                action={{
+                  label: t("Retry"),
+                  pending: loading,
+                  onClick: () => {
+                    reload().catch(() => undefined);
+                  },
+                }}
+              >
+                {t("Could not load messaging accounts.")}
+              </SettingsFeedback>
+            ) : undefined
+          }
+        >
+          {accounts === null ? (
+            loading ? (
+              <LoadingText />
+            ) : null
+          ) : !empty ? (
+            <div
+              {...surfaceAttributes(
+                { variant: "card", frame: "none", radius: "none" },
+                "settings-collection",
+              )}
             >
-              {t("Could not load messaging accounts.")}
-            </SettingsFeedback>
-          ) : undefined
-        }
-      >
-        {accounts === null ? (
-          loading ? (
-            <LoadingText />
-          ) : null
-        ) : !empty ? (
-          <div
-            {...surfaceAttributes(
-              { variant: "card", frame: "card", radius: "card" },
-              "settings-collection",
-            )}
-          >
-            <ScrollArea
-              gutter="stable"
-              {...surfaceAttributes({ separator: "block" }, "settings-collection-list")}
-              role="list"
-            >
-              {accounts.map((account) => (
-                <ActionHost
-                  key={account.id}
-                  role="listitem"
-                  {...surfaceAttributes(
-                    { radius: "none", separator: "block" },
-                    "settings-collection-row",
-                  )}
-                >
-                  <div className="settings-collection-main">
-                    <Text
-                      as="p"
-                      size="secondary"
-                      tone="primary"
-                      weight="medium"
-                      leading="normal"
-                      truncate
-                      className="settings-collection-title"
-                    >
-                      {account.label || account.identity}
-                    </Text>
-                    <Text as="p" leading="normal" className="settings-collection-meta">
-                      {describe(account)}
-                    </Text>
-                  </div>
-                  <div className="settings-collection-actions">
-                    {!account.connected ? (
-                      <InfoTooltip
-                        label={t("Credentials missing")}
-                        icon={<TriangleAlert aria-hidden className="icon-sm" />}
+              <ScrollArea
+                gutter="stable"
+                {...surfaceAttributes({ separator: "block" }, "settings-collection-list")}
+                role="list"
+              >
+                {accounts.map((account) => (
+                  <ActionHost
+                    key={account.id}
+                    role="listitem"
+                    {...surfaceAttributes(
+                      { radius: "none", separator: "block" },
+                      "settings-collection-row",
+                    )}
+                  >
+                    <div className="settings-collection-main">
+                      <Text
+                        as="p"
+                        size="secondary"
+                        tone="primary"
+                        weight="medium"
+                        leading="normal"
+                        truncate
+                        className="settings-collection-title"
                       >
-                        {t("Credentials missing")}
-                      </InfoTooltip>
-                    ) : null}
-                    <Button
-                      disabled={saving.length > 0 || removing !== null || target === account.id}
-                      disabledReason={
-                        target === account.id
-                          ? undefined
-                          : t("Wait for the current operation to finish")
-                      }
-                      onClick={() => open(account.id)}
-                    >
-                      {t("Edit")}
-                    </Button>
-                    <InboxAccountActions
-                      disabled={saving.length > 0 || removing !== null}
-                      loading={removing === account.id}
-                      onDisconnect={() => {
-                        remove(account).catch(() => undefined);
-                      }}
-                    />
-                  </div>
-                </ActionHost>
-              ))}
-            </ScrollArea>
-          </div>
-        ) : null}
-        {accounts !== null && !empty && target !== "new" ? (
-          <div className="integration-actions">
-            <Button
-              disabled={saving.length > 0 || removing !== null}
-              disabledReason={t("Wait for the current operation to finish")}
-              startIcon={<Plus className="icon-sm" />}
-              onClick={() => open("new")}
-            >
-              {addLabel}
-            </Button>
-          </div>
-        ) : null}
-      </Row>
+                        {account.label || account.identity}
+                      </Text>
+                      <Text
+                        as="p"
+                        size="caption"
+                        tone="muted"
+                        leading="normal"
+                        className="settings-collection-meta"
+                      >
+                        {describe(account)}
+                      </Text>
+                    </div>
+                    <div className="settings-collection-actions">
+                      {!account.connected ? (
+                        <Badge
+                          size="sm"
+                          appearance="subtle"
+                          tone="warning"
+                          icon={<TriangleAlert aria-hidden className="icon-sm" />}
+                        >
+                          {t("Credentials missing")}
+                        </Badge>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        disabled={saving.length > 0 || removing !== null || target === account.id}
+                        disabledReason={
+                          target === account.id
+                            ? undefined
+                            : t("Wait for the current operation to finish")
+                        }
+                        onClick={() => open(account.id)}
+                      >
+                        {t("Edit")}
+                      </Button>
+                      <InboxAccountActions
+                        disabled={saving.length > 0 || removing !== null}
+                        loading={removing === account.id}
+                        onDisconnect={() => {
+                          remove(account).catch(() => undefined);
+                        }}
+                      />
+                    </div>
+                  </ActionHost>
+                ))}
+              </ScrollArea>
+            </div>
+          ) : null}
+          {accounts !== null && !empty && target !== "new" ? (
+            <div className="integration-actions">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={saving.length > 0 || removing !== null}
+                disabledReason={t("Wait for the current operation to finish")}
+                startIcon={<Plus className="icon-sm" />}
+                onClick={() => open("new")}
+              >
+                {addLabel}
+              </Button>
+            </div>
+          ) : null}
+        </Row>
+      ) : null}
       <InboxConnectionError error={removeError} />
       {[...new Set([...drafts, ...(formOpen && target ? [target] : [])])].map((id) => {
         const account = accounts?.find((item) => item.id === id) ?? null;
@@ -268,11 +281,12 @@ export function AccountFormActions({
       <div className="integration-actions">
         {children}
         {onCancel ? (
-          <Button variant="ghost" disabled={saving} onClick={onCancel}>
+          <Button size="sm" variant="ghost" disabled={saving} onClick={onCancel}>
             {t("Cancel")}
           </Button>
         ) : null}
         <Button
+          size="sm"
           variant="primary"
           stableWidth
           reserveLabels={[t("Retry save and test")]}

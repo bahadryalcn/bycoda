@@ -1,5 +1,5 @@
 import { errorText } from "../../lib/errors";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { Children, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useT } from "../../i18n";
 import { Button } from "../Button";
 import { Undo2 } from "../icons";
@@ -132,6 +132,9 @@ export function SettingsSaveBar({
         }
       : null,
   );
+  const hasNotes = Children.toArray(children).length > 0 || failure !== null;
+  if (!dirty && !working && !saved && !hasNotes && !leading && !trailing && !discardEnabled)
+    return null;
   const scopes = [...new Set(changes.map((change) => change.scope ?? ""))];
   return (
     <div
@@ -139,13 +142,15 @@ export function SettingsSaveBar({
       {...surfaceAttributes({ variant: "canvas", frame: "pane", edge: "block-start" }, styles.bar)}
       data-save-bar={id}
     >
-      {children || (failure && dirty) ? (
+      {hasNotes ? (
         <div ref={notes} className={styles.notes}>
           {children}
-          {failure && dirty ? (
+          {failure ? (
             <SettingsFeedback
               state="error"
-              action={{ label: t("Retry"), onClick: () => void save(), pending: busy }}
+              action={
+                dirty ? { label: t("Retry"), onClick: () => void save(), pending: busy } : undefined
+              }
               details={failure.detail || undefined}
             >
               {t("Could not save changes")}

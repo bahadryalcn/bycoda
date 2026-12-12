@@ -5,6 +5,7 @@ import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { Play, X } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { t } from "../../../shared/i18n";
 import type { ServerRecord } from "../model/serverInventory";
 import type {
@@ -64,6 +65,7 @@ export function ServerTerminalRestorePreview({
         {selectedTabs.length ? (
           <Button
             variant="ghost"
+            size="sm"
             disabled={pending !== undefined || !inventoryReady}
             disabledReason={waitReason}
             onClick={() => {
@@ -107,50 +109,59 @@ export function ServerTerminalRestorePreview({
                 }}
               />
               <div className="min-w-0 flex-1 basis-32 break-all">
-                <Text as="p" size="inherit" tone="inherit" weight="medium">
+                <Text as="p" size="secondary" tone="inherit" weight="medium">
                   {server?.name ?? tab.serverId}
                   {restore.tabs.filter((item) => item.serverId === tab.serverId).length > 1
                     ? ` · ${t("Tab {p0}", { p0: restore.tabs.slice(0, index + 1).filter((item) => item.serverId === tab.serverId).length })}`
                     : ""}
                 </Text>
-                <Text as="p" size="inherit" tone="muted">
-                  {target ?? (inventoryReady ? t("Unavailable") : t("Loading…"))}
+                <Text as="p" size="caption" tone="muted">
+                  {target ??
+                    (inventoryReady ? (
+                      t("Unavailable")
+                    ) : (
+                      <Skeleton inline width="10rem" label={t("Loading…")} />
+                    ))}
                 </Text>
               </div>
-              {server && target ? (
+              <div className="ms-auto flex shrink-0 items-center gap-1">
+                {server && target ? (
+                  <Button
+                    iconOnly
+                    size="sm"
+                    variant="ghost"
+                    label={t("Connect")}
+                    disabled={!inventoryReady || pending !== undefined}
+                    disabledReason={waitReason}
+                    loading={pending === tab.tabId}
+                    onClick={async () => {
+                      if (pending !== undefined) return;
+                      setPending(tab.tabId);
+                      setError("");
+                      try {
+                        await onConnect(tab, server);
+                      } catch (reason) {
+                        setError(sanitizeConnectionError(errorText(reason)));
+                      } finally {
+                        setPending(undefined);
+                      }
+                    }}
+                  >
+                    <Play aria-hidden className="icon-sm" strokeWidth={1.5} />
+                  </Button>
+                ) : null}
                 <Button
                   iconOnly
+                  size="sm"
                   variant="ghost"
-                  label={t("Connect")}
-                  disabled={!inventoryReady || pending !== undefined}
+                  label={t("Remove")}
+                  disabled={pending !== undefined || !inventoryReady}
                   disabledReason={waitReason}
-                  loading={pending === tab.tabId}
-                  onClick={async () => {
-                    if (pending !== undefined) return;
-                    setPending(tab.tabId);
-                    setError("");
-                    try {
-                      await onConnect(tab, server);
-                    } catch (reason) {
-                      setError(sanitizeConnectionError(errorText(reason)));
-                    } finally {
-                      setPending(undefined);
-                    }
-                  }}
+                  onClick={() => onRemove(tab.tabId)}
                 >
-                  <Play className="icon-sm" />
+                  <X aria-hidden className="icon-sm" strokeWidth={1.5} />
                 </Button>
-              ) : null}
-              <Button
-                iconOnly
-                variant="ghost"
-                label={t("Remove")}
-                disabled={pending !== undefined || !inventoryReady}
-                disabledReason={waitReason}
-                onClick={() => onRemove(tab.tabId)}
-              >
-                <X className="icon-sm" />
-              </Button>
+              </div>
             </li>
           );
         })}

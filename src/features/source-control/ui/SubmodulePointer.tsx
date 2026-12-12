@@ -35,7 +35,7 @@ export function SubmodulePointer({
         tooltip={t("Open the pointer change in {p0}", { p0: parent })}
         onClick={onOpen}
       >
-        <GitCommitVertical aria-hidden className="icon-sm" />
+        <GitCommitVertical aria-hidden className="icon-sm" strokeWidth={1.5} />
       </Button>
       <Button
         variant="ghost"
@@ -48,7 +48,11 @@ export function SubmodulePointer({
         }
         onClick={() => onAct(stage ? "stage" : "unstage")}
       >
-        {stage ? <Plus className="icon-sm" /> : <Minus className="icon-sm" />}
+        {stage ? (
+          <Plus className="icon-sm" strokeWidth={1.5} />
+        ) : (
+          <Minus className="icon-sm" strokeWidth={1.5} />
+        )}
       </Button>
     </span>
   );

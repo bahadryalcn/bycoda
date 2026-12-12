@@ -12,6 +12,7 @@ import { CopyButton } from "../../../shared/ui/CopyButton";
 import { DiffStat } from "../../../shared/ui/DiffStat";
 import { Heading } from "../../../shared/ui/Heading";
 import { ExternalLink, GitCompare, Terminal } from "../../../shared/ui/icons";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import { playCue } from "../../settings/public/sounds";
@@ -79,7 +80,7 @@ export function PrHeader({
             disabledReason={t("No link available")}
             onClick={() => openUrlSafely(url)}
           >
-            <ExternalLink className="icon-xs" strokeWidth={1.75} />
+            <ExternalLink className="icon-sm" strokeWidth={1.5} />
           </Button>
         </Text>
         {state ? (
@@ -97,6 +98,18 @@ export function PrHeader({
       <Heading size="section" level={2} lines={3} className="break-words">
         {title}
       </Heading>
+      {!detail ? (
+        // Holds the author, branch and size lines until the read arrives, so the tabs below never move.
+        <Skeleton
+          aria-hidden
+          placeholder={
+            <div className="flex min-w-0 flex-col gap-2 py-1" aria-hidden data-pr-header-pending>
+              <SkeletonBar width="min(45%, 12rem)" />
+              <SkeletonBar width="min(72%, 20rem)" />
+            </div>
+          }
+        />
+      ) : null}
       {detail ? (
         <Text
           as="div"
@@ -128,7 +141,7 @@ export function PrHeader({
               className="flex min-w-0 items-center gap-1"
               data-pr-header-branches
             >
-              <GitCompare className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden />
+              <GitCompare className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden />
               <span className="min-w-0 font-mono wrap-anywhere">
                 {detail.baseBranch} ← {detail.headBranch}
               </span>
@@ -136,7 +149,7 @@ export function PrHeader({
                 iconOnly
                 type="button"
                 className="shrink-0"
-                icon={<Terminal className="icon-xs" strokeWidth={1.75} />}
+                icon={<Terminal className="icon-sm" strokeWidth={1.5} />}
                 label={t("Copy command")}
                 tooltip={checkout}
                 resetKeys={[checkout]}

@@ -5,6 +5,7 @@ import "./app/model/fileUiAdapters";
 import "./features/model-routing/public/rendererBootstrap";
 import "./features/settings/public/agentDefaultsSync";
 import "./features/messaging/public/rendererBootstrap";
+import "./features/inbox/public/rendererBootstrap";
 import { describeActionFailure } from "./features/connections/public/transientFailure";
 import { registerFailurePolicy } from "./shared/ui/reportFailure";
 import { readToolWindow } from "./app/model/toolWindows";
@@ -21,6 +22,7 @@ import { initInteractionTint } from "./features/settings/model/interactionTint";
 import { initWorkingIndicator } from "./features/settings/model/workingIndicator";
 import { initScrollbarStyle } from "./features/settings/model/scrollbarStyle";
 import { initGlassBlur } from "./features/settings/model/glassBlur";
+import { initGlassOpacity } from "./features/settings/model/glassOpacity";
 import { initSounds, playCue } from "./features/settings/model/sounds";
 import { installSshDeviceSourceHandoff } from "./features/settings/model/sshDeviceSources";
 import { setToggleCue } from "./shared/ui/settings";
@@ -39,7 +41,6 @@ import { localHostRequest } from "./features/connections/public/localHost";
 import { homeDir, pathEnvironment } from "./platform/tauri/fs";
 import { setHomeDir, setPathEnvironment } from "./shared/lib/paths";
 import { setCanvasWorkerEnabled } from "./shared/lib/canvas-worker/host";
-import { consumeInstalledUpdate } from "./app/model/updateNotice";
 import { initializeProviderBinaryPaths } from "./features/providers/model/providerBinaryPaths";
 // Lets file commands reach a connected machine for `remote://` paths.
 import "./features/connections/model/remoteCommands";
@@ -114,6 +115,7 @@ initInteractionTint();
 initWorkingIndicator();
 initScrollbarStyle();
 initGlassBlur();
+initGlassOpacity();
 initSounds();
 // A restarted local Host forgets SSH device source endpoints; resupply them on every reconnect.
 installSshDeviceSourceHandoff();
@@ -226,8 +228,6 @@ void bootstrap(
     });
     // Only the main workspace window sweeps, so a tool window never races its siblings.
     if (!windowTransfer && !toolWindow && !hostToolsWindow) scheduleBackgroundReclaim();
-    const installedUpdate =
-      windowTransfer || toolWindow || hostToolsWindow ? null : consumeInstalledUpdate();
     if (windowTransfer) restoreTransferredDrafts(windowTransfer);
     appRoot.render(
       <React.StrictMode>
@@ -246,7 +246,6 @@ void bootstrap(
                           toolWindow={toolWindow}
                           windowTransferPending={!transferReady}
                           resumed={resumed}
-                          installedUpdate={installedUpdate}
                           history={history}
                           historyCwd={historyCwd}
                         />

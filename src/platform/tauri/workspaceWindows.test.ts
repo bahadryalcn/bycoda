@@ -17,6 +17,7 @@ afterEach(() => {
 it("elects only workspace windows and transfers after original leader leaves", async () => {
   api.labels = [
     "desktop-control-indicator",
+    "dictation-island-main",
     "quick-composer",
     "voice-overlay-main",
     "quick-composer-git",

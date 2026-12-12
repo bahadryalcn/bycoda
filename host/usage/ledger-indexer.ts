@@ -28,6 +28,7 @@ export type CliAccountRoot = {
 };
 
 type Checkpoint = {
+  file_path: string;
   provider: string;
   account_id: string;
   size: number;
@@ -197,12 +198,10 @@ async function indexFile(
   account: CliAccountRoot,
   nowMs: number,
   projects: UsageProjectResolver,
+  checkpoint: Checkpoint | undefined,
+  file: import("node:fs").Stats,
 ) {
-  const file = await stat(path);
   if (file.mtimeMs < nowMs - USAGE_LEDGER_RETENTION_DAYS * 86_400_000) return null;
-  const checkpoint = (await db
-    .prepare("SELECT * FROM usage_scan_checkpoints WHERE file_path = ?")
-    .get(path)) as Checkpoint | undefined;
   const previous = checkpointCarry(checkpoint);
   const identity = `${file.dev}:${file.ino}:${file.birthtimeMs}`;
   const sameFile =
@@ -294,12 +293,39 @@ async function indexAccounts(
   const seen = new Set<string>();
   const result = { filesScanned: 0, eventsUpserted: 0 };
   for (const account of accounts) {
-    for (const root of account.roots) {
-      for await (const path of logPaths(resolve(root))) {
-        if (seen.has(path)) continue;
-        seen.add(path);
+    // Bound filesystem concurrency and release the database before opening changed logs.
+    const scan = async (paths: string[]) => {
+      const files = await Promise.all(
+        paths.map(async (path) => {
+          try {
+            return await stat(path);
+          } catch (error) {
+            if (!disappeared(error)) throw error;
+            return null;
+          }
+        }),
+      );
+      const rows = await db.readScope(() =>
+        db
+          .prepare(
+            "SELECT * FROM usage_scan_checkpoints WHERE file_path IN (SELECT value FROM json_each(?))",
+          )
+          .all(JSON.stringify(paths)),
+      );
+      const checkpoints = new Map((rows as Checkpoint[]).map((row) => [row.file_path, row]));
+      for (const [i, path] of paths.entries()) {
+        const file = files[i];
+        if (!file) continue;
         try {
-          const events = await indexFile(db, path, account, nowMs, projects);
+          const events = await indexFile(
+            db,
+            path,
+            account,
+            nowMs,
+            projects,
+            checkpoints.get(path),
+            file,
+          );
           if (events === null) continue;
           result.filesScanned++;
           result.eventsUpserted += events;
@@ -308,7 +334,17 @@ async function indexAccounts(
           if (!disappeared(error)) throw error;
         }
       }
+    };
+    const batch: string[] = [];
+    for (const root of account.roots) {
+      for await (const path of logPaths(resolve(root))) {
+        if (seen.has(path)) continue;
+        seen.add(path);
+        batch.push(path);
+        if (batch.length === 64) await scan(batch.splice(0));
+      }
     }
+    if (batch.length) await scan(batch);
   }
   const pruned = await db
     .prepare("SELECT value FROM usage_ledger_meta WHERE key = 'last_pruned_at'")

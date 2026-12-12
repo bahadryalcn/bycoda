@@ -37,6 +37,7 @@ export async function reserveCrewRun({
   principal,
   newConversation,
   sourceTaskId,
+  attachments,
   signature,
   definition,
   mode,
@@ -58,6 +59,7 @@ export async function reserveCrewRun({
   principal?: Principal;
   newConversation: boolean;
   sourceTaskId?: string;
+  attachments?: CrewRun["attachments"];
   signature: string;
   definition: CrewDefinition;
   mode?: RuntimeMode;
@@ -103,6 +105,7 @@ export async function reserveCrewRun({
           source: { kind: "crew" },
           executor: { kind: "crew", crewDefinitionId: definitionId },
           execution: {
+            ...(attachments?.length ? { attachments } : {}),
             harness: selected.candidate.harness,
             model: selected.candidate.model,
             modelSettings: selected.candidate.modelSettings ?? {},
@@ -128,6 +131,7 @@ export async function reserveCrewRun({
       coordinatorSessionId: newConversation ? undefined : principal?.sessionId,
       ...(newConversation && principal ? { requestedBySessionId: principal.sessionId } : {}),
       sourceTaskId: linkedTaskId,
+      ...(attachments?.length ? { attachments } : {}),
       coordinatorCandidate: selected.candidate,
       ...(routingWait ? { routingWait, error: selected.reason } : {}),
       ...(crewWorkTitle(prompt) ? { title: crewWorkTitle(prompt) } : {}),

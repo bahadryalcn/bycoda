@@ -27,6 +27,7 @@ import styles from "./BackgroundLibrary.module.css";
 import { generatorSession } from "./themeGeneratorSession";
 import { reclaimUnreferencedBackgrounds } from "../../../runtime/reclaimBackgrounds";
 import { backgroundKindLabel } from "../../../model/backgroundNames";
+import { AppearanceCardsSkeleton } from "./AppearanceCardsSkeleton";
 import { AppearanceCard } from "./AppearanceCard";
 import { useBackgroundNaming } from "./SaveBackgroundButton";
 
@@ -222,7 +223,7 @@ export function BackgroundLibrary({ appearance }: { appearance: AppearanceSettin
           {t("Could not load the image library. Retry to see your saved images.")}
         </SettingsFeedback>
       ) : !loaded ? (
-        <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+        <AppearanceCardsSkeleton size="library" count={4} label={t("Loading…")} />
       ) : null}
       {loaded && !error && images.length === 0 ? (
         <SettingsFeedback state="empty">{t("Images you use appear here.")}</SettingsFeedback>

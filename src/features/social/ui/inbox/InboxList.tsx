@@ -6,7 +6,8 @@ import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { ListBullet } from "../../../../shared/ui/icons";
 import { Button } from "../../../../shared/ui/Button";
 import { ContinuousList } from "../../../../shared/ui/ContinuousList";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { SocialAvatar } from "../common/SocialAvatar";
 import { statusText, statusTone } from "./inboxModel";
 import type { InboxItem } from "./inboxTypes";
@@ -116,7 +117,13 @@ export function InboxList({
   onSelect(threadId: string): void;
   onMore(): void;
 }) {
-  if (loading) return <LoadingText layout="fill">{t("Loading conversations…")}</LoadingText>;
+  if (loading)
+    return (
+      <Skeleton
+        label={t("Loading conversations…")}
+        placeholder={<SkeletonList leading="avatar" lines={2} rows={6} trailing="text" seed={11} />}
+      />
+    );
   return (
     <div className="inbox-list">
       <ContinuousList

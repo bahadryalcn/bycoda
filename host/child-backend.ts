@@ -51,6 +51,7 @@ import {
   opencodeSessionCompaction,
   opencodeCompactionEnv,
 } from "./providers/opencode-launch-env";
+import { antigravityCompactionEnv } from "./providers/antigravity-launch-env";
 import { bridgeToolGroup } from "./mcp/hub/bridge";
 import { openCodeWiredTool, wiredHubTool, wiredMcpServers } from "./mcp/hub/member-hub";
 import { parseExternalMcp } from "../src/integrations/harness/core/externalMcpLaunch";
@@ -496,9 +497,16 @@ export class HostChildBackend implements ChildBackend {
           provider === "opencode" &&
           (args.args as string[])[0] === "service" &&
           ["status", "start"].includes((args.args as string[])[1]);
+        const profile =
+          provider === "antigravity" && typeof args.accountId === "string"
+            ? await providerAccountEnvironment({ provider, id: args.accountId })
+            : null;
+        const env = { ...process.env, ...profile?.set };
+        for (const key of profile?.remove ?? []) delete env[key];
         const originSlot = service ? this.httpTargets.reserveOrigin() : undefined;
         try {
           const { stdout } = await exec(launch.command, launch.args, {
+            env,
             cwd,
             timeout: 10_000,
             maxBuffer: 8 * 1024 * 1024,
@@ -833,6 +841,7 @@ export class HostChildBackend implements ChildBackend {
     args: Record<string, unknown>,
   ): Promise<HarnessProcessReceipt> {
     const autoCompact = opencodeSessionCompaction(args);
+    const antigravityCompaction = antigravityCompactionEnv(args);
     if (this.closing) throw new Error("Host is stopping");
     if (this.pendingStarts.get(id)?.size)
       throw new Error("A provider is already starting for this session. Retry after it finishes.");
@@ -1015,6 +1024,7 @@ export class HostChildBackend implements ChildBackend {
       }
       const prepareToolsMs = Math.round(elapsedSince(prepareToolsStart));
       Object.assign(env, opencodeCompactionEnv(env.OPENCODE_CONFIG_CONTENT, autoCompact));
+      Object.assign(env, antigravityCompaction);
       const conversationGranted = !!env.BYCODA_CONVERSATION_TOKEN;
       const provider = args.binaryProvider;
       const disableComputerUse =

@@ -304,60 +304,62 @@ export function DocumentView({
           )}
         >
           <FilePathLabel displayPath={displayPath(path, cwd)} fullPath={path} />
-          {kind === "udf" && udfSigned !== null ? (
-            <Tooltip
-              label={udfSigned ? t("Electronically signed UDF") : t("Unsigned UDF")}
-              details={[
-                udfSigned
-                  ? t(
-                      "This UDF file contains an electronic signature. Saving edits will remove the signature.",
-                    )
-                  : t("This UDF file does not contain an electronic signature."),
-              ]}
-              wide
-              asChild
-            >
-              <UiText
-                as="span"
-                tone={udfSigned ? "warning" : "muted"}
-                role="img"
-                aria-label={udfSigned ? t("Electronically signed UDF") : t("Unsigned UDF")}
-                data-udf-signature={udfSigned ? "signed" : "unsigned"}
-                className="inline-flex shrink-0 items-center px-0.5"
+          <div className="flex shrink-0 items-center gap-1">
+            {kind === "udf" && udfSigned !== null ? (
+              <Tooltip
+                label={udfSigned ? t("Electronically signed UDF") : t("Unsigned UDF")}
+                details={[
+                  udfSigned
+                    ? t(
+                        "This UDF file contains an electronic signature. Saving edits will remove the signature.",
+                      )
+                    : t("This UDF file does not contain an electronic signature."),
+                ]}
+                wide
+                asChild
               >
-                {udfSigned ? (
-                  <ShieldCheck className="icon-sm" aria-hidden="true" />
-                ) : (
-                  <ShieldOff className="icon-sm" aria-hidden="true" />
-                )}
-              </UiText>
-            </Tooltip>
-          ) : null}
-          {richEditable && documentSaveState ? (
-            <>
-              {documentSaveState.dirty ? (
-                <UiText size="caption" tone="muted" className="me-1">
-                  {t("Unsaved changes")}
+                <UiText
+                  as="span"
+                  tone={udfSigned ? "warning" : "muted"}
+                  role="img"
+                  aria-label={udfSigned ? t("Electronically signed UDF") : t("Unsigned UDF")}
+                  data-udf-signature={udfSigned ? "signed" : "unsigned"}
+                  className="inline-flex shrink-0 items-center px-0.5"
+                >
+                  {udfSigned ? (
+                    <ShieldCheck className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
+                  ) : (
+                    <ShieldOff className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
+                  )}
                 </UiText>
-              ) : null}
-              <Button
-                size="sm"
-                variant="ghost"
-                tone={documentSaveState.dirty ? "accent" : "neutral"}
-                iconOnly
-                label={t("Save")}
-                tooltip={t("Save")}
-                shortcut="Mod+S"
-                disabled={!documentSaveState.dirty || documentSaveState.saving}
-                disabledReason={documentSaveState.saving ? t("Saving…") : t("No unsaved changes")}
-                loading={documentSaveState.saving}
-                onClick={documentSaveState.save}
-              >
-                <Save className="icon-sm" />
-              </Button>
-            </>
-          ) : null}
-          <SurfaceThemeToggle effectiveTheme={effectiveTheme} onToggle={toggleSurfaceTheme} />
+              </Tooltip>
+            ) : null}
+            {richEditable && documentSaveState ? (
+              <>
+                {documentSaveState.dirty ? (
+                  <UiText size="caption" tone="muted" className="me-1">
+                    {t("Unsaved changes")}
+                  </UiText>
+                ) : null}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  tone={documentSaveState.dirty ? "accent" : "neutral"}
+                  iconOnly
+                  label={t("Save")}
+                  tooltip={t("Save")}
+                  shortcut="Mod+S"
+                  disabled={!documentSaveState.dirty || documentSaveState.saving}
+                  disabledReason={documentSaveState.saving ? t("Saving…") : t("No unsaved changes")}
+                  loading={documentSaveState.saving}
+                  onClick={documentSaveState.save}
+                >
+                  <Save className="icon-sm" strokeWidth={1.5} />
+                </Button>
+              </>
+            ) : null}
+            <SurfaceThemeToggle effectiveTheme={effectiveTheme} onToggle={toggleSurfaceTheme} />
+          </div>
         </UiText>
       ) : null}
       <div data-surface-theme={surfaceTheme} className="flex min-h-0 flex-1 flex-col">

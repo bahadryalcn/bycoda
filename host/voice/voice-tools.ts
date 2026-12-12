@@ -6,6 +6,7 @@ import {
 import {
   conversationToolCatalog,
   validateConversationTool,
+  validateSessionConversationTool,
 } from "../conversation/conversation-tools";
 import { normalizeSocialToolRequest, socialToolCatalog } from "../social/social-tools";
 import {
@@ -97,6 +98,22 @@ const SOCIAL_PROTECTED_FIELDS = [
   "socialAccountId",
   "operationId",
 ] as const;
+/** Conversation actions whose `input.requestId` references a prior operation, never the new call. */
+const PRIOR_REQUEST_ID_ACTIONS = new Set([
+  "commands.run.cancel",
+  "servers.ssh.cancel",
+  "crews.resolve",
+]);
+
+function acceptsNewOperationRequestId(action: string, schema: Record<string, unknown>): boolean {
+  if (
+    action.endsWith(".status") ||
+    action.endsWith(".result") ||
+    PRIOR_REQUEST_ID_ACTIONS.has(action)
+  )
+    return false;
+  return object(schema.properties) && Object.hasOwn(schema.properties, "requestId");
+}
 
 function formatUnexpectedVoiceFields(unexpected: string[], allowed: readonly string[]): string {
   const safeNames = unexpected.filter((key) => SAFE_FIELD_NAME.test(key));
@@ -116,7 +133,8 @@ export function validateVoiceToolList(params: Input) {
     );
   if (
     (params.projectId !== undefined && !identity(params.projectId)) ||
-    (params.projectId === undefined && !identity(params.threadId)) ||
+    (params.projectId === undefined &&
+      (!identity(params.threadId) || params.sessionId !== undefined)) ||
     (params.sessionId !== undefined && !identity(params.sessionId)) ||
     (params.threadId !== undefined && !identity(params.threadId))
   )
@@ -182,14 +200,47 @@ export function parseVoiceToolCall(params: Input) {
       "Unknown voice tool. Discover the available tools first.",
       true,
     );
+  if (
+    params.projectId === undefined &&
+    tool.family === "social" &&
+    tool.action !== "accounts.list" &&
+    params.accountId === undefined
+  )
+    throw new VoiceToolError(
+      "VOICE_TOOL_INVALID_PARAMS",
+      "Choose an explicitly granted social account.",
+      true,
+    );
+  let effectiveInput = input;
   if (tool.family === "conversation") {
-    if (isAssistantObservationAction(tool.action))
-      validateAssistantObservationInput(tool.action, input);
-    else validateConversationTool(tool.action, input);
+    if (isAssistantObservationAction(tool.action)) {
+      validateAssistantObservationInput(tool.action, effectiveInput);
+    } else {
+      const sessionCall = params.sessionId !== undefined;
+      const envelopeRequestId = params.requestId as string | undefined;
+      if (
+        envelopeRequestId !== undefined &&
+        !Object.hasOwn(effectiveInput, "requestId") &&
+        ((sessionCall && tool.action === "terminals.create") ||
+          acceptsNewOperationRequestId(tool.action, tool.inputSchema))
+      )
+        effectiveInput = { ...effectiveInput, requestId: envelopeRequestId };
+      if (
+        !sessionCall &&
+        params.projectId === undefined &&
+        params.threadId !== undefined &&
+        envelopeRequestId !== undefined &&
+        (tool.action === "servers.ssh.save" || tool.action === "servers.ssh.remove") &&
+        !Object.hasOwn(effectiveInput, "operationId")
+      )
+        effectiveInput = { ...effectiveInput, operationId: envelopeRequestId };
+      if (sessionCall) validateSessionConversationTool(tool.action, effectiveInput);
+      else validateConversationTool(tool.action, effectiveInput);
+    }
   }
   const socialProtected =
     tool.family === "social"
-      ? SOCIAL_PROTECTED_FIELDS.filter((key) => Object.hasOwn(input, key))
+      ? SOCIAL_PROTECTED_FIELDS.filter((key) => Object.hasOwn(effectiveInput, key))
       : [];
   if (socialProtected.length)
     throw new VoiceToolError(
@@ -199,8 +250,8 @@ export function parseVoiceToolCall(params: Input) {
     );
   const normalized =
     tool.family === "social"
-      ? normalizeSocialToolRequest(input, params.requestId as string | undefined)
-      : { input, requestId: params.requestId as string | undefined };
+      ? normalizeSocialToolRequest(effectiveInput, params.requestId as string | undefined)
+      : { input: effectiveInput, requestId: params.requestId as string | undefined };
   return {
     family: tool.family,
     action: tool.action,

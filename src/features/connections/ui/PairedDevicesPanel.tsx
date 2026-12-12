@@ -111,6 +111,7 @@ function DeviceRow({
         : undefined;
   return (
     <Row
+      controlWidth="wide"
       label={
         <span className="flex min-w-0 items-center gap-2">
           <DeviceIcon device={device} />
@@ -128,6 +129,7 @@ function DeviceRow({
       {canEdit && fileAccess !== undefined ? (
         <Switch
           label={t("Read all files")}
+          labelPosition="start"
           checked={fileAccess}
           disabled={settings.pending(fileAccessKey)}
           onCheckedChange={(enabled) =>
@@ -144,6 +146,7 @@ function DeviceRow({
       {canEdit && permission !== undefined ? (
         <Switch
           label={t("Manage devices")}
+          labelPosition="start"
           checked={permission}
           disabled={settings.pending(device.id)}
           onCheckedChange={(enabled) =>
@@ -230,7 +233,7 @@ export function ComputerDevices({
       </InlineMessage>
     );
   return (
-    <Group title={title} feedback={feedback}>
+    <Group title={isLocal ? t("Devices with access") : title} feedback={feedback}>
       {visibleDevices.map((device) => (
         <DeviceRow
           key={device.id}

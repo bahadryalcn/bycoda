@@ -76,11 +76,12 @@ Settings dialogs use a visible outer frame, a divider between navigation and con
 and a header that shows the current page. Keep empty-state actions and the save bar in
 the editor's content column so the next step and its result read together.
 
-Background tone offers Pure (the default) and Tinted. Under Pure, the window, rail,
-sidebars, chat, side panels, editor and terminal share one pure ground. Derived
-layers (surfaces, text, borders) keep their steps above that ground, and a custom
-surface color that matches no palette keeps its tinted canvas. Native glass keeps
-its own opacity settings and tints with the active canvas.
+Background tone offers Tinted (the default, dark lightness 7, Inter interface font,
+comfortable density) and Pure. Under Pure, the window, rail, sidebars, chat, side
+panels, editor and terminal share one pure ground. Derived layers (surfaces, text,
+borders) keep their steps above that ground, and floating surfaces (menus, popovers,
+dialogs, toasts) always tint with the active theme rather than falling back to flat gray.
+Native glass keeps its own opacity settings and tints with the active canvas.
 
 Build hierarchy with neutral surfaces, text contrast and restrained emphasis.
 Use the user's accent for intentional emphasis and semantic status colors for
@@ -98,14 +99,19 @@ backgrounds. Pair status color with a label or meaningful icon.
 ## Typography
 
 Use the shared interface and code font roles and retain the user's font and
-scale preferences. Type has two steps. Chrome (rows, toolbars, labels, chips,
-metadata) uses the secondary role (13 px) and the caption role (12 px); reading
-text (messages, documents, form prose) uses the body role (14 px). Title and
-heading roles mark the one page or dialog heading. There are two weights, regular
-and medium. Show hierarchy through position, the muted text role and state, not
-through a third size or weight. Keep changing numbers tabular. Do not shrink
-required labels or content to make a toolbar fit, or import marketing typography
-into the workbench.
+scale preferences (`interfaceTextSize` supports 11–20 px). Type has two main chrome steps:
+chrome (rows, Settings navigation, rail section headers, toolbars, labels) uses the
+secondary role (14 px) and metadata/helper captions use the caption role (12 px); reading
+text (messages, documents, form prose) uses the body role (14 px). Title and heading roles
+mark the page or dialog heading. Allowed weights are regular (400), medium (500), and
+semibold (600) for active tabs, headings, and selected session rows. Unselected rows,
+collapsed groups/folders, and resting neutral icons use the muted ink role (`--ui-text-muted`,
+74% in dark mode) and lift to primary on hover/selection. Standard icons use 1.5 px stroke;
+shell chrome icons (`SidebarTools`, `SidebarAccountFooter`, `TitleBar`) and rail section
+marks use `icon-md` (16 px). Row-level `Saving…`/loading indicators render inline beside
+the row control rather than inserting a second line that shifts surrounding rows. Keep
+changing numbers tabular. Do not shrink required labels or content to make a toolbar fit,
+or import marketing typography into the workbench.
 
 ## Layout
 

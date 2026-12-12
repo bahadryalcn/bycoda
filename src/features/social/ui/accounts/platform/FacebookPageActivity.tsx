@@ -5,7 +5,6 @@ import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/DescriptionList";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
 import { StatRow, StatTile } from "../../../../../shared/ui/StatTile";
 import { Surface } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
@@ -119,7 +118,7 @@ export function FacebookPageActivity({
           variant={page ? "secondary" : "primary"}
           disabled={work.is("list") || work.is("list:more")}
           disabledReason={t("Wait for the current operation to finish")}
-          loading={work.is("list") && Boolean(page)}
+          loading={work.is("list")}
           onClick={() => void load().catch(() => undefined)}
         >
           {page ? t("Refresh") : mentions ? t("Load mentions") : t("Load posts")}
@@ -146,7 +145,6 @@ export function FacebookPageActivity({
           ))}
         </StatRow>
       ) : null}
-      {!page && work.is("list") ? <LoadingText>{t("Loading…")}</LoadingText> : null}
       {!page && !work.is("list") && !work.failureTitle ? (
         <Text as="p" size="secondary" tone="muted">
           {mentions

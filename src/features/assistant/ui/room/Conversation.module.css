@@ -39,17 +39,6 @@
 .threadSkeleton {
   padding: var(--ui-space-2);
 }
-.messageSkeleton {
-  display: flex;
-  flex-direction: column;
-  gap: var(--ui-space-4);
-}
-.messageSkeleton > * {
-  inline-size: min(70%, 28rem);
-}
-.messageSkeleton > :nth-child(even) {
-  align-self: flex-end;
-}
 .threads {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,14 @@
 import { Fragment, type ReactNode } from "react";
 import { useLocale } from "../../../shared/i18n";
-import { BlockQuote, File, MessageSquare, Terminal } from "../../../shared/ui/icons";
+import {
+  BlockQuote,
+  File,
+  FileScript,
+  Globe,
+  MessageSquare,
+  Smartphone,
+  Terminal,
+} from "../../../shared/ui/icons";
 import { DraftToken } from "../../../shared/ui/DraftToken";
 import { AttachmentIdentity } from "./AttachmentIdentity";
 import type { Attachment } from "../model/session";
@@ -42,7 +50,23 @@ export function ComposerAttachmentHighlight({
           <DraftToken
             key={index}
             prefix="["
-            icon={chip?.terminal ? <Terminal /> : chip?.file ? <MessageSquare /> : <BlockQuote />}
+            icon={
+              chip?.terminal ? (
+                <Terminal />
+              ) : chip?.tool ? (
+                chip.tool.kind === "device" ? (
+                  <Smartphone />
+                ) : chip.tool.kind === "browser" ? (
+                  <Globe />
+                ) : (
+                  <FileScript />
+                )
+              ) : chip?.file ? (
+                <MessageSquare />
+              ) : (
+                <BlockQuote />
+              )
+            }
             label={chip ? chipCitationLabel(chip) : tokenLabel(part.token)}
             className={styles.token}
             data-composer-citation-token=""

@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { HostDomainRefusalError } from "../domains/context";
 import { join } from "node:path";
@@ -8,6 +9,7 @@ import { truncateCodeUnits } from "../../src/shared/lib/text/truncate";
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import { RECORDING_FPS_OPTIONS } from "./browser-recording";
 import {
+  browserRemoteDebuggingUrl,
   importBrowserState,
   limitImportedState,
   type PlaywrightLauncher,
@@ -16,6 +18,26 @@ import {
 import { detectBrowserSources, publicSource, type BrowserSource } from "./browser-profile-sources";
 
 const MAX_PROFILES = 12;
+
+/** Wait for launch only. The owner keeps control of the visible browser. */
+function openSettingsPage(executable: string, url: string) {
+  return withTimeout(
+    new Promise<void>((resolve, reject) => {
+      const child = spawn(executable, [url], {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: true,
+      });
+      child.once("error", reject);
+      child.once("spawn", () => {
+        child.unref();
+        resolve();
+      });
+    }),
+    5000,
+    "Open browser settings",
+  );
+}
 const isRecordingFps = (value: unknown): value is number =>
   RECORDING_FPS_OPTIONS.some((option) => option === value);
 /** Frame rates the owner can pick for the live Browser panel stream. */
@@ -126,6 +148,7 @@ export class BrowserProfiles {
     directory: string,
     private readonly browserImport: {
       detect?: typeof detectBrowserSources;
+      openSettings?: typeof openSettingsPage;
       load?: PlaywrightLauncher;
       loadSignIn?: PlaywrightLauncher;
     } = {},
@@ -195,8 +218,7 @@ export class BrowserProfiles {
     return { defaultBrowser, sources: sources.map(publicSource) };
   }
 
-  /** Imports one detected browser profile; the client names it by id, never by path. */
-  private async importBrowser(value: unknown) {
+  private async detectedSource(value: unknown) {
     const { sourceId } = z.object({ sourceId: z.string().max(120) }).parse(value);
     const { sources } = await (this.browserImport.detect ?? detectBrowserSources)();
     const source = sources.find(({ id }) => id === sourceId);
@@ -207,6 +229,19 @@ export class BrowserProfiles {
         false,
         "This browser profile is no longer available.",
       );
+    return source;
+  }
+
+  /** Only a fixed internal page in the locally detected browser. No launch flags or permissions. */
+  async openProfileSettings(value: unknown) {
+    const source = await this.detectedSource(value);
+    const url = browserRemoteDebuggingUrl(source.browser);
+    if (!url || !source.executable) throw new Error("Browser settings unavailable.");
+    await (this.browserImport.openSettings ?? openSettingsPage)(source.executable, url);
+  }
+
+  private async importBrowser(value: unknown) {
+    const source = await this.detectedSource(value);
     if ((await this.read()).profiles.length >= MAX_PROFILES)
       throw new HostDomainRefusalError(
         "BROWSER_PROFILE_LIMIT",

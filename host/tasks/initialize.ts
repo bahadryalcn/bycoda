@@ -16,6 +16,7 @@ export function initialize(context: TaskContext, store: HostStore): Promise<void
         "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE INDEX IF NOT EXISTS tasks_project ON tasks(json_extract(value, '$.projectId'));",
       );
       await store.db.exec(`
+          CREATE INDEX IF NOT EXISTS tasks_origin_session ON tasks(json_extract(value, '$.origin.sessionId'));
           CREATE TABLE IF NOT EXISTS task_admission_generation (id TEXT PRIMARY KEY, generation INTEGER NOT NULL);
           INSERT OR IGNORE INTO task_admission_generation SELECT id, 1 FROM tasks;
           CREATE TRIGGER IF NOT EXISTS task_admission_insert AFTER INSERT ON tasks BEGIN

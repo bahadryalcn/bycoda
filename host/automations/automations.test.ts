@@ -347,6 +347,95 @@ function boundedScheduler(f: Awaited<ReturnType<typeof setup>>, launchWaitMs: nu
   return scheduler;
 }
 describe("host automations", () => {
+  it("fills omitted titles after save, keeping manual titles and the fallback on failure", async () => {
+    const f = await setup();
+    const generate = vi.fn(async ({ message }: { message: string }) => {
+      if (message === "Publish?") throw new Error("Offline");
+      return {
+        title: message === "Audit tests" ? "Test coverage" : "Release review",
+        workItem: null,
+      };
+    });
+    f.provider.generateTitle = generate;
+    const saved = await f.automations.save(
+      f.input({
+        name: "Audit tests",
+        prompt: "",
+        isolate: false,
+        recipe: {
+          version: 1,
+          steps: [
+            { id: "a", kind: "task", request: "Audit tests", title: "Audit tests" },
+            { id: "b", kind: "task", request: "Ship it", title: "My title" },
+            { id: "c", kind: "decision", question: "Publish?", title: "Publish?" },
+          ],
+        },
+        autoTitles: { name: true, steps: ["a", "c"] },
+      }),
+    );
+    expect(saved.name).toBe("Audit tests");
+    expect(saved).not.toHaveProperty("autoTitles");
+    await vi.waitFor(
+      async () => {
+        const [row] = await f.automations.list();
+        expect(row.name).toBe("Release review");
+        expect(row.prompt).toBe(row.name);
+        expect(row.recipe?.steps.map((s) => s.title)).toEqual([
+          "Test coverage",
+          "My title",
+          "Publish?",
+        ]);
+      },
+      { timeout: 3000 },
+    );
+    expect(generate).toHaveBeenCalledTimes(3);
+    expect(f.turns).toHaveLength(0);
+  });
+
+  it("shares one title call for a single step and its automation", async () => {
+    const f = await setup();
+    const generate = vi.fn(async () => ({ title: "Release checklist", workItem: null }));
+    f.provider.generateTitle = generate;
+    const request = "Check every build. ".repeat(100);
+    await f.automations.save(
+      f.input({
+        name: "Check",
+        prompt: "",
+        isolate: false,
+        recipe: { version: 1, steps: [{ id: "check", kind: "task", title: "Check", request }] },
+        autoTitles: { name: true, steps: ["check"] },
+      }),
+    );
+    await vi.waitFor(async () => {
+      const [row] = await f.automations.list();
+      expect(row.name).toBe("Release checklist");
+      expect(row.recipe?.steps[0].title).toBe(row.name);
+    });
+    expect(generate).toHaveBeenCalledOnce();
+  });
+
+  it("never replaces a later manual title with a delayed suggestion", async () => {
+    const f = await setup();
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const generate = vi.fn(async () => {
+      await pending;
+      return { title: "Late", workItem: null };
+    });
+    f.provider.generateTitle = generate;
+    await f.automations.save(f.input({ autoTitles: { name: true } }));
+    try {
+      await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+      await f.automations.save(f.input({ name: "Owner's title" }));
+    } finally {
+      finish();
+    }
+    await f.automations.close();
+    expect((await f.automations.list())[0].name).toBe("Owner's title");
+  });
+
   it("defaults writing runs to the current checkout without managed admission", async () => {
     const f = await setup();
     await f.automations.save(f.input({ isolate: undefined }));

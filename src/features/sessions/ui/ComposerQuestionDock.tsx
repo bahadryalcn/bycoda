@@ -236,7 +236,8 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
             type="button"
             disabled={held}
             loading={dismissing}
-            loadingLabel={pendingLabel}
+            loadingLabel={dismissing ? pendingLabel : undefined}
+            stableWidth={false}
             aria-describedby={held ? statusId : undefined}
             onClick={ctrl.skipCurrent}
           >
@@ -260,7 +261,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
       {question.options.length > 0 ? (
         <FieldGroup variant="bare" disabled={sending}>
           <div
-            className="max-h-[min(40vh,18rem)] overflow-y-auto"
+            className="max-h-[min(40vh,18rem)] overflow-y-auto py-0.5"
             data-inline-prompt={title ? undefined : ""}
           >
             <QuestionFields

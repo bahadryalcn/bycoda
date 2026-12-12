@@ -1,5 +1,8 @@
 # Keybindings surfaces
 
+For the optional Windows-wide dictation key, follow `src/features/voice/model/dictationShortcut.ts`,
+`src/platform/tauri/dictationKey.ts` and `src-tauri/src/voice/dictation_key.rs`.
+
 All source paths are repository-relative.
 
 | Area                           | Owner                                                                                                                                                                               |

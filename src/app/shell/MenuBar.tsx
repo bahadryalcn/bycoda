@@ -13,6 +13,32 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { ContextMenu, type ContextMenuItem } from "../../shared/ui/ContextMenu";
+import {
+  AppWindow,
+  Bot,
+  CircleX,
+  Clock,
+  Eye,
+  File,
+  FileScript,
+  FolderOpen,
+  GitBranch,
+  Inbox,
+  LayoutGrid,
+  Minimize2,
+  Minus,
+  NewSession,
+  PanelBottom,
+  PanelLeft,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  SplitSquare,
+  StickyNote,
+  Terminal,
+  X,
+} from "../../shared/ui/icons";
 import { isImeComposition } from "../../shared/lib/keyboard";
 import { ALT, IS_WIN, MOD, SHIFT } from "../../platform/tauri/platform";
 import { useToast } from "../../shared/ui/ToastRegion";
@@ -81,7 +107,12 @@ type Props = {
 function closeIdleTabsItem(label: string, countIdleTabs: Props["countIdleTabs"]): ContextMenuItem {
   // The menu reads the current count whenever it checks the row, including while already open.
   return Object.defineProperty(
-    { kind: "item" as const, id: "close_idle_tabs", label },
+    {
+      kind: "item" as const,
+      id: "close_idle_tabs",
+      label,
+      icon: <Clock className="icon-sm" strokeWidth={1.5} />,
+    },
     "disabled",
     {
       enumerable: true,
@@ -401,6 +432,7 @@ const MemoMenuBar = memo(function MenuBar({
             kind: "item" as const,
             id: "open_inbox",
             label: t("Inbox"),
+            icon: <Inbox className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: Open Inbox"),
           },
         ]
@@ -411,6 +443,7 @@ const MemoMenuBar = memo(function MenuBar({
             kind: "item" as const,
             id: "open_notes",
             label: t("Notes"),
+            icon: <StickyNote className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: Open Notes"),
           },
         ]
@@ -422,12 +455,14 @@ const MemoMenuBar = memo(function MenuBar({
       kind: "item",
       id: "close_tab",
       label: t("Close pane"),
+      icon: <X className="icon-sm" strokeWidth={1.5} />,
       shortcut: shortcut("Pane: Close", `${MOD}W`),
     },
     {
       kind: "item",
       id: "close_other_tabs",
       label: t("Close other tabs"),
+      icon: <X className="icon-sm" strokeWidth={1.5} />,
       shortcut: shortcut("Tab: Close Others", `${MOD}${ALT}T`),
     },
     ...(onCloseIdleTabs ? [closeIdleTabsItem(t("Close idle tabs"), countIdleTabs)] : []),
@@ -435,6 +470,7 @@ const MemoMenuBar = memo(function MenuBar({
       kind: "item",
       id: "close_all_tabs",
       label: t("Close all tabs"),
+      icon: <X className="icon-sm" strokeWidth={1.5} />,
       shortcut: shortcut("Tab: Close All", `${MOD}${SHIFT}W`),
     },
   ];
@@ -445,6 +481,7 @@ const MemoMenuBar = memo(function MenuBar({
           kind: "item",
           id: "layout_menu",
           label: t("Layout"),
+          icon: <LayoutGrid className="icon-sm" strokeWidth={1.5} />,
           submenu: buildLayoutMenuItems(
             {
               current: layout.current,
@@ -461,9 +498,25 @@ const MemoMenuBar = memo(function MenuBar({
   const windowActions: ContextMenuItem[] = IS_WIN
     ? [
         { kind: "sep" },
-        { kind: "item", id: "close_window", label: t("Close window"), shortcut: "Alt+F4" },
-        { kind: "item", id: "minimize_to_tray", label: t("Minimize to tray") },
-        { kind: "item", id: "quit_app", label: t("Quit") },
+        {
+          kind: "item",
+          id: "close_window",
+          label: t("Close window"),
+          icon: <X className="icon-sm" strokeWidth={1.5} />,
+          shortcut: "Alt+F4",
+        },
+        {
+          kind: "item",
+          id: "minimize_to_tray",
+          label: t("Minimize to tray"),
+          icon: <Minimize2 className="icon-sm" strokeWidth={1.5} />,
+        },
+        {
+          kind: "item",
+          id: "quit_app",
+          label: t("Quit"),
+          icon: <CircleX className="icon-sm" strokeWidth={1.5} />,
+        },
       ]
     : [];
 
@@ -475,12 +528,14 @@ const MemoMenuBar = memo(function MenuBar({
             kind: "item",
             id: "new_tab",
             label: t("New session"),
+            icon: <NewSession className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("Tab: New", `${MOD}T`),
           },
           {
             kind: "item",
             id: "new_window",
             label: t("New window"),
+            icon: <AppWindow className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: New Window", `${MOD}${SHIFT}N`),
           },
           { kind: "sep" },
@@ -488,6 +543,7 @@ const MemoMenuBar = memo(function MenuBar({
             kind: "item",
             id: "toggle_autosave",
             label: t("Autosave"),
+            icon: <Save className="icon-sm" strokeWidth={1.5} />,
             checked: autosave,
           },
           { kind: "sep" },
@@ -495,24 +551,28 @@ const MemoMenuBar = memo(function MenuBar({
             kind: "item",
             id: "open_project",
             label: t("Open project…"),
+            icon: <FolderOpen className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: Open Project", `${MOD}O`),
           },
           {
             kind: "item",
             id: "open_search",
             label: t("Search…"),
+            icon: <Search className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: Search", `${MOD}K`),
           },
           {
             kind: "item",
             id: "go_to_file",
             label: t("Go to file…"),
+            icon: <File className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: Go to File", `${MOD}P`),
           },
           {
             kind: "item",
             id: "find_in_project",
             label: t("Find in files…"),
+            icon: <FileScript className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: Find in Files", `${MOD}${SHIFT}F`),
           },
           ...(!compact ? [{ kind: "sep" as const }, ...tabActions, ...windowActions] : []),
@@ -523,12 +583,14 @@ const MemoMenuBar = memo(function MenuBar({
             kind: "item",
             id: "toggle_sidebar",
             label: t("Toggle sidebar"),
+            icon: <PanelLeft className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: Toggle Sidebar", `${MOD}B`),
           },
           {
             kind: "item",
             id: "toggle_session_sidebar",
             label: t("Toggle session sidebar"),
+            icon: <PanelLeft className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: Toggle Session Sidebar", `${MOD}${SHIFT}B`),
           },
           ...(!compact ? destinations : []),
@@ -536,12 +598,14 @@ const MemoMenuBar = memo(function MenuBar({
             kind: "item",
             id: "open_model_picker",
             label: t("Switch model…"),
+            icon: <Bot className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("App: Switch Model", `${MOD}${SHIFT}.`),
           },
           {
             kind: "item",
             id: "toggle_diff",
             label: t("Toggle source control"),
+            icon: <GitBranch className="icon-sm" strokeWidth={1.5} />,
           },
           ...(!compact ? layoutItem : []),
           { kind: "sep" },
@@ -549,18 +613,21 @@ const MemoMenuBar = memo(function MenuBar({
             kind: "item",
             id: "zoom_in",
             label: t("Zoom in"),
+            icon: <Plus className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("View: Zoom In", `${MOD}+`),
           },
           {
             kind: "item",
             id: "zoom_out",
             label: t("Zoom out"),
+            icon: <Minus className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("View: Zoom Out", `${MOD}-`),
           },
           {
             kind: "item",
             id: "zoom_reset",
             label: t("Reset zoom"),
+            icon: <RotateCcw className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("View: Reset Zoom", `${MOD}0`),
           },
         ];
@@ -570,12 +637,14 @@ const MemoMenuBar = memo(function MenuBar({
             kind: "item",
             id: "new_terminal",
             label: t("New terminal"),
+            icon: <Terminal className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("Terminal: New", `${MOD}\``),
           },
           {
             kind: "item",
             id: "toggle_terminal",
             label: t("Toggle terminal"),
+            icon: <PanelBottom className="icon-sm" strokeWidth={1.5} />,
             shortcut: shortcut("Terminal: Toggle Dock", `${MOD}J`),
           },
         ];
@@ -591,13 +660,26 @@ const MemoMenuBar = memo(function MenuBar({
           ...getMenuItems("file", true),
           ...destinations,
           { kind: "sep" },
-          { kind: "item", id: "tabs_menu", label: t("Tabs and panes"), submenu: tabActions },
+          {
+            kind: "item",
+            id: "tabs_menu",
+            label: t("Tabs and panes"),
+            icon: <SplitSquare className="icon-sm" strokeWidth={1.5} />,
+            submenu: tabActions,
+          },
           ...layoutItem,
-          { kind: "item", id: "view_menu", label: t("View"), submenu: getMenuItems("view", true) },
+          {
+            kind: "item",
+            id: "view_menu",
+            label: t("View"),
+            icon: <Eye className="icon-sm" strokeWidth={1.5} />,
+            submenu: getMenuItems("view", true),
+          },
           {
             kind: "item",
             id: "terminal_menu",
             label: t("Terminal"),
+            icon: <Terminal className="icon-sm" strokeWidth={1.5} />,
             submenu: getMenuItems("terminal"),
           },
           ...windowActions,

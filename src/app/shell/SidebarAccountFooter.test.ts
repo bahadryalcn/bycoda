@@ -58,10 +58,10 @@ const render = (props = {}) =>
   act(async () => root.render(createElement(SidebarAccountFooter, props)));
 const byLabel = (label: string) => container.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 
-it("keeps Settings and account without a repository promotion", async () => {
+it("keeps Settings without account or repository promotion in the footer", async () => {
   const onOpenSettings = vi.fn();
   await render({ onOpenSettings });
-  expect(byLabel("Account: Guest. Away")).not.toBeNull();
+  expect(byLabel("Account: Guest. Away")).toBeNull();
   await act(async () => byLabel("Settings")!.click());
   expect(onOpenSettings).toHaveBeenCalledOnce();
   expect(byLabel("Send feedback")).toBeNull();
@@ -70,7 +70,7 @@ it("keeps Settings and account without a repository promotion", async () => {
   expect(container.querySelector('[aria-label^="Update"]')).toBeNull();
   expect(
     [...container.querySelectorAll("button")].map((button) => button.getAttribute("aria-label")),
-  ).toEqual(["Settings", "Account: Guest. Away"]);
+  ).toEqual(["Settings"]);
 });
 
 it("marks a waiting update with a dot", async () => {
@@ -81,7 +81,7 @@ it("marks a waiting update with a dot", async () => {
   expect(update!.querySelector("[data-tone]")).not.toBeNull();
 });
 
-it("uses the signed-in name", async () => {
+it("omits the footer account button even when signed in", async () => {
   mocks.account.state = {
     phase: "signed-in",
     context: { user: { displayName: "Ada", email: "ada@example.com", avatarUrl: null } },
@@ -90,7 +90,8 @@ it("uses the signed-in name", async () => {
     stale: false,
   };
   await render();
-  expect(byLabel("Account: Ada. Away")).not.toBeNull();
+  expect(byLabel("Account: Ada. Away")).toBeNull();
+  expect(byLabel("Settings")).not.toBeNull();
 });
 
 it("stacks the compact variant with the same action order", async () => {

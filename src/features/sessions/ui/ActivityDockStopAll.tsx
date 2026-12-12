@@ -76,7 +76,7 @@ export function DockStopAll({
         }
         tooltipDetails={resting ? [control.title] : undefined}
         // The same square as each row's Stop, so every stop control reads alike.
-        startIcon={<Square className="icon-xs" strokeWidth={1.75} />}
+        startIcon={<Square className="icon-xs" strokeWidth={1.5} />}
         // The label changes by state; the button sizes to the current text, right-aligned in the header.
         stableWidth={false}
         loading={stopping}

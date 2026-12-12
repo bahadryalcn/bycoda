@@ -1572,7 +1572,7 @@ function DiffChunkNav({
           onMouseDown={(event) => event.preventDefault()}
           onClick={onPrev}
         >
-          <ChevronUp className="icon-sm" strokeWidth={1.75} />
+          <ChevronUp className="icon-sm" strokeWidth={1.5} />
         </Button>
         <UiText
           as="span"
@@ -1593,7 +1593,7 @@ function DiffChunkNav({
           onMouseDown={(event) => event.preventDefault()}
           onClick={onNext}
         >
-          <ChevronDown className="icon-sm" strokeWidth={1.75} />
+          <ChevronDown className="icon-sm" strokeWidth={1.5} />
         </Button>
         <DiffLayoutToggle />
       </div>

@@ -1,4 +1,12 @@
-import { useCallback, useState, startTransition, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useState,
+  useTransition,
+  startTransition,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { usePendingDialogDismiss } from "../../../shared/hooks/usePendingDialogDismiss";
 import type { SearchRequest } from "../../../features/search/model/appSearch";
 
 export interface SearchActionDeps {
@@ -22,9 +30,12 @@ export function useSearchActions(deps: SearchActionDeps): {
   searchRequest: SearchRequest | undefined;
   onLeaveSearch: () => void;
   searchDialogOpen: boolean;
+  searchPending: boolean;
   onExpandSearch: () => void;
 } {
   const [searchDialogOpen, setSearchDialogOpen] = useState(false);
+  const [searchPending, startSearch] = useTransition();
+  usePendingDialogDismiss(searchPending, () => setSearchDialogOpen(false));
   const [searchRequest, setSearchRequest] = useState<SearchRequest>();
   const {
     activeTabId,
@@ -45,7 +56,7 @@ export function useSearchActions(deps: SearchActionDeps): {
   );
 
   const onOpenSearch = useCallback(() => {
-    startTransition(() => {
+    startSearch(() => {
       setSearchRequest(undefined);
       setFilePickerOpen(false);
       setSearchViewOpen(false);
@@ -56,7 +67,7 @@ export function useSearchActions(deps: SearchActionDeps): {
 
   const onSearchConversations = useCallback(
     (query?: string) => {
-      startTransition(() => {
+      startSearch(() => {
         setSearchRequest({ scope: "conversations", conversationScope: "project", query });
         setFilePickerOpen(false);
         setSearchViewOpen(false);
@@ -100,6 +111,7 @@ export function useSearchActions(deps: SearchActionDeps): {
     searchRequest,
     onLeaveSearch,
     searchDialogOpen,
+    searchPending,
     onExpandSearch,
   };
 }

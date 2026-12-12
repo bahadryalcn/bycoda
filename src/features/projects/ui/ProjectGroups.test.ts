@@ -556,7 +556,7 @@ it("renders assigned projects in persistent collapsible groups", async () => {
 
   expect(button("personal")).toBeDefined();
   expect(button("client")).toBeDefined();
-  expect(sectionLabels()).toEqual(["Pinned", "Groups", "Projects"]);
+  expect(sectionLabels()).toEqual(["Pinned", "Projects"]);
 
   const group = container.querySelector<HTMLElement>('[data-project-group="clients"]')!;
   const groupRow = group.firstElementChild as HTMLElement;
@@ -657,7 +657,7 @@ it("removes closing rows immediately when reduced motion is requested", async ()
 it("creates, styles, assigns, and deletes a group from the rail", async () => {
   await renderRail();
   expect(sectionLabels()).toEqual(["Projects"]);
-  expect(document.querySelector('button[aria-label="New project group"]')).toBeNull();
+  expect(document.querySelector('button[aria-label="New project group"]')).not.toBeNull();
 
   const personal = button("personal");
   await act(async () => {
@@ -714,5 +714,5 @@ it("creates, styles, assigns, and deletes a group from the rail", async () => {
   expect(loadProjectGroupAssignments()).toEqual({});
   expect(button("personal")).toBeDefined();
   expect(sectionLabels()).toEqual(["Projects"]);
-  expect(document.querySelector('button[aria-label="New project group"]')).toBeNull();
+  expect(document.querySelector('button[aria-label="New project group"]')).not.toBeNull();
 });

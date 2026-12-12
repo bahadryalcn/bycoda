@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
 import { toolPreferences } from "../../host-tools/public/toolPreferences";
 import { TOOL_SETTINGS_INDEX, toolSettingsTabForAnchor } from "../model/toolSettingsSections";
 import type { HostBykitStatus } from "../model/hostBykitStatus";
@@ -444,6 +445,7 @@ it("keeps bykit readiness unknown without querying the Host outside Tauri", asyn
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(BykitSettingsPage)));
+    expect(container.textContent).toContain("All projects · Changes save automatically");
     const row = container.querySelector('[data-setting-id="bykit-status"]')!;
     expect(row.textContent).toContain("Host bykit status");
     expect(row.textContent).toContain("Unknown");
@@ -649,6 +651,9 @@ it("supports checking for updates, installing an update, and toggling auto-updat
     expect(statusRow().textContent).not.toContain("Automatic updates are off");
     expect((statusRow().textContent ?? "").match(/0\.4\.9/g)).toHaveLength(1);
     expect(buttonByText("Update")).toBeDefined();
+    // Row action matches sibling Settings actions: compact secondary, not the page's filled primary.
+    expect(buttonByText("Update")!.dataset.buttonVariant).toBe("secondary");
+    expect(buttonByText("Update")!.dataset.buttonSize).toBe("sm");
 
     // A failed install shows error feedback with a retry action.
     mockBykit.installHostBykitUpdate.mockRejectedValueOnce(new Error("checksum mismatch"));
@@ -824,6 +829,57 @@ it("retains the Updating… badge when the Host updates in the background withou
     expect(statusRow.querySelector('[data-status="running"]')?.textContent).toContain("Updating…");
     expect(statusRow.querySelector('button[aria-busy="true"]')).toBeNull();
   } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+it("renders Saving… inline beside the bykit auto-update toggle without a feedback row", async () => {
+  mockBykit.isTauri.mockReturnValue(true);
+  const initialStatus: HostBykitStatus = {
+    available: true,
+    enabled: true,
+    source: "managed",
+    version: "0.4.9",
+    platform: "windows",
+    missingTools: [],
+    latestVersion: null,
+    updateAvailable: false,
+    autoUpdate: true,
+    checking: false,
+    updating: false,
+    updateError: null,
+    checkedAt: 1_700_000_000_000,
+  };
+  mockBykit.loadHostBykitStatus.mockResolvedValueOnce(initialStatus);
+  let resolveSave!: (value: HostBykitStatus | null) => void;
+  mockBykit.saveHostBykitAutoUpdate.mockReturnValueOnce(
+    new Promise((resolve) => {
+      resolveSave = resolve;
+    }),
+  );
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(BykitSettingsPage)));
+    vi.useFakeTimers();
+    const row = container.querySelector('[data-setting-id="bykit-auto-update"]')!;
+    const toggle = row.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    await act(async () => toggle.click());
+    await act(async () => {
+      vi.advanceTimersByTime(LOADING_DELAY_MS);
+    });
+    const status = row.querySelector('[role="status"]');
+    expect(status?.textContent).toContain("Saving…");
+    expect(row.querySelector(".settings-feedback")).toBeNull();
+    await act(async () => {
+      resolveSave({ ...initialStatus, autoUpdate: false });
+    });
+    expect(row.querySelector('[role="status"]')).toBeNull();
+  } finally {
+    vi.useRealTimers();
     act(() => root.unmount());
     container.remove();
   }

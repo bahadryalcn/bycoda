@@ -1,6 +1,5 @@
 .tools {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-space-1);
   padding: 2px var(--ui-space-1);
@@ -8,7 +7,7 @@
   min-inline-size: 0;
 }
 .field {
-  flex: 1 1 120px;
+  flex: 1 1 10rem;
   min-inline-size: 0;
 }
 .tools:empty {
@@ -25,6 +24,10 @@
 }
 
 .hint {
+  display: flex;
+  align-items: center;
+  flex: 0 1 10ch;
+  min-inline-size: 0;
   padding: var(--ui-space-1);
 }
 
@@ -47,6 +50,9 @@
   inset-inline-end: var(--ui-space-3);
   z-index: 3;
   max-inline-size: calc(100% - var(--ui-space-4));
+}
+.searchOverlay {
+  inline-size: 22rem;
 }
 .menuTrigger {
   display: flex;

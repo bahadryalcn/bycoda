@@ -216,10 +216,10 @@ function PreviewLine({
 function StatusIcon({ status }: { status: Status }) {
   useLocale();
   if (status === "rejected") {
-    return <X tone="danger" className="icon-sm shrink-0" strokeWidth={2} />;
+    return <X tone="danger" className="icon-sm shrink-0" strokeWidth={1.5} />;
   }
   if (status === "pending") {
-    return <CircleDashed tone="muted" className="icon-sm shrink-0" strokeWidth={1.75} />;
+    return <CircleDashed tone="muted" className="icon-sm shrink-0" strokeWidth={1.5} />;
   }
   return null;
 }

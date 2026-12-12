@@ -19,7 +19,9 @@ import { isLocalSyncMachine } from "../model/localSync";
 import { machineLabel } from "../model/machineIdentity";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
+  providerAccountsStorageRevision,
   sessionProviderAccountId,
+  subscribeProviderAccounts,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
 import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
@@ -58,6 +60,8 @@ import { t, useLocale } from "../../../shared/i18n";
 import { remotePendingRequestNotice, remoteQueueReadNotice } from "../model/remoteSessionNotice";
 import { useDesktopSessionViewed } from "../model/useDesktopSessionViewed";
 import { useAppCommands } from "./useAppCommands";
+import { SessionWorkStrip } from "./SessionWorkStrip";
+import { SESSION_WORK_CAPABILITY } from "../../../shared/model/host-contracts/session-work";
 import { useTurnEnd } from "./useTurnEnd";
 import { reportTurnEnd, stopWatchingTurn, watchTurnEnd } from "../model/turnEnds";
 import {
@@ -427,11 +431,7 @@ export function RemoteSession({
   const { machines, loaded } = useRemoteMachines(!!project);
   // A local folder's owner is this computer's Host; it is known once the Host answered.
   if (!project && (isLocalProjectCwd(shell.cwd) || shell.cwd === "~"))
-    return (
-      <div className="grid h-full place-items-center">
-        <LoadingText>{t("Connecting to the machine…")}</LoadingText>
-      </div>
-    );
+    return <LoadingText layout="fill">{t("Connecting to the machine…")}</LoadingText>;
   const localMachine = localHostMachine();
   const machine = project
     ? (machines.find(
@@ -476,9 +476,7 @@ export function RemoteSession({
         />
       </div>
     ) : (
-      <div className="grid h-full place-items-center">
-        <LoadingText>{t("Connecting to the machine…")}</LoadingText>
-      </div>
+      <LoadingText layout="fill">{t("Connecting to the machine…")}</LoadingText>
     );
   return (
     <DurableRemoteSessionGate
@@ -1746,32 +1744,39 @@ function ConnectedRemoteSession({
     mode: hostSession.runtimeMode,
     providerAccountId: hostSession.providerAccountId ?? null,
   };
-  const modelSource = useMemo<ModelSource>(
-    () =>
-      buildRemoteModelSource({
-        catalog,
-        environmentId: machine.environmentId,
-        hostLabel,
-        hostSession,
-        descriptor,
-        providers,
-        refreshCatalog,
-      }),
-    [
+  const localAccountsVersion = useSyncExternalStore(
+    subscribeProviderAccounts,
+    providerAccountsStorageRevision,
+    providerAccountsStorageRevision,
+  );
+  const modelSource = useMemo<ModelSource>(() => {
+    void localAccountsVersion;
+    return buildRemoteModelSource({
       catalog,
-      catalogError,
-      refreshCatalog,
+      environmentId: machine.environmentId,
+      hostLabel,
+      local: Boolean(machine.localHost),
+      hostSession,
       descriptor,
       providers,
-      machine.environmentId,
-      hostLabel,
-      hostSession?.harness,
-      hostSession?.model,
-      hostSession?.modelSettings,
-      hostSession?.providerAccountId,
-      hostSession?.providerSessionId,
-    ],
-  );
+      refreshCatalog,
+    });
+  }, [
+    catalog,
+    catalogError,
+    refreshCatalog,
+    descriptor,
+    providers,
+    machine.environmentId,
+    machine.localHost,
+    hostLabel,
+    localAccountsVersion,
+    hostSession?.harness,
+    hostSession?.model,
+    hostSession?.modelSettings,
+    hostSession?.providerAccountId,
+    hostSession?.providerSessionId,
+  ]);
   const modelSourceRef = useRef(modelSource);
   modelSourceRef.current = modelSource;
   const resolveCreateAccountId = (target: Configuration): string | undefined => {
@@ -1878,7 +1883,10 @@ function ConnectedRemoteSession({
     } else chooseDraft(update, accountChosen, repicked);
   };
 
-  const accountAvailable = (provider: "codex" | "claude" | "grok", accountId: string): boolean => {
+  const accountAvailable = (
+    provider: "codex" | "claude" | "grok" | "antigravity",
+    accountId: string,
+  ): boolean => {
     // A send that still waits for its account takes the one the owner picks.
     if (
       !canSelectProviderAccount ||
@@ -1899,7 +1907,10 @@ function ConnectedRemoteSession({
     }
     return true;
   };
-  const selectAccount = (provider: "codex" | "claude" | "grok", accountId: string): boolean => {
+  const selectAccount = (
+    provider: "codex" | "claude" | "grok" | "antigravity",
+    accountId: string,
+  ): boolean => {
     if (provider !== configuration.harness || !accountAvailable(provider, accountId)) return false;
     updateConfiguration(
       (current) => ({
@@ -5097,8 +5108,14 @@ function ConnectedRemoteSession({
     graceMs: REMOTE_QUEUE_READ_GRACE_MS,
     scope: questionDraftScope,
   });
+  const conversationTransientFailure =
+    remoteDataState.phase === "error" &&
+    !!remoteDataState.error &&
+    isTransientTransportError(remoteDataState.error);
+  const queueCoveredByConversationNotice =
+    conversationTransientFailure && !!queue.error && isTransientTransportError(queue.error);
   const notice =
-    queueProblem && !pendingNeedsConfirmation
+    queueProblem && !pendingNeedsConfirmation && !queueCoveredByConversationNotice
       ? remoteQueueReadNotice(queueProblem, queue.retry, queue.failure, machine.name)
       : pending && !sending && !(waitingForReconnect && outageShownCentrally)
         ? remotePendingRequestNotice(
@@ -6380,20 +6397,23 @@ function ConnectedRemoteSession({
           cwdOrEnvironmentId={owner?.environmentId ?? project.key}
           stale={!!hostSession}
         />
-        {!remoteDeleted && (
+        {/* Open tabs stay mounted and share one alert stack, so a hidden one shows nothing in it. */}
+        {visible && !remoteDeleted && (
           <RemoteDataStatus
             key={questionDraftScope}
             cwd={owner?.environmentId ?? project.key}
             presentation="notice"
             state={remoteDataState}
             machineLabel={machine.name}
-            onRefresh={refreshOwnerContent}
+            onRefresh={() => {
+              refreshOwnerContent();
+              if (queue.error) queue.retry();
+            }}
             label={t("conversation")}
             connectionIssueHandled={connectionIssueHandled}
           />
         )}
         <RemoteOutboxNotice project={project.key} environment={machine.environmentId} />
-        {/* Open tabs stay mounted and share one alert stack, so a hidden one shows nothing in it. */}
         {visible && deletedNotice && closedNotice !== deletedNotice ? (
           <Toast
             tone="info"
@@ -6473,6 +6493,27 @@ function ConnectedRemoteSession({
                 ? notice.action.run
                 : () => setClosedNotice(noticeKey)
             }
+          />
+        ) : null}
+        {visible &&
+        !compactPresentation &&
+        !remoteDeleted &&
+        hostSession &&
+        sessionId &&
+        project.projectId &&
+        machine.environmentId &&
+        descriptor?.capabilities.includes(SESSION_WORK_CAPABILITY) ? (
+          <SessionWorkStrip
+            key={JSON.stringify([machine.id, machine.environmentId, project.projectId, sessionId])}
+            target={{
+              machineId: machine.id,
+              environmentId: machine.environmentId,
+              projectId: project.projectId,
+              sessionId,
+            }}
+            busy={busy}
+            createdTask={taskNotice?.createdTask}
+            onTaskVisible={dismissTaskNotice}
           />
         ) : null}
         <RemoteSessionContent compact={compactPresentation}>

@@ -199,7 +199,6 @@ function TextCard({
           title={label}
           description={characters}
           size="lg"
-          frosted
           footerAlign="start"
           footer={renderActions(dismiss, true)}
           onClose={dismiss}

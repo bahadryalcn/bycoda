@@ -1,11 +1,12 @@
 import { useState, useSyncExternalStore } from "react";
 import { useT } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
-import { prettyParent, projectName } from "../../../shared/lib/paths";
+import { prettyParent } from "../../../shared/lib/paths";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { isProjectLockedIn } from "../../group-lock/public/lockState";
 import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
+import { useProjectOptionAppearance } from "../../projects/public/ProjectOptionIcon";
 import { useProjectPlaces } from "../../projects/public/projectPlaces";
 import { useRecents } from "../../projects/public/recents";
 import {
@@ -39,6 +40,7 @@ export function JiraDefaultProjectSettings({
   const t = useT();
   const raw = useSyncExternalStore(subscribeJiraDefaultProjects, snapshot, () => null);
   const lock = useLockSnapshot();
+  const projectAppearance = useProjectOptionAppearance();
   const recents = useRecents().filter((project) => !isProjectLockedIn(lock, project.path));
   const [error, setError] = useState<string | null>(null);
   const [, retry] = useState(0);
@@ -103,22 +105,25 @@ export function JiraDefaultProjectSettings({
           return (
             <SearchableSelect
               key={`${field.scope}:${field.id}`}
+              menuWidth={420}
               label={field.label}
               value={field.value}
               disabled={disabled}
               options={[
                 { value: "", label: field.inherit },
-                ...paths.map((path) =>
+                ...paths.map((path) => {
                   // A saved folder that is locked or hidden keeps its value and never its name.
-                  isProjectLockedIn(lock, path)
-                    ? { value: path, label: t("Unavailable") }
-                    : {
-                        value: path,
-                        label: projectName(path),
-                        meta: prettyParent(path),
-                        ...(grouped ? { group: placeOf(path).heading } : {}),
-                      },
-                ),
+                  if (isProjectLockedIn(lock, path))
+                    return { value: path, label: t("Unavailable") };
+                  const title = projectAppearance.titleOf(path);
+                  return {
+                    value: path,
+                    label: title,
+                    icon: projectAppearance.iconOf(path, title),
+                    meta: prettyParent(path),
+                    ...(grouped ? { group: placeOf(path).heading } : {}),
+                  };
+                }),
               ]}
               onChange={(path) => {
                 try {

@@ -1,4 +1,5 @@
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SessionNotePlaceholder } from "./NoteDetailPlaceholder";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { NoteSaveStatus } from "./NoteSaveStatus";
@@ -329,7 +330,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
         requestOpenNoteLibrary({ id: selected?.id, cwd: selected?.sourceCwd ?? project })
       }
     >
-      <BookOpen className="icon-sm" strokeWidth={1.75} />
+      <BookOpen className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
 
@@ -352,7 +353,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
               setListOpen((open) => !open);
             }}
           >
-            <ListBullet className="icon-sm" strokeWidth={1.75} />
+            <ListBullet className="icon-sm" strokeWidth={1.5} />
           </Button>
         }
         actions={
@@ -368,7 +369,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
               disabledReason={t("Loading notes…")}
               onClick={() => void onCreate()}
             >
-              <Plus className="icon-sm" strokeWidth={1.75} />
+              <Plus className="icon-sm" strokeWidth={1.5} />
             </Button>
             <Button
               variant="ghost"
@@ -379,7 +380,7 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
               motion="none"
               onClick={() => setNotesPanelOpen(false)}
             >
-              <X className="icon-sm" strokeWidth={1.75} />
+              <X className="icon-sm" strokeWidth={1.5} />
             </Button>
           </>
         }
@@ -457,11 +458,11 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
                         selected={row.note.id === selected?.id}
                         className="flex w-full items-center gap-2"
                       >
-                        <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
+                        <Text size="secondary" tone="inherit" truncate className="min-w-0 flex-1">
                           {row.note.title}
                         </Text>
                         {time ? (
-                          <Text size="caption" tone="secondary" className="shrink-0 tabular-nums">
+                          <Text size="caption" tone="muted" className="shrink-0 tabular-nums">
                             {time}
                           </Text>
                         ) : null}
@@ -560,7 +561,11 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
           }
         />
       ) : (
-        <SurfaceLoading className="min-h-0 flex-1" title={t("Loading notes…")} />
+        <Skeleton
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+          label={t("Loading notes…")}
+          placeholder={<SessionNotePlaceholder />}
+        />
       )}
       {!selectedDetail && (
         <div {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "session-note-actions")}>

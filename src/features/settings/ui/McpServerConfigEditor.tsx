@@ -3,7 +3,7 @@ import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { RotateCcw } from "../../../shared/ui/icons";
@@ -173,7 +173,13 @@ function ServerConfigForm({ server, cwd, globalOnly, remote, disabled, onSaved }
         {t("Configuration could not be read.")}
       </InlineError>
     );
-  if (!loaded) return <LoadingText>{t("Loading configuration…")}</LoadingText>;
+  if (!loaded)
+    return (
+      <Skeleton
+        label={t("Loading configuration…")}
+        placeholder={<SkeletonBar height="calc(6lh + var(--ui-space-4))" />}
+      />
+    );
   const dirty = draft !== loaded.config;
   return (
     <div className="grid w-full min-w-0 gap-2">
@@ -191,36 +197,38 @@ function ServerConfigForm({ server, cwd, globalOnly, remote, disabled, onSaved }
         }}
       />
       {saveError ? <InlineError details={saveError.detail}>{saveError.title}</InlineError> : null}
-      <div className="flex justify-end gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          iconOnly
-          label={t("Revert")}
-          disabled={!dirty || saving}
-          disabledReason={
-            dirty ? t("Wait for the current operation to finish") : t("No changes to save.")
-          }
-          onClick={() => {
-            setDraft(loaded.config);
-            setSaveError(null);
-          }}
-        >
-          <RotateCcw aria-hidden />
-        </Button>
-        <Button
-          variant="primary"
-          size="sm"
-          loading={saving}
-          disabled={!dirty || disabled || saving}
-          disabledReason={
-            !dirty ? t("No changes to save.") : t("Wait for the current operation to finish")
-          }
-          onClick={() => void save()}
-        >
-          {t("Save")}
-        </Button>
-      </div>
+      {dirty || saving ? (
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            label={t("Revert")}
+            disabled={!dirty || saving}
+            disabledReason={
+              dirty ? t("Wait for the current operation to finish") : t("No changes to save.")
+            }
+            onClick={() => {
+              setDraft(loaded.config);
+              setSaveError(null);
+            }}
+          >
+            <RotateCcw className="icon-sm" strokeWidth={1.5} aria-hidden />
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            loading={saving}
+            disabled={!dirty || disabled || saving}
+            disabledReason={
+              !dirty ? t("No changes to save.") : t("Wait for the current operation to finish")
+            }
+            onClick={() => void save()}
+          >
+            {t("Save")}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }

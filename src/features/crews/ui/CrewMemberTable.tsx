@@ -18,6 +18,7 @@ import {
   candidateLabel,
   catalogModels,
   memberModelSummary,
+  withPrimaryCandidate,
   type CrewRosterIssues,
 } from "../model/crewRoster";
 import { memberLink } from "../model/crewLink";
@@ -255,7 +256,9 @@ export function CrewMemberTable({
                         <Button
                           variant="item"
                           motion="none"
-                          className="min-w-0"
+                          className={
+                            open ? "min-w-0 @min-[28rem]/member-row:col-span-2" : "min-w-0"
+                          }
                           expanded={open}
                           chevron="start"
                           startIcon={
@@ -297,39 +300,38 @@ export function CrewMemberTable({
                             ) : null}
                           </span>
                         </Button>
-                        <div
-                          className={`${long ? "col-start-2" : "col-start-1"} col-span-2 row-start-2 flex min-w-0 justify-start @min-[28rem]/member-row:col-auto @min-[28rem]/member-row:row-auto @min-[28rem]/member-row:justify-end`}
-                        >
-                          {agent.selection === "fixed" ? (
-                            <MemberModelPicker
-                              cwd={cwd}
-                              presentation="inline"
-                              value={agent.candidates[0]}
-                              onChange={(next) =>
-                                onChange(agent.id, {
-                                  candidates: [
-                                    next,
-                                    ...agent.candidates.slice(1).filter((c) => c.id !== next.id),
-                                  ],
-                                })
-                              }
-                            />
-                          ) : (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="min-w-0 justify-start"
-                              endIcon={<ChevronDown aria-hidden />}
-                              onClick={() => onExpandedChange(agent.id)}
-                            >
-                              <Text size="inherit" tone="inherit" truncate>
-                                {(agent.modelChoice?.kind === "pool" &&
-                                  poolNames.get(agent.modelChoice.poolId)) ||
-                                  memberModelSummary(data.catalog, agent)}
-                              </Text>
-                            </Button>
-                          )}
-                        </div>
+                        {!open ? (
+                          <div
+                            className={`${long ? "col-start-2" : "col-start-1"} col-span-2 row-start-2 flex min-w-0 justify-start @min-[28rem]/member-row:col-auto @min-[28rem]/member-row:row-auto @min-[28rem]/member-row:justify-end`}
+                          >
+                            {agent.selection === "fixed" ? (
+                              <MemberModelPicker
+                                cwd={cwd}
+                                presentation="inline"
+                                value={agent.candidates[0]}
+                                onChange={(next) =>
+                                  onChange(agent.id, {
+                                    candidates: withPrimaryCandidate(agent.candidates, next),
+                                  })
+                                }
+                              />
+                            ) : (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="min-w-0 justify-start"
+                                endIcon={<ChevronDown aria-hidden />}
+                                onClick={() => onExpandedChange(agent.id)}
+                              >
+                                <Text size="inherit" tone="inherit" truncate>
+                                  {(agent.modelChoice?.kind === "pool" &&
+                                    poolNames.get(agent.modelChoice.poolId)) ||
+                                    memberModelSummary(data.catalog, agent)}
+                                </Text>
+                              </Button>
+                            )}
+                          </div>
+                        ) : null}
                         <InlineAction
                           label={t("Remove {p0} from crew", {
                             p0: agent.name || t("member"),

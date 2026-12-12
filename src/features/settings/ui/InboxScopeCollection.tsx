@@ -3,9 +3,9 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Text } from "../../../shared/ui/Text";
 import { CollectionToolbar } from "./SettingsCollection";
 
@@ -109,23 +109,24 @@ export function InboxScopeCollection({
       >
         {matching.length === 0 ? (
           loading ? (
-            <LoadingText
-              size="caption"
-              tone="secondary"
-              leading="normal"
-              className="settings-collection-empty"
-            >
-              {t("Loading…")}
-            </LoadingText>
+            <div className="px-2 py-1">
+              <SkeletonList
+                rows={4}
+                leading="icon"
+                lines={1}
+                density="default"
+                label={t("Loading…")}
+              />
+            </div>
           ) : (
             <EmptyState
               size="inline"
-              kind={query ? "filtered" : "empty"}
+              kind={needle ? "filtered" : "empty"}
               className="settings-collection-empty"
               descriptionText={{ size: "caption", tone: "secondary", leading: "normal" }}
               description={items.length === 0 ? emptyLabel : noMatchLabel}
               resetLabel={t("Clear search")}
-              onReset={query ? () => setQuery("") : undefined}
+              onReset={needle ? () => setQuery("") : undefined}
             />
           )
         ) : null}
@@ -137,35 +138,32 @@ export function InboxScopeCollection({
               disabledReason={t("Wait for the current operation to finish")}
               onChange={(event) => select([item.id], event.target.checked)}
               label={
-                <>
-                  <span className="settings-collection-main">
+                <span className="settings-collection-main">
+                  <Text
+                    as="span"
+                    size="secondary"
+                    tone="primary"
+                    weight="regular"
+                    leading="normal"
+                    truncate
+                    className="settings-collection-title"
+                  >
+                    {item.title}
+                  </Text>
+                  {item.meta ? (
                     <Text
                       as="span"
-                      size="secondary"
-                      tone="primary"
-                      weight="regular"
+                      size="caption"
+                      tone="muted"
                       leading="normal"
-                      truncate
-                      className="settings-collection-title"
+                      className="settings-collection-meta"
                     >
-                      {item.title}
+                      {item.meta}
                     </Text>
-                    {item.meta ? (
-                      <Text
-                        as="span"
-                        size="caption"
-                        tone="muted"
-                        leading="normal"
-                        className="settings-collection-meta"
-                      >
-                        {item.meta}
-                      </Text>
-                    ) : null}
-                  </span>
-                </>
+                  ) : null}
+                </span>
               }
-
-              className={"settings-collection-row inbox-scope-row" + " w-full"}
+              className="settings-collection-row inbox-scope-row w-full"
             />
           </ActionHost>
         ))}

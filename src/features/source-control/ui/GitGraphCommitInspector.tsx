@@ -134,7 +134,7 @@ export function GitGraphCommitInspector({
                 label={t("Close commit details")}
                 onClick={onClose}
               >
-                <X className="icon-sm" />
+                <X className="icon-sm" strokeWidth={1.5} />
               </Button>
             ) : null}
           </div>
@@ -221,7 +221,7 @@ export function GitGraphCommitInspector({
           tone="inherit"
           {...surfaceAttributes(
             { frame: "pane", edge: "bottom" },
-            "flex min-w-0 shrink-0 items-center gap-1 border-(--ui-pane-border) px-2 py-1",
+            "flex min-w-0 shrink-0 items-center gap-1 px-2 py-1",
           )}
         >
           <OverflowTooltip label={relative}>
@@ -242,7 +242,7 @@ export function GitGraphCommitInspector({
             disabledReason={selectedIndex <= 0 ? t("This is the first file.") : undefined}
             onClick={() => setPicked(visibleFiles[selectedIndex - 1].relative)}
           >
-            <ChevronLeft className="icon-sm" />
+            <ChevronLeft className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             variant="ghost"
@@ -258,7 +258,7 @@ export function GitGraphCommitInspector({
             }
             onClick={() => setPicked(visibleFiles[selectedIndex + 1].relative)}
           >
-            <ChevronRight className="icon-sm" />
+            <ChevronRight className="icon-sm" strokeWidth={1.5} />
           </Button>
         </Text>
       ) : null}

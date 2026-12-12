@@ -50,7 +50,11 @@ import { NOTES_ASSETS_CAPABILITY } from "../../src/shared/model/host-contracts/n
 import { SESSION_REMINDERS_CAPABILITY } from "../../src/shared/model/host-contracts/session-reminders";
 import { HOST_ADDITIONAL_DIRS_CAPABILITY } from "../../src/shared/model/host-contracts/session-additional-dirs";
 import { GITHUB_WORK_ITEMS } from "../../src/shared/model/host-contracts/work-items";
-import { WORK_COMPOSE_CAPABILITY } from "../../src/shared/model/host-contracts/work-draft";
+import {
+  SESSION_WORK_CAPABILITY,
+  WORK_ATTACHMENTS_CAPABILITY,
+  WORK_COMPOSE_CAPABILITY,
+} from "../../src/shared/model/host-contracts/work-draft";
 export function createEnvironmentRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -337,6 +341,7 @@ export function createEnvironmentRuntime(
         "automations.project-tasks",
         "automations.project-scan",
         "automations.recipes",
+        "automations.titles.v1",
         "automations.triggers.v1",
         "automations.events.v1",
         "tasks",
@@ -349,7 +354,9 @@ export function createEnvironmentRuntime(
         "epics.settings",
         "epics.final-review",
         "epics.decision-guard",
+        WORK_ATTACHMENTS_CAPABILITY,
         WORK_COMPOSE_CAPABILITY,
+        SESSION_WORK_CAPABILITY,
         "tasks.run-budget",
         "tasks.preflight",
         "tasks.helpers.v1",
@@ -428,6 +435,7 @@ export function createEnvironmentRuntime(
         "dev.servers.reviewed-impact",
         "inbox.attention",
         "inbox.providers.desktop",
+        "inbox.messaging.v1",
         "inbox.bundle.v1",
         "inbox.review.v1",
         "inbox.jiraBoard.v1",

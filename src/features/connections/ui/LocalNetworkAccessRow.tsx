@@ -3,6 +3,7 @@ import type { MobileAccessStatus } from "../../../integrations/mobile-access";
 import { t } from "../../../shared/i18n";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { Row } from "../../../shared/ui/settings";
+import { Spinner } from "../../../shared/ui/Spinner";
 import { Switch } from "../../../shared/ui/Switch";
 import { phonePairingApi } from "../model/phonePairingApi";
 import type { RemoteMachine } from "../model/protocol";
@@ -109,6 +110,9 @@ export function LocalNetworkAccessRow({
         }
         feedback={feedback}
       >
+        <span className="connections-inline-status" aria-hidden={!pending || undefined}>
+          {pending ? <Spinner size="sm" /> : null}
+        </span>
         <Switch
           checked={on}
           disabled={!status || pending || noTailnet}

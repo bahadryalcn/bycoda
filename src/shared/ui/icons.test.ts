@@ -50,7 +50,7 @@ it("hides decorative glyphs while allowing explicit accessible labels", () => {
     vi.unstubAllGlobals();
   }
 });
-it("keeps the 24px grid and the 1.75 token stroke as attribute defaults so stylesheets can still override them", async () => {
+it("keeps the 24px grid and the 1.5 token stroke as attribute defaults so stylesheets can still override them", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -75,7 +75,7 @@ it("keeps the 24px grid and the 1.75 token stroke as attribute defaults so style
     for (const svg of glyphs) {
       expect(svg.getAttribute("width")).toBe("24");
       expect(svg.getAttribute("height")).toBe("24");
-      expect(svg.getAttribute("stroke-width")).toBe("1.75");
+      expect(svg.getAttribute("stroke-width")).toBe("1.5");
       expect(svg.getAttribute("viewBox")).toBe("0 0 24 24");
       expect(svg.getAttribute("fill")).toBe("none");
       expect(svg.getAttribute("stroke")).toBe("currentColor");

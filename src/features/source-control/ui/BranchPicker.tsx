@@ -29,6 +29,7 @@ import { GitPickerTrigger } from "./GitPickerTrigger";
 import { Badge } from "../../../shared/ui/Badge";
 import { InlineError } from "../../../shared/ui/InlineError";
 import {
+  PickerFooter,
   PickerList,
   PickerPopover,
   PopoverSearchHeader,
@@ -44,6 +45,7 @@ type Props = {
   branch?: string;
   /** Omit the chip when repository discovery settles without a branch. */
   hideWithoutRepository?: boolean;
+  compact?: boolean;
   enabled?: boolean;
   worktree?: boolean;
   initialOpen?: boolean;
@@ -68,7 +70,7 @@ type PendingSwitch =
   | { kind: "checkout"; name: string; remote: string | null };
 
 const MENU_MIN_HEIGHT = 180;
-const MENU_MAX_HEIGHT = 280;
+const MENU_MAX_HEIGHT = 420;
 
 const branchKey = (entry: GitBranchInfo) => `${entry.remote ?? "local"}:${entry.name}`;
 
@@ -90,7 +92,7 @@ function branchOption(entry: GitBranchInfo, tree?: Worktree, locked = false): Pi
       </Text>
     ),
     textValue: entry.name,
-    icon: <GitBranch className="icon-sm" strokeWidth={1.75} />,
+    icon: <GitBranch className="icon-sm" strokeWidth={1.5} />,
     meta: tree ? (
       <Badge size="xs" appearance="subtle">
         {t("worktree")}
@@ -117,6 +119,7 @@ export function BranchPicker({
   cwd,
   branch,
   hideWithoutRepository = false,
+  compact,
   enabled = true,
   worktree = false,
   initialOpen = false,
@@ -347,7 +350,7 @@ export function BranchPicker({
   });
 
   // Always keep the control mounted so the composer's toolbar does not resize
-  // when a folder isn't a git repo. The loading skeleton, "No repo" label, and
+  // when a folder isn't a git repo. The loading button, "No repo" label, and
   // real branch all share the same icon + 12px line box.
   // A branch that could not be read (machine unreachable) is neither loading nor "No repo".
   const stale = unreachable && !branch;
@@ -374,6 +377,7 @@ export function BranchPicker({
   return (
     <div ref={root} className="relative flex min-w-0 shrink">
       <GitPickerTrigger
+        compact={compact}
         data-composer-chip={hideWithoutRepository ? "branch" : undefined}
         title={title}
         aria-label={
@@ -453,7 +457,7 @@ export function BranchPicker({
           open
           anchor={root}
           side={popoverSide}
-          size="md"
+          size="lg"
           minHeight={MENU_MIN_HEIGHT}
           maxHeight={MENU_MAX_HEIGHT}
           onDismiss={(reason) => dismiss(reason === "escape")}
@@ -463,6 +467,7 @@ export function BranchPicker({
             <>
               <PopoverSearchHeader
                 ref={search}
+                size="md"
                 label={t("Search or create a branch")}
                 placeholder={t("Search or create a branch…")}
                 value={query}
@@ -511,22 +516,23 @@ export function BranchPicker({
                       }
                     }}
                   >
-                    <RefreshCw aria-hidden className="icon-sm" />
+                    <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
                   </Button>
                 }
               />
             </>
           }
           footer={
-            <div {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0 p-1 px-1.5")}>
+            <PickerFooter layout="column">
               {createRow ? (
                 <Button
                   variant="item"
+                  size="sm"
                   motion="none"
                   type="button"
                   fullWidth
                   align="start"
-                  startIcon={<Plus className="icon-md" strokeWidth={1.75} />}
+                  startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
                   disabled={busy}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => pick(createRow)}
@@ -542,11 +548,12 @@ export function BranchPicker({
               ) : null}
               <Button
                 variant="item"
+                size="sm"
                 motion="none"
                 type="button"
                 fullWidth
                 align="start"
-                startIcon={<GitBranch className="icon-md" strokeWidth={1.75} />}
+                startIcon={<GitBranch className="icon-sm" strokeWidth={1.5} />}
                 disabled={busy || !projectBranches?.branches.length}
                 disabledReason={
                   busy
@@ -567,12 +574,13 @@ export function BranchPicker({
                   {t("New branch from…")}
                 </Text>
               </Button>
-            </div>
+            </PickerFooter>
           }
         >
           <PickerList
             label={t("Branches")}
             controller={picker}
+            density="sm"
             disabled={busy}
             emptyLabel={query.trim() ? t("No matching branches") : t("No branches")}
           />

@@ -199,9 +199,16 @@ export function ProjectNotificationSettings({
       className="project-notification-settings @container/notifications"
     >
       <div className="settings-collection-header">
-        <Heading size="item" level={2}>
-          {t("Project notifications")}
-        </Heading>
+        <div className="flex items-center gap-2">
+          <Heading size="item" level={2}>
+            {t("Project notifications")}
+          </Heading>
+          <InfoPopover label={t("About project notifications")}>
+            {t(
+              "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.",
+            )}
+          </InfoPopover>
+        </div>
       </div>
       <div
         {...surfaceAttributes(
@@ -249,11 +256,6 @@ export function ProjectNotificationSettings({
                   : undefined
               }
             >
-              <InfoPopover label={t("About project notifications")}>
-                {t(
-                  "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.",
-                )}
-              </InfoPopover>
               <Segmented
                 label={t("Show projects")}
                 value={scope}
@@ -264,8 +266,9 @@ export function ProjectNotificationSettings({
                 ]}
                 onChange={setScope}
               />
-              {projects.length ? (
+              {projects.length > 1 || selecting ? (
                 <Button
+                  size="sm"
                   variant="secondary"
                   className="shrink-0"
                   type="button"
@@ -436,7 +439,7 @@ export function ProjectNotificationSettings({
                             <Text
                               as="p"
                               size="caption"
-                              tone="secondary"
+                              tone={muted ? "warning" : "muted"}
                               leading="normal"
                               className="project-notification-summary shrink-0"
                             >
@@ -480,7 +483,7 @@ export function ProjectNotificationSettings({
                         <Text
                           as="p"
                           size="caption"
-                          tone="secondary"
+                          tone="muted"
                           leading="normal"
                           className="project-notification-summary"
                         >

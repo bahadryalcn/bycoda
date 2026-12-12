@@ -7,6 +7,16 @@ Entry format: owner quote with date and source, the recorded decision, and a fin
 `Rule text: <file>` naming the DESIGN.md, ui-design-system.md or check rule edited in the same
 change. A decision that reverses a rule is not recorded until that rule text is updated.
 
+## Crisp typography, 1.5 icon stroke, and grayscale rendering
+
+Owner decision, 2026-12-11, source: owner chat:
+
+> tamam gereken yerlerin hepsine yaparız kurallarımız arasına bunlarıda ekle
+
+Recorded decision: shared UI uses `strokeWidth={1.5}` (`--ui-icon-stroke: 1.5`) as the default icon weight, muted resting ink (`--ui-text-muted`) on neutral icon-only ghost actions and unselected tabs lifting to `--foreground` on hover/focus/selection, and `font-weight: 600` (semibold) for active tabs and page/section headings (`400`, `500`, `600` type scale). Interface text size scales cleanly across `11–20px` with proportional `--ui-leading-*`, Inter OpenType features (`cv02, cv03, cv04, cv11`), and `--disable-lcd-text` on Windows WebView2 to eliminate ClearType RGB color fringing. `Modal` with `minimalHeader` requires `padding="none"` so the floating close control never overlaps default-padded content.
+
+Rule text: `scripts/checks/check-ui-drift.mjs`, `src/styles/index.css`, `src/shared/ui/icons.tsx`, `src/shared/ui/Button.module.css`, `src/shared/ui/Heading.module.css`, `src-tauri/src/lib.rs`.
+
 ## Menu labels within the window
 
 Owner decision, 2026-11-13, source: owner chat:
@@ -298,3 +308,13 @@ Recorded decision:
 - Enforced statically by UI drift `duplicate-feedback-channel` (`scripts/checks/ui-drift-view-guards.mjs`) and at runtime by `expectSingleBusyOwner` (`tests/browser/support/uiLayoutAssertions.ts`).
 
 Rule text: docs/reference/DESIGN.md ("Messages, hints and variants"), docs/reference/ui-design-system.md ("Quiet, complete operation feedback"), scripts/checks/check-ui-drift.mjs (`duplicate-feedback-channel`)
+
+## Row-level saving indicators stay inline beside the control
+
+Owner decision, 2026-12-11, source: owner UI review:
+
+> Do not shift the row list downward when toggling a setting; keep `Saving…` inline beside the control.
+
+Recorded decision: row-level `Saving…` indicators must render inline beside the toggle or control inside the row's control slot rather than inserting a second line below the row that shifts surrounding rows downward.
+
+Rule text: `.agents/skills/feature-shared-ui/references/decisions.md`, `src/features/group-lock/ui/GroupLockSettings.tsx`

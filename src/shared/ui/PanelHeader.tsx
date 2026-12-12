@@ -81,7 +81,7 @@ export function PanelHeader({
           onClick={onClose}
           disabled={closeDisabled}
         >
-          <X className="size-3.5" strokeWidth={1.75} />
+          <X className="size-3.5" strokeWidth={1.5} />
         </Button>
       ) : null}
     </header>

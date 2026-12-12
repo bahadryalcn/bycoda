@@ -29,6 +29,16 @@ titles or **Comfortable** for longer titles and visible labels. Turn off
 **Side by side** in the same menu to use the full width for the list. Select a
 row to open its details and use **Back** to return.
 
+## Reopening work-item lists
+
+GitHub, Jira, Linear, GitLab and Azure DevOps can reopen the last successful
+list for the selected projects and filters while checking for changes. Desktop
+stores encrypted summaries for up to seven days (24 lists, 12 MiB total).
+The system credential store protects the key. Set `BYCODA_INBOX_CACHE=off`
+before starting bycoda to disable this disk cache. Details and discussions
+reuse recent reads in memory. On a phone, recent results stay in memory and
+are scoped to the paired computer.
+
 ## Inbox attachments
 
 GitHub issue and pull request comments show formatting as you edit. Select
@@ -80,7 +90,7 @@ Each service supplies work items or conversations you can reply to:
 | Email (several accounts)                   | Mail tab   | Gmail signs in with Google or uses an app password; Yahoo, iCloud and other IMAP/SMTP servers use a password or app password |
 | Slack                                      | Slack tab  | Sign in with Slack in your browser; a bot token is the fallback                                                              |
 
-Discord, Microsoft Teams and Outlook / Hotmail mail are temporarily unavailable for new
+Discord and Microsoft Teams are temporarily unavailable for new
 connections. Accounts connected earlier keep their own Inbox tab.
 
 ## Social Media
@@ -127,24 +137,41 @@ WebP images can be attached per comment, with a combined limit of 10 MiB.
 ## Email
 
 Open **Settings > Services > Email** and choose **Add account** for each mailbox.
-Pick a preset (Gmail, Yahoo, iCloud) or **Other IMAP/SMTP** and enter your server
+Pick a preset (Gmail, Outlook / Hotmail, Yahoo, iCloud) or **Other IMAP/SMTP** and enter your server
 details. Each connected mailbox can be edited or disconnected from its own row.
 bycoda reads your inbox without marking anything as read and sends through your
 SMTP server.
 
 - **Gmail**: choose **Sign in with Google**, select the mailbox in the Google account
-  picker and finish signing in in the browser that
-  opens, then save. The address fills in from the signed-in account. Google sign-in
-  is open to the first 100 users while bycoda's Google app is in testing, and a
-  Workspace administrator can block it. When Google shows an error page instead of
-  returning to bycoda, choose **Use an app password instead** under the sign-in button
-  (also under **Advanced**) and enter a Gmail app password; it needs 2-step
-  verification on your Google account.
-- **Outlook / Hotmail**: temporarily unavailable. Outlook.com no longer accepts IMAP
-  passwords, and Microsoft sign-in is not registered yet. Saved Outlook accounts can
-  still be edited.
+  picker and finish signing in in your default browser. Check the returned mailbox
+  address before saving. If Google says the browser or app may be insecure, cancel
+  the pending sign-in. Use an up-to-date, [supported browser](https://support.google.com/accounts/answer/7675428)
+  with JavaScript enabled and a regular profile without automation or interfering
+  extensions. Restart sign-in from bycoda. A Workspace administrator may restrict access.
+  If your account permits app passwords, **Use an app password instead** is available
+  under the sign-in button and **Advanced**. It requires two-step verification.
+- **Outlook / Hotmail** also supports Microsoft 365 mailboxes. Enter the mailbox address
+  and choose **Sign in with Microsoft**. Enter the code from bycoda in the browser and
+  confirm the same account. Save and test the connection. If the build has no Microsoft
+  app ID, enter a registered public client ID under **Advanced**. Work accounts may
+  require administrator approval. IMAP access and SMTP submission can be restricted
+  separately, even after successful sign-in.
 - **Yahoo, iCloud and other servers**: enter the password, or an app password when
   2-step verification is on.
+
+### Refresh and local copies
+
+Mail and Slack reuse recent lists and conversations for up to a minute. Refresh
+checks immediately. Mail checks for changes while open, using IMAP IDLE when
+available and periodic checks otherwise. A refresh never resends a message.
+
+Mail and Slack can show an encrypted desktop copy of the list and recently opened messages
+while reconnecting. Copies expire after 14 days and are limited to 16 MiB per
+account. Mail can also reuse headers when the IMAP mailbox identity still matches.
+Attachment bytes and inline images are excluded. If the system credential
+store is unavailable, caching stays in memory. Disconnecting an account removes its
+copies. Set `BYCODA_MESSAGING_SNAPSHOTS=off` before starting bycoda to disable
+disk caching.
 
 ## Slack
 
@@ -153,6 +180,20 @@ saved. bycoda then reads the channels and direct messages your Slack account can
 and replies as you. To connect a bot instead, open **Advanced** and turn on **Use a bot
 token instead**; a bot sees only the channels it was invited to and replies as the bot.
 
+In Inbox > Slack, choose a workspace or view them together. Search channels
+and direct messages, then open a conversation to read its history. Previews
+refresh in batches and may lag behind an open conversation. A reply posts to
+the selected channel or direct message.
+
+## Reading and replying from a paired phone
+
+Keep the updated desktop app open, connect the account there and unlock protected
+groups. On the paired phone choose **Inbox > Messages**, select Mail or Slack,
+then choose an account and conversation. Older messages load on demand. Replies
+are plain text. If delivery is uncertain, check the reply status before retrying.
+The phone keeps recent results in memory. A fresh read or reply needs the computer
+online. Attachment names and sizes are available without downloading files.
+
 ## Discord (temporarily unavailable)
 
 Discord connects with a bot token only, because Discord does not let apps read a
@@ -160,7 +201,7 @@ user's own messages. Discord shows the channels you list; enable the bot's Messa
 Content intent so message text is visible. Replies post as the bot and never mention
 anyone automatically.
 
-## Microsoft Teams and Outlook (temporarily unavailable)
+## Microsoft Teams (temporarily unavailable)
 
 Microsoft sign-in shows a code. Open the sign-in page, enter the code and approve.
 It needs a Microsoft app registration; if the card says one is missing, add the client
@@ -168,8 +209,8 @@ ID under advanced options. Some work accounts need an administrator to approve a
 
 ## Browser sign-in setup (owner)
 
-Browser sign-in needs an app registration for Google and for Slack. A build includes
-them from the environment variables below; a running app also reads the same variables
+Browser sign-in needs an app registration for each provider. A build includes
+them from the environment variables below. The app also reads these variables
 at startup. A user can instead enter their own client ID under the card's advanced
 options.
 
@@ -178,12 +219,23 @@ options.
 | `BYCODA_GOOGLE_CLIENT_ID`     | Gmail sign-in                                         |
 | `BYCODA_GOOGLE_CLIENT_SECRET` | Gmail sign-in (Google issues one for desktop clients) |
 | `BYCODA_SLACK_CLIENT_ID`      | Slack sign-in                                         |
+| `BYCODA_MICROSOFT_CLIENT_ID`  | Microsoft sign-in                                     |
+
+**Microsoft.** Register a public client in Microsoft Entra for organizational
+and personal Microsoft accounts. Allow public client flows for device sign-in.
+Use the common tenant and [delegated Exchange permissions](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth)
+for `IMAP.AccessAsUser.All` and `SMTP.Send`, with `offline_access` for renewal.
+Use the application (client) ID. No client secret is needed.
 
 **Google.** In Google Cloud, create an OAuth client of type **Desktop app** and add
 the Gmail API. While the consent screen is in **Testing**, only listed test users (up
 to 100) can sign in and their refresh tokens expire after 7 days, so they must sign in
-again weekly. The Gmail scope (`https://mail.google.com/`) is restricted: a public
-release needs Google's app verification and a CASA security assessment.
+again weekly. In [Branding](https://support.google.com/cloud/answer/15549049),
+use a monitored support account or a Google Group you manage and update developer
+contact details separately. Changing the support address does not transfer project
+ownership or verify the app. Public Gmail IMAP/SMTP access requires
+[restricted scope verification](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol)
+for `https://mail.google.com/`. Check security assessment requirements with Google.
 
 **Slack.** Create a Slack app, turn on **PKCE** under OAuth & Permissions, add the
 redirect URL `https://bycoda.codes/oauth/slack/` (a static page that forwards the sign-in code to `http://localhost:47213/callback` on your device) and add these **user token** scopes:
@@ -195,14 +247,17 @@ app so other workspaces can install it.
 
 Open Inbox > **Mail** or **Slack** to read recent conversations. In **Mail**,
 choose **All mail accounts** or a single mailbox above the list. Each scope keeps
-its own search and selected conversation.
+its own search and selected conversation. Mail rows show participants above the
+subject and preview. In the combined list, check the mailbox below the preview
+before opening a message. Replies use that mailbox.
 
 Mail displays formatted content when the message includes it. Embedded images can
-appear in the body. Remote images stay blocked. Open **Plain text** to view the
-text version.
+appear in the body. Remote images stay blocked. When the plain version contains
+different text, open **Plain text** to read it.
 
 Choose **New message** and pick a sending account, or open a conversation to reply
-from its mailbox. The new-message editor has a larger writing area with headings,
+from its mailbox. Check **From** above the reply before sending. Use **Cc · Bcc**
+to add copy recipients. The new-message editor has a larger writing area with headings,
 quotes, underline, strikethrough, undo and redo. Use the editor to format text,
 add links, attach files or insert images in the body. You can add up to 10 files
 or inline images with a combined limit of 10 MiB. Send with **Send** or Ctrl/Cmd+Enter.

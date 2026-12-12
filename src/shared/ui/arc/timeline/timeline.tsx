@@ -362,7 +362,7 @@ function TimelineRow({
               animate={{ rotate: expanded ? 180 : 0 }}
               transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}
             >
-              <ChevronDown size={16} strokeWidth={1.75} />
+              <ChevronDown size={16} strokeWidth={1.5} />
             </motion.span>
           )}
         </Trigger>

@@ -98,7 +98,7 @@ it("uses the reprompt role and leaves it unchanged by dialog model changes", asy
     undefined,
     expect.any(Function),
   );
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Rewritten prompt");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Reprompt");
   const change = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === "Change model",
   )!;

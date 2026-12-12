@@ -9,6 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { Button } from "../../../../shared/ui/Button";
+import { Badge } from "../../../../shared/ui/Badge";
 import { InlineMessage } from "../../../../shared/ui/InlineError";
 import { LiveText } from "../../../../shared/ui/LiveText";
 import { motionAttributes } from "../../../../shared/ui/Motion";
@@ -17,6 +18,7 @@ import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
 import { OverflowTooltip, Tooltip } from "../../../../shared/ui/Tooltip";
 import {
+  CheckList,
   Globe,
   Maximize2,
   MessageMultiple,
@@ -30,7 +32,7 @@ import {
   TriangleAlert,
   X,
 } from "../../../../shared/ui/icons";
-import { t } from "../../../../shared/i18n";
+import { formatNumber, t } from "../../../../shared/i18n";
 import { truncateGraphemes } from "../../../../shared/lib/text/truncate";
 import type { VoiceToolActivityEntry } from "../../model/voiceToolActivity";
 import { VoiceActionsButton, VoiceToolActivityPanel } from "../VoiceToolActivityPanel";
@@ -103,6 +105,7 @@ export type VoiceCompanionViewProps = {
   voiceWork?: ReactNode;
   /** Whether `voiceWork` lists any rows. */
   hasWork?: boolean;
+  activeWorkCount?: number;
   chatTurns: readonly VoiceChatTurn[];
   error: string;
   speechLossNotice?: string;
@@ -189,6 +192,35 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
     false,
   );
   const detailsId = useId();
+  const workSummary =
+    canShowDrawers && p.activeWorkCount ? (
+      <Button
+        ref={actionsToggle}
+        label={p.compact ? `${t("Work")} ${formatNumber(p.activeWorkCount)}` : undefined}
+        tooltip={p.compact ? t("Work") : undefined}
+        startIcon={p.compact ? <CheckList className="icon-sm" /> : undefined}
+        touchTarget="control"
+        variant="secondary"
+        aria-expanded={details?.tab === "actions" && !p.compact}
+        aria-controls={p.fullScreen ? detailsId : undefined}
+        onClick={() => {
+          if (p.compact) {
+            p.onToggleCompact();
+            showDetails("actions");
+          } else {
+            toggleDetails("actions");
+          }
+        }}
+      >
+        {p.compact ? (
+          formatNumber(p.activeWorkCount)
+        ) : (
+          <>
+            {t("Work")} <Badge size="xs">{formatNumber(p.activeWorkCount)}</Badge>
+          </>
+        )}
+      </Button>
+    ) : null;
   const workPanelId = useId();
   const workPanelShown = p.showWorkPanel ?? Boolean(p.workPanel);
   const artwork = callArtworkState(p.status, p.visualState);
@@ -330,6 +362,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
         )}
         {p.compact ? (
           <>
+            {workSummary}
             <Button
               touchTarget="control"
               iconOnly
@@ -385,16 +418,19 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
                 entries={p.toolActivities}
                 onStopWaiting={p.onStopWaiting}
               />
-            ) : p.toolActivities.length || p.hasWork ? (
-              <VoiceActionsButton
-                ref={actionsToggle}
-                touchTarget="control"
-                entries={p.toolActivities}
-                aria-expanded={details?.tab === "actions"}
-                aria-controls={p.fullScreen ? detailsId : undefined}
-                onClick={() => toggleDetails("actions")}
-              />
-            ) : null}
+            ) : (
+              (workSummary ??
+              (p.toolActivities.length || p.hasWork ? (
+                <VoiceActionsButton
+                  ref={actionsToggle}
+                  touchTarget="control"
+                  entries={p.toolActivities}
+                  aria-expanded={details?.tab === "actions"}
+                  aria-controls={p.fullScreen ? detailsId : undefined}
+                  onClick={() => toggleDetails("actions")}
+                />
+              ) : null))
+            )}
             <VoiceCompanionMoreMenu
               compact={false}
               live={live}

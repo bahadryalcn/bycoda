@@ -155,17 +155,17 @@ export function statusBadgeTone(status: BadgeStatus): BadgeTone {
 export function StatusGlyph({ status, size = "xs" }: { status: BadgeStatus; size?: "xs" | "sm" }) {
   switch (status) {
     case "failed":
-      return <CircleX strokeWidth={1.75} />;
+      return <CircleX strokeWidth={1.5} />;
     case "running":
       return <Spinner size={size} />;
     case "retrying":
-      return <RotateCcw strokeWidth={1.75} />;
+      return <RotateCcw strokeWidth={1.5} />;
     case "done":
-      return <Check strokeWidth={1.75} />;
+      return <Check strokeWidth={1.5} />;
     case "queued":
-      return <Clock strokeWidth={1.75} />;
+      return <Clock strokeWidth={1.5} />;
     case "warning":
-      return <CircleAlert strokeWidth={1.75} />;
+      return <CircleAlert strokeWidth={1.5} />;
   }
 }
 

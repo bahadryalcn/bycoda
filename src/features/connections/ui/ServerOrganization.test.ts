@@ -3,7 +3,13 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ServerOrganization } from "./ServerOrganization";
-import { updateServerMetadata, type ServerRecord } from "../model/serverInventory";
+import {
+  ServerGroupPicker,
+  ServerTagPicker,
+  serverGroups,
+  serverTags,
+} from "./ServerQuickOrganize";
+import type { ServerRecord } from "../model/serverInventory";
 
 vi.mock("../model/serverInventory", () => ({ updateServerMetadata: vi.fn() }));
 const server: ServerRecord = {
@@ -11,7 +17,7 @@ const server: ServerRecord = {
   name: "Server",
   kind: "ssh",
   sshEndpoint: { host: "server.invalid", user: "owner", port: 22 },
-  metadata: { tags: [], favorite: false },
+  metadata: { group: "Web", tags: ["prod"], favorite: false },
 };
 let root: Root, container: HTMLDivElement;
 beforeEach(() => {
@@ -26,72 +32,112 @@ afterEach(async () => {
   container.remove();
   vi.unstubAllGlobals();
 });
-const input = (value: string) =>
+const type = (value: string) =>
   act(async () => {
     const field = container.querySelector("input")!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, value);
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
-const leave = () =>
+const enter = () =>
   act(async () => {
-    container.querySelector("input")!.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    container
+      .querySelector("input")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
+const button = (label: string) =>
+  [...container.querySelectorAll("button")].find(
+    (entry) => entry.textContent?.includes(label) || entry.getAttribute("aria-label") === label,
+  )!;
 
-it("saves metadata when a field is left, once per change, and reports a failed write", async () => {
-  let finish!: () => void;
-  vi.mocked(updateServerMetadata).mockImplementation(
+it("collects sorted, unique groups and tags across the inventory", () => {
+  const other = { ...server, metadata: { group: "Api", tags: ["prod", "db"], favorite: false } };
+  const bare = { ...server, metadata: { tags: [], favorite: false } };
+  expect(serverGroups([server, other, bare])).toEqual(["Api", "Web"]);
+  expect(serverTags([server, other, bare])).toEqual(["db", "prod"]);
+});
+
+it("shows the group and tags as chips that open their pickers", async () => {
+  const onOrganize = vi.fn();
+  await act(async () =>
+    root.render(createElement(ServerOrganization, { server, organizing: "tags", onOrganize })),
+  );
+  const group = container.querySelector<HTMLButtonElement>(
+    '[data-server-organize-trigger="group"]',
+  )!;
+  const tags = container.querySelector<HTMLButtonElement>('[data-server-organize-trigger="tags"]')!;
+  expect(group.textContent).toContain("Web");
+  expect(tags.textContent).toContain("prod");
+  expect(tags.getAttribute("aria-expanded")).toBe("true");
+  expect(group.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => group.click());
+  expect(onOrganize).toHaveBeenCalledWith("group", group);
+});
+
+it("offers an empty server a clear first group and tag", async () => {
+  await act(async () =>
+    root.render(
+      createElement(ServerOrganization, {
+        server: { ...server, metadata: { tags: [], favorite: false } },
+        onOrganize: vi.fn(),
+      }),
+    ),
+  );
+  expect(container.textContent).toContain("Not in a group");
+  expect(container.textContent).toContain("Add a tag");
+});
+
+it("reuses an existing group for a typed match and closes only after the save", async () => {
+  let release!: () => void;
+  const save = vi.fn(
     () =>
       new Promise<void>((resolve) => {
-        finish = resolve;
+        release = resolve;
       }),
   );
-  await act(async () => root.render(createElement(ServerOrganization, { server, expanded: true })));
-  expect(container.querySelector('button[type="submit"]')).toBeNull();
-  // Leaving an untouched field writes nothing.
-  await leave();
-  expect(updateServerMetadata).not.toHaveBeenCalled();
-  await input("Production");
-  await leave();
-  expect(updateServerMetadata).toHaveBeenCalledTimes(1);
-  expect(updateServerMetadata).toHaveBeenCalledWith("server-1", {
-    group: "Production",
-  });
-  await act(async () => finish());
-  // The saved value stays while the inventory has not reloaded yet (the prop is unchanged).
-  expect(container.querySelector("input")?.value).toBe("Production");
-  // The acknowledged value is not written again.
-  await leave();
-  expect(container.querySelector("input")?.value).toBe("Production");
-  expect(updateServerMetadata).toHaveBeenCalledTimes(1);
-  vi.mocked(updateServerMetadata).mockRejectedValue(new Error("write failed"));
-  await input("Edited draft");
-  await leave();
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-    "Couldn’t save server organization.",
+  const onDone = vi.fn();
+  await act(async () =>
+    root.render(createElement(ServerGroupPicker, { server, groups: ["Api", "Web"], save, onDone })),
   );
-  expect(container.querySelector("input")?.value).toBe("Edited draft");
+  await type("  api ");
+  expect(button("New group")).toBeUndefined();
+  await enter();
+  await enter();
+  expect(save).toHaveBeenCalledExactlyOnceWith({ group: "Api" });
+  expect(onDone).not.toHaveBeenCalled();
+  await act(async () => release());
+  expect(onDone).toHaveBeenCalledOnce();
 });
 
-it("saves the favorite flag as soon as it flips", async () => {
-  vi.mocked(updateServerMetadata).mockResolvedValue(undefined);
-  await act(async () => root.render(createElement(ServerOrganization, { server, expanded: true })));
+it("closes without writing when the current group is picked and reports a failed write", async () => {
+  const save = vi.fn().mockRejectedValueOnce(new Error("locked"));
+  const onDone = vi.fn();
   await act(async () =>
-    container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
+    root.render(createElement(ServerGroupPicker, { server, groups: ["Api", "Web"], save, onDone })),
   );
-  expect(updateServerMetadata).toHaveBeenCalledWith("server-1", {
-    favorite: true,
-  });
+  await act(async () => button("Web").click());
+  expect(save).not.toHaveBeenCalled();
+  expect(onDone).toHaveBeenCalledOnce();
+  await act(async () => button("Api").click());
+  expect(save).toHaveBeenCalledWith({ group: "Api" });
+  expect(container.textContent).toContain("Couldn’t save server organization.");
+  expect(onDone).toHaveBeenCalledOnce();
 });
 
-it("adopts a favorite changed elsewhere and does not write it back stale", async () => {
-  vi.mocked(updateServerMetadata).mockResolvedValue(undefined);
-  await act(async () => root.render(createElement(ServerOrganization, { server, expanded: true })));
-  const changed = { ...server, metadata: { ...server.metadata, favorite: true } };
+it("adds a typed tag once, matching an existing tag's spelling, and reports a failed write", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
   await act(async () =>
-    root.render(createElement(ServerOrganization, { server: changed, expanded: true })),
+    root.render(createElement(ServerTagPicker, { server, tags: ["DB", "prod"], save })),
   );
-  expect(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(true);
-  await input("prod");
-  await leave();
-  expect(updateServerMetadata).toHaveBeenCalledWith("server-1", { group: "prod" });
+  await type("db");
+  await enter();
+  expect(save).toHaveBeenLastCalledWith({ tags: ["prod", "DB"] });
+  await type("prod");
+  await enter();
+  expect(save).toHaveBeenCalledTimes(1);
+  save.mockRejectedValueOnce(new Error("locked"));
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[data-server-tag-option="prod"]')!.click(),
+  );
+  expect(save).toHaveBeenLastCalledWith({ tags: ["DB"] });
+  expect(container.textContent).toContain("Couldn’t save server organization.");
 });

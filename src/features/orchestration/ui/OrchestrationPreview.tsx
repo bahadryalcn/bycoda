@@ -285,7 +285,7 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
           {planning ? (
             <Spinner size="md" />
           ) : (
-            <MessageMultiple className="icon-md" strokeWidth={1.75} />
+            <MessageMultiple className="icon-md" strokeWidth={1.5} />
           )}
         </Text>
         <div className="min-w-0 flex-1">
@@ -319,7 +319,7 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
               disabledReason={confirmReason}
               loading={starting}
               loadingLabel={t("Starting…")}
-              startIcon={<Play className="icon-xs" strokeWidth={1.75} />}
+              startIcon={<Play className="icon-xs" strokeWidth={1.5} />}
               onClick={() => void perform(() => actions!.confirm(proposal.leadId, block.id))}
             >
               {t("Confirm & start")}

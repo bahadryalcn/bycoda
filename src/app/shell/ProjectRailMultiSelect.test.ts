@@ -29,7 +29,7 @@ vi.mock("../../features/projects/model/projectData", () => ({
   projectSessionCount: vi.fn(async () => 0),
 }));
 
-it("collapses Groups and Projects independently and restores their saved state", async () => {
+it("collapses unified Projects (including groups) and restores its saved state", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   saveProjectGroups([{ id: "team", name: "Team", collapsed: false }]);
@@ -56,11 +56,8 @@ it("collapses Groups and Projects independently and restores their saved state",
     toggle(label).closest("[data-section-label]")!.nextElementSibling as HTMLElement;
   try {
     await render();
-    expect(toggle("Groups").getAttribute("aria-expanded")).toBe("true");
     expect(toggle("Projects").getAttribute("aria-expanded")).toBe("true");
-    act(() => toggle("Groups").click());
-    expect(body("Groups").hidden).toBe(true);
-    expect(body("Projects").hidden).toBe(false);
+    expect(body("Projects").querySelector('[data-project-group="team"]')).not.toBeNull();
     act(() => toggle("Projects").click());
     expect(body("Projects").hidden).toBe(true);
     expect(toggle("Projects").getAttribute("aria-expanded")).toBe("false");
@@ -73,10 +70,6 @@ it("collapses Groups and Projects independently and restores their saved state",
     act(() => root.unmount());
     root = createRoot(container);
     await render();
-    expect(body("Groups").hidden).toBe(true);
-    expect(body("Projects").hidden).toBe(true);
-    act(() => toggle("Groups").click());
-    expect(body("Groups").hidden).toBe(false);
     expect(body("Projects").hidden).toBe(true);
     act(() => toggle("Projects").click());
     expect(body("Projects").hidden).toBe(false);

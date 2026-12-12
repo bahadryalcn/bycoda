@@ -57,9 +57,9 @@ owns account setup.
   nested messages closed and limits the parser's total work, or one mail can end the app.
   Text conversion must stay linear in the size of the message. Never hide plain text that
   the HTML may not have.
-- `email/previews.rs` keeps list previews per account, UIDVALIDITY and UID, for the last
-  load only. `messagingLockPurge.ts`, loaded at startup, clears it with the renderer
-  caches. A load that started before a clear must never save its previews.
+- `email/previews.rs` keys headers and previews by account revision, UIDVALIDITY and UID.
+  `idle.rs` watches active mailboxes. `snapshots.rs` encrypts lists and opened pages.
+  Late reads must never undo a `messagingLockPurge.ts` purge.
 - `threadMessageItems.tsx` limits link and attachment elements; the rest stays text.
 - `useMessageThreads` gets every account plus the shown provider; a partial account list
   would drop the other services' caches. Each account loads on its own. Search, filter and selection are kept per service.
@@ -70,8 +70,9 @@ owns account setup.
   an opaque `earlier` cursor each provider validates before it reaches a URL or command; the
   cursor comes back as `before`. A refresh merges the newest page into the loaded messages
   (`threadMessages.ts`) and never drops opened earlier pages or a sent reply; only an
-  explicit reload starts over. The timeline is `MessageTimeline windowed`; keep the
-  follow-the-end, earlier-page anchor and focus handling in `MessageThreadView` in step.
+  explicit reload starts over. Chat uses `MessageTimeline windowed`. Mail uses
+  `MailReader` with the same windowing hook and opens tall messages at the sender.
+  Keep scroll anchoring and focus handling in `MessageThreadView` in step.
 - Renderer caches (`model/messagingCache.ts`) belong to an account. Removing, saving or
   re-identifying an account, or a group lock engaging, drops its entries; a read that
   finishes after its account was dropped is discarded, never cached or shown.

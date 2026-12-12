@@ -89,9 +89,9 @@ export function SurfaceThemeToggle({
       onClick={onToggle}
     >
       {isDark ? (
-        <Sun className="icon-sm" strokeWidth={1.75} />
+        <Sun className="icon-sm" strokeWidth={1.5} />
       ) : (
-        <Moon className="icon-sm" strokeWidth={1.75} />
+        <Moon className="icon-sm" strokeWidth={1.5} />
       )}
     </Button>
   );

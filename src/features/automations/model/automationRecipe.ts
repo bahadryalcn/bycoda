@@ -6,6 +6,8 @@ import type {
   RecipeInstanceConfig,
 } from "../../../shared/model/host-contracts/automations";
 
+export { recipeStepTitle } from "../../../shared/model/automationTitles";
+
 export type {
   Recipe,
   RecipeInstance,
@@ -25,6 +27,7 @@ type RecipeSource = Omit<RecipeInstanceConfig, "maxRunMinutes" | "modelSettings"
 export function recipeConfigOf(source: RecipeSource): RecipeInstanceConfig {
   return {
     projectId: source.projectId,
+    ...(source.attachments === undefined ? {} : { attachments: source.attachments }),
     harness: source.harness,
     ...(source.providerAccountId ? { providerAccountId: source.providerAccountId } : {}),
     model: source.model,
@@ -60,6 +63,7 @@ export function recipeFromTask(
     HostTask,
     | "title"
     | "request"
+    | "attachments"
     | "prompt"
     | "projectId"
     | "harness"
@@ -84,6 +88,7 @@ export function recipeFromTask(
           kind: "task",
           title: truncateGraphemes(task.title.trim() || "Task", 200),
           request: task.request?.trim() || task.prompt,
+          ...(task.attachments?.length ? { attachments: task.attachments } : {}),
         },
       ],
     },

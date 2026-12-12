@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ComponentProps } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import {
   AUTOMATIC_SUBAGENTS,
@@ -10,10 +10,6 @@ import {
   encodeAdvisor,
   encodeSubagents,
 } from "../../../shared/model/host-contracts/delegation";
-import type {
-  ModelRoutingItemChoice,
-  ModelRoutingRole,
-} from "../../../shared/model/host-contracts/model-routing";
 import type { WorkExecutor, WorkHelpers } from "../../../shared/model/host-contracts/work-executor";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
@@ -62,10 +58,7 @@ function setHelper(helpers: WorkHelpers, key: string, value: string | undefined)
 }
 
 export type WorkExecutorFieldsProps = {
-  /** Settings job that picks the model: `task.worker`, `automation`, `crew.member`. */
-  routingRole: ModelRoutingRole;
   machine?: Pick<RemoteMachine, "id">;
-  routingSupported: boolean;
   cwd: string;
   /** Provider whose catalog fills the helper model lists. */
   harness: HarnessId;
@@ -76,10 +69,8 @@ export type WorkExecutorFieldsProps = {
   executorIssue?: string;
   /** Whether the chosen crew still exists on this machine and project. */
   onCrewValidityChange?: (valid: boolean) => void;
-  modelChoice: ModelRoutingItemChoice | undefined;
-  onModelChoiceChange: (choice: ModelRoutingItemChoice) => void;
-  /** The caller's own model picker, shown for a fixed choice. */
-  fixedModel: ReactNode;
+  /** Recipe steps can override the model. A top-level automation owns it in its prompt. */
+  model?: Omit<ComponentProps<typeof TaskModelChoiceField>, "machine" | "disabled">;
   helpers: WorkHelpers | undefined;
   onHelpersChange: (helpers: WorkHelpers | undefined) => void;
   /** Hide the executor row where the executor is not a choice (a crew's own member). */
@@ -105,7 +96,7 @@ export function WorkExecutorFields(props: WorkExecutorFieldsProps) {
   const helpersMode = helpers?.mode ?? "settings";
   return (
     <div className="work-executor">
-      {props.hideExecutor ? null : (
+      {props.hideExecutor || !crewsOffered ? null : (
         <div className="work-executor-row">
           <Text size="caption" tone="secondary">
             {t("Run with")}
@@ -116,16 +107,12 @@ export function WorkExecutorFields(props: WorkExecutorFieldsProps) {
             value={executorKind}
             options={[
               { value: "agent", label: t("Agent"), disabled },
-              ...(crewsOffered
-                ? [
-                    {
-                      value: "crew",
-                      label: t("Crew"),
-                      disabled: disabled || (!definitions.length && executorKind !== "crew"),
-                    },
-                    { value: "auto", label: t("Auto"), disabled },
-                  ]
-                : []),
+              {
+                value: "crew",
+                label: t("Crew"),
+                disabled: disabled || (!definitions.length && executorKind !== "crew"),
+              },
+              { value: "auto", label: t("Auto"), disabled },
             ]}
             onValueChange={(next) =>
               props.onExecutorChange(
@@ -152,20 +139,15 @@ export function WorkExecutorFields(props: WorkExecutorFieldsProps) {
           ) : null}
         </div>
       )}
-      <div className="work-executor-row">
-        <Text size="caption" tone="secondary">
-          {t("Model")}
-        </Text>
-        <TaskModelChoiceField
-          machine={props.machine}
-          routingRole={props.routingRole}
-          value={props.modelChoice}
-          supported={props.routingSupported}
-          onChange={props.onModelChoiceChange}
-          fixed={props.fixedModel}
-        />
-      </div>
-      <div className="work-executor-row">
+      {props.model && (
+        <div className="work-executor-row">
+          <Text size="caption" tone="secondary">
+            {t("Model")}
+          </Text>
+          <TaskModelChoiceField {...props.model} machine={props.machine} disabled={disabled} />
+        </div>
+      )}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <Text size="caption" tone="secondary">
           {t("Helpers")}
         </Text>
@@ -181,18 +163,18 @@ export function WorkExecutorFields(props: WorkExecutorFieldsProps) {
             props.onHelpersChange(next === "settings" ? undefined : { mode: next as "off" | "use" })
           }
         />
-        {helpersMode === "use" ? (
-          <DelegationLayerRows
-            harness={props.harness}
-            values={helperValues(helpers!)}
-            inherited={{}}
-            override
-            disabled={!!disabled}
-            keys={HELPER_KEYS}
-            onSet={(key, value) => props.onHelpersChange(setHelper(helpers!, key, value))}
-          />
-        ) : null}
       </div>
+      {helpersMode === "use" ? (
+        <DelegationLayerRows
+          harness={props.harness}
+          values={helperValues(helpers!)}
+          inherited={{}}
+          override
+          disabled={!!disabled}
+          keys={HELPER_KEYS}
+          onSet={(key, value) => props.onHelpersChange(setHelper(helpers!, key, value))}
+        />
+      ) : null}
     </div>
   );
 }

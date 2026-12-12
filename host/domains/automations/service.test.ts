@@ -237,6 +237,23 @@ it("rejects revoked authority at canonical Task admission without an orphan Task
   expect(f.provider.send).not.toHaveBeenCalled();
 });
 
+it("stops only the selected occurrence while leaving its schedule intact", async () => {
+  const f = await fixture();
+  const definition = await f.service.save({ automation: f.input }, f.context);
+  const run = await f.service.runNow({ automationId: definition.id }, f.context);
+  await expect(
+    f.service.stopRun({ automationId: definition.id, runId: "wrong" }, f.context),
+  ).rejects.toThrow();
+  const stopped = await f.service.stopRun(
+    { automationId: definition.id, runId: run.id },
+    f.context,
+  );
+  expect(stopped.id).toBe(run.id);
+  expect((await f.automations.list()).find((row) => row.id === definition.id)?.enabled).toBe(
+    definition.enabled,
+  );
+});
+
 it("acknowledges one linked queued Task without creating a session or launching a provider", async () => {
   const f = await fixture();
   const definition = await f.service.save({ automation: f.input }, f.context);

@@ -34,7 +34,9 @@ for (const [theme, width] of [
   });
 }
 
-test("Decision models privacy row shows the consequence and one loading line", async ({ page }) => {
+test("Decision models privacy row shows the consequence and one loading skeleton", async ({
+  page,
+}) => {
   await page.goto(url("ready", "dark"));
   const group = page.getByRole("region", { name: "Task routing" });
   await expect(
@@ -44,7 +46,7 @@ test("Decision models privacy row shows the consequence and one loading line", a
   await expect(group.getByRole("button", { name: "Customize" })).toBeVisible();
   await page.goto(url("loading", "dark"));
   await expect(
-    page.getByRole("region", { name: "Task routing" }).getByText("Loading…"),
+    page.getByRole("region", { name: "Task routing" }).getByRole("status", { name: "Loading…" }),
   ).toHaveCount(1);
 });
 

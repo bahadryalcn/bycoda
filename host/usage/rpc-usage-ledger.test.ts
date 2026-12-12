@@ -302,6 +302,21 @@ describe("usage RPC wiring, account styles/kinds, and ledger query", () => {
     expect(info.capabilities).toContain("usage.sessions.read");
   });
 
+  it("serves persisted rollups first and coalesces the follow-up with the same scan", async () => {
+    const { store } = await setupProfilesFixture();
+    await store.db
+      .prepare("INSERT OR REPLACE INTO usage_ledger_meta (key,value) VALUES ('last_indexed_at',?)")
+      .run(String(Date.now() - 60000));
+    const deps = { engine: { store } } as never;
+    const params = { sinceMs: Date.now() - 86400000, includeSessions: false };
+    const first = makeRpcRequest(HOST_USAGE_LEDGER_QUERY_METHOD, params);
+    await handleUsageRpc(deps, first);
+    const second = makeRpcRequest(HOST_USAGE_LEDGER_QUERY_METHOD, params);
+    await handleUsageRpc(deps, second);
+    expect((first.result as UsageLedgerQueryResult).coverage).toMatchObject({ refreshing: true });
+    expect((second.result as UsageLedgerQueryResult).rollups.length).toBeGreaterThanOrEqual(3);
+  });
+
   it("bounds wait time on ensureUsageLedgerFresh while allowing the background scan to finish", async () => {
     const { store } = await setupProfilesFixture();
     const deps = { engine: { store } } as never;

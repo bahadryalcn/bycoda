@@ -316,7 +316,7 @@ export function InlineMoreAction({ expanded, onOpen, reveal, ...props }: InlineM
       aria-expanded={expanded}
       onClick={(event) => onOpen(event.currentTarget)}
     >
-      <MoreHorizontal className="icon-sm" strokeWidth={1.75} aria-hidden />
+      <MoreHorizontal className="icon-sm" strokeWidth={1.5} aria-hidden />
     </InlineAction>
   );
 }

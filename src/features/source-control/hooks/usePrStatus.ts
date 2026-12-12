@@ -34,7 +34,10 @@ export function usePrStatus(cwd: string, branch: string | null | undefined, enab
   const client = useQueryClient();
   return {
     pr,
-    loading: wanted && (support === "pending" || (active && query.isPending)),
+    // A cached empty answer must not enable Create PR while the branch is being rechecked.
+    loading:
+      wanted &&
+      (support === "pending" || (active && (query.isPending || (!snapshot && query.isFetching)))),
     unsupported: wanted && support === "unsupported",
     // A failed refresh keeps the pull request it already found on screen.
     error: active && query.error && !snapshot ? pullRequestErrorMessage(query.error, t) : null,
@@ -42,7 +45,10 @@ export function usePrStatus(cwd: string, branch: string | null | undefined, enab
       if (!active) return;
       // A lookup already running may predate the push or pull request this reload follows.
       void client
-        .cancelQueries({ queryKey: pullRequestKeys.part(cwd, "forBranch") })
+        .cancelQueries({
+          queryKey: [...pullRequestKeys.part(cwd, "forBranch"), branch],
+          exact: true,
+        })
         .then(() => refetch())
         .catch(() => {});
     },

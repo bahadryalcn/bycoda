@@ -9,7 +9,7 @@ import { Button } from "../../../shared/ui/Button";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Heading } from "../../../shared/ui/Heading";
 import { Popover } from "../../../shared/ui/Popover";
-import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { OnboardingAgentsSkeleton } from "./OnboardingAgentsSkeleton";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Switch } from "../../../shared/ui/Switch";
 import {
@@ -24,7 +24,7 @@ import {
 } from "react";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { t, useLocale } from "../../../shared/i18n";
-import { Modal } from "../../../shared/ui/Modal";
+import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { ExternalLink, MoreHorizontal, Plus, RefreshCw } from "../../../shared/ui/icons";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { supportsHarnessLogin } from "../../../integrations/harness/core/authSupport";
@@ -213,7 +213,7 @@ export function OnboardingAgents({
       <div className="onboarding-scroll">
         {checking && listed.length === 0 ? (
           // The skeleton and the single live line below are the only scanning indicators.
-          <SkeletonList rows={3} framed leading="icon" trailing="badge" seed={2} />
+          <OnboardingAgentsSkeleton />
         ) : null}
         {probed && listed.length === 0 ? (
           <div className="onboarding-provider-empty">
@@ -422,7 +422,32 @@ export function OnboardingAgents({
         ) : null}
       </div>
       {adding ? (
-        <Modal title={t("Add provider")} size="sm" onClose={closeAdd}>
+        <Modal
+          title={t("Add provider")}
+          size="sm"
+          onClose={closeAdd}
+          footer={
+            !candidate || candidate === "acp" ? (
+              <ModalActions>
+                <Button variant="ghost" type="button" onClick={closeAdd}>
+                  {t("Cancel")}
+                </Button>
+                {candidate === "acp" ? (
+                  <Button
+                    variant="primary"
+                    type="button"
+                    onClick={() => {
+                      added("acp");
+                      setCustom(true);
+                    }}
+                  >
+                    {t("Configure")}
+                  </Button>
+                ) : null}
+              </ModalActions>
+            ) : undefined
+          }
+        >
           <div className="onboarding-provider-add">
             <div className="onboarding-provider-select">
               <Text as="span" size="caption" tone="secondary">
@@ -464,16 +489,7 @@ export function OnboardingAgents({
                   </Button>
                 ) : null}
               </>
-            ) : candidate === "acp" ? (
-              <Button
-                onClick={() => {
-                  added("acp");
-                  setCustom(true);
-                }}
-              >
-                {t("Configure")}
-              </Button>
-            ) : (
+            ) : candidate === "acp" ? null : (
               <Text as="p" size="caption" tone="secondary" leading="normal">
                 {t("Choose a provider, then select its CLI executable or enter its path.")}
               </Text>
@@ -486,18 +502,27 @@ export function OnboardingAgents({
           title={t("Set up {p0}", { p0: HARNESS_TITLE[setup] })}
           size="sm"
           onClose={() => setSetup(null)}
+          footer={
+            <ModalActions>
+              <Button variant="primary" type="button" onClick={() => setSetup(null)}>
+                {t("Done")}
+              </Button>
+            </ModalActions>
+          }
         >
-          <p>
-            {t(
-              "Run this in a terminal on the computer running your sessions, then refresh agent status.",
-            )}
-          </p>
-          <Code className="select-text break-words">{SETUP_COMMANDS[setup]}</Code>
-          <p>
-            {t(
-              "Your provider manages its own credentials. Existing accounts are reused when you start a conversation.",
-            )}
-          </p>
+          <div className="flex flex-col gap-3">
+            <Text as="p" size="body" tone="secondary" leading="normal">
+              {t(
+                "Run this in a terminal on the computer running your sessions, then refresh agent status.",
+              )}
+            </Text>
+            <Code className="select-text break-words">{SETUP_COMMANDS[setup]}</Code>
+            <Text as="p" size="body" tone="secondary" leading="normal">
+              {t(
+                "Your provider manages its own credentials. Existing accounts are reused when you start a conversation.",
+              )}
+            </Text>
+          </div>
         </Modal>
       ) : null}
       {custom ? (

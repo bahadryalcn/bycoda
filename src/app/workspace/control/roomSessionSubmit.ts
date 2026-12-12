@@ -59,6 +59,7 @@ export async function submitRoomSession(
   room: RoomTarget | undefined,
   authorize: (preflight?: boolean) => Promise<boolean>,
   open?: (sessionId: string) => Promise<boolean>,
+  follow?: (sessionId: string, projectPath: string) => Promise<void>,
 ) {
   const { requestId, sessionId, text } = input;
   if (
@@ -104,6 +105,11 @@ export async function submitRoomSession(
   await roomAdmission(target, authorize).catch((cause: unknown) => {
     throw new AppRequestUnknownError({ cause });
   });
+  // The receipt is final. A slow or failed follow must not hold it or trigger another send.
+  if (follow && !alreadyRecorded)
+    void follow(sessionId, target.projectCwd).catch((error) =>
+      console.warn("Host session follow failed", error),
+    );
   return {
     action: "workspace.sessions.submit",
     status: "accepted",

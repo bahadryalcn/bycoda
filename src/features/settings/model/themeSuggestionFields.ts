@@ -126,6 +126,9 @@ export const THEME_FIELD_SPECS = {
     // Generated themes can choose auto or strong; applying preserves a stronger stored choice.
     accentReadability: choice(["auto", "strong"] as const),
     glassBlur: numberOrChoice(RANGES.glassBlur.min, RANGES.glassBlur.max, ["theme"] as const),
+    glassOpacity: numberOrChoice(RANGES.glassOpacity.min, RANGES.glassOpacity.max, [
+      "theme",
+    ] as const),
     diffPalette: choice(CHOICES.diffPalette),
     rowDensity: choice(CHOICES.rowDensity),
     showModel: flag,

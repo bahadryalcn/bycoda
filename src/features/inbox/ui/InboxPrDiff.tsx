@@ -61,7 +61,7 @@ export function InboxPrDiff({
   return (
     <div className="flex min-w-0 flex-col gap-2" data-inbox-code>
       {contextControl || files.length > 6 ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2" aria-label={t("Code")}>
+        <section className="flex min-w-0 flex-wrap items-center gap-2" aria-label={t("Code")}>
           {contextControl}
           {files.length > 6 ? (
             <div className="min-w-0 flex-1 basis-56">
@@ -83,7 +83,7 @@ export function InboxPrDiff({
               />
             </div>
           ) : null}
-        </div>
+        </section>
       ) : null}
       <UnifiedDiffView
         files={files}

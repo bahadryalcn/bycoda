@@ -235,4 +235,16 @@ describe("echoed JSON quotes", () => {
     expect(unwrapEchoedQuotes('Say "hello"', "Merhaba de")).toBe('Say "hello"');
     expect(unwrapEchoedQuotes("partial ", "kısmi")).toBe("partial ");
   });
+
+  it("unescapes JSON-escaped inner quotes when the source had plain quotes", () => {
+    expect(
+      unwrapEchoedQuotes(
+        'kapatıp \\"devam\\" de, ya da \\"40828\\" yaz',
+        'kapatıp "devam" de, ya da "40828" yaz',
+      ),
+    ).toBe('kapatıp "devam" de, ya da "40828" yaz');
+    expect(unwrapEchoedQuotes('const s = "\\"hi\\"";', 'const s = "\\"hi\\"";')).toBe(
+      'const s = "\\"hi\\"";',
+    );
+  });
 });

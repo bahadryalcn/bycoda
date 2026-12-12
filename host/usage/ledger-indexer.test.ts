@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { USAGE_LEDGER_RETENTION_DAYS } from "../../src/shared/model/host-contracts/usage-ledger";
 import { StoreDatabase } from "../store-db";
 import { indexCliLogsIncremental, type CliAccountRoot } from "./ledger-indexer";
@@ -61,6 +61,18 @@ describe("incremental CLI usage indexer", () => {
   function account(provider: CliAccountRoot["provider"]): CliAccountRoot {
     return { provider, roots: [root, root], accountId: "work", kind: "work", label: "Work" };
   }
+
+  it("reads checkpoints in bounded batches instead of one database scope per file", async () => {
+    await Promise.all(
+      Array.from({ length: 70 }, (_, i) => writeFile(join(root, i + ".jsonl"), "")),
+    );
+    await indexCliLogsIncremental(db, [account("codex")], now);
+    const prepare = vi.spyOn(db, "prepare");
+    expect((await indexCliLogsIncremental(db, [account("codex")], now)).filesScanned).toBe(0);
+    expect(
+      prepare.mock.calls.filter(([sql]) => /FROM usage_scan_checkpoints/.test(sql)).length,
+    ).toBeLessThanOrEqual(2);
+  });
 
   it("skips unchanged logs and resumes Codex with byte offsets and parser carry", async () => {
     const path = join(root, "codex-session.jsonl");

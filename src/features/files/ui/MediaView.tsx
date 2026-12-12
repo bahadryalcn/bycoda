@@ -1,5 +1,7 @@
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -294,14 +296,14 @@ export function MediaView({
             <div className="mt-2 flex justify-center gap-2">
               <Button
                 variant="primary"
-                startIcon={<Play className="icon-sm" />}
+                startIcon={<Play className="icon-sm" strokeWidth={1.5} />}
                 onClick={() => setChosen({ path, mode: "stream" })}
               >
                 {t("Play")}
               </Button>
               <Button
                 variant="ghost"
-                startIcon={<Download className="icon-sm" />}
+                startIcon={<Download className="icon-sm" strokeWidth={1.5} />}
                 onClick={() => setChosen({ path, mode: "download" })}
               >
                 {t("Download")}
@@ -313,12 +315,20 @@ export function MediaView({
             title={t("Opening cancelled")}
             onRetry={() => setRetry((value) => value + 1)}
           />
-        ) : (
+        ) : transferable || (typeof state.total === "number" && state.total > 0) ? (
           <FileTransferProgress
             label={t("Loading…")}
             received={state.received}
             total={state.total}
             onCancel={transferable ? cancelTransfer : undefined}
+          />
+        ) : isVideo ? (
+          <LoadingText />
+        ) : (
+          <Skeleton
+            label={t("Loading…")}
+            className="w-full max-w-xl"
+            placeholder={<SkeletonBar shape="pill" width="100%" height="3.375rem" />}
           />
         )}
       </div>

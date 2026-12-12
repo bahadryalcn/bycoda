@@ -14,7 +14,7 @@ test("commit generation notice fits the narrow Changes panel and closes from the
     await page.goto(`/tests/browser/source-control/git-generation.html?notice&${variant}`);
     const notice = page
       .getByRole("status")
-      .filter({ hasText: /Review the message|AI message ready/ });
+      .filter({ hasText: /Review the message|Generated commit message/ });
     const dismiss = page.getByRole("button", { name: "Dismiss notice" });
     const draft = page.getByRole("textbox", { name: "Commit message" });
     for (const theme of ["dark", "light"]) {
@@ -40,6 +40,74 @@ test("commit generation notice fits the narrow Changes panel and closes from the
     await expect(notice).toHaveCount(0);
     await expect(draft).toHaveValue("Describe the staged changes");
   }
+});
+
+test("the commit wand stays in place and can stop generation", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+  await page.goto("/tests/browser/source-control/git-generation.html?commit&hold");
+  const wand = page.getByRole("button", { name: "Generate commit message" });
+  const before = await wand.boundingBox();
+  await wand.click();
+  const stop = page.getByRole("button", { name: "Stop commit message generation" });
+  await expect(stop).toHaveAttribute("aria-busy", "true");
+  await expect(stop).toBeEnabled();
+  expect(await stop.boundingBox()).toEqual(before);
+  await expect(page.getByText("Generating message…")).toHaveCount(0);
+  await stop.click();
+  await expect(wand).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Commit message" })).toHaveValue(
+    "Keep this commit draft",
+  );
+});
+
+test("a pending model picker can be dismissed without losing the commit draft", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+  await page.goto("/tests/browser/source-control/git-generation.html?commit");
+  const arrow = page.getByRole("button", { name: "Model and settings" });
+  await expect(arrow).toBeVisible();
+  let resume!: () => void;
+  const held = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  await page.route("**/*.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    const before = await arrow.boundingBox();
+    await arrow.click();
+    await expect(arrow).toHaveAttribute("aria-busy", "true");
+    await expect(arrow).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByText("Loading…", { exact: true })).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await arrow.boundingBox()).toEqual(before);
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      for (const width of [1280, 800]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.screenshot({ path: `temp/verification/first-load/model-${theme}-${width}.png` });
+      }
+    }
+    await page.keyboard.press("Escape");
+    await expect(arrow).not.toHaveAttribute("aria-busy", "true");
+    await expect(arrow).toHaveAttribute("aria-expanded", "false");
+    await arrow.click();
+    await expect(arrow).toHaveAttribute("aria-busy", "true");
+    await page.getByRole("textbox", { name: "Commit message" }).click();
+    await expect(arrow).not.toHaveAttribute("aria-busy", "true");
+  } finally {
+    resume();
+  }
+  await arrow.click();
+  await expect(page.getByRole("dialog", { name: "Model and settings" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Commit message" })).toHaveValue(
+    "Keep this commit draft",
+  );
 });
 
 test("commit generation keeps model, effort and speed together beside the wand", async ({

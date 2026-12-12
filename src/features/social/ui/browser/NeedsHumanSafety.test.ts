@@ -195,7 +195,7 @@ it("shows a loading state until the first read returns", async () => {
   const { client, list } = clientWith([]);
   list.mockImplementation(() => new Promise(() => undefined));
   await mount(client);
-  expect(element.textContent).toContain("Loading…");
+  expect(element.querySelector('[role="status"][aria-label="Loading…"]')).not.toBeNull();
   expect(element.textContent).not.toContain("Nothing is waiting for you.");
 });
 

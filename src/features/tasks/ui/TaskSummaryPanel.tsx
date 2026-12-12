@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type Ref } from "react";
-import { useFormat, useT } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Popover } from "../../../shared/ui/Popover";
-import { StatusDot, type StatusDotProps } from "../../../shared/ui/StatusDot";
+import type { StatusDotProps } from "../../../shared/ui/StatusDot";
+import { WorkFilter } from "../public/WorkFilter";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Gauge } from "../../../shared/ui/icons";
@@ -36,10 +37,22 @@ export function useTaskCountsRequest(onOpen: () => void) {
   }, [onOpen]);
 }
 
+export function taskFilterCounts(
+  tasks: readonly BoardTask[],
+  epics: readonly GroupableEpic[],
+  now: number,
+) {
+  return new Map(
+    countFilters.map((filter) => [
+      filter,
+      tasks.filter((task) => matchesTaskCount(task, filter, now)).length +
+        epics.filter((epic) => epicMatchesState(epic, "all", filter)).length,
+    ]),
+  );
+}
+
 export function TaskCountChips({
-  tasks,
-  epics,
-  now,
+  counts,
   selected,
   onSelect,
   incomplete,
@@ -47,9 +60,7 @@ export function TaskCountChips({
   missingUsage,
   focusRef,
 }: {
-  tasks: readonly BoardTask[];
-  epics: readonly GroupableEpic[];
-  now: number;
+  counts: ReadonlyMap<TaskCountFilter, number>;
   selected: TaskCountFilter | null;
   onSelect: (filter: TaskCountFilter) => void;
   incomplete: boolean;
@@ -58,11 +69,8 @@ export function TaskCountChips({
   focusRef: Ref<HTMLElement>;
 }) {
   const t = useT();
-  const { formatNumber } = useFormat();
   const chip = (filter: TaskCountFilter) => {
-    const count =
-      tasks.filter((task) => matchesTaskCount(task, filter, now)).length +
-      epics.filter((epic) => epicMatchesState(epic, "all", filter)).length;
+    const count = counts.get(filter) ?? 0;
     // A zero count is noise: the chip stays only while it is the active filter.
     if (!count && filter !== selected) return null;
     const label =
@@ -71,20 +79,15 @@ export function TaskCountChips({
         : filter === "suggestions"
           ? t("New suggestions")
           : taskGroupLabel(filter);
-    const amount = formatNumber(count);
     return (
-      <Button
+      <WorkFilter
         key={filter}
-        variant="chip"
-        size="sm"
-        pressed={filter === selected}
-        startIcon={<StatusDot tone={countTones[filter]} />}
-        trailing={amount}
-        aria-label={`${label} · ${amount}`}
-        onClick={() => onSelect(filter)}
-      >
-        {label}
-      </Button>
+        label={label}
+        count={count}
+        tone={countTones[filter]}
+        selected={filter === selected}
+        onSelect={() => onSelect(filter)}
+      />
     );
   };
   return (
@@ -125,7 +128,7 @@ function TaskAgentTime({
     : t("Unavailable");
   const label = t("Agent time today");
   // Nothing measured and nothing missing: no chip until there is time to show.
-  if (current.length && !minutes && !partial) return null;
+  if (!minutes && !partial) return null;
   return (
     <>
       <Button
@@ -157,7 +160,7 @@ function TaskAgentTime({
                 <Text as="span" wrap="anywhere">
                   {entry.machineName}
                 </Text>
-                <Text as="span" tone="secondary" size="caption">
+                <Text as="span" tone="muted" size="caption">
                   {entry.stale ? t("Unavailable") : formatAgentMinutes(entry.usedMinutes)}
                 </Text>
               </li>
@@ -167,7 +170,7 @@ function TaskAgentTime({
                 <Text as="span" wrap="anywhere">
                   {name}
                 </Text>
-                <Text as="span" tone="secondary" size="caption">
+                <Text as="span" tone="muted" size="caption">
                   {t("Unavailable")}
                 </Text>
               </li>

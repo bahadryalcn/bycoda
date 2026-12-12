@@ -50,6 +50,15 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(new Date(2026, 10, 16, 15, 0, 0));
 });
 
+test("a tall email opens at the sender and beginning of the body", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 460 });
+  await page.goto(`${fixture}?view=messages&source=email&htmlReader=true`);
+  await page.getByRole("button", { name: /Your order has shipped/ }).click();
+  const card = page.getByRole("article", { name: "Example Store" });
+  await expect(card.locator("header")).toBeInViewport({ ratio: 1 });
+  await expect(card.getByRole("heading", { name: "Your delivery is on its way" })).toBeInViewport();
+});
+
 test("adds another Gmail mailbox without replacing saved accounts", async ({ page }) => {
   await page.goto(`${fixture}?view=settings&tab=email&state=account-setup`);
   const panel = servicePanel(page, "email");
@@ -68,9 +77,64 @@ test("adds another Gmail mailbox without replacing saved accounts", async ({ pag
   await expect(panel.getByText("work@example.com · Outlook")).toBeVisible();
 });
 
-for (const { theme, width } of themeByWidth(widths)) {
+for (const { theme, width } of [...themeByWidth(widths), ...themeByWidth(widths, "dark")]) {
+  test(`Slack workspace and search (${theme}-${width})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${fixture}?view=messages&source=slack&theme=${theme}&state=multi-slack`);
+    const list = page.getByRole("list", { name: "Conversations" });
+    const design = list.getByRole("button", { name: /#design-reviews/ });
+    const launch = list.getByRole("button", { name: /#launch/ });
+    await expect(launch).toBeVisible();
+    await design.click();
+    await expect(page.getByText("🟢 Build passed")).toBeVisible();
+    await capture(page, `slack-workspaces-${theme}-${width}`, false);
+    if (width === 800) await page.getByRole("button", { name: "Back", exact: true }).click();
+    await capture(page, `slack-list-${theme}-${width}`, false);
+    const search = page.getByPlaceholder("Search channels and DMs");
+    await search.fill("launch");
+    await expect(design).toHaveCount(0);
+    await search.clear();
+    await expect(design).toBeVisible();
+    await page.getByRole("button", { name: "Workspace: All workspaces" }).click();
+    await page.getByRole("option", { name: /Studio/ }).click();
+    await expect(launch).toBeVisible();
+    await expect(design).toHaveCount(0);
+  });
   const suffix = `${theme}-${width}`;
 
+  test(`Outlook device sign-in and cancellation (${suffix})`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `${fixture}?view=settings&tab=email&theme=${theme}&state=account-setup&customId=${width === 800}`,
+    );
+    const panel = servicePanel(page, "email");
+    await panel.getByRole("button", { name: "Add account" }).click();
+    await panel.getByRole("button", { name: /Provider: Gmail/ }).click();
+    await page.getByRole("option", { name: /Outlook/ }).click();
+    const address = panel.getByLabel("Email address");
+    await address.fill("new.person@outlook.com");
+    await expect(panel.locator('input[type="password"]')).toHaveCount(0);
+    const signIn = panel.getByRole("button", { name: "Sign in with Microsoft" });
+    await signIn.click();
+    if (width === 800) {
+      const clientId = panel.getByRole("textbox", { name: "Microsoft app client ID" });
+      await expect(panel.getByRole("textbox", { name: "SMTP server" })).toHaveValue(
+        "smtp-mail.outlook.com",
+      );
+      await clientId.fill("12345678-1234-1234-1234-123456789abc");
+      await signIn.click();
+    }
+    await expect(panel.getByText("K7QF2MXP")).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Save and test connection" })).toBeDisabled();
+    await capture(page, `outlook-device-${suffix}`);
+    await panel.getByRole("button", { name: "Cancel", exact: true }).first().click();
+    await expect(signIn).toBeVisible();
+    await expect(address).toHaveValue("new.person@outlook.com");
+  });
+}
+
+for (const { theme, width } of themeByWidth(widths)) {
+  const suffix = `${theme}-${width}`;
   test(`integrations email accounts and form (${suffix})`, async ({ page }) => {
     await openSettings(page, "email", theme, width);
     const panel = servicePanel(page, "email");
@@ -99,12 +163,13 @@ for (const { theme, width } of themeByWidth(widths)) {
     await panel.getByRole("button", { name: "Add workspace" }).click();
     await expect(panel.getByRole("button", { name: "Sign in with Slack" })).toBeVisible();
     await panel.getByRole("switch", { name: "Use a bot token instead" }).click();
+    await panel.getByText("How to get a bot token").click();
     await expect(panel.getByText("channels:read", { exact: false })).toBeVisible();
     await capture(page, `c-slack-${suffix}`);
   });
 
   test(`services list shows every service at once (${suffix})`, async ({ page }) => {
-    // No tab names a service, so every row starts closed.
+    // With no requested service the first enabled row opens by default.
     await openSettings(page, "none", theme, width);
     const services = messageServices(page);
     await expect(services.locator('[data-service="email"]')).toBeVisible();
@@ -256,7 +321,7 @@ for (const { theme, width } of themeByWidth(widths)) {
     }
   }
 
-  test(`messages list and thread (${suffix})`, async ({ page }, testInfo) => {
+  test(`messages list and thread (${suffix})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${fixture}?view=messages&theme=${theme}`, { waitUntil: "domcontentloaded" });
     const list = page.getByRole("list", { name: "Conversations" });
@@ -265,43 +330,22 @@ for (const { theme, width } of themeByWidth(widths)) {
     if (width === 800) await capture(page, `g-messages-list-${suffix}`, false);
     await list.getByRole("button", { name: /Q4 roadmap review/ }).click();
     const thread = page.getByRole("region", { name: "Q4 roadmap review — action items" });
-    // Direct items only (attachment chips are nested list items): five messages plus the
-    // day separators ("Yesterday", "Today") the shared timeline renders as list items.
-    const items = thread.getByRole("list", { name: "Messages" }).locator(":scope > li");
-    await expect(items.filter({ has: page.locator('div[dir="auto"]') })).toHaveCount(5);
-    await expect(items).toHaveCount(7);
+    const messages = thread.getByRole("list", { name: "Messages" });
+    const cards = messages.getByRole("article");
+    await expect(cards).toHaveCount(5);
+    await expect(cards.first()).toHaveAccessibleName("Priya Raman");
+    await expect(cards.first()).toContainText("priya.raman@example.com");
+    await expect(cards.nth(1)).toHaveAccessibleName("You");
+    await expect(cards.last().locator("details")).toHaveCount(0);
+    await expect(
+      cards.last().locator("p").filter({ hasText: "Attached the final deck" }),
+    ).toHaveCount(1);
+    await expect(cards.last()).toContainText("Q4-roadmap-review-final-v3-with-appendix.pdf");
     await expect(page.getByRole("textbox", { name: "Reply" })).toContainText("timeline works");
-    const bubbles = thread.locator('li > div[dir="auto"]');
-    await expect(bubbles).toHaveCount(5);
-    // Both directions wear the shared transcript bubble skin; ownership is alignment.
-    for (const index of [0, 1]) {
-      const appearance = await bubbles.nth(index).evaluate((element) => {
-        const actual = getComputedStyle(element);
-        const probe = document.createElement("div");
-        probe.style.background = "var(--ui-message-bubble)";
-        probe.style.borderRadius = "var(--ui-radius-popup)";
-        element.append(probe);
-        const expected = getComputedStyle(probe);
-        const result = {
-          actual: [actual.backgroundColor, actual.borderEndStartRadius, actual.borderEndEndRadius],
-          expected: [
-            expected.backgroundColor,
-            expected.borderEndStartRadius,
-            expected.borderEndEndRadius,
-          ],
-        };
-        probe.remove();
-        return result;
-      });
-      const message = bubbles.nth(index).locator("xpath=..");
-      if (index === 1) await expect(message).toHaveAttribute("data-own", "true");
-      else await expect(message).not.toHaveAttribute("data-own", /.*/);
-      expect(appearance.actual).toEqual(appearance.expected);
-    }
-    await page.screenshot({
-      path: testInfo.outputPath("message-bubbles.png"),
-      animations: "disabled",
-    });
+    const cardWidths = await cards.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().width),
+    );
+    expect(new Set(cardWidths).size).toBe(1);
     await capture(
       page,
       width === 800 ? `g-messages-detail-${suffix}` : `f-messages-${suffix}`,
@@ -394,6 +438,7 @@ for (const { theme, width } of themeByWidth(widths)) {
     const list = page.getByRole("list", { name: "Conversations" });
     await list.getByRole("button", { name: /Q4 roadmap review/ }).click();
     const reply = page.getByRole("textbox", { name: "Reply" });
+    await expect(page.getByText("From Work · work@example.com", { exact: true })).toBeVisible();
     await expect(reply).toContainText("timeline works");
     await expect(
       page

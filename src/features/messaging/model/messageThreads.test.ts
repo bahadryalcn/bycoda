@@ -11,6 +11,7 @@ import {
   pruneMessageFilters,
   resetThreadSeenForTests,
   threadKey,
+  threadPreview,
   threadUnread,
   toggleListValue,
   DEFAULT_MESSAGE_FILTERS,
@@ -50,6 +51,15 @@ function thread(
 }
 
 beforeEach(() => resetThreadSeenForTests());
+
+it("keeps email client markup out of snippets, including truncated Outlook comments", () => {
+  const row = thread("work", "security", 1, {
+    preview: "Check <!--[if mso]>junk<![endif]--> your account <!--[if mso]>…",
+  });
+  expect(threadPreview(row)).toBe("Check your account");
+  expect(threadPreview({ ...row, preview: "x < y > z" })).toBe("x < y > z");
+  expect(threadPreview({ ...row, provider: "slack" })).toBe(row.preview);
+});
 
 describe("mergeThreads", () => {
   it("merges accounts newest first with a stable tie order and ignores unknown accounts", () => {

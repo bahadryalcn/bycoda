@@ -25,6 +25,7 @@
 
 .inbox-toolbar-end {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   margin-inline-start: auto;
   gap: var(--space-2);
@@ -194,6 +195,14 @@
   flex: 1 1 auto;
 }
 
+.inbox-timeline-empty {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
 .inbox-line-text {
   margin: 0;
   white-space: pre-wrap;
@@ -224,8 +233,14 @@
 
   .inbox-detail {
     flex: none;
+    --surface-frame-stacked: 1;
     padding-block-start: var(--space-3);
     padding-inline-start: 0;
+  }
+
+  .inbox-timeline-empty {
+    flex: none;
+    justify-content: flex-start;
   }
 }
 

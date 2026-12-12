@@ -62,11 +62,8 @@ export const EMAIL_PRESETS: Record<EmailPreset, ServerDefaults> = {
 
 export const EMAIL_PRESET_IDS = Object.keys(EMAIL_PRESETS) as EmailPreset[];
 
-/**
- * Presets not offered for new accounts. Outlook needs Microsoft sign-in, which has no app
- * registration yet, and Outlook.com refuses IMAP passwords. Remove an id to offer it again.
- */
-const PAUSED_EMAIL_PRESETS: readonly EmailPreset[] = ["outlook"];
+/** Presets not offered for new accounts. */
+const PAUSED_EMAIL_PRESETS: readonly EmailPreset[] = [];
 
 /** Picker choices; a saved account keeps its own preset even when that preset is paused. */
 export const emailPresetChoices = (saved?: EmailPreset): EmailPreset[] =>
@@ -74,7 +71,7 @@ export const emailPresetChoices = (saved?: EmailPreset): EmailPreset[] =>
 
 export function emailPresetLabel(preset: EmailPreset): string {
   if (preset === "gmail") return "Gmail";
-  if (preset === "outlook") return "Outlook / Hotmail";
+  if (preset === "outlook") return "Outlook / Hotmail / Microsoft 365";
   if (preset === "yahoo") return "Yahoo";
   if (preset === "icloud") return "iCloud";
   return t("Other IMAP/SMTP");
@@ -131,7 +128,15 @@ export function applyEmailPreset(draft: EmailDraft, preset: EmailPreset): EmailD
   const auth = emailAuthFor(preset);
   const signIn = { auth, clientId: auth === draft.auth ? draft.clientId : "" };
   if (preset === "custom") return { ...draft, preset, ...signIn };
-  return { ...draft, preset, ...signIn, ...serverFields(EMAIL_PRESETS[preset]) };
+  const servers = serverFields(EMAIL_PRESETS[preset]);
+  if (preset === "outlook") servers.smtpHost = microsoftSmtpHost(draft.address);
+  return { ...draft, preset, ...signIn, ...servers };
+}
+
+export function microsoftSmtpHost(address: string) {
+  return /@(outlook|hotmail|live|msn)\./i.test(address.trim())
+    ? "smtp-mail.outlook.com"
+    : EMAIL_PRESETS.outlook.smtpHost;
 }
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -158,7 +163,10 @@ export function emailDraftFromAccount(account?: MessagingAccount | null): EmailD
   }
   return {
     preset,
-    auth: EMAIL_AUTHS.find((auth) => auth === config.auth) ?? emailAuthFor(preset),
+    auth:
+      preset === "outlook"
+        ? "microsoft"
+        : (EMAIL_AUTHS.find((auth) => auth === config.auth) ?? emailAuthFor(preset)),
     address: text(config.address) || account.identity,
     displayName: text(config.displayName),
     username: text(config.username),
@@ -203,6 +211,13 @@ export function emailSaveInput(
   if (imapPort === null || smtpPort === null)
     return { ok: false, error: t("Server ports must be numbers from 1 to 65535.") };
   const { auth } = draft;
+  if (draft.preset === "outlook" && auth !== "microsoft")
+    return {
+      ok: false,
+      error: t(
+        "Outlook.com, Hotmail and Microsoft 365 mailboxes sign in with Microsoft instead of a password.",
+      ),
+    };
   if (auth === "password" && !id && draft.password === "")
     return { ok: false, error: t("Enter the password or app password.") };
   if (auth === "microsoft" && !id && !authHandle)

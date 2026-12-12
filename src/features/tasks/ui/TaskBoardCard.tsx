@@ -112,7 +112,7 @@ function TaskCardBody({
         {task.source === "steward" ? (
           <Tooltip label={t("Suggested by a project steward")} asChild>
             <Badge data-task-suggested tone="info">
-              <Bot className="icon-xs shrink-0" strokeWidth={1.75} />
+              <Bot className="icon-xs shrink-0" strokeWidth={1.5} />
               {t("Suggested")}
             </Badge>
           </Tooltip>
@@ -154,9 +154,6 @@ function TaskCardBody({
       {...surfaceAttributes({ radius: "row" }, "task-board-card cursor-pointer")}
     >
       <Heading size="item" lines={2} className="task-card-title">
-        {actions.pending ? (
-          <Spinner size="xs" label={t("Loading…")} className="me-1 inline-block" />
-        ) : null}
         {task.title}
         <GripVertical
           aria-hidden="true"
@@ -165,7 +162,7 @@ function TaskCardBody({
             { phase: "interaction", hide: "opacity" },
             motionAttributes({ transition: "opacity" }, "task-drag-grip icon-xs").className,
           )}
-          strokeWidth={1.75}
+          strokeWidth={1.5}
         />
       </Heading>
       {showStatus ? (
@@ -193,7 +190,7 @@ function TaskCardBody({
               aria-label={t("A helper failed")}
               className="inline-flex shrink-0"
             >
-              <TriangleAlert className="icon-xs" tone="danger" strokeWidth={1.75} />
+              <TriangleAlert className="icon-xs" tone="danger" strokeWidth={1.5} />
             </span>
           </Tooltip>
         ) : null}
@@ -221,8 +218,9 @@ function TaskCardBody({
             {model.name}
           </Text>
         </OverflowTooltip>
-        {timeLabel ? (
+        {timeLabel || actions.pending ? (
           <span className="ms-auto flex shrink-0 items-center gap-1 tabular-nums">
+            {actions.pending ? <Spinner size="xs" delay label={t("Loading…")} /> : null}
             {task.status === "running" || task.status === "verifying" ? <WorkingIndicator /> : null}
             {timeLabel}
           </span>

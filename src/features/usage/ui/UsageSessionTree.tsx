@@ -22,6 +22,8 @@ import { UsageProviderIdentity, usageAccountLabel, usageLabel } from "./UsagePro
 
 /** Shared width of the right-aligned metric columns, so every row lines up. */
 const METRIC_COLUMN = "w-20 shrink-0 text-end";
+const CLI_ID =
+  /^(?:rollout-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-)?[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
 type VisibleRow = { row: RecordedSessionTreeRow; depth: number; parent: string | null };
 
@@ -92,8 +94,18 @@ export function UsageSessionTree({
   };
   return (
     <div className="grid min-w-0 justify-items-start gap-2">
+      <div className="flex w-full min-w-0 items-center justify-end gap-2 px-2" aria-hidden="true">
+        {(["duration", "tokens", "cost"] as const).map((key) => (
+          <Text key={key} size="caption" tone="muted" className={METRIC_COLUMN}>
+            {metricName(key)}
+          </Text>
+        ))}
+      </div>
       <div role="tree" aria-label={t("Recorded sessions")} className="grid w-full min-w-0">
         {shown.map(({ row, depth }, index) => {
+          const label = CLI_ID.test(row.label)
+            ? `${usageLabel(row.projectLabel)} · ${row.label.slice(-6)}`
+            : row.label;
           const count = subagentCount(row);
           const open = expanded.has(row.key);
           const ownDuration =
@@ -114,7 +126,7 @@ export function UsageSessionTree({
           const details = [role, account, kind].filter(Boolean).join(" · ");
           // The row reads as one sentence: the metric cells carry no visible column names.
           const name = [
-            row.label,
+            label,
             details,
             subagents,
             `${metricName("duration")} ${metricText(row.duration, "duration")}`,
@@ -144,9 +156,9 @@ export function UsageSessionTree({
               <TreeRowIcon>
                 <UsageProviderIdentity provider={row.provider} label="" />
               </TreeRowIcon>
-              <TreeRowLabel title={row.label}>{row.label}</TreeRowLabel>
+              <TreeRowLabel title={row.label}>{label}</TreeRowLabel>
               <TreeRowTrailing className="min-w-0 max-w-[75%]">
-                {details ? (
+                {details && details !== t("Default account") ? (
                   <Text
                     as="span"
                     size="caption"

@@ -41,7 +41,7 @@ export function PrivacyLaunchGate({ children }: { children: ReactNode }) {
           aria-labelledby="privacy-launch-title"
           className="flex w-full max-w-sm flex-col items-center gap-5 text-center"
         >
-          <Shield aria-hidden className="size-10" tone="muted" strokeWidth={1.75} />
+          <Shield aria-hidden className="size-10" tone="muted" strokeWidth={1.5} />
           <Heading size="page" id="privacy-launch-title">
             {t("Privacy mode")}
           </Heading>
@@ -49,6 +49,7 @@ export function PrivacyLaunchGate({ children }: { children: ReactNode }) {
             <PrivacyStorageError />
           ) : (
             <Button
+              variant="primary"
               className="shrink-0"
               onClick={() => (lock.hasPassword ? setDialog("password") : setConcealed(false))}
             >
@@ -56,7 +57,7 @@ export function PrivacyLaunchGate({ children }: { children: ReactNode }) {
             </Button>
           )}
           {lock.storageAvailable !== false && lock.hasPassword ? (
-            <Button type="button" variant="ghost" onClick={() => setDialog("recovery")}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setDialog("recovery")}>
               {t("Forgot the password?")}
             </Button>
           ) : null}

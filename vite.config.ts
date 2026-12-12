@@ -86,6 +86,7 @@ export default defineConfig(async ({ mode }) => {
           quickComposer: resolve(desktopRoot, "quick-composer.html"),
           voiceOverlay: resolve(desktopRoot, "voice-overlay.html"),
           desktopControl: resolve(desktopRoot, "desktop-control.html"),
+          dictationIsland: resolve(desktopRoot, "dictation-island.html"),
           permissionHelper: resolve(desktopRoot, "permission-helper.html"),
         },
       },

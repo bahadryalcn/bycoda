@@ -69,9 +69,25 @@ export function ArchivePage({
 }) {
   useLocale();
   const revealed = useContext(RevealedSetting);
+  const {
+    items: archivedProjects,
+    unavailable: archivedProjectsUnavailable,
+    retry: retryArchivedProjects,
+  } = useArchivedProjectsRead();
+  const archivedConversationCount = useMemo(
+    () => sessions.filter((session) => session.archived).length,
+    [sessions],
+  );
+  // Open on the tab that has something to restore when only conversations are archived.
   const [selection, setSelection] = useState({
     view:
-      revealed === "archived-conversations" ? ("conversations" as const) : ("projects" as const),
+      revealed === "archived-conversations" ||
+      (revealed !== "archived-projects" &&
+        archivedProjects.length === 0 &&
+        !archivedProjectsUnavailable &&
+        archivedConversationCount > 0)
+        ? ("conversations" as const)
+        : ("projects" as const),
     revealed,
   });
   if (selection.revealed !== revealed) {
@@ -89,11 +105,6 @@ export function ArchivePage({
   const [pending, setPending] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const inFlight = useRef(new Set<string>());
-  const {
-    items: archivedProjects,
-    unavailable: archivedProjectsUnavailable,
-    retry: retryArchivedProjects,
-  } = useArchivedProjectsRead();
   // A project that left the archive closes its pending delete confirmation.
   if (deleting && !archivedProjects.some((project) => project.path === deleting.path)) {
     setDeleting(null);
@@ -185,8 +196,18 @@ export function ArchivePage({
         <TabList
           label={t("Archive")}
           items={[
-            { value: "projects", label: t("Projects") },
-            { value: "conversations", label: t("Conversations") },
+            {
+              value: "projects",
+              label: t("Projects"),
+              count: archivedProjects.length || null,
+              countLabel: t("Archived projects"),
+            },
+            {
+              value: "conversations",
+              label: t("Conversations"),
+              count: archivedConversationCount || null,
+              countLabel: t("Archived conversations"),
+            },
           ]}
         />
         <TabPanel value="projects" keepMounted>

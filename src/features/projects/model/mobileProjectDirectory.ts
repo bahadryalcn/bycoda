@@ -10,7 +10,11 @@ import {
   resolveExplicitTabGroupColor,
 } from "../../workspace/model/tabGroups";
 import { normalizeProjectMascotName, projectMascot } from "./projectMascots";
-import { loadProjectMonogramVariants, resolveProjectMonogram } from "./projectMonogram";
+import {
+  assignProjectMonograms,
+  loadProjectMonogramVariants,
+  type MonogramPeer,
+} from "./projectMonogram";
 import {
   loadProjectGroupAssignments,
   orderProjectGroupMembers,
@@ -65,18 +69,24 @@ export function projectMobileDirectory(input: {
       return root ? [root] : [];
     }),
   ];
-  const monogramVariants = loadProjectMonogramVariants();
-  const monogramPeers: string[] = [];
+  const monogramPeers: MonogramPeer[] = [];
   for (const cwd of paths) {
     const key = pathKey(cwd);
     if (!isLocalProject(cwd) || input.lock.lockedProjectKeys.has(key)) continue;
-    monogramPeers.push(projectDisplayName(cwd, labels));
+    monogramPeers.push({
+      name: projectDisplayName(cwd, labels),
+      color: resolveExplicitTabGroupColor(projectKey(cwd), colors, customColors),
+    });
   }
   for (const group of groups) {
-    if (group.name.trim()) monogramPeers.push(group.name);
+    if (group.name.trim()) {
+      monogramPeers.push({ name: group.name, color: projectGroupExplicitColor(group) });
+    }
   }
-  const monogramVariantFor = (name: string) =>
-    monogramVariants[name.trim().toLowerCase() || "project"] ?? 0;
+  const monograms = assignProjectMonograms(monogramPeers, loadProjectMonogramVariants());
+  const monogramFor = (name: string) =>
+    monograms.get(name.trim().toLowerCase() || "project") ??
+    assignProjectMonograms([name]).get(name.trim().toLowerCase() || "project")!;
   for (const cwd of paths) {
     const key = pathKey(cwd);
     if (!isLocalProject(cwd) || seen.has(key) || input.lock.lockedProjectKeys.has(key)) continue;
@@ -115,11 +125,7 @@ export function projectMobileDirectory(input: {
     const order = loadSessionOrder(cwd);
     const displayName = projectDisplayName(cwd, labels);
     const explicitColor = resolveExplicitTabGroupColor(projectKey(cwd), colors, customColors);
-    const monogram = resolveProjectMonogram(displayName, {
-      peers: monogramPeers,
-      color: explicitColor,
-      variant: monogramVariantFor(displayName),
-    });
+    const monogram = monogramFor(displayName);
     projects.push({
       cwd,
       name: displayName,
@@ -146,11 +152,7 @@ export function projectMobileDirectory(input: {
     projects,
     groups: railGroups(groups, projects, input.assignments).map(({ group, ...place }) => {
       const explicitColor = projectGroupExplicitColor(group);
-      const monogram = resolveProjectMonogram(group.name, {
-        peers: monogramPeers,
-        color: explicitColor,
-        variant: monogramVariantFor(group.name),
-      });
+      const monogram = monogramFor(group.name);
       const color = explicitColor ?? monogram.fill;
       return {
         id: group.id,

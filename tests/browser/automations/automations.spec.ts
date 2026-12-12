@@ -1,8 +1,136 @@
 import { mkdir } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { themeByWidth } from "../support/uiLayoutAssertions";
+import { attachWorkImage } from "../tasks/workPromptFiles";
 
 const PAGE = "/tests/browser/automations/automations.html";
+for (const width of [800, 1280]) {
+  for (const theme of ["light", "dark"]) {
+    test(`workflow history filters ${width} ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 820 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${PAGE}?empty`);
+      await setTheme(page, theme === "light");
+      const start = page.getByRole("button", { name: "New automation", exact: true });
+      await expect(start).toBeVisible();
+      await expect(page.getByRole("list", { name: "How it works" })).toHaveCount(0);
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/automations-${theme}-${width}.png`,
+      });
+      await page.getByRole("button", { name: "AI assistant", exact: true }).click();
+      const assistant = page.getByRole("dialog", { name: "AI assistant", exact: true });
+      await expect(assistant.locator("[data-workflow-prompt] [data-prompt-toolbar]")).toBeVisible();
+      await attachWorkImage(assistant.locator("[data-workflow-prompt]"));
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/assistant-${theme}-${width}.png`,
+      });
+      await page.keyboard.press("Escape");
+      await expect(assistant).toBeHidden();
+      await start.click();
+      const editor = page.getByRole("dialog", { name: "New automation", exact: true });
+      await expect(editor.getByRole("button", { name: "AI assistant", exact: true })).toBeVisible();
+      await expect(page.locator("[data-workflow-prompt] [data-prompt-toolbar]")).toBeVisible();
+      await attachWorkImage(editor.locator("[data-workflow-prompt]"));
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/automation-form-${theme}-${width}.png`,
+      });
+      await page.getByRole("radio", { name: "Steps", exact: true }).click();
+      await expect(editor.getByRole("button", { name: "Files for all steps" })).toBeEnabled();
+      await expect(page.locator("[data-workflow-prompt] textarea")).toHaveAttribute(
+        "maxlength",
+        "32000",
+      );
+      await attachWorkImage(editor.locator("[data-workflow-prompt]"), "drop");
+      await expect(editor.getByRole("button", { name: "Remove reference.png" })).toHaveCount(2);
+      const detail = editor.locator("[data-workflow-prompt] textarea");
+      await detail.fill("Review the latest builds\nUse the attached checklist.");
+      const title = editor.getByRole("textbox", { name: "Step title" });
+      await expect(title).toHaveAttribute("placeholder", "Review the latest builds");
+      await expect(editor.getByRole("textbox", { name: "Automation name" })).toHaveAttribute(
+        "placeholder",
+        "Review the latest builds",
+      );
+      await editor.getByRole("button", { name: "Add decision", exact: true }).click();
+      await expect(detail).toHaveAttribute("maxlength", "2000");
+      await detail.fill("Approve deployment?");
+      await expect(editor.getByRole("textbox", { name: "Decision title" })).toHaveAttribute(
+        "placeholder",
+        "Approve deployment?",
+      );
+      await editor.getByRole("button", { name: "Add step", exact: true }).click();
+      await detail.fill("Publish release notes");
+      await expect(editor.getByRole("textbox", { name: "Automation name" })).toHaveAttribute(
+        "placeholder",
+        "Review the latest builds · Publish release notes",
+      );
+      const flow = editor.getByRole("list", { name: "Steps", exact: true });
+      await expect(flow.getByRole("listitem")).toHaveCount(3);
+      await flow.getByRole("button", { name: /^Step 1 · Review/ }).click();
+      await expect(detail).toHaveValue("Review the latest builds\nUse the attached checklist.");
+      await expect(editor.getByRole("button", { name: "Remove reference.png" })).toHaveCount(2);
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/automation-steps-${theme}-${width}.png`,
+      });
+      const grip = flow.getByRole("button", { name: /Reorder in Step 1/ });
+      await grip.press("Alt+ArrowDown");
+      await expect(flow.getByRole("button", { name: /^Step 2 · Review/ })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await editor.getByRole("button", { name: "Remove step", exact: true }).click();
+      await expect(flow.getByRole("listitem")).toHaveCount(2);
+      await expect(editor.getByRole("button", { name: "Remove reference.png" })).toHaveCount(1);
+      await editor.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(flow.getByRole("listitem")).toHaveCount(3);
+      await expect(editor.getByRole("button", { name: "Remove reference.png" })).toHaveCount(2);
+      await expect(detail).toHaveValue("Review the latest builds\nUse the attached checklist.");
+      await expect(editor.locator("[data-workflow-prompt]")).toHaveCount(1);
+      expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      const source = flow.getByRole("button", { name: /Reorder in Step 2/ });
+      await source.dragTo(grip);
+      await expect(flow.getByRole("button", { name: /^Step 1 · Review/ })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      if (width === 800) {
+        await page.setViewportSize({ width: 390, height: 820 });
+        await expect(detail).toBeVisible();
+        expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+        await page.screenshot({
+          path: `temp/verification/workflow-desk/automation-steps-${theme}-390.png`,
+        });
+        await page.setViewportSize({ width, height: 820 });
+      }
+      await page.goto(`${PAGE}?runs=mixed`);
+      await setTheme(page, theme === "light");
+      await page.getByRole("button", { name: "Open Daily review", exact: true }).click();
+      const history = page.getByRole("region", { name: "Recent runs" });
+      const decision = history.getByRole("button", { name: "Needs input · 1", exact: true });
+      await expect(decision).toBeVisible();
+      await expect(page.getByRole("button", { name: "Run now", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: /^(Run|Edit) Daily review$/ })).toHaveCount(0);
+      await expect(history.locator('[data-run-status="running"]')).toContainText("Event");
+      await expect(history.getByText("Automation run failed or was skipped.")).toHaveCount(0);
+      await expect(history.getByRole("button", { name: /^Details: (Failed|Skipped)/ })).toHaveCount(
+        2,
+      );
+      await history.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: `temp/verification/workflow-desk/runs-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+      await decision.click();
+      await expect(history.getByRole("img", { name: "Needs input" })).toBeVisible();
+      await expect(history.locator("[data-run-status]")).toHaveCount(1);
+      await decision.click();
+      await expect(history.locator("[data-run-status]")).toHaveCount(7);
+      await page.setViewportSize({ width: 390, height: 820 });
+      await page.getByRole("button", { name: /Show automation list/ }).click();
+      await expect(page.getByRole("button", { name: "Run Daily review" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Run now", exact: true })).toHaveCount(0);
+    });
+  }
+}
 const SHOTS = "temp/verification/ui-hardening/simplify/automations";
 
 type Calls = { command: string; args: Record<string, unknown> }[];
@@ -112,7 +240,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await expect(page.getByRole("button", { name: "Open Extra review 1" })).toBeVisible();
     await capture("list");
     await visit("?empty");
-    await expect(page.getByText("No automations yet", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "New automation", exact: true })).toBeVisible();
     await capture("empty-first-use");
     await page.getByRole("button", { name: "New automation", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "Automation name" })).toBeVisible();

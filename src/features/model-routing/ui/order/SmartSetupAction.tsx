@@ -4,10 +4,11 @@ import { useStableCallback } from "../../../../shared/hooks/useStableCallback";
 import { useT } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { ButtonGroup } from "../../../../shared/ui/ButtonGroup";
+import { InfoTooltip } from "../../../../shared/ui/InfoPopover";
 import { InlineMessage } from "../../../../shared/ui/InlineError";
-import { Text } from "../../../../shared/ui/Text";
+import { Popover } from "../../../../shared/ui/Popover";
 import { TextField } from "../../../../shared/ui/TextField";
-import { SlidersHorizontal, Sparkles } from "../../../../shared/ui/icons";
+import { Pencil, SlidersHorizontal, Sparkles, X } from "../../../../shared/ui/icons";
 import { HarnessIcon } from "../../../../shared/ui/identity/HarnessIcon";
 import { useModelSource } from "../../../sessions/public/modelSource";
 import { ModelPicker } from "../../../sessions/public/ModelPicker";
@@ -34,6 +35,40 @@ import { localSetupCatalog, setupCatalogQuery } from "../../model/smartSetupCata
 
 type SetupMethod = "rules" | "ai";
 
+export type SmartSetupStatus = Pick<SmartSetupResult, "plannedBy" | "failure"> & {
+  method: SetupMethod;
+  defaultsUpdated?: boolean;
+};
+
+/** Full-width status feedback produced by SmartSetupAction. */
+export function SmartSetupStatusMessage({ status }: { status?: SmartSetupStatus }) {
+  const t = useT();
+  if (!status) return null;
+  const fallback = status.method === "ai" && !status.plannedBy;
+  return (
+    <InlineMessage tone={fallback ? "warning" : "success"}>
+      {status.plannedBy
+        ? status.defaultsUpdated
+          ? t("Draft planned by {p0}. Defaults updated.", { p0: status.plannedBy })
+          : t("Draft planned by {p0}", { p0: status.plannedBy })
+        : status.failure
+          ? status.failure.reason === "timeout"
+            ? t("{p0} timed out. Rules prepared the draft.", { p0: status.failure.planner })
+            : status.failure.detail
+              ? t("{p0} could not complete the plan ({p1}). Rules prepared the draft.", {
+                  p0: status.failure.planner,
+                  p1: status.failure.detail,
+                })
+              : t("{p0} could not complete the plan. Rules prepared the draft.", {
+                  p0: status.failure.planner,
+                })
+          : fallback
+            ? t("Rules prepared the draft. No planning model was available.")
+            : t("Rules prepared the draft.")}
+    </InlineMessage>
+  );
+}
+
 /** Prepares one reversible edit and keeps its planning status beside the actions. */
 export function SmartSetupAction({
   variant = "secondary",
@@ -42,30 +77,31 @@ export function SmartSetupAction({
   catalogChoices,
   choice,
   onChoice,
+  onStatusChange,
 }: {
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "outline";
   onEdit: (operation: (draft: OrderDraft) => OrderDraft) => boolean;
   onApplyDefaults?: (defaults: SetupDefaultsPlan) => void;
   catalogChoices: SetupCandidate[];
   choice?: ModelRoutingTarget;
   onChoice: (choice: ModelRoutingTarget | undefined) => void;
+  /** When supplied, the parent owns the status and displays it below the whole toolbar. */
+  onStatusChange?: (status: SmartSetupStatus | undefined) => void;
 }) {
   const t = useT();
   const source = useModelSource();
   const client = useQueryClient();
   const [running, setRunning] = useState<SetupMethod>();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [planner, setPlanner] = useState<string>();
   const [userPrompt, setUserPrompt] = useState("");
-  const [result, setResult] = useState<
-    Pick<SmartSetupResult, "plannedBy" | "failure"> & {
-      method: SetupMethod;
-      defaultsUpdated?: boolean;
-    }
-  >();
+  const [result, setResult] = useState<SmartSetupStatus>();
+  const updateResult = onStatusChange ?? setResult;
   const abort = useRef<AbortController | null>(null);
   const aiButton = useRef<HTMLButtonElement>(null);
   const pickerButton = useRef<HTMLButtonElement>(null);
+  const instructionsButton = useRef<HTMLButtonElement>(null);
   const rulesButton = useRef<HTMLButtonElement>(null);
   const allowedHarnesses = REMOTE_PROVIDERS.filter(canRunHarnessTextPrompt);
   const automatic = useQuery({
@@ -106,8 +142,9 @@ export function SmartSetupAction({
     abort.current = controller;
     setRunning(method);
     setPickerOpen(false);
+    setInstructionsOpen(false);
     setPlanner(undefined);
-    setResult(undefined);
+    updateResult(undefined);
     const names = {
       smartest: t("Smartest"),
       balanced: t("Balanced"),
@@ -146,7 +183,7 @@ export function SmartSetupAction({
         onApplyDefaults?.(proposal.plan.defaults);
       }
       const { plannedBy, failure: plannerFailure } = proposal;
-      setResult({ method, plannedBy, failure: plannerFailure, defaultsUpdated });
+      updateResult({ method, plannedBy, failure: plannerFailure, defaultsUpdated });
     }
   }
 
@@ -157,155 +194,168 @@ export function SmartSetupAction({
     queueMicrotask(() => (running === "ai" ? aiButton : rulesButton).current?.focus());
   }
 
-  const fallback = result?.method === "ai" && !result.plannedBy;
+  const instructionsLabel = t("AI setup instructions");
+  const controls = (
+    <div className="flex max-w-full flex-wrap items-center gap-2">
+      <Button
+        ref={rulesButton}
+        variant={variant}
+        size="sm"
+        disabled={running === "ai"}
+        disabledReason={t("Wait for the current operation to finish")}
+        loading={running === "rules"}
+        loadingLabel={t("Preparing draft…")}
+        onClick={() => void run("rules")}
+      >
+        {t("Set up with rules")}
+      </Button>
+      <ButtonGroup
+        aria-label={t("Set up with AI")}
+        surface="navigation"
+        className="min-w-0 max-w-full"
+      >
+        <Button
+          ref={aiButton}
+          variant="ghost"
+          size="sm"
+          startIcon={<Sparkles className="icon-sm" />}
+          disabled={running === "rules" || (!choice && automatic.isPending)}
+          disabledReason={
+            running === "rules"
+              ? t("Wait for the current operation to finish")
+              : t("Checking available planning models…")
+          }
+          loading={running === "ai"}
+          loadingLabel={t("Planning…")}
+          tooltip={
+            running === "ai" && planner ? t("Planning with {p0}", { p0: planner }) : undefined
+          }
+          onClick={() => void run("ai")}
+        >
+          {t("Set up with AI")}
+        </Button>
+        {/* The planning model is named on the trigger, never hidden behind its provider icon. */}
+        <Button
+          ref={pickerButton}
+          variant="ghost"
+          size="sm"
+          startIcon={
+            selected ? (
+              <HarnessIcon harness={selected.harness} size="sm" />
+            ) : (
+              <SlidersHorizontal className="icon-sm" />
+            )
+          }
+          disabled={!!running || !pickerHarness}
+          disabledReason={
+            running
+              ? t("Wait for the current operation to finish")
+              : t("No planning model is available.")
+          }
+          aria-haspopup="dialog"
+          aria-expanded={pickerOpen}
+          onClick={() => setPickerOpen(!pickerOpen)}
+        >
+          {choice ? source.resolve(choice.harness, choice.model).name : t("Automatic")}
+        </Button>
+        <Button
+          ref={instructionsButton}
+          variant="ghost"
+          size="sm"
+          iconOnly
+          label={instructionsLabel}
+          disabled={Boolean(running)}
+          disabledReason={t("Wait for the current operation to finish")}
+          aria-haspopup="dialog"
+          aria-expanded={instructionsOpen}
+          onClick={() => setInstructionsOpen(!instructionsOpen)}
+        >
+          <Pencil className="icon-sm" aria-hidden />
+        </Button>
+      </ButtonGroup>
+      {instructionsOpen ? (
+        <Popover
+          anchor={instructionsButton}
+          kind="dialog"
+          aria-label={instructionsLabel}
+          variant="panel"
+          align="end"
+          flow="scroll"
+          width={360}
+          onDismiss={() => setInstructionsOpen(false)}
+        >
+          <TextField
+            label={instructionsLabel}
+            placeholder={t(
+              "Optional instructions for AI (e.g. prefer Opus for coding, keep Haiku for fast jobs)…",
+            )}
+            value={userPrompt}
+            onChange={(event) => setUserPrompt(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !running && (choice || !automatic.isPending)) {
+                event.preventDefault();
+                void run("ai");
+              }
+            }}
+          />
+        </Popover>
+      ) : null}
+      {pickerOpen && pickerHarness ? (
+        <ModelPicker
+          harness={pickerHarness}
+          model={selected?.model ?? source.resolve(pickerHarness).id}
+          values={selected?.modelSettings ?? {}}
+          accountId={selected?.providerAccountId}
+          accountChoices
+          allowedHarnesses={allowedHarnesses}
+          settingsScope="reasoning-and-speed"
+          editInheritedSettings
+          presentation="field"
+          openRequest={1}
+          externalTrigger={{ anchor: pickerButton, onDismiss: () => setPickerOpen(false) }}
+          inheritChoice={{
+            label:
+              !choice && selected
+                ? t("Automatic ({p0})", { p0: setupPlannerLabel(selected, catalogChoices) })
+                : t("Automatic"),
+            selected: !choice,
+            onSelect: () => onChoice(undefined),
+          }}
+          onChange={(harness, model, providerAccountId) => {
+            if (!isRemoteProvider(harness)) return;
+            const resolved = source.resolve(harness, model);
+            onChoice({
+              harness,
+              model,
+              providerAccountId,
+              modelSettings: mergeModelSettings(
+                resolved,
+                selected?.model === model && selected.harness === harness
+                  ? selected.modelSettings
+                  : undefined,
+              ),
+            });
+          }}
+          onSettingsChange={(modelSettings) => {
+            if (selected) onChoice({ ...selected, modelSettings });
+          }}
+        />
+      ) : null}
+      <InfoTooltip>{t("Fills models, groups and jobs in one draft.")}</InfoTooltip>
+      {running ? (
+        <Button size="sm" variant="ghost" iconOnly label={t("Cancel")} onClick={cancel}>
+          <X className="icon-sm" aria-hidden />
+        </Button>
+      ) : null}
+    </div>
+  );
+
+  if (onStatusChange) return controls;
 
   return (
     <div className="grid min-w-0 gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button
-          ref={rulesButton}
-          variant={variant}
-          size="sm"
-          disabled={running === "ai"}
-          disabledReason={t("Wait for the current operation to finish")}
-          loading={running === "rules"}
-          loadingLabel={t("Preparing draft…")}
-          onClick={() => void run("rules")}
-        >
-          {t("Set up with rules")}
-        </Button>
-        <ButtonGroup aria-label={t("Set up with AI")} className="min-w-0 max-w-full">
-          <Button
-            ref={aiButton}
-            variant="ghost"
-            size="sm"
-            startIcon={<Sparkles className="icon-sm" />}
-            disabled={running === "rules" || (!choice && automatic.isPending)}
-            disabledReason={
-              running === "rules"
-                ? t("Wait for the current operation to finish")
-                : t("Checking available planning models…")
-            }
-            loading={running === "ai"}
-            loadingLabel={planner ? t("Planning with {p0}", { p0: planner }) : t("Planning…")}
-            onClick={() => void run("ai")}
-          >
-            {t("Set up with AI")}
-          </Button>
-          {/* The planning model is named on the trigger, never hidden behind its provider icon. */}
-          <Button
-            ref={pickerButton}
-            variant="ghost"
-            size="sm"
-            startIcon={
-              selected ? (
-                <HarnessIcon harness={selected.harness} size="sm" />
-              ) : (
-                <SlidersHorizontal className="icon-sm" />
-              )
-            }
-            disabled={!!running || !pickerHarness}
-            disabledReason={
-              running
-                ? t("Wait for the current operation to finish")
-                : t("No planning model is available.")
-            }
-            aria-haspopup="dialog"
-            aria-expanded={pickerOpen}
-            onClick={() => setPickerOpen(!pickerOpen)}
-          >
-            {choice ? source.resolve(choice.harness, choice.model).name : t("Automatic")}
-          </Button>
-        </ButtonGroup>
-        {pickerOpen && pickerHarness ? (
-          <ModelPicker
-            harness={pickerHarness}
-            model={selected?.model ?? source.resolve(pickerHarness).id}
-            values={selected?.modelSettings ?? {}}
-            accountId={selected?.providerAccountId}
-            accountChoices
-            allowedHarnesses={allowedHarnesses}
-            settingsScope="reasoning-and-speed"
-            editInheritedSettings
-            presentation="field"
-            openRequest={1}
-            externalTrigger={{ anchor: pickerButton, onDismiss: () => setPickerOpen(false) }}
-            inheritChoice={{
-              label:
-                !choice && selected
-                  ? t("Automatic ({p0})", { p0: setupPlannerLabel(selected, catalogChoices) })
-                  : t("Automatic"),
-              selected: !choice,
-              onSelect: () => onChoice(undefined),
-            }}
-            onChange={(harness, model, providerAccountId) => {
-              if (!isRemoteProvider(harness)) return;
-              const resolved = source.resolve(harness, model);
-              onChoice({
-                harness,
-                model,
-                providerAccountId,
-                modelSettings: mergeModelSettings(
-                  resolved,
-                  selected?.model === model && selected.harness === harness
-                    ? selected.modelSettings
-                    : undefined,
-                ),
-              });
-            }}
-            onSettingsChange={(modelSettings) => {
-              if (selected) onChoice({ ...selected, modelSettings });
-            }}
-          />
-        ) : null}
-        {running ? (
-          <Button size="sm" variant="ghost" onClick={cancel}>
-            {t("Cancel")}
-          </Button>
-        ) : null}
-      </div>
-      <TextField
-        label={t("AI setup instructions")}
-        hideLabel
-        fieldVariant="compact"
-        placeholder={t(
-          "Optional instructions for AI (e.g. prefer Opus for coding, keep Haiku for fast jobs)…",
-        )}
-        value={userPrompt}
-        disabled={Boolean(running)}
-        onChange={(event) => setUserPrompt(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" && !running && (choice || !automatic.isPending)) {
-            event.preventDefault();
-            void run("ai");
-          }
-        }}
-      />
-      <Text size="caption" tone="secondary">
-        {t("Fills models, groups and jobs in one draft.")}
-      </Text>
-      {result ? (
-        <InlineMessage tone={fallback ? "warning" : "success"}>
-          {result.plannedBy
-            ? result.defaultsUpdated
-              ? t("Draft planned by {p0}. Defaults updated.", { p0: result.plannedBy })
-              : t("Draft planned by {p0}", { p0: result.plannedBy })
-            : result.failure
-              ? result.failure.reason === "timeout"
-                ? t("{p0} timed out. Rules prepared the draft.", { p0: result.failure.planner })
-                : result.failure.detail
-                  ? t("{p0} could not complete the plan ({p1}). Rules prepared the draft.", {
-                      p0: result.failure.planner,
-                      p1: result.failure.detail,
-                    })
-                  : t("{p0} could not complete the plan. Rules prepared the draft.", {
-                      p0: result.failure.planner,
-                    })
-              : fallback
-                ? t("Rules prepared the draft. No planning model was available.")
-                : t("Rules prepared the draft.")}
-        </InlineMessage>
-      ) : null}
+      {controls}
+      <SmartSetupStatusMessage status={result} />
     </div>
   );
 }

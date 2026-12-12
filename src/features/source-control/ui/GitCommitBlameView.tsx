@@ -46,9 +46,7 @@ export function GitCommitBlameView({
           onRetry={resource.refresh}
         />
       ) : null}
-      {resource.loading && !resource.data ? (
-        <LoadingText inset="row">{t("Loading…")}</LoadingText>
-      ) : null}
+      {resource.loading && !resource.data ? <LoadingText inset="row" /> : null}
       {!sha ? <EmptyState size="inline" inset="row" description={t("No commits yet")} /> : null}
       <Text
         as="div"
@@ -100,9 +98,15 @@ export function GitCommitBlameView({
                     ]}
                   >
                     <span className="shrink-0 font-mono">{entry.shortSha}</span>
-                    <span className="min-w-0 flex-1 truncate text-end tabular-nums">
+                    <Text
+                      as="span"
+                      size="inherit"
+                      tone="inherit"
+                      truncate
+                      className="min-w-0 flex-1 text-end tabular-nums"
+                    >
                       {formatRelativeTime(entry.timestamp, now)}
-                    </span>
+                    </Text>
                   </Button>
                 ) : null}
               </Text>

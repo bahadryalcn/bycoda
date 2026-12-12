@@ -8,6 +8,18 @@
     min-inline-size: 0;
     border-radius: var(--ui-radius-card);
   }
+  .surface[data-padding="none"] {
+    padding: 0;
+  }
+  .surface[data-padding="sm"] {
+    padding: 0.5rem;
+  }
+  .surface[data-padding="md"] {
+    padding: 0.75rem;
+  }
+  .surface[data-padding="lg"] {
+    padding: 1rem;
+  }
 }
 
 /* A static container. Every variant keeps a 1px frame (transparent unless outlined) so
@@ -90,18 +102,6 @@
   /* --ui-surface-inset is a requested theme role (a well below the canvas in light themes);
      until it exists the muted field tone is used. */
   background: var(--ui-surface-inset, var(--ui-surface-muted));
-}
-.surface[data-padding="none"] {
-  padding: 0;
-}
-.surface[data-padding="sm"] {
-  padding: 0.5rem;
-}
-.surface[data-padding="md"] {
-  padding: 0.75rem;
-}
-.surface[data-padding="lg"] {
-  padding: 1rem;
 }
 /* No card inside a card: a nested Surface keeps its fill and padding but drops its frame.
    Separate nested groups with spacing or a Divider. */

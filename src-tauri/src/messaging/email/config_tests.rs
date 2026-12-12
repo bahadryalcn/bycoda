@@ -40,7 +40,7 @@ fn presets_are_inferred_from_the_domain() {
     assert_eq!(
         outlook.smtp,
         Server {
-            host: "smtp.office365.com".into(),
+            host: "smtp-mail.outlook.com".into(),
             port: 587,
             security: Security::StartTls
         }
@@ -131,15 +131,16 @@ fn rejects_invalid_values() {
 
 #[test]
 fn normalized_value_is_camel_case_and_round_trips() {
+    let guid = "1b2c3d4e-0000-4abc-8def-0123456789ab";
     let config = parse(json!({
-        "preset": "outlook", "address": "ada@contoso.com", "clientId": "1234-abcd",
+        "preset": "outlook", "address": "ada@contoso.com", "clientId": "1B2C3D4E-0000-4ABC-8DEF-0123456789AB",
     }))
     .unwrap();
     let value = config.to_value();
     assert_eq!(value["imapHost"], "outlook.office365.com");
     assert_eq!(value["smtpSecurity"], "starttls");
     assert_eq!(value["auth"], "microsoft");
-    assert_eq!(value["clientId"], "1234-abcd");
+    assert_eq!(value["clientId"], guid);
     assert_eq!(value["displayName"], "");
     assert_eq!(EmailConfig::parse(&value).unwrap(), config);
     let gmail = parse(json!({ "preset": "gmail", "address": "ada@gmail.com" }))
@@ -202,4 +203,88 @@ fn hints_name_app_passwords() {
     assert!(gmail.sign_in_hint().contains("app password"));
     let google = parse(json!({ "preset": "gmail", "address": "ada@gmail.com" })).unwrap();
     assert!(google.sign_in_hint().contains("Google"));
+    let outlook = parse(json!({ "preset": "outlook", "address": "ada@contoso.com" })).unwrap();
+    assert!(outlook.sign_in_hint().contains("Microsoft"));
+    assert!(outlook.sign_in_hint().contains("IMAP"));
+    assert!(outlook.sign_in_hint().contains("SMTP"));
+}
+
+#[test]
+fn outlook_rejects_password_fallback_and_validates_microsoft_client_and_purpose() {
+    assert!(parse(
+        json!({"preset":"outlook","address":"ada@outlook.com","imapHost":"mail.example.org"})
+    )
+    .is_err());
+    assert!(parse(
+        json!({"preset":"outlook","address":"ada@outlook.com","smtpHost":"smtp.example.org"})
+    )
+    .is_err());
+    let guid = "1b2c3d4e-0000-4abc-8def-0123456789ab";
+    let other_guid = "2b2c3d4e-0000-4abc-8def-0123456789ab";
+    assert!(parse(
+        json!({ "preset": "outlook", "address": "ada@outlook.com", "auth": "password" })
+    )
+    .unwrap_err()
+    .contains("Microsoft"));
+    assert!(parse(
+        json!({ "preset": "outlook", "address": "ada@outlook.com", "clientId": "1234-abcd" })
+    )
+    .unwrap_err()
+    .contains("GUID"));
+
+    let config =
+        parse(json!({ "preset": "outlook", "address": "ada@contoso.com", "clientId": guid }))
+            .unwrap();
+    let future = crate::messaging::types::now_ms() + 600_000;
+
+    let mut teams_secret = Secret::new();
+    teams_secret.insert(
+        "microsoft".into(),
+        json!({
+            "accessToken": "at",
+            "refreshToken": "rt",
+            "expiresAt": future,
+            "clientId": guid,
+            "purpose": "teams"
+        }),
+    );
+    assert!(Credential::load(&config, &mut teams_secret)
+        .err()
+        .unwrap()
+        .contains("Outlook mail"));
+
+    let mut wrong_client = Secret::new();
+    wrong_client.insert(
+        "microsoft".into(),
+        json!({
+            "accessToken": "at",
+            "refreshToken": "rt",
+            "expiresAt": future,
+            "clientId": other_guid,
+            "purpose": "outlook"
+        }),
+    );
+    assert!(Credential::load(&config, &mut wrong_client)
+        .err()
+        .unwrap()
+        .contains("client ID"));
+
+    let mut ok_secret = Secret::new();
+    ok_secret.insert(
+        "microsoft".into(),
+        json!({
+            "accessToken": "at",
+            "refreshToken": "rt",
+            "expiresAt": future,
+            "clientId": guid,
+            "purpose": "outlook"
+        }),
+    );
+    match Credential::load(&config, &mut ok_secret).unwrap() {
+        Credential::OAuth { user, token } => {
+            assert_eq!(user, "ada@contoso.com");
+            assert_eq!(token, "at");
+        }
+        Credential::Password { .. } => panic!("expected OAuth credential"),
+    }
 }

@@ -369,6 +369,75 @@ async function setup(ports: AssistantPorts = {}) {
   return f;
 }
 describe("durable assistant ownership and supervision", () => {
+  it("dispatches and finishes work across midnight and restart using only the Host timer", async () => {
+    let now = new Date(2026, 0, 1, 23, 59).getTime();
+    let done = false;
+    const createEpic = vi.fn(async () => ({ epicId: "night-shift" }));
+    const read = vi.fn(async () => ({
+      status: done ? ("done" as const) : ("running" as const),
+      taskIds: ["night-task"],
+      sessionIds: [],
+      progress: { done: done ? 1 : 0, total: 1 },
+    }));
+    const chiefWake = vi.fn(async () => ({ tokens: 1, actions: [] }));
+    const f = await setup({ now: () => now, createEpic, epicStatus: read, chiefWake });
+    await f.configure("chief");
+    const { profile } = await f.request({ op: "profile.get" });
+    expect(profile?.voiceSetupComplete).toBeFalsy();
+    await f.request({
+      op: "profile.update",
+      expectedVersion: profile!.version,
+      patch: { activeStart: 0, activeEnd: 6 },
+    });
+    await f.request({
+      op: "jobs.create",
+      title: "Overnight",
+      request: "Check the build",
+      projectId: "project",
+      idempotencyKey: "overnight",
+    });
+    await f.restart();
+    expect(createEpic).not.toHaveBeenCalled();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const tick = vi.spyOn(f.service, "tick");
+      f.service.start();
+      await tick.mock.results[0]!.value;
+      expect(createEpic).not.toHaveBeenCalled();
+      expect(chiefWake).not.toHaveBeenCalled();
+      now += 60000;
+      vi.advanceTimersByTime(60000);
+      await tick.mock.results[1]!.value;
+      expect(createEpic).toHaveBeenCalledOnce();
+      expect(chiefWake).toHaveBeenCalled();
+      const configured = (await f.request({ op: "profile.get" })).profile!;
+      await f.request({
+        op: "profile.update",
+        expectedVersion: configured.version,
+        patch: { activeStart: 0, activeEnd: 0 },
+      });
+      const initialReviews = chiefWake.mock.calls.length;
+      // Sample one Host heartbeat in every half-hour review window for the rest of the day.
+      const halfHour = 30 * 60000;
+      for (let window = 1; window < 48; window++) {
+        now += halfHour;
+        vi.advanceTimersByTime(60000);
+        await tick.mock.results[window + 1]!.value;
+      }
+      expect(chiefWake.mock.calls.length - initialReviews).toBeGreaterThanOrEqual(47);
+      await f.restart();
+      const resumed = vi.spyOn(f.service, "tick");
+      now += halfHour;
+      done = true;
+      f.service.start();
+      await resumed.mock.results[0]!.value;
+      expect(createEpic).toHaveBeenCalledOnce();
+      expect((await f.request({ op: "snapshot" })).snapshot!.jobs[0].status).toBe("done");
+    } finally {
+      await f.service.close();
+      vi.useRealTimers();
+    }
+  });
   it("returns jobs.create once the job is persisted, before the epic and planner exist", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -475,6 +544,82 @@ describe("durable assistant ownership and supervision", () => {
         .map(([sql]) => sql),
     ).toEqual([expect.stringContaining("tokensComplete")]);
     prepare.mockRestore();
+  });
+  it("keeps progressing every other job when one job's tick throws", async () => {
+    const onError = vi.fn();
+    const epicStatus = vi.fn(async (id: string) =>
+      id === "assistant-poisoned"
+        ? {
+            status: "running" as const,
+            taskIds: [],
+            sessionIds: [],
+            progress: { done: 0, total: 1 },
+            // A malformed observation throws inside usage reconciliation.
+            usageTurns: [{ key: "bad", tokens: -1, settled: false }],
+          }
+        : {
+            status: "done" as const,
+            tokens: 5,
+            taskIds: [],
+            sessionIds: [],
+            progress: { done: 1, total: 1 },
+            summary: "Healthy job finished.",
+          },
+    );
+    const chiefWake = vi.fn();
+    const f = await setup({ epicStatus, onError });
+    await f.configure();
+    await f.request({ op: "briefing.schedule", enabled: false, time: "09:00" });
+    const insert = f.store.db.prepare(
+      "INSERT INTO assistant_jobs(id,value,version,updated_at) VALUES(?,?,1,1)",
+    );
+    for (const [id, priority] of [
+      ["poisoned", "high"],
+      ["healthy", "normal"],
+    ] as const)
+      await insert.run(
+        id,
+        JSON.stringify({
+          id,
+          version: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          status: "running",
+          kind: "project",
+          priority,
+          title: id,
+          request: `Work on ${id}`,
+          idempotencyKey: id,
+          summary: "",
+          progress: { done: 0, total: 1 },
+          projectId: "project",
+          epicId: `assistant-${id}`,
+          dispatchState: "submitted",
+          tokens: 0,
+          taskIds: [],
+          sessionIds: [],
+        }),
+      );
+    // Twice: the poisoned job must not starve the healthy one on any tick.
+    await f.service.tick();
+    await f.service.tick();
+    expect(chiefWake).not.toHaveBeenCalled();
+    const jobs = (await f.request({ op: "snapshot" })).snapshot!.jobs;
+    expect(jobs.find((job) => job.id === "healthy")).toMatchObject({
+      status: "done",
+      summary: "Healthy job finished.",
+    });
+    expect(jobs.find((job) => job.id === "poisoned")?.status).toBe("running");
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Invalid worker token observation." }),
+    );
+    const events = (await f.request({ op: "snapshot" })).snapshot!.activity ?? [];
+    expect(
+      events.some(
+        (event: { kind: string; jobId?: string }) =>
+          event.kind === "job.problem" && event.jobId === "poisoned",
+      ),
+    ).toBe(true);
   });
   it("keeps identity unset and validates core setup and optimistic versions", async () => {
     const f = await setup();
@@ -869,6 +1014,136 @@ describe("durable assistant ownership and supervision", () => {
     expect(snapshot.notifications?.map((n) => n.kind)).toContain("job.failed");
     // The first submission plus one resubmission per counted tick before the close.
     expect(submissions).toBe(3);
+  });
+  it("does not resubmit a missing planner when the owner has switched to report only", async () => {
+    const createEpic = vi.fn(async () => ({ epicId: "missing" }));
+    const f = await setup({
+      createEpic,
+      epicStatus: async (id) => {
+        throw new AssistantEpicMissingError(id);
+      },
+    });
+    await f.configure();
+    await f.request({
+      op: "jobs.create",
+      title: "Build",
+      request: "Build",
+      projectId: "project",
+      idempotencyKey: "report-only",
+    });
+    await f.service.tick();
+    const before = createEpic.mock.calls.length;
+    expect(before).toBeGreaterThan(0);
+    await f.configure("report");
+    await f.service.tick();
+    expect(createEpic).toHaveBeenCalledTimes(before);
+  });
+  it("caps pre-dispatch retries and counts missing confirmations separately", async () => {
+    let now = 10_000_000;
+    const attempts = new Map<string, number>();
+    const f = await setup({
+      now: () => now,
+      createEpic: async ({ job }) => {
+        const attempt = (attempts.get(job.title) ?? 0) + 1;
+        attempts.set(job.title, attempt);
+        if (job.title === "Unknown" && attempt === 3) throw new Error("receipt lost");
+        throw Object.assign(new Error("pool unavailable"), { preEffect: true });
+      },
+      findEpic: async () => undefined,
+    });
+    await f.configure();
+    for (const title of ["Unsent", "Unknown"])
+      await f.request({
+        op: "jobs.create",
+        title,
+        request: title,
+        projectId: "project",
+        idempotencyKey: title,
+      });
+    for (let i = 0; i < 4; i++) {
+      await f.service.tick();
+      now += 60000;
+    }
+    const snapshot = (await f.request({ op: "snapshot" })).snapshot!;
+    expect(attempts).toEqual(
+      new Map([
+        ["Unsent", 3],
+        ["Unknown", 3],
+      ]),
+    );
+    expect(snapshot.jobs.find((job) => job.title === "Unsent")).toMatchObject({
+      status: "failed",
+      dispatchState: "pending",
+    });
+    expect(snapshot.jobs.find((job) => job.title === "Unknown")).toMatchObject({
+      status: "waiting",
+      dispatchState: "unknown",
+      epicMissingTicks: 1,
+    });
+  });
+  it("retries a proven pre-dispatch failure after restart under the same job identity", async () => {
+    let now = 10_000_000;
+    const attempts: string[] = [];
+    const f = await setup({
+      now: () => now,
+      createEpic: async ({ job }) => {
+        attempts.push(job.id);
+        if (attempts.length === 1)
+          throw Object.assign(new Error("pool offline"), { preEffect: true });
+        return { epicId: "confirmed" };
+      },
+    });
+    await f.configure();
+    const { job } = await f.request({
+      op: "jobs.create",
+      title: "Build",
+      request: "Build",
+      projectId: "project",
+      idempotencyKey: "unsent",
+    });
+    await f.request({ op: "tick" });
+    expect(attempts).toHaveLength(1);
+    await f.restart();
+    now += 60000;
+    await f.service.tick();
+    expect(attempts).toEqual([job!.id, job!.id]);
+    expect((await f.request({ op: "snapshot" })).snapshot!.jobs[0]).toMatchObject({
+      dispatchState: "submitted",
+      epicId: "confirmed",
+    });
+  });
+  it("never resubmits an unknown planner through Resume and reports repeated absence once", async () => {
+    let now = 10_000_000;
+    const createEpic = vi.fn(async () => {
+      throw new Error("lost original reply");
+    });
+    const f = await setup({ now: () => now, createEpic, findEpic: async () => undefined });
+    await f.configure();
+    await f.request({
+      op: "jobs.create",
+      title: "Build",
+      request: "Build",
+      projectId: "project",
+      idempotencyKey: "unconfirmed",
+    });
+    await f.request({ op: "tick" });
+    const current = async () => (await f.request({ op: "snapshot" })).snapshot!;
+    const job = (await current()).jobs[0];
+    await f.request({
+      op: "jobs.control",
+      action: "resume",
+      id: job.id,
+      expectedVersion: job.version,
+    });
+    for (let n = 0; n < 4; n++) {
+      now += 60000;
+      await f.service.tick();
+    }
+    const snapshot = await current();
+    expect(createEpic).toHaveBeenCalledOnce();
+    expect(snapshot.jobs[0]).toMatchObject({ status: "failed", dispatchState: "unknown" });
+    expect(snapshot.jobs[0].summary).toMatch(/unconfirmed/i);
+    expect(snapshot.notifications?.filter((n) => n.kind === "job.failed")).toHaveLength(1);
   });
   it("reconciles ambiguous dispatch by stable identity without replaying the planner", async () => {
     let creates = 0;

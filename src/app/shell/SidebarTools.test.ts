@@ -2,6 +2,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { countVisibleSidebarTools, SidebarToolRow, useSidebarTools } from "./SidebarTools";
+import { preloadToolSurface } from "../workspace/surfaces/lazySurfaces";
+
+vi.mock("../workspace/surfaces/lazySurfaces", () => ({ preloadToolSurface: vi.fn() }));
 
 const features = vi.hoisted(() => ({ inbox: true, notes: true, social: true, tasks: true }));
 const experimental = vi.hoisted(() => ({ social: false }));
@@ -39,6 +42,28 @@ function renderTools(options: Partial<Parameters<typeof useSidebarTools>[0]> = {
   ).filter((label) => label !== "More tools");
   return { expandedOrder, compactOrder };
 }
+
+it("warms an available destination on intent without opening it or reloading the active tool", () => {
+  const open = vi.fn();
+  const intents = new Map<string, (() => void) | undefined>();
+  function Navigation() {
+    const tools = useSidebarTools({
+      cwd: "project",
+      onOpenServers: open,
+      onOpenInbox: open,
+      inboxActive: true,
+      onOpenInboxMenu: open,
+    });
+    for (const tool of tools) intents.set(tool.id, tool.onIntent);
+    return null;
+  }
+  renderToStaticMarkup(createElement(Navigation));
+  expect(preloadToolSurface).not.toHaveBeenCalled();
+  expect(intents.get("inbox")).toBeUndefined();
+  intents.get("servers")?.();
+  expect(preloadToolSurface).toHaveBeenCalledWith("servers");
+  expect(open).not.toHaveBeenCalled();
+});
 
 it("omits Social Media by default and includes it when enabled in Experimentals", () => {
   const { expandedOrder: defaultExpanded, compactOrder: defaultCompact } = renderTools();

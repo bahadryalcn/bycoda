@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText } from "../../../shared/lib/errors";
-import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
+import { coalesceRead, isReadFresh } from "../../../shared/lib/readPolicy";
+import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import { listMessageThreads } from "../model/messagingApi";
 import { useStableValue } from "../../../shared/hooks/useStableValue";
 import type { MessageThread, MessagingAccount, MessagingProvider } from "../model/messagingTypes";
@@ -14,16 +15,21 @@ import {
 } from "../model/messageThreads";
 import {
   accountGeneration,
+  accountIdentity,
+  isCurrentMessagingAccount,
+  messagingRetryAt,
+  runMessagingRead,
+  subscribeMessagingAccountSync,
   subscribeMessagingCaches,
   syncMessagingAccounts,
   threadListCache,
 } from "../model/messagingCache";
+import { hydrateAccountThreads } from "../model/messagingSnapshots";
 import "../model/messagingLockPurge";
 
 export const MESSAGES_REFRESH_INTERVAL_MS = 60_000;
 
-// Last-good threads per account survive tab switches while the account stays connected.
-let lastLoadedAt: number | null = null;
+const listReads = new Map<string, Promise<AccountThreads | undefined>>();
 
 function shareThreads(previous: MessageThread[], incoming: MessageThread[]): MessageThread[] {
   const byId = new Map(previous.map((thread) => [thread.id, thread]));
@@ -60,6 +66,28 @@ function loadAccount(account: MessagingAccount): Promise<AccountThreadsResult> {
     );
 }
 
+function readAccount(account: MessagingAccount, generation: number) {
+  const key = JSON.stringify([accountIdentity(account), generation, "list"]);
+  const current = () =>
+    accountGeneration(account.id) === generation && isCurrentMessagingAccount(account);
+  return coalesceRead(listReads, key, async () => {
+    if (!current()) return undefined;
+    const result = await runMessagingRead(account.id, generation, () => loadAccount(account));
+    if (!result || !current()) return undefined;
+    const previous = threadListCache.get(account.id);
+    const applied = applyAccountResult(previous, result);
+    const next = {
+      ...applied,
+      threads: previous ? shareThreads(previous.threads, applied.threads) : applied.threads,
+      ...(result.ok
+        ? { successAt: Date.now() }
+        : { successAt: previous?.successAt, retryAt: messagingRetryAt() }),
+    };
+    threadListCache.set(account.id, next);
+    return next;
+  });
+}
+
 /**
  * Threads of one service's connected accounts, newest first. Pass every account: all of them
  * load in parallel, so switching services is instant, and the caches are synced against the
@@ -83,7 +111,7 @@ export function useMessageThreads(
       ),
     [connected, provider, accountId],
   );
-  const identity = connected.map((account) => `${account.id}:${account.updatedAt}`).join("\n");
+  const identity = JSON.stringify(connected.map(accountIdentity));
   const connectedRef = useRef(connected);
   const [byAccount, setByAccount] = useState<Record<string, AccountThreads>>(() =>
     Object.fromEntries(threadListCache),
@@ -91,63 +119,57 @@ export function useMessageThreads(
   const [loadingIds, setLoadingIds] = useState<readonly string[]>([]);
   // The generation each running read started with, by account.
   const inFlight = useRef(new Map<string, number>());
-  // Accounts that changed during their read and were then refreshed: they load again after it.
-  const queued = useRef(new Set<string>());
   const alive = useRef(true);
 
   /** `accountIds` limits the load to those accounts; the others keep their current result. */
-  const refresh = useCallback((accountIds?: readonly string[]) => {
-    const settle = (
-      account: MessagingAccount,
-      generation: number,
-      result: AccountThreadsResult,
-    ) => {
-      // The account was removed, disconnected or re-identified while this read was in flight.
-      if (accountGeneration(account.id) !== generation) return;
-      const previous = threadListCache.get(account.id);
-      const applied = applyAccountResult(previous, result);
-      const threads = previous ? shareThreads(previous.threads, applied.threads) : applied.threads;
-      const next =
-        previous &&
-        threads === previous.threads &&
-        applied.error === previous.error &&
-        applied.loaded === previous.loaded
-          ? previous
-          : { ...applied, threads };
-      threadListCache.set(account.id, next);
-      if (alive.current)
-        setByAccount((previous) =>
-          previous[account.id] === next ? previous : { ...previous, [account.id]: next },
-        );
-    };
-    const load = (account: MessagingAccount) => {
-      const { id } = account;
-      const generation = accountGeneration(id);
-      inFlight.current.set(id, generation);
-      loadAccount(account)
-        .then((result) => settle(account, generation, result))
-        .catch((error: unknown) => console.error("Messages refresh failed:", error))
-        .finally(() => {
-          inFlight.current.delete(id);
-          lastLoadedAt = monotonicNow();
-          if (!alive.current) return;
-          // Never reload only because the caches were dropped: a group lock does that too.
-          const current = connectedRef.current.find((other) => other.id === id);
-          if (queued.current.delete(id) && current) load(current);
-          setLoadingIds([...inFlight.current.keys()]);
-        });
-    };
-    // Drops caches of accounts that left or changed before any read starts.
-    syncMessagingAccounts(connectedRef.current);
+  const refresh = useCallback((accountIds?: readonly string[], force = false) => {
     for (const account of connectedRef.current) {
-      if (accountIds && !accountIds.includes(account.id)) continue;
-      const running = inFlight.current.get(account.id);
-      if (running === undefined) load(account);
-      else if (running !== accountGeneration(account.id)) queued.current.add(account.id);
+      const { id } = account;
+      if (accountIds && !accountIds.includes(id)) continue;
+      if (!isCurrentMessagingAccount(account)) continue;
+      const generation = accountGeneration(id);
+      const cached = threadListCache.get(id);
+      if (
+        !force &&
+        cached &&
+        (isReadFresh(cached.successAt, MESSAGES_REFRESH_INTERVAL_MS, Date.now()) ||
+          (cached.retryAt ?? 0) > monotonicNow())
+      ) {
+        setByAccount((previous) =>
+          previous[id] === cached ? previous : { ...previous, [id]: cached },
+        );
+        continue;
+      }
+      if (inFlight.current.get(id) === generation) continue;
+      inFlight.current.set(id, generation);
+      // A cold mailbox shows its protected snapshot while the network read runs.
+      if (!cached?.loaded)
+        hydrateAccountThreads(account, generation)
+          .then((hydrated) => {
+            if (!hydrated || !alive.current || accountGeneration(id) !== generation) return;
+            setByAccount((previous) =>
+              previous[id]?.loaded ? previous : { ...previous, [id]: hydrated },
+            );
+          })
+          .catch((error: unknown) => console.warn("Messages snapshot failed:", error));
+      readAccount(account, generation)
+        .then((next) => {
+          if (!next || !alive.current || accountGeneration(id) !== generation) return;
+          setByAccount((previous) =>
+            previous[id] === next ? previous : { ...previous, [id]: next },
+          );
+        })
+        .finally(() => {
+          if (inFlight.current.get(id) !== generation) return;
+          inFlight.current.delete(id);
+          if (alive.current) setLoadingIds([...inFlight.current.keys()]);
+        })
+        .catch((error: unknown) => console.error("Messages refresh failed:", error));
     }
     setLoadingIds([...inFlight.current.keys()]);
   }, []);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Detach this consumer from pending native reads on unmount.
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -155,6 +177,7 @@ export function useMessageThreads(
     };
   }, []);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Timers and native watch callbacks need the latest committed account set.
   useEffect(() => {
     connectedRef.current = connected;
   }, [connected]);
@@ -162,9 +185,13 @@ export function useMessageThreads(
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribe to external cache invalidations so a removed account's threads disappear immediately.
   useEffect(
     () =>
-      subscribeMessagingCaches((accountId) => {
+      subscribeMessagingCaches((accountId, accessError) => {
         if (!alive.current) return;
+        inFlight.current.delete(accountId);
+        setLoadingIds([...inFlight.current.keys()]);
+        const failure = accessError && threadListCache.get(accountId);
         setByAccount((previous) => {
+          if (failure) return { ...previous, [accountId]: failure };
           if (!(accountId in previous)) return previous;
           const next = { ...previous };
           delete next[accountId];
@@ -174,17 +201,26 @@ export function useMessageThreads(
     [],
   );
 
-  // First load and every change to the connected account set.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Synchronize the shared account cache with connected mailboxes.
   useEffect(() => {
+    syncMessagingAccounts(connectedRef.current);
     refresh();
   }, [identity, refresh]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Resume reads when the external account store verifies authorization after a purge.
+  useEffect(() => subscribeMessagingAccountSync(() => refresh()), [refresh]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Listen for reconnects and poll while the panel is active.
   useEffect(() => {
     if (!active) return;
-    if (lastLoadedAt != null && elapsedSince(lastLoadedAt) >= MESSAGES_REFRESH_INTERVAL_MS)
-      refresh();
-    const timer = window.setInterval(() => refresh(), MESSAGES_REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    const revalidate = () => refresh();
+    revalidate();
+    window.addEventListener("online", revalidate);
+    const timer = window.setInterval(revalidate, MESSAGES_REFRESH_INTERVAL_MS);
+    return () => {
+      window.removeEventListener("online", revalidate);
+      window.clearInterval(timer);
+    };
   }, [active, refresh]);
 
   const patchThread = useCallback(
@@ -200,23 +236,31 @@ export function useMessageThreads(
     [],
   );
 
-  const merged = useMemo(() => mergeThreads(shown, byAccount), [shown, byAccount]);
+  const current = useStableValue(
+    shown.filter(isCurrentMessagingAccount),
+    (previous, next) =>
+      previous.length === next.length &&
+      previous.every((account, index) => account === next[index]),
+  );
+  const merged = useMemo(() => mergeThreads(current, byAccount), [current, byAccount]);
   const threads = useStableValue(
     merged,
     (previous, next) =>
       previous.length === next.length && previous.every((thread, index) => thread === next[index]),
   );
-  const failures = useMemo(() => accountFailures(shown, byAccount), [shown, byAccount]);
+  const failures = useMemo(() => accountFailures(current, byAccount), [current, byAccount]);
   const loaded = shown.every(
-    (account) => byAccount[account.id]?.loaded || byAccount[account.id]?.error,
+    (account) =>
+      isCurrentMessagingAccount(account) &&
+      (byAccount[account.id]?.loaded || byAccount[account.id]?.error),
   );
   const loading = shown.some((account) => loadingIds.includes(account.id));
   const manualRefresh = useCallback(
-    () => refresh(accountId ? [accountId] : undefined),
+    () => refresh(accountId ? [accountId] : undefined, true),
     [refresh, accountId],
   );
   const refreshAccounts = useCallback(
-    (accountIds: readonly string[]) => refresh(accountIds),
+    (accountIds: readonly string[]) => refresh(accountIds, true),
     [refresh],
   );
   return {

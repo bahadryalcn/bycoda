@@ -305,6 +305,7 @@ export function InboxProjectPicker({
     <div className="flex min-w-0 items-center gap-1">
       <SearchableSelect
         hideLabel
+        menuWidth={420}
         label={t("Choose project")}
         disabled={!projects.length}
         menuMaxHeight={380}

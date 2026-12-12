@@ -6,6 +6,7 @@ mod email;
 mod microsoft;
 mod oauth;
 mod slack;
+mod snapshots;
 mod store;
 mod teams;
 mod types;

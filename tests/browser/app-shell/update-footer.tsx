@@ -8,17 +8,11 @@ import { SidebarAccountFooter } from "../../../src/app/shell/SidebarAccountFoote
 import { RailAction } from "../../../src/app/shell/RailAction";
 import { RailToolGroup } from "../../../src/app/shell/RailToolGroup";
 import { VoiceLauncher } from "../../../src/features/voice/ui/companion/VoiceLauncher";
-import {
-  consumeInstalledUpdate,
-  rememberInstalledUpdate,
-} from "../../../src/app/model/updateNotice";
 import { snoozeUpdatePrompt } from "../../../src/app/model/updatePrompt";
-import { useUpdateNotices } from "../../../src/app/workspace/surfaces/useUpdateNotices";
 import { languageReady } from "../../../src/shared/i18n";
 import { Button } from "../../../src/shared/ui/Button";
 import { ButtonGroup } from "../../../src/shared/ui/ButtonGroup";
 import { ConfirmDialog } from "../../../src/shared/ui/ConfirmDialog";
-import { NotificationBell } from "../../../src/shared/ui/NotificationBell";
 import { UpdateImpactDetails } from "../../../src/features/connections/ui/UpdateImpact";
 import {
   Clock,
@@ -32,12 +26,6 @@ import "../../../src/styles/index.css";
 
 // Real product components, browser-local state, and mocked native operations only.
 const params = new URLSearchParams(location.search);
-const installation = params.get("install") ?? appVersion;
-const seedKey = "bycoda.updateFooterFixture.seededVersion";
-if (localStorage.getItem(seedKey) !== installation) {
-  rememberInstalledUpdate(installation);
-  localStorage.setItem(seedKey, installation);
-}
 snoozeUpdatePrompt();
 
 const railTools = [
@@ -165,9 +153,7 @@ function UpdateImpactFixture() {
 }
 
 function UpdateFixture() {
-  const notices = useUpdateNotices({ installedUpdate: consumeInstalledUpdate() });
   const [clicks, setClicks] = useState(0);
-  const [wakeEnabled, setWakeEnabled] = useState(false);
   if (params.has("account")) {
     const compact = params.has("compact");
     return (
@@ -219,27 +205,6 @@ function UpdateFixture() {
           <nav className="bycoda-rail-tools bycoda-rail-tools--footer" aria-label="Account">
             <SidebarAccountFooter
               compact={compact}
-              recoveryControl={
-                params.has("installed-notice") ? (
-                  <NotificationBell
-                    label="Notifications"
-                    count={79}
-                    countId="fixture-notification-count"
-                    tone="accent"
-                  />
-                ) : undefined
-              }
-              updateNotice={
-                params.has("installed-notice") ? (
-                  <SidebarUpdateFooter
-                    noticesOnly
-                    inlineNotice
-                    update={notices.updateNotice}
-                    onOpenWhatsNew={notices.onOpenWhatsNew}
-                    onDismissUpdate={notices.onDismissUpdate}
-                  />
-                ) : null
-              }
               onOpenSettings={() => setClicks((value) => value + 1)}
             />
           </nav>
@@ -250,24 +215,8 @@ function UpdateFixture() {
           name={params.get("name") ?? "Emir"}
           avatar={undefined}
           state="off"
-          wakeControls={
-            params.has("installed-notice")
-              ? {
-                  enabled: wakeEnabled,
-                  indicator: null,
-                  setEnabled: (enabled) => {
-                    setWakeEnabled(enabled);
-                    return true;
-                  },
-                  onSetup: () => setClicks((value) => value + 1),
-                }
-              : undefined
-          }
           onOpen={() => setClicks((value) => value + 1)}
         />
-        <output className="update-fixture-output" data-fixture-notes>
-          {notices.whatsNewVersion ?? "No release notes opened"}
-        </output>
       </main>
     );
   }
@@ -279,12 +228,7 @@ function UpdateFixture() {
         {params.has("prompt") ? (
           <GithubStarPrompt version={params.get("version") ?? appVersion} />
         ) : (
-          <SidebarUpdateFooter
-            repositoryPrompt
-            update={notices.updateNotice}
-            onOpenWhatsNew={notices.onOpenWhatsNew}
-            onDismissUpdate={notices.onDismissUpdate}
-          />
+          <SidebarUpdateFooter />
         )}
       </aside>
       <section className="update-fixture-specimen" aria-label="Shared group specimen">
@@ -300,9 +244,6 @@ function UpdateFixture() {
           </Button>
         </ButtonGroup>
       </section>
-      <output className="update-fixture-output" data-fixture-notes>
-        {notices.whatsNewVersion ?? "No release notes opened"}
-      </output>
       <output className="update-fixture-output" data-fixture-clicks>
         {clicks}
       </output>

@@ -519,15 +519,12 @@ export function useTranscriptFollow({
     if (!visible || !el || !inner) return;
     // A live resize runs this once more at its end for the padding refresh and bookkeeping.
     const settle = deferDuringResize(() => onResize());
-    const onResize = (entries?: ResizeObserverEntry[]) => {
+    const onResize = () => {
       // A parked transcript's scroller is detached and measures zero.
       if (!el.isConnected) return;
       const live = resizeGestureActive();
-      // The padding only changes with the container, never with its content.
-      syncTranscriptViewport(
-        el,
-        !live && (!entries || entries.some((entry) => entry.target === el)),
-      );
+      // Refresh padding whenever the scroller or transcript content resizes (including dock clearance updates).
+      syncTranscriptViewport(el, !live);
       if (live) settle();
       const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
       if (stickToBottom.current) {

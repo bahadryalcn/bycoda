@@ -449,7 +449,7 @@ export function FilePreviewSearch({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => step(-1)}
           >
-            <ChevronUp className="icon-sm" strokeWidth={1.75} />
+            <ChevronUp className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             size="sm"
@@ -462,7 +462,7 @@ export function FilePreviewSearch({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => step(1)}
           >
-            <ChevronDown className="icon-sm" strokeWidth={1.75} />
+            <ChevronDown className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             size="sm"
@@ -473,7 +473,7 @@ export function FilePreviewSearch({
             onMouseDown={(event) => event.preventDefault()}
             onClick={closeSearch}
           >
-            <X className="icon-sm" strokeWidth={1.75} />
+            <X className="icon-sm" strokeWidth={1.5} />
           </Button>
         </UiText>
       ) : null}

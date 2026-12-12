@@ -28,7 +28,11 @@ export function SourceControlSettings() {
   return (
     <div className="source-control-settings settings-topics">
       <Group title={t("Source Control")}>
-        <Row id="git-generation-default" label={t("Model")}>
+        <Row
+          id="git-generation-default"
+          label={t("Model")}
+          info={t("Commit and pull request generation")}
+        >
           <Button variant="link" onClick={() => openModelsSettings("roles")}>
             {t("Manage models")}
           </Button>

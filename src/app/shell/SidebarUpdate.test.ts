@@ -146,18 +146,4 @@ describe("SidebarUpdateFooter", () => {
   it("stays silent while the automatic probe has nothing to offer", () => {
     expect(renderToStaticMarkup(createElement(SidebarUpdateFooter, {}))).toBe("");
   });
-
-  it("still shows the post-install card without an update row", () => {
-    const markup = renderToStaticMarkup(
-      createElement(SidebarUpdateFooter, {
-        update: { version: "0.1.37" },
-        onOpenWhatsNew: vi.fn(),
-        onDismissUpdate: vi.fn(),
-      }),
-    );
-
-    expect(markup).toContain("What&#x27;s new in 0.1.37");
-    expect(markup).not.toContain("Check for updates");
-    expect(markup).not.toContain("Update to");
-  });
 });

@@ -48,6 +48,10 @@
   display: grid;
   grid-template-columns: repeat(var(--sidebar-tool-columns), minmax(28px, 1fr));
 }
+.sidebar-tool-row[data-sidebar-tool-fill] > [data-rail-tool-group] > button:not([inert]) {
+  inline-size: 100%;
+  aspect-ratio: auto;
+}
 /* Leave the project picker room beside the New session action. */
 @container picker (width <= 380px) {
   .sidebar-tool-row {

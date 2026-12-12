@@ -11,7 +11,7 @@ import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Select, type SelectChoice } from "../../../shared/ui/Select";
 import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
-import { TextareaField } from "../../../shared/ui/TextareaField";
+import { WorkflowPrompt, workflowDialogClass } from "../public/WorkflowPrompt";
 import type { RemoteMachine } from "../../connections";
 import {
   sprintProjectKey,
@@ -89,7 +89,9 @@ export function SprintEditor({
     <Modal
       title={sprint ? t("Edit sprint") : t("New sprint")}
       onClose={close}
-      fitViewport
+      size="lg"
+      fitViewport={false}
+      className={workflowDialogClass}
       closeDisabled={busy}
       footer={
         <ModalActions>
@@ -136,69 +138,89 @@ export function SprintEditor({
           }
         }}
       >
-        <TextField
-          label={t("Name")}
-          value={name}
-          onChange={(event) => setName(event.currentTarget.value)}
-          error={attempted ? nameError : undefined}
-          required
-          maxLength={160}
-          disabled={busy}
-          autoFocus
-        />
-        <TextareaField
+        <WorkflowPrompt
           label={t("Focus (optional)")}
+          placeholder={t("Focus (optional)")}
           value={goal}
-          onChange={(event) => setGoal(event.currentTarget.value)}
+          onChange={setGoal}
           disabled={busy}
-          rows={2}
+          header={
+            <TextField
+              hideLabel
+              appearance="quiet"
+              textSize="title"
+              weight="medium"
+              placeholder={t("Name")}
+              label={t("Name")}
+              value={name}
+              onChange={(event) => setName(event.currentTarget.value)}
+              error={attempted ? nameError : undefined}
+              required
+              maxLength={160}
+              disabled={busy}
+              autoFocus
+            />
+          }
+          toolbar={
+            <div className="flex min-w-0 w-full flex-wrap items-start gap-3">
+              <FieldGroup className="flex-[1_1_13rem]" gap="sm" legend={t("Projects")}>
+                <SearchableSelect
+                  hideLabel
+                  multiple
+                  label={t("Projects")}
+                  placeholder={t("Choose projects")}
+                  value={selected}
+                  onChange={setSelected}
+                  fieldError={attempted ? projectError : undefined}
+                  options={projects.map((project) => ({
+                    value: sprintProjectKey(project),
+                    label: projectLabel(project),
+                    description: project.cwd,
+                    keywords: `${project.environmentId} ${project.cwd}`,
+                  }))}
+                  disabled={busy}
+                />
+              </FieldGroup>
+              <FieldGroup
+                legend={t("Dates (optional)")}
+                layout="row"
+                gap="sm"
+                disabled={busy}
+                className="flex-[1_1_17rem]"
+              >
+                <DatePicker
+                  label={t("Start date")}
+                  hideLabel
+                  placeholder={t("Start")}
+                  value={startsAt}
+                  onChange={setStartsAt}
+                  clearable
+                />
+                <DatePicker
+                  label={t("End date")}
+                  hideLabel
+                  placeholder={t("End")}
+                  value={endsAt}
+                  min={startsAt || undefined}
+                  onChange={setEndsAt}
+                  error={dateError}
+                  clearable
+                />
+              </FieldGroup>
+              {server && !sprint ? (
+                <div className="min-w-0 flex-[1_1_10rem]">
+                  <Select
+                    label={t("Save on")}
+                    value={server.value}
+                    options={server.options}
+                    onValueChange={server.onChange}
+                    disabled={busy}
+                  />
+                </div>
+              ) : null}
+            </div>
+          }
         />
-        <div className="sprint-form-row">
-          <SearchableSelect
-            multiple
-            label={t("Projects")}
-            placeholder={t("Choose projects")}
-            value={selected}
-            onChange={setSelected}
-            fieldError={attempted ? projectError : undefined}
-            options={projects.map((project) => ({
-              value: sprintProjectKey(project),
-              label: projectLabel(project),
-              description: project.cwd,
-              keywords: `${project.environmentId} ${project.cwd}`,
-            }))}
-            disabled={busy}
-          />
-          <FieldGroup legend={t("Dates (optional)")} layout="row" gap="sm" disabled={busy}>
-            <DatePicker
-              label={t("Start date")}
-              hideLabel
-              placeholder={t("Start")}
-              value={startsAt}
-              onChange={setStartsAt}
-              clearable
-            />
-            <DatePicker
-              label={t("End date")}
-              hideLabel
-              placeholder={t("End")}
-              value={endsAt}
-              min={startsAt || undefined}
-              onChange={setEndsAt}
-              error={dateError}
-              clearable
-            />
-          </FieldGroup>
-        </div>
-        {server && !sprint ? (
-          <Select
-            label={t("Save on")}
-            value={server.value}
-            options={server.options}
-            onValueChange={server.onChange}
-            disabled={busy}
-          />
-        ) : null}
         <Disclosure
           summary={
             <>

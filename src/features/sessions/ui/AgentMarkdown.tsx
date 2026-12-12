@@ -1,7 +1,7 @@
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Portal } from "../../../shared/ui/Portal";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
-import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { MarkdownSource as IncrementalMarkdownSource } from "./markdownSource";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
@@ -2097,7 +2097,20 @@ function MermaidBlock({ code, incomplete }: { code: string; incomplete: boolean 
   }
 
   if (!svg) {
-    return <Skeleton lines={5} className="h-32" />;
+    return (
+      <FenceCard
+        language="mermaid"
+        icon={icon}
+        toggle={toggle}
+        actions={<CodeCopyButton code={code} />}
+      >
+        <Skeleton
+          label={t("Loading…")}
+          className="p-3"
+          placeholder={<SkeletonBar height="8rem" />}
+        />
+      </FenceCard>
+    );
   }
 
   return (

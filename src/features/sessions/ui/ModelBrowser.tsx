@@ -190,7 +190,7 @@ export function ModelBrowser({
           >
             <Star
               className="icon-md"
-              strokeWidth={1.75}
+              strokeWidth={1.5}
               fill={tab === "favorites" ? "currentColor" : "none"}
             />
           </ProviderTabButton>
@@ -311,11 +311,7 @@ function ModelActions({
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => defaultMark.onPin(item)}
         >
-          <Home
-            className="icon-sm"
-            tone={pinned ? "accent" : undefined}
-            strokeWidth={pinned ? 2.25 : 1.75}
-          />
+          <Home className="icon-sm" tone={pinned ? "accent" : undefined} />
         </InlineAction>
       ) : null}
       <InlineAction
@@ -326,7 +322,7 @@ function ModelActions({
         onMouseDown={(event) => event.preventDefault()}
         onClick={onToggleFavorite}
       >
-        <Star className="icon-sm" strokeWidth={1.75} fill={favorited ? "currentColor" : "none"} />
+        <Star className="icon-sm" strokeWidth={1.5} fill={favorited ? "currentColor" : "none"} />
       </InlineAction>
     </>
   );

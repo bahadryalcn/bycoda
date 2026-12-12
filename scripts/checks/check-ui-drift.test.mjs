@@ -387,7 +387,7 @@ test("flags token drift but keeps defined, inline-set and Arc-rooted variables",
     'import { X } from "../../shared/ui/icons";',
     'const a = <div className="bg-(--ui-surface) text-(--missing) rounded-(--radius-control)" />;',
     'const b = <div style={{ "--local": 1 }} className="w-(--local)" />;',
-    'const c = <X className="size-3.5 text-danger bg-accent animate-spin z-[var(--layer-popover)]" strokeWidth={1.5} />;',
+    'const c = <X className="size-3.5 text-danger bg-accent animate-spin z-[var(--layer-popover)]" strokeWidth={1.25} />;',
     '// className="text-[13px]" in a comment is ignored',
   ].join("\n");
   assert.deepEqual(rulesOf("src/features/demo/A.tsx", tsx).sort(), [
@@ -449,7 +449,7 @@ test("component-usage rules flag raw controls, dialogs, live regions and untrans
     '<div aria-live="polite">{status}</div>',
     '<Loader2 className="icon-sm" />',
     '<Check className="icon-sm" />',
-    '<span className="font-semibold outline-none p-[13px]">x</span>',
+    '<span className="font-bold outline-none p-[13px]">x</span>',
     "<div style={{ width: 240, color: tone }} />",
     '<TextField label="Enter the project name" />',
     "<p>Nothing to show here yet.</p>",
@@ -473,7 +473,7 @@ test("component-usage rules flag raw controls, dialogs, live regions and untrans
   ]);
   // Shared UI owns the primitives, so the same text is clean there.
   assert.deepEqual(rulesOf("src/shared/ui/Demo.tsx", '<button aria-live="polite" />'), []);
-  const css = ".x { font-weight: 600; outline: none; }\n.y { font-weight: 500; }";
+  const css = ".x { font-weight: 700; outline: none; }\n.y { font-weight: 600; }";
   assert.deepEqual(rulesOf("src/features/demo/e.css", css).sort(), [
     "focus-outline-removed",
     "font-weight",
@@ -663,6 +663,9 @@ test("modal-padded-child flags a padded first child unless padding or scroll is 
   assert.deepEqual(run(modal('open padding="md"', padded)), ["modal-padded-child"]);
   assert.deepEqual(run(modal("open", "<p>text</p>")), []);
   assert.deepEqual(run(`<Modal open>{body}</Modal>`), []);
+  // minimalHeader floats the close button over the top-end corner and requires padding="none".
+  assert.deepEqual(run(modal("minimalHeader", "<form>x</form>")), ["modal-padded-child"]);
+  assert.deepEqual(run(modal('minimalHeader padding="none"', "<form>x</form>")), []);
 });
 
 test("a missing or throwing catalog degrades to no catalog rules", () => {
@@ -708,12 +711,12 @@ test("variant prefixes with a named container or arbitrary value no longer hide 
   );
 });
 
-test("CSS font weights above 500 are flagged, including 501 to 599", () => {
-  for (const weight of ["501", "550", "599", "600", "700", "bold"])
+test("CSS font weights above 600 are flagged, including 601 to 699", () => {
+  for (const weight of ["601", "650", "699", "700", "bold"])
     assert.deepEqual(rulesOf("src/features/demo/w.css", `.x { font-weight: ${weight}; }`), [
       "font-weight",
     ]);
-  for (const weight of ["400", "500", "normal"])
+  for (const weight of ["400", "500", "600", "normal"])
     assert.deepEqual(rulesOf("src/features/demo/w.css", `.x { font-weight: ${weight}; }`), []);
 });
 
@@ -1697,6 +1700,117 @@ test("duplicate-feedback-channel rejects running status badges or labels paired 
   assert.equal(
     count(
       'const View = ({ loading, step }) => <div>{step === "mic" ? <Button loading={loading}>{t("Mic")}</Button> : null}{step === "voice" ? <Button loading={loading}>{t("Voice")}</Button> : null}</div>;',
+    ),
+    0,
+  );
+});
+
+test("rail section headers keep the secondary type step", () => {
+  const count = (file, text) =>
+    rulesOf(file, text).filter((rule) => rule === "rail-section-caption").length;
+  const shell = "src/app/shell/Rail.tsx";
+  assert.equal(
+    count(shell, '<SectionLabel variant="rail" size="caption">Projects</SectionLabel>'),
+    1,
+  );
+  assert.equal(count(shell, '<RailSectionHeader label={t("Crews")} size="caption" />'), 1);
+  assert.equal(
+    count(
+      "src/features/crews/ui/Rail.tsx",
+      '<ActionHost data-rail-section-header=""><Button><Text size="caption" weight="medium">{t("Standalone chats")}</Text></Button></ActionHost>',
+    ),
+    1,
+  );
+  assert.equal(
+    count(shell, '<SectionLabel variant="rail" size="secondary">Projects</SectionLabel>'),
+    0,
+  );
+  assert.equal(count(shell, '<RailSectionHeader label={t("All sessions")} />'), 0);
+  assert.equal(
+    count(
+      shell,
+      '<ActionHost data-rail-section-header=""><Button><Text size="secondary" weight="medium">{t("Standalone chats")}</Text></Button></ActionHost>',
+    ),
+    0,
+  );
+  // Ordinary captions and other folders are untouched.
+  assert.equal(count(shell, '<SectionLabel size="caption">Groups</SectionLabel>'), 0);
+  assert.equal(
+    count("src/shared/ui/Demo.tsx", '<SectionLabel variant="rail" size="caption">P</SectionLabel>'),
+    0,
+  );
+});
+
+test("shell chrome icons stay at icon-md", () => {
+  const icons = 'import { Settings, Menu, X } from "../../shared/ui/icons";\n';
+  const count = (file, text) =>
+    rulesOf(file, icons + text).filter((rule) => rule === "shell-chrome-icon-size").length;
+  for (const file of [
+    "src/app/shell/SidebarTools.tsx",
+    "src/app/shell/SidebarAccountFooter.tsx",
+    "src/app/shell/TitleBar.tsx",
+  ]) {
+    for (const size of ["icon-xs", "size-3", "size-3.5"])
+      assert.equal(
+        count(file, `const a = <Settings className="${size}" strokeWidth={1.5} />;`),
+        1,
+        `${file} ${size}`,
+      );
+    assert.equal(
+      count(
+        file,
+        '<Button iconOnly label="Menu"><Menu className="icon-sm" strokeWidth={1.5} /></Button>',
+      ),
+      1,
+    );
+    assert.equal(
+      count(
+        file,
+        '<IconButton label="Settings"><Settings className="icon-sm" strokeWidth={1.5} /></IconButton>',
+      ),
+      1,
+    );
+    assert.equal(count(file, 'const tool = { icon: <Icon className="icon-xs" /> };'), 1);
+    assert.equal(
+      count(
+        file,
+        '<IconButton label="Settings"><Settings className="icon-md" strokeWidth={1.5} /></IconButton>',
+      ),
+      0,
+    );
+    // icon-sm outside an icon-only button (a menu item icon) is not chrome.
+    assert.equal(count(file, 'const item = { icon: <Menu className="icon-sm" /> };'), 0);
+  }
+  assert.equal(
+    count(
+      "src/app/shell/TitleBar.tsx",
+      '<InlineAction label="Close">\n{/* ui-drift-ignore: shell-chrome-icon-size -- tab close glyph */}\n<X className="icon-xs" />\n</InlineAction>',
+    ),
+    0,
+  );
+  assert.equal(count("src/app/shell/ProjectRail.tsx", '<Settings className="icon-xs" />'), 0);
+});
+
+test("settings-row-saving-feedback flags Row unsavedNote/feedback with Saving or LoadingText", () => {
+  const file = "src/features/demo/DemoSettings.tsx";
+  const count = (source) =>
+    rulesOf(file, source).filter((rule) => rule === "settings-row-saving-feedback").length;
+  assert.equal(
+    count(
+      '<Row label="Lock" unsavedNote={<LoadingText>{t("Saving…")}</LoadingText>}><Switch /></Row>',
+    ),
+    1,
+  );
+  assert.equal(
+    count(
+      '<Row label="Lock" feedback={<SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>}><Switch /></Row>',
+    ),
+    1,
+  );
+  // Error feedback and inline saving inside children are allowed.
+  assert.equal(
+    count(
+      '<Row label="Lock" feedback={<SettingsFeedback state="error">Failed</SettingsFeedback>}><LoadingText>{t("Saving…")}</LoadingText><Switch /></Row>',
     ),
     0,
   );

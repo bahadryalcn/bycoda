@@ -15,7 +15,13 @@ import {
 } from "../../../src/features/notifications/ui/OwnerApprovalRequests";
 import { NOTIFICATION_HISTORY_KEY } from "../../../src/features/notifications/model/notificationHistory";
 import { rememberNotificationProjects } from "../../../src/features/notifications/model/notificationProjects";
-import { applyThemePreference } from "../../../src/features/settings/model/appearance";
+import { HarnessUpdateNotice } from "../../../src/features/providers/ui/HarnessUpdateNotice";
+import {
+  applyThemePreference,
+  applyThemeTint,
+} from "../../../src/features/settings/model/appearance";
+import { registerBuiltinHarnesses } from "../../../src/integrations/harness/core/register";
+import { configureHostCommand } from "../../../src/platform/tauri/hostCommand";
 import { setLanguagePreference } from "../../../src/shared/i18n";
 import { createApprovalOccurrenceId } from "../../../src/shared/model/approvalOccurrence";
 import { Toast, ToastRegion } from "../../../src/shared/ui/ToastRegion";
@@ -278,7 +284,6 @@ function ToastScenario() {
           historyMessage="Claude Code: 2.1.325 → 2.1.326; Grok Build: 1.0.77 → 1.0.88"
           onDismiss={() => dismiss("update")}
         >
-          <Text as="p">Claude Code · Updated to 2.1.326</Text>
           <Text as="p">Grok Build · Updating 1.0.77 → 1.0.88</Text>
         </Toast>
       ) : null}
@@ -313,6 +318,37 @@ function ToastScenario() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(
-  params.has("owner") ? <OwnerApprovalScenario /> : <Fixture />,
-);
+const root = createRoot(document.getElementById("root")!);
+if (params.has("harnessUpdate")) {
+  let installed = "0.176.0";
+  applyThemeTint(265, 40);
+  registerBuiltinHarnesses();
+  configureHostCommand(async <T,>(command: string, args?: Record<string, unknown>) => {
+    if (command === "update.claimLaunchCheck") return true as T;
+    if (args?.provider !== "codex") throw new Error("binary not found");
+    switch (command) {
+      case "binary.resolve":
+        return { path: "/fixture/codex" } as T;
+      case "binary.inspect":
+        return { path: "/fixture/codex", version: installed } as T;
+      case "update.latestVersion":
+        return "0.177.0" as T;
+      case "update.run":
+        await new Promise<void>((resolve) => {
+          window.addEventListener("fixture-update-finished", () => resolve(), { once: true });
+        });
+        installed = "0.177.0";
+        return {} as T;
+      default:
+        throw new Error(`Unexpected fixture command ${command}`);
+    }
+  });
+  root.render(
+    <>
+      <ToastRegion />
+      <HarnessUpdateNotice />
+    </>,
+  );
+} else {
+  root.render(params.has("owner") ? <OwnerApprovalScenario /> : <Fixture />);
+}

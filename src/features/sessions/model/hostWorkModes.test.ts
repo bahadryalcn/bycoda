@@ -28,8 +28,10 @@ it("keeps a message that the Host cannot take", () => {
   expect(hostWorkModeRefusal({ ...message, intent: "plan" }, [])).toBeUndefined();
   expect(hostWorkModeRefusal(orchestrate, both)).toBeUndefined();
   expect(hostWorkModeRefusal(orchestrate, [])).toMatch(/Orchestrator/);
-  expect(hostWorkModeRefusal({ ...orchestrate, attachments: true }, both)).toMatch(/only text/);
-  expect(hostWorkModeRefusal({ ...orchestrate, cards: true }, both)).toMatch(/only text/);
+  const withFile = { ...orchestrate, attachments: true };
+  expect(hostWorkModeRefusal(withFile, both)).toMatch(/Update/);
+  expect(hostWorkModeRefusal(withFile, [...both, "workAttachments"])).toBeUndefined();
+  expect(hostWorkModeRefusal({ ...orchestrate, cards: true }, both)).toMatch(/attached cards/);
   expect(hostWorkModeRefusal({ ...orchestrate, text: " " }, both)).toMatch(/Add a request/);
   for (const text of ["/clear", "/compact", "/task Fix it", "/operator Fix it", "$review"])
     expect(hostWorkModeRefusal({ ...orchestrate, text }, both)).toBeTruthy();

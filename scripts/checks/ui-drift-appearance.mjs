@@ -441,12 +441,6 @@ export const bespokeParts = [
     reason: "Wave bars ease width and opacity with a per-bar delay that Motion would reset.",
   },
   {
-    file: "src/features/sessions/ui/ComposerTips.css",
-    rules: ["feature-motion"],
-    selector: /composer-tip-reveal/,
-    reason: "One-off reveal of a rotating tip.",
-  },
-  {
     file: "src/features/settings/ui/BycodaSettings.css",
     rules: ["feature-motion"],
     selector: /\[data-revealed\]/,

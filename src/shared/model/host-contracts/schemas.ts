@@ -52,6 +52,7 @@ export const ConnectionHelloParamsSchema = z.strictObject({
   supportedSchemaVersions: z.array(z.literal(HOST_SCHEMA_VERSION)).min(1).max(8),
   clientId: IdentifierSchema,
   clientKind: z.enum(["desktop", "mobile", "web"]),
+  workAttachments: z.literal(true).optional(),
 });
 export type ConnectionHelloParams = z.infer<typeof ConnectionHelloParamsSchema>;
 export const ConnectionHelloResultSchema = z.strictObject({

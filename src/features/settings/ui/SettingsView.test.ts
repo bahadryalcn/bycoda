@@ -532,7 +532,7 @@ describe("settings pages", () => {
     expect(preferences).toMatchObject({
       chatWidth: "wide",
       wordWrap: true,
-      interfaceFont: "System",
+      interfaceFont: "Inter",
     });
     expect(localStorage.getItem("bycoda.showExcludedFiles")).toBe("true");
     await openAppearanceTab("Chat");
@@ -582,11 +582,18 @@ describe("settings pages", () => {
 
   it("opens the bundled application policies from the settings navigation", async () => {
     await render("policies", { anchor: "privacy-policy" });
-    expect(container.querySelectorAll(".policy-document")).toHaveLength(1);
-    expect(document.body.textContent).toContain("What bycoda collects, and what it does not");
-    expect(document.body.textContent).toContain("info@bycoda.codes");
+    // The reader lives in its own dialog; the page keeps only compact Legal rows.
+    expect(container.querySelector(".policy-document")).toBeNull();
     expect(container.querySelector('[data-setting-id="policy-language"]')).not.toBeNull();
     expect(container.querySelector('[data-setting-id="privacy-policy"]')).not.toBeNull();
+    await act(async () =>
+      document
+        .querySelector<HTMLButtonElement>('button[aria-label="Open: Privacy policy"]')!
+        .click(),
+    );
+    expect(document.querySelectorAll('[role="dialog"] .policy-document')).toHaveLength(1);
+    expect(document.body.textContent).toContain("What bycoda collects, and what it does not");
+    expect(document.body.textContent).toContain("info@bycoda.codes");
     const contact = document.querySelector<HTMLAnchorElement>(
       'a[href="mailto:info@bycoda.codes"]',
     )!;
@@ -601,6 +608,21 @@ describe("settings pages", () => {
         alert.textContent?.includes("Copy info@bycoda.codes"),
       ),
     ).toBe(true);
+  });
+
+  it("lists the legal documents as rows and opens the reader dialog on demand", async () => {
+    await render("policies");
+    expect(document.querySelector('[role="dialog"] .policy-document')).toBeNull();
+    expect(container.querySelector(".policy-toolbar")).toBeNull();
+    const open = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open: Terms of use"]',
+    )!;
+    await act(async () => open.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector(".policy-document")?.getAttribute("aria-label")).toBe(
+      "Terms of use",
+    );
+    expect(dialog.querySelector(".policy-toolbar")).not.toBeNull();
   });
 
   it("keeps application and developer contacts distinct in About", async () => {
@@ -767,9 +789,11 @@ describe("settings pages", () => {
       document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
     ).find((node) => node.textContent?.trim() === "Restore defaults")!;
     await act(async () => confirmReset.click());
-    expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe(
+      '"Inter", sans-serif',
+    );
     expect(JSON.parse(localStorage.getItem("bycoda.appearancePreferences.v1")!).interfaceFont).toBe(
-      "System",
+      "Inter",
     );
   });
 
@@ -1270,7 +1294,10 @@ describe("settings pages", () => {
       label: "Work",
     });
     await render("providers");
-    await accountAction("Work", "Make default");
+    // The inline star on a non-default account row makes it the default in one click.
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Make default: Work"]')!.click(),
+    );
     expect(defaultProviderAccountId("codex")).toBe("account-work");
     const menus = container.querySelectorAll<HTMLButtonElement>(
       '[aria-label="Actions for Default account"]',
@@ -1329,13 +1356,15 @@ describe("settings pages", () => {
     expect(container.textContent?.match(/Same sign-in as/g)).toHaveLength(1);
     // A signed-out profile carries no status label; its recovery is the Sign in action.
     expect(container.querySelector('[aria-label="Sign in to Max B"]')).not.toBeNull();
-    // The default account has no "Make default" item; the other accounts do.
+    // Only the non-default accounts offer the inline star; the default account's row has none.
+    expect(container.querySelector('[aria-label="Make default: Max A"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Make default: Max B"]')).not.toBeNull();
+    expect(container.querySelectorAll('[aria-label^="Make default:"]')).toHaveLength(2);
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Actions for Max A"]')!.click(),
     );
-    expect(document.querySelectorAll('[role="menuitem"][aria-label="Make default"]')).toHaveLength(
-      1,
-    );
+    // Making an account default is the star's job, not an overflow menu item.
+    expect(document.querySelector('[role="menuitem"][aria-label="Make default"]')).toBeNull();
     await act(async () =>
       document.querySelector<HTMLButtonElement>('[role="menuitem"][aria-label="Color…"]')!.click(),
     );

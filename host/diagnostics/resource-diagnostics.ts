@@ -13,6 +13,7 @@ export type ResourceSample = {
   process: {
     pid: number;
     rssBytes: number;
+    peakRssBytes: number;
     heapUsedBytes: number;
     externalBytes: number;
     cpuPercent: number | null;
@@ -62,6 +63,7 @@ export class ResourceDiagnostics {
         process: {
           pid: process.pid,
           rssBytes: memory.rss,
+          peakRssBytes: process.resourceUsage().maxRSS * 1024,
           heapUsedBytes: memory.heapUsed,
           externalBytes: memory.external,
           cpuPercent,

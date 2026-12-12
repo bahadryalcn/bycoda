@@ -1,4 +1,3 @@
-import { Sheet } from "../../../shared/ui/Sheet";
 import { Text } from "../../../shared/ui/Text";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -26,7 +25,7 @@ import {
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { ModalActions } from "../../../shared/ui/Modal";
+import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { TextField } from "../../../shared/ui/TextField";
 import { saveSshConnection, type ServerRecord, type SshEndpoint } from "../model/serverInventory";
 import { connectionProblem } from "../model/connectionReason";
@@ -168,7 +167,7 @@ export function SshServerEditor({
     setSavedConnection(undefined);
   };
   return (
-    <Sheet
+    <Modal
       title={onConnect ? t("Quick connect") : server ? t("Edit SSH server") : t("Add SSH server")}
       onClose={() => {
         if (!savingLock.current) onClose();
@@ -179,7 +178,13 @@ export function SshServerEditor({
           <Button variant="ghost" disabled={saving} onClick={onClose}>
             {t("Cancel")}
           </Button>
-          <Button variant="primary" type="submit" form={formId} loading={saving}>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            loading={saving}
+            loadingLabel={onConnect ? t("Connecting…") : t("Saving…")}
+          >
             {onConnect ? t("Connect") : t("Save")}
           </Button>
         </ModalActions>
@@ -259,8 +264,8 @@ export function SshServerEditor({
           onChange={(event) => setName(event.target.value)}
           disabled={saving}
         />
-        <FieldGroup legend={t("Connection")}>
-          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_9rem] items-start gap-3">
+        <FieldGroup legend={t("Connection")} variant="plain" hideLegend>
+          <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(5rem,9rem)] items-start gap-3">
             <TextField
               label={t("Hostname")}
               placeholder="server.example.com"
@@ -285,7 +290,7 @@ export function SshServerEditor({
             />
           </div>
         </FieldGroup>
-        <FieldGroup legend={t("Credentials")}>
+        <FieldGroup legend={t("Credentials")} variant="plain" hideLegend>
           <TextField
             label={t("SSH user")}
             value={user}
@@ -396,6 +401,6 @@ export function SshServerEditor({
         ) : null}
         {problem ? <InlineError details={problem.details}>{problem.title}</InlineError> : null}
       </form>
-    </Sheet>
+    </Modal>
   );
 }

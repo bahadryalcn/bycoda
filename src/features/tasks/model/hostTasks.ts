@@ -1,3 +1,5 @@
+import { parseWorkFiles } from "../public/workFileRefs";
+import type { RemoteAttachment } from "../../connections/model/protocol";
 import {
   ModelRoutingItemChoiceSchema,
   type ModelRoutingItemChoice,
@@ -174,6 +176,7 @@ export type HostTaskInput = {
   id: string;
   title: string;
   prompt: string;
+  attachments?: RemoteAttachment[];
   /** The host's ID for the project folder. */
   projectId: string;
   harness: RemoteProvider;
@@ -632,6 +635,7 @@ export function parseHostTask(input: unknown): HostTaskInput {
     ...(reviewerConfig || v.reviewerConfig === null ? { reviewerConfig } : {}),
     title: v.title.trim(),
     prompt: v.prompt,
+    ...parseWorkFiles(v.attachments),
     projectId: v.projectId,
     harness: v.harness,
     ...(v.providerAccountId === undefined

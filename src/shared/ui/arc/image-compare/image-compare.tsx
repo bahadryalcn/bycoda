@@ -540,7 +540,7 @@ export function ImageCompare({
                 animate={{ x: dragging ? -4 : 0 }}
                 transition={reduced ? { duration: 0 } : spring.morph}
               >
-                <ChevronLeft size={16} strokeWidth={1.75} />
+                <ChevronLeft size={16} strokeWidth={1.5} />
               </motion.span>
               <motion.span
                 className={styles.chevron}
@@ -548,7 +548,7 @@ export function ImageCompare({
                 animate={{ x: dragging ? 4 : 0 }}
                 transition={reduced ? { duration: 0 } : spring.morph}
               >
-                <ChevronRight size={16} strokeWidth={1.75} />
+                <ChevronRight size={16} strokeWidth={1.5} />
               </motion.span>
             </motion.span>
           </motion.div>
@@ -561,7 +561,7 @@ export function ImageCompare({
 function MediaFallback({ message, side }: { message: string; side: "before" | "after" }) {
   return (
     <div className={styles.fallback} data-side={side} role="status">
-      <ImageOff size={20} strokeWidth={1.75} aria-hidden="true" />
+      <ImageOff size={20} strokeWidth={1.5} aria-hidden="true" />
       <span>{message}</span>
     </div>
   );

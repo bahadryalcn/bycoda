@@ -320,7 +320,7 @@ test("row metric follows density, with a 44px floor for coarse pointers", async 
       ),
     ).toBe(heights[density]);
   }
-  expect(heights).toEqual({ compact: 28, comfortable: 32, touch: 44 });
+  expect(heights).toEqual({ compact: 32, comfortable: 36, touch: 44 });
 });
 
 test("coarse pointers get a 44px target on every menu path", async ({ browser }) => {
@@ -529,7 +529,7 @@ test("native popup routing: a menu renders inside the supplied popup host (fixtu
   expect(await normal.evaluate((el) => !!el.closest("[data-testid='native-host']"))).toBe(false);
 });
 
-test("real consumers share the compact row: project group menu and MenuRow", async ({ page }) => {
+test("real consumers share the menu row: project group menu and MenuRow", async ({ page }) => {
   await open(page, "dark");
   await page.getByRole("button", { name: "Project group menu" }).click();
   const group = page.getByRole("menu", { name: "Project group actions" });
@@ -537,7 +537,7 @@ test("real consumers share the compact row: project group menu and MenuRow", asy
   const rows = group.getByRole("menuitem");
   expect(await rows.count()).toBeGreaterThan(3);
   const lock = group.getByRole("menuitem", { name: "Lock group" });
-  expect(await height(lock)).toBe(28);
+  expect(await height(lock)).toBe(32);
   await lock.hover();
   await settle(page);
   expect(await background(lock)).toBe(await roleColor(page, "--ui-surface-hover"));
@@ -574,7 +574,7 @@ test("standalone Arc context menu: keyboard, danger highlight roles and focus re
       return color;
     }),
   );
-  expect(await height(menu.getByRole("menuitem", { name: "Copy link" }))).toBe(28);
+  expect(await height(menu.getByRole("menuitem", { name: "Copy link" }))).toBe(32);
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
   await expect(target).toBeFocused();

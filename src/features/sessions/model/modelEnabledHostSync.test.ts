@@ -119,3 +119,13 @@ it("keeps the bounded backoff when every push fails", async () => {
   await vi.advanceTimersByTimeAsync(1_000);
   expect(sent()).toHaveLength(2);
 });
+
+it("does not wipe Host disabled models on startup from a fresh origin with no stored local lists", async () => {
+  localStorage.clear();
+  mocks.disabled = [];
+  mocks.hiddenProviders = [];
+  mocks.invoke.mockResolvedValue({ id: "local" });
+  stop = startModelEnabledHostSync();
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(mocks.request).not.toHaveBeenCalled();
+});

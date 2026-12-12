@@ -72,6 +72,8 @@
   margin-block-end: 8px;
   overflow: clip;
 }
+/* The row actions sit in the shared collapsing action slot: no width at rest, so titles keep
+   the full row until hover or keyboard focus reveals them. */
 .notification-history-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -132,7 +134,9 @@
   display: flex;
   align-items: center;
   padding-block-start: var(--ui-space-1);
-  padding-inline-end: var(--ui-space-1);
+}
+.notification-history-actions-inline > :last-child {
+  margin-inline-end: var(--ui-space-1);
 }
 /* Same columns as the row, so the details line up under the text. */
 .notification-history-details {

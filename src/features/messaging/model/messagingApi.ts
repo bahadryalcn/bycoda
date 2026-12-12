@@ -1,5 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { accountGeneration, dropMessagingAccount } from "./messagingCache";
+import {
+  accountGeneration,
+  confirmMessagingRead,
+  dropMessagingAccount,
+  rejectMessagingRead,
+} from "./messagingCache";
+import { errorText } from "../../../shared/lib/errors";
 import type {
   BrowserSignInPoll,
   BrowserSignInPurpose,
@@ -49,18 +55,39 @@ export function forgetMessagePreviews(accountId?: string): void {
     .catch((error: unknown) => console.warn("Could not clear message previews:", error));
 }
 
-export async function listMessageThreads(
+async function readMessages<T>(
   accountId: string,
-  limit?: number,
-): Promise<MessageThread[]> {
+  command: string,
+  args: Record<string, unknown>,
+): Promise<T> {
   const generation = accountGeneration(accountId);
   try {
-    return await invoke<MessageThread[]>("messaging_list_threads", { accountId, limit });
+    const result = await invoke<T>(command, { accountId, ...args });
+    confirmMessagingRead(accountId, generation);
+    return result;
+  } catch (error) {
+    const message = errorText(error);
+    // Only definitive native authorization failures invalidate the offline copy.
+    if (
+      /^(Google|Microsoft|Slack) sign-in expired( or was revoked)?\. Reconnect this account\.$/.test(
+        message,
+      ) ||
+      message.startsWith("Incoming mail (IMAP): The mail server rejected the sign-in (") ||
+      message.startsWith("Slack rejected the bot token.") ||
+      message.startsWith("The Slack app is missing ") ||
+      message === "Credentials are missing. Reconnect this account."
+    ) {
+      rejectMessagingRead(accountId, generation, message);
+    }
+    throw error;
   } finally {
-    // Native calls can start in any order, so the clear at the drop may have come before this
-    // load, which then saved its previews. It has ended now, so this clear comes after it.
+    // A read dispatched before a lock may reach native storage after the first purge.
     if (accountGeneration(accountId) !== generation) forgetMessagePreviews(accountId);
   }
+}
+
+export function listMessageThreads(accountId: string, limit?: number): Promise<MessageThread[]> {
+  return readMessages(accountId, "messaging_list_threads", { limit });
 }
 
 /** The newest page of a conversation, or with `before` (a page's `earlier`) the page of older messages. */
@@ -70,8 +97,7 @@ export function listThreadMessages(
   before?: string,
   accountRevision?: number,
 ): Promise<ThreadMessagePage> {
-  return invoke<ThreadMessagePage>("messaging_thread_messages", {
-    accountId,
+  return readMessages(accountId, "messaging_thread_messages", {
     threadId,
     before: before ?? null,
     ...(accountRevision === undefined ? {} : { accountRevision }),

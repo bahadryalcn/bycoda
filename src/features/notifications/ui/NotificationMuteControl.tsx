@@ -1,21 +1,16 @@
-/** Different job: Mute commands open a separate custom-deadline form; command menu and date field keep their shared owners. */
-import { Text } from "../../../shared/ui/Text";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Alert } from "../../../shared/ui/Alert";
+import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { useRef, useState } from "react";
 import { useNotificationPreferencesView } from "../hooks/useProjectNotificationPreferences";
 import { notificationMuteActions, notificationMuteDeadline } from "./notificationMuteActions";
 import { notificationMuteLabel } from "./notificationMuteLabel";
 import { NotificationMuteDatePicker } from "./NotificationMuteDatePicker";
-import { ExplorerMenu } from "../../files/ui/ExplorerMenu";
 import { Popover } from "../../../shared/ui/Popover";
 import { BellOff } from "../../../shared/ui/icons";
 import { updateNotificationPreferences } from "../model/notificationPreferences";
-
-/** Width of the duration menu; its left edge is placed from the trigger's right edge. */
-const MENU_WIDTH = 244;
 
 type Props = {
   projectIds: readonly string[];
@@ -65,12 +60,19 @@ export function NotificationMuteControl({ projectIds, onChanged, compact = false
   };
 
   return (
-    <div className="flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-2">
-      {status && !compact ? <LiveText text={status} size="caption" tone="secondary" /> : null}
+    <div
+      className={
+        compact
+          ? "flex shrink-0 flex-wrap items-center justify-end gap-2"
+          : "flex max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-2"
+      }
+    >
+      {status && !compact ? <LiveText text={status} size="caption" tone="muted" /> : null}
       {muted.length ? (
         <Button
           type="button"
           variant="ghost"
+          size="sm"
           disabled={unavailable}
           disabledReason={unavailableReason}
           onClick={() => change(undefined)}
@@ -113,19 +115,23 @@ export function NotificationMuteControl({ projectIds, onChanged, compact = false
           {problem}
         </Alert>
       ) : null}
-      {open === "menu" && !unavailable && trigger.current ? (
-        <ExplorerMenu
-          x={trigger.current.getBoundingClientRect().right - MENU_WIDTH}
-          y={trigger.current.getBoundingClientRect().bottom + 4}
-          ariaLabel={t("Mute notifications")}
-          width={MENU_WIDTH}
-          header={
-            <Text as="p" size="caption" tone="secondary" className="px-2 py-1.5">
-              {t("Mute all notifications for")}
-            </Text>
-          }
-          items={notificationMuteActions()}
-          onClose={() => close(Boolean(document.activeElement?.closest('[role="menu"]')))}
+      {open === "menu" && !unavailable ? (
+        <DropdownMenu
+          anchor={trigger}
+          returnFocusRef={trigger}
+          side="bottom"
+          align="end"
+          size="sm"
+          label={t("Mute notifications")}
+          items={[
+            {
+              kind: "group",
+              id: "mute-presets",
+              label: t("Mute all notifications for"),
+              items: notificationMuteActions(),
+            },
+          ]}
+          onClose={() => setOpen((current) => (current === "menu" ? null : current))}
           onPick={(id) => {
             if (id === "mute:custom") {
               setOpen("custom");

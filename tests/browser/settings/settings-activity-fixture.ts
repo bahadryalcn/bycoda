@@ -18,6 +18,76 @@ export function activityFixture(command: string, args: Record<string, unknown>):
   };
   if (command === "local_host_connect") return machine;
   if (command === "remote_machines") return [machine];
+  if (
+    command === "remote_request" &&
+    args.method === "usage.ledger.query" &&
+    new URLSearchParams(location.search).has("ledger")
+  ) {
+    const providers = ["claude", "codex", "antigravity", "grok", "opencode", "pi"];
+    const rollups = Array.from({ length: 24 }, (_, index) => {
+      const provider = providers[index % providers.length]!;
+      const slot = Math.floor((now - (index + 1) * 25 * hour) / 900000) * 900;
+      return {
+        slot,
+        provider,
+        model:
+          provider === "claude"
+            ? "claude-opus-5-5"
+            : provider === "codex"
+              ? "gpt-5.5"
+              : provider + "-local",
+        accountId: "default",
+        accountLabel: "Default account",
+        accountKind: "personal",
+        actorKind: "main",
+        project: [
+          "/fixture/mobile",
+          "/fixture/web",
+          "/fixture/admin",
+          "/fixture/api",
+          "/fixture/docs",
+        ][index % 5],
+        durationMs: (index + 1) * 120000,
+        turns: 1,
+        meteredTurns: 1,
+        input: 15000 * (index + 1),
+        output: 3000,
+        cacheRead: 5000,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+      };
+    });
+    const sessions =
+      (args.params as { includeSessions?: boolean })?.includeSessions === false
+        ? []
+        : rollups.map((row, index) => ({
+            ...row,
+            sessionId: "s" + index,
+            title:
+              index === 0
+                ? "a1245b67-c097-4321-9fa1-012345678901"
+                : "Review changes " + (index + 1),
+            startedAt: row.slot * 1000,
+            lastActivityAt: row.slot * 1000 + row.durationMs,
+            timedTurns: 1,
+            parentSessionId: null,
+            subagentLabel: null,
+          }));
+    return {
+      rollups,
+      sessions,
+      sinceMs: 0,
+      untilMs: now,
+      sampledAt: now,
+      environmentId: machine.environmentId,
+      coverage: {
+        retentionDays: 90,
+        lastIndexedAt: now,
+        truncatedSessions: false,
+        truncatedRollups: false,
+      },
+    };
+  }
   if (command === "remote_request" && args.method === "activity.summary") {
     const last7Days = Array.from({ length: 7 }, (_, index) => {
       const day = new Date(now - (6 - index) * 24 * hour);

@@ -3,6 +3,7 @@ import { backgroundGradientChange } from "../../../model/backgroundGradient";
 import type { AppearancePreferences } from "../../../model/appearancePreferences";
 import { FILE_TONE_FIELDS } from "../../../model/appearancePreferences";
 import { saveGlassBlur } from "../../../model/glassBlur";
+import { saveGlassOpacity } from "../../../model/glassOpacity";
 import { saveTranscriptLayout } from "../../../model/appearance";
 import { saveDecorativeMotionEnabled } from "../../../model/decorativeMotion";
 import { loadInteractionTint, saveInteractionTint } from "../../../model/interactionTint";
@@ -100,6 +101,8 @@ function applyInterface(
   if (ui.uiScale !== undefined) appearance.onUiScale(ui.uiScale);
   if (ui.diffPalette) appearance.onDiffPalette(ui.diffPalette);
   if (ui.glassBlur !== undefined) saveGlassBlur(ui.glassBlur === "theme" ? null : ui.glassBlur);
+  if (ui.glassOpacity !== undefined)
+    saveGlassOpacity(ui.glassOpacity === "theme" ? null : ui.glassOpacity);
   const row = {
     ...(ui.rowDensity ? { density: ui.rowDensity } : {}),
     ...(ui.showModel !== undefined ? { showModel: ui.showModel } : {}),

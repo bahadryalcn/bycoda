@@ -1,49 +1,35 @@
 .content {
   display: flex;
   flex-direction: column;
-  gap: var(--ui-space-3);
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
 }
 
-.modelRow {
+.header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--ui-space-2);
   min-inline-size: 0;
 }
 
-.comparison {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: var(--ui-space-2);
-}
-
-.pane {
-  min-inline-size: 0;
-  overflow: clip;
-}
-
-.paneHeader {
+.controls {
   display: flex;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-2);
-  /* Both panes reserve the row the spinner and the copy button need, so their titles align. */
-  min-block-size: calc(var(--ui-control-height-xs) + var(--ui-space-2));
-  padding: var(--ui-space-2) var(--ui-space-2) 0 var(--ui-space-3);
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
 }
 
-.paneHeader > :first-child {
-  margin-inline-end: auto;
+.body {
+  min-inline-size: 0;
 }
 
 .text,
 .placeholder {
   margin: 0;
-  padding: var(--ui-space-3);
-  min-block-size: 80px;
-  max-block-size: min(360px, 40dvh);
+  min-block-size: 56px;
+  max-block-size: min(260px, 38dvh);
   overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -53,39 +39,39 @@
   user-select: text;
 }
 
-.status {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-}
-
-.result > [role="alert"] {
-  margin: var(--ui-space-3);
-}
-
 .placeholder p {
   margin: 0;
 }
 
 .skeleton {
   display: grid;
-  gap: var(--ui-space-3);
-  padding-block: var(--ui-space-2);
+  gap: var(--ui-space-2);
+  padding-block: var(--ui-space-1);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
 }
 
 .hint {
-  flex: 1 1 220px;
   margin: 0;
 }
 
-@media (max-width: 640px) {
-  .comparison {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+  padding-block-start: var(--ui-space-2);
+}
 
-  .text,
-  .placeholder {
-    min-block-size: 96px;
-    max-block-size: 24dvh;
-  }
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  margin-inline-start: auto;
 }

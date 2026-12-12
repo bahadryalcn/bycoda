@@ -4,9 +4,6 @@
   gap: 1rem;
   min-inline-size: 0;
 }
-.note {
-  margin: 0;
-}
 .controls {
   display: flex;
   align-items: center;

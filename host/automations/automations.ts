@@ -1,5 +1,6 @@
 import { isSameProject, resolveCanonicalProject } from "../domains/projects/work-visibility";
 import { importNativeAutomation } from "./native-migration";
+import { assertExpectedWorkEdit, combineWorkAttachments } from "../work/attachment-refs";
 import {
   addMissingColumns,
   AutomationEventOutbox,
@@ -43,6 +44,8 @@ import { randomUUID } from "node:crypto";
 import {
   AUTOMATION_EVENTS,
   AUTOMATION_ONCE_MAX_AHEAD_MS,
+  AutomationSavePayloadSchema,
+  type AutomationRunReason,
   EVENT_RUNS_PER_DAY,
 } from "../../src/shared/model/host-contracts/automations";
 import { assertExpectedConfiguration } from "../configurationConflict";
@@ -57,7 +60,7 @@ import {
   type HostAutomationInput,
   type HostAutomationRun,
 } from "../../src/features/automations/model/hostAutomations";
-import type { AutomationRunReason } from "../../src/shared/model/host-contracts/automations";
+import { suggestAutomationTitles } from "./automation-titles";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import {
   cancelSessionRun,
@@ -116,7 +119,7 @@ const DUE_AT = `COALESCE(CASE WHEN json_valid(value) THEN
 const MISSED_RUN_GRACE_MS = 12 * 60 * 60000;
 /** An event is always read after it happened, so "Do not catch up" still allows this delay. */
 const EVENT_DELAY_MS = 15 * 60_000;
-const ACTIVE_RUN_SELECTION = `
+export const ACTIVE_RUN_SELECTION = `
   json_extract(value, '$.status') IN ('pending','running')
   ORDER BY json_extract(value, '$.status') DESC, created_at, rowid
   LIMIT 1`;
@@ -204,6 +207,7 @@ export class HostAutomations {
   private timer?: ReturnType<typeof setInterval>;
   private ticking?: Promise<void>;
   private closing = false;
+  private readonly titleJobs = new Map<string, Promise<void>>();
   private disposal?: Promise<void>;
   private readonly manualRuns = new Set<Promise<HostAutomationRun>>();
   private readonly launching = new Set<string>();
@@ -214,6 +218,7 @@ export class HostAutomations {
   constructor(
     private readonly store: HostStore,
     engine: SessionRunEngine,
+    // oxlint-disable-next-line no-restricted-properties -- persisted timestamps and calendar schedules
     private readonly now: () => number = Date.now,
     private readonly workspaces?: AutomationWorkspaceServices,
     private readonly launchWaitMs: number = LAUNCH_WAIT_MS,
@@ -223,6 +228,7 @@ export class HostAutomations {
     // Request authority follows manual preparation; scheduled work has no
     // creator grant. Keep the actual engine admission guarded after every wait.
     this.engine = {
+      generateWorkTitle: engine.generateWorkTitle?.bind(engine),
       withMessageAuthor: engine.withMessageAuthor?.bind(engine),
       command: async (...args) => {
         await store.db.checkAuthorization();
@@ -238,6 +244,8 @@ export class HostAutomations {
       await store.db.scope(async () => {
         await store.db.exec(`
       CREATE TABLE IF NOT EXISTS automations (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS automation_sessions (automation_id TEXT PRIMARY KEY REFERENCES automations(id) ON DELETE CASCADE, session_id TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS automation_sessions_source ON automation_sessions(session_id);
       CREATE TABLE IF NOT EXISTS automation_runs (id TEXT PRIMARY KEY, automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS automation_tasks (run_id TEXT PRIMARY KEY, automation_id TEXT NOT NULL, task_id TEXT NOT NULL UNIQUE);
       CREATE TABLE IF NOT EXISTS automation_events (automation_id TEXT NOT NULL REFERENCES automations(id) ON DELETE CASCADE, event_id TEXT NOT NULL, kind TEXT NOT NULL, project_id TEXT, run_id TEXT NOT NULL, data TEXT, PRIMARY KEY(automation_id,event_id));
@@ -278,7 +286,12 @@ export class HostAutomations {
     this.stop();
     this.disposal = (async () => {
       await this.ready;
-      await Promise.allSettled([this.ticking, this.githubPoll, ...this.manualRuns]);
+      await Promise.allSettled([
+        this.ticking,
+        this.githubPoll,
+        ...this.manualRuns,
+        ...this.titleJobs.values(),
+      ]);
       // Ticking is done, so nothing can start another launch; drain those still running.
       await Promise.allSettled(this.inflight.values());
     })();
@@ -361,8 +374,28 @@ export class HostAutomations {
       .get(automationId);
     return row ? (JSON.parse(String(row.value)) as HostAutomationRun) : undefined;
   }
-  async save(raw: unknown): Promise<HostAutomation> {
+  async save(raw: unknown, sourceSessionId?: string): Promise<HostAutomation> {
     await this.ready;
+    // The link belongs to the creation, never to a later editor or an execution session.
+    if (sourceSessionId) {
+      if (
+        !(
+          raw &&
+          typeof raw === "object" &&
+          "expectedAbsent" in raw &&
+          raw.expectedAbsent === true
+        ) ||
+        "nativeMigration" in raw
+      )
+        throw new Error("Only a new automation can be linked to a session.");
+      return this.store.transaction(async () => {
+        const created = await this.save(raw);
+        await this.store.db
+          .prepare("INSERT INTO automation_sessions(automation_id,session_id) VALUES (?,?)")
+          .run(created.id, sourceSessionId);
+        return created;
+      });
+    }
     if (raw && typeof raw === "object" && "nativeMigration" in raw)
       return importNativeAutomation(this.store, raw as Record<string, unknown>);
     return this.store.db.scope(async () => {
@@ -402,9 +435,24 @@ export class HostAutomations {
         input = parseHostAutomation({ ...sent, action: previous.action });
       if (previous && !("review" in sent) && previous.review !== undefined)
         input = { ...input, review: previous.review };
+      if (previous?.attachments?.length && input.attachments === undefined)
+        input = { ...input, attachments: previous.attachments };
+      if (input.recipe) {
+        const steps = input.recipe.steps.map((step) => {
+          if (step.kind !== "task") return step;
+          const prior = previous?.recipe?.steps.find((entry) => entry.id === step.id);
+          const attachments =
+            step.attachments ?? (prior?.kind === "task" ? prior.attachments : undefined);
+          combineWorkAttachments(input.attachments, attachments);
+          return attachments === undefined ? step : { ...step, attachments };
+        });
+        input = { ...input, recipe: { ...input.recipe, steps } };
+      }
+      if (!input.projectId && input.attachments?.length)
+        throw new Error("Choose a project to run an automation with attachments.");
       if ((raw as { expectedAbsent?: unknown }).expectedAbsent === true && previous)
         throw new Error("Automation ID already exists. Choose a new ID.");
-      assertExpectedConfiguration(raw, previous, parseHostAutomation);
+      assertExpectedWorkEdit(raw, previous, parseHostAutomation);
       if (previous?.template) {
         if (
           !(await isSameProject(this.store, input.projectId, previous.projectId)) ||
@@ -431,7 +479,8 @@ export class HostAutomations {
           },
         };
       }
-      return this.write({
+      const missing = AutomationSavePayloadSchema.shape.autoTitles.parse(sent.autoTitles);
+      const saved = await this.write({
         ...input,
         nextRunAt:
           input.trigger?.kind === "continuous"
@@ -448,8 +497,59 @@ export class HostAutomations {
         createdAt: previous?.createdAt ?? now,
         updatedAt: Math.max(now, (previous?.updatedAt ?? -1) + 1),
       });
+      this.store.afterCommit(() => this.queueTitles(saved, missing));
+      return saved;
     });
   }
+
+  private queueTitles(
+    saved: HostAutomation,
+    missing: Parameters<typeof suggestAutomationTitles>[1] | undefined,
+  ): void {
+    this.titleJobs.delete(saved.id);
+    const generate = this.engine.generateWorkTitle;
+    if (this.closing || !generate || !missing || (!missing.name && !missing.steps?.length)) return;
+    const current = (): boolean => !this.closing && this.titleJobs.get(saved.id) === job;
+    const job: Promise<void> = Promise.resolve()
+      .then(() => suggestAutomationTitles(saved, missing, generate, current))
+      .then(async ({ name, titles }) => {
+        if (!current() || ((!name || name === saved.name) && !titles.size)) return;
+        await this.store.transaction(async () => {
+          const row = await this.find(saved.id);
+          if (
+            !current() ||
+            !row ||
+            row.updatedAt !== saved.updatedAt ||
+            row.createdAt !== saved.createdAt
+          )
+            return;
+          const recipe =
+            row.recipe && titles.size
+              ? {
+                  version: row.recipe.version + 1,
+                  steps: row.recipe.steps.map((step) => ({
+                    ...step,
+                    title: titles.get(step.id) ?? step.title,
+                  })),
+                }
+              : row.recipe;
+          await this.write({
+            ...row,
+            name: name ?? row.name,
+            // A recipe with no separate prompt uses its name in prompt-only lists.
+            ...(recipe && name && row.prompt === row.name ? { prompt: name } : {}),
+            ...(recipe ? { recipe } : {}),
+            updatedAt: Math.max(this.now(), row.updatedAt + 1),
+          });
+        });
+      })
+      .catch((error) => console.debug("[bycoda] automation title update failed", error))
+      .finally(() => {
+        if (this.titleJobs.get(saved.id) === job) this.titleJobs.delete(saved.id);
+      });
+    this.titleJobs.set(saved.id, job);
+  }
+
   /** Turns a one-time automation off once its occurrence started or can no longer run. A
    * transient skip leaves it on, so the next tick runs it; an owner's new time is kept. */
   private async closeOnce(automation: HostAutomation): Promise<void> {
@@ -510,7 +610,10 @@ export class HostAutomations {
         if (!this.projectScan) throw new Error("Project scan service is unavailable.");
         await this.projectScan.deleted(automation.template.sourceStewardId);
       }
-      this.store.afterCommit(() => this.onDelete?.({ id }));
+      this.store.afterCommit(() => {
+        this.titleJobs.delete(id);
+        this.onDelete?.({ id });
+      });
     });
   }
   runNow(id: string, reviewed?: HostAutomation): Promise<HostAutomationRun> {

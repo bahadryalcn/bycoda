@@ -1,6 +1,8 @@
 import { useT } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonBar } from "../../../shared/ui/Skeleton";
+import { useDelayedVisible } from "../../../shared/hooks/useDelayedVisible";
 
 /** A quiet centred line above the first turn, not a card: it is a state of the page, not an event. */
 const LINE = "justify-center [&>span:last-child]:flex-none";
@@ -56,9 +58,42 @@ export function TranscriptHistoryNotice({
     );
   if (loading)
     return (
-      <LoadingText className={LINE} inset="panel">
-        {initial ? t("Loading conversation…") : t("Loading earlier messages…")}
-      </LoadingText>
+      <div className="flex flex-col gap-6">
+        <LoadingText className={LINE} inset="panel">
+          {initial ? t("Loading conversation…") : t("Loading earlier messages…")}
+        </LoadingText>
+        {initial ? <TranscriptSkeleton /> : null}
+      </div>
     );
   return null;
+}
+
+/**
+ * Decorative turns shaped like a transcript (a right-aligned request, a reply and a tool row) so
+ * the first read of a conversation holds its layout instead of an empty page. It waits out the
+ * shared loading delay like the status line above it, so a warm open never flashes it.
+ */
+export function TranscriptSkeleton() {
+  const visible = useDelayedVisible(true);
+  return (
+    <div
+      aria-hidden="true"
+      className={["flex flex-col gap-6", visible ? "" : "invisible"].join(" ")}
+      data-transcript-skeleton
+    >
+      {[0, 1].map((turn) => (
+        <div key={turn} className="flex flex-col gap-4">
+          <div className="flex justify-end">
+            <SkeletonBar width={turn ? "32%" : "44%"} height="2.25rem" />
+          </div>
+          <div className="flex flex-col gap-2">
+            <SkeletonBar width="94%" />
+            <SkeletonBar width={turn ? "71%" : "86%"} />
+            <SkeletonBar width={turn ? "48%" : "62%"} />
+          </div>
+          {turn ? null : <SkeletonBar width="100%" height="2.5rem" />}
+        </div>
+      ))}
+    </div>
+  );
 }

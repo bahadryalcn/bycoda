@@ -1,21 +1,49 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  dropAllMessagingCaches,
+  syncMessagingAccounts,
+  threadPageCache,
+} from "../model/messagingCache";
 import type { MessageThread, ThreadMessage } from "../model/messagingTypes";
-import { useThreadMessages } from "./useThreadMessages";
+import { THREAD_REFRESH_INTERVAL_MS, useThreadMessages } from "./useThreadMessages";
 
 const list = vi.hoisted(() => vi.fn());
+const snapshot = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock("../model/messagingSnapshots", () => ({ readCachedThreadPage: snapshot }));
 vi.mock("../model/messagingApi", () => ({ listThreadMessages: list }));
+
+beforeEach(() => {
+  syncMessagingAccounts([
+    {
+      id: "acct",
+      provider: "slack",
+      label: "",
+      identity: "",
+      config: {},
+      connected: true,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ]);
+});
+
+afterEach(() => {
+  dropAllMessagingCaches();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function message(id: string, at: number): ThreadMessage {
   return { id, threadId: "t", author: "Ada", body: id, at, outbound: false, attachments: [] };
 }
 
-function thread(updatedAt: number): MessageThread {
+function thread(updatedAt: number, accountId = "acct"): MessageThread {
   return {
     id: "t",
-    accountId: "acct",
+    accountId,
     provider: "slack",
     title: "t",
     participants: [],
@@ -24,6 +52,141 @@ function thread(updatedAt: number): MessageThread {
     unread: false,
   };
 }
+
+it("reuses an empty conversation on ten switches, revalidates once on focus, and allows reload", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  list.mockReset().mockResolvedValue({ messages: [] });
+  const target = thread(1, "fresh-thread");
+  let result!: ReturnType<typeof useThreadMessages>;
+  function Probe() {
+    result = useThreadMessages(target);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  const concurrent = createRoot(document.createElement("div"));
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    for (let i = 0; i < 10; i += 1) {
+      await act(async () => root.render(null));
+      await act(async () => root.render(createElement(Probe)));
+      expect(result.messages).toEqual([]);
+    }
+    expect(list).toHaveBeenCalledTimes(1);
+    await act(async () => result.reload());
+    expect(list).toHaveBeenCalledTimes(2);
+
+    await act(async () => concurrent.render(createElement(Probe)));
+    await act(async () => vi.advanceTimersByTimeAsync(THREAD_REFRESH_INTERVAL_MS));
+    list.mockRejectedValue(new Error("offline"));
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(result.messages).toEqual([]);
+    expect(result.error).toBe("offline");
+    await act(async () => window.dispatchEvent(new Event("online")));
+    expect(list).toHaveBeenCalledTimes(3);
+    list.mockResolvedValue({ messages: [message("recovered", 7)] });
+    await act(async () => result.reload());
+    expect(list).toHaveBeenCalledTimes(4);
+    expect(result.messages?.[0]?.id).toBe("recovered");
+  } finally {
+    visibility.mockRestore();
+    await act(async () => {
+      root.unmount();
+      concurrent.unmount();
+    });
+  }
+});
+
+it("replaces a cold snapshot without dropping a reply sent during the read", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const target = { ...thread(1), provider: "email" as const };
+  syncMessagingAccounts([
+    {
+      id: "acct",
+      provider: "email",
+      label: "",
+      identity: "test",
+      config: {},
+      connected: true,
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ]);
+  snapshot.mockResolvedValueOnce({ messages: [message("deleted", 1)], earlier: null });
+  let finish!: (page: { messages: ThreadMessage[]; earlier: string }) => void;
+  list.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  let result!: ReturnType<typeof useThreadMessages>;
+  function Probe() {
+    result = useThreadMessages(target);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  const ids = () => result.messages?.map((item) => item.id);
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(ids()).toEqual(["deleted"]);
+    await act(async () => result.append({ ...message("sent", 3), outbound: true }));
+    await act(async () => finish({ messages: [message("current", 2)], earlier: "cursor" }));
+    expect(ids()).toEqual(["current", "sent"]);
+    expect(result.hasEarlier).toBe(true);
+    await act(async () => root.render(null));
+    await act(async () => root.render(createElement(Probe)));
+    expect(ids()).toEqual(["current", "sent"]);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("fences a late conversation body and sent reply when its authorized revision is dropped", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const target = thread(1, "protected-thread");
+  const account = {
+    id: target.accountId,
+    provider: target.provider,
+    label: "",
+    identity: "",
+    config: {},
+    connected: true,
+    createdAt: 1,
+    updatedAt: 7,
+  };
+  syncMessagingAccounts([account]);
+  let release!: (value: { messages: ThreadMessage[] }) => void;
+  list.mockReset().mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  let result!: ReturnType<typeof useThreadMessages>;
+  function Probe({ revision }: { revision: number }) {
+    result = useThreadMessages(target, revision);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { revision: 6 })));
+    expect(list).not.toHaveBeenCalled();
+    await act(async () => root.render(createElement(Probe, { revision: 7 })));
+    expect(list).toHaveBeenCalledWith(target.accountId, target.id, undefined, 7);
+    const append = result.append;
+    await act(async () => {
+      dropAllMessagingCaches();
+      release({ messages: [message("private", 1)] });
+      append(message("sent", 2));
+    });
+    expect(result.messages).toBeNull();
+    expect(threadPageCache.size).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 
 it("pages earlier messages in and keeps them across a refresh and a sent reply", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -46,7 +209,7 @@ it("pages earlier messages in and keeps them across a refresh and a sent reply",
     expect(result.hasEarlier).toBe(true);
 
     await act(async () => result.loadEarlier());
-    expect(list).toHaveBeenLastCalledWith("acct", "t", "before-c", undefined);
+    expect(list).toHaveBeenLastCalledWith("acct", "t", "before-c", 1);
     expect(ids()).toEqual(["a", "b", "c", "d"]);
     // The oldest page has no cursor: the history is complete.
     expect(result.hasEarlier).toBe(false);

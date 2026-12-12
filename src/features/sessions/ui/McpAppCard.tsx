@@ -8,6 +8,7 @@ import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
+import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { Maximize2, PanelRight, X } from "../../../shared/ui/icons";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { openExternal } from "../../../platform/tauri/openExternal";
@@ -233,9 +234,11 @@ export function McpAppCard({
           toolbar={
             mode === "inline" ? (
               <>
-                <Text size="caption" className="min-w-0 flex-1" truncate>
-                  {title}
-                </Text>
+                <OverflowTooltip label={title}>
+                  <Text size="caption" tone="secondary" className="min-w-0 flex-1" truncate>
+                    {title}
+                  </Text>
+                </OverflowTooltip>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -243,7 +246,7 @@ export function McpAppCard({
                   label={t("Expand")}
                   onClick={() => showMode("fullscreen")}
                 >
-                  <Maximize2 className="icon-sm" />
+                  <Maximize2 className="icon-sm" strokeWidth={1.5} aria-hidden />
                 </Button>
               </>
             ) : null
@@ -260,13 +263,15 @@ export function McpAppCard({
         {mode === "fullscreen" ? (
           <div
             data-inline-visual-row
-            className="absolute inset-0 flex items-center justify-center px-2 py-1"
+            className="absolute inset-0 flex items-center justify-center px-3 py-2"
           >
             <div className="flex min-w-0 max-w-full items-center gap-2">
-              <PanelRight className="icon-sm shrink-0" />
-              <Text size="caption" tone="inherit" truncate className="min-w-0">
-                {title}
-              </Text>
+              <PanelRight className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden />
+              <OverflowTooltip label={title}>
+                <Text size="caption" tone="secondary" truncate className="min-w-0">
+                  {title}
+                </Text>
+              </OverflowTooltip>
               <Button
                 variant="ghost"
                 size="sm"
@@ -274,7 +279,7 @@ export function McpAppCard({
                 label={t("Close")}
                 onClick={() => showMode("inline")}
               >
-                <X className="icon-sm" />
+                <X className="icon-sm" strokeWidth={1.5} aria-hidden />
               </Button>
             </div>
           </div>
@@ -304,19 +309,19 @@ export function McpAppCard({
           onClose={() => decide(false)}
           footer={
             <ModalActions>
-              <Button variant="ghost" onClick={() => decide(false)}>
+              <Button variant="secondary" size="sm" onClick={() => decide(false)}>
                 {t("Deny")}
               </Button>
-              <Button variant="primary" onClick={() => decide(true)}>
+              <Button variant="primary" size="sm" onClick={() => decide(true)}>
                 {t("Allow")}
               </Button>
             </ModalActions>
           }
         >
           <div className="flex min-w-0 flex-col gap-2">
-            <div className="break-words">
+            <Text as="p" size="body" tone="primary" className="break-words">
               {t("This app wants to run the {p0} tool.", { p0: confirmation.tool })}
-            </div>
+            </Text>
             {confirmation.argumentsPreview !== undefined ? (
               <>
                 <Text size="caption" tone="muted">
@@ -337,16 +342,18 @@ export function McpAppCard({
           onClose={() => settleOffer(false)}
           footer={
             <ModalActions>
-              <Button variant="ghost" onClick={() => settleOffer(false)}>
+              <Button variant="secondary" size="sm" onClick={() => settleOffer(false)}>
                 {t("Cancel")}
               </Button>
-              <Button variant="primary" onClick={() => settleOffer(true)}>
+              <Button variant="primary" size="sm" onClick={() => settleOffer(true)}>
                 {t("Confirm")}
               </Button>
             </ModalActions>
           }
         >
-          <div className="whitespace-pre-wrap break-words">{offer.text}</div>
+          <Text as="p" size="body" tone="primary" className="whitespace-pre-wrap break-words">
+            {offer.text}
+          </Text>
         </Modal>
       ) : null}
     </Surface>

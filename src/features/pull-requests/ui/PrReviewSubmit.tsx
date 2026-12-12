@@ -11,6 +11,7 @@ import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { toast } from "../../../shared/ui/ToastRegion";
@@ -155,7 +156,11 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
   };
 
   return (
-    <section aria-label={t("Review")} className="flex min-w-0 flex-col gap-2" data-pr-review>
+    <section
+      aria-label={t("Review")}
+      {...surfaceAttributes({ frame: "pane", edge: "top" }, "flex min-w-0 flex-col gap-2 pt-4")}
+      data-pr-review
+    >
       <SectionLabel as="h2">{t("Review")}</SectionLabel>
       <TextareaField
         hideLabel
@@ -189,13 +194,13 @@ export function PrReviewSubmit({ cwd, detail }: { cwd: string; detail: PullReque
         <InlineError details={error}>{t("Could not submit the review.")}</InlineError>
       ) : null}
       <div className="flex flex-wrap justify-end gap-1.5">
-        <Button variant="secondary" {...action("comment")}>
+        <Button size="sm" variant="secondary" {...action("comment")}>
           {t("Comment")}
         </Button>
-        <Button variant="secondary" {...action("request-changes")}>
+        <Button size="sm" variant="secondary" {...action("request-changes")}>
           {t("Request changes")}
         </Button>
-        <Button variant="primary" {...action("approve")}>
+        <Button size="sm" variant="primary" {...action("approve")}>
           {t("Approve")}
         </Button>
       </div>

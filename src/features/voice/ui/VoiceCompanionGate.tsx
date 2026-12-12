@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
+import { IS_WIN } from "../../../platform/tauri/platform";
 import { Button } from "../../../shared/ui/Button";
 import { Mic } from "../../../shared/ui/icons";
 import { t } from "../../../shared/i18n";
@@ -18,9 +20,25 @@ const Companion = lazy(() =>
 /** Opt-in, per device. Unmounting releases voice while coding turns continue. */
 export function VoiceCompanionGate(props: VoiceCompanionProps) {
   const settings = useVoiceSettings();
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Synchronize the Windows shortcut and indicator lifetime with dictation, independent of the companion.
+  useEffect(() => {
+    if (!IS_WIN || !isTauri() || !settings.dictationEnabled) return;
+    let disposed = false;
+    let release: (() => void) | undefined;
+    void import("../model/dictationIslandHost")
+      .then(({ mountDictationIsland }) => {
+        if (!disposed) release = mountDictationIsland();
+      })
+      .catch((error: unknown) => console.warn("Could not start dictation controls", error));
+    return () => {
+      disposed = true;
+      release?.();
+    };
+  }, [settings.dictationEnabled]);
   const { snapshot, error, loading, refresh } = useAssistantSnapshot();
   const [setup, setSetup] = useState(false);
   const slot = useVoiceLauncherSlot();
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Migrate persisted owner memory when assistant setup completes.
   useEffect(() => {
     if (snapshot?.profile.setupComplete)
       void migrateVoiceOwnerMemory(snapshot, assistantRequest).catch(() => {

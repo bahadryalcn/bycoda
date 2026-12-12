@@ -19,6 +19,8 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 /** GitHub settings hold the review guide settings, which read through the app's query client. */
 const GithubSettings = withQueryClient(RawGithubSettings);
+/** The topmost (GitHub) row mounts open, so the whole page reads through the query client too. */
+const IntegrationsWithQuery = withQueryClient(IntegrationsPage);
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -84,10 +86,12 @@ it.each([
     ).toBe("https://target.example.com");
     fail = false;
     await click("Retry save and test");
-    expect(invoke).toHaveBeenLastCalledWith(saveCommand, {
-      url: "https://target.example.com",
-      token: "keep-token",
-    });
+    // A successful save also clears the Inbox caches (`inbox_purge_cache`) afterwards.
+    const saves = vi.mocked(invoke).mock.calls.filter(([command]) => command === saveCommand);
+    expect(saves.at(-1)).toEqual([
+      saveCommand,
+      { url: "https://target.example.com", token: "keep-token" },
+    ]);
     expect(container.textContent).toContain("Verified");
     expect(container.querySelector('input[type="password"]')).toBeNull();
   },
@@ -303,7 +307,11 @@ it("preserves drafts across services, lists every provider, and reveals searched
     url: "https://gitlab.com",
   });
   const render = (revealed: string | null) =>
-    createElement(RevealedSetting.Provider, { value: revealed }, createElement(IntegrationsPage));
+    createElement(
+      RevealedSetting.Provider,
+      { value: revealed },
+      createElement(IntegrationsWithQuery),
+    );
   const rows = () => [...container.querySelectorAll<HTMLElement>("[data-service]")];
   const toggle = (id: string) =>
     container.querySelector<HTMLElement>(`[data-service="${id}"] [aria-expanded]`)!;
@@ -320,7 +328,7 @@ it("preserves drafts across services, lists every provider, and reveals searched
   await act(async () => root.render(render(null)));
   // One row per enabled service; disabled experimental providers have none.
   expect(rows().map((row) => row.dataset.service)).toEqual(offered.map((item) => item.id));
-  expect(openRows()).toEqual([]);
+  expect(openRows()).toEqual([offered[0]!.id]);
   await pick("gitlab");
   await fill("GitLab access token", "unsaved-draft");
   await pick("jira");
@@ -334,6 +342,45 @@ it("preserves drafts across services, lists every provider, and reveals searched
   expect(openRows()).toEqual([lastId.id]);
   await act(async () => root.render(render("jira")));
   expect(openRows()).toEqual(["jira"]);
+  localStorage.clear();
+});
+
+it("starts the topmost service row expanded and keeps manual toggles and anchors working", async () => {
+  vi.mocked(invoke).mockResolvedValue({
+    connected: false,
+    installed: true,
+    url: "https://gitlab.com",
+  });
+  const render = (revealed: string | null) =>
+    createElement(
+      RevealedSetting.Provider,
+      { value: revealed },
+      createElement(IntegrationsWithQuery),
+    );
+  const toggle = (id: string) =>
+    container.querySelector<HTMLElement>(`[data-service="${id}"] [aria-expanded]`)!;
+  const openRows = () =>
+    [...container.querySelectorAll<HTMLElement>("[data-service]")]
+      .map((row) => row.dataset.service!)
+      .filter((id) => toggle(id).getAttribute("aria-expanded") === "true");
+  const pick = (id: string) => act(async () => toggle(id).click());
+  localStorage.clear();
+  saveExperimentalFeature("inbox-gitlab", true);
+  const topmost = enabledIntegrations()[0]!.id;
+  expect(topmost).toBe("github");
+
+  await act(async () => root.render(render(null)));
+  // The topmost row is open on first render.
+  expect(openRows()).toEqual([topmost]);
+  // A manual collapse closes it and leaves every row closed until the user opens one.
+  await pick(topmost);
+  expect(openRows()).toEqual([]);
+  await pick("jira");
+  expect(openRows()).toEqual(["jira"]);
+
+  // A deep link to another service opens that service instead of the topmost row.
+  await act(async () => root.render(render("gitlab")));
+  expect(openRows()).toEqual(["gitlab"]);
   localStorage.clear();
 });
 

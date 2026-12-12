@@ -85,6 +85,26 @@ function restore() {
   return scope;
 }
 
+it("follows the requested emulator instead of the first connected phone", async () => {
+  const api = makeApi();
+  const scope = { cwd: "/repo", sessionId: crypto.randomUUID(), targetValue: "project" };
+  const selected = () =>
+    readToolsDraftTransfer(scope.cwd, scope.sessionId, scope.targetValue)?.device?.selected;
+  await act(async () => root.render(createElement(DevicePanel, { api, transferScope: scope })));
+  expect(selected()).toBe(first.id);
+  await act(async () =>
+    root.render(
+      createElement(DevicePanel, {
+        api,
+        transferScope: scope,
+        deviceRequest: { id: "show", deviceId: second.id },
+      }),
+    ),
+  );
+  expect(selected()).toBe(second.id);
+  expect(api.boot).not.toHaveBeenCalled();
+});
+
 it("retains the restored target and frame through pending and failed status, then discovers that target", async () => {
   vi.useFakeTimers();
   const scope = restore();

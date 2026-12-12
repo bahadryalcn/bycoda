@@ -57,6 +57,17 @@ export function DefaultChoiceGroup({
   const { harness, accountId, own } = choice;
   const accounts = supportsProviderAccounts(harness) ? providerAccounts(harness) : [];
   const account = accounts.find((entry) => entry.id === accountId);
+  const genericAccount =
+    account?.label === t("Default account") || account?.label === "Default account";
+  const showsAccount = accounts.length > 1 || (Boolean(account) && !genericAccount);
+  // Two selects need more than a narrow row leaves beside the label: they take the full line
+  // under it instead of wrapping cramped at its start.
+  const accountLayout =
+    accounts.length > 1
+      ? "w-112 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]"
+      : account && !genericAccount
+        ? "w-64 grid-cols-[minmax(min(100%,9rem),3fr)_minmax(0,2fr)]"
+        : "w-64 grid-cols-1";
   const models = modelsFor(harness);
   const current = models.length ? resolveModel(harness, choice.model) : undefined;
   const effort = current ? modelEffortSetting(current) : undefined;
@@ -85,9 +96,8 @@ export function DefaultChoiceGroup({
       action={scope}
     >
       <Row
-        label={accounts.length ? t("Provider and account") : t("Provider")}
+        label={showsAccount ? t("Provider and account") : t("Provider")}
         controlWidth="wide"
-        density="compact"
         modified={own.provider || own.account}
         onReset={() =>
           onDraftChange(
@@ -109,9 +119,12 @@ export function DefaultChoiceGroup({
           ) : undefined
         }
       >
-        <div className="grid w-106 max-w-full min-w-0 grid-cols-2 items-center gap-2">
-          <Select
+        <div
+          className={`grid max-w-full min-w-0 items-center gap-2 @min-[35rem]/settings-row:w-106 ${accountLayout}`}
+        >
+          <SearchableSelect
             hideLabel
+            searchable={false}
             label={t("Default provider")}
             value={harness}
             options={options.map((id) => ({
@@ -124,8 +137,9 @@ export function DefaultChoiceGroup({
             }
           />
           {accounts.length > 1 ? (
-            <Select
+            <SearchableSelect
               hideLabel
+              searchable={accounts.length > 5}
               label={t("Default account")}
               value={accountId ?? ""}
               options={accounts.map((entry) => ({
@@ -137,7 +151,7 @@ export function DefaultChoiceGroup({
                 onDraftChange(withDefaultAccount(draft, targets, harness, value))
               }
             />
-          ) : account ? (
+          ) : account && !genericAccount ? (
             <Text size="secondary" tone="secondary" truncate className="min-w-0">
               {account.label}
             </Text>
@@ -147,7 +161,6 @@ export function DefaultChoiceGroup({
       <Row
         label={effort ? t("Model and effort") : t("Model")}
         controlWidth="wide"
-        density="compact"
         modified={own.model || own.effort}
         onReset={() =>
           onDraftChange(
@@ -161,7 +174,9 @@ export function DefaultChoiceGroup({
         }
         resetLabel={inheritLabel}
       >
-        <div className="grid w-106 max-w-full min-w-0 grid-cols-2 items-center gap-2">
+        <div
+          className={`grid max-w-full min-w-0 items-center gap-2 @min-[35rem]/settings-row:w-106 ${effort ? "w-112 grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))]" : "w-64 grid-cols-1"}`}
+        >
           {current ? (
             <SearchableSelect
               hideLabel

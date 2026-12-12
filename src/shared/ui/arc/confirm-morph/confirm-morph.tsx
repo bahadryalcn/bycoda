@@ -779,7 +779,7 @@ export function ConfirmMorph({
               <CircleAlert
                 className={styles.alert}
                 size={16}
-                strokeWidth={1.75}
+                strokeWidth={1.5}
                 aria-hidden="true"
               />
               <span className={styles.statusText}>{errorLabel}</span>

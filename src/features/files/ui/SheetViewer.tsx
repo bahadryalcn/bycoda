@@ -185,7 +185,7 @@ export default function SheetViewer({
           <Button
             size="sm"
             variant="ghost"
-            startIcon={<Plus className="icon-xs" />}
+            startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
             tooltip={t("Add row")}
             onClick={() =>
               setExtraDimsState((prev) => {
@@ -208,7 +208,7 @@ export default function SheetViewer({
           <Button
             size="sm"
             variant="ghost"
-            startIcon={<Plus className="icon-xs" />}
+            startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
             tooltip={t("Add column")}
             onClick={() =>
               setExtraDimsState((prev) => {
@@ -250,7 +250,7 @@ export default function SheetViewer({
             loading={saving}
             onClick={() => void handleSave()}
           >
-            <Save className="icon-sm" />
+            <Save className="icon-sm" strokeWidth={1.5} />
           </Button>
         </div>
       ) : null}

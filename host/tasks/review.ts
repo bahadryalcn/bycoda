@@ -452,6 +452,7 @@ export async function resumeReviewer(
         modelSettings: session.session.modelSettings,
         runtimeMode: session.session.runtimeMode,
         title: `Review: ${task.title}`.slice(0, 200),
+        attachments: task.attachments,
         resumeSessionId: sessionId,
         ...(task.workspaceId ? { workspaceId: task.workspaceId } : {}),
         ...(task.worktreeCwd ? { worktreeCwd: task.worktreeCwd } : {}),

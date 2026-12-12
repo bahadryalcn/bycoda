@@ -3,6 +3,7 @@ import { t } from "../../../shared/i18n";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { Row } from "../../../shared/ui/settings";
+import { Spinner } from "../../../shared/ui/Spinner";
 import { Switch } from "../../../shared/ui/Switch";
 import type { RemoteMachine } from "../model/protocol";
 import { issueCopy } from "./tunnelCopy";
@@ -41,6 +42,9 @@ export function PublicPhoneAccessRow({
           ) : undefined
         }
       >
+        <span className="connections-inline-status" aria-hidden={!state.pending || undefined}>
+          {state.pending ? <Spinner size="sm" /> : null}
+        </span>
         <Switch
           checked={on}
           disabled={!ready || overview?.phonesOverPublic === undefined}

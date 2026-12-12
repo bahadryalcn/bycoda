@@ -288,6 +288,70 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     }
   });
 
+for (const { theme, width } of [...themeByWidth([800, 1280]), ...themeByWidth([800, 1280], "dark")])
+  test(`failed command output shares its first line with the actions ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/tests/browser/chat/transcript.html?chat-layout&background-work-states");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await page.locator('summary[aria-label^="Show the steps for"]').first().click();
+    const failure = page.locator('summary[aria-label^="Show error details for"]');
+    await expect(failure).toHaveAttribute("aria-expanded", "false");
+    const card = page.locator("[data-tool-inspection]");
+    await expect(card).toHaveCount(0);
+
+    // Collapsed failure preview aligns with the summary label inset (not flush left) and keeps bottom air.
+    const failedRow = failure.locator(
+      "xpath=ancestor::div[contains(@class,'transcript-tool-row')]",
+    );
+    const collapsedError = failedRow.locator("p").first();
+    await expect(collapsedError).toBeVisible();
+    const collapsedMetrics = await failedRow.evaluate((row) => {
+      const summary = row.querySelector("summary")!;
+      const error = row.querySelector("p")!;
+      const summaryStyle = getComputedStyle(summary);
+      const errorStyle = getComputedStyle(error);
+      return {
+        summaryInset: parseFloat(summaryStyle.paddingInlineStart),
+        errorInset: parseFloat(errorStyle.paddingInlineStart),
+        errorBottom: parseFloat(errorStyle.paddingBlockEnd),
+      };
+    });
+    expect(collapsedMetrics.errorInset).toBeGreaterThanOrEqual(collapsedMetrics.summaryInset);
+    expect(collapsedMetrics.errorBottom).toBeGreaterThanOrEqual(4);
+    await failedRow
+      .locator("xpath=ancestor::div[contains(@class,'transcript-activity-group')]")
+      .screenshot({
+        path: `temp/verification/command-output/failed-command-collapsed-${theme}-${width}.png`,
+      });
+
+    await failure.click();
+    await expect(card).toHaveAttribute("data-surface-tone", "danger");
+    const output = card.locator("pre");
+    await expect(output).toHaveText("Command result 1: readable-output-marker");
+    const actions = card.getByRole("toolbar", { name: "Output actions" });
+    await expect(actions.getByRole("button", { name: "Copy" })).toBeVisible();
+    await expect(actions.getByRole("button", { name: "Wrap lines" })).toBeVisible();
+
+    const cardBox = (await card.boundingBox())!;
+    const textBox = (await output.boundingBox())!;
+    const actionBox = (await actions.boundingBox())!;
+    expect(textBox.y).toBeLessThan(actionBox.y + actionBox.height);
+    expect(textBox.x + textBox.width).toBeLessThanOrEqual(actionBox.x);
+    // Symmetric top/bottom balance inside the single-line inspection card.
+    const actionTopGap = actionBox.y - cardBox.y;
+    const actionBottomGap = cardBox.y + cardBox.height - (actionBox.y + actionBox.height);
+    expect(Math.abs(actionTopGap - actionBottomGap)).toBeLessThanOrEqual(2);
+    await card.locator("xpath=ancestor::div[contains(@class,'transcript-tool-row')]").screenshot({
+      path: `temp/verification/command-output/failed-command-${theme}-${width}.png`,
+    });
+  });
+
 for (const { theme, width } of themeByWidth([800, 1280]))
   test(`tool output keyboard focus ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

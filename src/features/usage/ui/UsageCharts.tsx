@@ -1,4 +1,3 @@
-import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { ModelLabel } from "../../sessions/public/ModelLabel";
 import { modelDisplayName } from "../../sessions/public/modelDisplayName";
 import { useState, type ReactNode } from "react";
@@ -263,6 +262,7 @@ export function UsageDataNotes({
   timedTurns,
   turns,
   truncated,
+  showTurnCount,
 }: {
   unpriced: string[];
   pricedCoverage: string;
@@ -271,58 +271,52 @@ export function UsageDataNotes({
   timedTurns: number;
   turns: number;
   truncated: boolean;
+  showTurnCount: boolean;
 }) {
   return (
-    <Text as="div" leading="relaxed" className="usage-data-notes flex items-center gap-2">
-      <InfoPopover label={t("Data sources and coverage")}>
+    <>
+      <p>
+        {t("API-equivalent estimates from local session logs, not what a subscription plan bills.")}{" "}
+        {t("Priced token coverage")}: {pricedCoverage}.
+      </p>
+      {unpriced.length > 0 && (
+        <>
+          <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0">{t("Models without prices")}:</span>
+            <BadgeList
+              label={t("Models without prices")}
+              size="xs"
+              className="min-w-0 flex-1"
+              items={unpriced.map((model, index) => ({
+                id: `${index}:${model}`,
+                label: modelDisplayName(model),
+                icon: <ModelLabel model={model} iconOnly size="xs" />,
+              }))}
+            />
+          </div>
+          <p>{t("Their tokens are included; their cost is unavailable.")}</p>
+        </>
+      )}
+      {pricesUnavailable && (
+        <p>{t("OpenRouter prices could not be loaded, so built-in prices are used.")}</p>
+      )}
+      {/* A failed read of the session logs is reported once, in the notice above the results. */}
+      {sessionDurationUnavailable ? null : (
         <p>
           {t(
-            "API-equivalent estimates from local session logs, not what a subscription plan bills.",
+            "Agent time sums recorded completed turn intervals and may include waiting. Parallel sessions can exceed wall-clock time.",
           )}{" "}
-          {t("Priced token coverage")}: {pricedCoverage}.
+          {showTurnCount && (
+            <>
+              {timedTurns}/{turns} {t("turns with duration")}.
+            </>
+          )}
         </p>
-        {unpriced.length > 0 && (
-          <>
-            <div className="mt-1.5 flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0">{t("Models without prices")}:</span>
-              <BadgeList
-                label={t("Models without prices")}
-                size="xs"
-                className="min-w-0 flex-1"
-                items={unpriced.map((model, index) => ({
-                  id: `${index}:${model}`,
-                  label: modelDisplayName(model),
-                  icon: <ModelLabel model={model} iconOnly size="xs" />,
-                }))}
-              />
-            </div>
-            <p>{t("Their tokens are included; their cost is unavailable.")}</p>
-          </>
-        )}
-        {pricesUnavailable && (
-          <p>{t("OpenRouter prices could not be loaded, so built-in prices are used.")}</p>
-        )}
-        {/* A failed read of the session logs is reported once, in the notice above the results. */}
-        {sessionDurationUnavailable ? null : (
-          <p>
-            {t(
-              "Agent time sums recorded completed turn intervals and may include waiting. Parallel sessions can exceed wall-clock time.",
-            )}{" "}
-            {timedTurns}/{turns} {t("turns with duration")}.
-          </p>
-        )}
-        {truncated && (
-          <p>
-            {t("Session data is limited to the latest 50,000 turns. Select a shorter interval.")}
-          </p>
-        )}
-        <p>{t("Token timestamps have 15-minute precision. End time is exclusive.")}</p>
-      </InfoPopover>
-      {/* The trigger never stands alone: a visible name says what the icon opens. */}
-      <Text as="span" size="caption" tone="muted" leading="inherit" className="usage-muted">
-        {t("Data sources and coverage")}
-        {unpriced.length > 0 && ` · ${t("Models without prices")}: ${unpriced.length}`}
-      </Text>
-    </Text>
+      )}
+      {truncated && (
+        <p>{t("Session data is limited to the latest 50,000 turns. Select a shorter interval.")}</p>
+      )}
+      <p>{t("Token timestamps have 15-minute precision. End time is exclusive.")}</p>
+    </>
   );
 }

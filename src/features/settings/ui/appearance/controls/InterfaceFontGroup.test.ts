@@ -106,8 +106,8 @@ describe("InterfaceFontGroup", () => {
 
     const sizeRow = row("interface-text-size");
     const input = sizeRow.querySelector<HTMLInputElement>('input[type="number"]')!;
-    expect(input.min).toBe("13");
-    expect(input.max).toBe("16");
+    expect(input.min).toBe("11");
+    expect(input.max).toBe("20");
     expect(input.step).toBe("1");
     expect(input.value).toBe("14");
 

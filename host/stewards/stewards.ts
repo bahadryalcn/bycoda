@@ -11,7 +11,7 @@ import {
 import { routingRun, type RoutedRun } from "../tasks/model-routing";
 import { bindSessionWork } from "../work/session-adapter";
 import { parseHostSteward } from "./routing-input";
-import { assertExpectedConfiguration } from "../configurationConflict";
+import { assertExpectedWorkEdit } from "../work/attachment-refs";
 import { createHash, randomUUID } from "node:crypto";
 import { createWork } from "../tasks/work-request";
 import {
@@ -275,7 +275,7 @@ export class HostStewards {
       }
       const now = this.now();
       const previous = await this.find(input.id);
-      assertExpectedConfiguration(
+      assertExpectedWorkEdit(
         raw,
         current.find((item) => item.id === input.id),
         parseHostSteward,
@@ -283,6 +283,7 @@ export class HostStewards {
       const { scheduleKind, minute, time, dayOfWeek, ...definition } = input;
       const schedule = { scheduleKind, minute, time, dayOfWeek };
       const saved = await this.write({
+        ...(previous?.attachments ? { attachments: previous.attachments } : {}),
         ...definition,
         deliveryApprovalRequired: previous?.deliveryApprovalRequired,
         lastRunAt: previous?.lastRunAt,
@@ -451,6 +452,7 @@ export class HostStewards {
           source: { kind: "steward" },
           execution: {
             harness: latest.harness,
+            ...(latest.attachments?.length ? { attachments: latest.attachments } : {}),
             providerAccountId: latest.providerAccountId,
             modelChoice: routingRun(latest).modelChoice ?? { kind: "fixed" },
             model: latest.model,

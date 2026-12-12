@@ -6,17 +6,8 @@ import { Checkbox } from "../../../../shared/ui/Checkbox";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { Row } from "../../../../shared/ui/settings";
 import styles from "./settings.module.css";
-import { DEFAULT_CRITICAL_EXCLUSIONS } from "./assistantAccess";
-
-const exclusions = () =>
-  [
-    ["pushMain", t("Push to main")],
-    ["deleteProject", t("Delete projects")],
-    ["deleteSession", t("Delete conversations")],
-    ["sendMessages", t("Send messages")],
-    ["computerUse", t("Computer use")],
-    ["spend", t("Spend money")],
-  ] as const;
+import { DEFAULT_CRITICAL_EXCLUSIONS, changeCriticalExclusions } from "./assistantAccess";
+import { AssistantAccessExceptions } from "./AssistantAccessExceptions";
 
 /** Explicit owner policy. Profile is a mirror; native grants are saved before it. */
 export function AssistantStandingConsentFields({
@@ -24,14 +15,18 @@ export function AssistantStandingConsentFields({
   onChange,
   projects,
   pending,
+  showExceptions = true,
 }: {
   value: AssistantProfilePatch;
   onChange: (patch: AssistantProfilePatch) => void;
   projects: readonly { id?: string; name: string; path: string }[];
   /** The owner's save is running; the choices wait for it. */
   pending: boolean;
+  /** False while Full access lists the same exceptions above; one control per exception. */
+  showExceptions?: boolean;
 }) {
   const authorityId = useId();
+  const exclusions = value.criticalExclusions ?? DEFAULT_CRITICAL_EXCLUSIONS;
   return (
     <>
       <Row
@@ -91,29 +86,17 @@ export function AssistantStandingConsentFields({
           </div>
         </Row>
       )}
-      {(value.permissionLevel === "everything" || value.permissionLevel === "projects") && (
-        <Row label={t("Always ask for approval")} stacked>
-          <div className={styles.consentChoices}>
-            {exclusions().map(([key, label]) => (
-              <Checkbox
-                key={key}
-                label={label}
-                disabled={pending}
-                checked={(value.criticalExclusions ?? DEFAULT_CRITICAL_EXCLUSIONS).includes(key)}
-                onChange={(event) =>
-                  onChange({
-                    criticalExclusions: event.target.checked
-                      ? [...(value.criticalExclusions ?? DEFAULT_CRITICAL_EXCLUSIONS), key]
-                      : (value.criticalExclusions ?? DEFAULT_CRITICAL_EXCLUSIONS).filter(
-                          (item) => item !== key,
-                        ),
-                  })
-                }
-              />
-            ))}
-          </div>
-        </Row>
-      )}
+      {showExceptions &&
+        (value.permissionLevel === "everything" || value.permissionLevel === "projects") && (
+          <AssistantAccessExceptions
+            keys={DEFAULT_CRITICAL_EXCLUSIONS}
+            value={exclusions}
+            pending={pending}
+            onChange={(key, ask) =>
+              onChange({ criticalExclusions: changeCriticalExclusions(exclusions, key, ask) })
+            }
+          />
+        )}
     </>
   );
 }

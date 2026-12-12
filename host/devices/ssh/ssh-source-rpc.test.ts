@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,14 +10,12 @@ import {
 import { bindNativeDevicesOwner } from "../../ports/native-devices";
 import { HostStore } from "../../store";
 import {
-  DEVICE_SOURCES_SSH_CAPABILITY,
   NATIVE_DEVICES_RPC_SCHEMAS,
   DEVICE_LIFECYCLE_RPC_SCHEMAS,
 } from "../../../src/shared/model/host-contracts/native-devices";
 import { runnerBundleFromBytes } from "./ssh-bootstrap";
 import { compositeDeviceId, sshSourceIdFor } from "./ssh-endpoint";
 import {
-  SSH_SOURCES_CAPABILITY,
   SSH_SOURCE_METHODS,
   SshDeviceSources,
   handleSshSourceRpc,
@@ -210,18 +207,8 @@ describe("ingress and catalogs", () => {
     expect(isSshSourceMethod("devices.list")).toBe(false);
   });
 
-  it("advertises the capability from the environment", () => {
-    expect(SSH_SOURCES_CAPABILITY).toBe("devices.sources.ssh.v1");
-    expect(DEVICE_SOURCES_SSH_CAPABILITY).toBe("devices.sources.ssh.v1");
-    const environment = readFileSync(join(__dirname, "../../server/environment.ts"), "utf8");
-    expect(environment).toContain("DEVICE_SOURCES_SSH_CAPABILITY,");
-  });
-
-  it("registers the owner methods with a deadline and refuses Room use of composite ids", async () => {
-    const ownerRpc = readFileSync(join(__dirname, "../../server/owner-rpc.ts"), "utf8");
-    for (const method of SSH_SOURCE_METHODS)
-      expect(ownerRpc).toContain(`"${method}": handleDevicesRpc`);
-    expect(ownerRpc).toContain('"devices.sources.connect": 200_000');
+  // Owner RPC registration and deadline live in server/owner-rpc.test.ts, which already loads it.
+  it("refuses Room use of composite ids", async () => {
     const composite = compositeDeviceId(sshSourceIdFor("s"), "emulator-5554");
     await expect(
       callRoomDevice(

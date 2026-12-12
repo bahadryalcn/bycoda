@@ -486,7 +486,7 @@ function GithubWorkItemCard({
   return (
     <div className="min-w-0 text-start">
       <Text as="div" size="caption" tone="inherit" className="flex min-w-0 items-center gap-2">
-        <InboxProviderMark provider="github" className="icon-md shrink-0" />
+        <InboxProviderMark provider="github" className="icon-sm shrink-0" />
         <Text size="inherit" tone="secondary" weight="medium" truncate className="min-w-0 flex-1">
           {parsed.repo}
         </Text>

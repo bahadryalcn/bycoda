@@ -1,6 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { boundedGet, boundedSet } from "../../../shared/lib/store";
 import { recordInboxSelfActivity } from "./inboxSelfActivity";
+import {
+  createWorkItemReads,
+  noteWorkItemMutation,
+  type WorkItemReadOptions,
+} from "./workItemReads";
 
 export type LinearTeam = {
   id: string;
@@ -67,17 +71,13 @@ export type LinearStatus = {
 const TEAM_IDS_KEY = "bycoda.linearHiddenTeams";
 export const LINEAR_CHANGE_EVENT = "bycoda:linear-change";
 
-const detailsById = new Map<string, LinearIssueDetails>();
-const detailsInflight = new Map<string, Promise<LinearIssueDetails>>();
-const threadById = new Map<string, LinearIssueThread>();
-const threadInflight = new Map<string, Promise<LinearIssueThread>>();
+const details = createWorkItemReads<LinearIssueDetails>();
+const threads = createWorkItemReads<LinearIssueThread>();
 
 /** Drops cached issue text and supersedes in-flight reads so a token or workspace change never shows the previous account's data. */
 export function clearLinearCache() {
-  detailsById.clear();
-  detailsInflight.clear();
-  threadById.clear();
-  threadInflight.clear();
+  details.clear();
+  threads.clear();
 }
 
 export function linearConnected(): Promise<LinearStatus> {
@@ -126,60 +126,30 @@ export function listLinearIssues(query: {
   });
 }
 
-/** Detail and thread payloads are bounded LRU entries: get refreshes recency, set evicts the oldest past the cap. */
-const DETAILS_CACHE_LIMIT = 128;
-
 export function peekLinearIssueDetails(id: string): LinearIssueDetails | null {
-  return boundedGet(detailsById, id);
+  return details.peek(id);
 }
 
-export async function linearIssueDetails(id: string): Promise<LinearIssueDetails> {
-  const cached = detailsInflight.get(id);
-  if (cached) return cached;
-  const pending = invoke<LinearIssueDetails>("linear_issue_details", {
+export function linearIssueDetails(
+  id: string,
+  options?: WorkItemReadOptions,
+): Promise<LinearIssueDetails> {
+  return details.read(
     id,
-  })
-    .then((details) => {
-      // A cache clear (token change) supersedes this request: skip the write
-      // so a stale completion cannot repopulate the cache.
-      if (detailsInflight.get(id) === pending)
-        boundedSet(detailsById, id, details, DETAILS_CACHE_LIMIT);
-      return details;
-    })
-    .finally(() => {
-      if (detailsInflight.get(id) === pending) detailsInflight.delete(id);
-    });
-  detailsInflight.set(id, pending);
-  return pending;
+    () => invoke<LinearIssueDetails>("linear_issue_details", { id }),
+    options,
+  );
 }
 
 export function peekLinearIssueThread(id: string): LinearIssueThread | null {
-  return boundedGet(threadById, id);
+  return threads.peek(id);
 }
 
-export async function linearIssueThread(
+export function linearIssueThread(
   id: string,
-  options?: { force?: boolean },
+  options?: WorkItemReadOptions,
 ): Promise<LinearIssueThread> {
-  if (options?.force) {
-    threadById.delete(id);
-    threadInflight.delete(id);
-  }
-  const pending = threadInflight.get(id);
-  if (pending) return pending;
-  const promise = invoke<LinearIssueThread>("linear_issue_thread", { id })
-    .then((thread) => {
-      // A forced refresh, comment or cache clear supersedes this request: skip
-      // the write so a stale completion cannot repopulate the cache.
-      if (threadInflight.get(id) === promise)
-        boundedSet(threadById, id, thread, DETAILS_CACHE_LIMIT);
-      return thread;
-    })
-    .finally(() => {
-      if (threadInflight.get(id) === promise) threadInflight.delete(id);
-    });
-  threadInflight.set(id, promise);
-  return promise;
+  return threads.read(id, () => invoke<LinearIssueThread>("linear_issue_thread", { id }), options);
 }
 
 export async function linearIssueComment(
@@ -192,8 +162,9 @@ export async function linearIssueComment(
     body: body.trim(),
     parentId: options?.parentId?.trim() ?? "",
   });
-  threadById.delete(id);
-  threadInflight.delete(id);
+  details.invalidate(id);
+  threads.invalidate(id);
+  noteWorkItemMutation();
   recordInboxSelfActivity({ provider: "linear", kind: "linear", id });
   return url;
 }

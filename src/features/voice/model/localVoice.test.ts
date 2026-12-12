@@ -140,7 +140,9 @@ it("does not send a final transcription after disconnect while it waits for a pr
   setup();
   const preview = Promise.withResolvers<{ text: string; language: string; inferenceMs: number }>();
   backend.transcribe.mockReturnValueOnce(preview.promise);
-  const voice = new LocalVoice({ ...callbacks(), partial: vi.fn() }, "tr");
+  const voice = new LocalVoice({ ...callbacks(), partial: vi.fn() }, "en", undefined, undefined, {
+    languageLock: "tr",
+  });
   await voice.connect();
   const push = (frame: Int16Array) => nodes[0].port.onmessage({ data: frame.buffer });
   for (const samples of [18, 6]) {
@@ -148,6 +150,8 @@ it("does not send a final transcription after disconnect while it waits for a pr
     for (let index = 0; index < 20; index++) push(new Int16Array(1024));
   }
   expect(backend.transcribe).toHaveBeenCalledTimes(2);
+  expect(backend.transcribe).toHaveBeenNthCalledWith(1, "local", expect.any(String), "en", "tr");
+  expect(backend.transcribe).toHaveBeenNthCalledWith(2, "local", expect.any(String), "en", "tr");
   voice.close();
   preview.resolve({ text: "done", language: "en", inferenceMs: 1 });
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -586,7 +590,7 @@ it("captures and transcribes PCM locally with the app language as a hint, and mu
   await Promise.resolve();
   await Promise.resolve();
   expect(events.start).toHaveBeenCalledTimes(1);
-  expect(backend.transcribe).toHaveBeenCalledWith("local", expect.any(String), "en");
+  expect(backend.transcribe).toHaveBeenCalledWith("local", expect.any(String), "en", undefined);
   expect(events.transcript).toHaveBeenCalledWith(expect.objectContaining({ language: "tr" }), {
     sessionId: "a",
     sequence: 1,
@@ -1169,7 +1173,7 @@ it("ends a finished sentence at the short pause with Smart Turn and keeps listen
     turn: true,
   } as any);
   const events = callbacks();
-  const voice = new LocalVoice(events, "tr");
+  const voice = new LocalVoice(events, "en", undefined, undefined, { languageLock: "tr" });
   await voice.connect();
   const speech = () => nodes[0].port.onmessage({ data: voicedFrame().buffer });
   const quiet = () => nodes[0].port.onmessage({ data: new Int16Array(1024).buffer });
@@ -1177,7 +1181,7 @@ it("ends a finished sentence at the short pause with Smart Turn and keeps listen
   for (let i = 0; i < 5; i++) speech();
   for (let i = 0; i < 4; i++) quiet();
   await vi.waitFor(() => expect(backend.endpoint).toHaveBeenCalledOnce());
-  expect(backend.endpoint).toHaveBeenCalledWith("local", expect.any(String), "tr");
+  expect(backend.endpoint).toHaveBeenCalledWith("local", expect.any(String), "en", "tr");
   expect(events.transcript).not.toHaveBeenCalled();
   // The sentence ends: its text arrives with the pause check, after ~0.25 s of silence.
   backend.endpoint.mockResolvedValueOnce({
@@ -1328,4 +1332,127 @@ it("closes and reports Microphone lost when the active microphone track ends mid
   Reflect.set(track, "readyState", "ended");
   onended!();
   expect(cb.error).toHaveBeenCalledWith("Microphone lost.", true);
+});
+
+const pushFrames = (frame: () => Int16Array, count: number) => {
+  for (let i = 0; i < count; i++) nodes[0].port.onmessage({ data: frame().buffer });
+};
+const silence = () => new Int16Array(1024);
+
+it("answers a turn longer than the 20 s cap once, from all of its words", async () => {
+  setup();
+  backend.transcribe
+    .mockResolvedValueOnce({ text: "ilk bölüm", language: "tr", inferenceMs: 1 })
+    .mockResolvedValueOnce({ text: "ikinci bölüm", language: "tr", inferenceMs: 1 });
+  const events = callbacks();
+  const voice = new LocalVoice(events, "tr");
+  await voice.connect();
+  pushFrames(voicedFrame, 330); // about 21 s of speech
+  await settleSpeech();
+  // The speaker is still talking: nothing is answered mid-sentence.
+  expect(events.transcript).not.toHaveBeenCalled();
+  pushFrames(silence, 20);
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  expect(events.transcript.mock.calls[0][0]).toMatchObject({ text: "ilk bölüm ikinci bölüm" });
+  expect(backend.transcribe).toHaveBeenCalledTimes(2);
+  voice.close();
+});
+
+it("still answers when the speaker stops right after the 20 s cap", async () => {
+  setup();
+  backend.transcribe.mockResolvedValueOnce({ text: "uzun cümle", language: "tr", inferenceMs: 1 });
+  const events = callbacks();
+  const voice = new LocalVoice(events, "tr");
+  await voice.connect();
+  let frames = 0;
+  while (!backend.transcribe.mock.calls.length && frames++ < 400) pushFrames(voicedFrame, 1);
+  expect(backend.transcribe).toHaveBeenCalledOnce();
+  await settleSpeech();
+  expect(events.transcript).not.toHaveBeenCalled();
+  pushFrames(silence, 20);
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  expect(events.transcript.mock.calls[0][0]).toMatchObject({ text: "uzun cümle" });
+  voice.close();
+});
+
+it("recognizes a long manual turn in pieces the Host accepts and keeps all words", async () => {
+  setup();
+  let call = 0;
+  const lengths: number[] = [];
+  const piece = (async (_lease: string, audio: string) => {
+    lengths.push(atob(audio).length / 2);
+    return { text: `parça${++call}`, language: "tr", inferenceMs: 1 };
+  }) as never;
+  backend.transcribe.mockImplementationOnce(piece).mockImplementationOnce(piece);
+  const events = callbacks();
+  const voice = new LocalVoice(events, "tr", undefined, undefined, { manualTurnEnd: true });
+  await voice.connect();
+  pushFrames(voicedFrame, 600); // about 38 s
+  voice.finishTurn();
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  expect(events.transcript.mock.calls[0][0]).toMatchObject({ text: "parça1 parça2" });
+  expect(lengths.length).toBe(2);
+  for (const samples of lengths) expect(samples).toBeLessThanOrEqual(30 * 16000);
+  voice.close();
+});
+
+it("ignores the assistant's own words heard through the microphone while it speaks", async () => {
+  setup();
+  backend.speechNext.mockResolvedValueOnce({ audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 });
+  backend.transcribe.mockResolvedValueOnce({
+    text: "bugün hava çok güzel dışarı çıkmak için",
+    language: "tr",
+    inferenceMs: 1,
+  });
+  const events = { ...callbacks(), accept: vi.fn((binding) => binding) };
+  const voice = new LocalVoice(events, "tr", { natural: true });
+  await voice.connect();
+  voice.speak("Bugün hava çok güzel, dışarı çıkmak için harika bir gün.");
+  await vi.waitFor(() => expect(playback).toHaveLength(1));
+  Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+  pushFrames(voicedFrame, 10);
+  pushFrames(silence, 20);
+  await vi.waitFor(() => expect(backend.transcribe).toHaveBeenCalledOnce());
+  await settleSpeech();
+  expect(events.accept).not.toHaveBeenCalled();
+  expect(events.transcript).not.toHaveBeenCalled();
+  voice.close();
+});
+
+it("lets the owner interrupt the assistant with different words", async () => {
+  setup();
+  backend.speechNext.mockResolvedValueOnce({ audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 });
+  backend.transcribe.mockResolvedValueOnce({
+    text: "dur testleri çalıştır önce",
+    language: "tr",
+    inferenceMs: 1,
+  });
+  const events = { ...callbacks(), accept: vi.fn((binding) => binding) };
+  const voice = new LocalVoice(events, "tr", { natural: true });
+  await voice.connect();
+  voice.speak("Bugün hava çok güzel, dışarı çıkmak için harika bir gün.");
+  await vi.waitFor(() => expect(playback).toHaveLength(1));
+  Reflect.apply(Reflect.get(voice, "setPlayback"), voice, [true]);
+  pushFrames(voicedFrame, 10);
+  pushFrames(silence, 20);
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  voice.close();
+});
+
+it("keeps words the owner repeats after the reply has finished", async () => {
+  setup();
+  backend.transcribe.mockResolvedValueOnce({
+    text: "bugün hava çok güzel dışarı çıkmak için",
+    language: "tr",
+    inferenceMs: 1,
+  });
+  const events = callbacks();
+  const voice = new LocalVoice(events, "tr", { natural: true });
+  await voice.connect();
+  voice.speak("Bugün hava çok güzel, dışarı çıkmak için harika bir gün.");
+  await settleSpeech();
+  pushFrames(voicedFrame, 10);
+  pushFrames(silence, 20);
+  await vi.waitFor(() => expect(events.transcript).toHaveBeenCalledOnce());
+  voice.close();
 });

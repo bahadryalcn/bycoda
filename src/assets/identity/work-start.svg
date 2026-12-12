@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 64" shape-rendering="crispEdges">
+  <!-- Pixel guide. The raised and resting sleeves share the same shoulder. -->
+  <g id="guide" fill="#291910">
+    <path d="M12 2h18v3h2v4h2v6h-2v2h2v7h-2v4h-3v3H13v-3h-3v-4H8v-7h2v-2H8V9h2V5h2z"/>
+    <path fill="#ffc096" d="M12 13h18v5h2v5h-2v4h-5v4h-8v-4h-5v-4h-2v-5h2z"/>
+    <path fill="#c2bdbb" d="M12 12h3v8h-3zm15 0h3v8h-3z"/>
+    <path d="M16 15h4v1h-4zm6 0h4v1h-4zm-5 2h2v3h-2zm6 0h2v3h-2z"/>
+    <path fill="#d48764" d="M20 19h2v3h-2z"/>
+    <path fill="#3b2a22" d="M14 22h14v3H14z"/>
+    <path fill="#816e65" d="M14 24h2v2h-2zm12 0h2v2h-2z"/>
+    <path fill="#82634f" d="M14 4h14v3h2v5H12V7h2z"/>
+    <path fill="#a88266" d="M14 4h14v3H14z"/>
+    <path fill="#58443d" d="M10 11h22v3H10z"/>
+    <path d="M9 28h8v2h8v-2h8v2h2v16h-4v10h1v6H10v-6h1V46H6V30h3z"/>
+    <path fill="#6a6f87" d="M14 45h6v12h-6zm8 0h6v12h-6z"/>
+    <path fill="#51372e" d="M12 57h8v3h-8zm10 0h8v3h-8z"/>
+    <path fill="#be892e" d="M11 30h20v15H11z"/>
+    <path fill="#e2b368" d="M14 34h4v5h-4z"/>
+    <path fill="#fff3df" d="M18 30h6v5h-2v3h-2v-3h-2z"/>
+    <path d="M20 39h2v2h-2zm0 4h2v2h-2zM6 30h7v19H6z"/>
+    <path fill="#be892e" d="M8 31h4v14H8z"/>
+    <path fill="#ffc096" d="M8 44h4v3H8z"/>
+    <path d="M6 47h7v2h2v7h-2v2h-2v4H8v-4H6v-2H4v-7h2zm2 3v5h3v-5z" fill-rule="evenodd"/>
+    <path fill="#f8aa31" d="M7 48h2v2H7zm3 0h2v2h-2zm-5 3h2v2H5zm7 0h2v2h-2zm-7 3h2v2H5zm7 0h2v2h-2zm-5 2h5v2h-1v3H9v-3H7z"/>
+  </g>
+  <g id="rest">
+    <path fill="#291910" d="M29 30h8v19h-8z"/>
+    <path fill="#be892e" d="M30 31h5v13h-5z"/>
+    <path fill="#ffc096" d="M30 44h5v4h-5z"/>
+  </g>
+  <g id="present">
+    <path fill="#291910" d="M29 30h7v5h2v-3h6v2h2v5h-3v2h-7v2h-7z"/>
+    <path fill="#be892e" d="M30 31h5v5h2v4h-2v1h-5z"/>
+    <path fill="#ffc096" d="M38 36h1v-2h2v1h4v3h-2v1h-5z"/>
+  </g>
+  <!-- Assignment clipboard and brass clip. -->
+  <g id="task" fill="#291910">
+    <path d="M44 23h9v-3h4v-3h8v3h4v3h9v2h2v34h-2v2H44v-2h-2V25h2z"/>
+    <path fill="#dd9c6e" d="M44 25h34v34H44z"/>
+    <path fill="#fff2d4" d="M47 28h28v28H47z"/>
+    <path fill="#6e4922" d="M53 24h3v-2h3v-3h4v3h3v2h3v5H53z"/>
+    <path fill="#efb94d" d="M55 25h12v2H55z"/>
+    <path d="M50 32h6v6h-6zm0 8h6v6h-6zm0 8h6v6h-6zm2-14v2h2v-2zm0 8v2h2v-2zm0 8v2h2v-2z" fill-rule="evenodd"/>
+    <path fill="#986b48" d="M59 34h13v2H59zm0 8h10v2H59zm0 8h12v2H59z"/>
+    <path fill="#168558" d="M50 34h2v2h2v-2h2v-2h2v-2h2v3h-2v2h-2v2h-2v2h-2v-2h-2z"/>
+  </g>
+  <!-- A three-branch plan pinned to an easel. -->
+  <g id="plan" fill="#291910">
+    <path d="M61 11h9v5h15v34h-8v5h2v6h-7v-4h-2v-7H59v7h-2v4h-7v-6h2v-5h-6V16h15z"/>
+    <path fill="#cc8b51" d="M63 13h5v4h-5zm-8 36h2v7h-2v3h-3v-3h2v-4h1zm17 0h3v7h2v3h-3v-3h-2zM48 18h35v30H48z"/>
+    <path fill="#ffeac8" d="M50 20h31v25H50z"/>
+    <path fill="#85512c" d="M48 46h35v2H48z"/>
+    <path fill="#443a32" d="M65 28h2v3h10v5h-2v-3h-8v3h-2v-3h-9v3h-2v-5h11zM61 23h10v6H61zM52 36h6v6h-6zm11 0h6v6h-6zm10 0h6v6h-6z"/>
+    <path fill="#f0ad32" d="M63 25h6v2h-6z"/>
+    <path fill="#2e98c7" d="M53 37h4v4h-4zm11 0h4v4h-4zm10 0h4v4h-4z"/>
+  </g>
+  <!-- Wind-up clock. -->
+  <g id="repeat" fill="#291910">
+    <path d="M56 16h12v2h2v6h4v3h4v4h3v6h2v10h-2v5h-4v3h-5v2h4v5H48v-5h4v-2h-5v-3h-4v-5h-2V37h2v-6h3v-4h4v-3h4v-6h2z"/>
+    <path fill="#c68a33" d="M56 18h12v5H56zm-3 8h18v3h5v4h3v5h2v8h-2v4h-4v3h-6v2H55v-2h-6v-3h-4v-4h-2v-8h2v-5h3v-4h5zm2 31h14v2h5v1H50v-1h5z"/>
+    <path d="M54 27h16v2h4v3h3v4h2v11h-2v3h-4v2H51v-2h-4v-3h-2V36h2v-4h3v-3h4z"/>
+    <path fill="#fff2d4" d="M55 29h14v2h4v3h2v3h2v9h-2v2h-4v2H53v-2h-4v-2h-2v-9h2v-3h2v-3h4z"/>
+    <path d="M61 30h2v2h-2zm0 4h2v6h3v2h3v2h-4v-2h-4zm12 5h2v2h-2zm-24 0h2v2h-2zm12 8h2v2h-2z"/>
+  </g>
+  <!-- Sprint dates marked as one continuous range. -->
+  <g id="sprint" fill="#291910">
+    <path d="M48 24h6v-5h6v5h12v-5h6v5h6v2h2v33h-2v2H48v-2h-2V26h2z"/>
+    <path fill="#d9644e" d="M48 26h36v32H48z"/>
+    <path fill="#fff2d4" d="M48 34h36v23H48z"/>
+    <path fill="#291910" d="M54 24h6v6h-6zm18 0h6v6h-6z"/>
+    <path fill="#e5d1b7" d="M56 21h2v7h-2zm18 0h2v7h-2z"/>
+    <path fill="#ab7b54" d="M51 37h4v4h-4zm7 0h4v4h-4zm7 0h4v4h-4zm7 0h4v4h-4zm7 0h2v4h-2zM51 50h4v4h-4zm7 0h4v4h-4zm7 0h4v4h-4z"/>
+    <path fill="#28977d" d="M51 43h25v5H51z"/>
+    <path fill="#ffefd0" d="M52 44h3v3h-3zm20 0h3v3h-3z"/>
+  </g>
+  <!-- Two teammates standing together. -->
+  <g id="crew" fill="#291910">
+    <path d="M50 22h11v3h3v14h-3v2h3v3h2v10h-3v7H48v-7h-3V44h2v-3h3v-2h-3V25h3z"/>
+    <path fill="#63432c" d="M51 24h9v3h2v4H49v-4h2z"/>
+    <path fill="#d89766" d="M49 31h13v6h-3v4h-7v-4h-3z"/>
+    <path d="M52 32h2v3h-2zm5 0h2v3h-2z"/>
+    <path fill="#429bba" d="M49 43h13v3h2v6H47v-6h2z"/>
+    <path fill="#665c7f" d="M50 54h5v4h-5zm7 0h4v4h-4z"/>
+    <path d="M69 24h11v2h3v4h2v18h-2v13H67v-7h-3V30h2v-4h3z"/>
+    <path fill="#b16541" d="M70 26h9v2h2v3h2v14H66V31h2v-3h2z"/>
+    <path fill="#ffce97" d="M69 34h3v-3h2v2h3v1h3v5h-2v3h-7v-3h-2z"/>
+    <path d="M71 35h2v3h-2zm5 0h2v3h-2z"/>
+    <path fill="#cc6a59" d="M70 43h9v3h3v6H67v-6h3z"/>
+    <path fill="#477868" d="M69 54h4v4h-4zm7 0h5v4h-5z"/>
+  </g>
+  <!-- A reusable member profile. -->
+  <g id="member" fill="#291910">
+    <path d="M46 28h12v-6h9v6h12v2h2v28h-2v2H46v-2h-2V30h2z"/>
+    <path fill="#529681" d="M46 30h33v28H46z"/>
+    <path fill="#fff2d4" d="M48 34h29v21H48z"/>
+    <path d="M58 30h9v3h-9zM53 37h7v2h2v7h-2v2h-7v-2h-2v-7h2z"/>
+    <path fill="#f2b17e" d="M53 41h7v5h-7z"/>
+    <path fill="#b77642" d="M60 24h5v7h-5zM65 40h9v2h-9zm0 5h7v2h-7z"/>
+    <path fill="#477868" d="M53 48h7v2h2v3H51v-3h2z"/>
+  </g>
+</svg>

@@ -400,6 +400,7 @@ function AttachmentSurfacesFixture() {
           new Uint8Array([1]),
         ),
         attachment("clip.mp4", "video/mp4", new Uint8Array([1])),
+        attachment("contract.pdf", "application/pdf", new Uint8Array([1])),
       ].map((file) => (
         <AttachmentChip key={file.id} attachment={file} />
       ))}

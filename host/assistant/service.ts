@@ -151,12 +151,15 @@ import * as jobAfter from "./work/assistant-job-after";
 import { createAssistantProjectJob } from "./work/assistant-project-job";
 import { assistantReminderOp, fireDueReminders } from "./work/assistant-reminders";
 import * as modelHold from "./work/assistant-model-hold";
+import { AssistantModelsHeldError } from "./models/assistant-model-execution";
 import * as epicAdmission from "./work/assistant-epic-admission";
 import { AssistantTrackedWork, type TrackedWorkInput } from "./work/assistant-tracked-work";
 import { followedSessionTitle } from "./work/assistant-tracked-work-reader";
+import { notifies } from "../push/push-events";
 import {
   AssistantRoomActions,
   assistantProjectMutationAllowed,
+  isPreEffectError,
 } from "./management/assistant-permissions";
 import { AssistantActionJournal } from "./management/assistant-action-journal";
 import {
@@ -1586,24 +1589,43 @@ export class HostAssistant {
   async followSession(
     projectId: string,
     sessionId: string,
-    options: { requestedBy?: "assistant" | "owner"; title?: string; threadId?: string } = {},
+    options: {
+      requestedBy?: "assistant" | "owner";
+      title?: string;
+      threadId?: string;
+      requestId?: string;
+      elapsedMs?: number;
+    } = {},
   ): Promise<void> {
     await this.ready;
-    const summary = (await this.ports.readSessionSummaries?.(projectId))?.find(
-      (row) => row.id === sessionId,
-    );
     const requestedBy = options.requestedBy ?? "owner";
+    let summary;
+    try {
+      summary = (await this.ports.readSessionSummaries?.(projectId))?.find(
+        (row) => row.id === sessionId,
+      );
+    } catch (error) {
+      // An accepted turn outlives the initial index read. The next Host tick reads it again.
+      if (requestedBy === "owner") throw error;
+      this.report(error);
+    }
     if (!summary && requestedBy === "owner") throw new Error("Session not found in this project.");
-    await this.tracked.track({
-      kind: "session",
-      id: sessionId,
-      projectId,
-      // The tracked tick replaces this with the session's own title once it has one.
-      title: options.title ?? (summary && followedSessionTitle(summary)) ?? "Session",
-      ...(options.threadId ? { threadId: options.threadId } : {}),
-      requestedBy,
-      notify: "done-and-attention",
-    });
+    await this.tracked.track(
+      {
+        kind: "session",
+        id: sessionId,
+        projectId,
+        // The tracked tick replaces this with the session's own title once it has one.
+        title: options.title ?? (summary && followedSessionTitle(summary)) ?? "Session",
+        ...(options.threadId ? { threadId: options.threadId } : {}),
+        requestedBy,
+        notify: "done-and-attention",
+      },
+      summary?.status === "running" && !summary.needsInput && notifies(summary),
+      options.requestId
+        ? { requestId: options.requestId, elapsedMs: options.elapsedMs ?? 0 }
+        : undefined,
+    );
   }
   async unfollowSession(projectId: string, sessionId: string): Promise<boolean> {
     await this.ready;
@@ -3919,6 +3941,8 @@ export class HostAssistant {
         }
         await this.followSession(projectId, input.sessionId, {
           requestedBy: "assistant",
+          requestId: input.requestId,
+          elapsedMs: input.elapsedMs,
           ...(input.title ? { title: input.title } : {}),
         });
         return { ok: true };
@@ -6030,17 +6054,39 @@ export class HostAssistant {
       "critical",
     );
   }
-  /** Counts one more tick that found the job's epic row gone; the third closes the job as failed. */
-  private countEpicMissing(job: AssistantProjectJob) {
+  /** Bound recovery without replaying a submission whose outcome is unknown. */
+  private countEpicMissing(
+    job: AssistantProjectJob,
+    cause: "missing" | "unsent" | "unknown" = "missing",
+  ) {
     const ticks = (job.epicMissingTicks ?? 0) + 1;
+    const summary =
+      cause === "unknown"
+        ? "Planner submission is unconfirmed after three checks. Check the board before starting another job."
+        : cause === "unsent"
+          ? "The planner could not start after three attempts. No work was submitted."
+          : EPIC_MISSING_CLOSED;
     return this.store.transaction(async () => {
       if (ticks < EPIC_MISSING_TICK_LIMIT) {
+        const message =
+          cause === "unsent"
+            ? "Planner submission did not start. The job is queued for retry."
+            : cause === "unknown"
+              ? "Planner submission is still unconfirmed."
+              : "The job's epic row is unavailable.";
         await this.repository.put(
           "jobs",
-          { ...job, epicMissingTicks: ticks, updatedAt: this.now() },
+          {
+            ...job,
+            epicMissingTicks: ticks,
+            updatedAt: this.now(),
+            ...(cause === "unsent"
+              ? { status: "queued", dispatchState: "pending", summary: message }
+              : {}),
+          },
           job.version,
         );
-        return this.activity("job.epicMissing", "The job's epic row is unavailable.", {
+        return this.activity("job.epicMissing", message, {
           jobId: job.id,
         });
       }
@@ -6050,17 +6096,18 @@ export class HostAssistant {
           ...job,
           epicMissingTicks: ticks,
           status: "failed",
-          summary: EPIC_MISSING_CLOSED,
+          summary,
+          ...(cause === "unsent" ? { dispatchState: "pending" } : {}),
           updatedAt: this.now(),
         },
         job.version,
       );
-      const event = await this.activity("job.failed", EPIC_MISSING_CLOSED, { jobId: job.id });
+      const event = await this.activity("job.failed", summary, { jobId: job.id });
       await this.queueNotification({
         id: event.id,
         kind: "job.failed",
         title: job.title,
-        body: EPIC_MISSING_CLOSED,
+        body: summary,
         createdAt: this.now(),
         jobId: job.id,
         projectId: job.projectId,
@@ -6498,9 +6545,11 @@ export class HostAssistant {
     let queuedJobs = false;
     if (working && !away) {
       try {
-        running = this.ports.hasRunningChildren
-          ? await this.ports.hasRunningChildren(await this.repository.projectEpicIds())
-          : await this.repository.hasProjectJob("working");
+        running =
+          this.tracked.hasRunningWork() ||
+          (this.ports.hasRunningChildren
+            ? await this.ports.hasRunningChildren(await this.repository.projectEpicIds())
+            : await this.repository.hasProjectJob("working"));
         if (!running) running = await this.hasRunningManualTurn();
         if (!running) queuedJobs = await this.repository.hasProjectJob("queued");
       } catch (error) {
@@ -6643,6 +6692,11 @@ export class HostAssistant {
         }
       }
       await purgeOrphanedMessageRuntime(this.store.db, this.now() - 7 * DAY);
+      await this.store.db
+        .prepare(
+          "DELETE FROM assistant_runtime WHERE id>='followReceipt:' AND id<'followReceipt;' AND updated_at<?",
+        )
+        .run(this.now() - 7 * DAY);
       await retireStaleNotifications(this.store.db, this.now());
       await this.threadSummaries.reclaim();
       await this.pruneReceipts();
@@ -6832,243 +6886,296 @@ export class HostAssistant {
     const jobs = (await this.repository.scheduledJobs()).sort(compareAssistantJobPriority);
     for (const original of jobs) {
       if (this.closing || this.emergencyStop) break;
-      if (original.kind === "quick") {
-        await this.runQuickJob(original);
-        continue;
-      }
-      let job: AssistantProjectJob = { ...original, projectIds: assistantJobProjectIds(original) };
-      if (
-        terminal.has(job.status) &&
-        // A job whose epic row is gone has no usage left to read.
-        (job.tokensComplete !== false || (job.epicMissingTicks ?? 0) >= EPIC_MISSING_TICK_LIMIT)
-      )
-        continue;
-      if (job.status === "queued" && (await jobAfter.holdForDependency(this.afterDeps(), job)))
-        continue;
-      if (
-        job.status === "queued" &&
-        usage.mode === "run" &&
-        profile.autonomy !== "report" &&
-        assistantActiveHours(profile, this.now()) &&
-        assistantProjectMutationAllowed(profile, assistantJobProjectIds(job))
-      ) {
-        if (!profile.execution || !this.ports.createEpic) continue;
-        job = await this.store.transaction(
-          () =>
-            this.repository.put(
-              "jobs",
-              { ...job, status: "planning", dispatchState: "unknown", updatedAt: this.now() },
-              job.version,
-            ),
-          "critical",
-        );
-        try {
-          await this.store.db.checkAuthorization();
-          for (const id of assistantJobProjectIds(job)) await this.assertProject(id);
-          const epic = await this.ports.createEpic({ job, profile });
-          job = await this.store.transaction(async () => {
-            const next = await this.repository.put<AssistantProjectJob>(
-              "jobs",
-              { ...job, epicId: epic.epicId, dispatchState: "submitted", updatedAt: this.now() },
-              job.version,
-            );
-            events.push(
-              await this.activity("job.started", modelHold.epicSubmittedText(epic), {
-                jobId: job.id,
-              }),
-            );
-            await this.setRuntime(modelHold.modelHoldKey(job.id), null);
-            return next;
-          }, "critical");
-        } catch (error) {
-          await modelHold.handleJobSubmitFailure({
-            error,
-            job,
-            original,
-            now: this.now(),
-            store: this.store,
-            repository: this.repository,
-            setRuntime: (id, value) => this.setRuntime(id, value),
-            queueNotification: (value) => this.queueNotification(value),
-            activity: (kind, text, extra) => this.activity(kind, text, extra),
-          });
+      // One job's failure (a malformed usage observation, a vanished session, a missing
+      // project) is that job's problem: it must not starve every later job, manual
+      // supervision and Chief on every tick.
+      try {
+        if (original.kind === "quick") {
+          await this.runQuickJob(original);
           continue;
         }
-      }
-      if (job.dispatchState === "unknown" && !job.epicId) {
-        let recovered;
-        try {
-          recovered = await this.ports.findEpic?.(job.id, job);
-        } catch (error) {
-          incompleteUsage = true;
-          await this.holdJobScope(job, error);
-          continue;
-        }
-        if (!recovered) {
-          await this.recordJobProblem(job.id, "Planner submission is still unconfirmed.");
-          continue;
-        }
-        job = await this.store.transaction(
-          () =>
-            this.repository.put(
-              "jobs",
-              {
-                ...job,
-                epicId: recovered.epicId,
-                dispatchState: "submitted",
-                status: "planning",
-                updatedAt: this.now(),
-              },
-              job.version,
-            ),
-          "critical",
-        );
-      }
-      if (job.epicId && this.ports.epicStatus) {
-        let status: Awaited<ReturnType<NonNullable<AssistantPorts["epicStatus"]>>>;
-        try {
-          status = await this.ports.epicStatus(job.epicId, profile, job.sessionIds, job);
-        } catch (error) {
-          incompleteUsage = true;
-          if (hasErrorCode(error, "ASSISTANT_JOB_SCOPE")) await this.holdJobScope(job, error);
-          else if (hasErrorCode(error, "ASSISTANT_EPIC_MISSING")) {
-            if (terminal.has(job.status)) {
-              // Its usage can never be completed: mark the row so later ticks skip it.
-              await this.store.transaction(
-                () =>
-                  this.repository.put(
-                    "jobs",
-                    { ...job, epicMissingTicks: EPIC_MISSING_TICK_LIMIT },
-                    job.version,
-                  ),
-                "critical",
-              );
-            } else {
-              // A planning job with no work yet is resubmitted, but only until the tick that
-              // closes it: an epic row that never appears fails the job like any other orphan.
-              const closing = (job.epicMissingTicks ?? 0) + 1 >= EPIC_MISSING_TICK_LIMIT;
-              if (!closing && (await resubmitEpic(error, job, profile, this.ports)))
-                events.push(await this.activity("job.resubmitted", EPIC_RESENT, { jobId: job.id }));
-              events.push(await this.countEpicMissing(job));
-            }
-          } else await this.recordJobProblem(job.id, jobLog.jobStatusFailureSummary(error));
-          continue;
-        }
-        if (status.sessionQuestions) {
-          const questions = status.sessionQuestions.slice(0, 20),
-            old = await this.runtime<AssistantQuestionStatus[]>(`questions:${job.id}`, []);
-          if (JSON.stringify(old) !== JSON.stringify(questions))
-            await this.store.transaction(async () => {
-              await this.setRuntime(`questions:${job.id}`, questions);
-              if (questions.length)
-                events.push(
-                  await this.activity(
-                    "session.question",
-                    "A current worker clarification needs routine-policy or owner review.",
-                    { jobId: job.id },
-                  ),
-                );
-            }, "critical");
-        }
-        const summary =
-          job.awaitingOwnerRestart || job.pendingTaskDeletion
-            ? job.summary
-            : (status.summary ?? "").slice(0, 4000);
-        const stalled =
-          status.status === "running" &&
-          status.lastActivityAt !== undefined &&
-          stallConfirmed(
-            this.store,
-            status.lastActivityAt,
-            profile.stallMinutes * 60000,
-            this.now(),
-          );
-        const nextStatus = job.pendingTaskDeletion
-          ? "waiting"
-          : job.awaitingOwnerRestart
-            ? "paused"
-            : terminal.has(status.status)
-              ? status.status
-              : job.status === "paused"
-                ? "paused"
-                : stalled
-                  ? "stalled"
-                  : status.status;
-        const charged = Math.max(job.tokens, status.tokens ?? job.tokens);
-        const tokensComplete = status.tokensComplete ?? status.tokens !== undefined;
-        incompleteUsage ||= status.usageIncomplete ?? !tokensComplete;
-        await this.store.transaction(async () => {
-          if (status.usageTurns)
-            await this.reconcileWorkerTurns({ jobId: job.id }, status.usageTurns);
-          else if (charged > job.tokens)
-            await this.adjustWorkerUsage(usage.day, charged - job.tokens, 0);
-        }, "critical");
-        usage = await this.usage(profile);
-        const stateChanged =
-          nextStatus !== job.status ||
-          summary !== job.summary ||
-          JSON.stringify(status.progress) !== JSON.stringify(job.progress) ||
-          JSON.stringify(status.taskIds) !== JSON.stringify(job.taskIds) ||
-          JSON.stringify(status.sessionIds) !== JSON.stringify(job.sessionIds);
+        let job: AssistantProjectJob = {
+          ...original,
+          projectIds: assistantJobProjectIds(original),
+        };
         if (
-          stateChanged ||
-          charged !== job.tokens ||
-          tokensComplete !== job.tokensComplete ||
-          job.epicMissingTicks !== undefined
+          terminal.has(job.status) &&
+          // A job whose epic row is gone has no usage left to read.
+          (job.tokensComplete !== false || (job.epicMissingTicks ?? 0) >= EPIC_MISSING_TICK_LIMIT)
+        )
+          continue;
+        if (job.status === "queued" && (await jobAfter.holdForDependency(this.afterDeps(), job)))
+          continue;
+        if (
+          job.status === "queued" &&
+          job.dispatchState === "pending" &&
+          !job.epicId &&
+          (!job.epicMissingTicks || this.now() - job.updatedAt >= 60000) &&
+          usage.mode === "run" &&
+          profile.autonomy !== "report" &&
+          assistantActiveHours(profile, this.now()) &&
+          assistantProjectMutationAllowed(profile, assistantJobProjectIds(job))
         ) {
-          job = await this.store.transaction(async () => {
-            const next = await this.repository.put(
-              "jobs",
-              {
-                ...job,
-                status: nextStatus,
-                taskIds: status.taskIds,
-                sessionIds: status.sessionIds,
-                progress: status.progress,
-                summary,
-                tokens: charged,
-                tokensComplete,
-                epicMissingTicks: undefined,
-                updatedAt: this.now(),
-              },
-              job.version,
-            );
-            const event = await this.activity(
-              stateChanged ? `job.${nextStatus}` : "job.usage",
-              stateChanged ? summary || `Job is ${nextStatus}.` : "Worker usage was updated.",
-              { jobId: job.id },
-            );
-            if (stateChanged) events.push(event);
+          if (!profile.execution || !this.ports.createEpic) continue;
+          job = await this.store.transaction(
+            () =>
+              this.repository.put(
+                "jobs",
+                { ...job, status: "planning", dispatchState: "unknown", updatedAt: this.now() },
+                job.version,
+              ),
+            "critical",
+          );
+          let entered = false;
+          let received = false;
+          try {
+            await this.store.db.checkAuthorization();
+            for (const id of assistantJobProjectIds(job)) await this.assertProject(id);
+            entered = true;
+            const epic = await this.ports.createEpic({ job, profile });
+            received = true;
+            job = await this.store.transaction(async () => {
+              const next = await this.repository.put<AssistantProjectJob>(
+                "jobs",
+                {
+                  ...job,
+                  epicId: epic.epicId,
+                  dispatchState: "submitted",
+                  epicMissingTicks: undefined,
+                  summary: "",
+                  updatedAt: this.now(),
+                },
+                job.version,
+              );
+              events.push(
+                await this.activity("job.started", modelHold.epicSubmittedText(epic), {
+                  jobId: job.id,
+                }),
+              );
+              await this.setRuntime(modelHold.modelHoldKey(job.id), null);
+              return next;
+            }, "critical");
+          } catch (error) {
             if (
-              nextStatus !== job.status &&
-              ["done", "waiting", "failed", "stalled"].includes(nextStatus)
+              !received &&
+              (!entered || isPreEffectError(error)) &&
+              !(error instanceof AssistantModelsHeldError)
+            ) {
+              events.push(await this.countEpicMissing(job, "unsent"));
+              continue;
+            }
+            await modelHold.handleJobSubmitFailure({
+              error,
+              job,
+              original,
+              now: this.now(),
+              store: this.store,
+              repository: this.repository,
+              setRuntime: (id, value) => this.setRuntime(id, value),
+              queueNotification: (value) => this.queueNotification(value),
+              activity: (kind, text, extra) => this.activity(kind, text, extra),
+            });
+            continue;
+          }
+        }
+        if (job.dispatchState === "unknown" && !job.epicId) {
+          if (terminal.has(job.status)) continue;
+          let recovered;
+          try {
+            recovered = await this.ports.findEpic?.(job.id, job);
+          } catch (error) {
+            incompleteUsage = true;
+            await this.holdJobScope(job, error);
+            continue;
+          }
+          if (!recovered) {
+            if (
+              job.status !== "paused" &&
+              this.ports.findEpic &&
+              this.now() - job.updatedAt >= 60000
             )
-              await this.queueNotification({
-                id: event.id,
-                kind: `job.${nextStatus}` as PendingNotification["kind"],
-                title: job.title,
-                body: assistantJobNotificationBody(
-                  nextStatus,
-                  summary,
-                  status.waitingReason,
-                  profile.stallMinutes,
-                  status.verification,
-                ),
-                createdAt: this.now(),
-                jobId: job.id,
-                projectId: job.projectId,
-                projectIds: assistantJobProjectIds(job),
-              });
-            return next;
+              events.push(await this.countEpicMissing(job, "unknown"));
+            continue;
+          }
+          job = await this.store.transaction(
+            () =>
+              this.repository.put(
+                "jobs",
+                {
+                  ...job,
+                  epicId: recovered.epicId,
+                  dispatchState: "submitted",
+                  status: job.status === "paused" ? "paused" : "planning",
+                  epicMissingTicks: undefined,
+                  summary: "",
+                  updatedAt: this.now(),
+                },
+                job.version,
+              ),
+            "critical",
+          );
+        }
+        if (job.epicId && this.ports.epicStatus) {
+          let status: Awaited<ReturnType<NonNullable<AssistantPorts["epicStatus"]>>>;
+          try {
+            status = await this.ports.epicStatus(job.epicId, profile, job.sessionIds, job);
+          } catch (error) {
+            incompleteUsage = true;
+            if (hasErrorCode(error, "ASSISTANT_JOB_SCOPE")) await this.holdJobScope(job, error);
+            else if (hasErrorCode(error, "ASSISTANT_EPIC_MISSING")) {
+              if (terminal.has(job.status)) {
+                // Its usage can never be completed: mark the row so later ticks skip it.
+                await this.store.transaction(
+                  () =>
+                    this.repository.put(
+                      "jobs",
+                      { ...job, epicMissingTicks: EPIC_MISSING_TICK_LIMIT },
+                      job.version,
+                    ),
+                  "critical",
+                );
+              } else {
+                // A planning job with no work yet is resubmitted, but only until the tick that
+                // closes it: an epic row that never appears fails the job like any other orphan.
+                const closing = (job.epicMissingTicks ?? 0) + 1 >= EPIC_MISSING_TICK_LIMIT;
+                if (!closing && (await resubmitEpic(error, job, profile, this.ports)))
+                  events.push(
+                    await this.activity("job.resubmitted", EPIC_RESENT, { jobId: job.id }),
+                  );
+                events.push(await this.countEpicMissing(job));
+              }
+            } else await this.recordJobProblem(job.id, jobLog.jobStatusFailureSummary(error));
+            continue;
+          }
+          if (status.sessionQuestions) {
+            const questions = status.sessionQuestions.slice(0, 20),
+              old = await this.runtime<AssistantQuestionStatus[]>(`questions:${job.id}`, []);
+            if (JSON.stringify(old) !== JSON.stringify(questions))
+              await this.store.transaction(async () => {
+                await this.setRuntime(`questions:${job.id}`, questions);
+                if (questions.length)
+                  events.push(
+                    await this.activity(
+                      "session.question",
+                      "A current worker clarification needs routine-policy or owner review.",
+                      { jobId: job.id },
+                    ),
+                  );
+              }, "critical");
+          }
+          const summary =
+            job.awaitingOwnerRestart || job.pendingTaskDeletion
+              ? job.summary
+              : (status.summary ?? "").slice(0, 4000);
+          const stalled =
+            status.status === "running" &&
+            status.lastActivityAt !== undefined &&
+            stallConfirmed(
+              this.store,
+              status.lastActivityAt,
+              profile.stallMinutes * 60000,
+              this.now(),
+            );
+          const nextStatus = job.pendingTaskDeletion
+            ? "waiting"
+            : job.awaitingOwnerRestart
+              ? "paused"
+              : terminal.has(status.status)
+                ? status.status
+                : job.status === "paused"
+                  ? "paused"
+                  : stalled
+                    ? "stalled"
+                    : status.status;
+          const charged = Math.max(job.tokens, status.tokens ?? job.tokens);
+          const tokensComplete = status.tokensComplete ?? status.tokens !== undefined;
+          incompleteUsage ||= status.usageIncomplete ?? !tokensComplete;
+          await this.store.transaction(async () => {
+            if (status.usageTurns)
+              await this.reconcileWorkerTurns({ jobId: job.id }, status.usageTurns);
+            else if (charged > job.tokens)
+              await this.adjustWorkerUsage(usage.day, charged - job.tokens, 0);
           }, "critical");
+          usage = await this.usage(profile);
+          const stateChanged =
+            nextStatus !== job.status ||
+            summary !== job.summary ||
+            JSON.stringify(status.progress) !== JSON.stringify(job.progress) ||
+            JSON.stringify(status.taskIds) !== JSON.stringify(job.taskIds) ||
+            JSON.stringify(status.sessionIds) !== JSON.stringify(job.sessionIds);
+          if (
+            stateChanged ||
+            charged !== job.tokens ||
+            tokensComplete !== job.tokensComplete ||
+            job.epicMissingTicks !== undefined
+          ) {
+            job = await this.store.transaction(async () => {
+              const next = await this.repository.put(
+                "jobs",
+                {
+                  ...job,
+                  status: nextStatus,
+                  taskIds: status.taskIds,
+                  sessionIds: status.sessionIds,
+                  progress: status.progress,
+                  summary,
+                  tokens: charged,
+                  tokensComplete,
+                  epicMissingTicks: undefined,
+                  updatedAt: this.now(),
+                },
+                job.version,
+              );
+              const event = await this.activity(
+                stateChanged ? `job.${nextStatus}` : "job.usage",
+                stateChanged ? summary || `Job is ${nextStatus}.` : "Worker usage was updated.",
+                { jobId: job.id },
+              );
+              if (stateChanged) events.push(event);
+              if (
+                nextStatus !== job.status &&
+                ["done", "waiting", "failed", "stalled"].includes(nextStatus)
+              )
+                await this.queueNotification({
+                  id: event.id,
+                  kind: `job.${nextStatus}` as PendingNotification["kind"],
+                  title: job.title,
+                  body: assistantJobNotificationBody(
+                    nextStatus,
+                    summary,
+                    status.waitingReason,
+                    profile.stallMinutes,
+                    status.verification,
+                  ),
+                  createdAt: this.now(),
+                  jobId: job.id,
+                  projectId: job.projectId,
+                  projectIds: assistantJobProjectIds(job),
+                });
+              return next;
+            }, "critical");
+          }
+          try {
+            await this.ports.markManagedSessions?.(job);
+          } catch (error) {
+            this.ports.onError?.(error);
+          }
+          if (nextStatus === "stalled")
+            await this.tracked.nudgeStalled(job, status.sessionIds, profile);
         }
-        try {
-          await this.ports.markManagedSessions?.(job);
-        } catch (error) {
-          this.ports.onError?.(error);
-        }
-        if (nextStatus === "stalled")
-          await this.tracked.nudgeStalled(job, status.sessionIds, profile);
+      } catch (error) {
+        if (this.closing || this.emergencyStop) break;
+        incompleteUsage = true;
+        // Reported once per distinct failure, like the job.problem activity itself.
+        const fresh = await this.recordJobProblem(
+          original.id,
+          jobLog.jobStatusFailureSummary(error),
+        ).catch((recordError) => {
+          this.report(recordError);
+          return true;
+        });
+        if (fresh) this.report(error);
+        usage = await this.usage(profile);
       }
     }
     const manualState = await this.manualTick(profile);

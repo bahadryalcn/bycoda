@@ -32,7 +32,7 @@ export function PickerCloseButton({
       onClick={onClick}
       className="shrink-0"
     >
-      <X className="icon-sm" strokeWidth={1.75} />
+      <X className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
 }

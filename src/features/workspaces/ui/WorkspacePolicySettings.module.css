@@ -33,3 +33,52 @@
   overflow: hidden;
   white-space: nowrap;
 }
+
+/* The list sits below the policy it is governed by, so it names itself like the groups above it. */
+.rosterHeading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+/* Policy field: a muted caption over its control, the same tier for selects and number fields. */
+.policyGrid {
+  /* Selects stop at 13rem, so number fields use the same column and both grids align. */
+  --policy-field-max: 13rem;
+  display: grid;
+  gap: var(--ui-space-3);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+/* Columns follow the row's own width so a wrap never leaves one control alone on a line:
+   four retention selects, then two by two; three limits, then one per line. */
+.retentionGrid {
+  composes: policyGrid;
+  grid-template-columns: repeat(2, minmax(0, var(--policy-field-max)));
+}
+
+.limitsGrid {
+  composes: policyGrid;
+  grid-template-columns: minmax(0, var(--policy-field-max));
+}
+
+@container settings-row (inline-size >= 38rem) {
+  .retentionGrid {
+    grid-template-columns: repeat(4, minmax(0, var(--policy-field-max)));
+  }
+}
+
+@container settings-row (inline-size >= 28rem) {
+  .limitsGrid {
+    grid-template-columns: repeat(3, minmax(0, var(--policy-field-max)));
+  }
+}
+
+.policyField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+}

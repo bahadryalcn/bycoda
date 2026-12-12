@@ -98,7 +98,7 @@ type DialogProps = {
 
 function Loading() {
   useLocale();
-  return <LoadingText inset="row">{t("Loading…")}</LoadingText>;
+  return <LoadingText inset="row" />;
 }
 
 function FileHistoryDialog({ request, onClose, onOpenCommit }: DialogProps) {

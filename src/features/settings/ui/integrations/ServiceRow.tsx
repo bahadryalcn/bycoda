@@ -7,8 +7,10 @@ import { Spinner } from "../../../../shared/ui/Spinner";
 import { Text } from "../../../../shared/ui/Text";
 import type { ServiceState, ServiceSummary } from "./useServiceSummaries";
 
-const TONE: Partial<Record<ServiceState, BadgeTone>> = {
+const TONE: Record<ServiceState, BadgeTone> = {
   loading: "neutral",
+  connected: "success",
+  disconnected: "neutral",
   attention: "warning",
   error: "danger",
 };
@@ -88,6 +90,9 @@ export function ServiceRow({
       summaryActions={
         action ? (
           <Button
+            size="sm"
+            variant={summary.state === "disconnected" ? "secondary" : "ghost"}
+            stableWidth
             onClick={() => {
               if (summary.state === "error") onRetry();
               else onOpenChange(true);

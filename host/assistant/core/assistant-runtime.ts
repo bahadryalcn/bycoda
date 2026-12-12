@@ -39,7 +39,11 @@ import { assistantCacheMeasurement } from "../work/assistant-cache-usage";
 import { AssistantEpicMissingError } from "../work/assistant-epic-recovery";
 import { repointUnstartedEpicTasks } from "../models/assistant-task-repoint";
 import { isoTimestamp } from "../../../src/shared/lib/time/timestamps";
-import { assistantProjectMutationAllowed } from "../management/assistant-permissions";
+import {
+  assistantProjectMutationAllowed,
+  isPreEffectError,
+  markPreEffect,
+} from "../management/assistant-permissions";
 import { AssistantActionJournal } from "../management/assistant-action-journal";
 
 function assistantNoteDto(note: HostNote): AssistantNote {
@@ -295,79 +299,90 @@ export function assistantExecutionPorts(
         name: project.name,
       })),
     createEpic: async ({ job, profile }) => {
-      if (!profile.execution)
-        throw new Error("Choose an execution provider and model before starting jobs.");
-      const projectIds = await knownJobProjects(job);
-      if (!assistantProjectMutationAllowed(profile, projectIds))
-        throw new Error("Assistant permission does not allow work in these projects.");
-      const id = `assistant-${job.id}`;
-      const existing = (await epics.list()).find((epic) => epic.id === id);
-      if (existing) {
-        assertAssistantEpicProjects(job, existing);
-        return { epicId: existing.id };
-      }
-      // Routing picks worker and planner by their role bindings and remaining limits;
-      // without one the profile's own role fields apply exactly as before.
-      const worker = await chooseAssistantExecution(models, "worker", profile);
-      let planner = null;
+      let entered = false;
       try {
-        planner = await chooseAssistantExecution(models, "planning", profile);
-      } catch (error) {
-        // No planning row means no separate planner; limits still hold the job.
-        if (!(error instanceof AssistantModelsHeldError && error.held === "noRow")) throw error;
-      }
-      const execution = worker?.execution ?? profile.execution;
-      const planning =
-        planner?.execution ??
-        (profile.planningExecution ? assistantRoleExecution(profile, "planning") : null);
-      const epic = await actionJournal.runJob(job.id, projectIds, id, () =>
-        epics.create({
-          ...execution,
-          modelSettings: assistantWorkerModelSettings(profile, execution),
-          ...(planning
+        if (!profile.execution)
+          throw new Error("Choose an execution provider and model before starting jobs.");
+        const projectIds = await knownJobProjects(job);
+        if (!assistantProjectMutationAllowed(profile, projectIds))
+          throw new Error("Assistant permission does not allow work in these projects.");
+        const id = `assistant-${job.id}`;
+        const existing = (await epics.list()).find((epic) => epic.id === id);
+        if (existing) {
+          assertAssistantEpicProjects(job, existing);
+          return { epicId: existing.id };
+        }
+        // Routing picks worker and planner by their role bindings and remaining limits;
+        // without one the profile's own role fields apply exactly as before.
+        const worker = await chooseAssistantExecution(models, "worker", profile);
+        let planner = null;
+        try {
+          planner = await chooseAssistantExecution(models, "planning", profile);
+        } catch (error) {
+          // No planning row means no separate planner; limits still hold the job.
+          if (!(error instanceof AssistantModelsHeldError && error.held === "noRow")) throw error;
+        }
+        const execution = worker?.execution ?? profile.execution;
+        const planning =
+          planner?.execution ??
+          (profile.planningExecution ? assistantRoleExecution(profile, "planning") : null);
+        const epic = await actionJournal.runJob(job.id, projectIds, id, () => {
+          entered = true;
+          return epics.create({
+            ...execution,
+            modelSettings: assistantWorkerModelSettings(profile, execution),
+            ...(planning
+              ? {
+                  plannerExecution: {
+                    harness: planning.harness,
+                    ...("providerAccountId" in planning && planning.providerAccountId
+                      ? { providerAccountId: planning.providerAccountId }
+                      : {}),
+                    model: planning.model,
+                    modelSettings: planning.modelSettings,
+                  },
+                }
+              : {}),
+            id,
+            expectedAbsent: true,
+            title: job.title.slice(0, 200),
+            prompt: job.request,
+            projectIds,
+            leadProjectId: job.projectId,
+            isolate: false,
+            verifyDefaults: { review: true },
+            approvePlan: profile.planApproval !== "never",
+            planApprovalPolicy: profile.planApproval,
+            autoMerge: false,
+            continueUntilDone: true,
+            finalReview: true,
+            // An ordinary epic on the board, filtered as Assistant work.
+            origin: { kind: "assistant" },
+          });
+        });
+        return {
+          epicId: epic.id,
+          ...(worker
             ? {
-                plannerExecution: {
-                  harness: planning.harness,
-                  ...("providerAccountId" in planning && planning.providerAccountId
-                    ? { providerAccountId: planning.providerAccountId }
+                modelChoice: {
+                  rowId: worker.rowId,
+                  reason: worker.reason,
+                  model: worker.execution.model,
+                  ...(worker.execution.providerAccountId
+                    ? { providerAccountId: worker.execution.providerAccountId }
                     : {}),
-                  model: planning.model,
-                  modelSettings: planning.modelSettings,
                 },
               }
             : {}),
-          id,
-          expectedAbsent: true,
-          title: job.title.slice(0, 200),
-          prompt: job.request,
-          projectIds,
-          leadProjectId: job.projectId,
-          isolate: false,
-          verifyDefaults: { review: true },
-          approvePlan: profile.planApproval !== "never",
-          planApprovalPolicy: profile.planApproval,
-          autoMerge: false,
-          continueUntilDone: true,
-          finalReview: true,
-          // An ordinary epic on the board, filtered as Assistant work.
-          origin: { kind: "assistant" },
-        }),
-      );
-      return {
-        epicId: epic.id,
-        ...(worker
-          ? {
-              modelChoice: {
-                rowId: worker.rowId,
-                reason: worker.reason,
-                model: worker.execution.model,
-                ...(worker.execution.providerAccountId
-                  ? { providerAccountId: worker.execution.providerAccountId }
-                  : {}),
-              },
-            }
-          : {}),
-      };
+        };
+      } catch (error) {
+        // Discovery, model routing and journal admission all precede the planner.
+        if (!entered) throw markPreEffect(error);
+        // A nested tool's preflight says nothing about whether the epic was already saved.
+        if (isPreEffectError(error) || error instanceof AssistantModelsHeldError)
+          throw new Error("Planner submission needs reconciliation.", { cause: error });
+        throw error;
+      }
     },
     findEpic: async (jobId, job) => {
       const found = (await epics.list()).find((epic) => epic.id === `assistant-${jobId}`);

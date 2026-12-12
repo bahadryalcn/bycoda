@@ -289,7 +289,7 @@ export function TerminalProfileDiscovery({
         aria-controls={`${settingId}-popover`}
         onClick={() => setOpenPopover((current) => !current)}
       >
-        <UserRound className="icon-sm" strokeWidth={1.75} aria-hidden />
+        <UserRound className="icon-sm" strokeWidth={1.5} aria-hidden />
         {t("Add existing account")}
       </Button>
       {openPopover ? (
@@ -337,7 +337,7 @@ export function TerminalProfileDiscovery({
                   })
                 }
               >
-                <RefreshCw className="icon-sm" strokeWidth={1.75} aria-hidden />
+                <RefreshCw className="icon-sm" strokeWidth={1.5} aria-hidden />
               </Button>
             </div>
             {providerProfiles === undefined && !error ? (
@@ -406,7 +406,7 @@ export function TerminalProfileDiscovery({
             <Button
               size="sm"
               variant="ghost"
-              startIcon={<FolderOpen className="icon-sm" strokeWidth={1.75} aria-hidden />}
+              startIcon={<FolderOpen className="icon-sm" strokeWidth={1.5} aria-hidden />}
               loading={activeOperation === "choose"}
               disabled={disabled || busy}
               disabledReason={disabledReason}

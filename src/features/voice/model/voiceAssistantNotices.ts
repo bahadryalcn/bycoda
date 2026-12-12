@@ -7,7 +7,7 @@ export const VOICE_PROGRESS_AFTER_MS = 6000;
 const TURKISH =
   /[çğıöşüÇĞİÖŞÜ]|\b(bir|ve|bu|şu|için|yap|devam|not|oluştur|başlat|lütfen|evet|hayır)\b/i;
 /** The owner's language (language lock or accepted speech) decides; the regex only guesses when none is known. */
-const isTurkish = (transcript: string, language?: string) =>
+export const isTurkish = (transcript: string, language?: string) =>
   language ? language.toLocaleLowerCase().startsWith("tr") : TURKISH.test(transcript);
 
 export function voiceProgressText(transcript: string, language?: string) {
@@ -38,6 +38,13 @@ export function voiceLimitFallback(transcript: string, language?: string) {
   return isTurkish(transcript, language)
     ? 'Bu istek için adım sınırına ulaştım. Devam etmemi istersen "devam et" de.'
     : 'I reached the step limit for this request. Say "continue" and I’ll pick up from there.';
+}
+
+/** The step limit when an earlier change is unconfirmed: check first, never a blind "continue". */
+export function voiceLimitUncertainFallback(transcript: string, language?: string) {
+  return isTurkish(transcript, language)
+    ? "Bu istek için adım sınırına ulaştım. Bir adımın sonucunu doğrulayamadım; iki kez yapılmasın diye devam etmeden önce onu kontrol et."
+    : "I reached the step limit for this request. One step's result couldn't be confirmed; check it before going on so nothing is done twice.";
 }
 
 export function observedRequestIds(observations: readonly unknown[]) {

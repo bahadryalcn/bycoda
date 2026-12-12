@@ -274,7 +274,7 @@ export function GeneratedImage({
                     void saveImageCopy(image, (saving, error) => setHeld({ owner, saving, error }));
                   }}
                 >
-                  <Download className="icon-xs" strokeWidth={2} />
+                  <Download className="icon-sm" strokeWidth={1.5} />
                 </Button>
               </Text>
               {save.error ? <InlineError details={save.error} /> : null}

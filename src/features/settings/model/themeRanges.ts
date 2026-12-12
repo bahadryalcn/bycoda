@@ -19,10 +19,11 @@ export const APPEARANCE_RANGES = {
   chatBackgroundOpacity: { min: 0.05, max: 0.65 },
   chatBackgroundBlur: { min: 0, max: 40 },
   glassBlur: { min: 0, max: 24 },
+  glassOpacity: { min: 55, max: 100 },
   uiScale: { min: 0.5, max: 2 },
   liveIntensity: { min: 0.05, max: 0.8 },
   codeSize: { min: 11, max: 18 },
-  interfaceTextSize: { min: 13, max: 16, default: 14 },
+  interfaceTextSize: { min: 11, max: 20, default: 14 },
   terminalSize: { min: 8, max: 40 },
   contrast: { min: 75, max: 150 },
   surfaceContrast: { min: 50, max: 200 },
@@ -35,6 +36,23 @@ export const APPEARANCE_RANGES = {
   transcriptBodyInk: { min: 80, max: 100 },
   transcriptChromeInk: { min: 50, max: 100 },
 } as const;
+
+export const EDGE_SCENES = [
+  "trace",
+  "contour",
+  "flux",
+  "orbit",
+  "hive",
+  "helix",
+  "starmap",
+  "spectrum",
+  "ripples",
+  "bloom",
+  "cubes",
+  "meteor",
+  "tide",
+  "eclipse",
+] as const;
 
 /** Enumerated choices a generated theme may set; drift tests check each against its normalizer. */
 export const APPEARANCE_CHOICES = {
@@ -56,6 +74,7 @@ export const APPEARANCE_CHOICES = {
     "ascii-mask",
     "dot-grid",
     "code-rain",
+    ...EDGE_SCENES,
   ],
   crewTheme: ["classic", "star-wars", "lotr", "matrix"],
   workingMascot: ["follow-crew", "off", "classic", "star-wars", "lotr", "matrix"],

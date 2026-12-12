@@ -3,6 +3,7 @@ import { createAsciiMaskScene } from "./asciiMask";
 import { createAmbientFallbackScene } from "./ambientFallback";
 import { createCodeRainScene } from "./codeRain";
 import { createDotGridScene } from "./dotGrid";
+import { createEdgeScene } from "./edgeScenes";
 import { createNeuralTreeScene } from "./neuralTree";
 import { createCodeVisageScene, createLatentFaceScene, createSereneFaceScene } from "./latentFace";
 import { createThoughtWeaverScene } from "./thoughtWeaver";
@@ -38,5 +39,7 @@ export function createLiveBackgroundScene(
       return createDotGridScene(palette);
     case "code-rain":
       return createCodeRainScene(palette);
+    default:
+      return createEdgeScene(kind, palette);
   }
 }

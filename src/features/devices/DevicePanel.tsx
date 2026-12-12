@@ -409,6 +409,7 @@ function DevicePanelSurface({
     visible,
     setStatus,
     connectionUnavailable || !!listFailure?.disconnected,
+    deviceRequest?.id,
   );
   const busy = actionBusy || deviceStatus.loading;
   const discoveryFailure = useGracedFailure({
@@ -566,16 +567,9 @@ function DevicePanelSurface({
   );
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
-  const devicesRef = useRef(devices);
-  devicesRef.current = devices;
-  const liveRef = useRef(live);
-  liveRef.current = live;
-  const annotatingRef = useRef(annotating);
-  annotatingRef.current = annotating;
-  const pendingDeviceIdRef = useRef<string | undefined>(
-    deviceRequest?.deviceId?.trim() || undefined,
-  );
-  const appliedDeviceRequestRef = useRef<string | undefined>(deviceRequest?.id);
+  const appliedDeviceRequest = useRef<string | undefined>(undefined);
+  const requestId = deviceRequest?.id;
+  const requestedDevice = deviceRequest?.deviceId;
   const applyDevices = useCallback(
     (value: Awaited<ReturnType<DevicePanelApi["list"]>>, background = false) => {
       const warning = value.errors.length ? value.errors.join("\n") : undefined;
@@ -600,23 +594,23 @@ function DevicePanelSurface({
       if (warning && !value.devices.length) return;
       setDevicesLoaded(true);
       setDevices(value.devices);
-      const requested = pendingDeviceIdRef.current;
-      if (requested) {
-        const match = findRequestedDevice(value.devices, requested);
-        if (match) {
-          pendingDeviceIdRef.current = undefined;
-          if (match.id !== selectedRef.current) {
-            selectDevice(match.id, !!match.booted, true);
-          } else if (match.booted && autoLive && !annotatingRef.current && !liveRef.current) {
-            setLive(true);
-          } else if (!match.booted) {
-            setFrame(undefined);
-            setLive(false);
-            setOutput("");
-          }
+      // Follow the running device once per request. Never replace an annotation or
+      // choose an unrelated phone while the requested device is still starting.
+      if (requestId && requestedDevice && appliedDeviceRequest.current !== requestId) {
+        if (annotating) return;
+        const target = findRequestedDevice(value.devices, requestedDevice);
+        if (!target) {
+          if (!warning)
+            setListFailure({
+              cause: t("The device connection is unavailable. Refresh devices to reconnect."),
+              disconnected: false,
+            });
           return;
         }
-        if (!warning) pendingDeviceIdRef.current = undefined;
+        if (target.booted) appliedDeviceRequest.current = requestId;
+        if (selectedRef.current !== target.id) selectDevice(target.id, target.booted, true);
+        else if (target.booted && autoLive) setLive(true);
+        return;
       }
       const current = value.devices.find((device) => device.id === selectedRef.current);
       if (!current) {
@@ -635,66 +629,17 @@ function DevicePanelSurface({
       }
     },
     [
-      autoLive,
       selectDevice,
+      requestId,
+      requestedDevice,
+      annotating,
+      t,
+      autoLive,
       transferScope?.cwd,
       transferScope?.sessionId,
       transferScope?.targetValue,
     ],
   );
-  const requestedDeviceId = deviceRequest?.deviceId;
-  const requestedDeviceKey = deviceRequest?.id;
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Focuses the device opened by conversation tools once per request ID, refreshing hub/list state if newly booted.
-  useEffect(() => {
-    if (!requestedDeviceKey || requestedDeviceKey === appliedDeviceRequestRef.current) return;
-    appliedDeviceRequestRef.current = requestedDeviceKey;
-    const requested = requestedDeviceId?.trim();
-    if (!requested) return;
-    const existing = devicesLoaded ? findRequestedDevice(devicesRef.current, requested) : undefined;
-    if (existing?.booted) {
-      pendingDeviceIdRef.current = undefined;
-      if (existing.id !== selectedRef.current) {
-        selectDevice(existing.id, true, true);
-      } else if (autoLive && !annotatingRef.current && !liveRef.current) {
-        setLive(true);
-      }
-      return;
-    }
-    pendingDeviceIdRef.current = requested;
-    if (!visible) return;
-    let active = true;
-    if (!status?.running) {
-      void api.status().then(
-        (value) => {
-          if (active) setStatus(value);
-        },
-        () => {},
-      );
-      return () => {
-        active = false;
-      };
-    }
-    if (!devicesLoaded) return;
-    void api.list().then(
-      (value) => {
-        if (active) applyDevices(value, true);
-      },
-      () => {},
-    );
-    return () => {
-      active = false;
-    };
-  }, [
-    requestedDeviceKey,
-    requestedDeviceId,
-    devicesLoaded,
-    visible,
-    status?.running,
-    api,
-    applyDevices,
-    selectDevice,
-    autoLive,
-  ]);
   // Refresh the observed device list after opening, recovery or a background read failure.
   useEffect(() => {
     if (!visible) return;
@@ -1654,14 +1599,20 @@ function DevicePanelSurface({
             }
             reason={toolbarReason || undefined}
           />
-          {operation === "press" || operation === "swipe" ? (
-            <Progress compact tone="neutral" aria-label={t("Working on the host…")} />
-          ) : null}
           <div
             {...surfaceAttributes({ variant: "canvas" }, "device-panel-stage")}
             data-rail={device ? true : undefined}
             data-device-frame={(device && deviceFrame) || undefined}
           >
+            {/* Overlays the stage edge so press/swipe feedback never shifts the screen. */}
+            {operation === "press" || operation === "swipe" ? (
+              <Progress
+                compact
+                tone="neutral"
+                className="device-panel-progress"
+                aria-label={t("Working on the host…")}
+              />
+            ) : null}
             <div className="device-panel-viewport">
               <div
                 className="device-panel-canvas [width:var(--layout-width)] [height:var(--layout-height)]"

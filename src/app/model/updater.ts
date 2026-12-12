@@ -8,7 +8,6 @@ import { invoke } from "@tauri-apps/api/core";
 import type { DownloadEvent, Update } from "@tauri-apps/plugin-updater";
 import { checkForAppUpdate } from "../../features/settings/model/updateChannel";
 import { announceUpdateAvailable } from "../../features/settings/model/sounds";
-import { dismissInstalledUpdate, rememberInstalledUpdate } from "./updateNotice";
 import { IS_WIN } from "../../platform/tauri/platform";
 import { listenWindowAsync } from "../../platform/tauri/listenWindow";
 import { settleUpdateCheck } from "./updateProbeBackoff";
@@ -254,11 +253,8 @@ function installWhenQuitHandsOver(): Promise<unknown> {
   installListener ??= listenWindowAsync(UPDATE_INSTALL_EVENT, () => {
     const update = readyUpdate;
     if (!update) return abandon();
-    rememberInstalledUpdate(update.version);
     void update.install().catch((err: unknown) => {
-      // Nothing was installed: the relaunched app must not announce the new version.
       console.warn("[bycoda] update installer did not start", err);
-      dismissInstalledUpdate(update.version);
       abandon();
     });
   }).catch((err: unknown) => {
@@ -355,7 +351,6 @@ async function installPendingUpdateOnce(
       await update.download(onEvent);
     } else {
       await update.downloadAndInstall(onEvent);
-      rememberInstalledUpdate(update.version);
     }
     readyUpdate = update;
   } catch (err) {

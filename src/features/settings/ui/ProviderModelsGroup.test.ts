@@ -10,12 +10,14 @@ const state = vi.hoisted(() => ({
   models: [] as AgentModel[],
   enabled: new Set(["model-0"]),
   save: vi.fn(),
+  defaultId: "model-0",
+  saveDefault: vi.fn(),
   refresh: vi.fn(async () => undefined),
 }));
 
 vi.mock("../../sessions/public/models", () => ({
   catalogModelsFor: () => state.models,
-  defaultModelId: () => "model-0",
+  resolveModel: (_harness: HarnessId, id: string) => ({ id }),
   isModelEnabled: (id: string) => state.enabled.has(id),
   saveModelEnabled: state.save,
 }));
@@ -32,6 +34,14 @@ vi.mock("../../providers/public/CatalogReceiptStatus", () => ({
 vi.mock("../../providers/public/catalogReceipts", () => ({
   refreshProviderCatalog: state.refresh,
 }));
+vi.mock("../model/defaultChoice", () => ({
+  effectiveDefaultChoice: () => ({ model: state.defaultId, harness: "codex", accountId: "work" }),
+  withDefaultModel: (_draft: unknown, _targets: unknown, choice: unknown, model: string) => ({
+    choice,
+    model,
+  }),
+}));
+vi.mock("../model/providerDefaultsSave", () => ({ saveDefaultsDraft: state.saveDefault }));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -44,6 +54,8 @@ beforeEach(() => {
   }));
   state.enabled = new Set(["model-0"]);
   state.save.mockClear();
+  state.defaultId = "model-0";
+  state.saveDefault.mockReset();
   state.refresh.mockClear();
   container = document.createElement("div");
   document.body.append(container);
@@ -57,7 +69,28 @@ afterEach(async () => {
 const render = (harness: HarnessId = "codex") =>
   act(async () => root.render(createElement(ProviderModelsGroup, { harness })));
 const button = (label: string) =>
-  [...container.querySelectorAll("button")].find((node) => node.textContent?.trim() === label)!;
+  [...container.querySelectorAll("button")].find(
+    (node) => node.textContent?.trim() === label || node.getAttribute("aria-label") === label,
+  )!;
+
+it("filters to enabled models and sets a default on the current account in one click", async () => {
+  state.enabled.add("model-1");
+  state.saveDefault.mockImplementation(() => {
+    state.defaultId = "model-1";
+    return { state: "saved" };
+  });
+  await render();
+  await act(async () => button("Enabled").click());
+  expect(container.textContent).not.toContain("Model 2");
+  await act(async () => button("Set as default").click());
+  expect(state.saveDefault).toHaveBeenCalledExactlyOnceWith(
+    { choice: { model: "model-0", harness: "codex", accountId: "work" }, model: "model-1" },
+    { kind: "global" },
+  );
+  expect(button("Default").closest('[data-settings-part="row"]')?.textContent).toContain("Model 1");
+  await act(async () => button("All").click());
+  expect(container.textContent).toContain("Model 2");
+});
 
 it("loads OpenCode on entry and finds free models without Free in their name", async () => {
   state.models = [
@@ -67,7 +100,7 @@ it("loads OpenCode on entry and finds free models without Free in their name", a
   await render("opencode");
   expect(state.refresh).toHaveBeenCalledExactlyOnceWith("opencode");
   expect(container.textContent).toContain("Big Pickle");
-  expect(container.textContent).toContain("Default");
+  expect(button("Default")).toBeDefined();
   expect(container.textContent).toContain("Free");
   const input = container.querySelector("input")!;
   await act(async () => {
@@ -140,4 +173,14 @@ it("disables bulk actions that would leave the same enabled models", async () =>
   state.enabled = new Set(state.models.map((model) => model.id));
   await render();
   expect(button("Enable all").getAttribute("aria-disabled")).toBe("true");
+});
+
+it("leaves the last enabled model readable and locks its switch", async () => {
+  await render();
+  const toggle = button("Use Model 0");
+  const row = toggle.closest('[data-settings-part="row"]');
+  expect(row?.textContent).toContain("Model 0");
+  expect(row?.hasAttribute("data-disabled")).toBe(false);
+  expect(toggle.disabled).toBe(true);
+  expect(button("Use Model 1").disabled).toBe(false);
 });

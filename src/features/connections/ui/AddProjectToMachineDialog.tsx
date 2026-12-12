@@ -6,10 +6,10 @@ import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ArrowRight, FolderOpen } from "../../../shared/ui/icons";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Progress } from "../../../shared/ui/Progress";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
@@ -217,11 +217,11 @@ export function AddProjectToMachineDialog({
             <Button
               type="button"
               variant="secondary"
+              startIcon={<FolderOpen aria-hidden className="icon-sm" strokeWidth={1.5} />}
               disabled={running || unavailable}
               disabledReason={running ? busyReason : unavailable ? unavailableReason : undefined}
               onClick={() => void locate()}
             >
-              <FolderOpen className="icon-md" />
               {t("Locate folder")}
             </Button>
           }
@@ -266,17 +266,17 @@ export function AddProjectToMachineDialog({
           machinesError ? (
             <InlineError details={machinesError}>{t("Could not load the computers.")}</InlineError>
           ) : (
-            <LoadingText>{t("Loading…")}</LoadingText>
+            <LoadingText />
           )
         ) : (
           <>
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <Endpoint name={sourceName} path={source?.hostPath ?? sourceCwd} />
-              <ArrowRight className="icon-md shrink-0" tone="muted" />
+              <ArrowRight aria-hidden className="icon-sm shrink-0" tone="muted" strokeWidth={1.5} />
               <Endpoint name={targetName} path={destination} />
             </div>
             {choices.ssh !== choices.https ? (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Text tone="muted">{t("Clone over")}</Text>
                 <SegmentedControl
                   size="sm"

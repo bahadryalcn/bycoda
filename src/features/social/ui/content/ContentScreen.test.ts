@@ -128,10 +128,15 @@ describe("ContentScreen states", () => {
     expect(refetch).toHaveBeenCalled();
   });
 
-  it("shows loading text while the first read is in flight", () => {
+  it("shows loading skeleton while the first read is in flight", () => {
     state.data = { snapshot: undefined, programs: [], loading: true, refetch: vi.fn() };
     render(props());
-    expect(element.textContent).toContain("Loading posts…");
+    expect(element.querySelector('[role="status"][aria-label="Loading posts…"]')).not.toBeNull();
+    expect(element.querySelectorAll(".content-day")).toHaveLength(7);
+    act(() => buttonWith("Month")?.click());
+    expect(element.querySelectorAll(".content-day").length).toBeGreaterThanOrEqual(28);
+    act(() => buttonWith("List")?.click());
+    expect(element.querySelector(".content-day")).toBeNull();
   });
 
   it("waits for programs before reporting an empty project", () => {
@@ -141,7 +146,7 @@ describe("ContentScreen states", () => {
       programsLoading: true,
     };
     render(props());
-    expect(element.textContent).toContain("Loading posts…");
+    expect(element.querySelector('[role="status"][aria-label="Loading posts…"]')).not.toBeNull();
     expect(element.textContent).not.toContain("No posts yet");
   });
 
@@ -224,8 +229,9 @@ describe("ContentScreen scheduled range", () => {
       scheduledLoading: true,
     } as DataState;
     render(props());
-    expect(element.querySelector(".content-calendar")).toBeNull();
-    expect(element.textContent).toContain("Loading…");
+    expect(element.querySelectorAll(".content-day")).toHaveLength(7);
+    expect(element.querySelector(".content-calendar button")).toBeNull();
+    expect(element.querySelector('[role="status"][aria-label="Loading…"]')).not.toBeNull();
   });
 
   it("only surfaces a scheduled range error in calendar views", () => {

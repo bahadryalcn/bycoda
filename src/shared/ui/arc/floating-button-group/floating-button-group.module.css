@@ -39,6 +39,7 @@
 }
 .sm {
   --fbg-h: var(--ui-control-height-sm);
+  --fbg-icon: var(--ui-icon-sm);
 }
 .md {
   --fbg-h: var(--ui-control-height-md);

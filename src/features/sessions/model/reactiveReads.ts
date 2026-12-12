@@ -9,6 +9,7 @@ import {
 } from "../../../shared/lib/paths";
 import {
   deriveActivityDock,
+  dockOutcomeCounts,
   dockOutcomeFigures,
   dockRunningFigures,
   dockStateLabel,
@@ -332,14 +333,30 @@ export function useNestedDelegationOwner(childId: string | undefined): Session |
   return useSession(owner?.id);
 }
 
-/** The dock header's numbers: what runs now, and how the rest ended. Worded per language. */
-export function useDockFigures(dock: ActivityDock) {
+/** Current rows take precedence over their copies in the session history. */
+function mergeDockAgents(current: DockAgent[], history: readonly DockAgent[] | undefined) {
+  if (!history?.length) return current;
+  const key = (item: DockAgent) => (item.sessionId ? `s:${item.sessionId}` : `b:${item.blockId}`);
+  const seen = new Set(current.map(key));
+  const listed = [...current];
+  for (const item of history) {
+    const id = key(item);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    listed.push(item);
+  }
+  return listed;
+}
+
+/** The header and drawer share the same rows. Only the provider can report runs without rows. */
+export function useDockFigures(dock: ActivityDock, history?: readonly DockAgent[]) {
   const locale = useLocale();
-  return useMemo(
-    () => ({ running: dockRunningFigures(dock), outcomes: dockOutcomeFigures(dock) }),
+  return useMemo(() => {
+    const listed = mergeDockAgents(dock.agents, history);
+    const outcomes = listed.length === dock.agents.length ? dock : dockOutcomeCounts(listed);
+    return { listed, running: dockRunningFigures(dock), outcomes: dockOutcomeFigures(outcomes) };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `locale` rebuilds the per-language wording
-    [dock, locale],
-  );
+  }, [dock, history, locale]);
 }
 
 /** The stop-all control; its wording is read through getters, so it is rebuilt

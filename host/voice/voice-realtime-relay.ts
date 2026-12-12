@@ -24,7 +24,7 @@ import {
   assertAssistantThreadScope,
   type AssistantThreadAuthorityResolver,
 } from "../sessions/session-authority";
-import type { HostDomainContext } from "../domains/context";
+import { HostDomainRefusalError, type HostDomainContext } from "../domains/context";
 import type { RealtimeSecret } from "./voice";
 import { VoiceToolError, voiceToolErrorDetails } from "./voice-tool-error";
 
@@ -34,6 +34,10 @@ export const RELAY_NEXT_WAIT_MS = 1_000;
 export const RELAY_PHONE_SILENCE_MS = 20_000;
 /** No spoken turn, reply or tool for this long ends the call, like the local call's idle limit. */
 export const RELAY_CONVERSATION_IDLE_MS = 5 * 60_000;
+/** A stalled provider response that emits neither progress nor completion fails after this. */
+export const RELAY_RESPONSE_TIMEOUT_MS = 60_000;
+/** Reconnecting within this window after a dropped or replaced session carries the call recap. */
+export const RELAY_RECONNECT_RECAP_MS = 3 * 60_000;
 /**
  * Providers cap one realtime session at about 60 minutes. At this age the relay renews it: a new
  * provider session with the same voice and settings, carrying a recap of the call, under the same lease.
@@ -80,10 +84,32 @@ const UPLINK_RATE_FACTOR = 1.5;
 /** The VAD works on 64 ms frames, as on the desktop and the phone. */
 const VAD_FRAME = 1024;
 const VAD_FRAME_MS = (VAD_FRAME / VOICE_RELAY_IN_RATE) * 1000;
+const MAX_PHONE_TURN_SECONDS = 60;
 /** One provider append stays far below its 15 MiB message limit. */
 const APPEND_SAMPLES = VOICE_RELAY_OUT_RATE * 5;
 const MAX_TOOL_OUTPUT = 16_000;
 const TRANSCRIPT_MAX = 16_000;
+const FATAL_PROVIDER_ERROR =
+  /session_expired|session.*limit|authentication|invalid_api_key|invalid.*(?:key|credential)|insufficient_quota|quota|billing|payment|unauthori[sz]ed|forbidden|\b(?:401|402|403)\b/i;
+const PRE_EFFECT_SEND_REFUSAL =
+  /Configure and enable the assistant|token budget does not allow|Conversation replies are unavailable|Assistant thread scope changed/i;
+
+class UncertainRelayError extends Error {
+  readonly code?: string;
+  readonly requestId?: string;
+  constructor(message: string, details?: { code?: string; requestId?: string }) {
+    super(message);
+    this.code = details?.code;
+    this.requestId = details?.requestId;
+  }
+}
+
+function isPreEffectSendError(error: unknown): boolean {
+  if (error instanceof VoiceToolError) return error.preEffect;
+  if (error instanceof HostDomainRefusalError) return true;
+  if (error instanceof Error && "preEffect" in error && error.preEffect === true) return true;
+  return error instanceof Error && PRE_EFFECT_SEND_REFUSAL.test(error.message);
+}
 
 function boundedToolOutput(
   payload: { status: string; code?: string; requestId?: string; retry?: string },
@@ -240,6 +266,8 @@ class RelaySession {
   private draining?: RelaySocket;
   private drainTimer?: ReturnType<typeof setTimeout>;
   private readonly lifetime = new AbortController();
+  /** Aborted only on revocation or Host shutdown so admitted thread sends finish across drops. */
+  private readonly workAbort = new AbortController();
   private readonly queue: QueueItem[] = [];
   private queuedChars = 0;
   private sequence = 0;
@@ -263,13 +291,22 @@ class RelaySession {
   private responding = false;
   private responseToken = 0;
   private responseId?: string;
+  private responseTimer?: ReturnType<typeof setTimeout>;
+  private expectingCreates = 0;
+  private abandonedCreates = 0;
   /** A cancel was sent before the provider named the response; its id is dropped once known. */
   private cancelUnnamed = false;
   private cancelTimer?: ReturnType<typeof setTimeout>;
+  private cancelSequence = 0;
+  private readonly sentCancels = new Map<string, string | undefined>();
   private readonly cancelled = new Set<string>();
+  private readonly settled = new Set<string>();
+  private readonly seenCalls = new Set<string>();
+  private readonly responseCalls = new Map<string, Map<string, Promise<string>>>();
   private pendingCalls = 0;
+  private interruptCount = 0;
   private continueAfterTools = false;
-  private audioItem?: { itemId: string; contentIndex: number; sentMs: number };
+  private audioItem?: { itemId: string; contentIndex: number; sentMs: number; responseId: string };
   /** Host-clock estimate of when the phone finishes playing the audio sent so far. */
   private playbackUntil = 0;
   /** What the phone last reported as played of the reply in progress. */
@@ -277,16 +314,27 @@ class RelaySession {
   private transcripts = new Map<string, string>();
   private readonly turns: Turn[] = [];
   /** The utterance the VAD is in: one that started during a reply must be confirmed as a barge-in. */
-  private utterance?: { duringReply: boolean; loudMs: number; confirmed: boolean };
+  private utterance?: {
+    duringReply: boolean;
+    loudMs: number;
+    postReplyVoicedMs: number;
+    confirmed: boolean;
+  };
   private readonly history: RelayRecapTurn[] = [];
-  private rotation?: { startedAt: number; next?: RelaySocket; readyAt?: number };
+  private historyVersion = 0;
+  private rotation?: {
+    startedAt: number;
+    historyVersion: number;
+    next?: RelaySocket;
+    readyAt?: number;
+  };
   private rotationRetryAt = 0;
 
   constructor(
     readonly device: string,
     readonly threadId: string,
     private readonly projectId: string | undefined,
-    private readonly provider: RealtimeProvider,
+    readonly provider: RealtimeProvider,
     private readonly language: string,
     private readonly settings: VoiceCallSettings,
     private readonly duplex: boolean,
@@ -306,7 +354,7 @@ class RelaySession {
       () => {
         this.utterance = undefined;
       },
-      { endSilence: settings.turnEndSilence },
+      { endSilence: settings.turnEndSilence, maxTurnSeconds: MAX_PHONE_TURN_SECONDS },
     );
   }
 
@@ -323,8 +371,11 @@ class RelaySession {
 
   /** Opens and configures one provider session; it is routed only once it becomes the live socket. */
   private async connect(instructions: string): Promise<RelaySocket> {
+    if (this.closed || this.lifetime.signal.aborted)
+      throw new RelayRefusal("The voice call ended.");
     const secret = await this.dependencies.secret(this.provider);
-    if (this.closed) throw new RelayRefusal("The voice call ended.");
+    if (this.closed || this.lifetime.signal.aborted)
+      throw new RelayRefusal("The voice call ended.");
     const connect =
       this.dependencies.connect ??
       ((url: string, protocols: string[]) => new WebSocket(url, protocols) as RelaySocket);
@@ -339,29 +390,44 @@ class RelaySession {
     let ready = false;
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new Error("The voice provider did not answer."));
+        settle(new Error("The voice provider did not answer."));
       }, RELAY_CONNECT_TIMEOUT_MS);
+      const onAbort = () => {
+        settle(new RelayRefusal("The voice call ended."));
+      };
       const settle = (error?: Error) => {
         clearTimeout(timer);
+        this.lifetime.signal.removeEventListener("abort", onAbort);
         if (error) reject(error);
         else resolve();
       };
+      this.lifetime.signal.addEventListener("abort", onAbort, { once: true });
+      if (this.lifetime.signal.aborted) {
+        onAbort();
+        return;
+      }
       socket.on("open", () => {
         if (this.closed) return;
-        socket.send(
-          JSON.stringify({
-            type: "session.update",
-            session: realtimeSessionPayload({
-              provider: this.provider,
-              model: secret.model,
-              language: this.language,
-              instructions,
-              tools: [ASK_ASSISTANT_TOOL],
-              voice,
-              languageLock: this.settings.languageLock,
+        try {
+          socket.send(
+            JSON.stringify({
+              type: "session.update",
+              session: realtimeSessionPayload({
+                provider: this.provider,
+                model: secret.model,
+                language: this.language,
+                instructions,
+                tools: [ASK_ASSISTANT_TOOL],
+                voice,
+                languageLock: this.settings.languageLock,
+              }),
             }),
-          }),
-        );
+          );
+        } catch (error) {
+          settle(
+            error instanceof Error ? error : new Error("The voice provider could not be reached."),
+          );
+        }
       });
       socket.on("message", (data) => {
         let event: Record<string, unknown> | undefined;
@@ -382,7 +448,8 @@ class RelaySession {
         if (socket === this.socket) this.handle(event);
         else if (
           socket === this.draining &&
-          event.type === "conversation.item.input_audio_transcription.completed"
+          (event.type === "conversation.item.input_audio_transcription.completed" ||
+            event.type === "conversation.item.input_audio_transcription.failed")
         )
           this.handle(event);
       });
@@ -408,14 +475,23 @@ class RelaySession {
     return socket;
   }
 
-  async open(): Promise<void> {
+  async open(recap = ""): Promise<void> {
+    let socket: RelaySocket;
     try {
-      this.socket = await this.connect(this.instructions());
+      socket = await this.connect(this.instructions(recap));
     } catch (error) {
       this.end("provider");
       throw error;
     }
-    if (this.closed) throw new RelayRefusal("The voice call ended.");
+    if (this.closed) {
+      try {
+        socket.close(1000, "call ended");
+      } catch {
+        // The socket may already be gone.
+      }
+      throw new RelayRefusal("The voice call ended.");
+    }
+    this.socket = socket;
     this.providerStartedAt = this.now();
     this.timers.push(
       setInterval(() => this.watch(), RELAY_AUTHORITY_CHECK_MS),
@@ -473,10 +549,23 @@ class RelaySession {
 
   /** Opens the next provider session in the background; the switch waits for a turn boundary. */
   private async renew() {
-    const rotation: NonNullable<RelaySession["rotation"]> = { startedAt: this.now() };
+    const historyVersion = this.historyVersion;
+    const rotation: NonNullable<RelaySession["rotation"]> = {
+      startedAt: this.now(),
+      historyVersion,
+    };
     this.rotation = rotation;
     let socket: RelaySocket;
     try {
+      const binding = await this.dependencies.threadBinding(this.threadId);
+      if (
+        binding?.id !== this.threadId ||
+        binding.projectId !== this.projectId ||
+        !(await this.authority.authorized())
+      ) {
+        this.end("revoked");
+        return;
+      }
       socket = await this.connect(this.instructions(relayRecap(this.history)));
     } catch {
       if (this.rotation === rotation) {
@@ -500,7 +589,8 @@ class RelaySession {
 
   /** At a turn boundary: the renewed session becomes the live one under the same lease and cursor. */
   private switchSession() {
-    const next = this.rotation?.next;
+    const rotation = this.rotation;
+    const next = rotation?.next;
     if (!next) return;
     const previous = this.socket;
     this.rotation = undefined;
@@ -509,10 +599,28 @@ class RelaySession {
     this.rotationRetryAt = 0;
     this.responseId = undefined;
     this.cancelUnnamed = false;
+    this.expectingCreates = 0;
+    this.abandonedCreates = 0;
+    this.clearResponseTimer();
     this.audioItem = undefined;
     this.reportedPlayedMs = undefined;
+    this.playbackUntil = 0;
     this.cancelled.clear();
+    this.settled.clear();
+    this.seenCalls.clear();
+    this.sentCancels.clear();
+    this.responseCalls.clear();
     this.transcripts.clear();
+    if (rotation.historyVersion !== this.historyVersion) {
+      const instructions = this.instructions(relayRecap(this.history));
+      this.send({
+        type: "session.update",
+        session: {
+          ...(this.provider === "openai" ? { type: "realtime" } : {}),
+          instructions,
+        },
+      });
+    }
     this.closeDraining();
     if (!previous) return;
     this.draining = previous;
@@ -531,9 +639,10 @@ class RelaySession {
     }
   }
 
-  private send(event: Record<string, unknown>) {
-    if (this.closed || this.socket?.readyState !== WebSocket.OPEN) return;
+  private send(event: Record<string, unknown>): boolean {
+    if (this.closed || this.socket?.readyState !== WebSocket.OPEN) return false;
     this.socket.send(JSON.stringify(event));
+    return true;
   }
 
   private push(event: VoiceRelayEvent) {
@@ -558,10 +667,17 @@ class RelaySession {
     this.push({ type: "state", at: 0, state });
   }
 
-  private remember(role: RelayRecapTurn["role"], text: string) {
-    this.history.push({ role, text: text.slice(0, RELAY_RECAP_TURN_CHARS * 2) });
+  private rememberTypedText(text: string) {
+    this.history.push({ role: "user", text: text.slice(0, RELAY_RECAP_TURN_CHARS * 2) });
     if (this.history.length > RELAY_RECAP_TURNS) this.history.shift();
+    this.historyVersion++;
   }
+
+  snapshotHistory(): RelayRecapTurn[] {
+    return (this.closed ? this.finalHistory : this.history).map((turn) => ({ ...turn }));
+  }
+
+  private finalHistory: RelayRecapTurn[] = [];
 
   touch() {
     this.lastPhoneAt = this.now();
@@ -610,8 +726,16 @@ class RelaySession {
         const utterance = this.utterance;
         // The onset frame itself is not counted: the confirmation is the time after it.
         if (utterance && utterance === before && !utterance.confirmed) {
-          if (frameRms(frame) >= RELAY_BARGE_IN_MIN_RMS) utterance.loudMs += VAD_FRAME_MS;
-          if (utterance.loudMs >= RELAY_BARGE_IN_CONFIRM_MS) this.confirmBargeIn(utterance);
+          const rms = frameRms(frame);
+          if (this.audible()) {
+            if (rms >= RELAY_BARGE_IN_MIN_RMS) utterance.loudMs += VAD_FRAME_MS;
+            if (utterance.loudMs >= RELAY_BARGE_IN_CONFIRM_MS) this.confirmBargeIn(utterance);
+          } else {
+            // Playback finished while the owner kept speaking softly: confirm so the turn isn't dropped.
+            if (rms >= 0.012) utterance.postReplyVoicedMs += VAD_FRAME_MS;
+            if (utterance.postReplyVoicedMs >= RELAY_BARGE_IN_CONFIRM_MS)
+              utterance.confirmed = true;
+          }
         }
         if (!this.duplex && this.state !== "listening") break;
       }
@@ -622,7 +746,7 @@ class RelaySession {
   /** The VAD heard speech begin. During a reply it is only a candidate until it is confirmed. */
   private speechStarted() {
     const duringReply = this.duplex && this.audible();
-    this.utterance = { duringReply, loudMs: 0, confirmed: !duringReply };
+    this.utterance = { duringReply, loudMs: 0, postReplyVoicedMs: 0, confirmed: !duringReply };
   }
 
   /** Sustained, loud speech during a reply: the owner is talking over it. */
@@ -660,12 +784,48 @@ class RelaySession {
     return { queued: this.turns.includes(turn) };
   }
 
+  private clearResponseTimer() {
+    clearTimeout(this.responseTimer);
+    this.responseTimer = undefined;
+  }
+
+  private armResponseTimer() {
+    this.clearResponseTimer();
+    if (this.closed || !this.responding || this.pendingCalls > 0) return;
+    const token = this.responseToken;
+    this.responseTimer = setTimeout(() => {
+      if (this.closed || !this.responding || this.pendingCalls > 0 || this.responseToken !== token)
+        return;
+      this.end("provider", "The voice provider did not respond.");
+    }, RELAY_RESPONSE_TIMEOUT_MS);
+  }
+
+  private sendCancel(responseId?: string) {
+    const eventId = `relay-cancel-${++this.cancelSequence}`;
+    this.sentCancels.set(eventId, responseId);
+    if (this.sentCancels.size > 64) this.sentCancels.delete(this.sentCancels.keys().next().value!);
+    this.send({
+      type: "response.cancel",
+      event_id: eventId,
+      ...(this.provider === "openai" && responseId ? { response_id: responseId } : {}),
+    });
+  }
+
   private createResponse() {
     this.responding = true;
     this.responseToken++;
     this.responseId = undefined;
     this.cancelUnnamed = false;
-    this.send({ type: "response.create" });
+    this.expectingCreates++;
+    if (!this.audible()) {
+      this.audioItem = undefined;
+      this.reportedPlayedMs = undefined;
+    }
+    this.armResponseTimer();
+    if (!this.send({ type: "response.create" })) {
+      this.expectingCreates = Math.max(0, this.expectingCreates - 1);
+      this.settleResponse();
+    }
   }
 
   /**
@@ -710,7 +870,7 @@ class RelaySession {
           text: turn.text,
           ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}),
         });
-        this.remember("user", turn.text);
+        this.rememberTypedText(turn.text);
       }
       this.createResponse();
       this.setState("thinking");
@@ -733,8 +893,29 @@ class RelaySession {
     switch (event.type) {
       case "response.created": {
         const id = record(event.response)?.id;
-        if (typeof id === "string" && !this.cancelled.has(id)) {
-          if (this.cancelUnnamed && this.responseId === undefined) this.cancelled.add(id);
+        if (
+          typeof id !== "string" ||
+          this.settled.has(id) ||
+          this.cancelled.has(id) ||
+          this.responseId !== undefined
+        )
+          break;
+        if (this.abandonedCreates > 0) {
+          this.abandonedCreates--;
+          this.markCancelled(id);
+          this.sendCancel(id);
+          break;
+        }
+        if (this.expectingCreates > 0) this.expectingCreates--;
+        if (this.cancelUnnamed && this.responseId === undefined) {
+          this.markCancelled(id);
+          this.cancelUnnamed = false;
+          this.responseId = id;
+          this.sendCancel(id);
+          this.armResponseTimer();
+          break;
+        }
+        if (!this.cancelled.has(id)) {
           this.cancelUnnamed = false;
           this.responseId = id;
           // A response the provider started on its own is in flight just the same.
@@ -742,18 +923,22 @@ class RelaySession {
             this.responding = true;
             this.responseToken++;
           }
+          this.armResponseTimer();
         }
-        this.transcripts.clear();
         break;
       }
       case "response.output_audio.delta":
       case "response.audio.delta": {
         if (typeof event.delta !== "string" || !event.delta || !responseId) break;
-        if (this.cancelled.has(responseId)) break;
+        if (responseId !== this.responseId || this.cancelled.has(responseId)) break;
+        this.armResponseTimer();
         const itemId = typeof event.item_id === "string" ? event.item_id : undefined;
         const contentIndex = typeof event.content_index === "number" ? event.content_index : 0;
-        if (itemId && this.audioItem?.itemId !== itemId) {
-          this.audioItem = { itemId, contentIndex, sentMs: 0 };
+        if (
+          itemId &&
+          (this.audioItem?.itemId !== itemId || this.audioItem.responseId !== responseId)
+        ) {
+          this.audioItem = { itemId, contentIndex, sentMs: 0, responseId };
           this.reportedPlayedMs = undefined;
         }
         const ms = ((event.delta.length * 3) / 4 / 2 / VOICE_RELAY_OUT_RATE) * 1000;
@@ -765,35 +950,123 @@ class RelaySession {
       }
       case "response.output_audio_transcript.delta":
       case "response.audio_transcript.delta":
-        if (typeof event.delta === "string" && responseId && !this.cancelled.has(responseId))
-          this.transcripts.set(responseId, (this.transcripts.get(responseId) ?? "") + event.delta);
-        break;
-      case "conversation.item.input_audio_transcription.completed":
-        if (typeof event.transcript === "string" && event.transcript.trim()) {
-          const text = event.transcript.trim().slice(0, TRANSCRIPT_MAX);
-          this.push({ type: "user_transcript", at: 0, text });
-          this.remember("user", text);
+        if (
+          typeof event.delta === "string" &&
+          responseId &&
+          responseId === this.responseId &&
+          !this.cancelled.has(responseId)
+        ) {
+          this.armResponseTimer();
+          const current = this.transcripts.get(responseId) ?? "";
+          if (current.length < TRANSCRIPT_MAX)
+            this.transcripts.set(
+              responseId,
+              current + event.delta.slice(0, TRANSCRIPT_MAX - current.length),
+            );
         }
+        break;
+      case "conversation.item.input_audio_transcription.completed": {
+        const raw = typeof event.transcript === "string" ? event.transcript.trim() : "";
+        const text = raw.slice(0, TRANSCRIPT_MAX);
+        if (text) this.push({ type: "user_transcript", at: 0, text });
+        break;
+      }
+      case "response.function_call_arguments.delta":
+        this.armResponseTimer();
         break;
       case "response.function_call_arguments.done":
-        void this.call(event).catch(() => this.end("provider"));
+        this.armResponseTimer();
+        this.dispatchFunctionCall(event);
         break;
       case "response.done": {
-        const id = record(event.response)?.id;
-        const text = typeof id === "string" ? this.transcripts.get(id) : undefined;
-        if (typeof id === "string") this.transcripts.delete(id);
-        if (text?.trim() && typeof id === "string" && !this.cancelled.has(id)) {
+        const response = record(event.response);
+        const id = response?.id;
+        if (typeof id !== "string" || id !== this.responseId || !this.responding) break;
+        const status = typeof response?.status === "string" ? response.status : undefined;
+        const statusError = record(record(response?.status_details)?.error);
+        if (status === "failed" || status === "cancelled" || status === "incomplete")
+          this.markCancelled(id);
+        const cancelled = this.cancelled.has(id);
+        if (status === "completed" && !cancelled && Array.isArray(response?.output)) {
+          for (const item of response.output) {
+            const callItem = record(item);
+            if (
+              callItem?.type === "function_call" &&
+              callItem.status === "completed" &&
+              (callItem.response_id === undefined || callItem.response_id === id)
+            )
+              this.dispatchFunctionCall({ ...callItem, response_id: id });
+          }
+        }
+        const text = this.transcripts.get(id);
+        this.transcripts.delete(id);
+        if (text?.trim() && !cancelled && (status === "completed" || status === undefined)) {
           const spoken = text.trim().slice(0, TRANSCRIPT_MAX);
           this.push({ type: "assistant_transcript", at: 0, text: spoken, responseId: id });
-          this.remember("assistant", spoken);
         }
-        // A late `response.done` of a response already given up on does not end the next one.
-        const stale =
-          typeof id === "string" &&
-          id !== this.responseId &&
-          (this.responseId !== undefined || this.cancelled.has(id));
-        if (!stale) this.settleResponse();
+        if (status === "failed" && statusError) {
+          const code = typeof statusError.code === "string" ? statusError.code : "";
+          const type = typeof statusError.type === "string" ? statusError.type : "";
+          const msg =
+            typeof statusError.message === "string" && statusError.message.trim()
+              ? statusError.message.trim().slice(0, 300)
+              : undefined;
+          if (FATAL_PROVIDER_ERROR.test(`${code} ${type} ${msg ?? ""}`)) {
+            this.end("provider", msg ?? "The voice provider closed the call.");
+            break;
+          }
+        }
+        this.settleResponse();
         this.lastConversationAt = this.now();
+        this.advance();
+        break;
+      }
+      case "error": {
+        const err = record(event.error);
+        const code = typeof err?.code === "string" ? err.code : "";
+        const type = typeof err?.type === "string" ? err.type : "";
+        const msg =
+          typeof err?.message === "string" && err.message.trim()
+            ? err.message.trim().slice(0, 300)
+            : undefined;
+        const eventId = typeof err?.event_id === "string" ? err.event_id : undefined;
+        const errResponseId =
+          responseId ?? (typeof err?.response_id === "string" ? err.response_id : undefined);
+        const isCancelRefusal =
+          (code === "response_cancel_not_active" ||
+            (msg !== undefined && /cancel\w*\b.*\bno active response/i.test(msg))) &&
+          (eventId ? this.sentCancels.has(eventId) : this.sentCancels.size > 0);
+        if (eventId) this.sentCancels.delete(eventId);
+        if (isCancelRefusal) {
+          if (
+            this.responding &&
+            (this.cancelUnnamed ||
+              (this.responseId !== undefined && this.cancelled.has(this.responseId)))
+          ) {
+            this.expectingCreates = 0;
+            this.settleResponse();
+            this.advance();
+          }
+          break;
+        }
+        if (FATAL_PROVIDER_ERROR.test(`${code} ${type} ${msg ?? ""}`)) {
+          this.end("provider", msg ?? "The voice provider closed the call.");
+          break;
+        }
+        if (this.responding && (!errResponseId || errResponseId === this.responseId)) {
+          if (this.responseId === undefined && this.expectingCreates > 0) this.expectingCreates--;
+          const failedId = errResponseId ?? this.responseId;
+          if (failedId) {
+            this.markCancelled(failedId);
+            this.dropQueuedChunks(failedId);
+            if (this.audioItem?.responseId === failedId) {
+              this.audioItem = undefined;
+              this.reportedPlayedMs = undefined;
+              this.playbackUntil = 0;
+            }
+          }
+          this.settleResponse();
+        }
         this.advance();
         break;
       }
@@ -802,16 +1075,55 @@ class RelaySession {
     }
   }
 
-  private settleResponse() {
+  private markCancelled(id: string) {
+    this.cancelled.add(id);
+    if (this.cancelled.size > 128) this.cancelled.delete(this.cancelled.keys().next().value!);
+  }
+
+  private settleResponse(options?: { abandoned?: boolean }) {
+    if (options?.abandoned && this.responseId === undefined && this.expectingCreates > 0) {
+      this.abandonedCreates += this.expectingCreates;
+      this.expectingCreates = 0;
+    }
+    if (this.responseId) {
+      this.settled.add(this.responseId);
+      if (this.settled.size > 128) this.settled.delete(this.settled.keys().next().value!);
+      this.responseId = undefined;
+    }
+    this.cancelUnnamed = false;
     this.responding = false;
+    this.clearResponseTimer();
     clearTimeout(this.cancelTimer);
     this.cancelTimer = undefined;
   }
 
-  private async call(event: Record<string, unknown>) {
+  private dispatchFunctionCall(event: Record<string, unknown>) {
     const callId = typeof event.call_id === "string" ? event.call_id : undefined;
-    if (!callId) return;
+    const responseId = typeof event.response_id === "string" ? event.response_id : undefined;
+    if (
+      !callId ||
+      this.seenCalls.has(callId) ||
+      !responseId ||
+      responseId !== this.responseId ||
+      !this.responding ||
+      this.cancelled.has(responseId) ||
+      this.settled.has(responseId)
+    )
+      return;
+    this.seenCalls.add(callId);
+    if (this.seenCalls.size > 256) this.seenCalls.delete(this.seenCalls.keys().next().value!);
+    void this.call(event, callId, responseId, this.socket).catch(() => this.end("provider"));
+  }
+
+  private async call(
+    event: Record<string, unknown>,
+    callId: string,
+    responseId: string,
+    socket: RelaySocket | undefined,
+  ) {
+    const interruptEpoch = this.interruptCount;
     this.pendingCalls++;
+    this.clearResponseTimer();
     this.setState("thinking");
     let output: string;
     try {
@@ -820,18 +1132,32 @@ class RelaySession {
       const request = typeof args?.request === "string" ? args.request.trim() : "";
       if (!request || request.length > ASK_ASSISTANT_MAX_REQUEST)
         throw new Error("Say the request again.");
-      output = boundedToolOutput({ status: "completed" }, "reply", await this.ask(request));
+      let perResponse = this.responseCalls.get(responseId);
+      if (!perResponse) {
+        perResponse = new Map();
+        this.responseCalls.set(responseId, perResponse);
+        if (this.responseCalls.size > 32)
+          this.responseCalls.delete(this.responseCalls.keys().next().value!);
+      }
+      let replyPromise = perResponse.get(request);
+      if (!replyPromise) {
+        replyPromise = this.ask(request, responseId, interruptEpoch);
+        perResponse.set(request, replyPromise);
+      }
+      output = boundedToolOutput({ status: "completed" }, "reply", await replyPromise);
     } catch (error) {
       const { error: message, ...details } = voiceToolErrorDetails(error);
-      const outcome =
-        error instanceof VoiceToolError && !error.preEffect
-          ? { status: "uncertain", retry: "Read the operation status before retrying." }
-          : { status: "failed" };
+      const uncertain =
+        (error instanceof VoiceToolError && !error.preEffect) ||
+        error instanceof UncertainRelayError;
+      const outcome = uncertain
+        ? { status: "uncertain", retry: "Read the operation status before retrying." }
+        : { status: "failed" };
       output = boundedToolOutput({ ...outcome, ...details }, "error", message);
     }
     this.pendingCalls--;
     this.lastConversationAt = this.now();
-    if (this.closed) return;
+    if (this.closed || socket !== this.socket) return;
     this.send({
       type: "conversation.item.create",
       item: {
@@ -840,7 +1166,9 @@ class RelaySession {
         output,
       },
     });
-    this.continueAfterTools = true;
+    this.continueAfterTools =
+      this.interruptCount === interruptEpoch && !this.cancelled.has(responseId);
+    if (this.responding && !this.pendingCalls) this.armResponseTimer();
     this.advance();
   }
 
@@ -848,7 +1176,11 @@ class RelaySession {
    * The owner's request, sent to the call's own conversation exactly as a phone message is: same
    * thread scope, device authority and idempotent send. Only visible replies are spoken.
    */
-  async ask(request: string): Promise<string> {
+  private async ask(request: string, responseId: string, interruptEpoch: number): Promise<string> {
+    const assertAdmission = () => {
+      if (this.closed || this.interruptCount !== interruptEpoch || this.cancelled.has(responseId))
+        throw new Error("Voice request was interrupted before sending.");
+    };
     if (!(await this.authority.authorized())) {
       this.end("revoked");
       throw new Error("Device authorization was revoked.");
@@ -865,30 +1197,40 @@ class RelaySession {
     const context: HostDomainContext = {
       authorized: this.authority.authorized,
       principalId: this.authority.principalId,
-      signal: this.lifetime.signal,
+      signal: this.workAbort.signal,
     };
+    assertAdmission();
     const identity = record(
       record(await this.dependencies.assistantRequest({ op: "threads.sendIdentity" }, context))
         ?.sendIdentity,
     );
     const instanceId = typeof identity?.instanceId === "string" ? identity.instanceId : undefined;
-    const response = record(
-      await this.dependencies.assistantRequest(
-        {
-          op: "threads.send",
-          via: "text",
-          threadId: this.threadId,
-          text: request,
-          idempotencyKey: randomUUID(),
-          ...(instanceId ? { expectedHostInstance: instanceId } : {}),
-        },
-        context,
-      ),
-    );
+    assertAdmission();
+    let response: Record<string, unknown> | undefined;
+    try {
+      response = record(
+        await this.dependencies.assistantRequest(
+          {
+            op: "threads.send",
+            via: "text",
+            threadId: this.threadId,
+            text: request,
+            idempotencyKey: randomUUID(),
+            ...(instanceId ? { expectedHostInstance: instanceId } : {}),
+          },
+          context,
+        ),
+      );
+    } catch (error) {
+      if (isPreEffectSendError(error)) throw error;
+      if (error instanceof VoiceToolError) throw error;
+      const details = voiceToolErrorDetails(error);
+      throw new UncertainRelayError(details.error, details);
+    }
     const replies = (Array.isArray(response?.messages) ? response.messages : [])
       .map(record)
       .filter((message) => message?.role === "assistant");
-    if (!replies.length) throw new Error("The assistant did not reply.");
+    if (!replies.length) throw new UncertainRelayError("The assistant did not reply.");
     const contributors = replies.flatMap((message) =>
       Array.isArray(message?.projectIds) ? (message.projectIds as unknown[]) : ["unverified"],
     );
@@ -919,27 +1261,13 @@ class RelaySession {
    * utterance, which becomes the next turn; a tap starts listening afresh.
    */
   private interruptReply(playedMs: number, options: { resetVad: boolean; settleNow?: boolean }) {
-    if (this.responding) {
-      const responseId = this.responseId;
-      if (responseId) this.cancelled.add(responseId);
-      else this.cancelUnnamed = true;
-      this.send({
-        type: "response.cancel",
-        ...(this.provider === "openai" && responseId ? { response_id: responseId } : {}),
-      });
-      if (options.settleNow) this.settleResponse();
-      else {
-        // The next turn waits for the cancelled response's `response.done`, but not forever.
-        const token = this.responseToken;
-        clearTimeout(this.cancelTimer);
-        this.cancelTimer = setTimeout(() => {
-          if (this.closed || !this.responding || this.responseToken !== token) return;
-          this.settleResponse();
-          this.advance();
-        }, RELAY_CANCEL_SETTLE_MS);
-      }
-    }
-    if (this.audioItem)
+    this.interruptCount++;
+    const activeResponseId = this.responseId;
+    if (
+      this.audioItem &&
+      (this.audioItem.responseId === activeResponseId ||
+        this.now() < this.playbackUntil + RELAY_PLAYBACK_TAIL_MS)
+    )
       this.send({
         type: "conversation.item.truncate",
         item_id: this.audioItem.itemId,
@@ -949,6 +1277,24 @@ class RelaySession {
     this.audioItem = undefined;
     this.reportedPlayedMs = undefined;
     this.playbackUntil = 0;
+    if (this.responding) {
+      if (activeResponseId) this.markCancelled(activeResponseId);
+      else this.cancelUnnamed = true;
+      this.sendCancel(activeResponseId);
+      if (options.settleNow) this.settleResponse({ abandoned: true });
+      else {
+        // The next turn waits for the cancelled response's `response.done`, but not forever.
+        const token = this.responseToken;
+        clearTimeout(this.cancelTimer);
+        this.cancelTimer = setTimeout(() => {
+          if (this.closed || !this.responding || this.responseToken !== token) return;
+          this.settleResponse({ abandoned: true });
+          this.advance();
+        }, RELAY_CANCEL_SETTLE_MS);
+      }
+    } else if (activeResponseId) {
+      this.markCancelled(activeResponseId);
+    }
     this.dropQueuedChunks();
     this.continueAfterTools = false;
     this.push({ type: "interrupted", at: 0 });
@@ -962,12 +1308,15 @@ class RelaySession {
     this.advance();
   }
 
-  private dropQueuedChunks() {
+  private dropQueuedChunks(responseId?: string) {
     for (let i = this.queue.length - 1; i >= 0; i--) {
-      if (this.queue[i]!.kind !== "chunk") continue;
+      const item = this.queue[i]!;
+      if (item.kind !== "chunk") continue;
+      if (responseId !== undefined && item.responseId !== responseId) continue;
+      this.queuedChars -= item.audio.length;
       this.queue.splice(i, 1);
     }
-    this.queuedChars = 0;
+    if (responseId === undefined) this.queuedChars = 0;
   }
 
   async next(cursor: number, signal?: AbortSignal): Promise<VoiceRelayNextResult> {
@@ -1018,17 +1367,24 @@ class RelaySession {
     if (this.closed) return;
     this.closed = true;
     this.ended = reason;
+    this.finalHistory = this.history.map((turn) => ({ ...turn }));
     this.dropQueuedChunks();
     this.push({ type: "ended", at: 0, reason, ...(message ? { message } : {}) });
     this.lifetime.abort();
+    if (reason === "revoked" || reason === "stopping") this.workAbort.abort();
     for (const timer of this.timers) clearInterval(timer);
     this.timers = [];
+    this.clearResponseTimer();
     clearTimeout(this.cancelTimer);
     this.cancelTimer = undefined;
     this.turns.length = 0;
     this.transcripts.clear();
     this.history.length = 0;
     this.cancelled.clear();
+    this.settled.clear();
+    this.seenCalls.clear();
+    this.sentCancels.clear();
+    this.responseCalls.clear();
     const current = this.socket;
     this.socket = undefined;
     const next = this.rotation?.next;
@@ -1049,6 +1405,10 @@ class RelaySession {
   get endReason() {
     return this.ended;
   }
+
+  get scopeProjectId() {
+    return this.projectId;
+  }
 }
 
 /**
@@ -1060,7 +1420,23 @@ export class VoiceRealtimeRelays {
   private readonly byDevice = new Map<string, RelaySession>();
   /** Ended sessions keep their final events for one more read. */
   private readonly ended = new Map<string, RelaySession>();
+  /** Recent dropped call turns per device, consumed by the next start. */
+  private readonly recentHistory = new Map<
+    string,
+    {
+      lease: string;
+      provider: RealtimeProvider;
+      threadId: string;
+      projectId?: string;
+      turns: RelayRecapTurn[];
+      at: number;
+    }
+  >();
   constructor(private readonly dependencies: VoiceRelayDependencies) {}
+
+  private now() {
+    return (this.dependencies.now ?? Date.now)();
+  }
 
   async start(
     params: {
@@ -1087,7 +1463,25 @@ export class VoiceRealtimeRelays {
         binding.projectId,
       );
     const settings = await this.dependencies.settings();
-    this.byDevice.get(device)?.end("replaced");
+    if (!(await context.authorized())) throw new RelayRefusal("Device authorization was revoked.");
+    const previous = this.byDevice.get(device);
+    const recent = this.recentHistory.get(device);
+    const recapTurns = previous
+      ? previous.provider === params.provider &&
+        previous.threadId === params.threadId &&
+        previous.scopeProjectId === binding.projectId
+        ? previous.snapshotHistory()
+        : []
+      : recent &&
+          recent.provider === params.provider &&
+          recent.threadId === params.threadId &&
+          recent.projectId === binding.projectId &&
+          this.now() - recent.at <= RELAY_RECONNECT_RECAP_MS
+        ? recent.turns
+        : [];
+    const recap = relayRecap(recapTurns);
+    this.recentHistory.delete(device);
+    previous?.end("replaced");
     const session = new RelaySession(
       device,
       params.threadId,
@@ -1102,13 +1496,27 @@ export class VoiceRealtimeRelays {
     );
     this.sessions.set(session.lease, session);
     this.byDevice.set(device, session);
-    await session.open();
+    await session.open(recap);
     return { lease: session.lease, inRate: VOICE_RELAY_IN_RATE, outRate: VOICE_RELAY_OUT_RATE };
   }
 
   private release(session: RelaySession) {
     this.sessions.delete(session.lease);
     if (this.byDevice.get(session.device) === session) this.byDevice.delete(session.device);
+    if (session.endReason === "provider" || session.endReason === "expired") {
+      const turns = session.snapshotHistory();
+      if (turns.length)
+        this.recentHistory.set(session.device, {
+          lease: session.lease,
+          provider: session.provider,
+          threadId: session.threadId,
+          projectId: session.scopeProjectId,
+          turns,
+          at: this.now(),
+        });
+    } else if (session.endReason === "revoked" || session.endReason === "ended") {
+      this.recentHistory.delete(session.device);
+    }
     this.ended.set(session.lease, session);
     while (this.ended.size > 32) this.ended.delete(this.ended.keys().next().value!);
   }
@@ -1146,6 +1554,9 @@ export class VoiceRealtimeRelays {
   }
 
   end(params: { lease: string }, context: HostDomainContext) {
+    const device = context.principalId;
+    if (device && this.recentHistory.get(device)?.lease === params.lease)
+      this.recentHistory.delete(device);
     const session = this.sessions.get(params.lease) ?? this.ended.get(params.lease);
     if (!session || session.device !== context.principalId) return { ended: true };
     session.end("ended");
@@ -1158,6 +1569,7 @@ export class VoiceRealtimeRelays {
     // oxlint-disable-next-line unicorn/no-useless-spread -- snapshot: end() removes the session from the map being iterated
     for (const session of [...this.sessions.values()]) session.end("stopping");
     this.ended.clear();
+    this.recentHistory.clear();
   }
 
   get activeCount() {

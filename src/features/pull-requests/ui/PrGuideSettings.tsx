@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useT } from "../../../shared/i18n";
-import { prettyParent, projectName } from "../../../shared/lib/paths";
+import { projectName } from "../../../shared/lib/paths";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import type { ReviewGuideSettings } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
@@ -8,6 +8,7 @@ import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
+import { SearchableProjectPicker } from "../../projects/public/SearchableProjectPicker";
 import { looksLikeProject, useRecents } from "../../projects/public/recents";
 import { modelsFor } from "../../sessions/public/models";
 import { useReviewGuideSettings, useSaveReviewGuideSettings } from "../hooks/useReviewGuide";
@@ -102,17 +103,16 @@ export function PrGuideSettings() {
       description={t("Guide settings are kept by the Host of this project.")}
       controlWidth="wide"
     >
-      <SearchableSelect
-        hideLabel
-        label={t("Review guide project")}
-        value={cwd ?? ""}
+      <SearchableProjectPicker
+        cwd={cwd ?? "~"}
+        recents={recents}
         disabled={!recents.length}
-        options={recents.map((project) => ({
-          value: project.path,
-          label: projectName(project.path),
-          meta: prettyParent(project.path),
-        }))}
-        onChange={setPicked}
+        appearance="filled"
+        chooseLabel={t("Review guide project")}
+        actionLabel={t("Review guide project")}
+        className="w-fit max-w-full min-w-0"
+        buttonClassName="max-w-full"
+        onSelectProject={setPicked}
       />
     </Row>
   );

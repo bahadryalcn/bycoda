@@ -1,6 +1,8 @@
 import { z } from "zod";
+import type { AssistantJob } from "../../../shared/model/host-contracts/assistant";
 import {
   AssistantJobBatch,
+  AssistantJobBatchError,
   assistantJobDraftVisible,
   normalizeAssistantJobQuickAction,
   type AssistantJobDraft,
@@ -309,16 +311,28 @@ export function resolveVoiceJobProjects(
 }
 /** Freeze owner-reviewed payloads and retain their keys after uncertain transport results. */
 export class VoiceJobBatch extends AssistantJobBatch {
-  private linking?: Promise<
-    import("../../../shared/model/host-contracts/assistant").AssistantJob[]
-  >;
+  private linking?: Promise<AssistantJob[]>;
+  /** Accepted jobs whose conversation link was confirmed; only the others are linked again. */
+  private readonly linkedIds = new Set<string>();
   constructor(
     request: ConstructorParameters<typeof AssistantJobBatch>[0],
-    private linked?: (
-      job: import("../../../shared/model/host-contracts/assistant").AssistantJob,
-    ) => Promise<void>,
+    private linked?: (job: AssistantJob) => Promise<void>,
   ) {
     super(request);
+  }
+  /** Every accepted job is tried even when another link fails; the first failure is reported. */
+  private async linkAccepted() {
+    let failure: { cause: unknown } | undefined;
+    for (const job of this.accepted) {
+      if (this.linkedIds.has(job.id)) continue;
+      try {
+        await this.linked!(job);
+        this.linkedIds.add(job.id);
+      } catch (cause) {
+        failure ??= { cause };
+      }
+    }
+    if (failure) throw failure.cause;
   }
   override start(jobs: readonly AssistantJobDraft[]) {
     if (this.linking) return this.linking;
@@ -327,10 +341,18 @@ export class VoiceJobBatch extends AssistantJobBatch {
     // An uncertain annotation retries metadata for these same accepted receipts;
     // the base batch retains creation identity and never creates work again.
     this.linking = acceptance
-      .then(async (accepted) => {
-        for (const job of accepted) await this.linked!(job);
-        return accepted;
-      })
+      .then(
+        async (accepted) => {
+          await this.linkAccepted();
+          return accepted;
+        },
+        async (error) => {
+          // A partly failed start still created jobs that belong to the conversation; a link problem
+          // is retried by the next start and must not hide why the others were not created.
+          if (error instanceof AssistantJobBatchError) await this.linkAccepted().catch(() => {});
+          throw error;
+        },
+      )
       .finally(() => {
         this.linking = undefined;
       });

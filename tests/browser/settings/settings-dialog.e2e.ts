@@ -1,10 +1,15 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { themeByWidth } from "../support/uiLayoutAssertions";
+import { THEMES, themeByWidth } from "../support/uiLayoutAssertions";
 
 // Settings opens as a dialog over a workspace that stays mounted (the App wiring), not as a page.
 const evidence = "temp/verification/2026-10-28-ui-redesign/n1";
-const modelOrderEvidence = "temp/verification/settings-dialog-model-order";
+const modelOrderEvidence = process.env.BYCODA_ACCOUNTS_DEFAULTS_MATRIX
+  ? "temp/verification/wave4/accounts-defaults"
+  : "temp/verification/overnight-settings/accounts-defaults";
+const routingMatrix = process.env.BYCODA_ACCOUNTS_DEFAULTS_MATRIX
+  ? THEMES.flatMap((theme) => [1280, 800].map((width) => ({ theme, width })))
+  : themeByWidth([1280, 800]);
 
 for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`settings dialog over workspace: ${theme} ${width}`, async ({ page }) => {
@@ -55,8 +60,10 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(opener).toBeFocused();
     await expect(draft).toHaveValue("unsent draft");
   });
+}
 
-  test(`model order setup stays in one column: ${theme} ${width}`, async ({ page }) => {
+for (const { theme, width } of routingMatrix) {
+  test(`model order setup follows the tabs: ${theme} ${width}`, async ({ page }) => {
     mkdirSync(modelOrderEvidence, { recursive: true });
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -71,22 +78,32 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const plan = dialog.getByRole("button", { name: "Set up with AI", exact: true });
     await expect(heading).toBeVisible();
     await expect(dialog.getByText("No models configured", { exact: true })).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Save changes" })).toBeDisabled();
-    // Setup sits above the tabs; it rewrites the whole draft, not one tab.
+    await expect(dialog.getByRole("button", { name: "Save changes", exact: true })).toHaveCount(0);
+    // Setup applies to the whole draft. It follows the tabs and wraps below them on narrow screens.
     const tablist = dialog.getByRole("tablist", { name: "Automatic models" });
-    const prepareBox = await prepare.boundingBox();
-    const tablistBox = await tablist.boundingBox();
-    expect(prepareBox?.y).toBeLessThan(tablistBox?.y ?? 0);
-    expect(prepareBox?.x).toBe(tablistBox?.x);
+    await expect(prepare).toBeInViewport();
+    const prepareBox = (await prepare.boundingBox())!;
+    const tablistBox = (await tablist.boundingBox())!;
+    if (width === 800) {
+      expect(prepareBox.y).toBeGreaterThanOrEqual(tablistBox.y + tablistBox.height);
+    } else {
+      expect(prepareBox.x).toBeGreaterThanOrEqual(tablistBox.x + tablistBox.width);
+      expect(Math.abs(prepareBox.y - tablistBox.y)).toBeLessThan(8);
+    }
     await page.screenshot({ path: `${modelOrderEvidence}/empty-${theme}-${width}.png` });
+    await dialog.getByRole("tab", { name: "Groups", exact: true }).click();
+    await expect(dialog.getByText("No groups", { exact: true })).toBeVisible();
+    await page.screenshot({ path: `${modelOrderEvidence}/groups-empty-${theme}-${width}.png` });
+    await dialog.getByRole("tab", { name: "Models & order", exact: true }).click();
     await prepare.focus();
     await page.keyboard.press("Tab");
     await expect(plan).toBeFocused();
   });
 }
 
-// Neither theme nor width changes this flow: one run at the default width.
-for (const { theme, width } of themeByWidth([1280])) {
+for (const { theme, width } of process.env.BYCODA_ACCOUNTS_DEFAULTS_MATRIX
+  ? routingMatrix
+  : themeByWidth([1280])) {
   test(`Models setup leaves removed accounts out of either draft: ${theme} ${width}`, async ({
     page,
   }) => {
@@ -99,6 +116,22 @@ for (const { theme, width } of themeByWidth([1280])) {
     await page.getByTestId("open-settings").click();
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
     await dialog.getByRole("tab", { name: "Automatic models", exact: true }).click();
+    const instructions = dialog.getByRole("button", { name: "AI setup instructions", exact: true });
+    await instructions.click();
+    const instructionsPanel = page.getByRole("dialog", {
+      name: "AI setup instructions",
+      exact: true,
+    });
+    const prompt = instructionsPanel.getByRole("textbox", { name: "AI setup instructions" });
+    await prompt.fill("Prefer faster models for reviews");
+    await page.screenshot({
+      path: `${modelOrderEvidence}/setup-instructions-${theme}-${width}.png`,
+    });
+    await page.keyboard.press("Escape");
+    await expect(instructions).toBeFocused();
+    await instructions.click();
+    await expect(prompt).toHaveValue("Prefer faster models for reviews");
+    await page.keyboard.press("Escape");
     await dialog.getByRole("tab", { name: "Models & order", exact: true }).click();
     const removed = dialog.locator('[data-entry-id="r-opus"]');
     await expect(removed.getByText("Removed account", { exact: true })).toBeVisible();
@@ -117,7 +150,8 @@ for (const { theme, width } of themeByWidth([1280])) {
     await page.screenshot({ path: `${modelOrderEvidence}/draft-${theme}-${width}.png` });
     const planner = dialog
       .getByRole("group", { name: "Set up with AI", exact: true })
-      .locator('button[aria-haspopup="dialog"]');
+      .locator('button[aria-haspopup="dialog"]')
+      .first();
     await expect(planner).toHaveText("Automatic");
     await planner.click();
     const picker = page.getByRole("dialog", { name: "Model and settings", exact: true });
@@ -133,7 +167,7 @@ for (const { theme, width } of themeByWidth([1280])) {
   });
 }
 
-for (const { theme, width } of themeByWidth([1280, 800])) {
+for (const { theme, width } of routingMatrix) {
   test(`Models routing review: ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -142,7 +176,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     );
     await page.getByTestId("open-settings").click();
     const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-    const evidence = "temp/verification/models-settings";
+    const evidence = modelOrderEvidence;
     mkdirSync(evidence, { recursive: true });
     const capture = async (name: string) => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -154,6 +188,14 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await tab("Automatic models").click();
     await expect(tab("Jobs")).toHaveAttribute("aria-selected", "true");
     await capture("jobs");
+    const worker = dialog.getByRole("button", { name: /^Model for Task worker:/ });
+    await worker.click();
+    await page.getByRole("option", { name: "Fixed model", exact: true }).click();
+    await expect(dialog.getByText(/^No fallback: if this model is unavailable/)).toBeVisible();
+    await capture("job-fixed-model");
+    await dialog.getByRole("button", { name: "Discard", exact: true }).click();
+    await dialog.getByRole("button", { name: /^Model for Voice reply:/ }).scrollIntoViewIfNeeded();
+    await capture("jobs-assistant-voice");
     await tab("Models & order").click();
     await expect(
       dialog
@@ -163,7 +205,28 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const work = dialog.getByRole("region", { name: "Work accounts", exact: true });
     const rows = work.locator("[data-entry-id]");
     await expect(rows.first()).toHaveAttribute("data-entry-id", "r-opus");
+    const modelName = rows.first().locator("[data-model-trigger-name]");
+    expect(
+      await modelName.evaluate((node) => node.scrollWidth - node.clientWidth),
+    ).toBeLessThanOrEqual(1);
     await capture("priority");
+    const entries = dialog.locator("[data-entry-id]");
+    const count = await entries.count();
+    const add = dialog.getByRole("button", { name: "Add model", exact: true });
+    await add.click();
+    const addPicker = page.getByRole("dialog", { name: "Model and settings" });
+    await expect(addPicker).toBeVisible();
+    await expect(entries).toHaveCount(count);
+    await addPicker.getByRole("tab", { name: /Claude Code/ }).click();
+    await capture("priority-add-model");
+    await addPicker.getByRole("option", { name: /Haiku/ }).first().click();
+    await expect(entries).toHaveCount(count + 1);
+    const added = dialog.locator('[data-entry-id]:not([data-entry-id^="r-"])');
+    await added.getByRole("button", { name: /^Remove model / }).click();
+    await expect(entries).toHaveCount(count);
+    await dialog.getByRole("radio", { name: "By account", exact: true }).click();
+    await capture("priority-by-account");
+    await dialog.getByRole("radio", { name: "Priority", exact: true }).click();
     const selectAll = work.getByRole("checkbox", { name: "Select all models of Work accounts" });
     await selectAll.check();
     await expect(work.getByRole("checkbox", { name: "Select model 1", exact: true })).toBeChecked();
@@ -178,11 +241,18 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const personal = picker.getByRole("radio", { name: /Personal/i });
     await expect(personal).toBeVisible();
     await expect(picker.getByRole("radio", { name: /Previous workspace/i })).toBeVisible();
-    await capture("accounts");
+    await capture("routing-account-picker");
     await personal.click();
     await expect(modelRow.getByRole("button", { name: /opus.*personal/i })).toBeVisible();
     await expect(picker).toHaveCount(0);
     await tab("Groups").click();
+    await dialog.getByRole("button", { name: "New group", exact: true }).click();
+    const newName = dialog
+      .getByRole("region", { name: "New group", exact: true })
+      .getByRole("textbox", { name: "Group name" });
+    await expect(newName).toBeFocused();
+    await newName.fill("Quick reviews");
+    await dialog.getByRole("button", { name: "Delete group Quick reviews" }).click();
     const group = dialog.getByRole("region", { name: "Smartest", exact: true });
     await expect(group.getByRole("textbox", { name: "Group name" })).toHaveValue("Smartest");
     const grips = group.getByRole("button", { name: /^Reorder in/ });
@@ -204,6 +274,10 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     ).toHaveValue("10");
     await expect(dialog.getByText("This computer needs a Host update.")).toHaveCount(0);
     await capture("limits");
+    await dialog
+      .getByRole("spinbutton", { name: "Monthly cost (USD)", exact: true })
+      .scrollIntoViewIfNeeded();
+    await capture("limits-cost");
     await dialog.getByRole("region", { name: "Plan share by job" }).scrollIntoViewIfNeeded();
     await capture("plan-share");
     await tab("Jobs").click();

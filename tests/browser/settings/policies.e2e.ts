@@ -8,14 +8,15 @@ for (const { theme, width } of themeByWidth([390, 1440], "dark")) {
     await page.goto(
       `/tests/browser/settings/settings.html?section=policies&theme=${theme}&lang=en`,
     );
-    await page.getByText("Legal", { exact: true }).click();
-    const policies = page.locator(".policies-settings");
+    await expect(page.locator(".policies-settings")).toHaveCount(0);
+    await page.getByRole("button", { name: "Open: Privacy policy", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Legal" });
+    const policies = dialog.locator(".policies-settings");
     const documents = policies.getByRole("button", { name: /^Policy documents: /, exact: false });
     await expect(documents).toContainText("Privacy policy");
     await expect(policies.locator("article")).toContainText(
       "What bycoda collects, and what it does not",
     );
-    await expect(page.getByRole("dialog")).toHaveCount(0);
     await documents.click();
     await expect(page.getByRole("option")).toHaveCount(4);
     await page.getByRole("option", { name: "Software license (MIT)", exact: true }).click();
@@ -31,14 +32,17 @@ for (const { theme, width } of themeByWidth([390, 1440], "dark")) {
   });
 }
 
-test("policy search selects the document directly in the reader", async ({ page }) => {
+test("policy search lands on the document row, which opens the reader dialog", async ({ page }) => {
   await page.goto("/tests/browser/settings/settings.html?section=general&theme=dark&lang=en");
   await page.getByRole("button", { name: "Search settings", exact: true }).click();
   await page
     .getByRole("combobox", { name: "Search settings", exact: true })
     .fill("Third-party services and data controls");
   await page.getByRole("option").first().click();
-  await expect(page.locator("#setting-third-party-data")).toBeFocused();
-  await expect(page.locator(".policy-document")).toContainText("Third-party");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("#setting-third-party-data")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Legal" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open: Third-party services and data controls" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Legal" }).locator(".policy-document"),
+  ).toContainText("Third-party");
 });

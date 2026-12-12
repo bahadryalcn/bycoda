@@ -5,7 +5,7 @@ import { Button } from "../../../../../shared/ui/Button";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError } from "../../../../../shared/ui/InlineError";
 import { ListRow } from "../../../../../shared/ui/ListRow";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Text } from "../../../../../shared/ui/Text";
 import { presentRemoteError } from "../../../../connections/public/remoteFailure";
@@ -188,7 +188,9 @@ export function YouTubeBrowse({
             t("The YouTube operation failed.")}
         </InlineError>
       ) : null}
-      {query.isPending && query.fetchStatus !== "idle" ? <LoadingText /> : null}
+      {query.isPending && query.fetchStatus !== "idle" ? (
+        <SkeletonList label={t("Loading…")} lines={2} rows={4} />
+      ) : null}
       {query.isPending && query.fetchStatus === "idle" && !blocked ? (
         <Text size="caption" tone="secondary">
           {!ready

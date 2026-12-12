@@ -1,7 +1,18 @@
 import { translateAt, useLocale, type LanguageDomain } from "../../../shared/i18n";
-import { useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { reportFailure } from "../../../shared/ui/reportFailure";
 import { useToast } from "../../../shared/ui/ToastRegion";
+import {
+  Copy,
+  ExternalLink,
+  Eye,
+  File,
+  FileDiff,
+  FolderOpen,
+  Minus,
+  Plus,
+  Undo2,
+} from "../../../shared/ui/icons";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { openPathWithDefaultApp, revealPath } from "../../../platform/tauri/fs";
 import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
@@ -22,10 +33,24 @@ type ChangedFileTarget = {
 type Action = {
   id: string;
   label: string;
+  icon?: ReactNode;
   disabled?: boolean;
   danger?: boolean;
   run: () => void | Promise<void>;
 };
+
+function defaultActionIcon(id: string): ReactNode | undefined {
+  switch (id) {
+    case "stage":
+      return <Plus className="icon-sm" strokeWidth={1.5} />;
+    case "unstage":
+      return <Minus className="icon-sm" strokeWidth={1.5} />;
+    case "discard":
+      return <Undo2 className="icon-sm" strokeWidth={1.5} />;
+    default:
+      return undefined;
+  }
+}
 
 /** Shared actions for checkpoint and Git change rows, including deleted files. */
 export function useChangedFileMenu({
@@ -70,6 +95,7 @@ export function useChangedFileMenu({
           get label() {
             return t("View Changes");
           },
+          icon: <FileDiff className="icon-sm" strokeWidth={1.5} />,
         },
         ...(onOpenFile && canPreviewFile(path)
           ? [
@@ -80,6 +106,7 @@ export function useChangedFileMenu({
                   return t("Preview");
                 },
                 disabled: targets.every((target) => target.deleted),
+                icon: <Eye className="icon-sm" strokeWidth={1.5} />,
               },
             ]
           : []),
@@ -92,6 +119,7 @@ export function useChangedFileMenu({
                   return t("Open in {p0}", { p0: PRODUCT_IDENTITY.displayName });
                 },
                 disabled: targets.every((target) => target.deleted),
+                icon: <File className="icon-sm" strokeWidth={1.5} />,
               },
             ]
           : []),
@@ -102,6 +130,7 @@ export function useChangedFileMenu({
             return t("Open in default app");
           },
           disabled: targets.every((target) => target.deleted) || remote,
+          icon: <ExternalLink className="icon-sm" strokeWidth={1.5} />,
         },
         {
           kind: "item",
@@ -111,6 +140,7 @@ export function useChangedFileMenu({
             : IS_WIN
               ? t("Reveal in File Explorer")
               : t("Open containing folder"),
+          icon: <FolderOpen className="icon-sm" strokeWidth={1.5} />,
         },
         { kind: "sep" },
         {
@@ -119,6 +149,7 @@ export function useChangedFileMenu({
           get label() {
             return t("Copy path");
           },
+          icon: <Copy className="icon-sm" strokeWidth={1.5} />,
         },
         {
           kind: "item",
@@ -126,13 +157,15 @@ export function useChangedFileMenu({
           get label() {
             return t("Copy relative path");
           },
+          icon: <Copy className="icon-sm" strokeWidth={1.5} />,
         },
         ...(actions.length
           ? [
               { kind: "sep" as const },
-              ...actions.map(({ run: _run, ...action }) => ({
+              ...actions.map(({ run: _run, icon, ...action }) => ({
                 kind: "item" as const,
                 ...action,
+                icon: icon ?? defaultActionIcon(action.id),
               })),
             ]
           : []),

@@ -104,8 +104,10 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       details.getByRole("heading", { name: "Saved commands", exact: true }),
     ).toBeVisible();
     await page.screenshot({ path: `${folder}/runbooks-${theme}-${width}.png` });
-    await details.getByRole("tab", { name: "Organization", exact: true }).click();
-    await expect(details.getByRole("combobox", { name: "Group", exact: true })).toBeVisible();
+    await details.getByRole("tab", { name: "Settings", exact: true }).click();
+    await expect(
+      details.getByRole("button", { name: "SSH group settings", exact: true }),
+    ).toBeVisible();
     await page.screenshot({ path: `${folder}/group-${theme}-${width}.png` });
     await details.getByRole("button", { name: "SSH group settings", exact: true }).click();
     await expect(page.getByRole("dialog", { name: /^SSH group settings/ })).toBeVisible();
@@ -456,18 +458,10 @@ for (const { theme, width } of themeByWidth([390, 1280])) {
     await expect(
       details.getByRole("heading", { name: "Saved commands", exact: true }),
     ).toBeVisible();
-    await choose("Organization");
-    await details
-      .getByRole("combobox", { name: "Group", exact: true })
-      .fill("Unfinished server group");
-    // The group saves itself when the field is left; leave it before switching tools.
-    await details.getByRole("combobox", { name: "Group", exact: true }).blur();
     await choose("Activity");
     await expect(details.getByText("No connection activity yet.", { exact: true })).toBeVisible();
-    await choose("Organization");
-    await expect(details.getByRole("combobox", { name: "Group", exact: true })).toHaveValue(
-      "Unfinished server group",
-    );
+    await choose("Settings");
+    await expect(details.getByRole("button", { name: "SSH settings", exact: true })).toBeVisible();
     await page.screenshot({ path: `${evidence}/settings-${theme}-${width}.png` });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
@@ -660,6 +654,21 @@ for (const { theme, width } of themeByWidth([320, 390, 1024])) {
     await page.screenshot({ path: `${evidence}/servers-${theme}-${width}.png` });
   });
 }
+
+test("rail keeps a single Servers title at wide and narrow widths", async ({ page }) => {
+  for (const theme of ["light", "dark"]) {
+    await page.goto(`/tests/browser/terminal/servers.html?rail=expanded&theme=${theme}`);
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      const header = page.locator("main .tool-navigation");
+      await expect(header).toHaveText("Servers");
+      await expect(header.getByRole("tablist")).toHaveCount(0);
+      await expect(header.getByRole("button", { name: "Open in new window" })).toBeVisible();
+      await expect(page.locator("[data-server-row]").first()).toBeVisible();
+      await page.screenshot({ path: `temp/verification/tool-rail/servers-${theme}-${width}.png` });
+    }
+  }
+});
 
 test("projectless rail opens Servers and scroll is retained", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
@@ -1091,7 +1100,7 @@ test("SSH config duplicate choice opens the existing record without importing ov
     .click();
   await page
     .getByRole("tablist", { name: "Server tools" })
-    .getByRole("tab", { name: "Organization", exact: true })
+    .getByRole("tab", { name: "Settings", exact: true })
     .click();
   await page
     .getByRole("region", { name: "Server details" })
@@ -1177,7 +1186,7 @@ for (const theme of ["light", "dark"])
       .click();
     await page
       .getByRole("tablist", { name: "Server tools" })
-      .getByRole("tab", { name: "Organization", exact: true })
+      .getByRole("tab", { name: "Settings", exact: true })
       .click();
     await page
       .getByRole("region", { name: "Server details" })
@@ -1260,7 +1269,7 @@ test("certificate and ordered jump chain edit retains canonical ID and previews 
   expect((saved.endpoint as Record<string, unknown>).jumpHost).toBeUndefined();
   await page
     .getByRole("tablist", { name: "Server tools" })
-    .getByRole("tab", { name: "Organization", exact: true })
+    .getByRole("tab", { name: "Settings", exact: true })
     .click();
   await page
     .getByRole("region", { name: "Server details" })
@@ -1741,7 +1750,7 @@ for (const theme of ["light"]) {
     );
     await page
       .getByRole("tablist", { name: "Server tools" })
-      .getByRole("tab", { name: "Organization", exact: true })
+      .getByRole("tab", { name: "Settings", exact: true })
       .click();
     await page.getByRole("button", { name: "Forward SSH agent", exact: true }).click();
     const modal = page.getByRole("dialog", { name: "Forward SSH agent", exact: true });
@@ -1925,7 +1934,7 @@ for (const theme of ["light", "dark"]) {
       );
     await page
       .getByRole("tablist", { name: "Server tools" })
-      .getByRole("tab", { name: "Organization", exact: true })
+      .getByRole("tab", { name: "Settings", exact: true })
       .click();
     await page.getByRole("button", { name: "SSH group settings", exact: true }).click();
     const modal = page.getByRole("dialog", { name: /^SSH group settings/ });

@@ -59,7 +59,7 @@ export function StewardRow({
         <Heading size="item" level={3} leading="inherit" className="break-words">
           {name}
         </Heading>
-        <Text size="caption" tone="secondary" wrap="anywhere">
+        <Text size="caption" tone="muted" wrap="anywhere">
           {name !== project ? `${project} · ` : null}
           {automationScheduleLabel(steward)} · {machine}
           {steward.enabled && status !== "running" ? ` · ${nextRunPreview(steward.nextRunAt)}` : ""}
@@ -68,7 +68,7 @@ export function StewardRow({
           <div className="task-ops-run">
             <StewardRunBadge status={status} />
             {status !== "running" ? (
-              <Text size="caption" tone="secondary">
+              <Text size="caption" tone="muted">
                 {steward.lastRunAt
                   ? t(" {p0} ago", { p0: formatTaskSpan(now - steward.lastRunAt) })
                   : null}
@@ -94,7 +94,9 @@ export function StewardRow({
           ))}
       </div>
       <div className="task-ops-actions">
-        {pending ? <Spinner size="xs" tone="secondary" delay /> : null}
+        <span className="inline-grid size-3 shrink-0 place-items-center">
+          {pending ? <Spinner size="xs" tone="secondary" delay /> : null}
+        </span>
         <InlineTextAction onClick={() => onBrowseSuggestions(steward)}>
           {t("Suggestions")}
         </InlineTextAction>

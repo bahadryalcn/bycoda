@@ -283,13 +283,14 @@ export function ContentEditor(props: ContentEditorProps) {
   const footer = (
     <div className="content-footer">
       {publish.fix === "accounts" ? (
-        <Button variant="link" onClick={() => onNavigate("accounts")}>
+        <Button variant="link" size="sm" onClick={() => onNavigate("accounts")}>
           {t("Open Accounts & Settings")}
         </Button>
       ) : null}
       {!draft.repeat.enabled ? (
         <DisabledReason
           variant="secondary"
+          size="sm"
           loading={pending.is("content.draft")}
           onClick={saveDraft}
           {...gateProps(save)}
@@ -299,6 +300,7 @@ export function ContentEditor(props: ContentEditorProps) {
       ) : null}
       <DisabledReason
         variant="primary"
+        size="sm"
         loading={pending.is("content.publish")}
         onClick={publishNow}
         {...gateProps(publish)}

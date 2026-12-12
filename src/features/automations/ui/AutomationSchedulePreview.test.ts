@@ -84,10 +84,11 @@ it("uses host time and timezone for unsaved schedules and rejects a stale machin
     );
   try {
     await render("old");
-    expect(host.textContent).toContain("Execution host timezone unavailable");
+    expect(host.textContent).toContain("Loading…");
+    expect(host.textContent).not.toContain("unavailable");
     await render("current");
     expect(host.textContent).toContain("UTC");
-    expect(host.textContent).toContain("9:00");
+    expect(host.textContent).toMatch(/Next run .*9:00/);
     expect(invoke).toHaveBeenLastCalledWith(
       "remote_request",
       expect.objectContaining({
@@ -100,6 +101,7 @@ it("uses host time and timezone for unsaved schedules and rejects a stale machin
     expect(host.textContent).not.toContain("Europe/Istanbul");
     invoke.mockRejectedValue(new Error("Old host"));
     await render("outdated");
+    expect(host.textContent).not.toContain("Loading…");
     expect(host.textContent).toContain("Host schedule preview unavailable");
     expect(host.textContent).not.toContain("Next run");
   } finally {

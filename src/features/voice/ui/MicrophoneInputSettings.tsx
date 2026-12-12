@@ -72,6 +72,7 @@ export function MicrophoneInputSettings() {
       id="voice-microphone-input"
       label={t("Microphone")}
       controlWidth="wide"
+      info={t("Voice assistant and dictation share this microphone.")}
       description={
         microphoneInUse
           ? t("Stop voice or dictation before recording a microphone test.")
@@ -157,6 +158,7 @@ export function MicrophoneInputSettings() {
         )}
         {/* Always mounted so the Select keeps its place; only a finished recording can be deleted. */}
         <Button
+          size="sm"
           iconOnly
           variant="ghost"
           label={t("Delete recording")}

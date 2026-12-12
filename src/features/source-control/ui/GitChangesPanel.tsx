@@ -1,15 +1,16 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { GitCommitActions } from "./GitCommitActions";
 import { Text } from "../../../shared/ui/Text";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Popover } from "../../../shared/ui/Popover";
-import { FileSection } from "./FileSection";
+import { FileSection, FileViewToggle } from "./FileSection";
 export { FileSection } from "./FileSection";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { useOwnedTimeout } from "../../../shared/hooks/useOwnedTimeout";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { t, useLocale, useT } from "../../../shared/i18n/git";
+import { useT as useAppT } from "../../../shared/i18n";
 import {
   amendPushedCopy,
   defaultBranchCopy,
@@ -17,7 +18,6 @@ import {
   discardUnstagedCopy,
 } from "./gitConfirmCopy";
 import { openExternal } from "../../../platform/tauri/openExternal";
-import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
 import {
   CheckCircle,
   FileDiff,
@@ -29,11 +29,15 @@ import {
   PanelLeft,
   PanelRight,
   RefreshCw,
+  Sparkles,
+  Square,
   Undo2,
 } from "../../../shared/ui/icons";
+import { Spinner } from "../../../shared/ui/Spinner";
 import {
   Suspense,
   lazy,
+  useContext,
   useDeferredValue,
   useEffect,
   useLayoutEffect,
@@ -51,8 +55,10 @@ const GitConflictCompare = lazy(() =>
   })),
 );
 import { GitConflictRows } from "./GitConflictRows";
+import { useDeferredGitDialog } from "../hooks/useDeferredGitDialog";
 import { GitOperationBanner } from "./GitOperationBanner";
 import { GitPanelSections, usePanelPreferencesMenu } from "./GitPanelSections";
+import { openPullRequestLink, PullRequestOpenContext } from "./PullRequestOpenContext";
 import { GitActionsMenu, type ChangesActions } from "./GitActionsMenu";
 import { isMissingPathError } from "../model/checkoutSelection";
 import { isAgentWorktree, worktreeRowFolder } from "../model/worktreeRows";
@@ -233,15 +239,28 @@ export function GitChangesPanel({
   "use memo";
   const t = useT();
   const paneRef = useRef<HTMLDivElement>(null);
+  const [compactHeader, setCompactHeader] = useState(false);
+  const grouped = !!repository;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps header action placement in sync with the resizable Git pane
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+    if (!pane || grouped) return;
+    const measure = (width: number) => {
+      if (width > 0) setCompactHeader(width < 300);
+    };
+    measure(pane.clientWidth);
+    return observeResize(pane, (entry) => measure(entry.contentRect.width));
+  }, [grouped]);
   const {
     index,
+    fileIndex,
     reload,
     recheck,
     showOptimistic,
     error: reportedError,
     loading,
     checking,
-  } = useDiffIndex(cwd, enabled, !repository || repository.expanded === true, paneRef);
+  } = useDiffIndex(cwd, enabled, !repository || repository.expanded === true, paneRef, true);
   // A checkout deleted from elsewhere fails every read with not-found: the owner confirms it is
   // gone and falls back to the default checkout, so no error is shown for the vanished path.
   // A not-found read of a folder that still exists is a genuine failure and stays visible.
@@ -261,8 +280,8 @@ export function GitChangesPanel({
     enabled && gitActions && needsLegacyConflictPoll(index),
   );
   const conflictState = useMemo(
-    () => resolveConflictState(cwd, index, legacyConflicts),
-    [cwd, index, legacyConflicts],
+    () => resolveConflictState(cwd, fileIndex, legacyConflicts),
+    [cwd, fileIndex, legacyConflicts],
   );
   const { files, conflicts, operation } = conflictState;
   // A collapsed repository row shows only its summary; its hidden list stays
@@ -371,17 +390,12 @@ export function GitChangesPanel({
       ? !!index?.branch
       : detailsOpen && (checkout || (index?.repository !== false && index?.branch))
   ) ? (
-    <div
-      className={
-        repository
-          ? styles.branchControl
-          : "flex min-w-0 items-center gap-1 -ms-1.5 max-w-[65%] shrink-0"
-      }
-    >
+    <div className={repository ? styles.branchControl : styles.branchPicker}>
       <BranchPicker
         key={cwd}
         cwd={cwd}
         branch={index?.branch ?? undefined}
+        compact={compactHeader}
         enabled={enabled && !busy && !loading}
         popoverSide="bottom"
         onChange={() => {
@@ -513,6 +527,13 @@ export function GitChangesPanel({
   ) : null;
   // An untracked branch's counters compare it with the default branch for PR eligibility.
   const upstreamCounts = !detailsOpen && index?.upstream ? index : null;
+  const foldActions = compactHeader && !repository && !!index && !notRepository;
+  const refresh = () => {
+    onMutated();
+    checkout?.onRefresh();
+    changesRef.current?.refreshPr?.();
+  };
+  const manage = () => requestWorktreeManagement(cwd);
   return (
     <div
       ref={paneRef}
@@ -578,7 +599,7 @@ export function GitChangesPanel({
               text={status}
             />
           ) : null}
-          <div className={repository ? styles.actions : "ms-auto flex min-w-0 items-center gap-1"}>
+          <div className={repository ? styles.actions : "ms-auto flex shrink-0 items-center gap-1"}>
             {repository ? (
               <>
                 <CheckoutStatus
@@ -597,7 +618,7 @@ export function GitChangesPanel({
             {repository ? branchControl : null}
             {/* Always shown: the branch label gives way first when the panel narrows. */}
             <div className={styles.branchSlots}>
-              {detailsOpen && !refreshInTarget ? (
+              {detailsOpen && !refreshInTarget && !foldActions ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -607,16 +628,15 @@ export function GitChangesPanel({
                   disabledReason={busyReason}
                   loading={loading}
                   loadingLabel={t("Refreshing…")}
-                  onClick={() => {
-                    onMutated();
-                    checkout?.onRefresh();
-                    changesRef.current?.refreshPr?.();
-                  }}
+                  onClick={refresh}
                 >
-                  <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.75} />
+                  <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
                 </Button>
               ) : null}
-              {worktreesInTarget || notRepository || (repository && !detailsOpen) ? null : (
+              {foldActions ||
+              worktreesInTarget ||
+              notRepository ||
+              (repository && !detailsOpen) ? null : (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -624,13 +644,16 @@ export function GitChangesPanel({
                   label={t("Manage worktrees…")}
                   disabled={!enabled || !!busy}
                   disabledReason={busyReason}
-                  onClick={() => requestWorktreeManagement(cwd)}
+                  onClick={manage}
                 >
-                  <FolderTree aria-hidden className="icon-sm" />
+                  <FolderTree aria-hidden className="icon-sm" strokeWidth={1.5} />
                 </Button>
               )}
               {index && !notRepository ? (
                 <GitActionsMenu
+                  onRefresh={foldActions && !refreshInTarget ? refresh : undefined}
+                  onManageWorktrees={foldActions && !worktreesInTarget ? manage : undefined}
+                  headerDisabled={!enabled || loading}
                   cwd={cwd}
                   index={index}
                   busy={busy}
@@ -746,6 +769,7 @@ export function GitChangesPanel({
             selectedKind={selectedKind}
             enabled={enabled}
             fill={!repository}
+            compactHeader={compactHeader}
             busy={busy}
             setBusy={setBusy}
             pending={pending}
@@ -802,6 +826,7 @@ function ChangedFiles({
   selected,
   selectedKind,
   fill,
+  compactHeader,
   busy,
   setBusy,
   pending,
@@ -830,6 +855,7 @@ function ChangedFiles({
   selectedKind?: GitFileDiffKind;
   enabled: boolean;
   fill: boolean;
+  compactHeader: boolean;
   busy: string | null;
   setBusy: (value: string | null) => void;
   pending: string | null;
@@ -849,6 +875,7 @@ function ChangedFiles({
 }) {
   useLocale();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
+  const openPullRequest = useContext(PullRequestOpenContext);
   const failure = useRemoteLoadFailure(cwd, "changes");
   const messageRef = useRef<HTMLTextAreaElement>(null);
   const runtime = useGitPanelRuntime(cwd);
@@ -859,10 +886,11 @@ function ChangedFiles({
   const [stagedExpanded, setStagedExpanded] = useState(stagedOpen);
   const [changesExpanded, setChangesExpanded] = useState(changesOpen);
   const [conflictsExpanded, setConflictsExpanded] = useState(conflictsOpen);
-  const [compareFile, setCompareFile] = useState<string | null>(null);
+  const comparison = useDeferredGitDialog<string>();
   const canCompare = useRemoteSupports(cwd, GIT_CONFLICTS) === true;
   const conflictActions = useConflictActions({ cwd, busy, setBusy, onMutated });
   // Git refuses to commit with unmerged paths; say which, instead of its error.
+  const appT = useAppT();
   const blockedMessage = commitBlockedMessage(conflicts);
   const [view, setView] = useState<ChangesView>(changesView);
   const [fileQuery, setFileQuery] = useRetainedState(`git-file-filter:${cwd}`, "");
@@ -903,7 +931,7 @@ function ChangedFiles({
       aria-pressed={!!fileQuery.trim()}
       onClick={(event) => setFilterAnchor(filterAnchor ? null : event.currentTarget)}
     >
-      <ListFilter className="icon-sm" />
+      <ListFilter className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
   const hasRemote = Boolean(index?.remote);
@@ -925,6 +953,7 @@ function ChangedFiles({
     message,
     setMessage,
     generating,
+    previewing,
     generationResult,
     dismissGenerationResult,
     useGeneratedMessage,
@@ -1494,119 +1523,117 @@ function ChangedFiles({
     !hasSecondaryAction &&
     !busy;
   const showActionBar = !!index && index.repository !== false && !compactClean;
+  const fileTools =
+    fill && (staged.length > 0 || unstaged.length > 0) ? (
+      <div className={styles.actionSlots}>
+        {fileFilter}
+        <FileViewToggle view={view} onToggle={toggleView} />
+      </div>
+    ) : null;
+  const canPreview = canGenerate && conflicts.length === 0 && !generating;
+  const preview = () => void generate("preview");
   // When an idle clean branch leads with Publish/Push/Create PR, hide the empty commit textarea
   // so the user isn't shown an unused commit form above a clean branch action.
   const showMessageField = hasCommitDraftOrChanges || committing || !hasSecondaryAction;
 
+  const commitBar = showActionBar ? (
+    <div
+      {...surfaceAttributes(
+        fill ? { frame: "pane", edge: "top" } : {},
+        fill ? styles.commitBar : "shrink-0",
+      )}
+      data-git-commit-bar=""
+    >
+      {/* No repository data yet or a failed first read: there is nothing to commit, so no form. */}
+      <div className="flex flex-col gap-1.5 p-2">
+        {showMessageField ? (
+          <div className="relative min-w-0">
+            <TextareaField
+              label={t("Commit message")}
+              hideLabel
+              fieldClassName={styles.messageField}
+              textSize="caption"
+              ref={messageRef}
+              fieldSize="sm"
+              minRows={1}
+              maxRows={8}
+              autosize
+              value={message}
+              placeholder={
+                amend
+                  ? t("Amend message ({p0}↩ to amend)", { p0: MOD })
+                  : compactHeader
+                    ? appT("Message")
+                    : t("Commit message")
+              }
+              disabled={!canEditMessage}
+              onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={(event) => {
+                if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canCommit) {
+                  event.preventDefault();
+                  void commit(false);
+                }
+              }}
+              className={styles.message}
+              endAdornment={
+                <GitCommitGenerationActions
+                  key={cwd}
+                  cwd={cwd}
+                  preferred={textHarness}
+                  choice={commitGenerationChoice}
+                  onChange={setCommitGenerationChoice}
+                  canGenerate={canGenerate}
+                  generating={generating}
+                  previewing={fill && previewing}
+                  generate={() => void generate()}
+                  cancel={cancelGenerate}
+                />
+              }
+            />
+          </div>
+        ) : null}
+        <div className="min-w-0">
+          <GitCommitActions
+            index={index ?? null}
+            pr={pr}
+            busy={busy}
+            pending={pending}
+            hasRemote={hasRemote}
+            hasOpenPr={hasOpenPr}
+            onDefault={onDefault}
+            amend={amend}
+            commitIntent={commitIntent}
+            canCommit={canCommit}
+            blockedReason={blockedMessage}
+            canCommitPush={canCommitPush}
+            canCommitPushPr={canCommitPushPr}
+            canSync={canSync}
+            canPublish={canPublish}
+            canCreatePr={canCreatePr}
+            canViewPr={canViewPr}
+            canOpenMenu={canOpenMenu}
+            menuOpen={menuOpen}
+            onMenuOpenChange={setMenuOpen}
+            onCommit={(push, createPr) => void commit(push, createPr)}
+            onToggleAmend={() => void toggleAmend()}
+            onSync={() => void sync()}
+            onCreatePr={() => void createPr()}
+            onViewPr={() => {
+              if (pr?.url) openPullRequestLink(cwd, pr.url, openPullRequest);
+            }}
+          />
+        </div>
+      </div>
+      {notices}
+    </div>
+  ) : notices ? (
+    <div {...surfaceAttributes({ frame: fill ? "pane" : undefined, edge: "bottom" }, "shrink-0")}>
+      {notices}
+    </div>
+  ) : null;
   return (
     <aside className={`flex min-h-0 min-w-0 flex-col ${fill ? "flex-1" : "shrink-0"}`}>
-      {showActionBar ? (
-        <div
-          {...surfaceAttributes({ frame: fill ? "pane" : undefined, edge: "bottom" }, "shrink-0")}
-        >
-          {/* No repository data yet or a failed first read: there is nothing to commit, so no form. */}
-          <div className="flex flex-col gap-1.5 p-2">
-            {showMessageField ? (
-              <div className="relative min-w-0">
-                <TextareaField
-                  label={t("Commit message")}
-                  hideLabel
-                  fieldClassName={styles.messageField}
-                  textSize="caption"
-                  ref={messageRef}
-                  fieldSize="sm"
-                  minRows={1}
-                  maxRows={8}
-                  autosize
-                  value={message}
-                  placeholder={
-                    amend
-                      ? t("Amend message ({p0}↩ to amend)", { p0: MOD })
-                      : t("Message ({p0}↩ to commit)", { p0: MOD })
-                  }
-                  disabled={!canEditMessage}
-                  onChange={(event) => setMessage(event.target.value)}
-                  onKeyDown={(event) => {
-                    if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && canCommit) {
-                      event.preventDefault();
-                      void commit(false);
-                    }
-                  }}
-                  className={styles.message}
-                  endAdornment={
-                    <GitCommitGenerationActions
-                      key={cwd}
-                      cwd={cwd}
-                      preferred={textHarness}
-                      choice={commitGenerationChoice}
-                      onChange={setCommitGenerationChoice}
-                      canGenerate={canGenerate}
-                      generating={generating}
-                      generate={() => void generate()}
-                      cancel={cancelGenerate}
-                    />
-                  }
-                />
-              </div>
-            ) : null}
-            <div className="min-w-0">
-              <GitCommitActions
-                index={index ?? null}
-                pr={pr}
-                busy={busy}
-                pending={pending}
-                hasRemote={hasRemote}
-                hasOpenPr={hasOpenPr}
-                onDefault={onDefault}
-                amend={amend}
-                commitIntent={commitIntent}
-                canCommit={canCommit}
-                blockedReason={blockedMessage}
-                canCommitPush={canCommitPush}
-                canCommitPushPr={canCommitPushPr}
-                canSync={canSync}
-                canPublish={canPublish}
-                canCreatePr={canCreatePr}
-                canViewPr={canViewPr}
-                canOpenMenu={canOpenMenu}
-                menuOpen={menuOpen}
-                onMenuOpenChange={setMenuOpen}
-                onCommit={(push, createPr) => void commit(push, createPr)}
-                onToggleAmend={() => void toggleAmend()}
-                onSync={() => void sync()}
-                onCreatePr={() => void createPr()}
-                onViewPr={() => {
-                  if (pr?.url)
-                    openUrlSafely(pr.url, (error) =>
-                      setGitFeedback(cwd, {
-                        kind: "error",
-                        get title() {
-                          return t("Could not open the link");
-                        },
-                        detail: presentRemoteError(error, { explicit: true }),
-                      }),
-                    );
-                }}
-              />
-            </div>
-            {generationResult && (
-              <GitCommitGenerationNotice
-                result={generationResult}
-                onUse={useGeneratedMessage}
-                onDismiss={dismissGenerationResult}
-                disabled={!canEditMessage}
-              />
-            )}
-          </div>
-          {notices}
-        </div>
-      ) : notices ? (
-        <div
-          {...surfaceAttributes({ frame: fill ? "pane" : undefined, edge: "bottom" }, "shrink-0")}
-        >
-          {notices}
-        </div>
-      ) : null}
+      {!fill ? commitBar : null}
       {prLoading ? null : prError ? (
         <GitFeedback title={t("Couldn’t check pull request")} detail={prError} onRetry={reloadPr} />
       ) : null}
@@ -1664,8 +1691,46 @@ function ChangedFiles({
         // a long list never pushes the other repositories out of reach; wheel gestures chain
         // to the overview list at either end.
         ref={fill ? lockOverscroll : undefined}
+        data-git-file-list=""
         className={`min-h-0 py-1 ${fill ? "flex-1 overflow-y-auto overscroll-none" : `shrink-0 ${styles.sectionFiles}`} ${failure ? "opacity-60" : ""}`}
       >
+        {generationResult ? (
+          <GitCommitGenerationNotice
+            result={generationResult}
+            onUse={useGeneratedMessage}
+            onDismiss={dismissGenerationResult}
+            disabled={!canEditMessage}
+            tools={fileTools}
+            onRetry={canPreview ? preview : undefined}
+          />
+        ) : fileTools || (fill && previewing) ? (
+          <div className="flex min-w-0 items-center gap-1 px-1.5">
+            {previewing || canPreview ? (
+              <Button
+                data-git-summary=""
+                variant="ghost"
+                size="xs"
+                aria-busy={previewing}
+                aria-label={previewing ? t("Stop commit message generation") : undefined}
+                startIcon={
+                  previewing ? <Spinner /> : <Sparkles className="icon-sm" strokeWidth={1.5} />
+                }
+                endIcon={
+                  previewing ? <Square className="icon-xs" fill="currentColor" /> : undefined
+                }
+                tooltip={
+                  previewing
+                    ? t("Stop commit message generation")
+                    : `${t("Generate commit message")} · ${hasStaged ? appT("Staged") : appT("Unstaged")}`
+                }
+                onClick={previewing ? cancelGenerate : preview}
+              >
+                {previewing ? appT("Generating…") : appT("Summarize")}
+              </Button>
+            ) : null}
+            {fileTools}
+          </div>
+        ) : null}
         {files.length === 0 &&
         conflicts.length === 0 &&
         index?.repository !== false &&
@@ -1673,11 +1738,9 @@ function ChangedFiles({
         !loadError &&
         (!index || checking) ? (
           // A cached empty list may be stale until the entry read answers.
-          <SurfaceLoading
-            delay={!index}
-            style={fill ? undefined : { minBlockSize: "6rem" }}
-            title={t("Loading changes…")}
-          />
+          <LoadingText delay={!index} inset="row">
+            {t("Loading changes…")}
+          </LoadingText>
         ) : files.length === 0 && conflicts.length === 0 ? (
           index && index.repository !== false ? (
             <div className="flex items-center gap-1.5 px-2.5 py-2">
@@ -1720,14 +1783,14 @@ function ChangedFiles({
                     get title() {
                       return t("Accept All Current");
                     },
-                    icon: <PanelLeft className="icon-sm" />,
+                    icon: <PanelLeft className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => void conflictActions.acceptAll(conflicts, "ours"),
                   },
                   {
                     get title() {
                       return t("Accept All Incoming");
                     },
-                    icon: <PanelRight className="icon-sm" />,
+                    icon: <PanelRight className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => void conflictActions.acceptAll(conflicts, "theirs"),
                   },
                 ]}
@@ -1743,7 +1806,8 @@ function ChangedFiles({
                       pin,
                     )
                   }
-                  onCompare={(row) => setCompareFile(row.relative)}
+                  pendingComparison={comparison.pending}
+                  onCompare={(row) => comparison.request(row.relative)}
                   onChoose={(row, choice) => void conflictActions.choose(row, choice)}
                   onMarkResolved={(row) => void conflictActions.markResolved(row)}
                 />
@@ -1751,25 +1815,25 @@ function ChangedFiles({
             ) : null}
             {staged.length > 0 ? (
               <FileSection
-                title={t("Staged Changes")}
+                title={fill ? appT("Staged") : t("Staged Changes")}
                 count={staged.length}
                 countLabel={
                   deferredFileQuery ? `${visibleStaged.length} / ${staged.length}` : undefined
                 }
-                headerExtra={fileFilter}
+                headerExtra={fill ? undefined : fileFilter}
                 open={stagedExpanded}
                 onToggle={() => {
                   stagedOpen = !stagedExpanded;
                   setStagedExpanded(stagedOpen);
                 }}
                 view={view}
-                onToggleView={toggleView}
+                onToggleView={fill ? undefined : toggleView}
                 headerActions={[
                   {
                     get title() {
                       return t("Open All Changes");
                     },
-                    icon: <FileDiff className="icon-sm" strokeWidth={1.75} />,
+                    icon: <FileDiff className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => onOpenAllChanges("staged"),
                   },
                   {
@@ -1778,7 +1842,7 @@ function ChangedFiles({
                         ? t("Unstage {p0} shown", { p0: visibleStaged.length })
                         : t("Unstage All Changes");
                     },
-                    icon: <Minus className="icon-sm" strokeWidth={1.75} />,
+                    icon: <Minus className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => void runAll("unstage"),
                   },
                 ]}
@@ -1801,25 +1865,25 @@ function ChangedFiles({
             ) : null}
             {unstaged.length > 0 ? (
               <FileSection
-                title={t("Changes")}
+                title={fill ? appT("Unstaged") : t("Changes")}
                 count={unstaged.length}
                 countLabel={
                   deferredFileQuery ? `${visibleUnstaged.length} / ${unstaged.length}` : undefined
                 }
-                headerExtra={staged.length === 0 ? fileFilter : undefined}
+                headerExtra={!fill && staged.length === 0 ? fileFilter : undefined}
                 open={changesExpanded}
                 onToggle={() => {
                   changesOpen = !changesExpanded;
                   setChangesExpanded(changesOpen);
                 }}
                 view={view}
-                onToggleView={toggleView}
+                onToggleView={fill ? undefined : toggleView}
                 headerActions={[
                   {
                     get title() {
                       return t("Open All Changes");
                     },
-                    icon: <FileDiff className="icon-sm" strokeWidth={1.75} />,
+                    icon: <FileDiff className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => onOpenAllChanges("unstaged"),
                   },
                   {
@@ -1828,7 +1892,7 @@ function ChangedFiles({
                         ? t("Discard {p0} shown", { p0: visibleUnstaged.length })
                         : t("Discard All Changes");
                     },
-                    icon: <Undo2 className="icon-sm" strokeWidth={1.75} />,
+                    icon: <Undo2 className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => void runAll("discard"),
                   },
                   {
@@ -1837,7 +1901,7 @@ function ChangedFiles({
                         ? t("Stage {p0} shown", { p0: visibleUnstaged.length })
                         : t("Stage all changes");
                     },
-                    icon: <Plus className="icon-sm" strokeWidth={1.75} />,
+                    icon: <Plus className="icon-sm" strokeWidth={1.5} />,
                     onClick: () => void runAll("stage"),
                   },
                 ]}
@@ -1868,15 +1932,16 @@ function ChangedFiles({
           </>
         )}
       </div>
-      {compareFile ? (
-        <Suspense fallback={null}>
+      {fill ? commitBar : null}
+      <Suspense fallback={null}>
+        {comparison.open ? (
           <GitConflictCompare
             cwd={cwd}
-            relative={compareFile}
-            onClose={() => setCompareFile(null)}
+            relative={comparison.open}
+            onClose={() => comparison.request(null)}
           />
-        </Suspense>
-      ) : null}
+        ) : null}
+      </Suspense>
     </aside>
   );
 }

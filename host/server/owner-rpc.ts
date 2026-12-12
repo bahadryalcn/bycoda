@@ -911,6 +911,8 @@ const handlers: Record<
   "epics.finalReview.recheck": handleTasksRpc,
   "epics.final-review.recheck": handleTasksRpc,
   "work.compose": handleTasksRpc,
+  "work.forSession": handleTasksRpc,
+  "automations.stopRun": handleTasksRpc,
   "tasks.preflight": handleTasksRpc,
   "tasks.helpers": handleTasksRpc,
   "tasks.evaluation.save": handleTasksRpc,

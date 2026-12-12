@@ -8,6 +8,16 @@ import { useT } from "../../../shared/i18n";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { pathKey } from "../../../shared/lib/paths";
 import { Popover } from "../../../shared/ui/Popover";
+import {
+  ArrowDown,
+  ArrowUp,
+  CheckCheck,
+  Folder,
+  FolderPlus,
+  Trash2,
+  Ungroup,
+  X,
+} from "../../../shared/ui/icons";
 import { ExplorerMenu, type ExplorerMenuItem } from "../../files/public/ExplorerMenu";
 
 import { selectProjectRange } from "../model/projectSelection";
@@ -129,23 +139,40 @@ export function ProjectMultiSelect({
     );
   };
   const groupItems: ExplorerMenuItem[] = [
-    { kind: "item", id: "new", label: t("New group…") },
+    {
+      kind: "item",
+      id: "new",
+      label: t("New group…"),
+      icon: <FolderPlus className="icon-sm" strokeWidth={1.5} />,
+    },
     { kind: "sep" },
     ...projectGroupEntries(groups, menu?.assignments ?? {}).map((entry) => ({
       kind: "item" as const,
       id: `group:${entry.group.id}`,
       label: projectGroupLabel(entry, t),
+      icon: <Folder className="icon-sm" strokeWidth={1.5} />,
     })),
-    { kind: "item", id: "ungrouped", label: t("Ungrouped") },
+    {
+      kind: "item",
+      id: "ungrouped",
+      label: t("Ungrouped"),
+      icon: <Ungroup className="icon-sm" strokeWidth={1.5} />,
+    },
   ];
   const canDelete = chosen.length > 0 && !chosen.some(busy);
   const actionItems: ExplorerMenuItem[] = [
-    { kind: "item", id: "all", label: t("Select all") },
+    {
+      kind: "item",
+      id: "all",
+      label: t("Select all"),
+      icon: <CheckCheck className="icon-sm" strokeWidth={1.5} />,
+    },
     {
       kind: "item",
       id: "clear",
       label: t("Clear selection"),
       disabled: !chosen.length,
+      icon: <X className="icon-sm" strokeWidth={1.5} />,
     },
     { kind: "sep" },
     {
@@ -153,6 +180,7 @@ export function ProjectMultiSelect({
       id: "group",
       label: t("Move to group"),
       disabled: !chosen.length,
+      icon: <Folder className="icon-sm" strokeWidth={1.5} />,
       submenu: groupItems,
     },
     {
@@ -160,12 +188,14 @@ export function ProjectMultiSelect({
       id: "up",
       label: t("Move up"),
       disabled: !canMove(selected, -1),
+      icon: <ArrowUp className="icon-sm" strokeWidth={1.5} />,
     },
     {
       kind: "item",
       id: "down",
       label: t("Move down"),
       disabled: !canMove(selected, 1),
+      icon: <ArrowDown className="icon-sm" strokeWidth={1.5} />,
     },
     ...(onRemove
       ? [
@@ -176,6 +206,7 @@ export function ProjectMultiSelect({
             label: t("Delete selected"),
             danger: true,
             disabled: !canDelete,
+            icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
             title: chosen.some(busy)
               ? t("Working projects cannot be deleted together.")
               : undefined,
@@ -298,7 +329,8 @@ export function ProjectMultiSelect({
             ) : null}
             <div className="flex justify-end gap-1">
               <Button
-                variant="secondary"
+                variant="ghost"
+                size="sm"
                 motion="none"
                 type="button"
                 onClick={() => setNewGroupAnchor(null)}
@@ -311,6 +343,7 @@ export function ProjectMultiSelect({
               </Button>
               <Button
                 variant="primary"
+                size="sm"
                 motion="none"
                 type="submit"
                 disabled={groupPending || !chosen.length || !name.trim()}

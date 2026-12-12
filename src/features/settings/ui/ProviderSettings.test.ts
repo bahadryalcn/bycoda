@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -287,4 +289,21 @@ it("does not claim every installed CLI is current from a checked subset", async 
   } finally {
     spy.mockRestore();
   }
+});
+
+it("truncates account identity and metadata while keeping row status and actions on one line", async () => {
+  await render();
+  const row = container.querySelector<HTMLElement>(".provider-account-row")!;
+  const name = row.querySelector<HTMLElement>(".provider-account-name")!;
+  const subtitle = row.querySelector<HTMLElement>(".provider-account-meta > span")!;
+  expect(name.hasAttribute("data-truncate")).toBe(true);
+  expect(subtitle.hasAttribute("data-truncate")).toBe(true);
+
+  const css = readFileSync(resolve(import.meta.dirname, "ProviderSettings.css"), "utf8");
+  expect(css).toMatch(/\.provider-account-row[^{]*\{[^}]*flex-wrap:\s*nowrap/);
+  expect(css).toMatch(/\.provider-account-status\s*\{[^}]*flex-shrink:\s*0/);
+  expect(css).not.toMatch(
+    /@container\s+provider-page\s*\(max-width:\s*640px\)\s*\{\s*\.provider-account-row/,
+  );
+  expect(css).not.toMatch(/@container\s*\(max-width:\s*430px\)\s*\{\s*\.provider-account-row/);
 });

@@ -17,6 +17,7 @@ const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 const MISSING_CLIENT_ID: &str =
     "Microsoft sign-in needs an app registration. Add a client ID in advanced options.";
 pub(crate) const RECONNECT: &str = "Microsoft sign-in expired. Reconnect this account.";
+const REVOKED_RECONNECT: &str = "Microsoft sign-in expired or was revoked. Reconnect this account.";
 const EXPIRED_REQUEST: &str = "This sign-in request expired. Start again.";
 
 const TEAMS_SCOPE: &str = "https://graph.microsoft.com/Chat.ReadWrite https://graph.microsoft.com/User.Read offline_access";
@@ -82,8 +83,13 @@ pub(crate) fn resolve_client_id(
     }
 }
 
-fn built_in_client_id() -> Option<&'static str> {
+fn built_in_client_id() -> Option<String> {
     option_env!("BYCODA_MICROSOFT_CLIENT_ID")
+        .filter(|id| !id.trim().is_empty())
+        .map(str::to_string)
+        .or_else(|| std::env::var("BYCODA_MICROSOFT_CLIENT_ID").ok())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 /// Accepts common, organizations, consumers, a tenant GUID or a domain such as contoso.com.
@@ -143,15 +149,58 @@ pub(crate) fn sanitize_description(text: &str) -> String {
     cleaned
 }
 
-/// Adds the next step for registration problems the owner can fix in Entra.
+fn is_policy_block(description: &str) -> bool {
+    ["AADSTS53003", "AADSTS530032", "AADSTS53000", "AADSTS50005"]
+        .iter()
+        .any(|aad| description.contains(aad))
+}
+
+fn is_consent_error(code: &str, description: &str) -> bool {
+    matches!(code, "consent_required" | "admin_consent_required")
+        || ["AADSTS65001", "AADSTS90094", "AADSTS900941"]
+            .iter()
+            .any(|aad| description.contains(aad))
+}
+
+fn is_registration_error(code: &str, description: &str) -> bool {
+    code == "unauthorized_client"
+        || [
+            "AADSTS7000218",
+            "AADSTS700016",
+            "AADSTS50020",
+            "AADSTS50194",
+        ]
+        .iter()
+        .any(|aad| description.contains(aad))
+}
+
+fn is_revocation_error(description: &str) -> bool {
+    [
+        "AADSTS50173",
+        "AADSTS70000",
+        "AADSTS70008",
+        "AADSTS700082",
+        "AADSTS50076",
+        "AADSTS50079",
+    ]
+    .iter()
+    .any(|aad| description.contains(aad))
+}
+
+/// Adds the next step for registration, consent and policy problems the owner can act on.
 fn friendly_error(code: &str, description: &str) -> String {
     let detail = sanitize_description(description);
     let hint = if description.contains("AADSTS7000218") {
         " Enable \"Allow public client flows\" in the app registration."
-    } else if description.contains("AADSTS700016") || code == "unauthorized_client" {
-        " Check the client ID and that the app registration allows this account type."
-    } else if description.contains("AADSTS65001") || description.contains("AADSTS90094") {
+    } else if is_policy_block(description) {
+        " Your organization's Conditional Access policy may block device sign-in for this account."
+    } else if is_consent_error(code, description) {
         " An administrator may need to grant consent for this app."
+    } else if is_registration_error(code, description) {
+        " Check the client ID and that the app registration allows this account type."
+    } else if (code == "invalid_scope" || description.contains("AADSTS70011")) && !detail.is_empty()
+    {
+        " Check that the requested permissions are enabled for this app registration."
     } else {
         ""
     };
@@ -193,8 +242,27 @@ pub(crate) fn parse_token_response(ok: bool, body: &Value) -> TokenOutcome {
         "authorization_pending" => TokenOutcome::Pending,
         "slow_down" => TokenOutcome::SlowDown,
         "expired_token" | "code_expired" => TokenOutcome::Expired,
-        "authorization_declined" | "access_denied" => TokenOutcome::Denied,
-        "invalid_grant" | "interaction_required" => TokenOutcome::InvalidGrant,
+        "authorization_declined" => TokenOutcome::Denied,
+        "access_denied" => {
+            if is_policy_block(description)
+                || is_consent_error(code, description)
+                || is_registration_error(code, description)
+            {
+                TokenOutcome::Failed(friendly_error(code, description))
+            } else {
+                TokenOutcome::Denied
+            }
+        }
+        "invalid_grant" | "interaction_required" | "consent_required" => {
+            if is_policy_block(description)
+                || is_consent_error(code, description)
+                || is_registration_error(code, description)
+            {
+                TokenOutcome::Failed(friendly_error(code, description))
+            } else {
+                TokenOutcome::InvalidGrant
+            }
+        }
         "" => TokenOutcome::Failed("Microsoft sign-in returned an unexpected response.".into()),
         _ => TokenOutcome::Failed(friendly_error(code, description)),
     }
@@ -266,10 +334,21 @@ pub(crate) fn device_start(
     tenant: Option<&str>,
     purpose: &str,
 ) -> Result<DeviceStart, String> {
-    let client_id = resolve_client_id(client_id, built_in_client_id())?;
+    let built_in = built_in_client_id();
+    device_start_with(client_id, built_in.as_deref(), tenant, purpose, post_form)
+}
+
+fn device_start_with(
+    client_id: Option<&str>,
+    built_in: Option<&str>,
+    tenant: Option<&str>,
+    purpose: &str,
+    post: impl FnOnce(&str, &[(&str, &str)]) -> Result<(bool, Value), String>,
+) -> Result<DeviceStart, String> {
+    let client_id = resolve_client_id(client_id, built_in)?;
     let tenant = normalize_tenant(tenant)?;
     let scope = purpose_scope(purpose)?;
-    let (ok, body) = post_form(
+    let (ok, body) = post(
         &tenant_url(&tenant, "devicecode"),
         &[("client_id", &client_id), ("scope", scope)],
     )?;
@@ -363,6 +442,13 @@ pub(crate) fn token_record(
 /// One poll; the UI repeats it at `interval`. Early polls answer "pending" locally so a
 /// `slow_down` reply is honored even though the UI keeps its own timer.
 pub(crate) fn device_poll(handle: &str) -> Result<DevicePoll, String> {
+    device_poll_with(handle, post_form)
+}
+
+fn device_poll_with(
+    handle: &str,
+    post: impl FnOnce(&str, &[(&str, &str)]) -> Result<(bool, Value), String>,
+) -> Result<DevicePoll, String> {
     let now = Instant::now();
     let (client_id, tenant, device_code) = {
         let mut map = pending_map()?;
@@ -382,7 +468,7 @@ pub(crate) fn device_poll(handle: &str) -> Result<DevicePoll, String> {
             pending.device_code.clone(),
         )
     };
-    let (ok, body) = post_form(
+    let (ok, body) = post(
         &tenant_url(&tenant, "token"),
         &[
             ("grant_type", DEVICE_GRANT),
@@ -498,8 +584,21 @@ pub(crate) fn access_token(secret: &mut Secret) -> Result<String, String> {
     refresh_access_token(secret)
 }
 
+fn clear_tokens(record: &mut Map<String, Value>) {
+    record.insert("accessToken".into(), json!(""));
+    record.insert("refreshToken".into(), json!(""));
+    record.insert("expiresAt".into(), json!(0));
+}
+
 /// Refreshes unconditionally (for example after a 401) and stores the new tokens.
 pub(crate) fn refresh_access_token(secret: &mut Secret) -> Result<String, String> {
+    refresh_access_token_with(secret, post_form)
+}
+
+fn refresh_access_token_with(
+    secret: &mut Secret,
+    post: impl FnOnce(&str, &[(&str, &str)]) -> Result<(bool, Value), String>,
+) -> Result<String, String> {
     let record = record_mut(secret)?;
     let refresh = record_str(record, "refreshToken").to_string();
     if refresh.is_empty() {
@@ -512,7 +611,7 @@ pub(crate) fn refresh_access_token(secret: &mut Secret) -> Result<String, String
         "" => purpose_scope(record_str(record, "purpose"))?.to_string(),
         scope => scope.to_string(),
     };
-    let (ok, body) = post_form(
+    let (ok, body) = post(
         &tenant_url(&tenant, "token"),
         &[
             ("grant_type", "refresh_token"),
@@ -521,15 +620,31 @@ pub(crate) fn refresh_access_token(secret: &mut Secret) -> Result<String, String
             ("scope", &scope),
         ],
     )?;
+    let description = body
+        .get("error_description")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     match parse_token_response(ok, &body) {
         TokenOutcome::Tokens(tokens) => {
             apply_refresh(record_mut(secret)?, &tokens, now_ms());
             Ok(tokens.access_token)
         }
         TokenOutcome::InvalidGrant | TokenOutcome::Expired | TokenOutcome::Denied => {
-            Err(RECONNECT.into())
+            clear_tokens(record_mut(secret)?);
+            if is_revocation_error(description) {
+                Err(REVOKED_RECONNECT.into())
+            } else {
+                Err(RECONNECT.into())
+            }
         }
-        TokenOutcome::Failed(message) => Err(message),
+        TokenOutcome::Failed(message) => {
+            if description.contains("AADSTS65001") {
+                clear_tokens(record_mut(secret)?);
+                Err(format!("{message} Reconnect this account."))
+            } else {
+                Err(message)
+            }
+        }
         TokenOutcome::Pending | TokenOutcome::SlowDown => {
             Err("Microsoft sign-in returned an unexpected response.".into())
         }

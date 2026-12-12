@@ -177,18 +177,20 @@ export function ModelOrderLimits({
       onReset={() => set(field.defaultValue ?? "")}
       resetLabel={field.defaultValue !== undefined ? undefined : t("Remove limit")}
     >
-      <NumberField
-        hideLabel
-        fieldSize="sm"
-        steppers={field.steppers}
-        label={label}
-        min={field.min}
-        max={field.max}
-        step={1}
-        placeholder={field.placeholder ?? (field.optional ? t("No limit") : undefined)}
-        value={value}
-        onChange={(event) => set(event.currentTarget.value)}
-      />
+      <div className="w-48 max-w-full">
+        <NumberField
+          hideLabel
+          fieldSize="sm"
+          steppers={field.steppers}
+          label={label}
+          min={field.min}
+          max={field.max}
+          step={1}
+          placeholder={field.placeholder ?? (field.optional ? t("No limit") : undefined)}
+          value={value}
+          onChange={(event) => set(event.currentTarget.value)}
+        />
+      </div>
     </Row>
   );
   return (
@@ -199,7 +201,7 @@ export function ModelOrderLimits({
         info={t("Caps for all unattended work on this computer.")}
       >
         <Row label={t("Used today")}>
-          <div className="flex min-w-0 items-center justify-end gap-2">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
             {usage.limitReached ? (
               <InfoTooltip
                 label={t("Limit reached")}
@@ -210,7 +212,7 @@ export function ModelOrderLimits({
             ) : null}
             {usage.dailyAgentMinutes > 0 ? (
               // The meter has no width of its own; in a row that ends at the right it needs one.
-              <div className="w-32 shrink-0">
+              <div className="w-28 shrink-0">
                 <UsageMeter
                   compact
                   showLegend={false}
@@ -234,7 +236,7 @@ export function ModelOrderLimits({
                 />
               </div>
             ) : null}
-            <Text size="secondary" tone="secondary" className="whitespace-nowrap">
+            <Text size="caption" tone="secondary">
               {used}
             </Text>
           </div>
@@ -308,7 +310,7 @@ export function ModelOrderLimits({
             onReset={() => updateCap(period, "tokens", "")}
             resetLabel={t("Remove limit")}
           >
-            <div className="w-60 max-w-full">
+            <div className="w-48 max-w-full">
               <TokenAmountField
                 hideLabel
                 label={headers[key]}
@@ -350,20 +352,22 @@ export function ModelOrderLimits({
                 onReset={() => updateCap(period, "costUsd", "")}
                 resetLabel={t("Remove limit")}
               >
-                <TextField
-                  hideLabel
-                  numeric
-                  type="number"
-                  inputMode="decimal"
-                  fieldSize="sm"
-                  label={headers[key]}
-                  min={0}
-                  step="any"
-                  placeholder={t("No limit")}
-                  startAdornment="$"
-                  value={scopeCaps[period].costUsd}
-                  onChange={(event) => updateCap(period, "costUsd", event.currentTarget.value)}
-                />
+                <div className="w-48 max-w-full">
+                  <TextField
+                    hideLabel
+                    numeric
+                    type="number"
+                    inputMode="decimal"
+                    fieldSize="sm"
+                    label={headers[key]}
+                    min={0}
+                    step="any"
+                    placeholder={t("No limit")}
+                    startAdornment="$"
+                    value={scopeCaps[period].costUsd}
+                    onChange={(event) => updateCap(period, "costUsd", event.currentTarget.value)}
+                  />
+                </div>
               </Row>
             ))
           : null}

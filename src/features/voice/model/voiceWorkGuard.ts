@@ -62,6 +62,14 @@ export function voiceWorkCreates(call: VoiceWorkCall): boolean {
 
 /** The answer to a repeated call: what already exists, never a second dispatch. */
 export function voiceWorkAlreadyStarted(entry: VoiceWorkEntry) {
+  if (entry.status === "uncertain") {
+    return {
+      status: "uncertain" as const,
+      workId: entry.id,
+      state: entry.status,
+      next: "The previous dispatch may have succeeded. Nothing was resent. Check the original operation or session before retrying.",
+    };
+  }
   return {
     status: "already_started" as const,
     workId: entry.id,
@@ -107,7 +115,7 @@ export function recordVoiceWork<T>(
 
 /**
  * `recordVoiceWork` behind the duplicate guard: an identical work-creating call for the same
- * owner request returns `already_started` instead of executing again. Every other call runs
+ * owner request returns `already_started` or `uncertain` instead of executing again. Every other call runs
  * normally.
  *
  * `connectedAt` limits the guard to work started before the current voice connection: only a

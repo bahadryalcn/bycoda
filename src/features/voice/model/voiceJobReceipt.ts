@@ -11,6 +11,11 @@ export type VoiceJobHold =
   | "dependency"
   | "permission";
 type ReceiptJob = { id: string; title: string; status: string };
+/** A proposal without a matching acceptance receipt. */
+type UnresolvedJob = {
+  title: string;
+  reason: "refused" | "unconfirmed" | "mismatch" | "dependency";
+};
 
 const NEXT: Record<VoiceJobHold, string> = {
   report:
@@ -33,38 +38,72 @@ const NEXT: Record<VoiceJobHold, string> = {
   dependency:
     "A job waits for the job it was told to follow; it starts when that job is done, and stays queued if that job failed or was cancelled.",
 };
+const QUEUED = "Jobs are queued and start as soon as the assistant picks them up.";
+/** Statuses that are not a start: they must not be described as queued. */
+const NEXT_STATUS: Record<string, string> = {
+  failed: "A job failed; open the Room to see why.",
+  cancelled: "A job was cancelled; open the Room to see why.",
+  paused: "A job is paused; the owner can resume it in the Room.",
+};
+const UNRESOLVED: Record<UnresolvedJob["reason"], string> = {
+  refused: "this dispatch was refused before the job was sent",
+  unconfirmed: "whether it was saved is unconfirmed; check the Room before proposing it again",
+  mismatch: "a different job already holds its request key; open the Room to check it",
+  dependency: "the job it waits for has no confirmed receipt",
+};
+const STARTED = ["planning", "running", "stalled", "waiting", "done"];
 
-/** Tool result for accepted jobs: states which started and why the others wait. */
+/** Tool result for confirmed jobs and proposals still missing a matching receipt. */
 export async function voiceJobReceipt(
   jobs: readonly ReceiptJob[],
   request: (input: {
     op: "snapshot";
     limit: number;
   }) => Promise<{ snapshot?: { jobHolds?: Record<string, VoiceJobHold> } }>,
+  unresolved: readonly UnresolvedJob[] = [],
 ) {
   // A failed read only loses the reason; the jobs are already accepted.
-  const holds = await request({ op: "snapshot", limit: 100 }).then(
-    (response) => response.snapshot?.jobHolds,
-    () => undefined,
-  );
+  const holds = jobs.length
+    ? await request({ op: "snapshot", limit: 100 }).then(
+        (response) => response.snapshot?.jobHolds,
+        () => undefined,
+      )
+    : undefined;
   const rows = jobs.map((job) => {
-    const started = ["planning", "running", "done"].includes(job.status);
-    const holdReason = started ? undefined : holds?.[job.id];
+    const started = STARTED.includes(job.status)
+      ? true
+      : job.status === "queued"
+        ? false
+        : undefined;
+    const holdReason = started === false ? holds?.[job.id] : undefined;
     return {
       id: job.id,
       title: job.title,
       status: job.status,
-      started,
+      ...(started === undefined ? {} : { started }),
       ...(holdReason ? { holdReason } : {}),
     };
   });
-  const waiting = rows.find((row) => !row.started);
-  const next = !waiting
-    ? "Jobs started."
-    : waiting.holdReason
-      ? NEXT[waiting.holdReason]
-      : "Jobs are queued and start as soon as the assistant picks them up.";
-  return { status: "accepted", jobs: rows, next };
+  const waiting = rows.filter((row) => !row.started);
+  const reasons = waiting.map(
+    (row) => (row.holdReason ? NEXT[row.holdReason] : NEXT_STATUS[row.status]) ?? QUEUED,
+  );
+  const started = !waiting.length ? "Jobs started." : [...new Set(reasons)].join(" ");
+  if (!unresolved.length) return { status: "accepted", jobs: rows, next: started };
+  const missing = unresolved
+    .map((job) => `${JSON.stringify(job.title)}: ${UNRESOLVED[job.reason]}`)
+    .join("; ");
+  const status = rows.length
+    ? "partial"
+    : unresolved.some(({ reason }) => reason === "unconfirmed")
+      ? "uncertain"
+      : "refused";
+  return {
+    status,
+    jobs: rows,
+    unresolved: unresolved.map(({ title, reason }) => ({ title, reason })),
+    next: `${rows.length ? `${started} ` : ""}Unresolved proposals: ${missing}.`,
+  };
 }
 
 type AcceptedJob = {

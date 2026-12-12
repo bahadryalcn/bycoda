@@ -6,7 +6,7 @@ import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ExternalLink } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Popover } from "../../../shared/ui/Popover";
 import { Text } from "../../../shared/ui/Text";
 import { jiraIssueDetails, type JiraIssueStatus } from "../model/jira";
@@ -90,7 +90,7 @@ export function JiraStatusPicker({
         aria-haspopup="dialog"
         expanded={open}
         loading={saving}
-        startIcon={<mark.Icon className="icon-sm" strokeWidth={1.75} aria-hidden="true" />}
+        startIcon={<mark.Icon className="icon-sm" strokeWidth={1.5} aria-hidden="true" />}
         onClick={() => {
           setOpen(!open);
           if (!open && state?.phase !== "loading" && !(state?.phase === "error" && state.saved))
@@ -107,14 +107,15 @@ export function JiraStatusPicker({
           align="start"
           size="sm"
           flow="scroll"
-          solid
           onDismiss={saving ? undefined : () => setOpen(false)}
         >
           <div className="flex flex-col gap-1 p-2">
             <Text size="caption" tone="secondary" className="px-2 py-1">
               {t("Change status")}
             </Text>
-            {state?.phase === "loading" ? <LoadingText /> : null}
+            {state?.phase === "loading" ? (
+              <SkeletonList rows={3} lines={1} density="compact" seed={2} label={t("Loading…")} />
+            ) : null}
             {state?.phase === "choices" ? (
               state.transitions.length ? (
                 state.transitions.map((transition) => (
@@ -160,7 +161,7 @@ export function JiraStatusPicker({
                 align="start"
                 onClick={() => openUrlSafely(url)}
               >
-                <ExternalLink className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
+                <ExternalLink className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
                 {t("Open in Jira")}
               </Button>
             ) : null}

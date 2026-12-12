@@ -1,26 +1,19 @@
 import { expect, it, vi } from "vitest";
 import { bootstrap } from "./bootstrap";
 
-it("shows recovery when a startup dependency rejects, without mounting", async () => {
+it("shows recovery without mounting on load failure, then mounts once on retry", async () => {
   const error = new Error("App chunk unavailable");
-  const mount = vi.fn();
-  const recover = vi.fn();
+  const mounted: string[] = [];
+  const failures: unknown[] = [];
+  const mount = (value: string) => mounted.push(value);
+  const recover = (reason: unknown) => failures.push(reason);
   await bootstrap(() => Promise.reject(error), mount, recover);
-  expect(mount).not.toHaveBeenCalled();
-  expect(recover).toHaveBeenCalledWith(error);
-});
+  expect(mounted).toEqual([]);
+  expect(failures[0]).toBe(error);
 
-it("can load and mount successfully on a subsequent attempt", async () => {
-  const load = vi
-    .fn()
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce({ history: [] });
-  const mount = vi.fn();
-  const recover = vi.fn();
-  await bootstrap(load, mount, recover);
-  await bootstrap(load, mount, recover);
-  expect(recover).toHaveBeenCalledTimes(1);
-  expect(mount).toHaveBeenCalledExactlyOnceWith({ history: [] });
+  await bootstrap(() => Promise.resolve("ready"), mount, recover);
+  expect(mounted).toEqual(["ready"]);
+  expect(failures).toHaveLength(1);
 });
 
 it("also recovers if mounting throws", async () => {

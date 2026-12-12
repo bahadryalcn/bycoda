@@ -8,12 +8,7 @@ import { hostProviders, withMachineSkillPolicy, type HostProvider } from "./prov
 import type { SendTurnInput } from "../../src/integrations/harness/core/types";
 import { HARNESSES } from "../../src/features/sessions/model/session";
 
-it("offers Claude steering through the Host provider policy", () => {
-  expect(hostProviders.claude.steer).toBeTypeOf("function");
-});
-
 it("lets the Host reseed Claude's task map from the persisted task panel", () => {
-  expect(hostProviders.claude.restoreTaskLists).toBeTypeOf("function");
   // Binding then restoring must be safe for a session without any persisted list.
   hostProviders.claude.bind("task-restore", "claude-conversation", "/work");
   expect(() => hostProviders.claude.restoreTaskLists!("task-restore", [])).not.toThrow();
@@ -145,11 +140,9 @@ it("exposes every local harness through the remote host contract", () => {
   expect([...REMOTE_PROVIDERS].sort()).toEqual([...HARNESSES].sort());
   for (const provider of REMOTE_PROVIDERS) {
     expect(isRemoteProvider(provider)).toBe(true);
-    expect(hostProviders[provider].send).toBeTypeOf("function");
-    expect(hostProviders[provider].cancel).toBeTypeOf("function");
-    expect(hostProviders[provider].bind).toBeTypeOf("function");
-    expect(hostProviders[provider].approve).toBeTypeOf("function");
   }
+  // Optional members the Host depends on; HostProvider already enforces the required ones.
+  expect(hostProviders.claude.steer).toBeTypeOf("function");
   expect(hostProviders.antigravity.generateTitle).toBeTypeOf("function");
   expect(
     requireHostDescriptor({

@@ -56,7 +56,10 @@
 
 @container workspace-pane (inline-size < 280px) {
   .workspaceHeader [data-workspace-copy-name],
-  .workspaceHeader [data-workspace-copy-decoration] {
+  .workspaceHeader :not([data-git-location] *)[data-workspace-copy-decoration] {
     display: none;
   }
+}
+.workspaceHeader [data-git-location] > button {
+  max-inline-size: 47%;
 }

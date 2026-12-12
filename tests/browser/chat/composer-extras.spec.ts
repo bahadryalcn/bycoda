@@ -828,7 +828,7 @@ test("reprompt previews, applies and reverses selected text in both themes", asy
     await action.focus();
     await action.press("Enter");
     const result = page.getByRole("dialog", { name: "Reprompt", exact: true });
-    await expect(result).toContainText("Rewritten prompt");
+    await expect(result).toContainText("Reprompt");
     await expect(result).toContainText("Translated fixture text");
     await expect(input).toHaveValue(original);
     expect(await result.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -856,7 +856,7 @@ test("Antigravity translates directly and only connected providers are listed", 
   await input.press("Control+a");
   await page
     .getByRole("toolbar", { name: "Selected text actions" })
-    .getByRole("button", { name: /Translate to English/ })
+    .getByRole("button", { name: "Translate", exact: true })
     .click();
   const result = page.getByRole("dialog", {
     name: "Translate to English",
@@ -897,9 +897,7 @@ test("translation selection actions stay on one row across themes and widths", a
       await input.fill("selam bugün nasılsın?");
       await input.press("Control+a");
       const toolbar = page.getByRole("toolbar", { name: "Selected text actions" });
-      await expect(
-        toolbar.getByRole("button", { name: "Translate to Chinese", exact: true }),
-      ).toBeAttached();
+      await expect(toolbar.getByRole("button", { name: "Translate", exact: true })).toBeAttached();
       const bounds = await toolbar.getByRole("button").evaluateAll((buttons) =>
         buttons.map((button) => ({
           top: button.getBoundingClientRect().top,
@@ -922,7 +920,7 @@ test("translation selection actions stay on one row across themes and widths", a
       const box = (await popup.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
-      await toolbar.getByRole("button", { name: "Translate to Chinese", exact: true }).focus();
+      await toolbar.getByRole("button", { name: "Translate", exact: true }).focus();
       await expect(toolbar).toBeVisible();
       await page.screenshot({
         path: `temp/verification/2026-11-04-selection-menu/${light ? "light" : "dark"}-${width}.png`,
@@ -1064,46 +1062,6 @@ async function initializeChatLayout(page: import("@playwright/test").Page) {
   });
 }
 
-test("hints reveal with one quiet fade and remain complete when motion is reduced", async ({
-  page,
-}, testInfo) => {
-  await initializeChatLayout(page);
-  await page.setViewportSize({ width: 640, height: 800 });
-  await page.goto("/tests/browser/chat/composer-extras.html?chat-layout&accounts&hint-motion");
-  const hint = page.locator(".composer-tips-text");
-  await expect(hint).toHaveCount(0);
-  await page.locator(".composer-tips-icon").click();
-  await expect(hint).toBeVisible();
-  const fullText = await hint.getAttribute("aria-label");
-  expect((await hint.innerText()).replaceAll(" ", " ")).toBe(fullText);
-  // The next tip replaces the text with a single fade, never per-character 3D pieces.
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.locator(".composer-tips-icon").click();
-  const revealing = await hint.evaluate((root) =>
-    root
-      .getAnimations({ subtree: true })
-      .map((animation) => (animation as CSSAnimation).animationName),
-  );
-  expect(revealing).toEqual(["composer-tip-reveal"]);
-  await expect(hint.locator(".composer-tip-fold-piece")).toHaveCount(0);
-  await expect(hint.locator("[data-tip-fold]")).toHaveCount(1);
-  expect(
-    await hint.evaluate((root) =>
-      getComputedStyle(root.querySelector("[data-tip-fold]")!).transform.startsWith("matrix3d("),
-    ),
-  ).toBe(false);
-  await page.screenshot({
-    path: testInfo.outputPath("hint-fade.png"),
-    animations: "allow",
-  });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  const nextText = await hint.getAttribute("aria-label");
-  expect(nextText).not.toBe(fullText);
-  expect((await hint.innerText()).replaceAll(" ", " ")).toBe(nextText);
-  expect(await hint.evaluate((root) => root.getAnimations({ subtree: true }).length)).toBe(0);
-  await expect(page.locator(".composer-tips-cursor")).toHaveCount(0);
-});
-
 for (const variant of ["", "&remote", "&project-picker"]) {
   test(`chat context remains at the end of its row ${variant || "local"}`, async ({ page }) => {
     await initializeChatLayout(page);
@@ -1151,135 +1109,6 @@ for (const variant of ["", "&remote", "&project-picker"]) {
     await page.keyboard.press("Escape");
   });
 }
-
-test("chat tips open on demand and preserve controls in narrow and scaled panels", async ({
-  page,
-}, testInfo) => {
-  await initializeChatLayout(page);
-  await page.goto("/tests/browser/chat/composer-extras.html?chat-layout&accounts&workspace-footer");
-  const input = page.getByRole("textbox", { name: "Message", exact: true });
-  const hint = page.locator(".composer-tips-icon");
-  const tipPanel = page.getByRole("dialog", { name: "Chat tips", exact: true });
-  const folders = page.getByRole("button", {
-    name: "Folders for this session",
-    exact: true,
-  });
-  const footer = page.locator("[data-composer-workspace]");
-  const controls = footer.locator("[data-composer-workspace-controls]");
-  const checkout = controls.getByLabel("Workspace Current checkout", {
-    exact: true,
-  });
-  const branch = controls.getByRole("button", {
-    name: "Branch main",
-    exact: true,
-  });
-  await expect(hint).toHaveText("Tip");
-  await expect(hint).toHaveAccessibleName("Tip");
-  await expect(hint).toHaveAttribute("aria-expanded", "false");
-  await hint.hover();
-  await hint.focus();
-  await expect(tipPanel).toHaveCount(0);
-  await page.keyboard.press("Enter");
-  await expect(tipPanel).toBeVisible();
-  await expect(hint).toHaveText("Next tip");
-  await page.mouse.move(0, 0);
-  await input.focus();
-  await expect(tipPanel).toBeVisible();
-  await input.click();
-  await expect(tipPanel).toHaveCount(0);
-  await expect(hint).toHaveText("Tip");
-  await expect(footer.locator(":scope > [data-composer-tips]")).toHaveCount(1);
-  // In the context row the tip is the last, quietest item.
-  expect(
-    await footer.evaluate((element) =>
-      [...element.children]
-        .filter((child) => !child.classList.contains("basis-full"))
-        .at(-1)
-        ?.hasAttribute("data-composer-tips"),
-    ),
-  ).toBe(true);
-  await expect(checkout).toBeVisible();
-  await expect(branch).toBeVisible();
-  expect(
-    await controls.evaluate((element) => {
-      const checkout = element.querySelector('[aria-label="Workspace Current checkout"]')!;
-      const branch = element.querySelector('[aria-label="Branch main"]')!;
-      const directories = element.querySelector("[data-composer-directories]")!;
-      return (
-        !!(checkout.compareDocumentPosition(branch) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-        !!(branch.compareDocumentPosition(directories) & Node.DOCUMENT_POSITION_FOLLOWING)
-      );
-    }),
-  ).toBe(true);
-  for (const theme of ["dark", "light"]) {
-    await page.evaluate(
-      (light) => document.documentElement.classList.toggle("theme-light", light),
-      theme === "light",
-    );
-    for (const width of [320, 390, 768, 1024, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
-      await input.focus();
-      await page.mouse.move(0, 0);
-      await expect(tipPanel).toHaveCount(0);
-      await expect(input).toBeInViewport();
-      await expect(page.getByRole("button", { name: "Send", exact: true })).toBeInViewport();
-      await expect(folders).toBeInViewport();
-      await expect(checkout).toBeInViewport();
-      await expect(branch).toBeInViewport();
-      expect(
-        await folders.evaluate(
-          (button) => !!button.closest("[data-composer-workspace] [data-composer-directories]"),
-        ),
-      ).toBe(true);
-      await hint.hover();
-      await expect(tipPanel).toHaveCount(0);
-      await hint.click();
-      await expect(tipPanel).toBeInViewport();
-      await expect(hint).toHaveText("Next tip");
-      await expect(hint).toHaveAccessibleName("Next tip");
-      await expect(hint).toHaveAttribute("aria-expanded", "true");
-      // The control's name ("Next tip") carries the affordance; the tipPanel holds only the tip.
-      expect((await tipPanel.innerText()).trim().length).toBeGreaterThan(20);
-      const previous = await tipPanel.innerText();
-      await hint.click();
-      await expect(tipPanel).not.toHaveText(previous!);
-      const next = await tipPanel.innerText();
-      await hint.click();
-      await expect(tipPanel).not.toHaveText(next!);
-      if (theme === "dark" && width === 1024) {
-        await page.screenshot({
-          path: testInfo.outputPath("chat-tip-open.png"),
-          animations: "disabled",
-        });
-      }
-      await page.keyboard.press("Escape");
-      await expect(tipPanel).toHaveCount(0);
-      await expect(hint).toHaveText("Tip");
-      await expect(hint).toHaveAttribute("aria-expanded", "false");
-      await hint.hover();
-      await hint.focus();
-      await expect(tipPanel).toHaveCount(0);
-      await expect(input).toHaveValue("Keep this chat draft");
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      await page.screenshot({
-        path: testInfo.outputPath(`chat-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-    }
-  }
-  for (const zoom of [1.25, 1.5]) {
-    await page.locator("main").evaluate((main, scale) => {
-      main.style.inlineSize = "420px";
-      main.style.zoom = String(scale);
-    }, zoom);
-    await hint.click();
-    await expect(tipPanel).toBeInViewport();
-    await expect(folders).toBeInViewport();
-    await page.keyboard.press("Escape");
-  }
-});
 
 test("composer access keeps the icon button size when opened", async ({ page }) => {
   await initializeChatLayout(page);
@@ -1924,15 +1753,6 @@ test("model picker names and selects accounts and session shows its active agent
     "aria-label",
     /^Running agent:/,
   );
-  const tips = page.locator(".composer-tips-icon");
-  await tips.click();
-  await expect(page.getByRole("dialog", { name: "Chat tips", exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Chat tips", exact: true })).toHaveCount(0);
-  await expect(page.locator("[data-session-agent]")).toHaveAttribute(
-    "aria-label",
-    /^Running agent:/,
-  );
   await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
     "Keep this chat draft",
   );
@@ -2289,7 +2109,7 @@ test("independent scalar model settings preserve the draft caret and sibling val
   await expect(draft).toBeFocused();
 });
 
-test("external drop: the composer shows one mark and one badge that names the attach action", async ({
+test("external drop: the chat accepts files beyond the composer with one centered hint", async ({
   page,
 }) => {
   // A dropped image is saved through the native attachment store before it joins
@@ -2309,7 +2129,8 @@ test("external drop: the composer shows one mark and one badge that names the at
       },
     });
   });
-  await page.goto("/tests/browser/chat/composer-extras.html");
+  await page.goto("/tests/browser/chat/composer-extras.html?welcome");
+  const pane = page.locator("[data-session-drop]");
   const box = page.locator("[data-composer-box]").first();
   await expect(box).toBeVisible();
 
@@ -2318,22 +2139,28 @@ test("external drop: the composer shows one mark and one badge that names the at
   await expect(dropBadge(page)).toHaveCount(0);
   await expect(dropMarks(page)).toHaveCount(0);
 
-  await fileDrag(box, "dragover", files(3));
-  await expect(box).toHaveAttribute("data-drop-indicator", "inside");
+  await fileDrag(pane, "dragover", files(3), { x: 32, y: 56 });
+  await expect(pane).toHaveAttribute("data-drop-indicator", "inside");
   await expect(dropMarks(page)).toHaveCount(1);
   await expect(dropBadge(page)).toHaveCount(1);
   await expect(dropBadge(page)).toHaveText("Attach 3 files");
   await expect(dropAnnouncer(page)).toHaveText("Attach 3 files");
-  // The old in-box instruction is gone: the badge is the only sentence.
-  await expect(box).not.toContainText("Drop files to attach");
-  for (const light of [false, true]) {
-    await page.evaluate(
-      (light) => document.documentElement.classList.toggle("theme-light", light),
-      light,
-    );
-    await page.screenshot({
-      path: `temp/verification/vis-dnd-4/composer-attach-3-${light ? "light" : "dark"}.png`,
-    });
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const light of [false, true]) {
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        light,
+      );
+      const area = (await pane.boundingBox())!;
+      const hint = (await dropBadge(page).boundingBox())!;
+      expect(area.height).toBe(720);
+      expect(Math.abs(hint.x + hint.width / 2 - (area.x + area.width / 2))).toBeLessThan(1);
+      expect(Math.abs(hint.y + hint.height / 2 - (area.y + area.height / 2))).toBeLessThan(1);
+      await page.screenshot({
+        path: `temp/verification/chat-drop/attach-${light ? "light" : "dark"}-${width}.png`,
+      });
+    }
   }
 
   // Every way a drag can end clears both.
@@ -2350,7 +2177,7 @@ test("external drop: the composer shows one mark and one badge that names the at
 
   // Dropping attaches and clears the feedback.
   await fileDrag(box, "dragover", files(1));
-  await fileDrag(box, "drop", [{ name: "dropped.png", type: "image/png" }]);
+  await fileDrag(pane, "drop", [{ name: "dropped.png", type: "image/png" }]);
   await expect(dropBadge(page)).toHaveCount(0);
   await expect(dropMarks(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open dropped.png", exact: true })).toBeVisible();
@@ -2369,7 +2196,10 @@ test("external drop: a composer that cannot take attachments says why instead of
   const box = page.locator("[data-composer-box]").first();
   await expect(box).toBeVisible();
   await fileDrag(box, "dragover", files(2));
-  await expect(box).toHaveAttribute("data-drop-indicator", "blocked");
+  await expect(page.locator("[data-session-drop]")).toHaveAttribute(
+    "data-drop-indicator",
+    "blocked",
+  );
   await expect(dropBadge(page)).toHaveText("This provider does not support attachments");
   await expect(dropBadge(page)).toHaveAttribute("data-action", "blocked");
   for (const light of [false, true]) {
@@ -2378,7 +2208,7 @@ test("external drop: a composer that cannot take attachments says why instead of
       light,
     );
     await page.screenshot({
-      path: `temp/verification/vis-dnd-4/composer-blocked-${light ? "light" : "dark"}.png`,
+      path: `temp/verification/chat-drop/composer-blocked-${light ? "light" : "dark"}.png`,
     });
   }
   await fileDrag(box, "dragleave", files(2), { x: 1, y: 1 });

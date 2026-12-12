@@ -1,0 +1,82 @@
+/* ── Connect modal (Computer, Phone and Share link tabs) ─────────────────── */
+
+.connect-modal {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* One rhythm for every tab: the tab strip, then sections a step apart. */
+.connect-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-5);
+  padding-block: var(--ui-space-4) var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.connect-modal-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-3);
+  min-inline-size: 0;
+}
+
+/* A field and its action on one baseline: the button aligns with the input, not the label. */
+.connect-modal-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.connect-modal-grow {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+}
+
+.connect-modal-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  min-inline-size: 0;
+}
+
+.connect-modal-heading-text {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+}
+
+.connect-modal-link {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+}
+
+.connect-modal-link-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+
+.connect-modal-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2) var(--ui-space-3);
+  padding-block: var(--ui-space-2);
+  min-inline-size: 0;
+}
+
+.connect-modal-disclosure-body {
+  padding-block-start: var(--ui-space-3);
+}

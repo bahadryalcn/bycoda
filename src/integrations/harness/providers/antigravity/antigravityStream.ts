@@ -59,6 +59,7 @@ type Live = {
   /** Logical child locator; physical ownership belongs to handle. */
   childKey: string;
   cwd: string;
+  accountId: string;
   /** Everything fixed at spawn; a turn that wants different values recycles. */
   launchKey: string;
   state: StreamState;
@@ -72,7 +73,7 @@ type Live = {
   stderr: string[];
 };
 
-type Resume = { conversationId: string; cwd: string };
+type Resume = { conversationId: string; cwd: string; accountId: string };
 
 const READY_TIMEOUT_MS = 60_000;
 
@@ -182,7 +183,8 @@ async function ensureLive(
   const sessionId = input.sessionId;
   const launch = launchFor(input);
   // Keyed on the flags, not the mode: two modes that launch alike share one.
-  const launchKey = JSON.stringify([input.cwd, antigravityStreamArgs(launch)]);
+  const accountId = input.providerAccountId ?? "default";
+  const launchKey = JSON.stringify([input.cwd, accountId, antigravityStreamArgs(launch)]);
   const existing = liveBySession.get(sessionId);
   if (existing?.launchKey === launchKey) {
     observeProviderProcess(input, existing.handle);
@@ -193,7 +195,7 @@ async function ensureLive(
 
   const originalResume = resumeBySession.get(sessionId);
   let resume = originalResume;
-  if (resume && resume.cwd !== input.cwd) resume = undefined;
+  if (resume && (resume.cwd !== input.cwd || resume.accountId !== accountId)) resume = undefined;
   const args = antigravityStreamArgs({
     ...launch,
     conversationId: resume?.conversationId,
@@ -204,11 +206,7 @@ async function ensureLive(
     input.sessionId,
   );
   observeProviderProcess(input, handle, "starting");
-  if (
-    originalResume &&
-    originalResume.cwd !== input.cwd &&
-    resumeBySession.get(sessionId) === originalResume
-  )
+  if (originalResume && !resume && resumeBySession.get(sessionId) === originalResume)
     resumeBySession.delete(sessionId);
   let ready!: Live["ready"];
   const readiness = new Promise<void>((resolve, reject) => {
@@ -223,6 +221,7 @@ async function ensureLive(
     sessionId,
     childKey,
     cwd: input.cwd,
+    accountId,
     launchKey,
     state: createStreamState(),
     onEvent: input.onEvent,
@@ -257,7 +256,7 @@ async function ensureLive(
       path,
       args,
       input.cwd,
-      undefined,
+      input.providerAccountId ? { provider: "antigravity", id: accountId } : undefined,
       "antigravity",
       undefined,
       undefined,
@@ -318,7 +317,11 @@ function onLine(live: Live, line: string): void {
     // something a later process can resume.
     const conversationId = live.state.conversationId;
     if (conversationId) {
-      resumeBySession.set(live.sessionId, { conversationId, cwd: live.cwd });
+      resumeBySession.set(live.sessionId, {
+        conversationId,
+        cwd: live.cwd,
+        accountId: live.accountId,
+      });
     }
     const accepted = live.turn?.onAccepted;
     if (live.turn) live.turn.onAccepted = undefined;
@@ -452,8 +455,9 @@ export function bindAntigravityStreamSession(
   threadId: string,
   conversationId: string,
   cwd: string,
+  accountId = "default",
 ): void {
   const id = conversationId.trim();
   if (!threadId || !id || !cwd.trim()) return;
-  resumeBySession.set(threadId, { conversationId: id, cwd });
+  resumeBySession.set(threadId, { conversationId: id, cwd, accountId });
 }

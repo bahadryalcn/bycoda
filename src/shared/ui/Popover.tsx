@@ -129,6 +129,8 @@ type Props = Omit<ComponentPropsWithoutRef<"div">, "style"> & {
   side?: PopoverSide;
   align?: PopoverAlign;
   gap?: number;
+  /** Cross-axis shift after `align`, kept inside the viewport (see `PopoverOptions.alignOffset`). */
+  alignOffset?: number;
   padding?: number;
   width?: number;
   size?: PopoverSize;
@@ -329,6 +331,7 @@ function NativePopover({
     side: _side,
     align: _align,
     gap: _gap,
+    alignOffset: _alignOffset,
     padding: _padding,
     width: _width,
     size: _size,
@@ -372,6 +375,7 @@ function WebPopover({
   side = "bottom",
   align = "start",
   gap,
+  alignOffset,
   padding,
   width,
   size,
@@ -477,6 +481,7 @@ function WebPopover({
         side,
         align,
         gap,
+        alignOffset,
         padding,
         width: fixedWidth ?? (minWidth == null ? naturalWidth : listWidth.current),
         minHeight,
@@ -486,7 +491,7 @@ function WebPopover({
     setPosition((prev) => (samePosition(prev, next) ? prev : next));
     // `key` stands in for the anchor, which is read through a ref.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, side, align, gap, padding, width, size, minWidth, minHeight, maxHeight]);
+  }, [key, side, align, gap, alignOffset, padding, width, size, minWidth, minHeight, maxHeight]);
 
   useLayoutEffect(() => {
     place();

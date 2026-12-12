@@ -2,6 +2,7 @@ import type { MouseEvent } from "react";
 import { useT } from "../../../shared/i18n";
 import type { RuntimeMode } from "../model/session";
 import { Button } from "../../../shared/ui/Button";
+import { ChevronDown } from "../../../shared/ui/icons";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { runtimeModeCopy } from "./runtimeModeCopy";
@@ -12,8 +13,8 @@ type Props = {
   onChange: (mode: RuntimeMode) => void;
   onClose?: () => void;
   busy?: boolean;
-  /** The composer toolbar trigger: an icon at the default mode, icon and name at any other. */
-  toolbar?: boolean;
+  /** The chat toolbar uses an icon. Workflows label access beside automatic model selection. */
+  toolbar?: boolean | "labeled";
   /** Modes the harness cannot honour, with why. They show, but cannot be picked. */
   unavailable?: Partial<Record<RuntimeMode, string>>;
 };
@@ -30,6 +31,8 @@ export function AccessPicker({
 }: Props) {
   const t = useT();
   const current = runtimeModeCopy(t, value);
+  const labeled = toolbar === "labeled";
+  const label = labeled && value === "auto" ? `${t("Access")} · ${current.label}` : current.label;
   return (
     <div data-usage-guide="access-mode">
       <SearchableSelect
@@ -63,23 +66,26 @@ export function AccessPicker({
             ? ({ props, open, selected }) => (
                 <Button
                   {...props}
-                  variant="ghost"
+                  variant={labeled ? "chip" : "ghost"}
                   size="sm"
-                  iconOnly
-                  label={current.label}
-                  startIcon={selected[0]?.icon}
+                  iconOnly={!labeled}
+                  label={label}
+                  startIcon={labeled && value === "auto" ? undefined : selected[0]?.icon}
+                  endIcon={labeled ? <ChevronDown className="icon-xs" /> : undefined}
                   selected={open}
                   tone={value === "full-access" ? "warning" : undefined}
                   data-access-picker-trigger=""
-                  data-access-picker-compact=""
+                  data-access-picker-compact={labeled ? undefined : ""}
                   onMouseDown={(event: MouseEvent) => event.preventDefault()}
-                />
+                >
+                  {labeled ? label : undefined}
+                </Button>
               )
             : undefined
         }
         triggerProps={{
           "data-access-picker-trigger": "",
-          "aria-label": current.label,
+          "aria-label": label,
           onMouseDown: (event) => event.preventDefault(),
         }}
         footer={

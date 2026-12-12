@@ -6,11 +6,17 @@ import type { DictationState } from "./dictation";
 export type ActiveDictation = {
   /** Session whose message box receives the text; absent outside a session. */
   sessionId?: string;
+  /** Title of that session as its owner shows it, for the floating indicator. */
+  title?: string;
   state: Exclude<DictationState, "idle">;
   /** Whether its composer button is on screen. A hidden one still listens. */
   visible: boolean;
   /** Stops the microphone and finishes what was already said. */
   stop: () => void | Promise<void>;
+  /** Only an explicit user finish may insert text into an external field. */
+  finishFromKey?: () => void | Promise<void>;
+  /** Closes the microphone at once and discards what was not yet transcribed. */
+  cancel?: () => void;
 };
 
 /** Longest wait for the last words when the app quits. */
@@ -47,6 +53,18 @@ export function reportDictation(owner: symbol, run: ActiveDictation | undefined)
 
 /** Dictation runs that hold the microphone in this window. */
 export const activeDictations = (): readonly ActiveDictation[] => snapshot;
+
+/** Discards every dictation in this window; a run without `cancel` finishes instead. */
+export function cancelDictations(): boolean {
+  for (const run of snapshot) {
+    if (run.cancel) run.cancel();
+    else
+      void Promise.resolve(run.stop()).catch((error: unknown) =>
+        console.warn("Could not finish dictation", error),
+      );
+  }
+  return snapshot.length > 0;
+}
 
 /**
  * Before the app quits: closes the microphone and waits a moment for the last words to

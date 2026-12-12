@@ -111,11 +111,64 @@ describe("background automations", () => {
       automationFromHost(mac, "remote://env-mac/Users/me/app", stored),
     );
     expect(draft.runInBackground).toBe(true);
-    const { nextRunAt, lastRunStatus, createdAt, updatedAt, ...input } = stored;
+    const {
+      nextRunAt: _nextRunAt,
+      lastRunStatus: _lastRunStatus,
+      createdAt: _createdAt,
+      updatedAt: _updatedAt,
+      ...input
+    } = stored;
     expect(hostAutomationFromDraft(draft, "nightly", "project-1")).toEqual({
       ...input,
       missedRunGraceMinutes: 720,
     });
+  });
+
+  it("keeps saved files, strips local paths from new steps and clears deliberately removed attachments", () => {
+    const old = {
+      id: crypto.randomUUID(),
+      kind: "file" as const,
+      mimeType: "text/plain",
+      size: 5,
+      name: "brief.txt",
+    };
+    const image = {
+      id: crypto.randomUUID(),
+      kind: "image" as const,
+      mimeType: "image/png",
+      size: 4,
+      name: "sample.png",
+    };
+    const draft = draftFromAutomation(
+      automationFromHost(local, "G:/app", { ...stored, attachments: [old] }),
+    );
+    expect(draft.hostConfiguration?.attachments).toEqual([old]);
+    const file = { ...image, path: "G:/private/sample.png", data: "YWJjZA==" };
+    draft.workRecipe = {
+      version: 1,
+      steps: [
+        {
+          id: "step-1",
+          kind: "task",
+          title: "Check",
+          request: "Verify visual",
+          attachments: [file],
+        },
+        { id: "step-2", kind: "decision", title: "", question: "\nApprove?\nExplain the result." },
+        { id: "step-3", kind: "task", title: "", request: "🎯".repeat(200) },
+      ],
+    };
+    const save = () => hostAutomationFromDraft(draft, "nightly", "project-1");
+    const result = parseHostAutomation(save());
+    expect(result.attachments).toEqual([old]);
+    expect(result.recipe?.steps[0]).toMatchObject({ title: "Check", attachments: [image] });
+    expect(result.recipe?.steps[1].title).toBe("Approve?");
+    expect(result.recipe?.steps[2].title).toBe("🎯".repeat(100));
+    expect(JSON.stringify(result)).not.toContain("private");
+    draft.attachments = [];
+    expect(parseHostAutomation(save()).attachments).toEqual([]);
+    delete draft.attachments;
+    expect(parseHostAutomation(save())).not.toHaveProperty("attachments");
   });
 
   it("keeps a one-time host automation one-time through the editor draft", () => {
@@ -233,6 +286,33 @@ describe("saving a background automation", () => {
       expect((params as { automation: unknown }).automation).toMatchObject({
         name: "Renamed",
         expectedConfiguration: stored,
+      });
+      const unnamed = { ...draft, name: " ", prompt: "Check dependencies\nReport failures" };
+      await saveHostAutomation([mac], unnamed);
+      const legacy = (remote.mock.calls[1][2] as { automation: unknown }).automation;
+      expect(legacy).toMatchObject({ name: "Check dependencies" });
+      expect(legacy).not.toHaveProperty("autoTitles");
+      capabilities.mockResolvedValue([
+        HOST_AUTOMATION_PROJECT_TASKS,
+        "automations.titles.v1",
+        "automations.recipes",
+      ]);
+      await saveHostAutomation([mac], {
+        ...unnamed,
+        workRecipe: {
+          version: 1,
+          steps: [
+            { id: "one", kind: "task", title: "", request: "Run tests" },
+            { id: "two", kind: "decision", title: "Review", question: "Proceed?" },
+          ],
+        },
+      });
+      expect(remote.mock.calls[2][2]).toMatchObject({
+        automation: {
+          name: "Run tests · Review",
+          autoTitles: { name: true, steps: ["one"] },
+          expectedConfiguration: stored,
+        },
       });
     } finally {
       remote.mockRestore();

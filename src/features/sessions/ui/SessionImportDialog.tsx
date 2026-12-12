@@ -365,7 +365,15 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
             <LoadingText layout="fill" inset="none" size="secondary" delay={false}>
               {t("Scanning conversation history…")}
             </LoadingText>
-            <SkeletonList rows={5} framed leading="icon" trailing="text" seed={9} />
+            <SkeletonList
+              rows={5}
+              framed
+              leading="icon"
+              lines={1}
+              trailing="text"
+              density="compact"
+              seed={9}
+            />
           </div>
         ) : null}
         {load.status === "error" ? (

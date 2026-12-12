@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.66]
+
+### Added
+
+- Choose animated chat backgrounds and adjust typography and display density across the workspace.
+- Attach files to work requests and use the desktop dictation controls to insert text or delegate work.
+
+### Changed
+
+- Browse projects and groups in one tree. Notifications are in the title bar and account controls are in Settings.
+- Show local Git changes while branch information loads and guide browser profile imports through setup and recovery.
+- Keep conversation replies, image galleries and compact composer controls alongside the refreshed workspace.
+
+### Fixed
+
+- Clear viewed failures and usage limits from Activity and retain the selected device when opening conversation tools.
+
 ## [0.7.65]
 
 ### Added

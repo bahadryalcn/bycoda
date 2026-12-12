@@ -85,6 +85,7 @@ describe("runDeviceOpen", () => {
     expect(boot).not.toHaveBeenCalled();
     expect(claim).toHaveBeenCalledWith("emulator-5554", "req-generated");
     expect(present).toHaveBeenCalledWith("emulator-5554");
+    expect(present).toHaveBeenCalledTimes(1);
     expect(result).toEqual({
       device: emulatorBooted,
       booted: false,
@@ -334,6 +335,7 @@ describe("runDeviceOpen", () => {
         panels: [
           { id: "p-browser", tab: "browser", machine: "project", mounted: true },
           { id: "p-devices", tab: "devices", machine: "project", mounted: false },
+          { id: "hidden", tab: "devices", machine: "project", mounted: true, visible: false },
         ],
       })),
     });

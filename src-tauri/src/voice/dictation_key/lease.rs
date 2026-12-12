@@ -5,6 +5,8 @@
 /// A window renews its key every 5 s (`RENEW_MS` in `dictationKey.ts`). A window that is
 /// gone or does not respond loses the key after this long.
 const LEASE_MS: u64 = 15_000;
+// Hidden WebViews may batch JavaScript timers once a minute.
+const GLOBAL_LEASE_MS: u64 = 90_000;
 /// A hold that is delivered this late is no longer the owner's gesture.
 const LATE_HOLD_MS: u128 = 2_000;
 
@@ -21,14 +23,23 @@ impl Request {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct Lease {
     until: u64,
+    duration: u64,
 }
 
 impl Lease {
+    #[cfg(test)]
     pub(super) fn new(now: u64) -> Self {
+        Self::for_watch(now, false)
+    }
+
+    pub(super) fn for_watch(now: u64, global: bool) -> Self {
+        let duration = if global { GLOBAL_LEASE_MS } else { LEASE_MS };
         Self {
-            until: now.saturating_add(LEASE_MS),
+            until: now.saturating_add(duration),
+            duration,
         }
     }
 
@@ -40,7 +51,7 @@ impl Lease {
     pub(super) fn renew(&mut self, now: u64) -> bool {
         let live = self.live(now);
         if live {
-            *self = Self::new(now);
+            self.until = now.saturating_add(self.duration);
         }
         live
     }

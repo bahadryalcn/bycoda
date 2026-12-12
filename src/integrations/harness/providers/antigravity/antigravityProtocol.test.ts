@@ -523,3 +523,10 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
     ).toEqual({ action: "accept", content: { q1: "safe" } });
   });
 });
+
+it("reads only a bounded token count as the Antigravity auto-compact window", () => {
+  expect(antigravity.antigravityAutoCompactWindow({ autoCompactWindow: "300000" })).toBe(300_000);
+  for (const autoCompactWindow of ["default", "", "10000", "2000000", "3e5"])
+    expect(antigravity.antigravityAutoCompactWindow({ autoCompactWindow })).toBeUndefined();
+  expect(antigravity.antigravityAutoCompactWindow(undefined)).toBeUndefined();
+});

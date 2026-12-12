@@ -299,6 +299,8 @@ export function createRegistryRuntime(
       "epics.cancel": dependencies.epicsService.cancel,
       "epics.delete": dependencies.epicsService.delete,
       "work.compose": dependencies.workService.compose,
+      "work.forSession": dependencies.workService.forSession,
+      "automations.stopRun": dependencies.automationsService.stopRun,
       "stewards.list": dependencies.stewardsService.list,
       "stewards.save": dependencies.stewardsService.save,
       "stewards.delete": dependencies.stewardsService.delete,

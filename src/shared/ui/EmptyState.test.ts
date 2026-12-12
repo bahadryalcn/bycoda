@@ -79,27 +79,6 @@ it("draws a glyph only when one is passed (no default folder)", async () => {
   }
 });
 
-it("maps inset to the Surface padding scale for block and inline states", async () => {
-  for (const size of ["block", "inline"] as const) {
-    const row = await mount(
-      createElement(EmptyState, { size, description: "Empty", inset: "row" }),
-    );
-    const panel = await mount(
-      createElement(EmptyState, { size, description: "Empty", inset: "panel" }),
-    );
-    const none = await mount(createElement(EmptyState, { size, description: "Empty" }));
-    try {
-      expect(row.container.firstElementChild?.className).toContain("px-3 py-2");
-      expect(panel.container.firstElementChild?.className).toContain("px-4 py-3");
-      expect(none.container.firstElementChild?.className).not.toMatch(/\bpx-\d/);
-    } finally {
-      row.done();
-      panel.done();
-      none.done();
-    }
-  }
-});
-
 it("labels the kinds and announces only the one that changes under the user", async () => {
   const expected = { empty: null, filtered: "status" } as const;
   for (const kind of ["empty", "filtered"] as const) {

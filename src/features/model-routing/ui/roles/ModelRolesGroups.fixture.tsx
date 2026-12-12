@@ -38,6 +38,9 @@ vi.mock("../../../../shared/ui/settings", () => ({
       {children}
     </section>
   ),
+  SettingResetButton: ({ onReset }: { onReset: () => void }) => (
+    <button type="button" aria-label="Restore default" onClick={onReset} />
+  ),
   Row: ({
     label,
     scope,
@@ -207,16 +210,20 @@ async function click(text: string, scope: ParentNode = container) {
   await act(async () => button!.click());
 }
 async function choose(row: ParentNode, value: string) {
-  const select = row.querySelector("select")!;
-  expect(select, value).toBeTruthy();
-  await act(async () => {
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+  const trigger = row.querySelector<HTMLButtonElement>('button[aria-label^="Model for "]');
+  expect(trigger, value).toBeTruthy();
+  await act(async () => trigger!.click());
+  const option = document.body.querySelector<HTMLButtonElement>(
+    `[role="option"][data-value="${value}"]`,
+  );
+  expect(option, value).toBeTruthy();
+  await act(async () => option!.click());
+}
+function choiceTrigger(row: ParentNode) {
+  return row.querySelector<HTMLButtonElement>('button[aria-label^="Model for "]');
 }
 function selected(row: ParentNode) {
-  const select = row.querySelector("select")!;
-  return select.options[select.selectedIndex]?.textContent;
+  return choiceTrigger(row)?.textContent;
 }
 function field(overrides: Partial<ModelChoiceFieldProps> = {}) {
   return (
@@ -292,11 +299,11 @@ it("handles resolution errors without disabling choice", async () => {
 let latest: OrderDraft;
 function Groups({
   initial,
-  live = true,
+  saved = initial,
   disabled = false,
 }: {
   initial: OrderDraft;
-  live?: boolean;
+  saved?: OrderDraft;
   disabled?: boolean;
 }) {
   const [draft, setDraft] = useState(initial);
@@ -310,7 +317,7 @@ function Groups({
       machineId="host"
       draft={draft}
       savedVersion={7}
-      live={live}
+      saved={saved.routing}
       disabled={disabled}
       onChange={setDraft}
     />
@@ -378,10 +385,15 @@ it("offers a group that exists only in the draft", async () => {
   draft.routing.pools = [...draft.routing.pools, { id: "fresh", name: "Fresh pool", entryIds: [] }];
   await render(<Groups initial={draft} />);
   const row = rowOf("Task worker");
-  expect(Array.from(row.querySelectorAll("option")).map((item) => item.textContent)).toContain(
-    "Group: Fresh pool",
-  );
-  await choose(row, "pool:fresh");
+  const trigger = choiceTrigger(row)!;
+  await act(async () => trigger.click());
+  expect(
+    Array.from(document.body.querySelectorAll('[role="option"]')).map((item) => item.textContent),
+  ).toContain("Group: Fresh pool");
+  const freshOption = document.body.querySelector<HTMLButtonElement>(
+    '[role="option"][data-value="pool:fresh"]',
+  )!;
+  await act(async () => freshOption.click());
   expect(latest.routing.roles["task.worker"]).toEqual({ kind: "pool", poolId: "fresh" });
   expect(selected(row)).toBe("Group: Fresh pool");
 });
@@ -397,13 +409,33 @@ it("switches helpers between Automatic and an explicit choice, one click each wa
   await render(<Groups initial={draftOf()} />);
   const toggle = () => rowOf("Title").querySelector<HTMLButtonElement>('[role="switch"]')!;
   expect(toggle().getAttribute("aria-checked")).toBe("true");
-  expect(rowOf("Title").querySelector("select")).toBeNull();
+  expect(toggle().getAttribute("aria-label")).toBe("Automatic model for Title");
+  expect(rowOf("Title").textContent).not.toContain("Automatic");
+  expect(choiceTrigger(rowOf("Title"))).toBeNull();
   await act(async () => toggle().click());
   expect(latest.routing.roles["text.title"]).toEqual({ kind: "order" });
   expect(selected(rowOf("Title"))).toBe("Any model, in order");
   await act(async () => toggle().click());
   expect(latest.routing.roles["text.title"]).toBeUndefined();
   expect("text.title" in latest.routing.roles).toBe(false);
+});
+
+it("shows aligned column headers and highlights only customized choice chips at rest", async () => {
+  const draft = draftOf({
+    entries: [entry],
+    roles: { "task.reviewer": { kind: "pool", poolId: "p" } },
+  });
+  await render(<Groups initial={draft} />);
+  expect(container.textContent).toContain("Job");
+  expect(container.textContent).toContain("Now uses");
+  expect(container.textContent).toContain("Model choice");
+  expect(container.textContent).toContain("Automatic");
+  const defaultTrigger = choiceTrigger(rowOf("Task worker"))!;
+  const customTrigger = choiceTrigger(rowOf("Task reviewer"))!;
+  expect(defaultTrigger.getAttribute("data-button-variant")).toBe("chip");
+  expect(defaultTrigger.hasAttribute("data-button-selected")).toBe(false);
+  expect(customTrigger.getAttribute("data-button-variant")).toBe("chip");
+  expect(customTrigger.hasAttribute("data-button-selected")).toBe(true);
 });
 
 it("describes helper fallback when every entry is ineligible", async () => {
@@ -482,7 +514,7 @@ it("does not claim the helper's own model when the preview fails or is slow", as
   expect(slow).not.toContain("could not be checked");
 });
 
-it("says which model every job uses now, on the order and on groups, only while live", async () => {
+it("says which model every job uses now, on the order and on groups, while only job choices differ from the saved models", async () => {
   const draft = draftOf({
     entries: [entry],
     pools: [{ id: "p", name: "Named pool", entryIds: ["e"] }],
@@ -497,8 +529,19 @@ it("says which model every job uses now, on the order and on groups, only while 
   await act(async () => {});
   expect(rowOf("Task worker").textContent).toContain("Now uses");
   expect(rowOf("Task reviewer").textContent).toContain("Now uses");
+  // An edited job keeps every other job's line and gets its own answer from the saved models.
+  const edited = {
+    ...draft,
+    routing: { ...draft.routing, roles: { "task.reviewer": { kind: "order" as const } } },
+  };
+  await render(<Groups key="edited" initial={edited} saved={draft} />);
+  await act(async () => {});
+  expect(rowOf("Task worker").textContent).toContain("Now uses");
+  expect(rowOf("Task reviewer").textContent).toContain("Now uses");
+  // Models or groups changed in the draft: the saved answer would be wrong, so no job claims one.
   mocks.resolve.mockClear();
-  await render(<Groups initial={draft} live={false} />);
+  const reordered = { ...draft, routing: { ...draft.routing, pools: [] } };
+  await render(<Groups key="reordered" initial={reordered} saved={draft} />);
   expect(container.textContent).not.toContain("Now uses");
   expect(mocks.resolve).not.toHaveBeenCalled();
 });
@@ -511,7 +554,12 @@ it("shows no preview and asks no Host while the draft has no models", async () =
 
 it("disables every choice while a save is pending", async () => {
   await render(<Groups initial={draftOf()} disabled />);
-  const selects = Array.from(container.querySelectorAll("select"));
-  expect(selects.length).toBeGreaterThan(0);
-  expect(selects.every((select) => select.disabled)).toBe(true);
+  const triggers = Array.from(
+    container.querySelectorAll<HTMLButtonElement>('button[aria-label^="Model for "]'),
+  );
+  expect(triggers.length).toBeGreaterThan(0);
+  expect(triggers.every((button) => button.disabled)).toBe(true);
+  const switches = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="switch"]'));
+  expect(switches.length).toBeGreaterThan(0);
+  expect(switches.every((button) => button.disabled)).toBe(true);
 });

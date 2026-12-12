@@ -43,13 +43,14 @@ export function HandoffMiniCard({ card, onDismiss }: Props) {
         {onDismiss ? (
           <Button
             iconOnly
+            size="sm"
             label={t("Remove handoff")}
             variant="ghost"
             type="button"
             onClick={onDismiss}
             className="shrink-0"
           >
-            <X className="icon-sm" aria-hidden />
+            <X className="icon-sm" strokeWidth={1.5} aria-hidden />
           </Button>
         ) : null}
       </Surface>

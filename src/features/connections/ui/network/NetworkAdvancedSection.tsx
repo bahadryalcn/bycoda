@@ -61,7 +61,6 @@ export function NetworkAdvancedSection({
             description={t(
               "Reachable only from your own network or Tailscale network. Never from the public internet.",
             )}
-            descriptionVisible
           >
             {localMachine ? <DesktopAccessRow machine={localMachine} active={active} /> : null}
             {localMachine ? (
@@ -75,8 +74,8 @@ export function NetworkAdvancedSection({
               info={t(
                 "Phones and computers signed in to your account can find this computer and ask to connect. You approve each one here. bycoda must be open and signed in, and it saves this computer's private addresses in your account.",
               )}
-              disabled={!signedIn}
-              disabledReason={t("Sign in to your account first")}
+              description={!signedIn ? t("Sign in to your account first") : undefined}
+              descriptionVisible
             >
               <Switch
                 checked={accountConnect && signedIn}
@@ -91,8 +90,8 @@ export function NetworkAdvancedSection({
                 info={t(
                   "Your account stores device names and permissions. Changes apply when bycoda is open and signed in on this computer.",
                 )}
-                disabled={!accountDeviceId}
-                disabledReason={t("Sign in to your account first")}
+                description={!accountDeviceId ? t("Sign in to your account first") : undefined}
+                descriptionVisible
               >
                 <Switch
                   aria-label={t("Manage this computer from my account")}
@@ -123,7 +122,6 @@ export function NetworkAdvancedSection({
               description={t(
                 "Cloudflare, ngrok and Tailscale Funnel tunnels are public: anyone on the internet can reach the address, and only a device credential protects it.",
               )}
-              descriptionVisible
             >
               <PublicPhoneAccessRow machine={localMachine} active={active} />
             </Group>

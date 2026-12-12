@@ -6,6 +6,8 @@
   column-gap: var(--ui-space-2);
   row-gap: 0;
   min-width: 0;
+  /* One caption line is always reserved, so a status word appearing never moves the editor. */
+  min-block-size: 1.25rem;
 }
 
 .note-status-item,
@@ -20,6 +22,7 @@
 
 .note-status-save {
   margin-inline-start: auto;
+  white-space: nowrap;
 }
 
 /* Tags: chips, then a quiet "Add tag" that becomes a short inline input in the same place. */

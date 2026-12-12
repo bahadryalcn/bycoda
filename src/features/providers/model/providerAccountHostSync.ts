@@ -92,6 +92,19 @@ function currentStyles(): Styles {
  * changed during a read, so an idle read serializes nothing and a late read never overwrites a
  * newer local edit.
  */
+/** True when this origin has stored local account profiles/labels; a fresh origin pulls from Host first instead of overwriting it. */
+function hasStoredLocalAccounts(): boolean {
+  try {
+    return (
+      localStorage.getItem("bycoda.providerAccounts.v2") !== null ||
+      localStorage.getItem("bycoda.providerAccounts.v1") !== null ||
+      localStorage.getItem("bycoda.sharedCliAccounts.v1") !== null
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function startProviderAccountHostSync(): () => void {
   let sent = "";
   let stopped = false;
@@ -114,7 +127,11 @@ export function startProviderAccountHostSync(): () => void {
         const identities = Object.fromEntries(
           await Promise.all(
             accounts
-              .filter((account) => accounts.length > 1 || (!account.kind && provider !== "grok"))
+              .filter(
+                (account) =>
+                  accounts.length > 1 ||
+                  (!account.kind && (provider === "claude" || provider === "codex")),
+              )
               .map(
                 async (account) =>
                   [
@@ -264,7 +281,12 @@ export function startProviderAccountHostSync(): () => void {
       })
       .catch((error) => console.warn("Refreshing provider account choices failed", error));
   };
-  push();
+  if (hasStoredLocalAccounts()) {
+    push();
+  } else {
+    synced = changes;
+    void poll();
+  }
   const unsubscribe = subscribeProviderAccounts(() => {
     changes++;
     push();

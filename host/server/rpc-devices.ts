@@ -145,7 +145,7 @@ export async function handleDevicesRpc(
           request.params.providerAccountStyles,
         );
         const removed = new Set<string>();
-        for (const provider of ["claude", "codex", "grok"] as const) {
+        for (const provider of ["claude", "codex", "grok", "antigravity"] as const) {
           const prev = prevStyles[provider];
           const next = nextStyles[provider];
           if (!prev || !next) continue;

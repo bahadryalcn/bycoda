@@ -20,6 +20,7 @@ import {
   type OAuthScope,
 } from "../model/externalMcp";
 import styles from "./ExternalMcpAccess.module.css";
+import "./SettingsCollection.css";
 
 const POLL_MS = 2_000;
 
@@ -121,7 +122,12 @@ function ConsentRequest({
   }
 
   return (
-    <ActionHost as="article" variant="settings" separator className={styles.row}>
+    <ActionHost
+      as="article"
+      variant="settings"
+      separator
+      className={`settings-collection-row ${styles.row}`}
+    >
       <div className={styles.identity}>
         <Text
           as="form"
@@ -134,11 +140,15 @@ function ConsentRequest({
         >
           <div className={styles.stack}>
             <div className={styles.identity}>
-              {/* The name comes from the client itself; it proves nothing. */}
-              <span>{consent.clientName ?? t("Unnamed MCP client")}</span>
-              <Text size="caption" tone="warning" leading="inherit">
-                {t("Unverified")}
-              </Text>
+              <div className={styles.titleLine}>
+                {/* The name comes from the client itself; it proves nothing. */}
+                <Text as="span" size="secondary" weight="medium" tone="primary" truncate>
+                  {consent.clientName ?? t("Unnamed MCP client")}
+                </Text>
+                <Text size="caption" tone="warning" leading="inherit" className="shrink-0">
+                  {t("Unverified")}
+                </Text>
+              </div>
               <Text size="caption" tone="secondary" leading="inherit">
                 {t("Returns to {p0}", { p0: consent.redirectHost })}
               </Text>
@@ -204,10 +214,15 @@ function ConsentRequest({
             />
             {errorTitle ? <SettingsFeedback state="error">{errorTitle}</SettingsFeedback> : null}
             <div className={styles.actions}>
-              <Button loading={busy === "deny"} onClick={() => void decide(false)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={busy === "deny"}
+                onClick={() => void decide(false)}
+              >
                 {t("Deny")}
               </Button>
-              <Button variant="primary" type="submit" loading={busy === "approve"}>
+              <Button variant="primary" size="sm" type="submit" loading={busy === "approve"}>
                 {t("Approve")}
               </Button>
             </div>

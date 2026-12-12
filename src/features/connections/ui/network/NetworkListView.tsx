@@ -61,7 +61,10 @@ function computerStatus(node: MeshComputerNode): { state: MeshRouteState; label:
     return { state: "blocked", label: t("Off") };
   }
   if (node.isLocal) {
-    return { state: "active", label: t("This computer") };
+    return {
+      state: "active",
+      label: node.name === t("This computer") ? t("Local Host") : t("This computer"),
+    };
   }
   if (node.status === "connected") return { state: "active", label: t("Connected") };
   if (node.status === "update") return { state: "active", label: t("Update available") };

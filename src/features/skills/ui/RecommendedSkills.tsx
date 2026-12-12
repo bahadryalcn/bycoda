@@ -8,6 +8,7 @@ import { Modal } from "../../../shared/ui/Modal";
 import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
 import { Badge } from "../../../shared/ui/Badge";
+import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ExternalLink } from "../../../shared/ui/icons";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { TextField } from "../../../shared/ui/TextField";
@@ -199,6 +200,7 @@ export function RecommendedSkills({
         <div className={styles.controls}>
           <Button
             ref={targetAnchor}
+            size="sm"
             variant="secondary"
             aria-haspopup="dialog"
             aria-expanded={targetOpen}
@@ -206,18 +208,15 @@ export function RecommendedSkills({
           >
             {t("Install to…")}
           </Button>
-          {/* The target is spelled out only when it differs from the defaults the button implies. */}
-          {machineId !== "local" || scope !== "user" || provider !== "all" ? (
-            <Text size="secondary" tone="secondary" leading="inherit" truncate className="min-w-0">
-              {[
-                selectedMachine?.name ?? t("This computer"),
-                scope === "user" ? t("Global · all projects") : t("This project"),
-                provider === "all"
-                  ? t("All providers")
-                  : (PROVIDERS.find(([value]) => value === provider)?.[1] ?? provider),
-              ].join(" · ")}
-            </Text>
-          ) : null}
+          <Text size="secondary" tone="secondary" leading="inherit" truncate className="min-w-0">
+            {[
+              selectedMachine?.name ?? t("This computer"),
+              scope === "user" ? t("Global · all projects") : t("This project"),
+              provider === "all"
+                ? t("All providers")
+                : (PROVIDERS.find(([value]) => value === provider)?.[1] ?? provider),
+            ].join(" · ")}
+          </Text>
           <InfoPopover width={360}>
             <p>
               {t(
@@ -320,6 +319,7 @@ export function RecommendedSkills({
           />
           <SegmentedControl
             label={t("Show recommended skills")}
+            size="sm"
             value={view}
             options={[
               { value: "available", label: t("Not installed") },
@@ -349,7 +349,7 @@ export function RecommendedSkills({
                     <Heading size="item" level={3}>
                       {skill.name}
                     </Heading>
-                    <Badge size="xs">{catalogText(skill.category)}</Badge>
+                    <Badge size="sm">{catalogText(skill.category)}</Badge>
                     {other ? (
                       <Text size="caption" tone="secondary" leading="inherit">
                         {t("On {p0}", { p0: other })}
@@ -368,7 +368,7 @@ export function RecommendedSkills({
                     <Button
                       variant="link"
                       size="sm"
-                      startIcon={<ExternalLink />}
+                      startIcon={<ExternalLink className="icon-sm" strokeWidth={1.5} />}
                       onClick={() => {
                         void openExternal(skill.sourceUrl).catch((error: unknown) =>
                           setLinkError(errorText(error)),
@@ -388,6 +388,7 @@ export function RecommendedSkills({
                     </Code>
                     <CopyButton
                       variant="ghost"
+                      size="sm"
                       label={t("Copy")}
                       text={() => officialSkillInstallCommand(skill)}
                       resetKeys={[skill]}
@@ -428,6 +429,7 @@ export function RecommendedSkills({
                     result.error?.includes("No installation receipt was found")) ? (
                     <Button
                       variant="ghost"
+                      size="sm"
                       disabled={!!busy}
                       onClick={() =>
                         setAttempts((current) => {
@@ -485,11 +487,14 @@ export function RecommendedSkills({
           })}
         </ol>
         {!shown.length ? (
-          <Text as="p" size="secondary" leading="relaxed" className={styles.note}>
-            {view === "available" && matching.length
-              ? t("Every matching skill is already installed on the selected computer.")
-              : t("No matching skills")}
-          </Text>
+          <EmptyState
+            size="inline"
+            description={
+              view === "available" && matching.length
+                ? t("Every matching skill is already installed on the selected computer.")
+                : t("No matching skills")
+            }
+          />
         ) : null}
       </div>
     </Modal>

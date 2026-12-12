@@ -113,7 +113,7 @@ export function RailAction({
       <Icon
         className="icon-sm shrink-0"
         tone={active ? "primary" : "secondary"}
-        strokeWidth={1.75}
+        strokeWidth={1.5}
       />
       <Text
         size="caption"

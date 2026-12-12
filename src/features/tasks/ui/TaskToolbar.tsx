@@ -1,7 +1,5 @@
-import { useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../shared/ui/Heading";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { SplitButton } from "../../../shared/ui/SplitButton";
@@ -16,7 +14,6 @@ import {
   Clock,
   LayoutGrid,
   ListBullet,
-  MoreHorizontal,
   Plus,
   Sparkles,
 } from "../../../shared/ui/icons";
@@ -96,9 +93,15 @@ type TaskToolbarProps = {
   problem: TaskBoardProblemProps | null;
   create: { visible: boolean; disabled: boolean; onCreate: () => void };
   epic: { disabled: boolean; onCreate: () => void };
+  onCreateRepeat?: () => void;
+  addSteward?: { disabled: boolean; onCreate: () => void };
 };
 
-export function TaskCreationSplit({ create, epic }: Pick<TaskToolbarProps, "create" | "epic">) {
+export function TaskCreationSplit({
+  create,
+  epic,
+  onCreateRepeat,
+}: Pick<TaskToolbarProps, "create" | "epic" | "onCreateRepeat">) {
   const t = useT();
   return (
     <SplitButton
@@ -110,15 +113,28 @@ export function TaskCreationSplit({ create, epic }: Pick<TaskToolbarProps, "crea
       startIcon={<Plus className="icon-sm" />}
       onClick={create.onCreate}
       disabled={create.disabled}
-      menuDisabled={epic.disabled}
+      menuDisabled={epic.disabled && (!onCreateRepeat || create.disabled)}
       actions={[
         {
           id: "epic",
           label: t("New epic"),
+          disabled: epic.disabled,
           icon: <Sparkles className="icon-sm" />,
           popup: "dialog",
           onSelect: epic.onCreate,
         },
+        ...(onCreateRepeat
+          ? [
+              {
+                id: "automation",
+                label: t("New automation"),
+                icon: <Clock className="icon-sm" />,
+                popup: "dialog" as const,
+                disabled: create.disabled,
+                onSelect: onCreateRepeat,
+              },
+            ]
+          : []),
       ]}
     />
   );
@@ -137,9 +153,10 @@ export function TaskToolbar({
   problem,
   create,
   epic,
+  onCreateRepeat,
+  addSteward,
 }: TaskToolbarProps) {
   const t = useT();
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   return (
     <header
       {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-board-toolbar")}
@@ -182,6 +199,23 @@ export function TaskToolbar({
           ]}
           onValueChange={onSection}
         />
+        {section === "repeats" && addSteward ? (
+          <div className="task-board-commands">
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              aria-haspopup="dialog"
+              onClick={addSteward.onCreate}
+              disabled={addSteward.disabled}
+              disabledReason={t("Finish or close the open steward form first.")}
+              tooltip={t("A steward scans its project on a schedule and suggests work.")}
+              startIcon={<Plus className="icon-sm" />}
+            >
+              {t("Add steward")}
+            </Button>
+          </div>
+        ) : null}
         {section !== "repeats" && section !== "crews" ? (
           <div className="task-board-commands">
             {select.visible ? (
@@ -189,26 +223,30 @@ export function TaskToolbar({
                 variant="ghost"
                 size="sm"
                 iconOnly
-                label={t("More actions")}
-                aria-haspopup="menu"
-                aria-expanded={!!menuAnchor}
-                onClick={(event) => setMenuAnchor(event.currentTarget)}
+                label={t("Select tasks")}
+                tooltip={t("Select tasks")}
+                pressed={select.active}
+                disabled={select.disabled}
+                disabledReason={t("Wait for the current operation to finish")}
+                onClick={select.onToggle}
               >
-                <MoreHorizontal className="icon-sm" />
+                <CheckList className="icon-sm" />
               </Button>
-            ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                label={t("Compare accepted results")}
-                aria-haspopup="dialog"
-                onClick={() => menu.onPick("metrics")}
-              >
-                <ChartBreakoutSquare className="icon-sm" />
-              </Button>
-            )}
-            {create.visible ? <TaskCreationSplit create={create} epic={epic} /> : null}
+            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              label={t("Compare accepted results")}
+              tooltip={t("Compare accepted results")}
+              aria-haspopup="dialog"
+              onClick={() => menu.onPick("metrics")}
+            >
+              <ChartBreakoutSquare className="icon-sm" />
+            </Button>
+            {create.visible ? (
+              <TaskCreationSplit create={create} epic={epic} onCreateRepeat={onCreateRepeat} />
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -249,30 +287,6 @@ export function TaskToolbar({
             />
           ) : null}
         </div>
-      ) : null}
-      {menuAnchor && select.visible && section !== "repeats" && section !== "crews" ? (
-        <DropdownMenu
-          anchor={menuAnchor}
-          label={t("More actions")}
-          items={[
-            {
-              kind: "item",
-              id: "select",
-              label: t("Select tasks"),
-              checked: select.active,
-              disabled: select.disabled,
-              icon: <CheckList className="icon-sm" />,
-            },
-            {
-              kind: "item",
-              id: "metrics",
-              label: t("Compare accepted results"),
-              icon: <ChartBreakoutSquare className="icon-sm" />,
-            },
-          ]}
-          onClose={() => setMenuAnchor(null)}
-          onPick={(id) => (id === "select" ? select.onToggle() : menu.onPick(id))}
-        />
       ) : null}
     </header>
   );

@@ -1,35 +1,49 @@
 import { describe, expect, it } from "vitest";
 import {
-  MONOGRAM_SILHOUETTES,
+  MONOGRAM_MIN_ADJACENT_HUE_GAP,
+  MONOGRAM_SHAPE_PATH,
+  MONOGRAM_TYPOGRAPHY,
   assignProjectMonograms,
   cycleProjectMonogramVariant,
   extractHueFromColor,
   hslContrastRatio,
+  hueDistance,
   resolveProjectMonogram,
 } from "./projectMonogram";
 
+const RAIL_NAMES = [
+  "clinic",
+  "pf-api",
+  "bycoda",
+  "bycoda-mobile",
+  "hub-admin",
+  "clean-ui",
+  "promo-web",
+  "analytics",
+  "blog-cms",
+  "center-ops",
+  "yaml-kit",
+  "builder",
+  "my-wiki",
+  "Work",
+  "Personal",
+  "docs",
+  "gateway",
+  "notes",
+  "ops",
+  "studio",
+  "tasks",
+  "vault",
+];
+
 describe("projectMonogram", () => {
-  it("assigns unique uppercase codes, distinct solid colors, varied silhouettes, and WCAG contrast", () => {
-    const names = [
-      "clinic",
-      "pf-api",
-      "bycoda",
-      "bycoda-mobile",
-      "hub-admin",
-      "clean-ui",
-      "promo-web",
-      "analytics",
-      "blog-cms",
-      "center-ops",
-      "yaml-kit",
-      "builder",
-    ];
+  it("assigns unique uppercase codes, spread solid colors, and WCAG contrast", () => {
+    const names = RAIL_NAMES.slice(0, 12);
     const assigned = assignProjectMonograms(names);
     expect(assigned.size).toBe(names.length);
 
     const codes = new Set<string>();
     const hues = new Set<number>();
-    const shapes = new Set<number>();
     for (const name of names) {
       const item = assigned.get(name)!;
       expect(item).toBeDefined();
@@ -38,24 +52,60 @@ describe("projectMonogram", () => {
       expect(item.firstChar).toBe(item.firstChar.toUpperCase());
       expect(item.secondChar).toBe(item.secondChar.toUpperCase());
       expect(item.contrastRatio).toBeGreaterThanOrEqual(5.2);
-      expect(MONOGRAM_SILHOUETTES[item.shapeIndex]).toBe(item.shapePath);
       codes.add(item.code);
       hues.add(item.hue);
-      shapes.add(item.shapeIndex);
     }
-
-    // Zero duplicate letter codes and zero duplicate colors across all 12 projects
     expect(codes.size).toBe(names.length);
-    expect(hues.size).toBe(names.length);
-    expect(shapes.size).toBeGreaterThanOrEqual(6);
+    expect(hues.size).toBeGreaterThanOrEqual(9);
   });
 
-  it("scales font size down for wide pairs like MW/WW so letters never crowd or overflow tight shapes", () => {
-    const narrow = resolveProjectMonogram("clinic", { peers: ["clinic"], variant: 0 });
-    const wide = resolveProjectMonogram("my-wiki", { peers: ["my-wiki"], variant: 0 });
-    expect(wide.code).toBe("MW");
-    expect(wide.fontSize).toBeLessThan(narrow.fontSize);
-    expect(wide.fontSize).toBeLessThanOrEqual(9.0);
+  it("never gives consecutive rail entries the same or a close hue", () => {
+    for (let size = 2; size <= RAIL_NAMES.length; size++) {
+      const names = RAIL_NAMES.slice(0, size);
+      const assigned = assignProjectMonograms(names);
+      const hues = names.map((name) => assigned.get(name.toLowerCase())!.hue);
+      for (let index = 1; index < hues.length; index++) {
+        expect(hueDistance(hues[index - 1], hues[index])).toBeGreaterThanOrEqual(
+          MONOGRAM_MIN_ADJACENT_HUE_GAP,
+        );
+      }
+    }
+  });
+
+  it("keeps explicit colors as given and spaces auto neighbors away from them", () => {
+    const names = [
+      "alpha",
+      { name: "beta", color: "#16a34a" },
+      "gamma",
+      "delta",
+      { name: "epsilon", color: "hsl(218, 80%, 45%)" },
+      "zeta",
+    ];
+    const assigned = assignProjectMonograms(names);
+    const hue = (name: string) => assigned.get(name)!.hue;
+    expect(hue("beta")).toBe(extractHueFromColor("#16a34a"));
+    expect(hue("epsilon")).toBe(218);
+    const order = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"];
+    for (let index = 1; index < order.length; index++) {
+      expect(hueDistance(hue(order[index - 1]), hue(order[index]))).toBeGreaterThanOrEqual(
+        MONOGRAM_MIN_ADJACENT_HUE_GAP,
+      );
+    }
+  });
+
+  it("uses one rounded-square shape and one typography treatment for every badge", () => {
+    const assigned = assignProjectMonograms([...RAIL_NAMES, "x", "a-b-c", "ŞÖ-test"]);
+    expect(assigned.size).toBeGreaterThan(20);
+    for (const item of assigned.values()) {
+      expect(item.shapePath).toBe(MONOGRAM_SHAPE_PATH);
+      expect(item.fontSize).toBe(MONOGRAM_TYPOGRAPHY.fontSize);
+      expect(item.letterSpacing).toBe(MONOGRAM_TYPOGRAPHY.letterSpacing);
+    }
+    expect(MONOGRAM_TYPOGRAPHY.fontWeight).toBeLessThanOrEqual(700);
+    expect(MONOGRAM_SHAPE_PATH).not.toMatch(/L/);
+    const recolored = resolveProjectMonogram("clinic", { peers: ["clinic"], color: "#eab308" });
+    expect(recolored.shapePath).toBe(MONOGRAM_SHAPE_PATH);
+    expect(recolored.fontSize).toBe(MONOGRAM_TYPOGRAPHY.fontSize);
   });
 
   it("disambiguates colliding initials cleanly without ever duplicating", () => {
@@ -75,19 +125,21 @@ describe("projectMonogram", () => {
       variant: 0,
     });
     expect(recolored.code).toBe(base.code);
-    expect(recolored.shapeIndex).toBe(base.shapeIndex);
     expect(recolored.hue).toBe(extractHueFromColor("#eab308"));
     expect(recolored.contrastRatio).toBeGreaterThanOrEqual(5.2);
   });
 
-  it("cycles shape and vivid solid color on demand while keeping readable contrast", () => {
-    const initial = resolveProjectMonogram("bycoda", { peers: ["bycoda"], variant: 0 });
+  it("cycles to another well-separated solid hue on demand while keeping readable contrast", () => {
+    const peers = ["clinic", "bycoda", "pf-api"];
+    const initial = resolveProjectMonogram("bycoda", { peers, variant: 0 });
     const nextVariant = cycleProjectMonogramVariant("bycoda");
     expect(nextVariant).toBeGreaterThan(0);
-    const next = resolveProjectMonogram("bycoda", { peers: ["bycoda"], variant: nextVariant });
+    const next = resolveProjectMonogram("bycoda", { peers, variant: nextVariant });
+    const before = resolveProjectMonogram("clinic", { peers, variant: 0 });
     expect(next.code).toBe(initial.code);
-    expect(next.shapeIndex).not.toBe(initial.shapeIndex);
+    expect(next.shapePath).toBe(initial.shapePath);
     expect(next.hue).not.toBe(initial.hue);
+    expect(hueDistance(next.hue, before.hue)).toBeGreaterThanOrEqual(MONOGRAM_MIN_ADJACENT_HUE_GAP);
     expect(next.contrastRatio).toBeGreaterThanOrEqual(5.2);
   });
 

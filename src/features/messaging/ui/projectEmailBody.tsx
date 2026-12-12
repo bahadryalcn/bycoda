@@ -90,7 +90,7 @@ export function projectEmailBody(
   email: EmailContent,
   limit: number,
   onOpenLink: (url: string) => void,
-): { body: ReactNode[]; links: number } | null {
+): { body: ReactNode[]; links: number; text: string } | null {
   if (typeof document === "undefined" || email.html.length > MAX_HTML_LENGTH) return null;
   const template = document.createElement("template");
   template.innerHTML = email.html;
@@ -114,6 +114,7 @@ export function projectEmailBody(
   let nodes = 0;
   let hasContent = false;
   let exceeded = false;
+  const text: string[] = [];
 
   function visitChildren(node: Node, depth: number, inLink: boolean): ReactNode[] {
     const children: ReactNode[] = [];
@@ -131,6 +132,7 @@ export function projectEmailBody(
       return null;
     }
     if (node.nodeType === Node.TEXT_NODE) {
+      text.push(node.textContent ?? "");
       hasContent ||= Boolean(node.textContent?.trim());
       return node.textContent;
     }
@@ -140,14 +142,20 @@ export function projectEmailBody(
       const alt = node.getAttribute("alt") ?? "";
       const src = inlineImageUrl(node.getAttribute("src") ?? "", images);
       hasContent ||= Boolean(src || alt.trim());
+      if (!src) text.push(alt);
       return src ? <img key={key} src={src} alt={alt} loading="lazy" /> : alt;
     }
-    if (tag === "br" || tag === "hr")
+    if (tag === "br" || tag === "hr") {
+      text.push("\n");
       return createElement(tag === "hr" && inLink ? "br" : tag, { key });
+    }
     const href = tag === "a" && !inLink ? node.getAttribute("href")?.trim() : null;
     const active = Boolean(href && links < limit && LINK_URL.test(href) && isExternalUrl(href));
     if (active) links += 1;
+    const block = tag !== "a" && !inLink && !PHRASING.has(tag);
+    if (block) text.push("\n");
     const children = visitChildren(node, depth + 1, inLink || active);
+    if (block) text.push("\n");
     if (href && active) {
       const image = node.querySelector("img");
       const label = node.textContent?.trim() || image?.getAttribute("alt")?.trim();
@@ -201,5 +209,5 @@ export function projectEmailBody(
   }
 
   const body = visitChildren(fragment, 1, false);
-  return hasContent && !exceeded ? { body, links } : null;
+  return hasContent && !exceeded ? { body, links, text: text.join("") } : null;
 }

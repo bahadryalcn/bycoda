@@ -14,6 +14,8 @@ export interface SplitButtonAction {
   checked?: boolean;
   selectionRole?: "radio" | "checkbox";
   danger?: boolean;
+  /** Draws a hairline divider above this action in the popover menu. */
+  separatorBefore?: boolean;
   /** The popup opened by this action when it is shown as a direct button. */
   popup?: "dialog";
   onSelect: () => void;
@@ -172,20 +174,22 @@ export function SplitButton({
         <DropdownMenu
           anchor={trigger}
           label={triggerLabel}
+          width={actions.some((action) => action.description) ? 316 : undefined}
           onClose={() => changeOpen(false)}
-          items={actions.map(
-            ({ id, label, description, icon, disabled, checked, selectionRole, danger }) => ({
-              kind: "item",
-              id,
-              label,
-              description,
-              icon,
-              disabled,
-              checked,
-              selectionRole,
-              danger,
-            }),
-          )}
+          items={actions.flatMap((action, index) => {
+            const item = {
+              kind: "item" as const,
+              id: action.id,
+              label: action.label,
+              description: action.description,
+              icon: action.icon,
+              disabled: action.disabled,
+              checked: action.checked,
+              selectionRole: action.selectionRole,
+              danger: action.danger,
+            };
+            return action.separatorBefore && index > 0 ? [{ kind: "sep" as const }, item] : [item];
+          })}
           onPick={(id) => {
             const action = actions.find((item) => item.id === id);
             if (!blocked && action && !action.disabled) action.onSelect();

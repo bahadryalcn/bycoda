@@ -34,7 +34,7 @@ export function ProjectGitChangeRow({
       {...rest}
       className={["flex min-w-0 items-center gap-2 px-1", className].filter(Boolean).join(" ")}
     >
-      <FileDiff className="icon-sm shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      <FileDiff className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />
       <Text size="inherit" tone="inherit" truncate className="min-w-0 tabular-nums">
         {files}
         {files && change.hasLines ? " · " : ""}

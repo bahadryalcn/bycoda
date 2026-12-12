@@ -124,38 +124,70 @@ function auditPullRequest(method: string, params: Record<string, unknown>): unkn
   if (state === "loading") return new Promise(() => {});
   if (readError) throw new Error("Offline fixture: access temporarily unavailable");
   const empty = state === "empty";
-  if (method === "pullRequests.detail")
-    return fixturePullRequestDetail({
+  const prPolish = new URLSearchParams(location.search).has("auditPrPolish");
+  if (method === "pullRequests.review.draft.get" && prPolish) return { draft: null };
+  if (method === "pullRequests.detail") {
+    const base = fixturePullRequestDetail({
       repo: ref.repo,
       number: ref.number,
       title: item.title,
       headSha: head,
-      body: empty ? "" : body,
+      body: empty || prPolish ? "" : body,
       author: "Ada Yılmaz",
       baseBranch: "main",
       headBranch: "fix/payment-validation",
-      reviewDecision: "review-required",
-      checks: [
-        {
-          name: "Unit tests",
-          workflow: "Validation",
-          status: "failure",
-          startedAt: "2026-11-13T10:00:00Z",
-          completedAt: "2026-11-13T10:00:12Z",
-        },
-        {
-          name: "Type check",
-          workflow: "Validation",
-          status: "success",
-          startedAt: "2026-11-13T10:00:00Z",
-          completedAt: "2026-11-13T10:00:08Z",
-        },
-      ],
+      reviewDecision: prPolish ? null : "review-required",
+      checks: prPolish
+        ? []
+        : [
+            {
+              name: "Unit tests",
+              workflow: "Validation",
+              status: "failure",
+              startedAt: "2026-11-13T10:00:00Z",
+              completedAt: "2026-11-13T10:00:12Z",
+            },
+            {
+              name: "Type check",
+              workflow: "Validation",
+              status: "success",
+              startedAt: "2026-11-13T10:00:00Z",
+              completedAt: "2026-11-13T10:00:08Z",
+            },
+          ],
     });
+    if (!prPolish) return base;
+    return {
+      ...base,
+      changedFiles: 2,
+      additions: 9,
+      deletions: 5,
+      mergeState: "behind",
+      behindBy: 1,
+      viewer: {
+        login: "fixture",
+        canMerge: true,
+        canUpdate: true,
+        didAuthor: false,
+        canUpdateBranch: true,
+      },
+      capabilities: {
+        ...base.capabilities,
+        comment: true,
+        review: true,
+        merge: true,
+        draft: true,
+        close: true,
+        reviewers: true,
+        labels: true,
+        updateBranch: true,
+      },
+    };
+  }
   if (method === "pullRequests.activity") {
     const [first] = thread.comments;
     return fixturePullRequestActivity(
-      empty || !first
+      empty || prPolish || !first
         ? {}
         : {
             // A review thread, so a reply answers it the way the native read's thread id did.
@@ -208,6 +240,7 @@ export async function inboxAuditResponse(
       return [item.repo];
     }
     if (command === "git_github_work_items") {
+      if (params.get("auditState") === "empty") return [];
       const isPr = args.kind === "pr";
       return Array.from({ length: 14 }, (_, index) => {
         const number = (isPr ? 58 : 42) - index;
@@ -302,7 +335,13 @@ export function InboxAuditFixture() {
         <main className="flex h-dvh min-w-0 flex-col">
           <InboxView
             cwd={item.projectPath}
-            recents={missingCheckout ? [{ path: missingCheckout, openedAt: 0 }] : []}
+            recents={
+              missingCheckout
+                ? [{ path: missingCheckout, openedAt: 0 }]
+                : params.get("auditState") === "empty"
+                  ? [{ path: "G:/fixture/active-service", openedAt: 0 }]
+                  : []
+            }
             onAsk={async () => ""}
             onAskRestart={async () => ""}
             onAskMount={() => {}}

@@ -12,7 +12,7 @@ import {
 } from "../../notes/public/NoteMarkdownEditor";
 import { Button } from "../../../shared/ui/Button";
 import { ButtonGroup } from "../../../shared/ui/ButtonGroup";
-import { FileField } from "../../../shared/ui/FileField";
+import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { errorText } from "../../../shared/lib/errors";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { InboxCommentPreview } from "./InboxCommentPreview";
@@ -23,6 +23,7 @@ import {
   ListBullet,
   ListNumbered,
   Link,
+  ImagePlus,
   X,
 } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n";
@@ -88,6 +89,7 @@ export function JiraCommentEditor({
   const viewRef: NoteEditorViewRef = useRef(null);
   const dropZone = useRef<HTMLDivElement>(null);
   const readPending = useRef(false);
+  const imagePicker = useRef<HTMLInputElement>(null);
   const [imageError, setImageError] = useRetainedState(`${draftIdentity}:image-error`, "");
   const [reading, setReading] = useRetainedState(`${draftIdentity}:image-reading`, false);
   const [source, setSource] = useRetainedState(`${draftIdentity}:markdown-source`, false);
@@ -235,24 +237,44 @@ export function JiraCommentEditor({
             <Icon className="icon-sm" />
           </Button>
         ))}
+        {onImages ? (
+          // Images sit with the other formatting commands; dropping or pasting still works on the editor.
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            iconOnly
+            label={t("Insert image")}
+            disabled={locked}
+            disabledReason={lockedReason}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => imagePicker.current?.click()}
+          >
+            <ImagePlus className="icon-sm" />
+          </Button>
+        ) : null}
       </ButtonGroup>
       {onImages ? (
-        <FileField
-          label={t("Images")}
-          hideLabel
-          buttonLabel={t("Insert image")}
-          accept={JIRA_IMAGE_TYPES.join(",")}
+        // ui-drift-ignore: raw-native-control -- File picker backs a compact editor toolbar button.
+        <input
+          hidden
+          type="file"
           multiple
-          disabled={locked}
-          onFiles={(files) => {
-            void addFiles(files).catch((error) => setImageError(errorText(error)));
+          accept={JIRA_IMAGE_TYPES.join(",")}
+          ref={imagePicker}
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            // Clear the value so the same file can be picked again after a failure.
+            event.target.value = "";
+            if (files.length)
+              void addFiles(files).catch((error) => setImageError(errorText(error)));
           }}
         />
       ) : null}
     </div>
   );
   const editor = (
-    <div className="min-w-0" inert={locked}>
+    <div className="min-w-0 px-3 py-2" inert={locked}>
       <NoteMarkdownEditor
         value={value}
         onChange={onChange}
@@ -304,8 +326,13 @@ export function JiraCommentEditor({
       }}
     >
       {formatted ? (
-        <>
-          <div className="flex min-w-0 items-start justify-between gap-2">
+        <Surface variant="card" padding="none" className="flex flex-col overflow-hidden">
+          <div
+            {...surfaceAttributes(
+              { frame: "pane", edge: "bottom" },
+              "flex min-w-0 items-center justify-between gap-2 px-2 py-1",
+            )}
+          >
             {toolbar()}
             <Button
               type="button"
@@ -324,11 +351,13 @@ export function JiraCommentEditor({
             </Button>
           </div>
           {editor}
-        </>
+        </Surface>
       ) : (
-        <InboxCommentPreview draftIdentity={draftIdentity} value={value} toolbar={toolbar}>
-          {editor}
-        </InboxCommentPreview>
+        <Surface variant="card" padding="none" className="flex flex-col overflow-hidden">
+          <InboxCommentPreview draftIdentity={draftIdentity} value={value} toolbar={toolbar}>
+            {editor}
+          </InboxCommentPreview>
+        </Surface>
       )}
       {images.length > 0 ? (
         <div className="flex flex-wrap gap-2">
@@ -345,7 +374,7 @@ export function JiraCommentEditor({
                 disabledReason={lockedReason}
                 onClick={() => onImages?.(images.filter((item) => item.id !== image.id))}
               >
-                <X className="icon-xs" />
+                <X className="icon-sm" strokeWidth={1.5} />
               </Button>
             </div>
           ))}

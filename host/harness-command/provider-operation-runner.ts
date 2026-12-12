@@ -38,6 +38,10 @@ export const hostProviderOperationRunner: ProviderOperationRunner = async (
 ) => {
   signal.throwIfAborted();
   switch (operation.name) {
+    case "antigravity.identity": {
+      const { antigravityIdentity } = await import("../providers/provider-accounts");
+      return antigravityIdentity(operation.accountId);
+    }
     case "auth.login": {
       const { loginHarness } = await import("../../src/integrations/harness/core/auth");
       const { getSignInInstructions, signInInstructionsKey, subscribeSignInInstructions } =
@@ -106,7 +110,7 @@ export const hostProviderOperationRunner: ProviderOperationRunner = async (
     case "catalog.discoverAntigravity": {
       const { discoverAntigravityModels } =
         await import("../../src/integrations/harness/providers/antigravity/antigravityCatalog");
-      return discoverAntigravityModels();
+      return discoverAntigravityModels(undefined, operation.accountId);
     }
     case "codex.account": {
       const { runCodexAccountRequestOnHost } =

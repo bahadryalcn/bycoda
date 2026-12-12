@@ -21,6 +21,7 @@ export type DeviceOpenPanel = {
   tab: string;
   machine: string;
   mounted: boolean;
+  visible?: boolean;
 };
 
 export type DeviceOpenPresentation =
@@ -201,7 +202,9 @@ export async function runDeviceOpen(
     try {
       const ui = await ports.present(target.id);
       const mountedPanel = ui.open
-        ? ui.panels?.find((panel) => panel.tab === "devices" && panel.mounted)
+        ? ui.panels?.find(
+            (panel) => panel.tab === "devices" && panel.mounted && panel.visible !== false,
+          )
         : undefined;
       presentation = mountedPanel
         ? { state: "mounted", panelId: mountedPanel.id }

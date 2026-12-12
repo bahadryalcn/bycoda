@@ -70,12 +70,26 @@ it("counts the changes, with the singular for one", async () => {
   expect(button("2 unsaved changes")).toBeDefined();
 });
 
-it("shows no count and disables Save and Discard while clean", async () => {
-  await render([]);
-  expect(container.textContent).not.toContain("unsaved");
-  expect(button("Save").disabled).toBe(true);
-  expect(button("Discard").disabled).toBe(true);
-});
+it.each([undefined, [null, false]])(
+  "hides the bar while clean and idle with notes %j",
+  async (children) => {
+    await render([], { children });
+    expect(container.querySelector("[data-settings-save-bar]")).toBeNull();
+  },
+);
+
+it.each([
+  { pending: true },
+  { children: "Settings changed elsewhere" },
+  { leading: "Quick setup" },
+  { trailing: "Save scope" },
+] satisfies Partial<SettingsSaveBarProps>[])(
+  "keeps clean feedback and controls visible (%j)",
+  async (props) => {
+    await render([], props);
+    expect(container.querySelector("[data-settings-save-bar]")).not.toBeNull();
+  },
+);
 
 it("lists the changes grouped by scope with their details, and reverts one", async () => {
   const revert = vi.fn();

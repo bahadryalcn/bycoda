@@ -64,7 +64,7 @@ export function ProjectNameConflictDialog({
           setError(problem);
           if (!problem) onConfirm(value.trim());
         }}
-        className="flex flex-col gap-3 pt-2 pb-4"
+        className="flex flex-col gap-3"
       >
         <TextField
           label={t("Project name")}

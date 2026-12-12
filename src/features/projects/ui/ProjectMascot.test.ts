@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { MONOGRAM_SHAPE_PATH, MONOGRAM_TYPOGRAPHY } from "../model/projectMonogram";
 import { ProjectMascot } from "./ProjectMascot";
 
 describe("project icon renderer", () => {
@@ -69,5 +70,17 @@ describe("project icon renderer", () => {
     );
     expect(colored).not.toContain("data-tone");
     expect(colored).toContain('data-project-color="#123456"');
+  });
+
+  it("draws every monogram with the same rounded-square shape and typography", () => {
+    const projects = ["pf-api", "my-wiki", "x", "bycoda", "Work", "analytics", "ŞÖ-lab"];
+    for (const project of projects) {
+      const html = renderToStaticMarkup(createElement(ProjectMascot, { project }));
+      expect(html).toContain(`d="${MONOGRAM_SHAPE_PATH}"`);
+      expect(html).toContain(`font-weight="${MONOGRAM_TYPOGRAPHY.fontWeight}"`);
+      expect(html).toContain(`font-size="${MONOGRAM_TYPOGRAPHY.fontSize}"`);
+      expect(html).toContain(`letter-spacing="${MONOGRAM_TYPOGRAPHY.letterSpacing}"`);
+      expect(html).not.toContain("data-project-monogram-shape");
+    }
   });
 });

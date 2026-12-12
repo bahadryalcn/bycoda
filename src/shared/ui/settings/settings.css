@@ -45,6 +45,10 @@
 }
 .settings-row-title {
   margin: 0;
+  /* A flex item defaults to `min-inline-size: auto` (its widest unbreakable line), so a nowrap or
+     truncating label would stay at full text width, overflow the label column and run under the
+     row's control. 0 lets it shrink to the column. */
+  min-inline-size: 0;
 }
 /* Group headings: secondary, 13px, 500. The class-qualified selector outranks the legacy
    `.bycoda-settings-content` heading rule in styles/bycoda.css. */

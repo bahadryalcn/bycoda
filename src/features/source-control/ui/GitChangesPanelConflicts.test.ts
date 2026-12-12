@@ -184,13 +184,35 @@ const button = (label: string, within: ParentNode = container) =>
 const row = (relative: string) =>
   container.querySelector<HTMLElement>(`[data-conflict="${relative}"]`)!;
 const click = (element: HTMLElement | undefined) => act(async () => element!.click());
+vi.mock("./GitConflictCompare", () => ({
+  GitConflictCompare: () => {
+    throw new Promise<never>(() => {});
+  },
+}));
+
+it("keeps pending feedback on the selected comparison button until the viewer is ready", async () => {
+  vi.mocked(gitDiffIndex).mockResolvedValue(
+    index({ conflicts: [conflict("a.ts"), conflict("b.ts")] }),
+  );
+  await renderPanel();
+  const compare = button("Compare", row("a.ts"))!;
+  await click(compare);
+  expect(compare.getAttribute("aria-busy")).toBe("true");
+  expect(button("Compare", row("b.ts"))!.hasAttribute("aria-busy")).toBe(false);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => {
+    compare.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(compare.hasAttribute("aria-busy")).toBe(false);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
 const openMenu = (relative: string) =>
   click(row(relative).querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!);
 const menuAction = async (relative: string, label: string) => {
   await openMenu(relative);
   await click(button(label, document));
 };
-const FILE_SECTIONS = ["Merge conflicts", "Staged Changes", "Changes"];
+const FILE_SECTIONS = ["Merge conflicts", "Staged", "Unstaged"];
 const sectionTitles = () =>
   [...container.querySelectorAll("[data-file-section-title]")]
     .map((node) => node.textContent)
@@ -207,7 +229,7 @@ describe("Merge conflicts section", () => {
     );
     await renderPanel();
 
-    expect(sectionTitles()).toEqual(["Merge conflicts", "Staged Changes", "Changes"]);
+    expect(sectionTitles()).toEqual(["Merge conflicts", "Staged", "Unstaged"]);
     expect(container.textContent).toContain("Merge in progress · 2 conflicts");
     expect(row("a.ts").textContent).toContain("UU");
     expect(row("sub/gone.ts").textContent).toContain("DU");
@@ -394,7 +416,7 @@ describe("a host that predates conflict info", () => {
     await renderPanel();
     await act(async () => {});
 
-    expect(sectionTitles()).toEqual(["Merge conflicts", "Changes"]);
+    expect(sectionTitles()).toEqual(["Merge conflicts", "Unstaged"]);
     expect(row("a.ts").textContent).toContain("U");
     expect(container.textContent).toContain("Merge in progress · 1 conflict");
     expect(container.querySelectorAll('[data-git-file][aria-label="a.ts"]')).toHaveLength(0);
@@ -415,7 +437,7 @@ describe("a host that predates conflict info", () => {
     vi.mocked(gitOperationStatus).mockRejectedValue(new Error("Unsupported workspace command"));
     await renderPanel();
     await act(async () => {});
-    expect(sectionTitles()).toEqual(["Changes"]);
+    expect(sectionTitles()).toEqual(["Unstaged"]);
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });

@@ -93,7 +93,30 @@ const VIEW_ACTION =
   /^workspace\.(?:live_work|views|usage|search|today|events|voice|mcp|conversation_tools)\./u;
 /** Results that mean nothing was dispatched, so the call is not started work. */
 const NOT_DISPATCHED = new Set(["refused", "rejected", "cancelled", "awaiting_review"]);
-const TERMINAL_JOB = new Set(["done", "failed", "cancelled"]);
+type LinkedWork = {
+  sessions: Map<string, { progress: VoiceWorkProgress; activity?: string }>;
+  jobs: Map<string, VoiceWorkProgress>;
+};
+
+function jobProgress(status: string): VoiceWorkProgress {
+  if (status === "done") return "finished";
+  if (status === "failed" || status === "cancelled") return "failed";
+  if (status === "waiting" || status === "stalled") return status;
+  return "working";
+}
+
+function linkedProgress(entry: VoiceWorkEntry, links: LinkedWork): VoiceWorkProgress {
+  const progress = [
+    ...entry.sessionIds.map((id) => links.sessions.get(id)?.progress),
+    ...entry.jobIds.map((id) => links.jobs.get(id)),
+  ];
+  if (progress.includes("waiting")) return "waiting";
+  if (progress.includes("stalled")) return "stalled";
+  if (progress.includes("working")) return "working";
+  if (progress.every((state) => state === "finished" || state === "failed"))
+    return progress.includes("failed") ? "failed" : "finished";
+  return "idle";
+}
 
 /** Whether a tool call starts, changes or stops work (reads, lists and navigation do not). */
 export function isTrackedVoiceWork(tool: string, action?: string): boolean {
@@ -252,9 +275,8 @@ export class VoiceWorkLedger {
   private listeners = new Set<() => void>();
   private snapshot: readonly VoiceWorkEntry[] = [];
   private counter = 0;
-  /** Last output marker seen per session, and its value when each row was marked stalled. */
-  private activity = new Map<string, string>();
-  private stallMarks = new Map<string, string>();
+  /** Evidence for this call's own links, retained across partial snapshots and voice reconnects. */
+  private observed = new Map<string, LinkedWork>();
 
   // shortcut: one webview owns the ledger; a second window does not see live changes, upgrade to
   // a storage-event subscription if the overlay window ever starts tools.
@@ -294,6 +316,8 @@ export class VoiceWorkLedger {
   }
   private commit() {
     this.list = this.prune(this.list);
+    const retained = new Set(this.list.map((entry) => entry.id));
+    for (const id of this.observed.keys()) if (!retained.has(id)) this.observed.delete(id);
     this.snapshot = [...this.list];
     try {
       this.storage.save(this.list);
@@ -370,8 +394,13 @@ export class VoiceWorkLedger {
     }
     const sessionIds = merge(entry.sessionIds, found.sessionIds);
     const jobIds = merge(entry.jobIds, found.jobIds);
+    // Retrying a partial batch can add work after every previously accepted job ended.
+    const expanded =
+      (entry.progress === "finished" || entry.progress === "failed") &&
+      jobIds.length > entry.jobIds.length;
     const settled: VoiceWorkEntry = {
       ...entry,
+      ...(expanded ? { progress: "working" as const } : {}),
       status: next,
       settledAt: this.now(),
       sessionIds,
@@ -411,7 +440,7 @@ export class VoiceWorkLedger {
         entry.fingerprint === print &&
         (request === undefined || entry.request === request) &&
         (entry.status === "running" ||
-          (entry.status === "done" &&
+          ((entry.status === "done" || entry.status === "uncertain") &&
             elapsedSince(entry.settledAt ?? entry.startedAt, now) <=
               VOICE_WORK_DUPLICATE_WINDOW_MS)),
     );
@@ -422,13 +451,6 @@ export class VoiceWorkLedger {
     const jobs = new Map(state.jobs.map((item) => [item.id, item]));
     const reported: VoiceWorkEntry[] = [];
     let changed = false;
-    for (const session of state.sessions)
-      if (session.activity !== undefined) this.activity.set(session.id, session.activity);
-    const recovered = (entry: VoiceWorkEntry) =>
-      entry.sessionIds.some((id) => {
-        const seen = this.activity.get(id);
-        return seen !== undefined && seen !== (this.stallMarks.get(entry.id) ?? "");
-      });
     this.list = this.list.map((entry) => {
       if (entry.status !== "done" || entry.progress === "finished" || entry.progress === "failed")
         return entry;
@@ -439,51 +461,47 @@ export class VoiceWorkLedger {
         changed = true;
         return { ...entry, progress: "finished" };
       }
-      const linked = [
-        ...entry.sessionIds.flatMap((id) => sessions.get(id) ?? []),
-        ...entry.jobIds.flatMap((id) => jobs.get(id) ?? []),
-      ];
-      if (!linked.length) return entry;
-      let working = false;
-      let failed = false;
-      let waiting = false;
-      let jobDone = false;
+      if (
+        !entry.sessionIds.some((id) => sessions.has(id)) &&
+        !entry.jobIds.some((id) => jobs.has(id))
+      )
+        return entry;
+      const links = this.observations(entry);
       let title = entry.title;
       for (const id of entry.sessionIds) {
         const session = sessions.get(id);
         if (!session) continue;
         title ??= text(session.title);
-        if (session.needsInput) waiting = true;
-        if (session.busy) working = true;
-        else if (session.failed) failed = true;
+        const previous = links.sessions.get(id);
+        const activity = session.activity ?? previous?.activity;
+        let progress: VoiceWorkProgress;
+        if (session.needsInput) progress = "waiting";
+        else if (session.busy)
+          progress =
+            previous?.progress === "stalled" && activity === previous.activity
+              ? "stalled"
+              : "working";
+        else if (session.failed || previous?.progress === "failed") progress = "failed";
+        else progress = previous && previous.progress !== "idle" ? "finished" : "idle";
+        links.sessions.set(id, { progress, activity });
       }
       for (const id of entry.jobIds) {
         const job = jobs.get(id);
         if (!job) continue;
         title ??= text(job.title);
-        if (!TERMINAL_JOB.has(job.status)) working = true;
-        else if (job.status === "done") jobDone = true;
-        else failed = true;
+        links.jobs.set(id, jobProgress(job.status));
       }
-      const progress: VoiceWorkProgress = waiting
-        ? "waiting"
-        : working
-          ? // A Host-reported stall holds until the work ends or the session shows new activity.
-            entry.progress === "stalled" && !recovered(entry)
-            ? "stalled"
-            : "working"
-          : failed
-            ? "failed"
-            : entry.progress === "working" ||
-                entry.progress === "waiting" ||
-                entry.progress === "stalled" ||
-                jobDone
-              ? "finished"
-              : "idle";
+      const progress = linkedProgress(entry, links);
+      // Keep each job's result until commit prunes the batch. A later receipt can add siblings.
+      if (!entry.jobIds.length && (progress === "finished" || progress === "failed"))
+        this.observed.delete(entry.id);
       if (progress === entry.progress && title === entry.title) return entry;
       changed = true;
       const next = { ...entry, progress, ...(title ? { title } : {}) };
-      if (progress === "finished" || progress === "failed" || progress === "waiting")
+      if (
+        progress !== entry.progress &&
+        (progress === "finished" || progress === "failed" || progress === "waiting")
+      )
         reported.push(next);
       return next;
     });
@@ -491,17 +509,36 @@ export class VoiceWorkLedger {
     return reported;
   }
 
+  private observations(entry: VoiceWorkEntry): LinkedWork {
+    const known = this.observed.get(entry.id);
+    if (known) return known;
+    const links: LinkedWork = { sessions: new Map(), jobs: new Map() };
+    // Old rows only stored aggregate progress. It establishes history for a single session.
+    if (entry.sessionIds.length === 1 && !entry.jobIds.length && entry.progress)
+      links.sessions.set(entry.sessionIds[0]!, { progress: entry.progress });
+    this.observed.set(entry.id, links);
+    return links;
+  }
+
   /** The Host reported a followed session stalled: its running rows say so until it ends. */
   markStalled(sessionId: string) {
     let changed = false;
     this.list = this.list.map((entry) => {
-      const open =
-        entry.progress === undefined || entry.progress === "idle" || entry.progress === "working";
-      if (entry.status !== "done" || !open || !entry.sessionIds.includes(sessionId)) return entry;
+      if (
+        entry.status !== "done" ||
+        entry.progress === "finished" ||
+        entry.progress === "failed" ||
+        !entry.sessionIds.includes(sessionId)
+      )
+        return entry;
+      const links = this.observations(entry);
+      const session = links.sessions.get(sessionId);
+      if (session && session.progress !== "idle" && session.progress !== "working") return entry;
+      links.sessions.set(sessionId, { ...session, progress: "stalled" });
+      const progress = linkedProgress(entry, links);
+      if (progress === entry.progress) return entry;
       changed = true;
-      // Remember the session's output marker, so any later output clears the stall.
-      this.stallMarks.set(entry.id, this.activity.get(sessionId) ?? "");
-      return { ...entry, progress: "stalled" };
+      return { ...entry, progress };
     });
     if (changed) this.commit();
   }
@@ -510,10 +547,21 @@ export class VoiceWorkLedger {
   clearStalled(sessionId: string) {
     let changed = false;
     this.list = this.list.map((entry) => {
-      if (entry.progress !== "stalled" || !entry.sessionIds.includes(sessionId)) return entry;
+      if (
+        entry.status !== "done" ||
+        entry.progress === "finished" ||
+        entry.progress === "failed" ||
+        !entry.sessionIds.includes(sessionId)
+      )
+        return entry;
+      const links = this.observations(entry);
+      const session = links.sessions.get(sessionId);
+      if (session?.progress !== "stalled") return entry;
+      links.sessions.set(sessionId, { ...session, progress: "working" });
+      const progress = linkedProgress(entry, links);
+      if (progress === entry.progress) return entry;
       changed = true;
-      this.stallMarks.delete(entry.id);
-      return { ...entry, progress: "working" };
+      return { ...entry, progress };
     });
     if (changed) this.commit();
   }

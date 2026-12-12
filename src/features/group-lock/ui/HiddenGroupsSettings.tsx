@@ -100,7 +100,7 @@ export function HiddenGroupsSettings({
     >
       {!authorized ? (
         <Row label={t("Group names are concealed")}>
-          <Button className="shrink-0" onClick={() => setPrompt(true)}>
+          <Button size="sm" className="shrink-0" onClick={() => setPrompt(true)}>
             {t("Manage hidden groups…")}
           </Button>
         </Row>
@@ -181,6 +181,7 @@ export function HiddenGroupsSettings({
                 <div className="settings-collection-actions">
                   {privacy.hiddenGroupIds.has(group.id) ? (
                     <Button
+                      size="sm"
                       className="shrink-0"
                       aria-label={t("Show temporarily: {p0}", { p0: group.name })}
                       loading={pendingGroup === group.id && pendingKind === "show"}
@@ -192,6 +193,7 @@ export function HiddenGroupsSettings({
                     </Button>
                   ) : (
                     <Button
+                      size="sm"
                       className="shrink-0"
                       aria-label={t("Hide again: {p0}", { p0: group.name })}
                       loading={pendingGroup === group.id && pendingKind === "hide"}
@@ -203,6 +205,7 @@ export function HiddenGroupsSettings({
                     </Button>
                   )}
                   <Button
+                    size="sm"
                     className="shrink-0"
                     aria-label={t("Make visible: {p0}", { p0: group.name })}
                     loading={pendingGroup === group.id && pendingKind === "visible"}
@@ -255,7 +258,7 @@ export function HiddenGroupsSettings({
       ) : null}
       {authorized && privacy.hasPassword ? (
         <div className="privacy-hidden-footer">
-          <Button className="shrink-0" onClick={closeHiddenGroups}>
+          <Button size="sm" className="shrink-0" onClick={closeHiddenGroups}>
             {t("Conceal group names")}
           </Button>
         </div>

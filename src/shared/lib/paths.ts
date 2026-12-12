@@ -435,10 +435,17 @@ export function prettyParent(path: string): string {
   return readablePath(parentPath(path));
 }
 
+/** Strip a file-URI leading slash before a Windows drive letter (`/G:/...` -> `G:/...`). */
+function stripLeadingDriveSlash(path: string): string {
+  const remote = /^(remote:\/\/[^/]+\/)(.*)$/.exec(path);
+  if (remote) return remote[1] + remote[2].replace(/^\/([A-Za-z]:[\\/])/, "$1");
+  return path.replace(/^\/([A-Za-z]:[\\/])/, "$1");
+}
+
 /** Path relative to cwd when it lives under the project, otherwise unchanged. */
 export function displayPath(path: string, cwd?: string): string {
-  const normalized = trimSlash(path);
-  const base = cwd ? trimSlash(cwd) : undefined;
+  const normalized = trimSlash(stripLeadingDriveSlash(path));
+  const base = cwd ? trimSlash(stripLeadingDriveSlash(cwd)) : undefined;
   if (base && base !== "~") {
     const key = pathKey(normalized);
     const baseKey = pathKey(base);

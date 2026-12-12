@@ -2,7 +2,6 @@ import { AddProjectButton, AddProjectSplitButton } from "./AddProjectButton";
 import { actionContentAttributes } from "../../shared/ui/ActionHost";
 import { Divider } from "../../shared/ui/Divider";
 import { Text } from "../../shared/ui/Text";
-import { ListRow } from "../../shared/ui/ListRow";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { Badge } from "../../shared/ui/Badge";
 import { StatusDot } from "../../shared/ui/StatusDot";
@@ -32,6 +31,8 @@ import {
   AlertCircle,
   BellOff,
   Check,
+  CheckCheck,
+  CheckList,
   FolderPlus,
   FolderTree,
   GitBranch,
@@ -42,11 +43,12 @@ import {
   StandaloneChat,
   Pin,
   PinOff,
-  Plus,
   CircleAlert,
   Clock,
   FileDiff,
   Server,
+  Trash2,
+  X,
 } from "../../shared/ui/icons";
 import {
   Fragment,
@@ -138,6 +140,8 @@ import {
   type RemoteOnlyProject,
 } from "../../features/sync/model/syncProjects";
 import { useProjectIdForPath } from "../../features/sync/hooks/useProjectIdForPath";
+import { publishMonogramRailOrder } from "../../features/projects/model/projectMonogram";
+import { railMonogramPeers } from "../../features/projects/model/projectMonogramRailOrder";
 import { ExplorerMenu } from "../../features/files/ui/ExplorerMenu";
 import {
   remoteOnlyProjectHint,
@@ -145,9 +149,7 @@ import {
   useRemoteOpenTargets,
 } from "../../features/sync/model/syncRemoteProjects";
 import { LastSessionsSection, type RecentSessionsSource } from "./LastSessionsSection";
-import { SidebarUpdateFooter } from "./SidebarUpdate";
 import { SidebarAccountFooter } from "./SidebarAccountFooter";
-import type { InstalledUpdate } from "../model/updateNotice";
 import type { SettingsSectionId } from "../../features/settings/model/settings";
 import { InboxNotificationMenu } from "./sidebarSurfaces";
 import { useProjectNotificationPreferences } from "../../features/notifications/hooks/useProjectNotificationPreferences";
@@ -283,9 +285,6 @@ type Props = {
   onOpenNotificationSettings?: (projectPath?: string) => void;
   onSelectSettingsSection?: (section: SettingsSectionId) => void;
   onCloseSettings?: () => void;
-  updateNotice?: InstalledUpdate | null;
-  onOpenWhatsNew?: (version: string) => void;
-  onDismissUpdate?: () => void;
 };
 
 export function ProjectRail({
@@ -334,9 +333,6 @@ export function ProjectRail({
   onOpenNotificationSettings,
   onSelectSettingsSection,
   onCloseSettings,
-  updateNotice = null,
-  onOpenWhatsNew,
-  onDismissUpdate,
 }: Props) {
   const openAccountSettings =
     onOpenSettings && onSelectSettingsSection
@@ -658,6 +654,23 @@ export function ProjectRail({
     sections,
     workspaceRootKeys,
   ]);
+  const projectIdForMonograms = useProjectIdForPath();
+  const monogramRailPeers = railMonogramPeers({
+    pinned: pinnedProjects,
+    groups: groupedProjectSections.grouped,
+    ungrouped: groupedProjectSections.ungrouped,
+    projectPeer: (path) => ({
+      name: resolveTabGroupLabel(projectKey(path), groupLabels, basename(path)),
+      color: resolveExplicitTabGroupColor(projectKey(path), groupColors, groupCustomColors),
+    }),
+    groupPeer: (group) => ({ name: group.name, color: projectGroupExplicitColor(group) }),
+    projectIdForPath: projectIdForMonograms,
+  });
+  // Publishing skips an unchanged order, so running after every render stays cheap.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the monogram store in step with the order this rail shows
+  useEffect(() => {
+    publishMonogramRailOrder(monogramRailPeers);
+  });
   useEffect(() => {
     // Compute from the committed order, then persist once outside the updater.
     const synced = syncProjectRailOrder(railOrder, allProjects);
@@ -775,7 +788,6 @@ export function ProjectRail({
   if (lastSessionsShown) shownSections.add("last-sessions");
   if (crewsShown) shownSections.add("crews");
   if (pinnedProjects.length > 0) shownSections.add("pinned");
-  if (projectGroups.length > 0) shownSections.add("groups");
   const rail = useRailSections(shownSections);
   const selectionBuckets = {
     pinned: pinnedIds,
@@ -788,13 +800,11 @@ export function ProjectRail({
     ...new Map(
       rail.order
         .flatMap((id) =>
-          id === "groups"
-            ? selectionBuckets.groups.flat()
-            : id === "pinned"
-              ? pinnedIds
-              : id === "projects"
-                ? projectIds
-                : [],
+          id === "pinned"
+            ? pinnedIds
+            : id === "projects"
+              ? [...selectionBuckets.groups.flat(), ...projectIds]
+              : [],
         )
         .filter(
           (path) =>
@@ -912,8 +922,6 @@ export function ProjectRail({
     </ProjectGroupSection>
   );
   // Destructured: the compiler treats a direct `.setRef` read as a ref access during render.
-  const groupsDrag = rail.drag("groups");
-  const { setRef: setGroupsSectionRef } = groupsDrag;
   const {
     setRef: setNoProjectSectionRef,
     headerProps: { onKeyDown: onNoProjectKeyDown, ...noProjectHeaderProps },
@@ -955,30 +963,37 @@ export function ProjectRail({
         ref={setNoProjectSectionRef}
         {...noProjectHeaderProps}
         selected={noProjectSelected}
+        tone={noProjectSelected ? "primary" : "secondary"}
+        interactionTone="primary"
         className={`${RAIL_SECTION_BLOCK} ${RAIL_DRAG_HANDLE}`}
+        data-collapsed=""
         data-rail-section-header=""
       >
-        <ListRow
+        <Button
+          variant="item"
+          size="sm"
+          textTone="inherit"
+          motion="none"
+          type="button"
           aria-label={t("Standalone chats")}
           aria-current={noProjectSelected ? "page" : undefined}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
           data-rail-section-primary=""
-          icon={<StandaloneChat className="icon-sm" />}
           onClick={onOpenNoProject}
           onKeyDown={onNoProjectKeyDown}
-          className="min-w-0 flex-1"
+          className="min-w-0 flex-1 @max-[140px]/rail:justify-center"
         >
+          <StandaloneChat className="icon-md shrink-0" aria-hidden="true" />
           <Text
-            size="caption"
+            size="secondary"
             tone="inherit"
             weight="medium"
-            leading="tight"
             truncate
             className="@max-[140px]/rail:hidden"
           >
             {t("Standalone chats")}
           </Text>
-        </ListRow>
+        </Button>
         <span className="contents @max-[140px]/rail:hidden">
           <SectionMenuButton label={t("Standalone chats")} onOpen={openNoProjectSectionMenu} />
         </span>
@@ -1014,32 +1029,6 @@ export function ProjectRail({
           groupMascots={groupMascots}
         />
       ) : null,
-    groups:
-      projectGroups.length > 0 ? (
-        <div
-          ref={setGroupsSectionRef}
-          className={RAIL_SECTION_BLOCK}
-          data-collapsed={rail.collapsed.groups || undefined}
-        >
-          <ProjectSectionHeader
-            label={t("Groups")}
-            drag={groupsDrag}
-            collapsed={rail.collapsed.groups}
-            onToggleCollapsed={() => rail.toggleCollapsed("groups")}
-            onAddGroup={(x, y) => projectMenu.createGroup(x, y)}
-            className="@max-[140px]/rail:hidden"
-          />
-          <div
-            hidden={rail.collapsed.groups}
-            data-reorder-fold-body
-            className={`flex-col gap-0.5 ${rail.collapsed.groups ? "hidden" : "flex"}`}
-          >
-            {groupedProjectSections.grouped
-              .filter((entry) => !entry.parentId)
-              .map((entry, index) => renderProjectGroup(entry, groupSortable, index % 2 === 1))}
-          </div>
-        </div>
-      ) : null,
     crews:
       onOpenCrewSession && cwd && cwd !== "~" ? (
         <CrewRailSection
@@ -1057,6 +1046,24 @@ export function ProjectRail({
         label={t("Projects")}
         collapsed={rail.collapsed.projects}
         onToggleCollapsed={() => rail.toggleCollapsed("projects")}
+        groups={(() => {
+          const topLevelGroups = groupedProjectSections.grouped.filter((entry) => !entry.parentId);
+          return topLevelGroups.length > 0
+            ? topLevelGroups.map((entry, index) =>
+                renderProjectGroup(entry, groupSortable, index % 2 === 1),
+              )
+            : undefined;
+        })()}
+        groupItemCount={groupedProjectSections.grouped.reduce(
+          (total, entry) => total + entry.items.length + entry.remoteItems.length,
+          0,
+        )}
+        groupsWaiting={groupedProjectSections.grouped.some(
+          (entry) =>
+            entry.items.some((item) => waiting.has(pathKey(item.path))) ||
+            entry.remoteItems.some((item) => syncedProjectHasActivity(item, waiting)),
+        )}
+        onAddGroup={(x, y) => projectMenu.createGroup(x, y)}
         items={groupedProjectSections.ungrouped}
         muteStatuses={muteStatuses}
         nameCollisions={nameCollisions}
@@ -1071,7 +1078,6 @@ export function ProjectRail({
             : undefined
         }
         showEmptyStarter={!filterQuery && !hasAnyProject}
-        showInlineAdd={!filterQuery && hasAnyProject}
         onAdd={onOpenProject}
         remoteOnly={groupedProjectSections.ungroupedRemote}
         onOpenSynced={onOpenSyncedProject}
@@ -1225,18 +1231,15 @@ export function ProjectRail({
                         <Divider
                           decorative
                           inset="sm"
-                          className="my-1.5 shrink-0 @max-[140px]/rail:hidden"
+                          className="my-1 shrink-0 @max-[140px]/rail:hidden"
                         />
                       ) : null}
                     </Fragment>
                   );
                 })}
-                {rail.collapsed.projects && !filterQuery ? (
+                {rail.collapsed.projects && !filterQuery && !hasAnyProject ? (
                   <div data-project-collapsed-add="" className="px-2 pt-1 @max-[140px]/rail:hidden">
-                    <AddProjectSplitButton
-                      onOpenFolder={onOpenProject}
-                      prominent={!hasAnyProject}
-                    />
+                    <AddProjectSplitButton onOpenFolder={onOpenProject} prominent />
                   </div>
                 ) : null}
                 {navigator ? <div className="bycoda-rail-status">{liveStatus}</div> : null}
@@ -1262,26 +1265,11 @@ export function ProjectRail({
             <SidebarAccountFooter
               notificationTriggerRef={compactFooter ? undefined : notificationTriggerRef}
               recoveryControl={recoveryControl}
-              updateNotice={
-                <SidebarUpdateFooter
-                  noticesOnly
-                  inlineNotice
-                  update={updateNotice}
-                  onOpenWhatsNew={onOpenWhatsNew}
-                  onDismissUpdate={onDismissUpdate}
-                />
-              }
               onOpenSettings={onOpenSettings}
               onOpenAccountSettings={openAccountSettings}
             />
           </div>
           <div className="hidden @max-[140px]/rail:block">
-            <SidebarUpdateFooter
-              noticesOnly
-              update={updateNotice}
-              onOpenWhatsNew={onOpenWhatsNew}
-              onDismissUpdate={onDismissUpdate}
-            />
             <SidebarAccountFooter
               compact
               notificationTriggerRef={compactFooter ? notificationTriggerRef : undefined}
@@ -1332,9 +1320,12 @@ function ProjectSection({
   muteStatuses,
   nameCollisions,
   focusHint,
+  groups,
+  groupItemCount = 0,
+  groupsWaiting = false,
+  onAddGroup,
   emptyLabel,
   showEmptyStarter = false,
-  showInlineAdd = false,
   onAdd,
   remoteOnly,
   onOpenSynced,
@@ -1363,9 +1354,12 @@ function ProjectSection({
   nameCollisions: ReadonlySet<string>;
   /** Rows show their full detail in the shared keyboard-focus hint (not inside the Projects flyout). */
   focusHint: boolean;
+  groups?: ReactNode;
+  groupItemCount?: number;
+  groupsWaiting?: boolean;
+  onAddGroup?: (x: number, y: number) => void;
   emptyLabel?: string;
   showEmptyStarter?: boolean;
-  showInlineAdd?: boolean;
   onAdd?: () => void;
   remoteOnly?: readonly RemoteOnlyProject[];
   onOpenSynced?: (projectId: string, name: string) => void | Promise<void>;
@@ -1395,10 +1389,11 @@ function ProjectSection({
   const t = useT();
   const { setRef } = drag;
   const waiting = useContext(WaitingProjectsContext);
-  const itemCount = items.length + (remoteOnly?.length ?? 0);
+  const itemCount = items.length + (remoteOnly?.length ?? 0) + groupItemCount;
   const headerWaiting =
     collapsed &&
-    (items.some((item) => waiting.has(pathKey(item.path))) ||
+    (groupsWaiting ||
+      items.some((item) => waiting.has(pathKey(item.path))) ||
       remoteOnly?.some((item) => syncedProjectHasActivity(item, waiting)));
   return (
     <div ref={setRef} className={RAIL_SECTION_BLOCK} data-collapsed={collapsed || undefined}>
@@ -1406,6 +1401,7 @@ function ProjectSection({
         label={label}
         count={collapsed ? itemCount : undefined}
         onAdd={onAdd}
+        onAddGroup={onAddGroup}
         drag={drag}
         collapsed={collapsed}
         waiting={headerWaiting}
@@ -1436,9 +1432,10 @@ function ProjectSection({
               extra={<AddProjectSplitButton onOpenFolder={onAdd} prominent />}
             />
           </Surface>
-        ) : items.length === 0 && emptyLabel ? (
+        ) : items.length === 0 && !groups && emptyLabel ? (
           <EmptyState size="inline" context="list" description={emptyLabel} />
         ) : null}
+        {groups}
         {items.map((item, index) => (
           <ProjectCard
             key={item.path}
@@ -1466,30 +1463,6 @@ function ProjectSection({
         ))}
         {onOpenSynced && remoteOnly ? (
           <RemoteProjectSuggestions projects={remoteOnly} onOpen={onOpenSynced} />
-        ) : null}
-        {showInlineAdd && onAdd ? (
-          <Button
-            variant="item"
-            size="sm"
-            type="button"
-            motion="none"
-            startIcon={<Plus className="icon-sm" strokeWidth={1.75} />}
-            padding={{ inline: "md" }}
-            onClick={onAdd}
-            data-project-inline-add=""
-            className="w-full justify-start @max-[140px]/rail:hidden"
-          >
-            <Text
-              as="span"
-              size="secondary"
-              tone="secondary"
-              weight="medium"
-              leading="tight"
-              truncate
-            >
-              {t("Add project")}
-            </Text>
-          </Button>
         ) : null}
       </div>
     </div>
@@ -1569,14 +1542,31 @@ function RemoteProjectSuggestions({
           x={menu.x}
           y={menu.y}
           items={[
-            { kind: "item", id: "select", label: t("Select") },
-            { kind: "item", id: "all", label: t("Select all") },
-            { kind: "item", id: "clear", label: t("Clear selection"), disabled: !active },
+            {
+              kind: "item",
+              id: "select",
+              label: t("Select"),
+              icon: <CheckList className="icon-sm" strokeWidth={1.5} />,
+            },
+            {
+              kind: "item",
+              id: "all",
+              label: t("Select all"),
+              icon: <CheckCheck className="icon-sm" strokeWidth={1.5} />,
+            },
+            {
+              kind: "item",
+              id: "clear",
+              label: t("Clear selection"),
+              icon: <X className="icon-sm" strokeWidth={1.5} />,
+              disabled: !active,
+            },
             { kind: "sep" },
             {
               kind: "item",
               id: "remove",
               label: t("Remove"),
+              icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
               description: t("Remove from this desktop only"),
             },
           ]}
@@ -1661,9 +1651,9 @@ function RemoteProjectSuggestion({
       >
         <span className="project-rail-leading shrink-0">
           {selected ? (
-            <Check className="icon-md" strokeWidth={1.75} />
+            <Check className="icon-md" strokeWidth={1.5} />
           ) : (
-            <LinkIcon className="icon-md" strokeWidth={1.75} />
+            <LinkIcon className="icon-md" strokeWidth={1.5} />
           )}
         </span>
         <Text
@@ -1739,7 +1729,7 @@ function ProjectSectionHeader({
               }}
               className="shrink-0"
             >
-              <FolderPlus className="icon-sm" strokeWidth={1.75} />
+              <FolderPlus className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
           ) : null}
           {onAdd ? <AddProjectButton onOpenFolder={onAdd} /> : null}
@@ -1921,7 +1911,8 @@ function ProjectGroupSection({
         padding={{ inline: "md" }}
         selected={workspaceSelected}
         hoverReveal
-        tone="primary"
+        tone={workspaceSelected || showBody ? "primary" : "muted"}
+        interactionTone="primary"
         data-group-row
         data-row-stripe={stripeAlt ? "group" : undefined}
         data-project-working={headerWorking || undefined}
@@ -2065,7 +2056,7 @@ function ProjectGroupSection({
                   "grid size-4 shrink-0 place-items-center @max-[140px]/rail:hidden",
                 )}
               >
-                <FolderTree className="icon-xs" strokeWidth={1.75} aria-hidden="true" />
+                <FolderTree className="icon-xs" strokeWidth={1.5} aria-hidden="true" />
               </Text>
             </Tooltip>
           ) : null}
@@ -2081,7 +2072,7 @@ function ProjectGroupSection({
                 tone="warning"
                 className="grid size-4 shrink-0 place-items-center @max-[140px]/rail:hidden"
               >
-                <AlertCircle className="icon-xs" strokeWidth={1.75} aria-hidden="true" />
+                <AlertCircle className="icon-xs" strokeWidth={1.5} aria-hidden="true" />
               </Text>
             </Tooltip>
           ) : null}
@@ -2129,7 +2120,7 @@ function ProjectGroupSection({
                 }}
                 className="shrink-0"
               >
-                <GitBranch className="icon-xs" strokeWidth={1.75} />
+                <GitBranch className="icon-xs" strokeWidth={1.5} />
               </InlineAction>
             ) : null}
             <InlineAction
@@ -2152,9 +2143,9 @@ function ProjectGroupSection({
               className="shrink-0"
             >
               {locked ? (
-                <Lock className="icon-sm" strokeWidth={1.75} />
+                <Lock className="icon-sm" strokeWidth={1.5} />
               ) : (
-                <LockOpen className="icon-sm" strokeWidth={1.75} />
+                <LockOpen className="icon-sm" strokeWidth={1.5} />
               )}
             </InlineAction>
           </div>
@@ -2175,7 +2166,7 @@ function ProjectGroupSection({
             }}
             className="shrink-0"
           >
-            <MoreHorizontal className="icon-md" strokeWidth={1.75} />
+            <MoreHorizontal className="icon-md" strokeWidth={1.5} />
           </InlineAction>
         </div>
         {overviewOpen && !locked && !workspaceRoot ? (
@@ -2277,7 +2268,7 @@ function ProjectWaitingMark() {
   const t = useT();
   return (
     <span data-project-waiting-indicator role="img" aria-label={t("Waiting")} className="shrink-0">
-      <Clock aria-hidden className="icon-sm text-(--color-active)" strokeWidth={1.75} />
+      <Clock aria-hidden className="icon-sm text-(--color-active)" strokeWidth={1.5} />
     </span>
   );
 }
@@ -2429,7 +2420,8 @@ function ProjectCard({
       ref={(el) => sortable.setItemRef(item.path, el)}
       selected={selected || multiSelected}
       hoverReveal
-      tone="primary"
+      tone={selected || multiSelected ? "primary" : "muted"}
+      interactionTone="primary"
       data-project-path={item.path}
       ground={railBackgroundColor(headerBackground)}
       data-project-working={busy || undefined}
@@ -2532,7 +2524,7 @@ function ProjectCard({
                 remote ? (
                   <Server
                     className="icon-xs shrink-0 self-start mt-0.5"
-                    strokeWidth={1.75}
+                    strokeWidth={1.5}
                     aria-hidden="true"
                   />
                 ) : (
@@ -2631,7 +2623,7 @@ function ProjectCard({
               ) : null}
               {waiting ? (
                 <Badge size="sm" tone="accent" appearance="subtle">
-                  <Clock aria-hidden className="icon-sm" strokeWidth={1.75} />
+                  <Clock aria-hidden className="icon-sm" strokeWidth={1.5} />
                   {t("Waiting")}
                 </Badge>
               ) : null}
@@ -2728,7 +2720,7 @@ function ProjectCard({
               tone="warning"
               className="grid size-4 shrink-0 place-items-center @max-[140px]/rail:hidden"
             >
-              <BellOff className="icon-sm" strokeWidth={1.75} aria-hidden="true" />
+              <BellOff className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
             </Text>
           ) : null}
           {change ? (
@@ -2769,7 +2761,7 @@ function ProjectCard({
             }}
             className="absolute end-2 [inset-block-start:50%] -translate-y-1/2 @max-[140px]/rail:hidden!"
           >
-            <MoreHorizontal className="icon-md" strokeWidth={1.75} />
+            <MoreHorizontal className="icon-md" strokeWidth={1.5} />
           </InlineAction>
           {onTogglePin ? (
             <InlineAction
@@ -2789,9 +2781,9 @@ function ProjectCard({
               className="absolute start-2.5 [inset-block-start:50%] -translate-y-1/2 @max-[140px]/rail:hidden!"
             >
               {pinned ? (
-                <PinOff className="icon-sm" strokeWidth={1.75} />
+                <PinOff className="icon-sm" strokeWidth={1.5} />
               ) : (
-                <Pin className="icon-sm" strokeWidth={1.75} />
+                <Pin className="icon-sm" strokeWidth={1.5} />
               )}
             </InlineAction>
           ) : null}
@@ -2849,9 +2841,9 @@ function CompactLiveAgents({
             state === "retrying" ||
             state === "failed",
         ) ? (
-          <CircleAlert aria-hidden className="icon-sm" tone="warning" strokeWidth={1.75} />
+          <CircleAlert aria-hidden className="icon-sm" tone="warning" strokeWidth={1.5} />
         ) : (
-          <Clock aria-hidden className="icon-sm" strokeWidth={1.75} />
+          <Clock aria-hidden className="icon-sm" strokeWidth={1.5} />
         )}
       </Button>
       <div
@@ -2937,7 +2929,7 @@ function ProjectGitChangeMark({ change }: { change: ProjectGitChange }) {
         tone="secondary"
         className="items-center gap-0.5"
       >
-        <FileDiff className="icon-xs shrink-0" strokeWidth={1.75} />
+        <FileDiff className="icon-xs shrink-0" strokeWidth={1.5} />
         {change.files > 0 ? (
           <Badge data-git-count="" variant="count" size="xs">
             {projectGitCountLabel(change.files)}

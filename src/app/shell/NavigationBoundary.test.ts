@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setLanguagePreference } from "../../shared/i18n";
 import { lazySurface } from "../../shared/ui/lazySurface";
 import { NavigationBoundary } from "./NavigationBoundary";
+import { ToolNavigationContext } from "./ToolNavigation";
 
 vi.mock("./WindowControls", () => ({ WindowControls: () => null }));
 
@@ -22,6 +23,32 @@ afterEach(async () => {
   container.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("keeps the grouped tool switcher available while a detached tool loads", async () => {
+  const Pending = lazySurface<object>(() => new Promise(() => {}), { suspense: false });
+  const onSelect = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(
+        ToolNavigationContext.Provider,
+        {
+          value: { active: "inbox", grouped: true, cwd: "", notesEnabled: true, onSelect },
+        },
+        createElement(NavigationBoundary, {
+          name: "Inbox",
+          onBack: vi.fn(),
+          children: createElement(Pending),
+        }),
+      ),
+    ),
+  );
+  const notes = [...container.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (tab) => tab.textContent === "Notes",
+  );
+  expect(notes).toBeTruthy();
+  await act(async () => notes!.click());
+  expect(onSelect).toHaveBeenCalledWith("notes");
 });
 
 it.each([true, false])(
@@ -105,6 +132,7 @@ it("explains a slow load and clears its timer when the page arrives", async () =
   expect(container.textContent).not.toContain("taking longer to load");
   await act(async () => vi.advanceTimersByTime(3_000));
   const card = container.querySelector("[data-loading-card]")!;
+  expect(card.querySelector("[data-content]")).toBeNull();
   expect(card.textContent).toContain("taking longer to load");
   const back = [...container.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Back to workspace"),

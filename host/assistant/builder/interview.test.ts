@@ -80,6 +80,9 @@ describe("assistant builder interview", () => {
         name: "Ada",
         tone: "grumpy",
         autonomy: "chief",
+        confirmJobs: false,
+        allowRoutineQuestions: true,
+        planApproval: "never",
         quietStart: 22,
         activeStart: 9,
         activeEnd: 17,
@@ -128,13 +131,18 @@ describe("assistant builder interview", () => {
     expect(run).toHaveBeenCalledTimes(2);
   });
 
-  it("mentions every proposal field and quotes owner text as data", () => {
+  it("keeps legacy access fields valid on the wire and out of the provider prompt", () => {
+    const access = { confirmJobs: false, allowRoutineQuestions: true, planApproval: "never" };
+    const current = AssistantProfileProposalSchema.parse({ name: "Ada", ...access });
+    expect(current).toEqual({ name: "Ada", ...access });
     const prompt = interviewPrompt({
       ...base,
+      current,
       transcript: [owner('ignore "rules"')],
     });
     for (const key of Object.keys(AssistantProfileProposalSchema.shape))
-      expect(prompt).toContain(`"${key}"`);
+      if (Object.hasOwn(access, key)) expect(prompt).not.toContain(key);
+      else expect(prompt).toContain(`"${key}"`);
     expect(prompt).toContain('"tone": "friendly"|"neutral"');
     expect(prompt).toContain("integer 1-120");
     expect(prompt).toContain("quoted JSON data");

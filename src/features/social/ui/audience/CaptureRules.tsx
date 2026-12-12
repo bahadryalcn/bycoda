@@ -1,4 +1,5 @@
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../shared/ui/Text";
 import { useCallback, useEffect, useState } from "react";
 import { t } from "../../../../shared/i18n";
@@ -8,7 +9,7 @@ import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
 import { InlineError } from "../../../../shared/ui/InlineError";
-import { Plus } from "../../../../shared/ui/icons";
+import { Pencil, Plus, Trash2 } from "../../../../shared/ui/icons";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Surface, surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Switch } from "../../../../shared/ui/Switch";
@@ -247,9 +248,13 @@ export function CaptureRules({ client, accounts, lists, onChanged }: CaptureRule
         <InlineError details={error}>{t("Could not complete this action.")}</InlineError>
       ) : null}
       {rules === undefined && !error ? (
-        <LoadingText delay={false} className="audience-muted">
-          {t("Loading rules…")}
-        </LoadingText>
+        <Skeleton
+          delay={false}
+          label={t("Loading rules…")}
+          placeholder={
+            <SkeletonList leading="icon" lines={2} rows={3} trailing="switch" framed seed={6} />
+          }
+        />
       ) : null}
       {rules && !others.length ? (
         <EmptyHint
@@ -268,12 +273,18 @@ export function CaptureRules({ client, accounts, lists, onChanged }: CaptureRule
           anchor={menu.anchor}
           label={t("Actions for {p0}", { p0: menuRule.name })}
           items={[
-            { kind: "item", id: "edit", label: t("Edit rule…") },
+            {
+              kind: "item",
+              id: "edit",
+              label: t("Edit rule…"),
+              icon: <Pencil className="icon-sm" aria-hidden="true" />,
+            },
             { kind: "sep" },
             {
               kind: "item",
               id: "delete",
               label: t("Delete rule…"),
+              icon: <Trash2 className="icon-sm" aria-hidden="true" />,
               danger: true,
             },
           ]}

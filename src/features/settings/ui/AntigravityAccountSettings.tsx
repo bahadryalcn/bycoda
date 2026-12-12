@@ -9,7 +9,6 @@ import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { t, useLocale } from "../../../shared/i18n";
-import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import {
   useContext,
   useEffect,
@@ -118,15 +117,6 @@ export function AntigravityAccountSettings({ embedded = false }: { embedded?: bo
                   {"agy"}
                 </Code>,
               ],
-            )}
-          </p>
-          <p>
-            {withSlots(
-              t(
-                "{p0} uses the shared Antigravity CLI account on this computer. Separate named Antigravity accounts cannot currently be added here. To change the shared account, run {p1} inside agy and complete sign-in again. This affects other Antigravity sessions on the same computer.",
-                SLOT_PASSTHROUGH,
-              ),
-              [PRODUCT_IDENTITY.displayName, <Code key="logout">{"/logout"}</Code>],
             )}
           </p>
           <p>

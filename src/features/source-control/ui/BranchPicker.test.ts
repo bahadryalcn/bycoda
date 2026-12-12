@@ -153,9 +153,8 @@ it("asks for a branch name before creating from the fixed action", async () => {
   )!;
   const list = picker.querySelector('[role="listbox"][aria-label="Branches"]')!;
   expect(list.contains(create)).toBe(false);
-  expect(create.parentElement?.getAttribute("data-surface-frame")).toBe("pane");
-  expect(create.parentElement?.getAttribute("data-surface-edge")).toBe("top");
-  expect(create.parentElement?.className).toContain("shrink-0");
+  expect(create.parentElement?.hasAttribute("data-picker-footer")).toBe(true);
+  expect(create.parentElement?.getAttribute("data-layout")).toBe("column");
   expect(create.parentElement).toBe(picker.lastElementChild);
   expect(create.getAttribute("data-button-variant")).toBe("item");
 
@@ -257,8 +256,8 @@ it("updates the branch creation row with the entered name", async () => {
       "Create and checkout feature/picker",
   );
   expect(create).not.toBeUndefined();
-  expect(create?.parentElement?.getAttribute("data-surface-frame")).toBe("pane");
-  expect(create?.parentElement?.getAttribute("data-surface-edge")).toBe("top");
+  expect(create?.parentElement?.hasAttribute("data-picker-footer")).toBe(true);
+  expect(create?.parentElement?.getAttribute("data-layout")).toBe("column");
 });
 
 it("checks out the highlighted matching branch when Enter is pressed", async () => {

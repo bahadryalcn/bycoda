@@ -70,8 +70,8 @@ it("publishes servers independently, retains offline answers and discards change
     return { sprints: [{ id: "same", name: "Local sprint" }] };
   });
   let current!: ReturnType<typeof useSprintCatalog>;
-  function Probe({ machines }: { machines: RemoteMachine[] }) {
-    const catalog = useSprintCatalog(machines);
+  function Probe({ machines, owner }: { machines: RemoteMachine[]; owner?: string }) {
+    const catalog = useSprintCatalog(machines, owner);
     useLayoutEffect(() => {
       current = catalog;
     });
@@ -80,9 +80,16 @@ it("publishes servers independently, retains offline answers and discards change
   const container = document.createElement("div");
   const root = createRoot(container);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const render = (machines: RemoteMachine[]) =>
-    root.render(createElement(QueryClientProvider, { client }, createElement(Probe, { machines })));
+  const render = (machines: RemoteMachine[], owner?: string) =>
+    root.render(
+      createElement(QueryClientProvider, { client }, createElement(Probe, { machines, owner })),
+    );
   try {
+    mocks.request.mockClear();
+    await act(async () => render([local, remote], local.environmentId));
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(mocks.request.mock.calls.map(([id]) => id)).toEqual(["remote"]);
+    // If the planning board loses its answer the catalog can read that Host again.
     await act(async () => render([local, remote]));
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(current.sources.map((source) => source.machine.name)).toEqual(["PC"]);

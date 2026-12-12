@@ -88,6 +88,21 @@ describe("launchSessionRun intent", () => {
     return { sends, engine, store };
   };
 
+  it("delivers saved visual references with the actual provider turn", async () => {
+    const { store, engine, sends } = fakeEngine();
+    const attachments = [
+      {
+        id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+        name: "target.png",
+        kind: "image" as const,
+        mimeType: "image/png",
+        size: 128,
+      },
+    ];
+    await launchSessionRun(store, engine as never, { ...spec, attachments });
+    expect(sends).toMatchObject([{ type: "send", text: spec.prompt, attachments }]);
+  });
+
   it("passes intent to the send command only when it is set", async () => {
     const withIntent = fakeEngine();
     await launchSessionRun(withIntent.store, withIntent.engine as never, {

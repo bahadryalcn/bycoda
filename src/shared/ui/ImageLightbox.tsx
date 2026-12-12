@@ -224,7 +224,7 @@ export function ImageLightbox({
                 aria-keyshortcuts="Escape"
                 onClick={onClose}
               >
-                <X className="icon-sm" strokeWidth={1.75} />
+                <X className="icon-sm" strokeWidth={1.5} />
               </MediaToolbarButton>
             </MediaToolbar>
           </div>

@@ -61,6 +61,7 @@ export function TargetChips({
         <TargetChip
           {...project}
           disabled={disabled}
+          menuWidth={420}
           label={t("Project")}
           placeholder={t("Choose project")}
           icon={<Folder className="icon-xs" aria-hidden />}
@@ -82,7 +83,14 @@ function TargetChip({
   placeholder,
   icon,
   disabled,
-}: TargetChoice & { label: string; placeholder?: string; icon: ReactNode; disabled?: boolean }) {
+  menuWidth,
+}: TargetChoice & {
+  label: string;
+  placeholder?: string;
+  icon: ReactNode;
+  disabled?: boolean;
+  menuWidth?: number;
+}) {
   const selected = options.find((option) => option.value === value)?.label ?? currentLabel;
   if (!onChange) {
     return (
@@ -98,6 +106,7 @@ function TargetChip({
   return (
     <SearchableSelect
       hideLabel
+      menuWidth={menuWidth}
       label={label}
       placeholder={placeholder}
       disabled={disabled}

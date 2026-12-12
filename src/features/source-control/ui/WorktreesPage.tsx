@@ -164,7 +164,7 @@ export function WorktreesPage({
                 disabled={!data}
                 disabledReason={data ? undefined : t("Loading worktrees…")}
                 onClick={() => setCreating(true)}
-                startIcon={<Plus className="icon-xs" />}
+                startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
               >
                 {t("Create worktree")}
               </Button>
@@ -208,7 +208,7 @@ export function WorktreesPage({
                   }
                 }}
               >
-                <RefreshCw className="icon-sm" />
+                <RefreshCw className="icon-sm" strokeWidth={1.5} />
               </Button>
             </>
           )}
@@ -218,7 +218,7 @@ export function WorktreesPage({
         <Text
           as="p"
           size="caption"
-          tone="secondary"
+          tone="muted"
           leading="inherit"
           id="setting-worktree-location"
           data-setting-id="worktree-location"
@@ -228,7 +228,7 @@ export function WorktreesPage({
         </Text>
       )}
       {remoteProject && !remoteRemovalAvailable && !machineHidden && (
-        <Text as="p" size="inherit" tone="secondary">
+        <Text as="p" size="caption" tone="muted" leading="inherit">
           {remoteLifecycleNotice}
         </Text>
       )}
@@ -255,6 +255,8 @@ export function WorktreesPage({
           }}
           renderHeader={renderHeader}
           liveSessions={liveSessions}
+          hasAnyWorktrees={worktrees.length > 0 || Boolean(loadError) || (!data && !loadError)}
+          unmanagedCount={worktrees.length}
           hasWorktreeMatches={(query) =>
             !data ||
             managedStatus !== "ready" ||

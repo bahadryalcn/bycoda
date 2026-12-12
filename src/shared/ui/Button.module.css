@@ -289,10 +289,10 @@
   pointer-events: none;
 }
 .iconOnly > .badge {
-  /* Pin the end edge to the icon corner. The inset starts inside the 1px button border. */
-  inset-block-start: auto;
-  inset-block-end: calc(50% + var(--button-icon-size) / 2);
-  inset-inline-end: max(-1px, calc(50% - var(--button-icon-size) / 2 - 0.75rem));
+  /* Sit cleanly inside the button's top-end corner so title-bar and rail bounds never clip it. */
+  inset-block-start: 1px;
+  inset-block-end: auto;
+  inset-inline-end: 0;
 }
 .trailing {
   display: inline-flex;
@@ -481,6 +481,26 @@
   ) {
   color: var(--text-secondary);
 }
+/* Resting icon-only ghost chrome and unselected tabs stay quiet until hovered, focused, expanded or selected. */
+.control[data-button-tone="neutral"]:is(
+    .iconOnly[data-button-hierarchy="ghost"],
+    [data-button-hierarchy="tab"]
+  ):not(
+    :hover,
+    :focus-visible,
+    [data-button-selected],
+    [aria-expanded="true"],
+    :disabled,
+    [aria-disabled="true"]
+  ) {
+  color: var(--ui-text-muted);
+}
+.control[data-button-tone="neutral"]:is(
+    .iconOnly[data-button-hierarchy="ghost"],
+    [data-button-hierarchy="tab"]
+  ):focus-visible:not(:disabled, [aria-disabled="true"]) {
+  color: var(--foreground);
+}
 /* Inside an assistant reply a neutral quiet button reads the chrome ink role. */
 :global([data-transcript-reply])
   .control[data-button-tone="neutral"]:is(
@@ -550,7 +570,7 @@
   background: var(--ui-surface-selected);
   color: var(--foreground);
   border-color: transparent;
-  font-weight: 500;
+  font-weight: 600;
 }
 
 /* Sortable tab wrappers expose their lifted state without replacing the shared palette. */
@@ -757,6 +777,10 @@
   --button-subtle: transparent;
   --accent-subtle: transparent;
   --ui-surface-selected: transparent;
+}
+:global([data-action-host][data-tone]) > .control:not(.inset)[data-tone="inherit"],
+.control[data-action-primary][data-tone="inherit"] {
+  color: inherit;
 }
 
 /* Arc controls answer a press with a 2% scale, which reduced motion removes.

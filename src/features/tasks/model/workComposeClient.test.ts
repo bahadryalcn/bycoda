@@ -50,6 +50,32 @@ beforeEach(() => {
   vi.mocked(machineCapabilities).mockResolvedValue([WORK_COMPOSE_CAPABILITY]);
 });
 
+it("uploads an epic's image to the executing Host and sends only its reference", async () => {
+  const image = {
+    id: crypto.randomUUID(),
+    name: "shot.png",
+    mimeType: "image/png",
+    size: 3,
+    kind: "image" as const,
+  };
+  const draft = {
+    ...planDraft(),
+    attachments: [{ ...image, data: "YWJj", path: "G:/private/shot.png" }],
+  };
+  await expect(composeWork([local], draft)).rejects.toThrow(/Host/);
+  expect(remoteRequest).not.toHaveBeenCalled();
+  vi.mocked(machineCapabilities).mockResolvedValue([WORK_COMPOSE_CAPABILITY, "workAttachments"]);
+  vi.mocked(remoteRequest).mockImplementation(async (_, method) =>
+    method === "attachments.upload" ? { offset: 3 } : { kind: "goal", id: "work-1" },
+  );
+  await composeWork([local], draft);
+  expect(calls("attachments.upload")[0]?.[0]).toBe(local.id);
+  const payload = calls("work.compose")[0]?.[2];
+  expect(payload).toMatchObject({ draft: { attachments: [image] } });
+  expect(JSON.stringify(payload)).not.toContain("G:/private");
+  expect(JSON.stringify(payload)).not.toContain("YWJj");
+});
+
 it("sends one work.compose keyed by the draft's receipt", async () => {
   vi.mocked(remoteRequest).mockResolvedValue({ kind: "goal", id: "work-1" });
   const draft = planDraft();

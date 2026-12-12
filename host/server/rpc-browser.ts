@@ -52,15 +52,22 @@ export async function handleBrowserRpc(
       if (request.input.method === "browser.profiles.update") {
         const { action, value } = request.params;
         if (
-          ["startSignIn", "finishSignIn", "cancelSignIn"].includes(String(action)) &&
+          ["startSignIn", "finishSignIn", "cancelSignIn", "openProfileSettings"].includes(
+            String(action),
+          ) &&
           !request.thisComputer
         )
           throw new HostDomainRefusalError(
             "BROWSER_SIGN_IN_DESKTOP_REQUIRED",
             "validation",
             false,
-            "Browser sign-in requires this computer's desktop app.",
+            "Browser profile setup requires this computer's desktop app.",
           );
+        if (action === "openProfileSettings") {
+          await profiles.openProfileSettings(value);
+          request.result = null;
+          break;
+        }
         if (action === "startSignIn") {
           request.result = await profiles.startSignIn(value);
           break;

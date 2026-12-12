@@ -513,7 +513,7 @@ function FolderRow({ name, onOpen, busy }: { name: string; onOpen: () => void; b
   useLocale();
   return (
     <Button type="button" onClick={onOpen} disabled={busy} variant="item" fullWidth>
-      <Folder className="icon-sm shrink-0" tone="muted" strokeWidth={1.75} />
+      <Folder className="icon-sm shrink-0" tone="muted" strokeWidth={1.5} />
       <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
         {name}
       </Text>

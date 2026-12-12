@@ -10,7 +10,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { MoreHorizontal } from "../../shared/ui/icons";
+import { ArrowDown, ArrowUp, MoreHorizontal, RotateCcw } from "../../shared/ui/icons";
 import { ExplorerMenu } from "../../features/files/ui/ExplorerMenu";
 import {
   applyShownSectionOrder,
@@ -38,8 +38,8 @@ export const RAIL_DRAG_HANDLE = "cursor-grab touch-none";
 export const RAIL_SECTION_HEADER =
   "group flex min-h-(--ui-control-height-compact) items-center gap-1 px-2";
 
-/** SectionLabel's caption type, for a section header built from a Button (Recovery). */
-export const RAIL_SECTION_LABEL = "text-ui-caption font-medium text-(--ui-text-secondary)";
+/** SectionLabel's rail header type (14px secondary step), for a section header built from a Button (Recovery). */
+export const RAIL_SECTION_LABEL = "text-ui-secondary font-medium text-(--ui-text-secondary)";
 
 /**
  * The block around one section (header plus body). Two spacing roles live here, not in
@@ -92,6 +92,7 @@ export function RailSectionHeader({
   return (
     <SectionLabel
       variant="rail"
+      size="secondary"
       selected={selected}
       host
       compactRail
@@ -171,7 +172,7 @@ export function SectionMenuButton({
       }}
       className="shrink-0"
     >
-      <MoreHorizontal className="icon-sm" strokeWidth={1.75} />
+      <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
     </InlineAction>
   );
 }
@@ -278,12 +279,14 @@ export function useRailSections(shown: ReadonlySet<RailSectionId>) {
           kind: "item",
           id: "up",
           label: t("Move section up"),
+          icon: <ArrowUp className="icon-sm" strokeWidth={1.5} />,
           disabled: position <= 0,
         },
         {
           kind: "item",
           id: "down",
           label: t("Move section down"),
+          icon: <ArrowDown className="icon-sm" strokeWidth={1.5} />,
           disabled: position < 0 || position >= shownOrder.length - 1,
         },
         { kind: "sep" },
@@ -291,6 +294,7 @@ export function useRailSections(shown: ReadonlySet<RailSectionId>) {
           kind: "item",
           id: "reset",
           label: t("Reset rail order"),
+          icon: <RotateCcw className="icon-sm" strokeWidth={1.5} />,
           disabled: isDefaultRailSectionOrder(order),
         },
       ]}

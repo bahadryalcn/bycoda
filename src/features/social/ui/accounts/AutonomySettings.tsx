@@ -1,7 +1,8 @@
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { TimePicker } from "../../../../shared/ui/TimePicker";
 import { useEffect, useState } from "react";
@@ -156,9 +157,11 @@ export function AutonomySettings({ client, account, disabled, onChanged }: Auton
         {loadProblem ? (
           <InlineError details={loadProblem.details}>{loadProblem.title}</InlineError>
         ) : (
-          <LoadingText delay={false} className="social-muted">
-            {t("Loading…")}
-          </LoadingText>
+          <Skeleton
+            delay={false}
+            label={t("Loading…")}
+            placeholder={<SkeletonList lines={1} rows={4} trailing="control" seed={3} />}
+          />
         )}
       </section>
     );

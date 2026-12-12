@@ -97,7 +97,7 @@ export function FolderRow({
           <CircleAlert
             className="icon-xs"
             tone={issue === "failed" ? "danger" : "warning"}
-            strokeWidth={1.75}
+            strokeWidth={1.5}
           />
         </span>
       ) : !expanded && !busy && done ? (
@@ -105,13 +105,13 @@ export function FolderRow({
       ) : null}
       {draft && !expanded ? (
         <span role="img" aria-label={t("Draft")}>
-          <PenLine className="icon-xs" tone="warning" strokeWidth={1.75} />
+          <PenLine className="icon-xs" tone="warning" strokeWidth={1.5} />
         </span>
       ) : null}
       {showCount ? (
         <span
           data-action-yield={actionCount ? "" : undefined}
-          className={`text-end ${actionCount === 2 ? "pointer-fine:w-10" : actionCount === 1 ? "pointer-fine:w-5" : ""}`}
+          className={`text-end ${actionCount === 2 ? "pointer-fine:min-w-10" : actionCount === 1 ? "pointer-fine:min-w-5" : ""}`}
         >
           {count}
         </span>
@@ -147,9 +147,9 @@ export function FolderRow({
                 className="icon-sm"
               />
             ) : expanded || dropActive ? (
-              <FolderOpen className="icon-sm" strokeWidth={1.75} />
+              <FolderOpen className="icon-sm" strokeWidth={1.5} />
             ) : (
-              <Folder className="icon-sm" strokeWidth={1.75} />
+              <Folder className="icon-sm" strokeWidth={1.5} />
             ))}
         </Text>
       }
@@ -173,14 +173,14 @@ export function FolderRow({
       }}
       size="sm"
       padding={{ inline: "lg", block: "xs" }}
-      className="group relative flex w-full min-w-0 touch-none items-center gap-1.5 text-start"
+      className="group relative flex min-w-0 flex-1 touch-none items-center gap-1.5 text-start"
     >
       <Text
         as="span"
         truncate
         size="secondary"
-        tone="secondary"
-        weight="medium"
+        tone={expanded ? "primary" : "muted"}
+        weight={expanded ? "medium" : "regular"}
         leading="snug"
         {...actionContentAttributes(
           { phase: "always", interactionTone: "primary" },
@@ -194,7 +194,7 @@ export function FolderRow({
   if (!actionCount && !ground) return header;
   const newSessionLabel = t("New session");
   return (
-    <ActionHost className="w-full" ground={ground}>
+    <ActionHost hoverReveal interactionOpen={menuOpen} className="w-full" ground={ground}>
       {header}
       <span data-action-slot="collapse" className="flex shrink-0 items-center pe-2">
         {onNewSession ? (
@@ -207,7 +207,7 @@ export function FolderRow({
             aria-label={`${newSessionLabel}: ${folder.name}`}
             onClick={onNewSession}
           >
-            <Plus className="icon-xs shrink-0" strokeWidth={1.75} />
+            <Plus className="icon-xs shrink-0" strokeWidth={1.5} />
           </InlineAction>
         ) : null}
         {onOpenMenu ? (
@@ -274,7 +274,7 @@ export function FolderRenameRow({
         tone="muted"
         className="relative grid size-4 shrink-0 place-items-center"
       >
-        <FolderOpen className="icon-sm" strokeWidth={1.75} />
+        <FolderOpen className="icon-sm" strokeWidth={1.5} />
       </Text>
       <TextField
         fieldClassName="min-w-0 flex-1"

@@ -1,6 +1,7 @@
 import { errorText } from "../../shared/lib/errors";
 import { Code } from "../../shared/ui/Code";
 import { EmptyState } from "../../shared/ui/EmptyState";
+import { Skeleton, SkeletonBar } from "../../shared/ui/Skeleton";
 import { Surface } from "../../shared/ui/Surface";
 import { Heading } from "../../shared/ui/Heading";
 import { SectionLabel } from "../../shared/ui/SectionLabel";
@@ -873,7 +874,7 @@ function ProjectDevServersPanel({
       <div className="dev-server-actions" role="group" aria-label={t("Actions")}>
         <Button
           variant="primary"
-          startIcon={<Eye />}
+          startIcon={<Eye className="icon-sm" strokeWidth={1.5} aria-hidden />}
           disabled={!endpoint}
           disabledReason={t("No address detected")}
           onClick={() => endpoint && setPreview(endpoint.url)}
@@ -1072,7 +1073,7 @@ function ProjectDevServersPanel({
             disabledReason={waitReason}
             onClick={retryScan}
           >
-            <RefreshCw />
+            <RefreshCw className="icon-sm" strokeWidth={1.5} aria-hidden />
           </Button>
           <Button
             variant="ghost"
@@ -1098,7 +1099,7 @@ function ProjectDevServersPanel({
           </Button>
           {listEmpty ? null : (
             <Button
-              startIcon={<Plus />}
+              startIcon={<Plus className="icon-sm" strokeWidth={1.5} aria-hidden />}
               disabled={disabled}
               disabledReason={waitReason}
               aria-expanded={showStart}
@@ -1152,7 +1153,7 @@ function ProjectDevServersPanel({
       ) : null}
       {notice ? <Alert tone="info">{notice}</Alert> : null}
       {showStart ? (
-        <Surface as="section" variant="card" padding="none">
+        <Surface as="section" variant="card" padding="md">
           <form
             ref={startForm}
             tabIndex={-1}
@@ -1260,7 +1261,23 @@ function ProjectDevServersPanel({
           </Button>
         </Surface>
       ) : null}
-      {scan && scan.servers.length === 0 && !scanError ? (
+      {!scan && scanning && !scanError ? (
+        <Skeleton
+          label={t("Scanning servers…")}
+          placeholder={
+            <div className="dev-server-list">
+              {Array.from({ length: 4 }, (_, index) => (
+                <div key={index} className="dev-server-row-button min-h-(--ui-control-height) px-2">
+                  <SkeletonBar shape="pill" width="3.75rem" height="1.125rem" />
+                  <SkeletonBar width={index % 2 ? "45%" : "60%"} />
+                  <SkeletonBar width="2.75rem" height="0.625rem" />
+                  <SkeletonBar className="dev-server-meta" width="6rem" height="0.625rem" />
+                </div>
+              ))}
+            </div>
+          }
+        />
+      ) : scan && scan.servers.length === 0 && !scanError ? (
         <EmptyState
           context="panel"
           kind="empty"
@@ -1293,7 +1310,10 @@ function ProjectDevServersPanel({
       ) : null}
       {preview ? (
         <section ref={previewPanel} tabIndex={-1} className="dev-server-preview">
-          <Button startIcon={<X />} onClick={() => setPreview(undefined)}>
+          <Button
+            startIcon={<X className="icon-sm" strokeWidth={1.5} aria-hidden />}
+            onClick={() => setPreview(undefined)}
+          >
             {t("Close preview")}
           </Button>
           <BrowserPanel cwd={cwd} initialUrl={preview} />

@@ -65,7 +65,7 @@ function button() {
   )!;
 }
 
-it("opens shared-account setup from Accounts without offering unsupported named profiles", () => {
+it("keeps CLI setup separate from account management", () => {
   act(() => root.render(createElement(AntigravityAccountSettings, { embedded: true })));
   const details = container.querySelector<HTMLDetailsElement>("#setting-antigravity-account")!;
   const setup = details.querySelector<HTMLElement>("summary")!;
@@ -77,8 +77,7 @@ it("opens shared-account setup from Accounts without offering unsupported named 
   });
   expect(details.open).toBe(true);
   const popoverText = helpText();
-  expect(popoverText).toContain("bycoda uses the shared Antigravity CLI account on this computer");
-  expect(popoverText).toContain("/logout");
+  expect(popoverText).not.toContain("cannot currently be added");
   expect(container.textContent).not.toContain("Add account");
   act(() => {
     details.open = false;

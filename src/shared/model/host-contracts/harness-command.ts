@@ -100,7 +100,7 @@ export const HarnessCommandParamsSchema = z.discriminatedUnion("command", [
   z.strictObject({
     command: z.literal("account.credentials.remove"),
     args: z.strictObject({
-      provider: z.enum(["claude", "codex", "grok"]),
+      provider: z.enum(["claude", "codex", "grok", "antigravity"]),
       accountId: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
       credentialsOnly: z.boolean().optional(),
     }),

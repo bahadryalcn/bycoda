@@ -7,12 +7,14 @@ import { saveUsageBudget } from "./usageBudgetStore";
 import type { UsageBudget } from "./usageBudgets";
 
 const mocks = vi.hoisted(() => ({
+  ledger: vi.fn(),
   report: vi.fn(),
   limits: vi.fn(),
   history: vi.fn(),
   locked: false,
   accountCount: 1,
 }));
+vi.mock("../data/usageSources", () => ({ readLocalUsageLedger: mocks.ledger }));
 vi.mock("../../group-lock/model/groupLock", () => ({ isProjectLocked: () => mocks.locked }));
 vi.mock("../../sessions/model/sessionsStore", () => ({ getSessions: () => [] }));
 vi.mock("../../providers/model/providerUsage", () => ({ fetchProviderUsage: mocks.report }));
@@ -165,6 +167,23 @@ it("applies account rules only to the selected provider/account", async () => {
   expect(await checkSendBudgets({ ...session, providerAccountId: "other" })).toEqual({});
 });
 
+it("matches a Pi budget only to its billing source and never to native Claude", async () => {
+  saveUsageBudget({ ...rule, provider: "pi-anthropic", metric: "accountPercent", capacity: 100 });
+  mocks.limits.mockResolvedValue({
+    ...idleRateLimits("claude"),
+    status: "ok",
+    updatedAt: Date.now(),
+    weekly: { usedPercent: 50, windowMinutes: 10080, resetsAt: null },
+  });
+  expect(
+    await checkSendBudgets({ ...session, harness: "pi", model: "pi:anthropic/claude-sonnet-4-6" }),
+  ).toEqual({ exceeded: { label: "App" } });
+  expect(await checkSendBudgets({ ...session, harness: "claude" })).toEqual({});
+  expect(
+    await checkSendBudgets({ ...session, harness: "pi", model: "pi:openai-codex/gpt-5" }),
+  ).toEqual({});
+  expect(mocks.limits).toHaveBeenCalledTimes(1);
+});
 it("returns unknown after a bounded wait when a native report never responds", async () => {
   vi.useFakeTimers();
   mocks.report.mockReturnValue(new Promise(() => {}));
@@ -202,6 +221,32 @@ it("measures the common local rule once per account independently from overlappi
   expect((await reader({ ...rule, scope: "machine", target: "local" })).used).toBe(50);
   expect((await reader(rule)).used).toBe(30);
   expect(mocks.report).toHaveBeenCalledTimes(2);
+});
+
+it("shares the Host ledger across provider-inclusive project and machine budgets", async () => {
+  const now = Date.now();
+  mocks.ledger.mockResolvedValueOnce({
+    sinceMs: 0,
+    coverage: { lastIndexedAt: now },
+    rollups: [
+      {
+        provider: "antigravity",
+        project: "C:/app",
+        slot: Math.floor(now / 1000),
+        turns: 1,
+        meteredTurns: 1,
+        input: 25,
+        output: 5,
+        cacheRead: 0,
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+      },
+    ],
+  });
+  const reader = createBudgetReader([{ ...session, harness: "antigravity" }], now);
+  expect((await reader(rule)).used).toBe(30);
+  expect((await reader({ ...rule, scope: "machine", target: "local" })).used).toBe(30);
+  expect(mocks.ledger).toHaveBeenCalledTimes(1);
 });
 
 it("keeps common readings unknown for missing, unsupported and private contributions", async () => {

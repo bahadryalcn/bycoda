@@ -94,7 +94,7 @@ describe("AudienceScreen people table", () => {
     );
     expect(bodyText()).not.toContain("Grace");
     expect(buttonByText("Load more people")).toBeUndefined();
-    expect(bodyText()).toContain("Loading people…");
+    expect(document.querySelector('[role="status"][aria-label="Loading people…"]')).not.toBeNull();
 
     await act(async () => pending.resolve({ items: [person({ name: "Ada" })] }));
     await act(async () => new Promise((resolve) => setTimeout(resolve, 270)));

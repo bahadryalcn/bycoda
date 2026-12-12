@@ -250,10 +250,6 @@
   list-style: none;
 }
 
-.audience-pipeline li {
-  padding: 0.125rem 0.5rem;
-}
-
 /* Collection rows: the name button takes the row, the actions menu sits at its end. */
 .audience-collection-row {
   min-width: 0;

@@ -51,7 +51,7 @@ export function ObsControls({
       <div>
         <Button
           variant={status.obs.configured ? "secondary" : "primary"}
-          startIcon={<MonitorSmartphone />}
+          startIcon={<MonitorSmartphone className="icon-sm" strokeWidth={1.5} />}
           disabled={feedback.busy || managed}
           disabledReason={
             managed

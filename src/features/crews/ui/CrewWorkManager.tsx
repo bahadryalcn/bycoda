@@ -5,7 +5,8 @@ import { Button } from "../../../shared/ui/Button";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { ChevronLeft } from "../../../shared/ui/icons";
@@ -214,7 +215,25 @@ export function CrewWorkManager({
                 onRetry={() => state.refetch()}
               />
             ) : (
-              <LoadingText layout="fill">{t("Loading crews…")}</LoadingText>
+              <Skeleton
+                label={t("Loading crews…")}
+                placeholder={
+                  <div className="grid w-full gap-4 @min-[640px]/crew-management:grid-cols-[264px_minmax(0,1fr)]">
+                    <div className="flex min-w-0 flex-col gap-3">
+                      <SkeletonBar width="100%" height="var(--ui-control-height)" />
+                      <SkeletonList rows={4} lines={2} seed={4} />
+                    </div>
+                    <div className="hidden content-start gap-4 @min-[640px]/crew-management:grid">
+                      <div className="grid gap-1.5">
+                        <SkeletonBar width="48%" height="1rem" />
+                        <SkeletonBar width="32%" height="0.625rem" />
+                      </div>
+                      <SkeletonBar width="100%" height="4.5rem" />
+                      <SkeletonList rows={3} lines={2} seed={6} />
+                    </div>
+                  </div>
+                }
+              />
             )}
           </div>
         ) : noWork ? (
@@ -347,6 +366,7 @@ export function CrewWorkManager({
                     coordinatorInline={coordinatorInline}
                     stopRequested={stoppedRuns.has(selected.id)}
                     ownerTools={{
+                      machine: data.machine,
                       machineId: data.machine.id,
                       call: state.call,
                       tasksSupported: !!data.taskExecutionSupported,

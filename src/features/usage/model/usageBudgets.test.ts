@@ -31,6 +31,26 @@ const session = (extra: Partial<Session> = {}): Session =>
   ({ id: "s", cwd: "C:\\work\\app", harness: "codex", blocks: [], ...extra }) as Session;
 
 describe("usage budget semantics", () => {
+  it("accepts configured quota sources and counts measured turns from other harnesses", () => {
+    for (const provider of ["antigravity", "grok", "opencode", "pi-anthropic", "pi-openai-codex"]) {
+      expect(
+        normalizeBudget({ ...rule, metric: "accountPercent", capacity: 100, provider })?.provider,
+      ).toBe(provider);
+    }
+    expect(normalizeBudget({ ...rule, provider: "unknown" })).toBeNull();
+    expect(
+      sessionBudgetTokens(
+        session({
+          harness: "antigravity",
+          blocks: [
+            { id: "b", role: "user", text: "", turnMetrics: { inputTokens: 10, outputTokens: 5 } },
+          ] as Session["blocks"],
+        }),
+        "all",
+        now,
+      ),
+    ).toBe(15);
+  });
   it("keeps a common machine rule distinct from project groups and excludes remote work", () => {
     const common = { ...rule, scope: "machine" as const, target: "local" };
     expect(normalizeBudget(common)).toEqual(common);

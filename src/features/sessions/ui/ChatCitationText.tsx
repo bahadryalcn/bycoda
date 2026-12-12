@@ -8,8 +8,11 @@ import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import {
   BlockQuote,
+  FileScript,
+  Globe,
   Info,
   MessageSquare,
+  Smartphone,
   StickyNote,
   UsersRound,
   X,
@@ -19,11 +22,13 @@ import { copyMessage } from "../../../platform/tauri/clipboard";
 import {
   chatCitationPreview,
   chatCitationToken,
+  chipCitationLabel,
   fileCommentLabel,
   isChipCitation,
   type ChatCitation,
   type ComposerCitation,
   type FileCommentCitation,
+  type ToolContextCitation,
 } from "../model/chatCitation";
 import { SkillTokenText } from "./SkillTokenText";
 import { ServerMentionChip } from "./ServerMentionChip";
@@ -69,10 +74,90 @@ export function CitationTokenPill({
 }) {
   return citation.terminal ? (
     <TerminalResultPill citation={citation} />
+  ) : citation.tool ? (
+    <ToolContextPill citation={citation} />
   ) : citation.file ? (
     <FileCommentPill citation={citation} />
   ) : (
     <ConversationCitationToken token={token} citation={citation} />
+  );
+}
+
+function ToolContextPill({ citation }: { citation: ToolContextCitation }) {
+  const t = useT();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const label = chipCitationLabel(citation);
+  const { kind, detail } = citation.tool;
+  const tone = kind === "logs" ? "warning" : "info";
+  const Icon = kind === "device" ? Smartphone : kind === "browser" ? Globe : FileScript;
+  return (
+    <>
+      <Button
+        variant="link"
+        layout="text"
+        motion="none"
+        type="button"
+        aria-label={label}
+        aria-haspopup="dialog"
+        aria-expanded={Boolean(anchor)}
+        tooltip={detail}
+        onClick={(event) => {
+          event.stopPropagation();
+          setAnchor(event.currentTarget);
+        }}
+      >
+        <Text as="span" size="inherit" tone={tone}>
+          <span
+            {...surfaceAttributes(
+              {
+                radius: "control",
+                tone: kind === "logs" ? "warning" : "info",
+              },
+              styles.token,
+            )}
+          >
+            <Icon className={styles.tokenIcon} aria-hidden />
+            {label}
+          </span>
+        </Text>
+      </Button>
+      {anchor ? (
+        <Popover
+          anchor={anchor}
+          side="top"
+          width={380}
+          kind="dialog"
+          aria-label={label}
+          onDismiss={() => setAnchor(null)}
+          flow="scroll"
+        >
+          <div className={styles.details}>
+            {detail ? (
+              <Text size="caption" tone="secondary" wrap="anywhere">
+                {detail}
+              </Text>
+            ) : null}
+            <blockquote className={styles.quote}>
+              <Text size="caption" leading="relaxed">
+                {citation.text}
+              </Text>
+            </blockquote>
+            {citation.comment ? (
+              <Text as="p" size="secondary" className={styles.comment}>
+                {citation.comment}
+              </Text>
+            ) : null}
+            <CopyButton
+              variant="ghost"
+              size="sm"
+              label={t("Copy")}
+              copiedLabel={t("Copied")}
+              onCopy={() => copyMessage(citation.text)}
+            />
+          </div>
+        </Popover>
+      ) : null}
+    </>
   );
 }
 

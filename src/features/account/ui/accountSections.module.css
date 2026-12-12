@@ -8,6 +8,7 @@
   padding: var(--space-3) var(--space-4);
 }
 
+/* The retention rule shared by every stored category: a footnote under their rows, on the row inset. */
 .retention {
-  padding: var(--space-3) var(--space-4);
+  padding: var(--ui-space-2) var(--ui-row-inset-inline) var(--ui-row-inset-block);
 }

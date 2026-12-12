@@ -3,10 +3,13 @@ import { parseGitGenerationChoice } from "../model/gitGenerationPreferences";
 const ModelPicker = lazy(() =>
   import("../../sessions")
     .then((entry) => entry.loadModelPicker())
-    .then((module) => ({
-      default: module.ModelPicker,
-    })),
+    .then((module) => ({ default: module.ModelPicker })),
 );
+const CommitPicker = lazy(async () => {
+  const module = await (await import("../../sessions")).loadModelPicker();
+  await module.preloadModelPicker();
+  return { default: module.ModelPicker };
+});
 import { defaultModelId, mergeModelSettings, resolveModel } from "../../sessions/public/models";
 import { HARNESSES, type HarnessId } from "../../sessions";
 import { useModelSource } from "../../sessions/public/modelSource";
@@ -22,10 +25,11 @@ import {
 
 import { canRunHarnessTextPrompt } from "../../../integrations/harness";
 import { LoadingText } from "../../../shared/ui/LoadingText";
+import { useDeferredGitDialog } from "../hooks/useDeferredGitDialog";
 import { Button } from "../../../shared/ui/Button";
 import { ButtonGroup } from "../../../shared/ui/ButtonGroup";
-import { ChevronDown, WandSparkles, X } from "../../../shared/ui/icons";
-import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
+import { ChevronDown, WandSparkles } from "../../../shared/ui/icons";
+import { Spinner } from "../../../shared/ui/Spinner";
 import { t } from "../../../shared/i18n/git";
 
 const KEY = "bycoda.gitGeneration.v1:";
@@ -72,51 +76,54 @@ export function GitCommitGenerationActions({
   onChange,
   canGenerate,
   generating,
+  previewing,
   generate,
   cancel,
 }: CommitGenerationSettings & {
   canGenerate: boolean;
   generating: boolean;
+  previewing?: boolean;
   generate: () => void;
   cancel: () => void;
 }) {
   const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const { open, pending, request } = useDeferredGitDialog<true>();
   const remote = parseRemotePath(cwd);
-  const { machines } = useRemoteMachines(open && !!remote);
+  const { machines } = useRemoteMachines(!!(open || pending) && !!remote);
   const machine = machines.find((entry) => entry.environmentId === remote?.environmentId);
   const settings = open ? (
-    <Suspense fallback={null}>
-      <CommitModelPicker
-        cwd={cwd}
-        preferred={preferred}
-        choice={choice}
-        onChange={onChange}
-        externalTrigger={{ anchor, onDismiss: () => setOpen(false) }}
-      />
-    </Suspense>
+    <CommitModelPicker
+      cwd={cwd}
+      preferred={preferred}
+      choice={choice}
+      onChange={onChange}
+      externalTrigger={{ anchor, onDismiss: () => request(null) }}
+    />
   ) : null;
   const label = t("Model and settings");
   return (
     <>
-      {generating ? <WorkingIndicator label={t("Generating message…")} /> : null}
       <ButtonGroup aria-label={t("Commit message")} surface="transparent">
-        <Button
-          variant="ghost"
-          size="xs"
-          motion="none"
-          iconOnly
-          label={generating ? t("Stop commit message generation") : t("Generate commit message")}
-          disabled={!generating && !canGenerate}
-          disabledReason={
-            !generating && !canGenerate
-              ? t("Change a file first, then generate a commit message.")
-              : undefined
-          }
-          onClick={generating ? cancel : generate}
-        >
-          {generating ? <X className="icon-sm" /> : <WandSparkles className="icon-sm" />}
-        </Button>
+        {!previewing ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            motion="none"
+            iconOnly
+            label={generating ? t("Stop commit message generation") : t("Generate commit message")}
+            aria-busy={generating || undefined}
+            tooltip={generating ? t("Stop commit message generation") : undefined}
+            disabled={!generating && !canGenerate}
+            disabledReason={
+              !generating && !canGenerate
+                ? t("Change a file first, then generate a commit message.")
+                : undefined
+            }
+            onClick={generating ? cancel : generate}
+          >
+            {generating ? <Spinner /> : <WandSparkles className="icon-sm" strokeWidth={1.5} />}
+          </Button>
+        ) : null}
         <Button
           ref={anchor}
           variant="ghost"
@@ -124,24 +131,27 @@ export function GitCommitGenerationActions({
           motion="none"
           iconOnly
           label={label}
-          endIcon={<ChevronDown className="icon-xs" />}
-          expanded={open}
+          endIcon={<ChevronDown className="icon-xs" strokeWidth={1.5} />}
+          loading={!!pending}
+          expanded={!!open}
           aria-haspopup="dialog"
-          onClick={() => setOpen(!open)}
+          onClick={() => request(open ? null : true)}
         />
       </ButtonGroup>
-      {remote && open ? (
-        <HostModelSource
-          machine={machine}
-          cwd={cwd}
-          model={choice?.model ?? ""}
-          values={choice?.modelSettings ?? {}}
-        >
-          {settings}
-        </HostModelSource>
-      ) : (
-        settings
-      )}
+      <Suspense fallback={null}>
+        {remote && open ? (
+          <HostModelSource
+            machine={machine}
+            cwd={cwd}
+            model={choice?.model ?? ""}
+            values={choice?.modelSettings ?? {}}
+          >
+            {settings}
+          </HostModelSource>
+        ) : (
+          settings
+        )}
+      </Suspense>
     </>
   );
 }
@@ -165,7 +175,7 @@ function CommitModelPicker({
   const model = source.resolve(harness, choice?.model);
   const values = choice?.modelSettings ?? {};
   return (
-    <ModelPicker
+    <CommitPicker
       harness={harness}
       model={model.id}
       values={values}

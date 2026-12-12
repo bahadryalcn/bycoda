@@ -945,7 +945,7 @@ export async function spawnChild(
   command: string,
   args: string[],
   cwd: string,
-  account?: { provider: "claude" | "codex" | "grok"; id: string },
+  account?: { provider: "claude" | "codex" | "grok" | "antigravity"; id: string },
   binaryProvider?: ConfigurableBinaryProvider,
   genericAcpId?: string,
   authority?: NativeAuthorityScope,
@@ -954,6 +954,8 @@ export async function spawnChild(
   autoCompact?: "on" | "off",
   /** Start only bycoda's own MCP servers (delegated children). */
   bycodaMcpOnly?: boolean,
+  /** Antigravity (`agy acp`) auto-compact threshold in tokens; the Host sets it per child. */
+  autoCompactWindow?: number,
 ): Promise<void> {
   const state = childState(handle);
   const { sessionId } = handle;
@@ -1037,6 +1039,7 @@ export async function spawnChild(
       genericAcpId,
       launchEnv,
       ...(autoCompact ? { autoCompact } : {}),
+      ...(autoCompactWindow ? { autoCompactWindow } : {}),
       ...(managementGrant
         ? {
             nativeManagementToken: managementGrant.token,
@@ -1561,6 +1564,7 @@ export function execChild(
   binaryProvider?: ConfigurableBinaryProvider,
   binaryPathOverride?: string | null,
   _purpose?: "management" | "utility",
+  accountId?: string,
 ): Promise<string> {
   const binaryPath =
     binaryPathOverride === undefined && binaryProvider
@@ -1573,6 +1577,7 @@ export function execChild(
     cwd,
     binaryProvider,
     binaryPath,
+    ...(accountId ? { accountId } : {}),
   });
   let actual: Promise<string>;
   try {

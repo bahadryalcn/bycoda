@@ -124,7 +124,11 @@ it("does not read a failed or pending history load as an empty archive", async (
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 50));
   });
-  expect(container.textContent).toContain("Loading…");
+  expect(
+    container
+      .querySelector('[data-setting-id="archived-conversations"] [role="status"]')
+      ?.getAttribute("aria-label"),
+  ).toBe("Loading…");
 
   await act(async () =>
     root.render(createElement(ArchivePage, { ...baseProps, sessionsStatus: { state: "ready" } })),

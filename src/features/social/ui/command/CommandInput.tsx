@@ -36,7 +36,7 @@ export function CommandInput({ text, busy, disabled, onChange, onSubmit }: Comma
             type="submit"
             variant="primary"
             size="sm"
-            startIcon={<Sparkles className="icon-sm" strokeWidth={1.75} aria-hidden />}
+            startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} aria-hidden />}
             loading={busy}
             disabled={empty || disabled}
             disabledReason={disabled ? t("Wait for the current action to finish.") : undefined}

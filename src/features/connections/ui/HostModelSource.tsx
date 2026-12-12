@@ -43,9 +43,12 @@ export function hostModelSource(
         usableHostAccounts(profiles),
       ]),
     ),
-    accountsKnown: (harness) => !!catalog?.accounts?.[harness as "claude" | "codex" | "grok"],
+    accountsKnown: (harness) =>
+      !!catalog?.accounts?.[harness as "claude" | "codex" | "grok" | "antigravity"],
     implicitAccount: (harness) =>
-      hostImplicitAccount(catalog?.accounts?.[harness as "claude" | "codex" | "grok"]),
+      hostImplicitAccount(
+        catalog?.accounts?.[harness as "claude" | "codex" | "grok" | "antigravity"],
+      ),
     modelsFor,
     resolve: (harness, model = "") => {
       const controls = remoteModelControls(

@@ -103,6 +103,39 @@ export function uniqueVoiceWork(entries: readonly VoiceWorkEntry[]): VoiceWorkEn
     .sort((a, b) => b.startedAt - a.startedAt);
 }
 
+/**
+ * Collapse repeated voice calls first, then show each confirmed Room job separately.
+ * Jobs can share a worker session or a batch receipt. Their status, project and
+ * session links still belong to the individual jobs.
+ */
+export function voiceWorkRows(
+  ledger: readonly VoiceWorkEntry[],
+  room: readonly VoiceWorkEntry[],
+): VoiceWorkEntry[] {
+  const byId = new Map(room.map((job) => [job.jobIds[0]!, job]));
+  const linked = new Set(ledger.flatMap((entry) => entry.jobIds));
+  const combined = uniqueVoiceWork([
+    ...ledger,
+    ...room.filter(
+      (job) =>
+        !linked.has(job.jobIds[0]!) && job.progress !== "finished" && job.progress !== "failed",
+    ),
+  ]);
+  return combined
+    .flatMap((entry) => {
+      if (entry.status !== "done" || !entry.jobIds.length) return [entry];
+      const jobs = entry.jobIds.map((id) => byId.get(id));
+      // Missing evidence must never make an unfinished batch appear complete.
+      if (jobs.some((job) => !job)) return [entry];
+      if (jobs.length === 1) {
+        const job = jobs[0]!;
+        return [{ ...job, sessionIds: [...new Set([...job.sessionIds, ...entry.sessionIds])] }];
+      }
+      return jobs.filter((job): job is VoiceWorkEntry => !!job);
+    })
+    .sort((a, b) => urgency(b) - urgency(a) || b.startedAt - a.startedAt);
+}
+
 /** Entries grouped by project, in the order each project's newest entry appears. */
 export function groupVoiceWork(entries: readonly VoiceWorkEntry[]): VoiceWorkGroup[] {
   const groups = new Map<string, VoiceWorkGroup>();

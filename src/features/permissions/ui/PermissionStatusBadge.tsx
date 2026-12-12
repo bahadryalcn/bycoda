@@ -14,13 +14,17 @@ export function PermissionStatusBadge({
   animate,
   restart = false,
 }: {
-  state: PermissionState;
+  state: PermissionState | "checking";
   animate: boolean;
   restart?: boolean;
 }) {
   const badge = restart
     ? { label: t("Restart to apply"), tone: "warning" as const }
-    : permissionBadge(state);
+    : state === "checking"
+      ? { label: t("Checking permission status…"), tone: "neutral" as const }
+      : state === "unknown"
+        ? { label: t("Status unavailable"), tone: "neutral" as const }
+        : permissionBadge(state);
   return (
     <Motion
       as="span"
@@ -30,7 +34,7 @@ export function PermissionStatusBadge({
       easing="enter"
       enter={animate ? "rise" : undefined}
     >
-      <Badge size="xs" tone={badge.tone}>
+      <Badge size="sm" tone={badge.tone}>
         {badge.label}
       </Badge>
     </Motion>

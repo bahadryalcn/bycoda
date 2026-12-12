@@ -276,7 +276,7 @@ describe("DecisionModelsSettings sources", () => {
     await vi.waitFor(async () => {
       await settleDecisionUi();
 
-      expect(bodyText()).toContain("Loading…");
+      expect(document.querySelector('[role="status"][aria-label="Loading…"]')).not.toBeNull();
     });
 
     await act(async () => complete({ routing: {}, localOnlyPersonalData: false }));
@@ -609,6 +609,8 @@ describe("DecisionModelsSettings privacy and routing", () => {
 
   it("saves the personal-data switch through the routing RPC", async () => {
     const { mocks } = await renderSettings({});
+    const save = Promise.withResolvers<Awaited<ReturnType<typeof mocks.routingSet>>>();
+    mocks.routingSet.mockReturnValueOnce(save.promise);
 
     const toggle = document.querySelector<HTMLButtonElement>("[role='switch']");
 
@@ -621,6 +623,14 @@ describe("DecisionModelsSettings privacy and routing", () => {
     await settleDecisionUi();
 
     expect(mocks.routingSet).toHaveBeenCalledWith({ localOnlyPersonalData: true });
+    expect(toggle.getAttribute("aria-busy")).toBe("true");
+    act(() => toggle.click());
+    expect(mocks.routingSet).toHaveBeenCalledTimes(1);
+
+    save.resolve({ routing: {}, localOnlyPersonalData: true });
+    await settleDecisionUi();
+    expect(toggle.hasAttribute("aria-busy")).toBe(false);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
   it("hides routing save until a route changes", async () => {
@@ -653,6 +663,18 @@ describe("DecisionModelsSettings privacy and routing", () => {
     expect(threshold?.disabled).toBe(false);
 
     expect(threshold?.value).toBe("0.90");
+  });
+
+  it("opens source pickers directly under Customize without a second per-row Customize click", async () => {
+    await renderSettings({ sources: [source()] });
+    clickButton("Customize");
+    await settleDecisionUi();
+    expect(buttonByText("Customize")).toBeUndefined();
+    const picker = document.querySelector<HTMLButtonElement>(
+      'button[aria-haspopup="dialog"][aria-label="Screen type"]',
+    );
+    expect(picker).not.toBeNull();
+    expect(picker?.textContent).toContain("Automatic");
   });
 });
 

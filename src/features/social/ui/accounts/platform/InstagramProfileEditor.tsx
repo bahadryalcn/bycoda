@@ -5,7 +5,6 @@ import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { FileField } from "../../../../../shared/ui/FileField";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
 import { Text } from "../../../../../shared/ui/Text";
 import { TextField } from "../../../../../shared/ui/TextField";
 import { TextareaField } from "../../../../../shared/ui/TextareaField";
@@ -79,7 +78,7 @@ export function InstagramProfileEditor({
         <Button
           variant="secondary"
           size="sm"
-          loading={is("read") && Boolean(draft)}
+          loading={is("read")}
           disabled={
             is("read") || (Boolean(draft) && (Boolean(avatar) || Object.keys(patch).length > 0))
           }
@@ -93,7 +92,6 @@ export function InstagramProfileEditor({
           {draft ? t("Refresh") : t("Read Instagram profile")}
         </Button>
       </div>
-      {is("read") && !draft ? <LoadingText /> : null}
       {draft ? (
         <>
           <div className="instagram-grid">

@@ -87,6 +87,7 @@ it("carries default account identity through safe metadata", () => {
     claude: "default",
     codex: "work",
     grok: "default",
+    antigravity: "default",
   });
   expect(styles.codex?.invalid).toBeUndefined();
   const catalog = applyProviderAccountStyles({ codex: [{ id: "work", label: "Work" }] }, styles);
@@ -119,7 +120,10 @@ it("persists Shared kind and shared CLI provider styles through catalog metadata
   });
   expect(styles.opencode?.default).toEqual({ label: "OpenCode", kind: "shared" });
   const accounts = applyProviderAccountStyles(
-    { claude: [{ id: "shared", label: "Claude" }] },
+    {
+      claude: [{ id: "shared", label: "Claude" }],
+      antigravity: [{ id: "default", label: "Host default" }],
+    },
     styles,
   );
   const parsed = ModelsListResultSchema.parse({ models: {}, errors: {}, accounts });

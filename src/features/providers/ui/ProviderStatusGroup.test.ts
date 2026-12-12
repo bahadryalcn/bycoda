@@ -44,7 +44,7 @@ vi.mock("../../settings/ui/ProviderBinarySettings", () => ({
   ProviderBinaryControl: ({ missing }: { missing: boolean }) =>
     createElement("button", null, missing ? "Set up" : "CLI path"),
 }));
-it("shows one compact status and an accent update action with version columns", () => {
+it("shows the installed version and update action without a second status mark", () => {
   updateState.catalogRefresh = "initial";
   const html = renderToStaticMarkup(
     createElement(ProviderStatusGroup, {
@@ -133,7 +133,7 @@ it("omits repeated bulk-check times and explains unavailable release feeds", () 
   expect(html).not.toContain("now");
 });
 
-it("uses failure glyph with a retained successful version check", () => {
+it("shows update failure feedback once even when the last version check succeeded", () => {
   updateState.catalogRefresh = "unchanged";
   updateState.failed = true;
   try {
@@ -146,17 +146,16 @@ it("uses failure glyph with a retained successful version check", () => {
         onSetup: vi.fn(),
       }),
     );
-    expect(html).toContain("Update failed");
     expect(html).toContain("Codex updated, but its version could not be verified.");
     expect(html).not.toContain("Version verification failed");
-    expect(html).toContain("lucide-circle-x");
+    expect(html).not.toContain('role="img"');
     expect(html).not.toContain("lucide-check");
   } finally {
     updateState.failed = false;
   }
 });
 
-it("disables version checks while the same CLI is updating", () => {
+it("keeps progress inline and puts Cancel in the check action's place during an update", () => {
   updateState.updating = true;
   updateState.catalogRefresh = "initial";
   try {
@@ -171,8 +170,8 @@ it("disables version checks while the same CLI is updating", () => {
     );
     const document = new DOMParser().parseFromString(html, "text/html");
     const check = document.querySelector('button[aria-label="Check for updates: Codex"]');
-    expect(check).not.toBeNull();
-    expect(check?.getAttribute("aria-disabled")).toBe("true");
+    expect(check).toBeNull();
+    expect(document.querySelector('button[aria-label="Cancel"]')).not.toBeNull();
     // The progress lives in the action itself; no second status mark beside it.
     expect(document.querySelector('[role="img"][aria-label="Updating…"]')).toBeNull();
     expect(document.querySelector('button[aria-busy="true"]')?.textContent).toContain("Updating…");

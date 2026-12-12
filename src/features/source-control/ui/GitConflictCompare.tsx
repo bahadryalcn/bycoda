@@ -8,7 +8,7 @@ import { Select } from "../../../shared/ui/Select";
 import { t, useT } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useState } from "react";
 import { gitConflictStages, type GitConflictStages } from "../../../platform/tauri/fs";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import {
   comparisonsFor,
   missingSideNotes,
@@ -130,9 +130,7 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
       }
     >
       {load.status === "loading" ? (
-        <div className="min-h-0 flex-1">
-          <SurfaceLoading label={t("Loading conflict versions")} />
-        </div>
+        <LoadingText layout="fill">{t("Loading conflict versions")}</LoadingText>
       ) : load.status === "error" ? (
         shownCentrally ? null : (
           <div className="flex min-h-0 flex-1 flex-col">

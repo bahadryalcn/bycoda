@@ -536,7 +536,12 @@ export function composeToolTitle(opts: {
     if (path) return `Read ${path}`;
     // \b keeps "Reading" from being sliced into "Read ing".
     const rest = title.replace(/^read(?:ing)?(?:\s+file)?\b\s*/i, "").trim();
-    if (rest && !isWeakToolTitle(rest)) return `Read ${rest}`;
+    if (rest && !isWeakToolTitle(rest)) {
+      const target = /^(?:\/?[A-Za-z]:[\\/]|\/|remote:\/\/)/.test(rest)
+        ? displayPath(rest, opts.cwd)
+        : rest;
+      return `Read ${target}`;
+    }
     return "Read";
   }
 

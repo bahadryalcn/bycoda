@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
+import { FolderOpen } from "../../../shared/ui/icons";
 import { homeDir, pickFolders } from "../../../platform/tauri/fs";
 import { newProjectFolderSetting, newProjectParent } from "../../projects/public/newProjectFolder";
 import { loadRecents } from "../../projects/public/recents";
@@ -139,27 +141,31 @@ export function NewProjectFolderGroup() {
             >
               {t("Could not read your home folder. Retry or choose a folder.")}
             </SettingsFeedback>
-          ) : !chosen && home === null ? (
-            <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
           ) : undefined
         }
       >
-        <Button
-          variant="link"
-          className="min-w-0 max-w-full"
-          loading={busy}
-          disabled={busy}
-          loadingLabel={t("Choosing folder…")}
-          onClick={() => void choose()}
-        >
-          {displayPath ? (
-            <MiddleTruncate size="secondary" tone="inherit">
-              {displayPath}
-            </MiddleTruncate>
-          ) : (
-            t("Choose folder…")
-          )}
-        </Button>
+        {!chosen && home === null && !homeError ? (
+          <Skeleton inline width="12rem" label={t("Loading…")} />
+        ) : (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="min-w-0 max-w-full"
+            startIcon={<FolderOpen className="icon-xs shrink-0" aria-hidden />}
+            loading={busy}
+            disabled={busy}
+            loadingLabel={t("Choosing folder…")}
+            onClick={() => void choose()}
+          >
+            {displayPath ? (
+              <MiddleTruncate size="secondary" tone="inherit">
+                {displayPath}
+              </MiddleTruncate>
+            ) : (
+              t("Choose folder…")
+            )}
+          </Button>
+        )}
       </Row>
     </Group>
   );

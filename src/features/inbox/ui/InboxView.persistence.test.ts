@@ -295,6 +295,36 @@ it("keeps active filters on an icon button and clears them through the menu", as
   expect(container.querySelector("[data-filter-trigger] [data-count-badge]")).toBeNull();
 });
 
+it("keeps search and filter controls available when GitHub returns zero items so the user can change repositories or status", async () => {
+  read.mockResolvedValue({ items: [], errors: {} });
+  await act(async () =>
+    root.render(
+      createElement(InboxView, {
+        cwd: "/work/empty-repo",
+        recents: [
+          { path: "/work/empty-repo", openedAt: 2 },
+          { path: "/work/active-repo", openedAt: 1 },
+        ],
+        onAsk: async () => "session",
+        onAskRestart: async () => "session",
+        onAskMount: () => {},
+        onOpenIntegrations: () => {},
+      }),
+    ),
+  );
+  const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Filter inbox"]');
+  expect(trigger).not.toBeNull();
+  expect(container.querySelector('input[aria-label="Filter loaded items"]')).not.toBeNull();
+  const emptyAction = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Filter inbox",
+  );
+  expect(emptyAction).toBeDefined();
+  await act(async () => trigger!.click());
+  const dialog = document.querySelector('[role="dialog"][aria-label="Filter inbox"]');
+  expect(dialog).not.toBeNull();
+  expect(dialog?.textContent).toContain("Local repositories");
+});
+
 it.each([
   ["indeterminate", "running", "accent"],
   ["done", "done", "secondary"],

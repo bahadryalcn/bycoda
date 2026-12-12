@@ -407,3 +407,164 @@ it("shows a sign-in start failure inline and stops", async () => {
     vi.mocked(invoke).mock.calls.some(([command]) => command === "messaging_microsoft_device_poll"),
   ).toBe(false);
 });
+
+async function chooseProvider(label: string) {
+  const trigger = [...container.querySelectorAll<HTMLButtonElement>("button")].find((item) =>
+    item.textContent?.includes("Gmail"),
+  );
+  expect(trigger, "Provider select").toBeDefined();
+  await act(async () => trigger!.click());
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
+    item.textContent?.includes(label),
+  );
+  expect(option, label).toBeDefined();
+  await act(async () => option!.click());
+}
+
+it("connects Outlook with custom client ID on the common tenant without a password fallback", async () => {
+  vi.useFakeTimers();
+  const customClientId = "1b2c3d4e-0000-4abc-8def-0123456789ab";
+  let polls = 0;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "messaging_list_accounts") return [];
+    if (command === "messaging_microsoft_device_start") {
+      const payload = args as { clientId: string | null };
+      if (!payload.clientId)
+        throw new Error(
+          "Microsoft sign-in needs an app registration. Add a client ID in advanced options.",
+        );
+      return {
+        handle: "outlook-device-1",
+        userCode: "OUTL-9876",
+        verificationUri: "https://microsoft.com/devicelogin",
+        expiresIn: 900,
+        interval: 2,
+        message: "",
+      };
+    }
+    if (command === "messaging_microsoft_device_poll") {
+      polls += 1;
+      return { status: polls < 2 ? "pending" : "done" };
+    }
+    if (command === "messaging_save_account") {
+      return account({
+        identity: "ada@contoso.com",
+        label: "ada@contoso.com",
+        config: {
+          preset: "outlook",
+          address: "ada@contoso.com",
+          auth: "microsoft",
+          clientId: customClientId,
+        },
+      });
+    }
+    throw new Error(`Unexpected command: ${command} ${JSON.stringify(args)}`);
+  });
+
+  await act(async () => root.render(createElement(EmailAccountsSettings)));
+  await chooseProvider("Outlook / Hotmail / Microsoft 365");
+
+  // Outlook never offers a password input or password fallback toggle.
+  expect(container.querySelector('input[aria-label="Password or app password"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Use an app password instead"]')).toBeNull();
+  expect(button("Sign in with Microsoft")?.getAttribute("aria-disabled")).toBe("true");
+
+  await fill("Email address", "ada@contoso.com");
+  await click("Sign in with Microsoft");
+
+  // Without a bundled client ID, the error reveals Advanced so a custom client ID can be entered.
+  expect(container.textContent).toContain("Microsoft sign-in could not start.");
+  expect(container.querySelector("details")?.open).toBe(true);
+  await fill("Microsoft app client ID", customClientId);
+
+  await click("Sign in with Microsoft");
+  expect(invoke).toHaveBeenCalledWith("messaging_microsoft_device_start", {
+    purpose: "outlook",
+    clientId: customClientId,
+    tenant: null,
+  });
+  expect(container.textContent).toContain("OUTL-9876");
+
+  await act(async () => vi.advanceTimersByTimeAsync(4000));
+  expect(polls).toBe(2);
+  const save = vi
+    .mocked(invoke)
+    .mock.calls.find(([command]) => command === "messaging_save_account");
+  expect(save?.[1]).toMatchObject({
+    input: {
+      provider: "email",
+      authHandle: "outlook-device-1",
+      config: {
+        preset: "outlook",
+        address: "ada@contoso.com",
+        auth: "microsoft",
+        clientId: customClientId,
+      },
+    },
+  });
+  expect((save![1] as { input: object }).input).not.toHaveProperty("secret");
+});
+
+it("surfaces blocked device flow and disabled SMTP protocol errors on Outlook setup", async () => {
+  vi.useFakeTimers();
+  let attempt = 0;
+  let rejectSave = true;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "messaging_list_accounts") return [];
+    if (command === "messaging_microsoft_device_start") {
+      attempt += 1;
+      return {
+        handle: `outlook-device-${attempt}`,
+        userCode: "CODE-1111",
+        verificationUri: "https://microsoft.com/devicelogin",
+        expiresIn: 900,
+        interval: 1,
+        message: "",
+      };
+    }
+    if (command === "messaging_microsoft_device_poll") {
+      if (attempt === 1)
+        throw new Error(
+          "Microsoft sign-in failed: AADSTS53003: Access has been blocked by Conditional Access policies.",
+        );
+      return { status: "done" };
+    }
+    if (command === "messaging_save_account") {
+      if (rejectSave)
+        throw new Error(
+          "Outgoing mail (SMTP): The outgoing mail server rejected the sign-in (5.7.139 SmtpClientAuthentication is disabled for the Tenant.).",
+        );
+      return account({
+        identity: "ada@outlook.com",
+        label: "ada@outlook.com",
+        config: { preset: "outlook", address: "ada@outlook.com", auth: "microsoft" },
+      });
+    }
+    throw new Error(`Unexpected command: ${command} ${JSON.stringify(args)}`);
+  });
+
+  await act(async () => root.render(createElement(EmailAccountsSettings)));
+  await chooseProvider("Outlook / Hotmail / Microsoft 365");
+  await fill("Email address", "ada@outlook.com");
+  await click("Sign in with Microsoft");
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await expectErrorDetails(container, "Microsoft sign-in could not be completed.", "AADSTS53003");
+  // No password fallback appears after Microsoft sign-in fails.
+  expect(container.querySelector('input[aria-label="Password or app password"]')).toBeNull();
+
+  // Second attempt finishes sign-in, hits disabled SMTP on verify, then retries with the same handle.
+  await click("Sign in with Microsoft");
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(await detailsText()).toContain("Outgoing mail (SMTP)");
+  expect(container.querySelector('input[aria-label="Password or app password"]')).toBeNull();
+
+  rejectSave = false;
+  await click("Retry save and test");
+  const saves = vi
+    .mocked(invoke)
+    .mock.calls.filter(([command]) => command === "messaging_save_account");
+  expect(saves).toHaveLength(2);
+  expect(saves[1]![1]).toMatchObject({
+    input: { authHandle: "outlook-device-2", config: { preset: "outlook", auth: "microsoft" } },
+  });
+});

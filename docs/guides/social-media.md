@@ -1,5 +1,9 @@
 # Social media accounts and drafts
 
+While scheduled posts load, Content keeps the selected week or month and its dates visible.
+Day actions become available when the schedule arrives. For manual reads such as Instagram
+profile details or Facebook activity, the button shows progress and existing results stay visible.
+
 For a Reddit post in **Content**, select the connected Reddit account, enter
 the title and choose one subreddit. For your own profile with a browser
 connection, enter `u/your_username`. The preview shows the exact destination

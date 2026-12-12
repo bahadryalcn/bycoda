@@ -40,6 +40,7 @@ export function AccountAvatar({
         initial || (
           <UserRound
             className="icon-sm"
+            strokeWidth={1.5}
             tone={user ? "accent-on-solid" : "secondary"}
             aria-hidden
           />

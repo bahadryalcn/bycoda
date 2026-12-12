@@ -129,6 +129,14 @@ it("keeps the full-window page presentation by default, with its own chrome", ()
   expect(shown.onToggleMaximize).toBeUndefined();
 });
 
+it("keeps the page back button and section layout during Settings loading", () => {
+  loading.promise = new Promise<never>(() => {});
+  const html = renderToStaticMarkup(createElement(WorkspaceSettingsSurface, settingsProps()));
+  expect(html).toContain("bycoda-settings-titlebar");
+  expect(html).toContain("data-settings-loading");
+  expect(html).not.toContain("data-modal");
+});
+
 it("shows Settings in the shared Modal with maximize and no duplicate window chrome", () => {
   const html = renderToStaticMarkup(
     createElement(WorkspaceSettingsSurface, settingsProps("dialog")),

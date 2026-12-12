@@ -223,12 +223,13 @@ export function McpProjectCredentials({
               <Button
                 type="button"
                 variant="ghost"
+                size="sm"
                 iconOnly
                 label={t("Remove field")}
                 disabled={busy}
                 onClick={() => setFields(fields.filter((item) => item.id !== field.id))}
               >
-                <X className="icon-sm" />
+                <X className="icon-sm" strokeWidth={1.5} />
               </Button>
             ) : null}
           </div>
@@ -247,7 +248,7 @@ export function McpProjectCredentials({
               setFields([...fields, { id, name: "", value: "" }]);
             }}
           >
-            <Plus className="icon-sm" />
+            <Plus className="icon-sm" strokeWidth={1.5} />
             {http ? t("Add header") : t("Add variable")}
           </Button>
         </div>

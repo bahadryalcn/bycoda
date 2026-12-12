@@ -56,11 +56,14 @@ and any existing password. Only an absent settings record enables first-use setu
 
 ## System permissions
 
-**Settings > Permissions** reads OS status without requesting access. **Allow**
-explicitly requests OS access. **Review access** opens the setup guide; its
-**Open settings** button opens the OS pane. **Check again** only rereads status.
-Unknown or unavailable status never means access is allowed. Policy restrictions
-may need an administrator. App and helper permissions remain separate facts.
+**Settings > Permissions > This computer** shows the desktop app's local OS
+permissions. Each row shows the current status, including **Status unavailable**
+when the OS does not report it. The help icon beside **This computer** explains
+which permissions the OS does not require and how Windows elevation affects
+desktop control. **Allow** requests OS access. **Review access** opens the setup
+guide, and **Open settings** opens the OS pane. **Check again** rereads status.
+Policy restrictions may need an administrator. App and helper permissions are
+reported separately.
 
 On macOS, **Reveal bycoda in Finder** reveals the app. Drag the app from Finder
 into the system permission list; the helper button itself is not a draggable app.

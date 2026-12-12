@@ -91,6 +91,28 @@ const ask = (f: Awaited<ReturnType<typeof setup>>, extra: Record<string, unknown
   });
 
 describe("askCrewMember", () => {
+  it("keeps owner uploads on a member task and rejects replay with changed files", async () => {
+    const f = await setup([member("dev")]);
+    const attachments = [
+      {
+        id: "71043398-eb4f-4486-96d0-13b9de4dcda2",
+        name: "target.png",
+        kind: "image",
+        mimeType: "image/png",
+        size: 128,
+      },
+    ];
+    await ask(f, { attachments });
+    expect(f.saved[0]?.attachments).toEqual(attachments);
+    expect((await ask(f, { attachments })).reused).toBe(true);
+    await expect(ask(f)).rejects.toThrow("different input");
+    expect(() =>
+      memberAskInput({ attachments }, f.project.id, {
+        projectId: f.project.id,
+        sessionId: "caller",
+      }),
+    ).toThrow(/attachment/i);
+  });
   it("queues a plain task with instructions, supervised mode and no review", async () => {
     const f = await setup([member("dev", { handle: "dev" })]);
     const result = await ask(f);

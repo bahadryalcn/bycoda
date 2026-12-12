@@ -5,6 +5,7 @@ mod environment;
 mod file_log;
 mod gzip;
 mod logs;
+mod memory;
 mod ui_log;
 
 #[cfg(windows)]

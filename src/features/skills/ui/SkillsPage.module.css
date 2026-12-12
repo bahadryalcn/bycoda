@@ -18,7 +18,7 @@
 /* Reserve readable skill names beside compact machine columns; below 44rem
    the library and editor become one pane (see the container query below). */
 .library {
-  flex: 0 0 clamp(20rem, 36%, 28rem);
+  flex: 0 0 clamp(21rem, 36%, 28rem);
   overflow: hidden;
 }
 
@@ -108,7 +108,7 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  inline-size: 2.5rem;
+  inline-size: 3.75rem;
   min-inline-size: 0;
   overflow: clip;
   white-space: nowrap;
@@ -116,6 +116,30 @@
 .columns .cell {
   display: block;
   text-align: center;
+}
+/* Group membership: the name chip stays readable, the add icon reveals on hover/focus. */
+.groupSlot {
+  flex: none;
+  display: flex;
+  min-inline-size: 0;
+  max-inline-size: 8rem;
+}
+.groupChip {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.toggleSlot {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  inline-size: 2.5rem;
+}
+.filterRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-inline-size: 0;
 }
 .menuSlot {
   flex: none;

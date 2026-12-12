@@ -373,10 +373,8 @@ function SettingRow({
 
   if (kind === "slider") {
     return (
-      <div
-        data-setting-id={setting.id}
-        {...surfaceAttributes({ variant: "inset", frame: "pane" }, "px-2.5 py-2")}
-      >
+      // A flat row like its neighbours; only the pinned group above keeps a frame.
+      <div data-setting-id={setting.id} className="px-1.5 py-1">
         <AutoCompactWindowSlider
           resettable
           setting={setting}

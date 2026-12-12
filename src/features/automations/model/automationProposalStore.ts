@@ -1,4 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Attachment } from "../../sessions/public/attachments";
+import { workFileRefs } from "../../tasks/public/workFileRefs";
+import { withWorkFiles } from "../../tasks/public/workFiles";
+import { SESSION_WORK_CAPABILITY } from "../../../shared/model/host-contracts/session-work";
 import { remoteRequest } from "../../connections/public/connections";
 import type { HostProject, RemoteMachine } from "../../connections/public/protocol";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
@@ -17,6 +21,7 @@ import {
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
 type ProposalState = {
+  attachments?: readonly Attachment[];
   session: Session;
   request: string;
   operationId: string;
@@ -28,6 +33,7 @@ type ProposalState = {
   notice?: string;
   /** Once dispatched, retries inspect the same ID before any create-only send. */
   saveAttempted?: boolean;
+  linkSession?: boolean;
   saveInput?: ReturnType<typeof AutomationSavePayloadSchema.parse>;
 };
 const RECEIPT_PREFIX = "bycoda.automation-proposal.creation.v1:";
@@ -46,7 +52,11 @@ export function subscribeAutomationProposal(listener: () => void) {
 }
 
 /** Open synchronously so submit preserves the original composer draft and attachments. */
-export function openAutomationProposal(session: Session, request: string): boolean {
+export function openAutomationProposal(
+  session: Session,
+  request: string,
+  attachments?: readonly Attachment[],
+): boolean {
   if (state) return false;
   let pending: string | null;
   let key: string | undefined;
@@ -94,6 +104,7 @@ export function openAutomationProposal(session: Session, request: string): boole
         automationId: input.id,
         status: "review",
         machine: receipt.machine,
+        linkSession: receipt.linkSession === true,
         proposal,
         saveAttempted: true,
         saveInput: input,
@@ -118,6 +129,7 @@ export function openAutomationProposal(session: Session, request: string): boole
     return true;
   }
   const original: ProposalState = {
+    ...(attachments?.length ? { attachments: [...attachments] } : {}),
     session: structuredClone(session),
     request,
     operationId: crypto.randomUUID(),
@@ -193,8 +205,20 @@ async function prepare(original: ProposalState) {
   );
   if (!description.capabilities?.includes(capability))
     throw new Error("Update this Host to support the proposed automation output.");
+  if (original.attachments?.length && proposal.outputTarget === "room")
+    throw new Error("Choose a project to continue.");
+  if (original.attachments?.length && !description.capabilities.includes("workAttachments"))
+    throw new Error("Update this project's Host to create work from here.");
   if (state?.operationId === original.operationId)
-    publish({ ...original, machine, proposal, status: "review" });
+    publish({
+      ...original,
+      machine,
+      proposal,
+      status: "review",
+      linkSession:
+        proposal.outputTarget !== "room" &&
+        description.capabilities.includes(SESSION_WORK_CAPABILITY),
+    });
 }
 
 export function closeAutomationProposal() {
@@ -226,6 +250,7 @@ export async function saveAutomationProposal() {
     id: original.automationId,
     name: proposal.name,
     prompt: proposal.instruction,
+    ...workFileRefs(original.attachments),
     projectId: proposal.outputTarget === "room" ? "" : proposal.projectId,
     ...proposal.schedule,
     harness: session.harness,
@@ -238,69 +263,85 @@ export async function saveAutomationProposal() {
   };
   publish({ ...original, status: "saving", notice: undefined, saveAttempted: true });
   try {
-    // Persist the exact create-only input before transport. Reload/reopen recovers this receipt,
-    // not a new ID or the latest session/model/Host selection. Storage failure sends nothing.
-    window.localStorage.setItem(
-      `${RECEIPT_PREFIX}${automation.id}`,
-      JSON.stringify({
-        machine,
-        proposal,
-        input: automation,
-        sessionId: session.id,
-        cwd: session.cwd,
-      }),
-    );
-    let saved: HostAutomation | undefined;
-    if (original.saveAttempted) {
-      const rows = await remoteRequest<HostAutomation[]>(
-        machine.id,
-        "automations.list",
-        {},
-        false,
-        true,
-        machine.environmentId,
+    const files =
+      original.attachments ??
+      original.saveInput?.attachments?.map((file) => ({
+        ...file,
+        hostEnvironmentId: machine.environmentId,
+      }));
+    await withWorkFiles(machine, files, async () => {
+      // Persist the exact create-only input before transport. Reload/reopen recovers this receipt,
+      // not a new ID or the latest session/model/Host selection. Storage failure sends nothing.
+      window.localStorage.setItem(
+        `${RECEIPT_PREFIX}${automation.id}`,
+        JSON.stringify({
+          machine,
+          proposal,
+          input: automation,
+          linkSession: original.linkSession,
+          sessionId: session.id,
+          cwd: session.cwd,
+        }),
       );
-      const previous = rows.find((row) => row.id === automation.id);
-      if (previous) {
-        if (
-          Object.entries(automation).some(
-            ([key, value]) =>
-              JSON.stringify(previous[key as keyof HostAutomation]) !== JSON.stringify(value),
-          )
-        )
-          throw new Error(
-            "The original automation creation has a conflicting receipt. No replacement was created.",
-          );
-        saved = HostAutomationSchema.parse(previous);
-      }
-    }
-    saved ??= HostAutomationSchema.parse(
-      await writeHostAutomation(machine.id, async () =>
-        remoteRequest(
+      let saved: HostAutomation | undefined;
+      if (original.saveAttempted) {
+        const rows = await remoteRequest<HostAutomation[]>(
           machine.id,
-          "automations.save",
-          {
-            automation: { ...automation, expectedAbsent: true },
-          },
+          "automations.list",
+          {},
           false,
           true,
           machine.environmentId,
+        );
+        const previous = rows.find((row) => row.id === automation.id);
+        if (previous) {
+          if (
+            Object.entries(automation).some(
+              ([key, value]) =>
+                JSON.stringify(previous[key as keyof HostAutomation]) !== JSON.stringify(value),
+            )
+          )
+            throw new Error(
+              "The original automation creation has a conflicting receipt. No replacement was created.",
+            );
+          saved = HostAutomationSchema.parse(previous);
+        }
+      }
+      saved ??= HostAutomationSchema.parse(
+        await writeHostAutomation(machine.id, async () =>
+          remoteRequest(
+            machine.id,
+            "automations.save",
+            {
+              automation: { ...automation, expectedAbsent: true },
+              ...(original.linkSession ? { sourceSessionId: session.id } : {}),
+            },
+            false,
+            true,
+            machine.environmentId,
+          ),
         ),
-      ),
-    );
-    const acknowledged = saved;
-    if (
-      Object.entries(automation).some(
-        ([key, value]) =>
-          JSON.stringify(acknowledged[key as keyof HostAutomation]) !== JSON.stringify(value),
-      )
-    )
-      throw new Error(
-        "The automation creation acknowledgement does not match the original target.",
       );
-    window.localStorage.removeItem(`${RECEIPT_PREFIX}${automation.id}`);
-    if (state?.operationId === original.operationId)
-      publish({ ...original, status: "saved", saved, saveAttempted: true, saveInput: automation });
+      const acknowledged = saved;
+      if (
+        Object.entries(automation).some(
+          ([key, value]) =>
+            JSON.stringify(acknowledged[key as keyof HostAutomation]) !== JSON.stringify(value),
+        )
+      )
+        throw new Error(
+          "The automation creation acknowledgement does not match the original target.",
+        );
+      window.localStorage.removeItem(`${RECEIPT_PREFIX}${automation.id}`);
+      if (state?.operationId === original.operationId)
+        publish({
+          ...original,
+          status: "saved",
+          saved,
+          saveAttempted: true,
+          saveInput: automation,
+        });
+    });
   } catch (error) {
     if (state?.operationId === original.operationId)
       publish({

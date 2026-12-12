@@ -220,6 +220,8 @@ export class ConversationThreadWorkTools {
     if (!requestId || requestId.length > 300)
       throw new Error("Global work mutations require a stable requestId.");
     const draft = raw as Input;
+    if (draft.attachments !== undefined)
+      throw new Error("Use the owner UI to attach files to work.");
     if (draft.requestId !== undefined || draft.origin !== undefined)
       throw new Error("The Host assigns the draft's requestId and origin.");
     if (draft.autoMerge || draft.continueUntilDone || draft.budget !== undefined)

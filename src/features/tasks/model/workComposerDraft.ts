@@ -1,3 +1,4 @@
+import { workFileRefs } from "../public/workFileRefs";
 import { t } from "../../../shared/i18n";
 import type { WorkDraft, WorkDraftWhen } from "../../../shared/model/host-contracts/work-draft";
 import {
@@ -115,6 +116,7 @@ export function composerDraftFromAutomation(automation: AutomationDraft): WorkCo
     machineId: automation.hostMachineId,
     title: automation.name,
     prompt: automation.prompt,
+    ...(automation.attachments ? { attachments: automation.attachments } : {}),
     cwd: automation.cwd,
     harness: automation.harness,
     ...(automation.providerAccountId ? { providerAccountId: automation.providerAccountId } : {}),
@@ -153,6 +155,7 @@ export function composerDraftFromEpic(epic: BoardEpic): WorkComposerDraft {
     machineId: epic.machineId,
     title: epic.title,
     prompt: epic.prompt,
+    ...workFileRefs(epic.attachments),
     cwd: lead?.cwd ?? "",
     planCwds: epic.projects.filter((project) => project !== lead).map((project) => project.cwd),
     harness: epic.harness,
@@ -198,6 +201,7 @@ export function automationDraftFromComposer(draft: WorkComposerDraft): Automatio
   const repeat = draft.repeat!;
   return {
     ...repeat,
+    ...(draft.attachments ? { attachments: draft.attachments } : {}),
     name: draft.title.trim() || repeat.name,
     prompt: draft.prompt,
     harness: draft.harness,
@@ -255,6 +259,7 @@ export function workDraftFromComposer(
   return {
     requestId,
     request: draft.prompt,
+    ...workFileRefs(draft.attachments),
     ...(title ? { title } : {}),
     projectIds: plan && !repeat ? [...projectIds] : projectIds.slice(0, 1),
     shape: draft.shape,

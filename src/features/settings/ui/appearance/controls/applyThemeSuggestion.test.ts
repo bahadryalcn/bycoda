@@ -8,6 +8,7 @@ import {
   noteDisplayRefreshRate,
 } from "../../../model/decorativeMotion";
 import { loadGlassBlur } from "../../../model/glassBlur";
+import { loadGlassOpacity } from "../../../model/glassOpacity";
 import { loadInteractionTint } from "../../../model/interactionTint";
 import {
   loadLiveBackground,
@@ -303,6 +304,7 @@ describe("applyThemeSuggestion", () => {
         interface: {
           accentReadability: "auto",
           glassBlur: "theme",
+          glassOpacity: 100,
           scrollbarColor: "custom",
           scrollbarCustomColor: "#38bdf8",
         },
@@ -311,6 +313,7 @@ describe("applyThemeSuggestion", () => {
     );
     expect(fns.onPreferences).not.toHaveBeenCalled();
     expect(loadGlassBlur()).toBeNull();
+    expect(loadGlassOpacity()).toBe(100);
     expect(loadScrollbarStyle()).toMatchObject({ color: "custom", customColor: "#38bdf8" });
     expect(loadWorkingMascot()).toBe("star-wars");
   });

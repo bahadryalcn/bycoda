@@ -97,6 +97,24 @@ describe("providerAccountEnvironment", () => {
     });
   });
 
+  it("isolates Antigravity homes and file credentials from the shared login", async () => {
+    const root = temp();
+    const dir = join(root, "provider-accounts", "antigravity", "work");
+    mkdirSync(dir, { recursive: true });
+    const environment = await providerAccountEnvironment(
+      { provider: "antigravity", id: "work" },
+      {},
+      [root],
+    );
+    expect(environment?.set).toMatchObject({
+      HOME: dir,
+      USERPROFILE: dir,
+      AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "1",
+    });
+    expect(environment?.remove).toContain("GEMINI_API_KEY");
+    expect(await providerAccountEnvironment({ provider: "antigravity", id: "default" })).toBeNull();
+  });
+
   it("refuses to fall back to another account", async () => {
     await expect(
       providerAccountEnvironment({ provider: "claude", id: "account-missing" }, {}, [temp()]),
@@ -204,6 +222,7 @@ it("exposes only safe metadata for real Host profiles and validates the exact la
       { id: "account-other", label: "Claude account 1" },
     ],
     grok: [{ id: "default", label: "Host default" }],
+    antigravity: [{ id: "default", label: "Host default" }],
   });
   for (const accounts of Object.values(catalog))
     for (const account of accounts) expect(account.color).toMatch(/^hsl\(/);

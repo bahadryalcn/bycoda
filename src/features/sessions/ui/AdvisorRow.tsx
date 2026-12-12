@@ -40,7 +40,7 @@ export function AdvisorStatus({
           {t("Needs input")}
         </Badge>
       ) : status === "done" ? (
-        <Check className="icon-xs shrink-0" tone="success" strokeWidth={2} aria-label={t("Done")} />
+        <Check className="icon-xs shrink-0" tone="success" aria-label={t("Done")} />
       ) : status === "failed" ? (
         <Badge size="xs" appearance="subtle" tone="danger">
           {t("Failed")}
@@ -166,7 +166,7 @@ export function AdvisorLine({
             className="min-w-0 flex-1 text-start"
             aria-label={openLabel}
             aria-description={description}
-            endIcon={<ChevronRight className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden />}
+            endIcon={<ChevronRight className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden />}
             onClick={onOpen}
             data-advisor-open
           >

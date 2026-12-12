@@ -151,8 +151,8 @@ export function createVoiceInspectPorts(latest: Latest): VoiceWorkspaceInspectDe
         partial: failed,
       };
     },
-    mcp: async () => {
-      const cwd = latest().projectPath;
+    mcp: async (projectPath?: string) => {
+      const cwd = projectPath ?? latest().projectPath;
       if (!visible(cwd)) throw new Error("The current project is locked or unavailable.");
       const snapshot = await loadMcpSettings(cwd);
       const current: McpSettingsSnapshot = getCachedMcpSettings(cwd) ?? {

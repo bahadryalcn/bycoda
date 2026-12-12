@@ -117,5 +117,21 @@ it("forwards hostLabel onto the returned ModelSource", () => {
     refreshCatalog: vi.fn(),
   });
   expect(source.id).toBe("remote:env-prod");
+  expect(source.local).toBeUndefined();
   expect(source.label).toBe("prod-vps");
+});
+
+it("marks local sync Host sources as local", () => {
+  const source = buildRemoteModelSource({
+    catalog: undefined,
+    environmentId: "env-local",
+    hostLabel: "This computer (local sync)",
+    local: true,
+    hostSession: undefined,
+    descriptor: undefined,
+    providers: ["claude"],
+    refreshCatalog: vi.fn(),
+  });
+  expect(source.id).toBe("remote:env-local");
+  expect(source.local).toBe(true);
 });

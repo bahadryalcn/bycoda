@@ -1048,7 +1048,7 @@ export function ModelPicker({
                       className="icon-xs shrink-0"
                       tone="secondary"
                       fill="currentColor"
-                      strokeWidth={1.75}
+                      strokeWidth={1.5}
                       aria-hidden
                     />
                   ) : null}

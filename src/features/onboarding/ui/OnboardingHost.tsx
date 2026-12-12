@@ -18,9 +18,7 @@ import {
 import {
   recordTourProgress,
   saveTourRecord,
-  shouldOfferTour,
   START_TOUR_EVENT,
-  startTour,
   tourResumeStep,
   type TourKind,
 } from "../model/tourState";
@@ -28,19 +26,14 @@ import { firstRunTourSteps } from "../model/tourSteps";
 import { configureFileAccess } from "../../../platform/tauri/fileAccess";
 import { describeLocalError } from "../../connections/public/remoteFailure";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
-import { hasActiveModalOverlay, useHasActiveModalOverlay } from "../../../shared/ui/overlay";
 import { t } from "../../../shared/i18n";
 import { startPolicyUpdatesFromCurrent } from "../../../shared/lib/policyUpdates";
-import { FeatureHighlightMarkers } from "./FeatureHighlightMarkers";
 import type { GuidedTourOutcome } from "./GuidedTour";
 
 const OnboardingDialog = lazy(() => import("./OnboardingDialog"));
 const UsageGuideDialog = lazy(() => import("./UsageGuideDialog"));
 const GuideHub = lazy(() => import("./GuideHub"));
 const GuidedTour = lazy(() => import("./GuidedTour"));
-const TourOffer = lazy(() =>
-  import("./TourOffer").then((module) => ({ default: module.TourOffer })),
-);
 
 /** Where the guide is: the hub, a topic's quick tour, or one step's "Show me" spotlight. */
 type GuideView =
@@ -52,10 +45,6 @@ type GuideView =
 type ActiveTour =
   | { kind: "first-run"; start?: string }
   | { kind: "whats-new"; highlights: FeatureHighlight[] };
-
-/** The welcome offer waits for the app to settle, then for every dialog to close. */
-const OFFER_DELAY_MS = 2500;
-const OFFER_RETRY_MS = 1500;
 
 export function OnboardingHost({
   context,
@@ -72,8 +61,6 @@ export function OnboardingHost({
   const [open, setOpen] = useState(freshInstall);
   const [guide, setGuide] = useState<GuideView | null>(null);
   const [tour, setTour] = useState<ActiveTour | null>(null);
-  const [offer, setOffer] = useState(false);
-  const modalOpen = useHasActiveModalOverlay();
   const [accessError, setAccessError] = useState("");
   const [accessBusy, setAccessBusy] = useState(false);
   const setupAccess = () => {
@@ -107,13 +94,11 @@ export function OnboardingHost({
     const show = () => {
       setGuide(null);
       setTour(null);
-      setOffer(false);
       setOpen(true);
     };
     const showGuide = () => {
       setOpen(false);
       setTour(null);
-      setOffer(false);
       setGuide({ view: "hub" });
     };
     const showTour = (event: Event) => {
@@ -126,7 +111,6 @@ export function OnboardingHost({
         setTour({ kind: "first-run", start: tourResumeStep() });
       }
       setGuide(null);
-      setOffer(false);
     };
     window.addEventListener(OPEN_ONBOARDING_EVENT, show);
     window.addEventListener(OPEN_USAGE_GUIDE_EVENT, showGuide);
@@ -137,25 +121,6 @@ export function OnboardingHost({
       window.removeEventListener(START_TOUR_EVENT, showTour);
     };
   }, [freshInstall]); // The boot context is evaluated once per window.
-
-  // Everyone who has never finished, skipped or declined the tour is offered it once, but never
-  // over Quick setup, the guide or any open dialog: the offer waits until they are closed.
-  const idle = !accessError && !open && !guide && !tour && !offer;
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Holds the tour-offer timer while the window is idle.
-  useEffect(() => {
-    if (!idle) return;
-    let timer = 0;
-    const check = () => {
-      if (!shouldOfferTour()) return;
-      if (document.visibilityState === "visible" && !hasActiveModalOverlay()) {
-        setOffer(true);
-        return;
-      }
-      timer = window.setTimeout(check, OFFER_RETRY_MS);
-    };
-    timer = window.setTimeout(check, OFFER_DELAY_MS);
-    return () => window.clearTimeout(timer);
-  }, [idle]);
 
   const endTour = (outcome: GuidedTourOutcome) => {
     if (tour?.kind === "first-run") {
@@ -249,25 +214,7 @@ export function OnboardingHost({
         onEnd={endTour}
       />
     </Suspense>
-  ) : offer && !modalOpen ? (
-    <Suspense fallback={null}>
-      <TourOffer
-        onStart={() => {
-          setOffer(false);
-          startTour("first-run");
-        }}
-        onLater={() => {
-          saveTourRecord("later");
-          setOffer(false);
-        }}
-      />
-    </Suspense>
   ) : null;
 
-  return (
-    <>
-      {content}
-      <FeatureHighlightMarkers />
-    </>
-  );
+  return content;
 }

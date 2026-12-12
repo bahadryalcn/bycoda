@@ -84,8 +84,8 @@ export function CrewsPage({
   } else if (runLocked) {
     setRun(null);
   }
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clear the external navigation request after its destination commits.
   useEffect(() => {
-    // The request is applied during render above; clearing it after commit lets the next one land.
     if (request) consumeCrewsPageRequest(request);
   }, [request]);
   const noProject = !cwd || cwd === "~";
@@ -94,6 +94,8 @@ export function CrewsPage({
   const known = state.data
     ? { machineId: state.data.machine.id, projectId: state.data.project.id, cwd }
     : undefined;
+  const empty =
+    state.data && !(tab === "members" ? state.data.agents : state.data.definitions).length;
   const header =
     tab === "members"
       ? {
@@ -112,22 +114,22 @@ export function CrewsPage({
     <>
       <Button
         variant="secondary"
-        size={embedded ? "sm" : undefined}
         startIcon={<ListBullet className="icon-sm" />}
         onClick={() => openWorkBoardAt({ source: "crew" })}
       >
         {t("View team work")}
       </Button>
-      <Button
-        variant="primary"
-        size={embedded ? "sm" : undefined}
-        startIcon={<Plus className="icon-sm" />}
-        disabled={header.disabled}
-        disabledReason={header.disabled ? header.reason : undefined}
-        onClick={header.onClick}
-      >
-        {header.label}
-      </Button>
+      {!empty ? (
+        <Button
+          variant="primary"
+          startIcon={<Plus className="icon-sm" />}
+          disabled={header.disabled}
+          disabledReason={header.disabled ? header.reason : undefined}
+          onClick={header.onClick}
+        >
+          {header.label}
+        </Button>
+      ) : null}
     </>
   );
   return (
@@ -136,7 +138,7 @@ export function CrewsPage({
       as="div"
       size="inherit"
       tone="primary"
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      {...surfaceAttributes({ variant: "canvas" }, "flex min-h-0 min-w-0 flex-1 flex-col")}
     >
       <Tabs value={tab} onValueChange={setPicked} panels="shared">
         {embedded ? null : (
@@ -166,12 +168,13 @@ export function CrewsPage({
         </div>
         <TabPanel className="flex min-h-0 w-full max-w-336 flex-1 flex-col self-center overflow-y-auto">
           {tab === "teams" ? <CrewsActive known={known} onOpenSession={onOpenSession} /> : null}
-          <CrewsLoadState state={state} noProject={noProject}>
+          <CrewsLoadState state={state} noProject={noProject} variant={tab}>
             {(data) =>
               tab === "teams" ? (
                 <CrewsTeams
                   cwd={cwd}
                   data={data}
+                  onCreate={header.onClick}
                   setDialog={setDialog}
                   onOpenRun={(selected) =>
                     setRun({ cwd, definitionId: selected.definition.id, runId: selected.id })
@@ -179,13 +182,13 @@ export function CrewsPage({
                   onOpenSession={onOpenSession}
                 />
               ) : (
-                <div className="settings-topics flex-1 p-4">
+                <div className={empty ? "flex flex-1 flex-col" : "settings-topics flex-1 p-4"}>
                   <CrewLibrary
                     cwd={cwd}
                     state={state}
                     data={data}
                     newMemberOpen={newMemberOpen}
-                    onNewMember={() => setNewMemberOpen(true)}
+                    onNewMember={header.onClick}
                     onNewMemberClose={() => setNewMemberOpen(false)}
                   />
                 </div>
