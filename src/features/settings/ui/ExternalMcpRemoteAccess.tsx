@@ -63,8 +63,10 @@ export function ExternalMcpRemoteAccess({
           <div className={styles.identity}>
             {status.urls.map((url) => (
               <div key={url} className={styles.actions}>
-                <Code>{url}</Code>
-                <CopyButton text={url} label={t("Copy public MCP address")} />
+                <Code size="caption" className="min-w-0 break-all">
+                  {url}
+                </Code>
+                <CopyButton size="sm" text={url} label={t("Copy public MCP address")} />
               </div>
             ))}
           </div>

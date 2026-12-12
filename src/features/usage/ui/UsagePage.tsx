@@ -1,6 +1,9 @@
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { t, useLocale } from "../../../shared/i18n";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
+import { loadHiddenPickerProviders, subscribePickerVisibility } from "../../sessions/public/models";
+import { HARNESSES } from "../../sessions/public/session";
 import "./UsagePage.css";
 import { WORKSPACE_REFRESH_EVENT } from "../../../app/shell/WorkspaceControls";
 import {
@@ -14,6 +17,7 @@ import { useCachedRateLimits } from "../../providers/model/rateLimitsCache";
 import type { RateLimitProvider } from "../../providers/model/rateLimits";
 import {
   isHarnessAvailable,
+  getHarnessAvailabilitySnapshot,
   subscribeHarnessAvailability,
 } from "../../../integrations/harness/core/availabilityState";
 import { UsageAccountRow, useUsageAccountQuota } from "./UsageAccountRow";
@@ -33,13 +37,54 @@ import { Heading } from "../../../shared/ui/Heading";
 import { Surface } from "../../../shared/ui/Surface";
 import { UsageBudgets } from "./UsageBudgets";
 import { UsageActiveTime } from "./UsageActiveTime";
-import { AntigravityLimits, GrokLimits } from "./GrokLimits";
+import { GrokLimits } from "./GrokLimits";
 
-const antigravityAvailable = () => isHarnessAvailable("antigravity");
+export type ExtraQuota = {
+  provider: "opencode" | "pi";
+  source: "opencode" | "pi-anthropic" | "pi-openai-codex";
+  id: string;
+  label: string;
+};
+
+function CliQuota({ quota, refresh }: { quota: ExtraQuota; refresh: number }) {
+  const { limits, retry } = useUsageAccountQuota(quota.source, "default", refresh);
+  const showRemaining = useShowRemainingUsage();
+  return (
+    <UsageAccountRow
+      provider={quota.provider}
+      name={quota.label}
+      limits={limits}
+      showRemaining={showRemaining}
+      color={providerAccountColorValue(quota)}
+      retryLabel={`${t("Retry")}: ${quota.label}`}
+      onRetry={retry}
+    />
+  );
+}
 
 export function UsagePage({ limitsOnly = false }: { limitsOnly?: boolean }) {
   useLocale();
   const [refresh, setRefresh] = useState(0);
+  const [hidden] = useStoredPreferenceState(loadHiddenPickerProviders, subscribePickerVisibility);
+  useSyncExternalStore(
+    subscribeHarnessAvailability,
+    getHarnessAvailabilitySnapshot,
+    getHarnessAvailabilitySnapshot,
+  );
+  const active = HARNESSES.filter((id) => !hidden.includes(id) && isHarnessAvailable(id));
+  const extra: ExtraQuota[] = [];
+  if (active.includes("opencode"))
+    extra.push({
+      provider: "opencode",
+      source: "opencode",
+      id: "default",
+      label: t("Default account"),
+    });
+  if (active.includes("pi"))
+    extra.push(
+      { provider: "pi", source: "pi-anthropic", id: "anthropic", label: "Anthropic" },
+      { provider: "pi", source: "pi-openai-codex", id: "openai-codex", label: "OpenAI Codex" },
+    );
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- listen for the workspace refresh action while the page is open
   useEffect(() => {
     const reload = () => setRefresh((v) => v + 1);
@@ -48,40 +93,58 @@ export function UsagePage({ limitsOnly = false }: { limitsOnly?: boolean }) {
   }, []);
   return (
     <div id="setting-account-limits" data-setting-id="account-limits" className="usage-page">
-      {limitsOnly ? null : <UsageActiveTime />}
       <UsageOverview
+        activeTime={limitsOnly ? null : <UsageActiveTime />}
+        activeProviders={active}
+        hiddenProviders={hidden}
+        extraQuotas={extra}
         limitsOnly={limitsOnly}
         refresh={refresh}
         onRefresh={() => setRefresh((v) => v + 1)}
-        limits={(filters) => <UsageLimits filters={filters} refresh={refresh} />}
+        limits={(filters) => (
+          <UsageLimits filters={filters} refresh={refresh} extra={extra} hidden={hidden} />
+        )}
       />
     </div>
   );
 }
 
-function UsageLimits({ filters, refresh }: { filters: UsageFilters; refresh: number }) {
+function UsageLimits({
+  filters,
+  refresh,
+  extra,
+  hidden,
+}: {
+  filters: UsageFilters;
+  refresh: number;
+  extra: ExtraQuota[];
+  hidden: string[];
+}) {
   const [version, setVersion] = useState(0);
-  const accounts = (["codex", "claude"] as const).flatMap(providerAccounts);
+  const accounts = (["codex", "claude"] as const)
+    .filter((id) => !hidden.includes(id))
+    .flatMap(providerAccounts);
   const identities = useProviderAccountIdentities(accounts, refresh);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- refresh account rows on provider profile changes
   useEffect(() => subscribeProviderAccounts(() => setVersion((v) => v + 1)), []);
-  const antigravityInstalled = useSyncExternalStore(
-    subscribeHarnessAvailability,
-    antigravityAvailable,
-    antigravityAvailable,
-  );
+  const antigravityInstalled = isHarnessAvailable("antigravity");
   const antigravity = useCachedRateLimits("antigravity");
   const matches = (provider: string, accountId: string) =>
+    !hidden.includes(provider) &&
     (!filters.provider.length || filters.provider.includes(provider)) &&
     (!filters.account.length || filters.account.includes(`${provider}:${accountId}`));
   const shown = accounts.filter((account) => matches(account.provider, account.id));
+  const additional = extra.filter((item) => matches(item.provider, item.id));
   const showGrok = matches("grok", "default");
-  const showAntigravity =
-    matches("antigravity", "default") &&
-    (antigravityInstalled ||
-      antigravity.status === "ok" ||
-      filters.provider.includes("antigravity") ||
-      filters.account.includes("antigravity:default"));
+  const agyAccounts = providerAccounts("antigravity").filter(
+    (account) =>
+      matches("antigravity", account.id) &&
+      (antigravityInstalled ||
+        antigravity.status === "ok" ||
+        account.id !== "default" ||
+        filters.provider.includes("antigravity") ||
+        filters.account.includes(`antigravity:${account.id}`)),
+  );
   return (
     <div className="usage-limits-content" data-accounts-version={version}>
       <div className="usage-toolbar">
@@ -102,8 +165,19 @@ function UsageLimits({ filters, refresh }: { filters: UsageFilters; refresh: num
           />
         ))}
         {showGrok ? <GrokLimits refresh={refresh} /> : null}
-        {showAntigravity ? <AntigravityLimits refresh={refresh} /> : null}
-        {!shown.length && !showGrok && !showAntigravity ? (
+        {agyAccounts.map((account) => (
+          <AccountLimits
+            key={identityKey(account)}
+            provider="antigravity"
+            account={account}
+            accounts={agyAccounts}
+            refresh={refresh}
+          />
+        ))}
+        {additional.map((quota) => (
+          <CliQuota key={quota.source} quota={quota} refresh={refresh} />
+        ))}
+        {!shown.length && !showGrok && !agyAccounts.length && !additional.length ? (
           <EmptyState
             size="inline"
             kind="filtered"
@@ -113,7 +187,7 @@ function UsageLimits({ filters, refresh }: { filters: UsageFilters; refresh: num
           />
         ) : null}
       </Surface>
-      <UsageBudgets refresh={refresh} />
+      <UsageBudgets refresh={refresh} hidden={hidden} extra={extra} />
     </div>
   );
 }

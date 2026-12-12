@@ -97,16 +97,21 @@ export function PrSessionBadge({
       <Icon className="icon-xs shrink-0" strokeWidth={1.5} />
       <span>#{number}</span>
       {checks === "failed" ? (
-        <X className="icon-xs shrink-0" tone="danger" strokeWidth={2} data-pr-checks="failed" />
+        <X className="icon-xs shrink-0" tone="danger" strokeWidth={1.5} data-pr-checks="failed" />
       ) : checks === "running" ? (
         <Clock
           className="icon-xs shrink-0"
           tone="accent"
-          strokeWidth={2}
+          strokeWidth={1.5}
           data-pr-checks="running"
         />
       ) : checks === "done" ? (
-        <Check className="icon-xs shrink-0" tone="success" strokeWidth={2} data-pr-checks="done" />
+        <Check
+          className="icon-xs shrink-0"
+          tone="success"
+          strokeWidth={1.5}
+          data-pr-checks="done"
+        />
       ) : null}
     </Text>
   );

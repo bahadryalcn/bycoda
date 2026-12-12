@@ -71,19 +71,18 @@ function ProviderListItem({
   const { harness, available } = entry;
   const title = HARNESS_TITLE[harness];
   const meta = providerMetaLine(entry);
-  const muted = !available && !entry.unknown;
   return (
     <ActionHost
       variant="row"
       selected={selected}
-      padding={{ end: "md" }}
+      padding={{ end: "sm" }}
       className="provider-cli-item"
-      data-muted={muted || undefined}
     >
       <Button
         variant="item"
         controlHeight="auto"
-        padding={{ block: "xl", inline: "md" }}
+        padding={{ block: "sm", inline: "sm" }}
+        controlMinHeight="control"
         disabled={disabled}
         disabledReason={t("Wait for the current action to finish.")}
         className="provider-cli-option"
@@ -109,7 +108,7 @@ function ProviderListItem({
           <Text
             as="span"
             size="secondary"
-            tone="inherit"
+            tone="primary"
             leading="snug"
             className="provider-cli-option-name"
           >
@@ -118,7 +117,7 @@ function ProviderListItem({
             </Text>
             {entry.isDefault ? (
               <Tooltip label={t("Default provider")}>
-                <Star className="icon-xs shrink-0" tone="warning" fill="currentColor" aria-hidden />
+                <Star className="icon-sm shrink-0" tone="warning" fill="currentColor" aria-hidden />
               </Tooltip>
             ) : null}
             {entry.updateAvailable ? (
@@ -189,8 +188,9 @@ export function ProviderList({
   const isMissing = (entry: ProviderListEntry) => probed && !entry.available && !entry.unknown;
   const installed = listed.filter((entry) => !isMissing(entry));
   const missing = listed.filter(isMissing);
-  // A selected provider is never hidden inside the collapsed group.
-  const open = expanded || missing.some((entry) => entry.harness === active);
+  // Keep the active provider reachable when its group is collapsed.
+  const activeMissing = expanded ? undefined : missing.find((entry) => entry.harness === active);
+  const remainingMissing = missing.filter((entry) => entry !== activeMissing);
   const item = (entry: ProviderListEntry) => (
     <ProviderListItem
       key={entry.harness}
@@ -204,18 +204,19 @@ export function ProviderList({
   return (
     <nav className="provider-cli-selector" aria-label={t("Providers")}>
       {installed.map(item)}
-      {missing.length > 0 ? (
+      {activeMissing ? item(activeMissing) : null}
+      {remainingMissing.length > 0 ? (
         <Disclosure
           variant="row"
           size="sm"
           className="provider-cli-more"
           tone="secondary"
           summary={t("Available to install")}
-          count={missing.length}
-          open={open}
+          count={remainingMissing.length}
+          open={expanded}
           onOpenChange={setExpanded}
         >
-          <div className="provider-cli-missing">{missing.map(item)}</div>
+          <div className="provider-cli-missing">{remainingMissing.map(item)}</div>
         </Disclosure>
       ) : null}
       {generic ? (

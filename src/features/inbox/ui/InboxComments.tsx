@@ -5,7 +5,7 @@ import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { surfaceAttributes, Surface } from "../../../shared/ui/Surface";
 import { JiraCommentEditor } from "./JiraCommentEditor";
@@ -350,10 +350,7 @@ export function InboxCommentForm({
   };
 
   return (
-    <form
-      onSubmit={onFormSubmit}
-      {...surfaceAttributes({ frame: "pane", edge: "top" }, "flex flex-col gap-2 pt-5")}
-    >
+    <form onSubmit={onFormSubmit} className="flex flex-col gap-2">
       {replyTo ? (
         <Text as="div" size="caption" tone="secondary" className="flex items-center gap-2">
           <Text size="inherit" tone="inherit" truncate className="min-w-0">
@@ -369,7 +366,7 @@ export function InboxCommentForm({
             onClick={onCancelReply}
             className="shrink-0"
           >
-            <X className="icon-xs" strokeWidth={1.5} />
+            <X className="icon-sm" strokeWidth={1.5} />
           </Button>
         </Text>
       ) : null}
@@ -413,12 +410,10 @@ export function InboxCommentForm({
 
 function CommentsPending({ framed }: { framed: boolean }) {
   useLocale();
-  return framed ? (
-    <LoadingText {...surfaceAttributes({ frame: "pane", edge: "top" }, "pt-5")}>
-      {t("Loading comments")}
-    </LoadingText>
-  ) : (
-    <LoadingText>{t("Loading comments")}</LoadingText>
+  return (
+    <div {...(framed ? surfaceAttributes({ frame: "pane", edge: "top" }, "pt-5") : {})}>
+      <SkeletonList rows={2} leading="avatar" lines={2} seed={4} label={t("Loading comments")} />
+    </div>
   );
 }
 
@@ -487,22 +482,6 @@ function InboxComment({
           hasInboxRelativeTime(comment.createdAt) ? (
             <InboxCommentTime key="time" comment={comment} provider={provider} />
           ) : null,
-          canReply ? (
-            <Button
-              key="reply"
-              variant="ghost"
-              type="button"
-              onClick={() =>
-                onReply({
-                  id: comment.id,
-                  author: authorName(comment.author),
-                  threadId: (comment.threadId ?? "").trim(),
-                })
-              }
-            >
-              {t("Reply")}
-            </Button>
-          ) : null,
         ]
           .filter((part) => part !== null)
           .map((part, index, parts) => (
@@ -512,6 +491,23 @@ function InboxComment({
               {index < parts.length - 1 ? <span aria-hidden>·</span> : null}
             </span>
           ))}
+        {canReply ? (
+          // Reply is the row's action, not metadata: it sits at the end without a separator.
+          <Button
+            variant="ghost"
+            type="button"
+            className="ms-auto"
+            onClick={() =>
+              onReply({
+                id: comment.id,
+                author: authorName(comment.author),
+                threadId: (comment.threadId ?? "").trim(),
+              })
+            }
+          >
+            {t("Reply")}
+          </Button>
+        ) : null}
       </Text>
       {hasBody ? (
         <SurfaceSelection
@@ -773,7 +769,10 @@ function InboxCommentTime({
       {age}
     </Button>
   ) : (
-    <InboxReviewBadge state={comment.state}>{age}</InboxReviewBadge>
+    // A plain age: the review state already has its own badge in the header.
+    <Text size="inherit" tone="muted" className="whitespace-nowrap">
+      {age}
+    </Text>
   );
 }
 

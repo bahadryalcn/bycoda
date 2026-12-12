@@ -307,6 +307,7 @@ export function SecondOpinionButton({
         <Button
           className={triggerClassName}
           iconOnly
+          size="sm"
           label={label}
           variant={triggerVariant}
           ref={setButton}

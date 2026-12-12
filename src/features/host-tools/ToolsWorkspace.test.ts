@@ -11,6 +11,7 @@ import {
   ToolsWorkspace,
 } from "./ToolsWorkspace";
 import { useDockedTools } from "./toolPaneState";
+import { toolPreferences } from "./model/toolPreferences";
 import type { ToolsTab } from "./toolsUiControl";
 import { requestToolsUi } from "./toolsUiControl";
 
@@ -104,6 +105,24 @@ afterEach(() => {
   nativeProtocol.invoke.mockReset().mockResolvedValue(true);
   nativeProtocol.send.mockClear();
   window.history.replaceState({}, "", "/");
+});
+
+it("does not open a fallback pane when the owner disabled Devices", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(toolPreferences.devicesEnabled, "load").mockReturnValue(false);
+  const root = createRoot(document.createElement("div"));
+  const context = { cwd: "/one", sessionId: "one", title: "One" };
+  try {
+    await act(async () => root.render(createElement(ToolsWorkspace, null, "Workspace")));
+    await act(async () => {
+      await expect(
+        requestToolsUi(context, "ui.tools.open", { tab: "devices", deviceId: "phone" }),
+      ).rejects.toThrow("Devices are disabled");
+    });
+    expect(toolViews.size).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 
 it("preserves an existing remote target by default and can explicitly mount its project Host", async () => {

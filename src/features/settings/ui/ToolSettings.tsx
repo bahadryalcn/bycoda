@@ -16,6 +16,7 @@ import {
 } from "react";
 import { StatusBadge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { AppWindow, Globe, RefreshCw, Terminal } from "../../../shared/ui/icons";
 import { errorText } from "../../../shared/lib/errors";
@@ -233,7 +234,7 @@ function DraftPreference<T extends string | number>({
       label={label}
       description={description}
       dependsOn={dependsOn}
-      stacked
+      stacked={!bounds}
       modified={value !== preference.defaultValue || dirty}
       onReset={() => commit(String(preference.defaultValue))}
     >
@@ -250,6 +251,7 @@ function BooleanPreference({
   id,
   label,
   description,
+  descriptionVisible,
   info,
   dependsOn,
   preference,
@@ -257,6 +259,7 @@ function BooleanPreference({
   id: string;
   label: string;
   description?: string;
+  descriptionVisible?: boolean;
   info?: ReactNode;
   dependsOn?: boolean;
   preference: Preference<boolean>;
@@ -267,7 +270,7 @@ function BooleanPreference({
       id={id}
       label={label}
       description={description}
-      descriptionVisible={!!description}
+      descriptionVisible={descriptionVisible}
       info={info}
       dependsOn={dependsOn}
       modified={value !== preference.defaultValue}
@@ -525,12 +528,6 @@ export function DevicesSettingsPage() {
           })}
           preference={toolPreferences.devicesEnabled}
         />
-        <AgentDevicesRow
-          description={t(
-            "Agents can open and drive devices through this computer's Host. agent-device: v{p1}",
-            { p1: AGENT_DEVICE_VERSION },
-          )}
-        />
         <BooleanPreference
           id="device-auto-live"
           label={t("Live view by default")}
@@ -546,6 +543,12 @@ export function DevicesSettingsPage() {
             value,
             label: formatNumber(value, { style: "percent" }),
           }))}
+        />
+        <AgentDevicesRow
+          description={t(
+            "Agents can open and drive devices through this computer's Host. agent-device: v{p1}",
+            { p1: AGENT_DEVICE_VERSION },
+          )}
         />
       </ToolSettingsGroup>
       <DeviceSourcesGroup />
@@ -872,7 +875,14 @@ export function BykitSettingsPage() {
     ) : undefined;
 
   return (
-    <Group title={t("Agent behavior")} layout="full">
+    <Group
+      title={t("Agent behavior")}
+      layout="full"
+      scope={t("{p0} · {p1}", {
+        p0: t("All projects"),
+        p1: t("Changes save automatically"),
+      })}
+    >
       <BooleanPreference
         id="bykit-instructions"
         label={t("Tell agents to use bykit")}
@@ -895,7 +905,7 @@ export function BykitSettingsPage() {
             <Button
               type="button"
               size="sm"
-              variant="primary"
+              variant="secondary"
               loading={isUpdating}
               loadingLabel={t("Updating…")}
               disabled={busy}
@@ -936,6 +946,11 @@ export function BykitSettingsPage() {
           ) : undefined
         }
       >
+        {savingAutoUpdate ? (
+          <LoadingText as="span" size="caption" tone="secondary">
+            {t("Saving…")}
+          </LoadingText>
+        ) : null}
         <Toggle
           label={t("Automatically update bykit")}
           on={autoUpdate}

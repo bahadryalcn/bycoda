@@ -7,6 +7,12 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Mail reader
+
+Following the chat timeline to the bottom hid the sender and opening lines of tall
+emails. Check the sender in a short viewport on first open and keep subsequent
+scrolling under reader control.
+
 ## Releases
 
 ### A macOS update resets privacy grants

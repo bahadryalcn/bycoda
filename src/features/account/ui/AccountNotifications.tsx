@@ -7,6 +7,7 @@ import type {
 import { t, useLocale } from "../../../shared/i18n";
 import { Group, Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { Checkbox } from "../../../shared/ui/Checkbox";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { TimePicker } from "../../../shared/ui/TimePicker";
 import { localTimeZone, useNotificationSettings } from "../hooks/useAccountData";
 import { useAccountState } from "../hooks/useAccount";
@@ -188,9 +189,7 @@ export function AccountNotifications() {
         "Sign-ins from a new device always notify you, so they cannot be switched off.",
       )}
       feedback={
-        query.isPending ? (
-          <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
-        ) : query.isError ? (
+        query.isError ? (
           <SettingsFeedback
             state="error"
             action={{ label: t("Retry"), onClick: () => query.refetch() }}
@@ -218,6 +217,16 @@ export function AccountNotifications() {
         ) : undefined
       }
     >
+      {query.isPending ? (
+        <SkeletonList
+          rows={6}
+          lines={1}
+          trailing="switch"
+          density="comfortable"
+          label={t("Loading…")}
+          className="px-4 py-3"
+        />
+      ) : null}
       {settings ? (
         <>
           {userNotificationEvents().map((event) => (

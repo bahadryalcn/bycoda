@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
@@ -249,4 +251,22 @@ it("saves the draft once from the Save Button", async () => {
   );
   expect(save).toHaveBeenCalledTimes(1);
   expect(save).toHaveBeenCalledWith("Renamed");
+});
+
+it("reserves Save/Cancel action space only while actively editing so idle display keeps its natural width", async () => {
+  await render("Mock User");
+  const rootEl = container.querySelector<HTMLElement>(".bycoda-arc-inline-edit")!;
+  expect(rootEl.hasAttribute("data-editing")).toBe(false);
+  expect(container.querySelector('button[aria-label="Save Note title"]')).toBeNull();
+  expect(container.querySelector('button[aria-label="Cancel editing"]')).toBeNull();
+
+  const css = readFileSync(
+    resolve(import.meta.dirname, "arc/inline-edit/inline-edit.module.css"),
+    "utf8",
+  );
+  const idleLineBlock = css.match(/^\.line\s*\{[^}]*\}/m)?.[0] ?? "";
+  expect(idleLineBlock).not.toContain("2 * var(--ui-control-height-sm)");
+  expect(css).toMatch(
+    /\.root\[data-editing\]\s+\.line\s*\{[^}]*2 \* var\(--ui-control-height-sm\)/,
+  );
 });

@@ -47,13 +47,15 @@ export function CheckoutIdentity({
   const Icon = repository ? FolderGit2 : agent ? Bot : worktree ? FolderTree : GitBranch;
   return (
     <span className={styles.identity}>
-      {icon ? <Icon aria-hidden className="icon-xs shrink-0" tone="secondary" /> : null}
+      {icon ? (
+        <Icon aria-hidden className="icon-xs shrink-0" tone="secondary" strokeWidth={1.5} />
+      ) : null}
       <Text size="caption" leading="inherit" tone="primary" weight="medium" className={styles.name}>
         {/* The branch keeps its discriminating end (e.g. `…-fix-login`) and shows the full name on clip. */}
         <MiddleTruncate className="min-w-0">{title}</MiddleTruncate>
       </Text>
       {detail ? (
-        <Text size="caption" leading="inherit" tone="secondary" truncate className={styles.path}>
+        <Text size="caption" leading="inherit" tone="muted" truncate className={styles.path}>
           {detail}
         </Text>
       ) : null}

@@ -126,11 +126,11 @@ function ActiveRow({
             <Text size="secondary" tone="inherit" weight="medium" truncate>
               {item.memberName}
             </Text>
-            <Text tone="inherit" className="shrink-0">
+            <Text tone="muted" className="shrink-0">
               {roleLabel(item.memberRole)}
             </Text>
           </span>
-          <Text tone="inherit" truncate>
+          <Text tone="muted" truncate>
             {[item.definitionName, focus !== item.definitionName ? focus : ""]
               .filter(Boolean)
               .join(" · ")}

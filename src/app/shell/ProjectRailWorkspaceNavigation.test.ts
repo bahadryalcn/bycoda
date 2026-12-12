@@ -537,3 +537,24 @@ it("keeps rail add actions visible at rest and adapts project-add controls acros
   expect(host.querySelector("[data-project-collapsed-add]")).toBeNull();
   expect(host.textContent).toContain("No projects found");
 });
+
+it("keeps collapsed workspace monogram icons full color while muting only the row label", async () => {
+  saveProjectGroups([
+    {
+      id: "wallet",
+      name: "Wallet",
+      collapsed: true,
+      color: "#2563eb",
+      workspaceFile: "G:/wallet/wallet.code-workspace",
+    },
+  ]);
+  await render("~", ["G:/wallet/api", "G:/wallet/mobile"]);
+  const groupRow = host.querySelector<HTMLElement>(
+    '[data-project-group="wallet"] [data-group-row]',
+  )!;
+  expect(groupRow.getAttribute("data-tone")).toBe("muted");
+  const icon = groupRow.querySelector<SVGElement>("[data-project-monogram]")!;
+  expect(icon).not.toBeNull();
+  expect(icon.getAttribute("data-tone")).toBeNull();
+  expect(icon.querySelector("path")?.getAttribute("fill-opacity")).toBe("1");
+});

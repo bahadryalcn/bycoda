@@ -10,7 +10,7 @@ import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { Divider } from "../../../../../shared/ui/Divider";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../../shared/ui/Select";
 import { TextareaField } from "../../../../../shared/ui/TextareaField";
@@ -241,7 +241,9 @@ export function TikTokChanges({
           {t("Refresh")}
         </Button>
       </div>
-      {query.isPending && query.fetchStatus !== "idle" && <LoadingText />}
+      {query.isPending && query.fetchStatus !== "idle" && (
+        <SkeletonList label={t("Loading…")} lines={2} rows={3} trailing="control" framed />
+      )}
       {query.isError && <InlineError>{t("Could not complete the TikTok change.")}</InlineError>}
       {reviews?.length === 0 && (
         <EmptyState context="list" size="inline" title={t("No pending changes")} />

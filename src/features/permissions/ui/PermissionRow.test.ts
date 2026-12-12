@@ -72,6 +72,9 @@ it("shows only the badge once access is ready", async () => {
   const host = await render();
   expect(host.querySelectorAll('button:not([aria-label="Help"])')).toHaveLength(0);
   expect(host.textContent).toContain("Allowed");
+  const badge = host.querySelector<HTMLElement>("[data-variant='label']");
+  expect(badge?.dataset.size).toBe("sm");
+  expect(badge?.dataset.tone).toBe("success");
 });
 
 it("shows the OS prompt in place and skips the guide when access is granted", async () => {

@@ -241,10 +241,12 @@ export function TemplatesSettings() {
     setQuery("");
     setError(null);
     setSavedMessage(false);
+    requestAnimationFrame(() => nameRef.current?.focus());
   };
   const addButton = (
     <Button
-      variant="ghost"
+      size="sm"
+      variant="secondary"
       disabled={!available || rows.length >= MAX_TEMPLATES}
       disabledReason={
         available
@@ -261,7 +263,7 @@ export function TemplatesSettings() {
   // Anything the list does not name still counts, so Save never hides behind a clean count.
   const changes = dirty && !listed.length ? [{ id: "other", label: t("Other changes") }] : listed;
   const empty = rows.length === 0;
-  const showPanel = !empty || dirty || changedElsewhere || !available || error != null;
+  const showPanel = dirty || changedElsewhere || !available || error != null || savedMessage;
   return (
     <>
       <Group
@@ -303,30 +305,34 @@ export function TemplatesSettings() {
         ) : (
           <div className="template-manager">
             <div className="template-manager-nav">
-              <SearchInput
-                appearance="field"
-                aria-label={t("Search prompt templates")}
-                placeholder={t("Search prompt templates")}
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              <LiveText
-                className="template-manager-count tabular-nums"
-                size="caption"
-                tone="secondary"
-                leading="inherit"
-                text={
-                  query.trim()
-                    ? t("{p0} of {p1} templates", {
-                        p0: String(matches.length),
-                        p1: String(rows.length),
-                      })
-                    : t("{p0} templates (up to {p1})", {
-                        p0: String(rows.length),
-                        p1: String(MAX_TEMPLATES),
-                      })
-                }
-              />
+              {rows.length >= 6 || query.trim() !== "" ? (
+                <>
+                  <SearchInput
+                    appearance="field"
+                    aria-label={t("Search prompt templates")}
+                    placeholder={t("Search prompt templates")}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                  <LiveText
+                    className="template-manager-count tabular-nums"
+                    size="caption"
+                    tone="secondary"
+                    leading="inherit"
+                    text={
+                      query.trim()
+                        ? t("{p0} of {p1} templates", {
+                            p0: String(matches.length),
+                            p1: String(rows.length),
+                          })
+                        : t("{p0} templates (up to {p1})", {
+                            p0: String(rows.length),
+                            p1: String(MAX_TEMPLATES),
+                          })
+                    }
+                  />
+                </>
+              ) : null}
               <ScrollArea
                 axis="y"
                 gutter="stable"
@@ -424,6 +430,7 @@ export function TemplatesSettings() {
                   spellCheck={false}
                 />
                 <Button
+                  size="sm"
                   variant="ghost"
                   tone="danger"
                   className="self-start"

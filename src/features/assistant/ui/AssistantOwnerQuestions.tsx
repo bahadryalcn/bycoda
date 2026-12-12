@@ -1,5 +1,5 @@
 import { describeRemoteError } from "../../connections/public/remoteFailure";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -435,9 +435,7 @@ function OwnerQuestionCard({
           }}
         />
       ) : (
-        <LoadingText delay={false} className={styles.status}>
-          {t("Loading…")}
-        </LoadingText>
+        <Skeleton lines={3} className={styles.status} />
       )}
       {problem && (!ready || snoozed || stale) ? (
         <InlineError details={problem.details}>{problem.message}</InlineError>

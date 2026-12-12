@@ -234,7 +234,17 @@ export function HistoryItem({
           </Text>
         ) : null}
       </Button>
-      <span className="notification-history-actions-inline" data-no-drag="">
+      <span
+        className="notification-history-actions-inline"
+        data-action-slot="collapse"
+        data-no-drag=""
+      >
+        {/* Opening the conversation is one click; the expansion only adds the details. */}
+        {canOpen && !expanded ? (
+          <InlineAction label={t("Open")} onClick={() => void run("open")}>
+            <ExternalLink className="icon-sm" strokeWidth={1.5} aria-hidden />
+          </InlineAction>
+        ) : null}
         {unread ? (
           <InlineAction label={t("Mark read")} onClick={() => void run("read")}>
             <Check className="icon-sm" strokeWidth={1.5} aria-hidden />

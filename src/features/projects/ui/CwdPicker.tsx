@@ -15,6 +15,7 @@ import {
   type RecentProject,
 } from "../model/recents";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
+import { Folder, FolderOpen, StandaloneChat, Terminal } from "../../../shared/ui/icons";
 import { ProjectLogoIcon } from "./ProjectLogoIcon";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 
@@ -108,6 +109,7 @@ export function CwdPicker({
     kind: "item",
     id: RECENT_PREFIX + item.path,
     label: basename(item.path),
+    icon: <Folder className="icon-sm" strokeWidth={1.5} />,
     // The parent folder is a hover detail, not a second column on every row.
     title: item.path,
     content: (
@@ -144,6 +146,7 @@ export function CwdPicker({
       kind: "item",
       id: MORE_ID,
       label: t("More projects"),
+      icon: <FolderOpen className="icon-sm" strokeWidth={1.5} />,
       submenuLabel: t("More projects"),
       submenuWidth: MENU_WIDTH,
       submenuMaxHeight: SUBMENU_MAX_HEIGHT,
@@ -151,7 +154,12 @@ export function CwdPicker({
     });
   if (onSelectNoProject && inProject) {
     if (items.length > 0) items.push({ kind: "sep" });
-    items.push({ kind: "item", id: NO_PROJECT_ID, label: t("Standalone chats") });
+    items.push({
+      kind: "item",
+      id: NO_PROJECT_ID,
+      label: t("Standalone chats"),
+      icon: <StandaloneChat className="icon-sm" strokeWidth={1.5} />,
+    });
   }
   if (onNewTerminal)
     items.push(
@@ -160,6 +168,7 @@ export function CwdPicker({
         kind: "item",
         id: NEW_TERMINAL_ID,
         label: t("New terminal"),
+        icon: <Terminal className="icon-sm" strokeWidth={1.5} />,
         shortcut: "Mod+`",
       },
     );
@@ -203,7 +212,7 @@ export function CwdPicker({
           setOpen(true);
         }}
         onKeyDown={onKeyDown}
-        className={buttonClassName ?? "flex min-w-0 items-center gap-1.5"}
+        className={buttonClassName ?? "flex min-w-0 items-center gap-2"}
       >
         {children ?? (
           <>

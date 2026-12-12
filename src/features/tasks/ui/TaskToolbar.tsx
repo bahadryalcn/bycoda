@@ -1,7 +1,5 @@
-import { useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../shared/ui/Heading";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { SplitButton } from "../../../shared/ui/SplitButton";
@@ -16,7 +14,6 @@ import {
   Clock,
   LayoutGrid,
   ListBullet,
-  MoreHorizontal,
   Plus,
   Sparkles,
 } from "../../../shared/ui/icons";
@@ -139,7 +136,6 @@ export function TaskToolbar({
   epic,
 }: TaskToolbarProps) {
   const t = useT();
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   return (
     <header
       {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-board-toolbar")}
@@ -189,25 +185,27 @@ export function TaskToolbar({
                 variant="ghost"
                 size="sm"
                 iconOnly
-                label={t("More actions")}
-                aria-haspopup="menu"
-                aria-expanded={!!menuAnchor}
-                onClick={(event) => setMenuAnchor(event.currentTarget)}
+                label={t("Select tasks")}
+                tooltip={t("Select tasks")}
+                pressed={select.active}
+                disabled={select.disabled}
+                disabledReason={t("Wait for the current operation to finish")}
+                onClick={select.onToggle}
               >
-                <MoreHorizontal className="icon-sm" />
+                <CheckList className="icon-sm" />
               </Button>
-            ) : (
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                label={t("Compare accepted results")}
-                aria-haspopup="dialog"
-                onClick={() => menu.onPick("metrics")}
-              >
-                <ChartBreakoutSquare className="icon-sm" />
-              </Button>
-            )}
+            ) : null}
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              label={t("Compare accepted results")}
+              tooltip={t("Compare accepted results")}
+              aria-haspopup="dialog"
+              onClick={() => menu.onPick("metrics")}
+            >
+              <ChartBreakoutSquare className="icon-sm" />
+            </Button>
             {create.visible ? <TaskCreationSplit create={create} epic={epic} /> : null}
           </div>
         ) : null}
@@ -249,30 +247,6 @@ export function TaskToolbar({
             />
           ) : null}
         </div>
-      ) : null}
-      {menuAnchor && select.visible && section !== "repeats" && section !== "crews" ? (
-        <DropdownMenu
-          anchor={menuAnchor}
-          label={t("More actions")}
-          items={[
-            {
-              kind: "item",
-              id: "select",
-              label: t("Select tasks"),
-              checked: select.active,
-              disabled: select.disabled,
-              icon: <CheckList className="icon-sm" />,
-            },
-            {
-              kind: "item",
-              id: "metrics",
-              label: t("Compare accepted results"),
-              icon: <ChartBreakoutSquare className="icon-sm" />,
-            },
-          ]}
-          onClose={() => setMenuAnchor(null)}
-          onPick={(id) => (id === "select" ? select.onToggle() : menu.onPick(id))}
-        />
       ) : null}
     </header>
   );

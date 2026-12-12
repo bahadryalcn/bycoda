@@ -15,11 +15,12 @@ import { changeSectionRoots } from "../model/worktreeScope";
 import { useWorktreeFocus, type WorktreeFocus } from "../model/worktreeFocus";
 import { createProjectWorktree } from "../model/remoteWorktrees";
 import { pathKey, prettyCwd, projectName } from "../../../shared/lib/paths";
+import { popupSizeMinWidth } from "../../../shared/lib/popover";
 import { Popover } from "../../../shared/ui/Popover";
 import { shortSha } from "../../../shared/lib/shortSha";
 import { graphemeLength } from "../../../shared/lib/text/truncate";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
-import { AppWindow, ChevronDown, GitBranch, Plus } from "../../../shared/ui/icons";
+import { AppWindow, ChevronDown, FolderTree, GitBranch, Plus } from "../../../shared/ui/icons";
 
 /** The sidebar title. Picking a worktree narrows the Changes panel, and the
  * sessions opened from it, to that working copy and names it here. */
@@ -180,12 +181,11 @@ export function SidebarWorktreeSwitcher({
   // branch name so you always know you are outside the primary checkout.
   const copyName = !onPrimary
     ? activeBranch
-    : listedCount > 1
+    : listedCount > 1 || (!showProjectIdentity && listedCount > 0)
       ? t("{p0} wt", { p0: listedCount })
-      : showProjectIdentity
-        ? undefined
-        : activeBranch;
-  const showBranchIcon = !onPrimary || (!showProjectIdentity && listedCount <= 1);
+      : undefined;
+  const showBranchIcon = !onPrimary || !showProjectIdentity;
+  const CopyIcon = showProjectIdentity ? GitBranch : FolderTree;
   const project = projectLabel ?? projectName(cwd);
   const fullTitle = activeBranch ? `${project} · ${activeBranch}` : project;
   const shortProject = graphemeLength(project) <= 6;
@@ -201,7 +201,7 @@ export function SidebarWorktreeSwitcher({
       <Button
         variant="item"
         motion="none"
-        padding={{ inline: "xs" }}
+        padding={{ inline: showProjectIdentity ? "sm" : "xs" }}
         ref={anchor}
         type="button"
         data-tauri-drag-region="false"
@@ -227,7 +227,7 @@ export function SidebarWorktreeSwitcher({
         }
         // The trigger shows project and branch; the hint adds the folder, or the clipped text.
         tooltip={focus ? prettyCwd(focus.path) : fullTitle}
-        tooltipWhen={focus ? "always" : "overflow"}
+        tooltipWhen={focus || !showProjectIdentity ? "always" : "overflow"}
         onClick={() => {
           if (open) closePicker();
           else openPicker();
@@ -237,41 +237,48 @@ export function SidebarWorktreeSwitcher({
           event.preventDefault();
           openPicker();
         }}
-        className="flex w-fit min-w-0 max-w-full items-center gap-0.5"
+        className="flex w-fit min-w-0 max-w-full items-center gap-2"
       >
         {showProjectIdentity && projectIcon ? (
           <span className="grid size-4 shrink-0 place-items-center">{projectIcon}</span>
         ) : null}
         {showProjectIdentity ? (
-          <MiddleTruncate
-            mode="text"
-            tail={shortProject ? 0 : 3}
+          <Text
+            as="span"
+            tone="primary"
+            weight="medium"
             className={
-              shortProject ? "shrink-0 @max-[280px]/workspace-pane:shrink" : "min-w-[6ch] shrink"
+              shortProject
+                ? "inline-flex min-w-0 shrink-0 @max-[280px]/workspace-pane:shrink"
+                : "inline-flex min-w-[6ch] shrink"
             }
           >
-            {project}
-          </MiddleTruncate>
+            <MiddleTruncate mode="text" tail={shortProject ? 0 : 3} className="min-w-0">
+              {project}
+            </MiddleTruncate>
+          </Text>
         ) : null}
-        {copyName ? (
+        {copyName || !showProjectIdentity ? (
           <>
             {showBranchIcon ? (
-              <GitBranch
+              <CopyIcon
                 aria-hidden
                 data-workspace-copy-decoration
                 className="icon-xs shrink-0"
                 tone="secondary"
               />
             ) : null}
-            <MiddleTruncate
-              mode="text"
-              tail={shortCopyName ? 0 : 3}
-              tone="muted"
-              className={copyNameWidth}
-              data-workspace-copy-name
-            >
-              {copyName}
-            </MiddleTruncate>
+            {copyName ? (
+              <MiddleTruncate
+                mode="text"
+                tail={shortCopyName ? 0 : 3}
+                tone="muted"
+                className={copyNameWidth}
+                data-workspace-copy-name
+              >
+                {copyName}
+              </MiddleTruncate>
+            ) : null}
           </>
         ) : null}
       </Button>
@@ -280,8 +287,8 @@ export function SidebarWorktreeSwitcher({
           anchor={anchor}
           side="bottom"
           align="start"
-          minWidth={280}
-          maxHeight={360}
+          minWidth={popupSizeMinWidth("lg")}
+          maxHeight={420}
           onDismiss={() => {
             if (!creating) closePicker();
           }}
@@ -338,7 +345,7 @@ export function SidebarWorktreeSwitcher({
                 fullWidth
                 align="start"
                 loading={creating}
-                startIcon={<Plus className="icon-md" strokeWidth={1.5} />}
+                startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
                 onClick={() => void create()}
                 tooltip={t("Create worktree {p0}", { p0: createName })}
                 tooltipWhen="overflow"

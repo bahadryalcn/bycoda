@@ -3,7 +3,7 @@ import { cloneRepo, isLocalDirectory, pickFolders } from "../../../platform/taur
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { Modal, ModalActions, ModalFooter } from "../../../shared/ui/Modal";
+import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
 import { toast } from "../../../shared/ui/ToastRegion";
@@ -119,30 +119,28 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
       size="md"
       onClose={cloning ? () => {} : onClose}
       footer={
-        <ModalFooter>
-          <ModalActions>
-            <Button
-              variant="ghost"
-              type="button"
-              onClick={onClose}
-              disabled={cloning}
-              disabledReason={busyReason}
-            >
-              {t("Cancel")}
-            </Button>
-            <Button
-              variant="primary"
-              type="submit"
-              form={formId}
-              loading={cloning}
-              loadingLabel={t("Cloning…")}
-              disabled={!canSubmit}
-              disabledReason={submitDisabledReason}
-            >
-              {t("Clone")}
-            </Button>
-          </ModalActions>
-        </ModalFooter>
+        <ModalActions>
+          <Button
+            variant="ghost"
+            type="button"
+            onClick={onClose}
+            disabled={cloning}
+            disabledReason={busyReason}
+          >
+            {t("Cancel")}
+          </Button>
+          <Button
+            variant="primary"
+            type="submit"
+            form={formId}
+            loading={cloning}
+            loadingLabel={t("Cloning…")}
+            disabled={!canSubmit}
+            disabledReason={submitDisabledReason}
+          >
+            {t("Clone")}
+          </Button>
+        </ModalActions>
       }
     >
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-3">
@@ -171,7 +169,7 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
             />
           </div>
           <Button
-            variant="outline"
+            variant="secondary"
             type="button"
             onClick={handleBrowse}
             disabled={cloning}

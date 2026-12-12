@@ -50,14 +50,18 @@
 }
 
 .project-notification-categories {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
   margin: 0 var(--ui-space-2) var(--ui-space-2) var(--ui-space-10);
-  padding: var(--ui-space-1) var(--ui-space-3);
+  padding: var(--ui-space-2) var(--ui-space-3);
 }
 
 .project-notification-category-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: var(--ui-space-8);
+  row-gap: var(--ui-space-1);
 }
 
 .project-notification-category {
@@ -75,5 +79,8 @@
   }
   .project-notification-categories {
     margin-inline-start: var(--ui-space-2);
+  }
+  .project-notification-category-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

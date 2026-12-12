@@ -37,7 +37,7 @@ function SkillGroupMemberSource({
     <Tooltip label={label} asChild>
       <span className="inline-flex shrink-0" aria-hidden="true">
         {source === "agents" ? (
-          <Folder className="icon-sm" aria-hidden />
+          <Folder className="icon-sm" strokeWidth={1.5} aria-hidden />
         ) : source === "bycoda" ? (
           <BrandMark variant="smallMark" className="icon-sm" />
         ) : (
@@ -126,7 +126,7 @@ export function SkillGroupEditor({
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen(!menuOpen)}
           >
-            <MoreHorizontal className="icon-sm" aria-hidden />
+            <MoreHorizontal className="icon-sm" strokeWidth={1.5} aria-hidden />
           </Button>
           {menuOpen ? (
             <DropdownMenu
@@ -141,20 +141,20 @@ export function SkillGroupEditor({
                   kind: "item",
                   id: "rename",
                   label: t("Rename"),
-                  icon: <Pencil className="icon-sm" />,
+                  icon: <Pencil className="icon-sm" strokeWidth={1.5} />,
                 },
                 {
                   kind: "item",
                   id: "delete",
                   label: t("Delete group"),
                   danger: true,
-                  icon: <Trash2 className="icon-sm" />,
+                  icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
                 },
               ]}
             />
           ) : null}
           <Button variant="ghost" size="sm" iconOnly label={t("Close group")} onClick={onClose}>
-            <X className="icon-sm" aria-hidden />
+            <X className="icon-sm" strokeWidth={1.5} aria-hidden />
           </Button>
         </div>
         <Text size="caption" tone="secondary">

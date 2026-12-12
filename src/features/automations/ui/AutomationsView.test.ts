@@ -263,7 +263,9 @@ it("keeps creation available when one remote machine is offline and retries with
     expect(create).toBeDefined();
     // The editor opens directly: no template page in between.
     await act(async () => create.click());
-    const name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
+    const name = document.querySelector<HTMLInputElement>(
+      '[role="dialog"] [aria-label="Automation name"]',
+    )!;
     await changeInput(name, "Offline-safe draft");
     lists.mockResolvedValue([]);
     const retry = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
@@ -826,6 +828,26 @@ it("blocks duplicate run actions and deletion while a manual run is pending", as
   expect(run.disabled).toBe(false);
 });
 
+it("runs directly from the list and keeps progress on the initiating button", async () => {
+  await renderControlEditor();
+  const run = container.querySelector<HTMLButtonElement>(
+    '.automation-list button[aria-label^="Run "]',
+  )!;
+  expect(run).toBeTruthy();
+  let finish!: () => void;
+  fakeHost.run.mockReturnValue(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await act(async () => run.click());
+  expect(run.getAttribute("aria-busy")).toBe("true");
+  await act(async () => run.click());
+  expect(fakeHost.run).toHaveBeenCalledOnce();
+  await act(async () => finish());
+  expect(run.getAttribute("aria-busy")).toBeNull();
+});
+
 it("keeps toggle progress on its automation and allows retry after a failed change", async () => {
   await renderControlEditor();
   let fail!: (reason: Error) => void;
@@ -906,19 +928,21 @@ it("locks editable fields while keeping save feedback focusable", async () => {
 it("locks new automation creation until its submitted snapshot finishes saving", async () => {
   await renderControlEditor();
   const findButton = (text: string) =>
-    Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+    Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
       (node) => node.textContent?.trim() === text,
     )!;
   await act(async () => findButton("New automation").click());
   // The editor opens at once, and its footer offers the templates.
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label^="Template"]')!.click(),
+    document.querySelector<HTMLButtonElement>('button[aria-label^="Template"]')!.click(),
   );
   const template = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
     (option) => option.textContent?.includes("Find critical bugs"),
   )!;
   await act(async () => template.click());
-  const name = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;
+  const name = document.querySelector<HTMLInputElement>(
+    '[role="dialog"] [aria-label="Automation name"]',
+  )!;
   await changeInput(name, "Created review");
   const settle = fakeHost.save.getMockImplementation()!;
   let finish!: () => void;
@@ -938,7 +962,7 @@ it("locks new automation creation until its submitted snapshot finishes saving",
   // A new draft is already the editor, so there is no second New automation to start over with.
   expect(findButton("New automation")).toBeUndefined();
   await act(async () => findButton("Cancel").click());
-  expect(container.querySelector('[aria-label="Automation name"]')).toBe(name);
+  expect(document.querySelector('[role="dialog"] [aria-label="Automation name"]')).toBe(name);
   expect(fakeHost.save).toHaveBeenCalledOnce();
   await act(async () => finish());
   const savedName = container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')!;

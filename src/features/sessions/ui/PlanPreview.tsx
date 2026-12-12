@@ -65,11 +65,11 @@ export function PlanPreview({
         <div className="flex min-w-0 items-center gap-2.5 text-(--transcript-ink-emphasis)">
           {streaming ? (
             <CircleDashed
-              className="icon-md shrink-0 text-(--transcript-ink-chrome)"
+              className="icon-sm shrink-0 text-(--transcript-ink-chrome)"
               strokeWidth={1.5}
             />
           ) : (
-            <AiIdea className="icon-md shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
+            <AiIdea className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
           )}
           <div className="min-w-0 flex-1">
             {onOpen ? (
@@ -128,12 +128,13 @@ export function PlanPreview({
               <Button
                 className="shrink-0"
                 variant="secondary"
+                size="sm"
                 type="button"
                 disabled={buildDisabled}
                 disabledReason={buildDisabledReason}
+                startIcon={<Play className="icon-sm" strokeWidth={1.5} />}
                 onClick={() => onBuild()}
               >
-                <Play className="icon-xs" strokeWidth={1.5} />
                 {buildLabel}
               </Button>
               {harness ? (

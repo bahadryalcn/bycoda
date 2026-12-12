@@ -1406,6 +1406,7 @@
   "Release notes": "Sürüm notları",
   "Release notes for this version are not available in this build.": "Bu sürümün sürüm notları bu derlemede bulunmuyor.",
   "Refresh": "Yenile",
+  "Refresh models": "Modelleri yenile",
   "Saving…": "Kaydediliyor…",
   "Filter automations": "Otomasyonları filtrele",
   "New automation": "Yeni otomasyon",
@@ -15784,6 +15785,8 @@
   "Decorative animations are off.": "Dekoratif animasyonlar kapalı.",
   "Panel and menu blur": "Panel ve menü bulanıklığı",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Menülerin, açılır pencerelerin, iletişim kutularının ve kayan panellerin arkasındaki buzlu cam bulanıklığı. 0 olduğunda opak görünürler.",
+  "Panel and menu opacity": "Panel ve menü opaklığı",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "Menülerin, açılır pencerelerin, iletişim kutularının ve kayan panellerin tema renkli yüzeyinin arkadakini ne kadar örttüğü. %100 bunları bulanıklık olmadan opak gösterir ve performansı daha az etkiler; 0 px bulanıklık da öyledir.",
   "The workspace is switching. Send again in a moment.": "Çalışma alanı değişiyor. Birazdan tekrar gönderebilirsin.",
   "Refresh this note before linking it.": "Bu notu bağlamadan önce yenile.",
   "Steers when ready": "Hazır olunca yönlendirilir",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "İlk {p0}",
   "Back to all days": "Tüm günlere dön",
   "Search secrets or projects": "Gizli bilgi veya proje ara",
-  "{p0} secrets": "{p0} gizli bilgi"
+  "{p0} secrets": "{p0} gizli bilgi",
+  "Cite": "Alıntıla",
+  "Translate": "Çevir"
 }

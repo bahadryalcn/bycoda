@@ -448,9 +448,63 @@ it("shows the Organize with AI action for both local and remote projects", async
   props.lastSessionsOpen = false;
   props.cwd = "/workspace/project";
   await render();
-  expect(container.querySelector("[data-organize-with-ai]")).not.toBeNull();
+  const openView = async () => {
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="View"]')!;
+    await act(async () => button.click());
+  };
+  const action = () =>
+    document.querySelector<HTMLElement>(
+      '[data-session-view-popover] [data-view-action="organize"]',
+    );
+  await openView();
+  expect(action()).not.toBeNull();
+  await openView();
 
   props.cwd = "remote://env-host/srv/project";
   await render();
-  expect(container.querySelector("[data-organize-with-ai]")).not.toBeNull();
+  await openView();
+  expect(action()).not.toBeNull();
+});
+
+it("keeps the All sessions project scope inside the View popover and clears it with Clear filters", async () => {
+  props.lastSessionsOpen = true;
+  props.recents = [
+    { path: "/workspace/alpha", name: "alpha" },
+    { path: "/workspace/beta", name: "beta" },
+  ];
+  await render();
+
+  // No standalone project scope bar sits below the tabs in All sessions.
+  expect(container.querySelector("[data-global-project-scope]")).toBeNull();
+
+  // Open the unified View popover and pick a project inside Filters.
+  const viewTrigger = container.querySelector<HTMLButtonElement>('button[aria-label="View"]')!;
+  await act(async () => viewTrigger.click());
+  const scopeInPopover = document.querySelector<HTMLElement>(
+    "[data-session-view-popover] [data-global-project-scope]",
+  );
+  expect(scopeInPopover).not.toBeNull();
+  expect(scopeInPopover!.textContent).toContain("All projects");
+
+  const projectButton = scopeInPopover!.querySelector<HTMLButtonElement>(
+    'button[aria-label="Filter by project"]',
+  )!;
+  await act(async () => projectButton.click());
+  const alphaItem = Array.from(
+    document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]'),
+  ).find((item) => item.textContent?.includes("alpha"))!;
+  expect(alphaItem).toBeDefined();
+  await act(async () => alphaItem.click());
+
+  expect(viewTrigger.querySelector("[data-session-filter-indicator]")).not.toBeNull();
+  const clearButton = document.querySelector<HTMLButtonElement>(
+    '[data-session-view-popover] [data-view-option="clear"]',
+  );
+  expect(clearButton).not.toBeNull();
+
+  await act(async () => clearButton!.click());
+  expect(viewTrigger.querySelector("[data-session-filter-indicator]")).toBeNull();
+  expect(
+    document.querySelector("[data-session-view-popover] [data-global-project-scope]")?.textContent,
+  ).toContain("All projects");
 });

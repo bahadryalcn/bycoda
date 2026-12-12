@@ -7,6 +7,7 @@ import { usePermissionStatus } from "../hooks/usePermissionStatus";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { linuxPermissionInstructions, PERMISSION_IDS, permissionInfo } from "../model/permissions";
 import { PermissionRow } from "./PermissionRow";
+import styles from "./PermissionRow.module.css";
 
 export function PermissionsSettings({ children }: { children?: ReactNode }) {
   useLocale();
@@ -35,7 +36,7 @@ export function PermissionsSettings({ children }: { children?: ReactNode }) {
     );
   }
   return (
-    <div className="settings-topics">
+    <div className={`settings-topics ${styles.page}`}>
       {/* The page applies to this computer only; one failed read is rechecked once for all rows. */}
       <Group
         title={t("This computer")}

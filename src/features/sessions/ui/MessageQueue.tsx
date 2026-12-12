@@ -472,7 +472,7 @@ export function MessageQueue({
             tone="inherit"
             className="mb-1 flex min-h-(--ui-control-height-compact) flex-wrap items-center gap-x-2 gap-y-1"
           >
-            <Pause className="icon-sm shrink-0" />
+            <Pause className="icon-sm shrink-0" strokeWidth={1.5} />
             {messages.length > 0 ? <DeliveryProgressIndicator sessionId={sessionId} /> : null}
             <Text
               size="inherit"
@@ -525,7 +525,7 @@ export function MessageQueue({
                 loading={pendingAction === "resume"}
                 loadingLabel={t("Resuming…")}
                 onClick={() => trigger("resume", onResume)}
-                startIcon={<Play className="icon-sm" />}
+                startIcon={<Play className="icon-sm" strokeWidth={1.5} />}
                 className="shrink-0"
               >
                 {t("Resume")}
@@ -541,7 +541,7 @@ export function MessageQueue({
             className="mb-1 flex min-h-(--ui-control-height-compact) flex-wrap items-center gap-x-2 gap-y-1"
             data-queue-held-elsewhere
           >
-            <Pause className="icon-sm shrink-0" />
+            <Pause className="icon-sm shrink-0" strokeWidth={1.5} />
             <Text
               size="inherit"
               tone="inherit"
@@ -575,7 +575,7 @@ export function MessageQueue({
             tone="inherit"
             className="mb-1 flex min-h-(--ui-control-height-compact) flex-wrap items-center gap-x-2 gap-y-1"
           >
-            <Pause className="icon-sm shrink-0" />
+            <Pause className="icon-sm shrink-0" strokeWidth={1.5} />
             <DeliveryProgressIndicator sessionId={sessionId} />
             <Text
               size="inherit"
@@ -619,7 +619,7 @@ export function MessageQueue({
                   onResume ?? (onSteer ? () => onSteer(messages[0].id) : undefined),
                 )
               }
-              startIcon={<Play className="icon-sm" />}
+              startIcon={<Play className="icon-sm" strokeWidth={1.5} />}
               className="shrink-0"
             >
               {t("Send next")}
@@ -630,11 +630,11 @@ export function MessageQueue({
           <Text
             as="div"
             size="caption"
-            tone="inherit"
-            className="flex min-h-6 items-center gap-2 px-1.5 text-(--transcript-ink-chrome)"
+            tone="secondary"
+            className="flex min-h-6 items-center gap-(--ui-space-2) px-1.5"
             data-queue-summary
           >
-            {messages.length > 0 ? <DeliveryProgressIndicator sessionId={sessionId} /> : null}
+            <DeliveryProgressIndicator sessionId={sessionId} />
             <Text size="inherit" tone="primary" weight="medium" className="shrink-0">
               {t("{p0} queued", { p0: messages.length })}
             </Text>
@@ -834,7 +834,7 @@ export function MessageQueue({
                   onKeyDown={(event) => moveByKey(event, message.id, index)}
                   className="shrink-0"
                 >
-                  <GripVertical className="icon-sm" />
+                  <GripVertical className="icon-sm" strokeWidth={1.5} />
                 </Button>
                 <div className="min-w-0 py-1">
                   <SessionMessageAuthor author={message.author} sessionId={sessionId} />
@@ -967,7 +967,7 @@ export function MessageQueue({
                       onClick={() => startEdit(message)}
                       className="shrink-0"
                     >
-                      <Pencil className="icon-sm" />
+                      <Pencil className="icon-sm" strokeWidth={1.5} />
                     </Button>
                   )}
                   <Button
@@ -978,7 +978,7 @@ export function MessageQueue({
                     disabledReason={busyReason}
                     onClick={() => removeMessage(message.id)}
                   >
-                    <Trash2 className="icon-sm" />
+                    <Trash2 className="icon-sm" strokeWidth={1.5} />
                   </Button>
                 </div>
               </Text>

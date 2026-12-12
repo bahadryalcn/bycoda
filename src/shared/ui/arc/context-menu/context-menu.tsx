@@ -2,7 +2,7 @@
 
 import { MenuRow } from "../../MenuRow";
 
-import { Popover, popupListClassName } from "../../Popover";
+import { Popover } from "../../Popover";
 import { useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { Check, Copy, Trash2 } from "../../icons";
@@ -27,6 +27,7 @@ export const contextMenuSlotClassName = {
   separator: styles.separator,
   heading: styles.heading,
   header: styles.header,
+  list: styles.list,
 } as const;
 /** Compatibility alias for existing Arc consumers; MenuRow owns presentation. */
 export const ContextMenuRow = MenuRow;
@@ -126,7 +127,7 @@ export function ContextMenu({ children, items, label = "Context menu" }: Context
           minWidth={208}
           maxHeight={300}
           autoFocus
-          className={`bycoda-arc ${popupListClassName} ${styles.menu}`}
+          className={`bycoda-arc ${styles.list} ${styles.menu}`}
           role="menu"
           aria-label={label}
           tabIndex={-1}

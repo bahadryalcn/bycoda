@@ -11,10 +11,9 @@
 .actions {
   min-inline-size: 0;
 }
-/* Search and its collection controls stay on one row at every container width:
-   the search track shrinks, the filter / reset / count slot keeps its size. */
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
   min-inline-size: 0;
@@ -27,7 +26,7 @@
 }
 .toolbarSlot {
   display: flex;
-  flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }

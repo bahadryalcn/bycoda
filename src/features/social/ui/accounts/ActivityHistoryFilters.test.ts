@@ -131,10 +131,10 @@ it("says nothing was sent only after a successful empty read", async () => {
       }),
     ),
   );
-  expect(element.textContent).toContain("Loading…");
+  expect(element.querySelector('[role="status"][aria-label="Loading…"]')).not.toBeNull();
   expect(element.textContent).not.toContain("Nothing has been sent or changed yet.");
   await act(async () => release({ snapshot: { jobs: [] } }));
-  expect(element.textContent).not.toContain("Loading…");
+  expect(element.querySelector('[role="status"][aria-label="Loading…"]')).toBeNull();
   expect(element.textContent).toContain("Nothing has been sent or changed yet.");
 });
 

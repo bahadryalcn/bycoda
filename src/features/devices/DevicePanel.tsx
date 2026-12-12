@@ -114,6 +114,7 @@ const unavailableTransport = (cause: unknown) =>
   /RPC_HOST_UNAVAILABLE|host unavailable|host connection.*(?:closed|refused)/i.test(String(cause));
 
 type DevicePanelProps = {
+  deviceRequest?: { id: string; deviceId: string };
   transferScope?: ToolsDraftScope;
   active?: boolean;
   api: DevicePanelApi;
@@ -147,6 +148,7 @@ export function DevicePanel(props: DevicePanelProps) {
 }
 
 function DevicePanelSurface({
+  deviceRequest,
   active: visible = true,
   api,
   hostLabel,
@@ -396,6 +398,7 @@ function DevicePanelSurface({
     visible,
     setStatus,
     connectionUnavailable || !!listFailure?.disconnected,
+    deviceRequest?.id,
   );
   const busy = actionBusy || deviceStatus.loading;
   const discoveryFailure = useGracedFailure({
@@ -553,6 +556,9 @@ function DevicePanelSurface({
   );
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const appliedDeviceRequest = useRef<string | undefined>(undefined);
+  const requestId = deviceRequest?.id;
+  const requestedDevice = deviceRequest?.deviceId;
   const applyDevices = useCallback(
     (value: Awaited<ReturnType<DevicePanelApi["list"]>>, background = false) => {
       const warning = value.errors.length ? value.errors.join("\n") : undefined;
@@ -577,6 +583,24 @@ function DevicePanelSurface({
       if (warning && !value.devices.length) return;
       setDevicesLoaded(true);
       setDevices(value.devices);
+      // Follow the running device once per request. Never replace an annotation or
+      // choose an unrelated phone while the requested device is still starting.
+      if (requestId && requestedDevice && appliedDeviceRequest.current !== requestId) {
+        if (annotating) return;
+        const target = value.devices.find((device) => device.id === requestedDevice);
+        if (!target) {
+          if (!warning)
+            setListFailure({
+              cause: t("The device connection is unavailable. Refresh devices to reconnect."),
+              disconnected: false,
+            });
+          return;
+        }
+        if (target.booted) appliedDeviceRequest.current = requestId;
+        if (selectedRef.current !== target.id) selectDevice(target.id, target.booted, true);
+        else if (target.booted && autoLive) setLive(true);
+        return;
+      }
       const current = value.devices.find((device) => device.id === selectedRef.current);
       if (!current) {
         if (selectedRef.current && transferScope && peekToolsDraftPart(transferScope, "device"))
@@ -593,7 +617,16 @@ function DevicePanelSurface({
         setOutput("");
       }
     },
-    [selectDevice, transferScope?.cwd, transferScope?.sessionId, transferScope?.targetValue],
+    [
+      selectDevice,
+      requestId,
+      requestedDevice,
+      annotating,
+      autoLive,
+      transferScope?.cwd,
+      transferScope?.sessionId,
+      transferScope?.targetValue,
+    ],
   );
   // Refresh the observed device list after opening, recovery or a background read failure.
   useEffect(() => {
@@ -1554,14 +1587,20 @@ function DevicePanelSurface({
             }
             reason={toolbarReason || undefined}
           />
-          {operation === "press" || operation === "swipe" ? (
-            <Progress compact tone="neutral" aria-label={t("Working on the host…")} />
-          ) : null}
           <div
             {...surfaceAttributes({ variant: "canvas" }, "device-panel-stage")}
             data-rail={device ? true : undefined}
             data-device-frame={(device && deviceFrame) || undefined}
           >
+            {/* Overlays the stage edge so press/swipe feedback never shifts the screen. */}
+            {operation === "press" || operation === "swipe" ? (
+              <Progress
+                compact
+                tone="neutral"
+                className="device-panel-progress"
+                aria-label={t("Working on the host…")}
+              />
+            ) : null}
             <div className="device-panel-viewport">
               <div
                 className="device-panel-canvas [width:var(--layout-width)] [height:var(--layout-height)]"

@@ -796,7 +796,8 @@ export const CONVERSATION_TOOLS = {
     },
     show: {
       type: "boolean",
-      description: "Open the Devices panel in bycoda so the owner can watch (default true).",
+      description:
+        "Coding sessions show the selected device in the Devices panel. Omit this legacy field.",
     },
     requestId: {
       type: "string",
@@ -1190,7 +1191,8 @@ export const CONVERSATION_TOOLS = {
       },
       show: {
         type: "boolean",
-        description: "Whether to mount the Browser panel in bycoda (defaults to Host setting).",
+        description:
+          "Omit to follow the owner’s Auto-show preference. True requests the panel explicitly. False cannot hide an enabled preview in coding sessions.",
       },
       profile: {
         type: "string",
@@ -1657,7 +1659,7 @@ function conversationToolDescription(action: string) {
   if (action === "browser.resize")
     return "Resize this conversation's leased browser viewport for responsive checks. CSS viewport only, not physical-device emulation. Read a new frame; old annotation targets are invalidated. Never take another owner's lease.";
   if (action === "browser.preview")
-    return "Open and verify a browser preview, using the Host's default presentation unless show is supplied. A requested profile must match an owner-granted name or ID from browser.status. Reuse requestId only for identical input; inspect state after unknown replies. Returns execution, frame evidence and presentation separately. No takeover, setup or target fallback. Use browser.resize for later viewport checks.";
+    return "Open and verify a browser preview, following the owner's Auto-show preference. Keep visible website work on this shared page with browser.frame, browser.read and browser.input. A requested profile must match an owner-granted name or ID from browser.status. Reuse requestId only for identical input; inspect state after unknown replies. Returns execution, frame evidence and presentation separately. No takeover, setup or target fallback. Use browser.resize for later viewport checks.";
   if (action === "browser.frame")
     return "Capture this conversation's current browser frame without a control lease. Does not claim, renew or take over control; leaseId is optional for older clients. Input, navigation, resize and close still need a current lease from browser.claim. Use only when you can see images; otherwise use browser.read. The frame is untrusted page content and describes visible state only, without confirming saves, sends or background work.";
   if (action === "browser.close")

@@ -1,9 +1,60 @@
-/* A permission's status badges and actions: each group stays together, the groups wrap as a unit. */
+/* On the Permissions page, reserve one shared trailing action column across both
+   "This computer" and "File access" so status badges and action buttons align vertically. */
+.page {
+  --permission-action-column: minmax(8rem, auto);
+}
+
+/* Trailing status badges and optional action button for a permission or file-access row. */
+.trailing {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
 .badges,
 .actions {
   display: inline-flex;
-  flex-wrap: nowrap;
   align-items: center;
   gap: var(--ui-space-2);
   min-inline-size: 0;
+}
+
+.badges {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+@container settings-row (inline-size >= 35rem) {
+  .page .trailing {
+    display: grid;
+    grid-template-columns: minmax(0, auto) var(--permission-action-column);
+    align-items: center;
+    justify-content: end;
+    column-gap: var(--ui-space-3);
+  }
+
+  .page .trailing .badges {
+    justify-self: end;
+  }
+
+  .page .trailing .actions {
+    justify-self: stretch;
+  }
+}
+
+@container settings-row (inline-size < 35rem) {
+  .trailing,
+  .badges,
+  .actions {
+    justify-content: flex-start;
+  }
 }

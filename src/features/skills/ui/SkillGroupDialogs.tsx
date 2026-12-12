@@ -95,9 +95,12 @@ export function SkillGroupDialogs({
       size="sm"
       footer={
         <ModalActions>
-          <Button onClick={onClose}>{t("Cancel")}</Button>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            {t("Cancel")}
+          </Button>
           <Button
             variant="primary"
+            size="sm"
             disabled={!name.trim()}
             disabledReason={name.trim() ? undefined : t("Enter a name.")}
             onClick={save}
@@ -107,27 +110,29 @@ export function SkillGroupDialogs({
         </ModalActions>
       }
     >
-      <TextField
-        label={t("Group name")}
-        value={name}
-        onChange={(event) => setName(event.currentTarget.value)}
-        autoFocus
-        onKeyDown={saveOnEnter}
-      />
-      {/* A new group derives its command from the name; it is editable when renaming. */}
-      {edit.kind === "rename" ? (
+      <div className="grid gap-3">
         <TextField
-          label={t("Command")}
-          monospace
-          value={command}
-          placeholder={`/${skillGroupInvocation({ name })}`}
-          onChange={(event) => setCommand(event.currentTarget.value)}
+          label={t("Group name")}
+          value={name}
+          onChange={(event) => setName(event.currentTarget.value)}
+          autoFocus
           onKeyDown={saveOnEnter}
         />
-      ) : null}
-      {error ? (
-        <ErrorNotice variant="banner" title={t("Could not save the group.")} detail={error} />
-      ) : null}
+        {/* A new group derives its command from the name; it is editable when renaming. */}
+        {edit.kind === "rename" ? (
+          <TextField
+            label={t("Command")}
+            monospace
+            value={command}
+            placeholder={`/${skillGroupInvocation({ name })}`}
+            onChange={(event) => setCommand(event.currentTarget.value)}
+            onKeyDown={saveOnEnter}
+          />
+        ) : null}
+        {error ? (
+          <ErrorNotice variant="banner" title={t("Could not save the group.")} detail={error} />
+        ) : null}
+      </div>
     </Modal>
   );
 }

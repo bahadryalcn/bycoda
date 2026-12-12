@@ -1,6 +1,7 @@
 import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { InlineError } from "../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../shared/ui/Text";
 import { useMemo, useState } from "react";
 import { formatDate, t } from "../../../../shared/i18n";
@@ -263,6 +264,8 @@ export function ContentScreen({
           <span className="content-toolbar-primary">
             {youtubeAccount ? (
               <Button
+                variant="secondary"
+                size="sm"
                 onClick={() =>
                   onNavigate("accounts", { accountId: youtubeAccount.id, youtubeSection: "videos" })
                 }
@@ -334,9 +337,14 @@ export function ContentScreen({
           {t("Could not load posts.")}
         </InlineError>
       ) : loading ? (
-        <LoadingText layout="fill" delay={false} className="flex-1">
-          {t("Loading posts…")}
-        </LoadingText>
+        <Skeleton
+          delay={false}
+          label={t("Loading posts…")}
+          className="flex-1"
+          placeholder={
+            <SkeletonList leading="icon" lines={2} rows={5} trailing="text" framed seed={9} />
+          }
+        />
       ) : isEmpty ? (
         <EmptyHint
           illustration="inbox-empty"
@@ -369,7 +377,7 @@ export function ContentScreen({
               }}
             />
           ) : data.scheduledLoading ? (
-            <LoadingText delay={false}>{t("Loading…")}</LoadingText>
+            <Skeleton delay={false} label={t("Loading…")} lines={4} />
           ) : data.scheduledUnavailable ? null : (
             <ContentCalendar
               view={view}

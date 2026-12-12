@@ -311,11 +311,7 @@ function ModelActions({
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => defaultMark.onPin(item)}
         >
-          <Home
-            className="icon-sm"
-            tone={pinned ? "accent" : undefined}
-            strokeWidth={pinned ? 2.25 : 1.75}
-          />
+          <Home className="icon-sm" tone={pinned ? "accent" : undefined} />
         </InlineAction>
       ) : null}
       <InlineAction

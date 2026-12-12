@@ -1,11 +1,10 @@
 import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import "./phone-pairing.css";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Button } from "../../../shared/ui/Button";
 import { Badge } from "../../../shared/ui/Badge";
-import { Divider } from "../../../shared/ui/Divider";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Switch } from "../../../shared/ui/Switch";
 import { openExternal } from "../../../platform/tauri/openExternal";
@@ -88,8 +87,8 @@ function PhonePairingLink({ url, label }: PhonePairingLinkProps) {
 
 /**
  * The phone pairing steps, shared by the inline Phone tab and the pairing dialog so both show
- * the same access checks, QR code and paired states. In the inline variant `children` are extra
- * option rows listed under the same divider as the local network switch.
+ * the same access checks, QR code and paired states. The primary step goes to the dialog footer.
+ * In the inline variant `children` are extra option rows listed with the local network switch.
  */
 export function PhonePairingFlow({
   variant,
@@ -166,7 +165,15 @@ export function PhonePairingFlow({
   const listenerToggle =
     mode !== "public" &&
     (state.stage === "qr" || (state.stage === "access" && state.access.state === "ready")) ? (
-      <Switch checked onCheckedChange={() => onDisable?.()} label={copy.label} />
+      <Surface variant="card" padding="sm">
+        <Switch
+          checked
+          labelPosition="start"
+          className="w-full"
+          onCheckedChange={() => onDisable?.()}
+          label={copy.label}
+        />
+      </Surface>
     ) : null;
   const showCode = (
     <Button stableWidth type="button" onClick={onCreate} variant="primary">
@@ -185,14 +192,12 @@ export function PhonePairingFlow({
       {t("Turn on and show QR code")}
     </Button>
   );
-  const primary = (action: ReactNode) =>
-    inline ? (
-      <div className="self-start">{action}</div>
-    ) : (
-      <ModalFooter>
-        <ModalActions>{action}</ModalActions>
-      </ModalFooter>
-    );
+  // The primary step sits in the dialog footer; outside a dialog ModalFooter keeps it in place.
+  const primary = (action: ReactNode) => (
+    <ModalFooter>
+      <ModalActions>{action}</ModalActions>
+    </ModalFooter>
+  );
 
   return (
     <div
@@ -235,9 +240,9 @@ export function PhonePairingFlow({
         <div className="flex flex-col gap-4">
           {/* One message per state: the first that applies. */}
           {mode === "lan" && networkHint ? (
-            <InlineMessage tone="warning">{networkHint}</InlineMessage>
+            <Alert tone="warning">{networkHint}</Alert>
           ) : mode === "public" ? (
-            <InlineMessage tone="warning">{publicWarning}</InlineMessage>
+            <Alert tone="warning">{publicWarning}</Alert>
           ) : state.access.state === "ready" && state.access.reason ? (
             <InlineMessage tone="info">{state.access.reason}</InlineMessage>
           ) : null}
@@ -403,12 +408,11 @@ export function PhonePairingFlow({
                 : t("This machine could not be reached. Reconnect it and try again.")}
         </Alert>
       ) : null}
-      {inline ? (
-        <>
-          <Divider />
+      {inline && (listenerToggle || children) ? (
+        <div className="phone-pairing-options">
           {listenerToggle}
           {children}
-        </>
+        </div>
       ) : null}
     </div>
   );

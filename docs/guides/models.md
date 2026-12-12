@@ -1,6 +1,6 @@
 # Models and provider settings
 
-Open **Settings > Models** to manage model routing, chat defaults, subagents and providers
+Open **Settings > Accounts and defaults** to manage model routing, chat defaults, subagents and providers
 for this computer's Host. Its tabs, in order, are **Providers**, **Defaults** and
 **Automatic models** (the models tasks, epics, automations, crews and helpers use).
 Decision models have their own Settings page.
@@ -68,7 +68,7 @@ with unsaved changes asks: **Save and leave**,
 **Discard and leave** or **Keep editing**.
 While a save is committing, wait for it to finish before leaving or discarding.
 
-Above the Jobs, Models & order, Groups and Limits tabs, **Set up with rules** uses the built-in rules. The planning model beside **Set up with AI** (**Automatic** until you pick one) opens
+The setup actions follow the Jobs, Models & order, Groups and Limits tabs. **Set up with rules** uses the built-in rules. The planning model beside **Set up with AI** (**Automatic** until you pick one) opens
 to change the model, account, effort or speed, and an optional instructions field lets you guide the AI plan. On this computer's Host, **Set up with AI** can also update the **Defaults** draft.
 You can cancel a running setup. Both actions prepare a draft for review before **Save changes**.
 With an empty model list, Automatic models opens on **Models & order**; **Jobs** can
@@ -80,7 +80,8 @@ still bind fixed models without building a model order.
   order** and highlights that row.
   - **Jobs** binds task workers and reviewers, epic planners and final reviews, stewards,
     automations, crew members, assistant and voice roles and text helpers to any model in
-    order, a group (also one not saved yet) or a fixed model; saved jobs show "Now uses".
+    order, a group (including one you haven't saved yet) or a fixed model. **Now uses** shows
+    the current model and account beside each saved job, or below its name on narrow screens.
     If Cursor rejects the selected model for a text helper, the helper reports the provider
     error before sending the request.
   - **Models & order** is the model list, tried from the top: new work starts on the first
@@ -97,7 +98,7 @@ still bind fixed models without building a model order.
     when a quota is unknown; the first model new work would start on carries a **Next**
     badge and skipped models show why. Tick rows to **Remove**, **Set effort...** or **Add
     to group...** in bulk; Escape clears the selection. **Sort** and **Add model** are
-    actions here; setup sits above all tabs.
+    actions here. Setup applies to the entire draft.
   - **Groups** are named, ordered subsets of the list; a group can include other groups
     (its own models first, then each included group, repeats dropped). Every group is shown
     open. Each model in a group uses the model picker: change the model or account there, and
@@ -114,8 +115,9 @@ still bind fixed models without building a model order.
 - **Defaults** manages what new conversations start with (provider, account, model,
   effort, permissions and provider extras), **Helpers and delegation** (subagents, subagent
   effort ceiling, advisor and image models) and **Agent behavior** (bykit instructions and
-  Host readiness) at the bottom. This is the only place
-  to edit them. With **All projects** selected, **Applies to** picks **All providers**
+  Host readiness) at the bottom. **Agent behavior** changes save automatically for all
+  projects, even when editing one project's chat defaults. With **All projects** selected,
+  **Apply to** in the save bar picks **All providers**
   (one shared value for every provider) or the selected provider (its own values). Going
   back to **All providers** drops that provider's own values. An account's values come
   from the **Account** choice. These apply to chats and unattended work; provider,
@@ -124,14 +126,20 @@ still bind fixed models without building a model order.
   **All providers** change reaches it. Project, group and workspace values apply to
   chats only.
 - **Providers** holds the provider list and, for the selected provider, accounts,
-  version and updates, runtime path and its model catalog.
+  version and updates, runtime path and its model catalog. Select the star beside an
+  enabled model to make it the default. A filled star marks the default provider,
+  account or model in its list. The last enabled model stays on until you enable another.
+  When several accounts share a usage error, their list shows the message once.
 
 The first card on the Defaults tab, **New chats start with**, shows what new chats of the
 chosen scope really use: provider, account (also when nobody picked one), model and effort.
 Edit them there without choosing a provider first. In a group or project, the card says when
 everything is inherited, and a reset button appears beside a value the group or project sets
 itself. With **All projects**, **Default account** is the provider's default account, the same
-one as in the Providers tab. **Provider settings** below lists only providers that are turned on
+one as in the Providers tab. The selector beside **Provider settings** chooses whose settings
+to edit without changing which provider starts new chats. **Default** marks the provider
+used for new chats in this scope. Select **Make default** to switch it. The selector lists
+only providers that are turned on
 and have a sign-in; turn others on in the Providers tab. The default provider comes first.
 
 Conversation defaults start with **All projects**. New conversations use them
@@ -228,12 +236,12 @@ and the ones that are not installed to **Available to install**. A provider whos
 be completed, for example because the Host did not answer, reads **Not checked** instead of
 **Not installed**; a **Could not check: …** notice names it with **Retry**. **Defaults** and
 **Automatic models** wait for the first checks to end, and one slow provider never holds back the
-rest. Sign-in: Claude Code, Codex and Grok Build
-accept several named accounts, each signed in to its own profile; a Grok Build
-account keeps its own sessions, so switching a conversation to another Grok
-account continues from a summary. OpenCode and Antigravity keep one sign-in per
-computer: their account row can be renamed, coloured and tagged Personal or Work,
-and Antigravity's setup steps open below it. The
+rest. Claude Code, Codex, Grok Build and Antigravity accept several named
+accounts. For Antigravity, **Add account** opens Google sign-in through `agy login`.
+The existing CLI login stays in its original home. Each added account uses a
+private profile with CLI file-based token storage. Choose the star to set the
+default for new chats. Switching Grok Build or Antigravity accounts continues
+from a summary. OpenCode keeps one shared sign-in per computer. The
 catalog manages model availability. Decision models have their own page, **Settings > Decision models**. Shared model
 order, limits and groups are managed in Settings > Models > Automatic models.
 

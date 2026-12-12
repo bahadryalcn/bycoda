@@ -8,7 +8,7 @@ import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Sash } from "../../../shared/ui/Sash";
-import { Spinner } from "../../../shared/ui/Spinner";
+import { InboxDetailSkeleton } from "./InboxLoadingSkeletons";
 import { Text } from "../../../shared/ui/Text";
 import { hasActiveOverlay } from "../../../shared/ui/overlay";
 import { CircleX, ExternalLink, X } from "../../../shared/ui/icons";
@@ -115,15 +115,9 @@ export function WorkItemDocument({
           openTab={openTab}
         />
       ) : chatTarget && loading ? (
-        <Text
-          as="div"
-          size="inherit"
-          tone="secondary"
-          className="flex h-full items-center justify-center gap-2"
-        >
-          <Spinner size="md" />
-          {t("Looking up work item…")}
-        </Text>
+        <div className="p-4">
+          <InboxDetailSkeleton label={t("Looking up work item…")} />
+        </div>
       ) : error ? (
         <div className="flex h-full flex-col items-center justify-center gap-3 px-(--space-10) text-center">
           {chatTarget ? (
@@ -159,14 +153,9 @@ export function WorkItemDocument({
           </div>
         </div>
       ) : (
-        <Text
-          as="div"
-          size="inherit"
-          tone="secondary"
-          className="flex h-full items-center justify-center"
-        >
-          <Spinner size="md" />
-        </Text>
+        <div className="p-4">
+          <InboxDetailSkeleton />
+        </div>
       )}
     </div>
   );

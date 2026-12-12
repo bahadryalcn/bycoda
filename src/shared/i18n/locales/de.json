@@ -1237,6 +1237,7 @@
   "Release notes": "Versionshinweise",
   "Release notes for this version are not available in this build.": "Versionshinweise für diese Version sind in diesem Build nicht verfügbar.",
   "Refresh": "Aktualisieren",
+  "Refresh models": "Modelle aktualisieren",
   "Saving…": "Speichern…",
   "Filter automations": "Automatisierungen filtern",
   "New automation": "Neue Automatisierung",
@@ -15784,6 +15785,8 @@
   "Decorative animations are off.": "Dekorative Animationen sind aus.",
   "Panel and menu blur": "Unschärfe für Panels und Menüs",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Milchglas-Unschärfe hinter Menüs, Popovern, Dialogen und schwebenden Panels. Bei 0 werden sie deckend angezeigt.",
+  "Panel and menu opacity": "Deckkraft von Panels und Menüs",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "Wie stark die themenfarbene Fläche von Menüs, Popovers, Dialogen und schwebenden Panels den Hintergrund verdeckt. 100 % zeigt sie deckend ohne Unschärfe und schont die Leistung; ebenso 0 px Unschärfe.",
   "The workspace is switching. Send again in a moment.": "Der Arbeitsbereich wird gewechselt. Sende gleich noch einmal.",
   "Refresh this note before linking it.": "Aktualisiere diese Notiz, bevor du sie verknüpfst.",
   "Steers when ready": "Lenkt, sobald möglich",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "Top {p0}",
   "Back to all days": "Zurück zu allen Tagen",
   "Search secrets or projects": "Geheimnisse oder Projekte suchen",
-  "{p0} secrets": "{p0} Geheimnisse"
+  "{p0} secrets": "{p0} Geheimnisse",
+  "Cite": "Zitieren",
+  "Translate": "Übersetzen"
 }

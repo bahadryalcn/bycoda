@@ -255,8 +255,7 @@ export async function handleUsageRpc(
         !isQuotaSource(provider) ||
         typeof accountId !== "string" ||
         !/^[A-Za-z0-9_-]{1,80}$/.test(accountId) ||
-        ((!isQuotaProvider(provider) || provider === "opencode" || provider === "antigravity") &&
-          accountId !== "default") ||
+        ((!isQuotaProvider(provider) || provider === "opencode") && accountId !== "default") ||
         (intent !== "read" &&
           intent !== "refresh" &&
           !(intent === "approved" && provider === "claude")) ||
@@ -334,14 +333,26 @@ export async function handleUsageRpc(
     case HOST_USAGE_LEDGER_QUERY_METHOD: {
       const params = UsageLedgerQueryParamsSchema.parse(request.params ?? {});
       const store = dependencies.engine.store;
-      await ensureUsageLedgerFresh(store);
-      request.result = await queryUsageLedger(
+      const state = getLedgerRefreshState(store);
+      // A warm summary can paint immediately. A follow-up joins the in-flight scan
+      // with the normal deadline. Cold starts still wait for the initial index.
+      const preview =
+        params.includeSessions === false &&
+        !state.inFlight &&
+        (state.lastRefreshedAt !== null ||
+          !!(await store.db.readScope(() =>
+            store.db.prepare("SELECT 1 FROM usage_ledger_meta WHERE key = 'last_indexed_at'").get(),
+          )));
+      await ensureUsageLedgerFresh(store, preview ? 0 : USAGE_LEDGER_REFRESH_WAIT_MS);
+      const result = await queryUsageLedger(
         store.db,
         environmentId,
         params,
         Date.now(),
-        getLedgerRefreshState(store).accountLabels,
+        state.accountLabels,
       );
+      if (state.inFlight) result.coverage.refreshing = true;
+      request.result = result;
       break;
     }
     case "usage.cost.read":

@@ -1,6 +1,6 @@
 /** Providers whose CLIs support isolated, locally named account profiles. The Host
  * imports this module, so it stays free of UI state. */
-export const PROVIDER_ACCOUNT_PROVIDERS = ["claude", "codex", "grok"] as const;
+export const PROVIDER_ACCOUNT_PROVIDERS = ["claude", "codex", "grok", "antigravity"] as const;
 
 type CatalogAccount = {
   id: string;

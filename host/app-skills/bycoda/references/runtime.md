@@ -64,9 +64,10 @@ SDKs and device tools must already be installed by the owner.
 
 - For quick private DOM, text, console, or `eval` verification of a local `file://` page or running dev server, prefer `headless.page` (and `headless.close`) instead of writing ad-hoc Playwright scripts. Keep `browser.preview` / `browser.frame` for visible pages, screenshots, forms, or owner-watched flows, and existing Playwright suites for regression coverage.
 - A shared Chromium (default 1280x720, no profile), visible through the Browser panel.
-- For requested browser work, prefer `browser.preview` with a stable `requestId`,
-  URL and `show:true`. It verifies a frame and requests the originating conversation's
-  project-Host panel. Check `execution` and `presentation` separately; headless runs
+- For website work, start with `browser.preview` and a stable `requestId` and URL.
+  Omit `show` to follow Auto-show, or use `show:true` when the owner asks to watch.
+  Keep interactions on that same page with `browser.input`, `browser.frame` and
+  `browser.resize`, including phone layouts. Check `execution` and `presentation` separately; headless runs
   may have no visible desktop. Never claim the user saw a page from navigation alone.
 - When asked to open an app on a remote project Host, preview the existing URL on
   that Host first. A private HTTP(S) page may be running even if development server

@@ -32,12 +32,6 @@
   margin-inline-end: auto;
 }
 
-.usage-display-setting {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-}
-
 .usage-accounts {
   display: grid;
   min-inline-size: 0;
@@ -119,8 +113,7 @@
   grid-column: 3;
 }
 
-@media (max-width: 720px) {
-  .usage-account,
+@container usage-accounts (max-width: 34rem) {
   .usage-quota-list {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -152,12 +145,6 @@ span.usage-quota-title {
   gap: var(--ui-space-1);
   overflow: visible;
   white-space: normal;
-}
-
-span.usage-budget-title {
-  overflow: visible;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 
 .usage-quota-heading p {

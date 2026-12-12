@@ -1,7 +1,7 @@
 import { useT } from "../../../shared/i18n";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { useLiveStream } from "../hooks/useLiveStream";
 import { LiveStreamActivity } from "./LiveStreamActivity";
 import { LiveStreamConnection } from "./LiveStreamConnection";
@@ -24,7 +24,21 @@ export function LiveStreamPanel() {
         }}
       />
     ) : (
-      <LoadingText layout="fill" />
+      <div className="@container min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-5 @min-[830px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @min-[830px]:px-6">
+          <SkeletonList
+            groups={3}
+            rows={6}
+            heading
+            framed
+            lines={2}
+            trailing="control"
+            seed={0}
+            label={t("Loading…")}
+          />
+          <SkeletonList groups={2} rows={4} heading framed lines={2} trailing="text" seed={1} />
+        </div>
+      </div>
     );
   return (
     <div className="@container min-h-0 flex-1 overflow-y-auto">

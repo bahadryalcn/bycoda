@@ -102,19 +102,70 @@ test("the composer primary action resumes an owner-stopped turn", async ({ page 
   expect(await fixtureEvents(page)).toMatchObject({ sends: 0 });
 });
 
-test("the composer shows the current computer", async ({ page }) => {
+async function expectWorkspaceAlignment(page: Page) {
+  const row = page.locator("[data-composer-workspace-controls]");
+  const metrics = [];
+  for (const label of ["This computer", "Current checkout", "main", "Also work in"]) {
+    const text = row.getByText(label, { exact: true });
+    await expect(text).toBeVisible();
+    metrics.push(
+      await text.evaluate((node) => {
+        const control = node.closest("button") ?? node.parentElement!;
+        const glyph = control.querySelector("svg")!;
+        const icon = glyph.getBoundingClientRect();
+        const box = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return {
+          label: node.textContent,
+          appearance: {
+            font: style.fontSize,
+            family: style.fontFamily,
+            weight: style.fontWeight,
+            icon: [icon.width, icon.height, getComputedStyle(glyph).strokeWidth],
+            height: control.getBoundingClientRect().height,
+          },
+          center: box.y + box.height / 2,
+          iconCenter: icon.y + icon.height / 2,
+          gap: box.left - icon.right,
+          inset: icon.left - control.getBoundingClientRect().left,
+        };
+      }),
+    );
+  }
+  for (const item of metrics) {
+    expect(item.appearance, item.label ?? "").toEqual(metrics[0].appearance);
+    expect.soft(Math.abs(item.center - metrics[0].center)).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(item.iconCenter - item.center)).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(item.gap - metrics[0].gap)).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(item.inset - metrics[0].inset)).toBeLessThanOrEqual(1);
+  }
+}
+
+test("the composer shows the current computer aligned with the workspace controls", async ({
+  page,
+}) => {
   for (const width of [1280, 800]) {
     for (const light of [false, true]) {
       await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({ workspaceChips: "", turns: "2" }, light));
+      await page.goto(url({ workspaceChips: "", turns: "2", sendingSteer: "" }, light));
       const location = page
         .locator("[data-composer-workspace]")
         .getByText("This computer", { exact: true });
       await expect(location).toBeVisible();
+      await expect(page.locator("[data-composer-chip='checkout']")).toHaveCount(0);
       await expect(location.locator(".lucide-monitor-smartphone")).toHaveCount(0);
       await expect(page.getByText("Remote connection", { exact: true })).toHaveCount(0);
       await capture(page, `session-location-${width}-${light ? "light" : "dark"}`);
+      await expectWorkspaceAlignment(page);
     }
+  }
+});
+
+test("workspace controls stay aligned at compact and touch densities", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  for (const density of ["compact", "touch"]) {
+    await page.goto(url({ workspaceChips: "", turns: "2", density }));
+    await expectWorkspaceAlignment(page);
   }
 });
 
@@ -881,10 +932,12 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.keyboard.press("Tab");
     await expect(options).toBeFocused();
     await page.keyboard.press("Enter");
-    const menu = page.getByRole("menu", { name: "Dictation language" });
+    const menu = page.getByRole("dialog", { name: "Dictation language" });
     await expect(menu).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Dictation settings" })).toBeVisible();
     const menuBox = (await menu.boundingBox())!;
     expect(menuBox.y + menuBox.height).toBeLessThan(optionsBox.y);
+    expect(menuBox.height).toBeLessThanOrEqual(285);
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await expect(options).toBeFocused();
@@ -1680,6 +1733,8 @@ for (const { theme, width } of PANE_MATRIX.filter((entry) => entry.width === 800
       controls.getByRole("button", { name: "Workspace Current checkout" }),
     ).toBeVisible();
     await expect(controls.getByRole("button", { name: "Branch main", exact: true })).toBeVisible();
+    await capture(page, `workspace-draft-${width}-${theme}`);
+    await expectWorkspaceAlignment(page);
     const chips = await controls.locator("button, [role='combobox']").evaluateAll((nodes) =>
       nodes
         .filter((node) => node.getBoundingClientRect().width > 0)
@@ -1772,5 +1827,38 @@ for (const { theme, width } of themeByWidth([420, 800, 1280])) {
     await page.screenshot({
       path: info.outputPath(`sending-${width}-${light ? "light" : "dark"}.png`),
     });
+  });
+}
+
+for (const { theme, width } of PANE_MATRIX) {
+  test(`follow-up controls stay in place as send progress changes (${theme} ${width})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(url({ draft: "short" }, theme === "light"));
+    await stream(page, 1);
+    const composer = page.locator("[data-composer]");
+    if (width === 800) {
+      await composer.evaluate((element) => (element.style.maxInlineSize = "22rem"));
+    }
+    const action = composer.getByText("Steer", { exact: true });
+    const upload = composer.getByRole("button", { name: "Upload file" });
+    const box = composer.locator("[data-composer-box]");
+    const layout = async () =>
+      Promise.all([box.boundingBox(), upload.boundingBox(), action.boundingBox()]);
+    await expect(action).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    const before = await layout();
+
+    for (const label of ["Uploading attachment: 100%", "Sending…", undefined]) {
+      await page.evaluate((value) => window.compactFixture.setSendingLabel(value), label);
+      await expect(
+        composer.getByRole("button", { name: label ?? "Send", exact: true }),
+      ).toBeVisible();
+      await expect.poll(layout).toEqual(before);
+    }
+
+    await expect(field(page)).toHaveValue("Summarise the failing tests");
+    await capture(page, `follow-up-stable-${theme}-${width}`);
   });
 }

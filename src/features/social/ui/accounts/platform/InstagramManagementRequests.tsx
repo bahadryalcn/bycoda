@@ -8,7 +8,7 @@ import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/DescriptionList";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { Surface } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
 import {
@@ -158,7 +158,9 @@ export function InstagramManagementRequests({
           {t("Changes the assistant proposes wait here for your approval.")}
         </Text>
       </div>
-      {!requests && query.isFetching ? <LoadingText /> : null}
+      {!requests && query.isFetching ? (
+        <SkeletonList label={t("Loading…")} lines={2} rows={3} trailing="control" framed />
+      ) : null}
       {requests?.length === 0 ? (
         <EmptyState size="inline" description={t("No requests waiting.")} />
       ) : null}

@@ -1,5 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
+import { useIsFetching } from "@tanstack/react-query";
 import { t } from "../../../shared/i18n";
+import { useLocalHostState } from "../../connections/public/localHostService";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import {
   SettingsHostNotice,
@@ -8,6 +10,8 @@ import {
 } from "../../connections/public/settingsHosts";
 import { decisionModelsClient, DecisionModelsSettings } from "../../decision-models";
 import { settingDomId } from "../../../shared/ui/settings";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SettingsGroupsSkeleton } from "./SettingsSkeleton";
 
 /**
  * Settings > Decision models. Opens on this computer's Host and never binds to another machine
@@ -16,9 +20,13 @@ import { settingDomId } from "../../../shared/ui/settings";
  * so this wrapper is only the titled section, the Host picker and the search anchor.
  */
 export function ProviderDecisionModels() {
-  const scope = useSettingsHostScope();
-  const host = scope.selected;
-  const local = scope.entry?.isLocal === true;
+  const localState = useLocalHostState();
+  // The native inventory read can return no machine while the local Host starts.
+  // Wait for the lifecycle probe before asking for the inventory.
+  const starting =
+    localState === undefined || localState === "starting" || localState === "updating";
+  const [inventoryEnabled, setInventoryEnabled] = useState(!starting);
+  if (!inventoryEnabled && !starting) setInventoryEnabled(true);
   return (
     <section
       id={settingDomId("decision-models")}
@@ -27,15 +35,34 @@ export function ProviderDecisionModels() {
       aria-label={t("Decision models")}
       className="settings-topics"
     >
+      {inventoryEnabled ? <DecisionHostScope /> : <DecisionHostSkeleton />}
+    </section>
+  );
+}
+
+function DecisionHostScope() {
+  const scope = useSettingsHostScope();
+  // A different Settings page may have cached the empty inventory during startup.
+  const refreshingInventory = useIsFetching({ queryKey: ["settings", "hosts"], exact: true }) > 0;
+  const host = scope.selected;
+  return (
+    <>
       {scope.options.length > 1 || scope.missing ? <SettingsHostPicker scope={scope} /> : null}
-      {/* Only a connected machine reaches the editor; any other state is reported instead. */}
       {host ? (
-        <HostDecisionModels key={host.id} host={host} remote={!local} />
+        <HostDecisionModels key={host.id} host={host} remote={scope.entry?.isLocal !== true} />
+      ) : scope.loading ||
+        scope.checking ||
+        (scope.entry?.isLocal && !scope.entry.machine && refreshingInventory) ? (
+        <DecisionHostSkeleton />
       ) : (
         <SettingsHostNotice scope={scope} />
       )}
-    </section>
+    </>
   );
+}
+
+function DecisionHostSkeleton() {
+  return <Skeleton placeholder={<SettingsGroupsSkeleton />} />;
 }
 
 /** The Host's identity owns the client and every open dialog, scan and draft below it. */

@@ -13,18 +13,18 @@ export function AgentStatusDot({
   useLocale();
   if (status === "running") return <WorkingIndicator size={size} />;
   const className = `${size === "md" ? "icon-md" : "icon-xs"} shrink-0`;
-  if (status === "done") return <Check className={className} tone="success" strokeWidth={2} />;
+  if (status === "done") return <Check className={className} tone="success" />;
   if (status === "failed") {
-    return <X className={className} tone="danger" strokeWidth={2} />;
+    return <X className={className} tone="danger" />;
   }
   if (status === "stopped") {
-    return <Square className={className} tone="warning" strokeWidth={2} />;
+    return <Square className={className} tone="warning" />;
   }
   if (status === "interrupted") {
-    return <CircleAlert className={className} tone="warning" strokeWidth={2} />;
+    return <CircleAlert className={className} tone="warning" />;
   }
   if (status === "unanswered") {
-    return <Minus className={className} tone="muted" strokeWidth={2} />;
+    return <Minus className={className} tone="muted" />;
   }
   return null;
 }

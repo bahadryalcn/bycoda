@@ -32,12 +32,15 @@ it("does not repeat the Code blocks toggle label as a row description", () => {
   expect(source).not.toMatch(/description=\{t\(\s*"When a code block you run/);
 });
 
-// Error and status feedback is not help copy and must survive the consolidation.
-it("keeps save, discovery and status feedback on the shell rows", () => {
+// Error and discovery feedback is not help copy and must survive the consolidation,
+// while transient saving/saved status is rendered inline via saveState with zero layout shift.
+it("keeps save, discovery and inline saveState feedback on the shell rows", () => {
   expect(source).toMatch(/Could not save the terminal profile\. Select it again to retry\./);
   expect(source).toMatch(/Could not discover shells\. Use Look again to retry\./);
-  expect(source).toMatch(/Looking for shells…/);
-  expect(source).toMatch(/Asking the machine…/);
+  expect(source).toMatch(/saveState=\{saving \? "saving" : undefined\}/);
+  expect(source).toMatch(/saveState=\{saving \? "saving" : saved \? "saved" : undefined\}/);
+  expect(source).not.toMatch(/persistence=\{\{ mode: "automatic" \}\}/);
+  expect(source).not.toMatch(/Add a machine under Machines to configure its default shell here\./);
 });
 
 // Retired copy must not linger in any catalog: the removed strings are not referenced anymore.

@@ -1,19 +1,20 @@
 import { useState } from "react";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
-import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import {
   Check,
   ChevronRight,
   CircleAlert,
+  Clock,
   GitPullRequest,
   Maximize2,
   Minus,
   X,
 } from "../../../shared/ui/icons";
-import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
+import { openPullRequestLink } from "./PullRequestOpenContext";
 import { t, useLocale } from "../../../shared/i18n/git";
 import type { GitPr } from "../../../platform/tauri/fs";
 import {
@@ -75,7 +76,7 @@ export function GitPullRequestSection({
   const counts = countChecks(checks);
   const counted = checks.length - counts.skipping;
   const listed = checks.filter((check) => check.state !== "pass" && check.state !== "skipping");
-  const openPr = () => openUrlSafely(pr.url);
+  const openPr = () => openPullRequestLink(cwd, pr.url);
   return (
     <div
       {...(popover
@@ -98,7 +99,6 @@ export function GitPullRequestSection({
         actions={
           <>
             <PrStatus
-              loading={view.loading}
               failed={counts.fail}
               running={counts.pending + counts.approval}
               passed={counts.pass}
@@ -128,13 +128,25 @@ export function GitPullRequestSection({
             onClick={onFocus ?? openPr}
             className="mx-1 min-w-0 justify-start gap-2"
           >
-            <span className="flex w-3.5 shrink-0 justify-center">
-              <GitPullRequest className="icon-xs" tone="secondary" strokeWidth={1.5} />
+            <span className="flex w-4 shrink-0 justify-center">
+              <GitPullRequest className="icon-sm" tone="secondary" strokeWidth={1.5} />
             </span>
             <Text as="span" size="inherit" tone="neutral" truncate>
               {pr.title}
             </Text>
           </Button>
+          {view.loading && !view.checks && !view.error ? (
+            <SkeletonList
+              rows={2}
+              lines={1}
+              leading="icon"
+              trailing="text"
+              density="compact"
+              seed={4}
+              className="px-1"
+              label={t("Loading checks")}
+            />
+          ) : null}
           {view.error && !view.checks ? (
             <GitFeedback
               title={t("Checks failed to load")}
@@ -143,7 +155,7 @@ export function GitPullRequestSection({
             />
           ) : null}
           {listed.map((check) => (
-            <CheckRow key={`${check.workflow}:${check.name}`} check={check} />
+            <CheckRow key={`${check.workflow}:${check.name}`} cwd={cwd} check={check} />
           ))}
           {counts.pass ? (
             <Button
@@ -152,8 +164,8 @@ export function GitPullRequestSection({
               onClick={onFocus ?? openPr}
               className="mx-1 min-w-0 justify-start gap-2"
             >
-              <span className="flex w-3.5 shrink-0 justify-center">
-                <Check className="icon-xs" tone="success" strokeWidth={2} />
+              <span className="flex w-4 shrink-0 justify-center">
+                <Check className="icon-sm" tone="success" strokeWidth={1.5} />
               </span>
               <Text as="span" size="inherit" tone="secondary" truncate>
                 {t("{p0} checks passed", { p0: counts.pass })}
@@ -172,26 +184,23 @@ export function GitPullRequestSection({
 }
 
 function PrStatus({
-  loading,
   failed,
   running,
   passed,
   total,
 }: {
-  loading: boolean;
   failed: number;
   running: number;
   passed: number;
   total: number;
 }) {
-  if (loading) return <WorkingIndicator size="xs" label={t("Loading checks")} />;
   if (!total) return null;
   const mark = failed ? (
-    <X className="icon-xs shrink-0" tone="danger" strokeWidth={2} />
+    <X className="icon-xs shrink-0" tone="danger" strokeWidth={1.5} />
   ) : running ? (
-    <WorkingIndicator size="xs" />
+    <Clock className="icon-xs shrink-0" tone="secondary" strokeWidth={1.5} />
   ) : (
-    <Check className="icon-xs shrink-0" tone="success" strokeWidth={2} />
+    <Check className="icon-xs shrink-0" tone="success" strokeWidth={1.5} />
   );
   return (
     <span className="me-1 flex shrink-0 items-center gap-1" data-git-pr-status="">
@@ -208,17 +217,17 @@ function PrStatus({
   );
 }
 
-function CheckRow({ check }: { check: GithubPrCheck }) {
+function CheckRow({ cwd, check }: { cwd: string; check: GithubPrCheck }) {
   const duration = checkDuration(check.startedAt, check.completedAt);
   const mark =
     check.state === "fail" ? (
-      <X className="icon-xs shrink-0" tone="danger" strokeWidth={2} />
+      <X className="icon-sm shrink-0" tone="danger" strokeWidth={1.5} />
     ) : check.state === "pending" ? (
-      <WorkingIndicator size="xs" />
+      <Clock className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
     ) : check.state === "cancel" ? (
-      <Minus className="icon-xs shrink-0" tone="muted" strokeWidth={2} />
+      <Minus className="icon-sm shrink-0" tone="muted" strokeWidth={1.5} />
     ) : (
-      <CircleAlert className="icon-xs shrink-0" tone="warning" strokeWidth={1.5} />
+      <CircleAlert className="icon-sm shrink-0" tone="warning" strokeWidth={1.5} />
     );
   return (
     <Button
@@ -226,11 +235,11 @@ function CheckRow({ check }: { check: GithubPrCheck }) {
       type="button"
       disabled={!check.url}
       disabledReason={t("No link available")}
-      onClick={() => check.url && openUrlSafely(check.url)}
+      onClick={() => check.url && openPullRequestLink(cwd, check.url)}
       className="mx-1 min-w-0 justify-start gap-2"
       data-git-pr-check={check.state}
     >
-      <span className="flex w-3.5 shrink-0 justify-center">{mark}</span>
+      <span className="flex w-4 shrink-0 justify-center">{mark}</span>
       <Text as="span" size="inherit" tone="neutral" truncate className="min-w-0 flex-1">
         {check.name}
       </Text>
@@ -240,7 +249,7 @@ function CheckRow({ check }: { check: GithubPrCheck }) {
         </Text>
       ) : null}
       {check.url ? (
-        <ChevronRight className="icon-xs shrink-0" tone="secondary" strokeWidth={1.5} />
+        <ChevronRight className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
       ) : null}
     </Button>
   );

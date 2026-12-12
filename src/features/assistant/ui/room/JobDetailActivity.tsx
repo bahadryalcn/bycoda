@@ -1,5 +1,5 @@
 import { errorText } from "../../../../shared/lib/errors";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { useEffect, useEffectEvent, useState } from "react";
 import type { AssistantActivity } from "../../../../shared/model/host-contracts/assistant";
@@ -48,11 +48,7 @@ export function JobDetailActivity({ jobId, request }: { jobId: string; request: 
   }, [jobId, key]);
 
   if (state.status === "loading")
-    return (
-      <LoadingText delay={false} className={styles.muted}>
-        {t("Loading…")}
-      </LoadingText>
-    );
+    return <SkeletonList label={t("Loading…")} rows={3} leading="icon" seed={5} />;
   if (state.status === "error")
     return (
       <InlineError

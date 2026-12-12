@@ -1,10 +1,6 @@
 /* Hallmark · scope: app · theme: bycoda (locked) · genre: modern-minimal · built: the project */
 /* Hallmark · pre-emit critique: P4 H4 E4 S3 R5 V3 · weakest: S, exposed page dimensions instead of a generic settings-only trigger */
 /* Hallmark · waive 24b · existing Bycoda controls use 6px and 10px spacing steps · preserving the browser toolbar and recent-page density retains the owner's compact layout */
-.host-browser-viewport-popover {
-  display: grid;
-  gap: var(--space-3);
-}
 
 .host-browser-viewport-content {
   display: grid;
@@ -225,26 +221,10 @@
   text-align: center;
 }
 
-.host-browser-start-icon {
-  inline-size: 32px;
-  block-size: 32px;
-  opacity: 0.7;
-}
-
-.host-browser-start-text {
-  margin: 0;
-  max-inline-size: 42ch;
-}
-
 .host-browser-recents {
   inline-size: 100%;
   margin-block-start: 12px;
   text-align: start;
-}
-
-.host-browser-recents-title {
-  margin: 0 0 6px;
-  padding-inline: 4px;
 }
 
 .host-browser-recents ul {
@@ -306,10 +286,4 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.host-browser-location {
-  margin: 0;
-  overflow: hidden;
-  white-space: nowrap;
 }

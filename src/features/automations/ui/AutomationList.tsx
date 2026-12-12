@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
 import { ActionHost } from "../../../shared/ui/ActionHost";
@@ -7,7 +6,8 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { Switch } from "../../../shared/ui/Switch";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { Pencil, Play } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { formatGithubRelativeTime } from "../../../shared/i18n/format";
@@ -33,8 +33,12 @@ export function AutomationList({
   groupLabels,
   isPending,
   isDisabled,
+  runningId,
+  dirtyId,
   onSelect,
+  onEdit,
   onToggle,
+  onRun,
 }: {
   automations: readonly Automation[];
   loading: boolean;
@@ -45,8 +49,12 @@ export function AutomationList({
   groupLabels: Record<string, string>;
   isPending: (automation: Automation) => boolean;
   isDisabled: (automation: Automation) => boolean;
+  runningId: string | null;
+  dirtyId: string | null;
   onSelect: (automation: Automation) => void;
+  onEdit: (automation: Automation) => void;
   onToggle: (automation: Automation, enabled: boolean) => void;
+  onRun: (automation: Automation) => void;
 }) {
   useLocale();
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
@@ -59,7 +67,19 @@ export function AutomationList({
     >
       <div ref={lockOverscroll} className="min-h-0 flex-1 overflow-y-auto overscroll-none p-1.5">
         {loading ? (
-          <SurfaceLoading />
+          <Skeleton
+            placeholder={
+              <div className="grid">
+                {Array.from({ length: 5 }, (_, index) => (
+                  <div key={index} className="grid gap-2 p-3">
+                    <SkeletonBar width="42%" />
+                    <SkeletonBar width="53%" />
+                    <SkeletonBar width="70%" />
+                  </div>
+                ))}
+              </div>
+            }
+          />
         ) : automations.length > 0 ? (
           <ul className="space-y-0.5">
             {automations.map((automation) => (
@@ -69,9 +89,14 @@ export function AutomationList({
                   pending={isPending(automation)}
                   disabled={isDisabled(automation)}
                   active={automationKey(automation) === selectedId}
+                  running={automationKey(automation) === runningId}
+                  anotherRunPending={runningId !== null}
+                  hasDraft={automationKey(automation) === dirtyId}
                   labels={groupLabels}
                   onSelect={() => onSelect(automation)}
+                  onEdit={() => onEdit(automation)}
                   onToggle={(enabled) => onToggle(automation, enabled)}
+                  onRun={() => onRun(automation)}
                 />
               </li>
             ))}
@@ -93,17 +118,27 @@ function AutomationCard({
   active,
   labels,
   onSelect,
+  onEdit,
   onToggle,
   pending,
   disabled,
+  running,
+  anotherRunPending,
+  hasDraft,
+  onRun,
 }: {
   automation: Automation;
   active: boolean;
   labels: Record<string, string>;
   onSelect: () => void;
+  onEdit: () => void;
   onToggle: (enabled: boolean) => void;
   pending: boolean;
   disabled: boolean;
+  running: boolean;
+  anotherRunPending: boolean;
+  hasDraft: boolean;
+  onRun: () => void;
 }) {
   useLocale();
   const key = projectKey(automation.cwd);
@@ -143,6 +178,7 @@ function AutomationCard({
     .filter(Boolean)
     .join(" · ");
   const timing = nextRun || (!stale && (automation.enabled ? lastRun : t("Paused")));
+  const scheduleSummary = `${schedule}${triggers.length > 1 ? ` +${triggers.length - 1}` : ""}`;
   const activity = stale ? (
     <StatusText tone="idle" wrap>
       {t("offline, last known")}
@@ -164,45 +200,64 @@ function AutomationCard({
         padding={{ block: "md" }}
         aria-current={active ? "true" : undefined}
         aria-label={t("Open {p0}", { p0: automation.name })}
-        aria-description={`${context} · ${schedule}`}
+        aria-description={[scheduleSummary, context, timing].filter(Boolean).join(" · ")}
         className="min-w-0 flex-1"
         onClick={onSelect}
       >
         <span className="automation-list-row-content">
           <TriggerMark kind={trigger?.kind ?? "time"} className="icon-sm" tone="muted" />
-          <Text as="span" size="secondary" tone="primary" weight="medium" truncate>
+          <Text as="span" size="body" tone="primary" weight="medium" truncate>
             {automation.name}
           </Text>
           <span className="automation-list-row-context">
-            <Text as="span" size="caption" tone="secondary">
-              {[
-                context,
-                `${schedule}${triggers.length > 1 ? ` +${triggers.length - 1}` : ""}`,
-                timing,
-              ]
-                .filter(Boolean)
-                .map((part, index) => (
-                  <Fragment key={index}>
-                    {index > 0 ? " · " : null}
-                    <span className="automation-list-row-part">{part}</span>
-                  </Fragment>
-                ))}
+            <Text as="span" size="caption" tone="secondary" truncate>
+              {scheduleSummary}
             </Text>
-            {activity}
+            <span className="automation-list-row-metadata">
+              <Text as="span" size="caption" tone="muted" truncate className="min-w-0">
+                {activity ? context : timing || context}
+              </Text>
+              {activity}
+            </span>
           </span>
         </span>
       </Button>
-      <Switch
-        className="automation-list-row-switch"
-        aria-label={label}
-        checked={automation.enabled}
-        disabled={disabled}
-        busy={pending}
-        onCheckedChange={(value) => {
-          if (!pending && !disabled) onToggle(value);
-        }}
-        compact
-      />
+      <div className="automation-list-row-actions">
+        <Button
+          iconOnly
+          label={t("Edit {p0}", { p0: automation.name })}
+          variant="ghost"
+          startIcon={<Pencil className="icon-sm" />}
+          onClick={onEdit}
+        />
+        <Button
+          iconOnly
+          label={t("Run {p0}", { p0: automation.name })}
+          tooltip={t("Run now")}
+          variant="ghost"
+          startIcon={<Play className="icon-sm" />}
+          loading={running}
+          disabled={disabled || pending || anotherRunPending || hasDraft || stale}
+          disabledReason={
+            stale
+              ? t("Unavailable")
+              : hasDraft
+                ? t("Save or reset your changes before running.")
+                : t("Wait for the current operation to finish")
+          }
+          onClick={onRun}
+        />
+        <Switch
+          aria-label={label}
+          checked={automation.enabled}
+          disabled={disabled}
+          busy={pending}
+          onCheckedChange={(value) => {
+            if (!pending && !disabled) onToggle(value);
+          }}
+          compact
+        />
+      </div>
     </ActionHost>
   );
 }

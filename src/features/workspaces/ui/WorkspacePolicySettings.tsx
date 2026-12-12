@@ -60,11 +60,17 @@ export function WorkspacePolicySettings({
   onInventory,
   renderWorktrees,
   hasWorktreeMatches,
+  hasAnyWorktrees,
+  unmanagedCount,
   liveSessions = [],
   renderHeader,
 }: {
   renderHeader?: (refresh: () => Promise<void>, busy: boolean, disabled: boolean) => ReactNode;
   hasWorktreeMatches?: (query: string) => boolean;
+  /** Whether unmanaged worktrees exist (hides search/empty shell when both lists are empty or failed). */
+  hasAnyWorktrees?: boolean;
+  /** Unmanaged worktrees listed after the managed ones, for the heading count. */
+  unmanagedCount?: number;
   renderWorktrees?: (query: string) => ReactNode;
   liveSessions?: Session[];
   cwd: string;
@@ -368,11 +374,14 @@ export function WorkspacePolicySettings({
           .toLocaleLowerCase()
           .includes(search)),
   );
+  const rosterCount = onDisk.length + (unmanagedCount ?? 0);
   const showUnmanaged = filter === "all"; // unmanaged worktrees have no lifecycle to filter
+  const rosterHasItems = onDisk.length > 0 || (hasAnyWorktrees ?? false);
+  const showToolbar = rosterHasItems || Boolean(query.trim()) || filter !== "all";
   const showRoster =
-    !!renderWorktrees ||
+    (!!renderWorktrees && (!error || rosterHasItems)) ||
     !!onDisk.length ||
-    (inventoryLoaded && !!capabilities?.includes("workspaces.managed.v1"));
+    (!error && inventoryLoaded && !!capabilities?.includes("workspaces.managed.v1"));
   /** A failed read keeps the last good data visible, labelled stale, with a local retry. */
   const stageNotice = (stage: Stage, label: string, hasData: boolean) => {
     const detail = stageError[stage];
@@ -450,9 +459,53 @@ export function WorkspacePolicySettings({
       {hostUpdateNotice ? (
         <SettingsFeedback state="warning">{hostUpdateNotice}</SettingsFeedback>
       ) : null}
+      {stageNotice("storage", t("Workspace storage"), !!storage)}
+      {storage && (
+        <WorkspaceStorageSummary
+          storage={storage}
+          busy={!!stageBusy.storage}
+          disabled={loading || saving || removing}
+          stale={!!stageError.storage}
+          onRefresh={() => void runStage("storage", epoch.current)}
+        />
+      )}
+      {stageNotice("policy", t("Workspace policy"), !!policy)}
+      {/* No wrapper: the editor's Group and Rows carry the settings-search anchors. */}
+      {draft && policy && (
+        <WorkspacePolicyEditor
+          draft={draft}
+          policy={policy}
+          saving={saving}
+          saved={saved}
+          saveError={saveError}
+          dirty={dirty}
+          loading={loading}
+          policyConflict={policyConflict}
+          diskErrors={diskErrors}
+          discardDraft={discardDraft}
+          save={save}
+          update={update}
+          onKeepEdits={() => setPolicyConflict(false)}
+        />
+      )}
       {showRoster && (
         <section aria-label={t("Worktrees")} className="flex min-w-0 flex-col gap-2">
-          {!renderHeader && <Heading size="item">{t("Worktrees")}</Heading>}
+          <div className={styles.rosterHeading}>
+            <Heading size={renderHeader ? "section" : "item"}>
+              {renderHeader ? t("Existing worktrees") : t("Worktrees")}
+            </Heading>
+            {rosterCount ? (
+              <Text
+                as="span"
+                size="caption"
+                tone="muted"
+                leading="inherit"
+                className="tabular-nums"
+              >
+                {rosterCount}
+              </Text>
+            ) : null}
+          </div>
           {!onDisk.length && !renderWorktrees ? (
             <InlineMessage tone="neutral" icon={null}>
               {t(
@@ -466,21 +519,23 @@ export function WorkspacePolicySettings({
                 "settings-collection",
               )}
             >
-              <CollectionToolbar
-                label={t("Search worktrees")}
-                query={query}
-                onQueryChange={setQuery}
-                count={
-                  renderWorktrees || visibleWorkspaces.length === onDisk.length
-                    ? undefined
-                    : t("Showing {p0} of {p1} workspaces", {
-                        p0: visibleWorkspaces.length,
-                        p1: onDisk.length,
-                      })
-                }
-              >
-                <WorkspaceRosterFilter value={filter} onValueChange={setFilter} />
-              </CollectionToolbar>
+              {showToolbar ? (
+                <CollectionToolbar
+                  label={t("Search worktrees")}
+                  query={query}
+                  onQueryChange={setQuery}
+                  count={
+                    renderWorktrees || visibleWorkspaces.length === onDisk.length
+                      ? undefined
+                      : t("Showing {p0} of {p1} workspaces", {
+                          p0: visibleWorkspaces.length,
+                          p1: onDisk.length,
+                        })
+                  }
+                >
+                  <WorkspaceRosterFilter value={filter} onValueChange={setFilter} />
+                </CollectionToolbar>
+              ) : null}
               {!visibleWorkspaces.length &&
               !(showUnmanaged && (hasWorktreeMatches?.(query) ?? !!renderWorktrees)) ? (
                 <Text
@@ -572,35 +627,6 @@ export function WorkspacePolicySettings({
             </div>
           )}
         </section>
-      )}
-      {stageNotice("storage", t("Workspace storage"), !!storage)}
-      {storage && (
-        <WorkspaceStorageSummary
-          storage={storage}
-          busy={!!stageBusy.storage}
-          disabled={loading || saving || removing}
-          stale={!!stageError.storage}
-          onRefresh={() => void runStage("storage", epoch.current)}
-        />
-      )}
-      {stageNotice("policy", t("Workspace policy"), !!policy)}
-      {/* No wrapper: the editor's Group and Rows carry the settings-search anchors. */}
-      {draft && policy && (
-        <WorkspacePolicyEditor
-          draft={draft}
-          policy={policy}
-          saving={saving}
-          saved={saved}
-          saveError={saveError}
-          dirty={dirty}
-          loading={loading}
-          policyConflict={policyConflict}
-          diskErrors={diskErrors}
-          discardDraft={discardDraft}
-          save={save}
-          update={update}
-          onKeepEdits={() => setPolicyConflict(false)}
-        />
       )}
       {revealError && (
         <SettingsFeedback

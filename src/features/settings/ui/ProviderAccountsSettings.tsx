@@ -1,6 +1,7 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { ActionHost } from "../../../shared/ui/ActionHost";
 import { EmptyState } from "../../../shared/ui/EmptyState";
+import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Text } from "../../../shared/ui/Text";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { t, useLocale } from "../../../shared/i18n";
@@ -392,11 +393,8 @@ export function ProviderAccountsSettings({
       : null
     : PROVIDER_ACCOUNT_PROVIDERS[0];
 
-  const accountMenuItems = (account: ProviderAccount): DropdownMenuItem[] => [
+  const accountMenuItems: DropdownMenuItem[] = [
     { kind: "item", id: "rename", label: t("Edit account") },
-    ...(account.isDefault
-      ? []
-      : [{ kind: "item" as const, id: "default", label: t("Make default") }]),
     { kind: "item", id: "color", label: t("Color…") },
     { kind: "sep" },
     { kind: "item", id: "remove", label: t("Remove account…"), danger: true },
@@ -428,12 +426,14 @@ export function ProviderAccountsSettings({
                   <Plus className="icon-sm" strokeWidth={1.5} aria-hidden />
                   {t("Add account")}
                 </Button>
-                <TerminalProfileDiscovery
-                  key={accountProvider}
-                  provider={accountProvider}
-                  disabled={Boolean(working)}
-                  onAdd={startAddExisting}
-                />
+                {accountProvider !== "antigravity" && (
+                  <TerminalProfileDiscovery
+                    key={accountProvider}
+                    provider={accountProvider}
+                    disabled={Boolean(working)}
+                    onAdd={startAddExisting}
+                  />
+                )}
                 <AccountUsageRefresh
                   usage={{
                     ...usage,
@@ -458,6 +458,38 @@ export function ProviderAccountsSettings({
           {PROVIDER_ACCOUNT_PROVIDERS.map((provider) => {
             const accounts = providerAccounts(provider);
             const duplicates = duplicateAccountSignIns(accounts, identities);
+            const usageErrors = new Map<string, number>();
+            const usageWarning = (message: string, affected?: string) => {
+              const unavailable = t("Usage unavailable");
+              const summary = affected
+                ? t("{p0}: {p1}", { p0: affected, p1: unavailable })
+                : unavailable;
+              const detail = safeProviderAccountDetail(message);
+              return (
+                <SettingsFeedback
+                  key={message}
+                  state="warning"
+                  extra={detail ? <ErrorDetails title={summary} detail={detail} /> : undefined}
+                >
+                  {summary}
+                </SettingsFeedback>
+              );
+            };
+            const rows = accounts.map((account) => {
+              const limits = usage.usage[accountUsageKey(account)];
+              const signedOut = Boolean(limits && canSignIn(limits));
+              const status = accountStatus(limits, usage.now);
+              const usageError =
+                !signedOut &&
+                !usageRenewalPending(limits) &&
+                status.tone === "unknown" &&
+                !status.detail &&
+                limits?.error
+                  ? status.label
+                  : undefined;
+              if (usageError) usageErrors.set(usageError, (usageErrors.get(usageError) ?? 0) + 1);
+              return { account, limits, signedOut, status, usageError };
+            });
             return (
               <div
                 key={provider}
@@ -468,22 +500,15 @@ export function ProviderAccountsSettings({
                   "provider-accounts-body",
                 )}
               >
-                {accounts.map((account) => {
+                {rows.map(({ account, limits, signedOut, status, usageError }) => {
                   const autoDefaultLabel =
                     account.id === DEFAULT_PROVIDER_ACCOUNT_ID &&
                     account.label === "Default account";
                   const displayLabel = autoDefaultLabel ? t("Default account") : account.label;
-                  const defaultNamed =
-                    autoDefaultLabel ||
-                    account.label === "Default" ||
-                    account.label === t("Default");
                   const removing = working === `remove:${provider}:${account.id}`;
                   const signingIn = working === `signin:${provider}:${account.id}`;
                   const identity = identities[identityKey(account)];
-                  const limits = usage.usage[accountUsageKey(account)];
-                  const signedOut = Boolean(limits && canSignIn(limits));
                   const duplicateOf = duplicates[identityKey(account)];
-                  const status = accountStatus(limits, usage.now);
                   const exhausted = !signedOut && status.tone === "exhausted";
                   const menuOpen =
                     menu?.account.id === account.id && menu.account.provider === provider;
@@ -503,18 +528,11 @@ export function ProviderAccountsSettings({
                             tone="primary"
                             weight="medium"
                             leading="inherit"
-                            wrap="anywhere"
+                            truncate
                             className="provider-account-name"
                           >
                             {displayLabel}
                           </Text>
-                          {account.isDefault && !defaultNamed ? (
-                            <Star
-                              role="img"
-                              aria-label={t("Default account")}
-                              className="icon-sm"
-                            />
-                          ) : null}
                         </div>
                         <Text
                           as="div"
@@ -533,7 +551,7 @@ export function ProviderAccountsSettings({
                                   : t("Isolated profile")
                             }
                             tone="secondary"
-                            wrap
+                            truncate
                           />
                           <AccountKindTag
                             tag={
@@ -546,6 +564,9 @@ export function ProviderAccountsSettings({
                             kind={account.kind ?? "personal"}
                           />
                         </Text>
+                        {usageError && usageErrors.get(usageError) === 1
+                          ? usageWarning(usageError)
+                          : null}
                         {exhausted ? (
                           <Text
                             as="p"
@@ -577,7 +598,7 @@ export function ProviderAccountsSettings({
                         ) : null}
                       </div>
                       <div className="provider-account-status">
-                        {signedOut || usageRenewalPending(limits) ? null : (
+                        {signedOut || usageRenewalPending(limits) || usageError ? null : (
                           <AccountStatusLabel status={status} size="caption" />
                         )}
                       </div>
@@ -604,6 +625,36 @@ export function ProviderAccountsSettings({
                           size="sm"
                           variant="ghost"
                           iconOnly
+                          label={
+                            account.isDefault
+                              ? t("Default account")
+                              : `${t("Make default")}: ${displayLabel}`
+                          }
+                          tooltip={account.isDefault ? undefined : t("Make default")}
+                          selected={account.isDefault}
+                          aria-disabled={account.isDefault || undefined}
+                          disabled={Boolean(working)}
+                          disabledReason={
+                            !account.isDefault && working
+                              ? t("Wait for the current operation to finish")
+                              : undefined
+                          }
+                          tabIndex={account.isDefault ? -1 : undefined}
+                          onClick={() => {
+                            if (!account.isDefault) makeDefault(account);
+                          }}
+                        >
+                          <Star
+                            className="icon-sm"
+                            tone={account.isDefault ? "warning" : undefined}
+                            fill={account.isDefault ? "currentColor" : "none"}
+                            aria-hidden
+                          />
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          iconOnly
                           label={t("Actions for {p0}", { p0: account.label })}
                           aria-haspopup="menu"
                           aria-expanded={menuOpen}
@@ -626,6 +677,23 @@ export function ProviderAccountsSettings({
                     </ActionHost>
                   );
                 })}
+                {[...usageErrors]
+                  .filter(([, count]) => count > 1)
+                  .map(([message, count]) =>
+                    usageWarning(
+                      message,
+                      count === rows.length
+                        ? undefined
+                        : rows
+                            .filter((row) => row.usageError === message)
+                            .map(({ account }) =>
+                              account.label === "Default account"
+                                ? t("Default account")
+                                : account.label,
+                            )
+                            .join(", "),
+                    ),
+                  )}
                 {accounts.length === 0 ? (
                   <EmptyState
                     size="inline"
@@ -703,13 +771,12 @@ export function ProviderAccountsSettings({
         <DropdownMenu
           anchor={menu.anchor}
           label={t("Actions for {p0}", { p0: menu.account.label })}
-          items={accountMenuItems(menu.account)}
+          items={accountMenuItems}
           onClose={() => setMenu(null)}
           onPick={(id) => {
             const { account, anchor } = menu;
             setMenu(null);
             if (id === "rename") startRename(account);
-            else if (id === "default") makeDefault(account);
             else if (id === "color") setColorFor({ account, anchor });
             else if (id === "remove") setConfirmRemove(account);
           }}

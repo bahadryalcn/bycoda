@@ -220,7 +220,7 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
         label={label}
         tools={visible.map(({ icon: Icon, ...tool }) => ({
           ...tool,
-          icon: <Icon className="icon-sm" strokeWidth={1.5} />,
+          icon: <Icon className="icon-md" strokeWidth={1.5} />,
         }))}
         overflow={
           <Button
@@ -245,7 +245,7 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
             }
             onClick={() => setOpen(!open)}
           >
-            <MoreHorizontal className="icon-sm" />
+            <MoreHorizontal className="icon-md" strokeWidth={1.5} />
           </Button>
         }
       />

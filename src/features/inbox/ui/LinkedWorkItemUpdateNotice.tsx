@@ -250,7 +250,7 @@ export function LinkedWorkItemUpdateNotice({
                     : t("This session cannot be archived here.")
                 }
                 loading={cleanupAction === "archive"}
-                startIcon={<Archive className="icon-xs shrink-0" strokeWidth={1.5} />}
+                startIcon={<Archive className="icon-sm shrink-0" strokeWidth={1.5} />}
                 onClick={() => void runCleanup("archive", onArchiveSession)}
                 className="min-w-0"
               >
@@ -269,7 +269,7 @@ export function LinkedWorkItemUpdateNotice({
                     : t("This session cannot be deleted here.")
                 }
                 loading={cleanupAction === "delete"}
-                startIcon={<Trash2 className="icon-xs shrink-0" strokeWidth={1.5} />}
+                startIcon={<Trash2 className="icon-sm shrink-0" strokeWidth={1.5} />}
                 onClick={() => void runCleanup("delete", onDeleteSession)}
                 className="ms-auto min-w-0"
               >

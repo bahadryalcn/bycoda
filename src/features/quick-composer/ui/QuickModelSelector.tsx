@@ -1,6 +1,7 @@
 import { PickerList, usePickerList } from "../../../shared/ui/picker";
 import { InlineAction } from "../../../shared/ui/ActionHost";
 import { Text } from "../../../shared/ui/Text";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { ModelExtrasPanel } from "../../sessions/ui/ModelExtras";
 import { Button } from "../../../shared/ui/Button";
 import { PopoverSearchHeader } from "../../../shared/ui/PopoverSearchHeader";
@@ -101,6 +102,8 @@ export function QuickModelSelector({
           )
       : modelsFor(visibleTab);
   const models = filterQuickModels(pool, query);
+  // An empty provider tab without a query means its catalog has not arrived yet.
+  const catalogLoading = !query && visibleTab !== "favorites" && pool.length === 0;
   const enabled = (item: AgentModel) => availableHarnesses?.includes(item.harness) ?? false;
   const activeScope = `${visibleTab}\u0000${query}`;
   const activeKey = resolveActiveModelKey({
@@ -211,42 +214,49 @@ export function QuickModelSelector({
                   setActiveChoice(null);
                 }}
               />
-              <PickerList
-                label={t("Models")}
-                controller={list}
-                query={query}
-                className="h-60 min-h-0 overflow-y-auto overscroll-none"
-                emptyLabel={
-                  query
-                    ? t("No matches")
-                    : visibleTab === "favorites"
-                      ? t("No favorite models")
-                      : t("Loading…")
-                }
-                renderOptionActions={(option) => {
-                  const item = models.find((item) => modelRowKey(item) === option.value)!;
-                  const favorited = favorites.includes(item.id);
-                  return (
-                    <InlineAction
-                      reveal={favorited ? "always" : "interaction"}
-                      label={
-                        favorited
-                          ? t("Remove {p1} from favorites", { p1: item.name })
-                          : t("Add {p1} to favorites", { p1: item.name })
-                      }
-                      onClick={() => {
-                        const next = favorited
-                          ? favorites.filter((id) => id !== item.id)
-                          : [...favorites, item.id];
-                        setFavorites(next);
-                        saveFavoriteModels(next);
-                      }}
-                    >
-                      <Star className="icon-sm" fill={favorited ? "currentColor" : "none"} />
-                    </InlineAction>
-                  );
-                }}
-              />
+              {catalogLoading ? (
+                // The provider's catalog is still arriving: model-shaped rows hold the list's size.
+                <div className="h-60 min-h-0 overflow-hidden px-2 py-1">
+                  <SkeletonList
+                    rows={6}
+                    lines={1}
+                    leading="icon"
+                    density="compact"
+                    label={t("Loading…")}
+                  />
+                </div>
+              ) : (
+                <PickerList
+                  label={t("Models")}
+                  controller={list}
+                  query={query}
+                  className="h-60 min-h-0 overflow-y-auto overscroll-none"
+                  emptyLabel={query ? t("No matches") : t("No favorite models")}
+                  renderOptionActions={(option) => {
+                    const item = models.find((item) => modelRowKey(item) === option.value)!;
+                    const favorited = favorites.includes(item.id);
+                    return (
+                      <InlineAction
+                        reveal={favorited ? "always" : "interaction"}
+                        label={
+                          favorited
+                            ? t("Remove {p1} from favorites", { p1: item.name })
+                            : t("Add {p1} to favorites", { p1: item.name })
+                        }
+                        onClick={() => {
+                          const next = favorited
+                            ? favorites.filter((id) => id !== item.id)
+                            : [...favorites, item.id];
+                          setFavorites(next);
+                          saveFavoriteModels(next);
+                        }}
+                      >
+                        <Star className="icon-sm" fill={favorited ? "currentColor" : "none"} />
+                      </InlineAction>
+                    );
+                  }}
+                />
+              )}
             </div>
           </div>
         </>

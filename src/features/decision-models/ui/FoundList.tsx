@@ -7,6 +7,8 @@ import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Progress } from "../../../shared/ui/Progress";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import type { DecisionSource, DiscoveryCandidate } from "../model/decisionTypes";
 import { candidateKindLabel } from "../model/decisionView";
@@ -42,6 +44,9 @@ export function FoundList({
     found !== null && items.length === 0 && !scanning && scanError === null && !incomplete;
   return (
     <>
+      {found === null && !scanning && scanError === null ? (
+        <Skeleton placeholder={<SkeletonList rows={1} leading="icon" trailing="control" />} />
+      ) : null}
       {incomplete && !scanning ? (
         <div className="px-4 py-2.5">
           <InlineMessage tone="info">
@@ -77,11 +82,11 @@ export function FoundList({
               <div className="flex min-w-0 items-center gap-3">
                 <CandidateKindIcon kind={candidate.kind} />
                 <div className="flex min-w-0 flex-col">
-                  <Text size="body" tone="inherit" weight="medium" truncate>
+                  <Text size="secondary" tone="inherit" weight="medium" truncate>
                     {candidate.label}
                   </Text>
                   <div className="flex min-w-0 items-center gap-2">
-                    <Text size="caption" tone="secondary" className="shrink-0">
+                    <Text size="caption" tone="muted" className="shrink-0">
                       {candidateKindLabel(candidate.kind, target)}
                     </Text>
                     {candidate.detail ? (

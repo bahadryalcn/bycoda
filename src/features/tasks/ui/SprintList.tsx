@@ -117,12 +117,12 @@ export function SprintList({
                               </Text>
                               <span className="sprint-catalog-meta">
                                 {dates ? (
-                                  <Text as="span" tone="secondary" size="caption" truncate>
+                                  <Text as="span" tone="muted" size="caption" truncate>
                                     {dates}
                                   </Text>
                                 ) : null}
                                 {scope ? (
-                                  <Text as="span" tone="secondary" size="caption" truncate>
+                                  <Text as="span" tone="muted" size="caption" truncate>
                                     {scope}
                                   </Text>
                                 ) : null}

@@ -5,7 +5,7 @@ import { Button } from "../../../../../shared/ui/Button";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../../shared/ui/Text";
 import type { SocialClient } from "../../../model/socialClient";
 import type { InstagramBrowserMentions } from "../../../model/socialBrowser";
@@ -68,7 +68,9 @@ export function InstagramAccountMentions({
           {loaded ? t("Refresh") : t("Read Instagram mentions")}
         </Button>
       </div>
-      {is("read") && !loaded ? <LoadingText /> : null}
+      {is("read") && !loaded ? (
+        <SkeletonList label={t("Loading…")} lines={2} rows={3} framed />
+      ) : null}
       {page?.mentions.length ? (
         <InstagramRows>
           {page.mentions.map((mention) => (

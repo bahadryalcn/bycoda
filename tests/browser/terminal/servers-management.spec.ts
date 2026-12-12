@@ -302,16 +302,17 @@ test("server detail drafts survive opening and returning from a terminal", async
   await page.goto("/tests/browser/terminal/servers.html?terminalWorkspace&sshFixture");
   await page.locator('[data-server-row="ssh-duplicate"]').click();
   const details = page.getByRole("region", { name: "Server details", exact: true });
-  await details.getByRole("tab", { name: "Organization", exact: true }).click();
-  await details.getByRole("combobox", { name: "Group", exact: true }).fill("Unfinished group");
-  // The group saves itself when the field is left; leave it first so the click lands on a settled form.
-  await details.getByRole("combobox", { name: "Group", exact: true }).blur();
+  await details.getByRole("tab", { name: "Port forwarding", exact: true }).click();
+  await details.locator("summary").filter({ hasText: "Add forwarding rule" }).click();
+  await details.getByRole("spinbutton", { name: "Local port", exact: true }).fill("8088");
+  await details.getByRole("tab", { name: "Connection", exact: true }).click();
   await details.getByRole("button", { name: "Connect via SSH", exact: true }).click();
   await expect(page.getByRole("region", { name: "SSH terminal", exact: true })).toBeVisible();
   await expect(details).toBeHidden();
   await page.getByRole("button", { name: "Servers", exact: true }).click();
-  await expect(details.getByRole("combobox", { name: "Group", exact: true })).toHaveValue(
-    "Unfinished group",
+  await details.getByRole("tab", { name: "Port forwarding", exact: true }).click();
+  await expect(details.getByRole("spinbutton", { name: "Local port", exact: true })).toHaveValue(
+    "8088",
   );
   await page.screenshot({ path: `${evidence}/details-draft.png` });
 });

@@ -80,8 +80,6 @@ export interface DropdownMenuProps {
   width?: number | "content";
   gap?: number;
   maxHeight?: number;
-  /** Uses the same frosted surface as anchored detail popovers. */
-  frosted?: boolean;
   /**
    * Whether picking a row closes the menu. Defaults to true, except checkbox rows that stay open
    * for the next toggle. A row's own `closeOnSelect` wins.

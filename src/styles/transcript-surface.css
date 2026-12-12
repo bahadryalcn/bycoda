@@ -306,7 +306,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
    in the tab order and the accessibility tree. "hidden" is not offered, so Copy stays reachable. */
 @media (hover: hover) {
   :is(html, [data-transcript-preview]) {
-    --transcript-actions-quiet-opacity: 0.4;
+    --transcript-actions-quiet-opacity: 0.68;
     --transcript-actions-opacity: 0;
     --transcript-actions-pointer: none;
   }

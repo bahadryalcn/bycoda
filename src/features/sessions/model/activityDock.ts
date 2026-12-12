@@ -214,8 +214,8 @@ export function deriveActivityDock({
     handoff < 0
       ? execution
       : execution.slice(handoff === execution.length - 1 ? handoff : handoff + 1);
-  // Children of earlier executions stay in their transcript cards and the subagent history
-  // menu; here only those started or messaged in this execution, or still at work, count.
+  // Keep turn state and stop controls scoped to this execution. The drawer adds session
+  // history separately when building its list and header.
   const executionStartedAt = visibleBlocks[ownerIndex]?.startedAt;
   const currentDelegated =
     executionStartedAt === undefined
@@ -237,9 +237,6 @@ export function deriveActivityDock({
   const counted = agents.filter((agent) => agent.kind !== "advisor");
   const runningRows = counted.filter((agent) => agent.status === "running");
   const running = runningRows.length;
-  const failed = counted.filter((agent) => agent.status === "failed").length;
-  const stopped = counted.filter((agent) => agent.status === "stopped").length;
-  const interrupted = counted.filter((agent) => agent.status === "interrupted").length;
   // Delegated children run in their own sessions. Once the parent turn has
   // ended, the ones still running are what keeps the dock open.
   const delegatedRunning = delegatedAgents.filter((agent) => agent.status === "running").length;
@@ -299,11 +296,18 @@ export function deriveActivityDock({
     agents,
     running,
     runningByKind,
-    finished: counted.length - running - failed - stopped - interrupted,
-    failed,
-    stopped,
-    interrupted,
+    ...dockOutcomeCounts(agents),
   };
+}
+
+/** Count only known outcomes. Advisors appear in the list for reference. */
+export function dockOutcomeCounts(rows: readonly DockAgent[]) {
+  const counts = { finished: 0, failed: 0, stopped: 0, interrupted: 0 };
+  for (const { kind, status } of rows) {
+    if (kind === "advisor" || status === "running" || status === "unanswered") continue;
+    counts[status === "done" ? "finished" : status]++;
+  }
+  return counts;
 }
 
 /** The dock row of one transcript block (native subagent or background command), if it has one. */
@@ -439,7 +443,7 @@ export function dockRunningFigures(dock: ActivityDock): DockFigure[] {
 }
 
 /** How the rest ended: done, failed, stopped by the user and interrupted, each on its own. */
-export function dockOutcomeFigures(dock: ActivityDock): DockFigure[] {
+export function dockOutcomeFigures(dock: ReturnType<typeof dockOutcomeCounts>): DockFigure[] {
   const figures: DockFigure[] = [
     { key: "done", count: dock.finished, label: t("{p0} done", { p0: dock.finished }) },
     { key: "failed", count: dock.failed, label: t("{p0} failed", { p0: dock.failed }) },

@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from "react";
 import { useT } from "../../../../shared/i18n";
 import { useQueryClient } from "@tanstack/react-query";
 import { HOST_MODEL_ROUTING } from "../../../../shared/model/host-contracts/model-routing";
+import { Divider } from "../../../../shared/ui/Divider";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { SettingsFeedback, SettingsSaveBar } from "../../../../shared/ui/settings";
@@ -23,7 +24,11 @@ import {
 import { ModelRolesGroups } from "../roles/ModelRolesGroups";
 import { ModelOrderLimitsTab } from "./ModelOrderLimitsTab";
 import { ModelOrderList, type FocusRequest, type OrderView } from "./ModelOrderList";
-import { SmartSetupAction } from "./SmartSetupAction";
+import {
+  SmartSetupAction,
+  SmartSetupStatusMessage,
+  type SmartSetupStatus,
+} from "./SmartSetupAction";
 import { ModelOrderPools } from "./ModelOrderPools";
 import { orderChanges } from "./orderChanges";
 import { kindOf } from "./orderGrouping";
@@ -130,6 +135,7 @@ function OrderSettingsForm({
   const [focusRequest, setFocusRequest] = useState<FocusRequest>();
   const [setupRevision, setSetupRevision] = useState(0);
   const [setupPlanner, setSetupPlanner] = useState<ModelRoutingTarget>();
+  const [setupStatus, setSetupStatus] = useState<SmartSetupStatus>();
   const { draft } = editor;
   const kindFor = (entry: ModelRoutingEntry) => kindOf(entry, source);
   const change = (next: OrderDraft) => editor.change(groupEntriesByKind(next, kindFor));
@@ -166,27 +172,34 @@ function OrderSettingsForm({
   ];
   return (
     <div className="flex flex-col gap-4">
-      {/* Setup rewrites the order, groups and job bindings of the one draft, so it sits above every tab. */}
-      <FieldGroup variant="bare" disabled={editor.pending} inert={editor.pending}>
-        <SmartSetupAction
-          key={setupRevision}
-          variant={draft.routing.entries.length ? "secondary" : "primary"}
-          onEdit={edit}
-          onApplyDefaults={onApplyDefaults}
-          catalogChoices={addChoices}
-          choice={setupPlanner}
-          onChoice={setSetupPlanner}
-        />
-      </FieldGroup>
       <Tabs value={tab} onValueChange={setTab} panels="shared">
-        <TabList label={t("Automatic models")} scrollbar="hidden">
-          {tabs.map((item) => (
-            <Tab key={item.id} value={item.id}>
-              {item.label}
-              {dirtyTabs.has(item.id) ? <TabDirtyDot /> : null}
-            </Tab>
-          ))}
-        </TabList>
+        {/* Subtabs lead the view; draft-wide setup sits quietly on the trailing edge and wraps cleanly on narrow widths. */}
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <TabList label={t("Automatic models")} scrollbar="hidden">
+              {tabs.map((item) => (
+                <Tab key={item.id} value={item.id}>
+                  {item.label}
+                  {dirtyTabs.has(item.id) ? <TabDirtyDot /> : null}
+                </Tab>
+              ))}
+            </TabList>
+            <FieldGroup variant="bare" disabled={editor.pending} inert={editor.pending}>
+              <SmartSetupAction
+                key={setupRevision}
+                variant={draft.routing.entries.length ? "outline" : "primary"}
+                onEdit={edit}
+                onApplyDefaults={onApplyDefaults}
+                catalogChoices={addChoices}
+                choice={setupPlanner}
+                onChoice={setSetupPlanner}
+                onStatusChange={setSetupStatus}
+              />
+            </FieldGroup>
+          </div>
+          <SmartSetupStatusMessage status={setupStatus} />
+          <Divider decorative />
+        </div>
         <TabPanel>
           <FieldGroup variant="bare" disabled={editor.pending} inert={editor.pending}>
             {tab === "jobs" ? (
@@ -194,7 +207,7 @@ function OrderSettingsForm({
                 machineId={machineId}
                 draft={draft}
                 savedVersion={savedRouting.version}
-                live={!editor.dirty}
+                saved={editor.base.routing}
                 disabled={editor.pending}
                 onChange={change}
               />
@@ -260,11 +273,13 @@ function OrderSettingsForm({
         discardEnabled={editor.dirty || editor.conflict}
         onDiscard={() => {
           setSetupRevision((current) => current + 1);
+          setSetupStatus(undefined);
           if (editor.conflict) void editor.reload();
           else editor.revert();
         }}
         onSave={() => {
           setSetupRevision((current) => current + 1);
+          setSetupStatus(undefined);
           return editor.save();
         }}
       >

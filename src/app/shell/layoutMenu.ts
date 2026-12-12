@@ -1,10 +1,32 @@
+import { createElement } from "react";
 import type { t } from "../../shared/i18n";
 import type { ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
+import {
+  LayoutGrid,
+  PanelBottom,
+  PanelLeft,
+  PanelTop,
+  SlidersHorizontal,
+  SplitSquare,
+} from "../../shared/ui/icons";
 import {
   LAYOUT_PRESETS,
   suggestedPaneCount,
   type LayoutPreset,
 } from "../../features/workspace/model/layoutPresets";
+
+const PRESET_ICONS: Record<LayoutPreset, typeof LayoutGrid> = {
+  columns: SplitSquare,
+  rows: PanelBottom,
+  grid: LayoutGrid,
+  "main-left": PanelLeft,
+  "main-top": PanelTop,
+  equalize: SlidersHorizontal,
+};
+
+function menuIcon(Icon: typeof LayoutGrid) {
+  return createElement(Icon, { className: "icon-sm", strokeWidth: 1.5 });
+}
 
 /** `translate` is the caller's `useT()` in render, so the wording follows a language change. */
 export function layoutNeedsSplitHint(translate: typeof t): string {
@@ -62,12 +84,14 @@ export function buildLayoutMenuItems(
         kind: "item",
         id: SPLIT_RIGHT_ID,
         label: translate("Split Right"),
+        icon: menuIcon(SplitSquare),
         shortcut: splitRightShortcut,
       },
       {
         kind: "item",
         id: SPLIT_DOWN_ID,
         label: translate("Split Down"),
+        icon: menuIcon(PanelBottom),
         shortcut: splitDownShortcut,
       },
       { kind: "sep" },
@@ -78,6 +102,7 @@ export function buildLayoutMenuItems(
       kind: "item",
       id: layoutPresetMenuId(preset.id),
       label: preset.label,
+      icon: menuIcon(PRESET_ICONS[preset.id]),
       description: withDescriptions
         ? canArrange
           ? preset.description

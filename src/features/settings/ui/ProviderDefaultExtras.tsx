@@ -7,7 +7,9 @@ import {
   CROSS_SUBAGENT_MAX_EFFORT_KEY,
   CROSS_SUBAGENTS_KEY,
   SUBAGENT_EFFORT_LEVELS,
+  AUTOMATIC_SUBAGENTS,
   decodeAdvisor,
+  decodeSubagentSelection,
   subagentEffortCeiling,
 } from "../../../shared/model/host-contracts/delegation";
 import { IMAGE_MODELS_KEY } from "../../../shared/model/host-contracts/image-models";
@@ -107,6 +109,12 @@ function ExtraRow({
     setting.id !== IMAGE_MODELS_KEY &&
     setting.id !== CROSS_SUBAGENT_MAX_EFFORT_KEY &&
     !setting.options.some((option) => option.value === saved);
+  const effortCeiling = setting.id === CROSS_SUBAGENT_MAX_EFFORT_KEY;
+  // Turning off subagents suspends the ceiling but must not lock a saved override.
+  const subagentsOff =
+    effortCeiling &&
+    decodeSubagentSelection(effectiveValues[CROSS_SUBAGENTS_KEY] ?? AUTOMATIC_SUBAGENTS).length ===
+      0;
   const label = modelSettingText(setting.label);
   const fieldLabel = t("{p0} default {p1}", { p0: HARNESS_TITLE[harness], p1: label });
   /** Store `next` for each key (`undefined` removes it), keeping the other saved extras. */
@@ -127,7 +135,7 @@ function ExtraRow({
     write({ [setting.id]: next === runSettingValue(setting, baseline) ? undefined : next });
   const windowSaved = compactWindow ? scopeDefaults.extras?.[compactWindow.id] : undefined;
   const windowSlider = (window: ModelSetting) => (
-    <div className="w-64 max-w-full min-w-0">
+    <div className="w-52 max-w-full min-w-0">
       <AutoCompactWindowSlider
         inline
         setting={window}
@@ -255,6 +263,8 @@ function ExtraRow({
     <Row
       label={label}
       description={setting.description ? modelSettingText(setting.description) : undefined}
+      descriptionVisible={effortCeiling && !subagentsOff}
+      scope={subagentsOff ? t("Subagents off") : undefined}
       modified={saved != null || legacy != null || windowSaved != null}
       onReset={() =>
         write({
@@ -266,14 +276,15 @@ function ExtraRow({
       resetLabel={resetLabel}
       feedback={feedback}
       controlWidth={
-        delegation ||
-        setting.id === IMAGE_MODELS_KEY ||
-        setting.id === "autoCompact" ||
-        setting.id === "autoCompactWindow" ||
-        setting.id === "fast" ||
-        setting.id === "serviceTier"
-          ? "wide"
-          : undefined
+        setting.id === CROSS_SUBAGENTS_KEY || setting.id === IMAGE_MODELS_KEY
+          ? "fill"
+          : delegation ||
+              // The window slider alone keeps the default column, so its label stays on one line.
+              setting.id === "autoCompact" ||
+              setting.id === "fast" ||
+              setting.id === "serviceTier"
+            ? "wide"
+            : undefined
       }
     >
       {control}

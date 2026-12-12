@@ -7,19 +7,35 @@ import { Popover } from "../../../shared/ui/Popover";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { CopyButton } from "../../../shared/ui/CopyButton";
-import { BlockQuote, MessageSquare, Pencil, X } from "../../../shared/ui/icons";
+import {
+  BlockQuote,
+  FileScript,
+  Globe,
+  MessageSquare,
+  Pencil,
+  Smartphone,
+  X,
+} from "../../../shared/ui/icons";
 import { copyMessage } from "../../../platform/tauri/clipboard";
 import {
   chatCitationPreview,
   chatCitationToken,
+  chipCitationLabel,
   fileCommentLabel,
   type ChatCitation,
   type ComposerCitation,
+  type ToolContextKind,
 } from "../model/chatCitation";
 import { tokenLabel } from "../model/attachmentTokens";
 import { highlightChatCitation } from "../model/chatCitationHighlight";
 import { TerminalResultRow } from "./TerminalResult";
 import styles from "./ComposerCitations.module.css";
+
+function toolIcon(kind: ToolContextKind) {
+  if (kind === "device") return <Smartphone tone="info" />;
+  if (kind === "browser") return <Globe tone="info" />;
+  return <FileScript tone="warning" />;
+}
 
 /** Quote chips above the composer; each names the `[quoteN]` token the draft text uses. */
 export function ComposerCitations({
@@ -115,15 +131,25 @@ export function ComposerCitations({
                   aria-label={
                     citation.file
                       ? fileCommentLabel(citation.file)
-                      : citation.comment.trim() || citation.text
+                      : citation.tool
+                        ? chipCitationLabel(citation)
+                        : citation.comment.trim() || citation.text
                   }
-                  startIcon={citation.file ? <MessageSquare tone="feature" /> : <BlockQuote />}
-                  tooltip={citation.file?.path ?? citation.text}
+                  startIcon={
+                    citation.file ? (
+                      <MessageSquare tone="feature" />
+                    ) : citation.tool ? (
+                      toolIcon(citation.tool.kind)
+                    ) : (
+                      <BlockQuote />
+                    )
+                  }
+                  tooltip={citation.file?.path ?? citation.tool?.detail ?? citation.text}
                   tooltipWide
-                  onPointerEnter={() => !citation.file && preview(citation)}
-                  onFocus={() => !citation.file && preview(citation)}
+                  onPointerEnter={() => !citation.file && !citation.tool && preview(citation)}
+                  onFocus={() => !citation.file && !citation.tool && preview(citation)}
                   onClick={(event) =>
-                    citation.file
+                    citation.file || citation.tool
                       ? editComment(citation, event.currentTarget)
                       : preview(citation, true)
                   }
@@ -131,7 +157,15 @@ export function ComposerCitations({
                   <Text
                     as="span"
                     size="inherit"
-                    tone={citation.file ? "feature" : "accent"}
+                    tone={
+                      citation.file
+                        ? "feature"
+                        : citation.tool
+                          ? citation.tool.kind === "logs"
+                            ? "warning"
+                            : "info"
+                          : "accent"
+                    }
                     {...surfaceAttributes(
                       { radius: "control", tone: "accent", ring: "tone-accent" },
                       styles.token,
@@ -139,7 +173,9 @@ export function ComposerCitations({
                   >
                     {citation.file
                       ? fileCommentLabel(citation.file)
-                      : tokenLabel(chatCitationToken(index))}
+                      : citation.tool
+                        ? chipCitationLabel(citation)
+                        : tokenLabel(chatCitationToken(index))}
                   </Text>
                   <Text size="inherit" tone="secondary" truncate className={styles.excerpt}>
                     {chatCitationPreview(citation)}
@@ -208,6 +244,12 @@ export function ComposerCitations({
             {editingCitation.file ? (
               <Text size="caption" tone="secondary" wrap="anywhere">
                 {editingCitation.file.path}
+              </Text>
+            ) : editingCitation.tool ? (
+              <Text size="caption" tone="secondary" wrap="anywhere">
+                {[editingCitation.tool.label, editingCitation.tool.detail]
+                  .filter(Boolean)
+                  .join(" · ")}
               </Text>
             ) : null}
             <blockquote className={styles.quote}>

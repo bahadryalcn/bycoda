@@ -59,6 +59,20 @@ async function settlePreview(previews: DevicePreviews, id: string) {
   throw new Error("Fixture preview did not settle");
 }
 
+it("presents the running device once after boot without blocking Expo on a missing desktop", async () => {
+  const { host, previews } = fixture();
+  host.preflight.mockResolvedValue({
+    device: { id: "sim", name: "Android", platform: "android", booted: false },
+    checks: { sdk: true, tools: true, agentControl: true },
+  });
+  host.boot.mockResolvedValue({ id: "emulator-5554" });
+  const present = vi.fn().mockRejectedValue(new Error("No desktop connected"));
+  const job = previews.start(input, "owner", () => true, undefined, present);
+  expect((await settlePreview(previews, job.id)).state).toBe("ready");
+  previews.start(input, "owner", () => true, undefined, present);
+  expect(present).toHaveBeenCalledExactlyOnceWith("emulator-5554");
+});
+
 describe("device preview receipt retirement", () => {
   it("admits more than 128 completed jobs without replaying an expired request", async () => {
     let now = 0;

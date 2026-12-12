@@ -14,10 +14,9 @@ import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Heading } from "../../../shared/ui/Heading";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
-import { Select } from "../../../shared/ui/Select";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Tab } from "../../../shared/ui/Tabs";
 import { useTooltip, Tooltip } from "../../../shared/ui/Tooltip";
@@ -131,12 +130,13 @@ export function PrChecksTab({ overall }: { overall: GithubPrChecksOverall }) {
       <Text size="inherit" tone="inherit" leading="none">
         {t("Checks")}
       </Text>
-      <MarkGlyph mark={mark} size="sm" />
       {overall.kind === "fail" ? (
-        <Badge variant="count" size="xs">
+        <Badge variant="count" size="xs" tone="danger">
           {overall.failed}
         </Badge>
-      ) : null}
+      ) : (
+        <MarkGlyph mark={mark} size="sm" />
+      )}
     </Tab>
   );
 }
@@ -156,6 +156,7 @@ function PrCheckRow({
   fixAnchor,
   repairItem,
   revealToken,
+  statusColumn,
 }: {
   check: GithubPrCheck;
   provider?: GithubPrChecksView["provider"];
@@ -172,6 +173,8 @@ function PrCheckRow({
   fixAnchor?: HTMLButtonElement;
   repairItem?: RepairGroup["items"][number];
   revealToken?: number;
+  /** A status cell only while a repair runs: otherwise the group and headline already name the state. */
+  statusColumn?: boolean;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
@@ -294,12 +297,18 @@ function PrCheckRow({
   const body = (
     <>
       <span className="grid h-7 w-5 shrink-0 place-items-center">
-        <MarkGlyph mark={mark} size="md" />
+        <MarkGlyph mark={mark} size="sm" />
       </span>
       {/* One name column width for every row kind (expandable or not, with or without actions),
           so the status badges line up. It leaves room for the widest status, the time (hidden
           when narrow) and the actions, and is capped at 28rem. */}
-      <span className="flex w-[clamp(6rem,calc(100cqw-21rem),28rem)] min-w-0 flex-col @max-[480px]/checks:w-[clamp(6rem,calc(100cqw-18rem),28rem)]">
+      <span
+        className={`flex min-w-0 flex-col ${
+          statusColumn
+            ? "w-[clamp(6rem,calc(100cqw-21rem),28rem)] @max-[480px]/checks:w-[clamp(6rem,calc(100cqw-18rem),28rem)]"
+            : "w-[clamp(6rem,calc(100cqw-17.5rem),32rem)] @max-[480px]/checks:w-[clamp(6rem,calc(100cqw-14.5rem),32rem)]"
+        }`}
+      >
         <span className="flex min-w-0 items-baseline gap-2.5">
           <Text
             data-check-name
@@ -339,8 +348,11 @@ function PrCheckRow({
       </span>
     </>
   );
-  const className = "flex min-w-0 items-center gap-2.5 rounded-(--ui-radius-control) text-start";
-  const statusCell = (
+  const rowSurface = surfaceAttributes(
+    { radius: "control" },
+    "flex min-w-0 items-center gap-2.5 text-start",
+  );
+  const statusCell = statusColumn ? (
     <span className="min-w-14 shrink-0 text-start whitespace-nowrap">
       {repairItem ? (
         <CheckRepairStatus item={repairItem} />
@@ -350,7 +362,7 @@ function PrCheckRow({
         </Badge>
       )}
     </span>
-  );
+  ) : null;
   const durationCell = (
     <Text
       size="caption"
@@ -391,10 +403,10 @@ function PrCheckRow({
       data-no-drag=""
       onClick={() => openUrlSafely(url)}
     >
-      <ExternalLink className="icon-xs" strokeWidth={1.5} />
+      <ExternalLink className="icon-sm" strokeWidth={1.5} />
     </Button>
   ) : (
-    <span className="size-6 shrink-0" aria-hidden="true" />
+    <span className="size-7 shrink-0" aria-hidden="true" />
   );
   const detailsBody = expanded ? (
     <Text
@@ -405,7 +417,7 @@ function PrCheckRow({
       className="min-w-0 space-y-3 py-3 ps-10 pe-3 @max-[420px]/checks:ps-3"
     >
       {loading && !details && !error ? (
-        <LoadingText inset="row">{t("Loading steps…")}</LoadingText>
+        <SkeletonList rows={3} lines={1} density="compact" seed={6} label={t("Loading steps…")} />
       ) : null}
       {error ? (
         <ErrorNotice
@@ -455,7 +467,7 @@ function PrCheckRow({
                         "flex items-center gap-2 px-2 py-1",
                       )}
                     >
-                      <MarkGlyph mark={stepMark} size="md" />
+                      <MarkGlyph mark={stepMark} size="sm" />
                       <Text size="inherit" tone="secondary" className="min-w-0 flex-1 break-words">
                         {step.name}
                         <span className="sr-only">: {checkStateLabel(step.state, t)}</span>
@@ -517,7 +529,7 @@ function PrCheckRow({
       }}
       ref={rowRef}
       tabIndex={-1}
-      className="min-w-0 rounded-(--ui-radius-control)"
+      {...surfaceAttributes({ radius: "control" }, "min-w-0")}
     >
       {expandable ? (
         <Disclosure
@@ -563,7 +575,7 @@ function PrCheckRow({
                 {body}
               </Button>
             ) : (
-              <div className={className}>{body}</div>
+              <div {...rowSurface}>{body}</div>
             )}
             {statusCell}
             {durationCell}
@@ -613,7 +625,6 @@ export function InboxPrChecks({
     scope: string;
     token: number;
   } | null>(null);
-  const [filter, setFilter] = useState<"attention" | "all">("attention");
   const [showOthers, setShowOthers] = useState(false);
   const allFixRef = useRef<HTMLButtonElement>(null);
   const [selection, setSelection] = useState<{
@@ -674,19 +685,24 @@ export function InboxPrChecks({
   const rows = checks ? sortChecks(checks.checks) : [];
   const counts = countChecks(rows);
   const attention = counts.fail + counts.pending + counts.approval + counts.cancel + counts.unknown;
-  const activeFilter = attention ? filter : "all";
   const groups = CHECK_STATES.map((state) => ({
     state,
     rows: rows.filter((row) => row.state === state),
     other: state === "pass" || state === "skipping",
   }));
   const othersHidden = groups.some((group) => group.other && group.rows.length > 0);
+  const failedRows = rows.filter((row) => row.state === "fail");
+  // A group label only earns its place beside another group; a lone group is the headline.
+  const labelled = (other: boolean) =>
+    groups.filter((group) => group.other === other && group.rows.length > 0).length > 1;
   const renderGroup = (group: (typeof groups)[number]) =>
     group.rows.length ? (
       <div key={group.state}>
-        <SectionLabel as="h3" count={group.rows.length} className="mb-1.5 mt-3 px-2">
-          {checkStateLabel(group.state, t)}
-        </SectionLabel>
+        {labelled(group.other) ? (
+          <SectionLabel as="h3" count={group.rows.length} className="mb-1.5 mt-3 px-2">
+            {checkStateLabel(group.state, t)}
+          </SectionLabel>
+        ) : null}
         <ul className="flex flex-col gap-0.5">
           {group.rows.map((check, index) => (
             <PrCheckRow
@@ -717,7 +733,7 @@ export function InboxPrChecks({
               }
               repairItem={checks ? findCheckRepair(repairGroups, check, checks) : undefined}
               onFix={
-                repair && check.state === "fail"
+                repair && check.state === "fail" && failedRows.length > 1
                   ? (anchor) =>
                       setSelection({
                         checks: [check],
@@ -730,6 +746,7 @@ export function InboxPrChecks({
               fixDisabledReason={fixBlockedReason}
               fixAnchor={selection?.anchor}
               provider={view.provider}
+              statusColumn={repairGroups.length > 0}
               cwd={cwd}
               repo={repo}
               number={number}
@@ -760,8 +777,10 @@ export function InboxPrChecks({
             : t("{p0} checks need attention", { p0: formatNumber(attention) })
           : counts.pass
             ? t("Checks passed")
-            : t("No checks ran");
-  const summary = describeCheckSummary({ ...counts, fail: 0 }, t, formatNumber);
+            : t("No checks reported");
+  // With attention rows the headline and the groups already say it; a settled list keeps the counts.
+  const summary =
+    attention === 0 ? describeCheckSummary({ ...counts, fail: 0 }, t, formatNumber) : null;
   const fixBlockedReason = error
     ? t("Reload the checks first.")
     : t("Wait for the latest check results.");
@@ -771,10 +790,16 @@ export function InboxPrChecks({
       aria-label={t("Pull request checks")}
       className="@container/checks flex min-w-0 flex-col gap-2"
     >
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 px-2">
+      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-            <Heading size="section">{headline}</Heading>
+            {rows.length === 0 ? (
+              <Text as="p" size="secondary" tone="secondary">
+                {headline}
+              </Text>
+            ) : (
+              <Heading size="section">{headline}</Heading>
+            )}
           </div>
           {checks?.headOid ? (
             <Tooltip label={checks.headOid} asChild>
@@ -796,7 +821,7 @@ export function InboxPrChecks({
           <span className="sr-only">{describeCheckCounts(counts, t, formatNumber)}</span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          {repair && rows.some((row) => row.state === "fail") ? (
+          {repair && failedRows.length > 0 ? (
             <Button
               variant="ghost"
               ref={allFixRef}
@@ -805,21 +830,27 @@ export function InboxPrChecks({
               disabledReason={fixBlockedReason}
               onClick={(event) =>
                 setSelection({
-                  checks: rows.filter((row) => row.state === "fail"),
+                  checks: failedRows,
                   anchor: event.currentTarget,
                   scope: revealScope,
                 })
               }
               aria-haspopup="dialog"
-              aria-label={t("Fix all failed")}
+              aria-label={
+                failedRows.length === 1
+                  ? t("Fix {p0} with AI", { p0: failedRows[0].name })
+                  : t("Fix all failed")
+              }
               aria-expanded={Boolean(selection && selection.anchor === allFixRef.current)}
               className="shrink-0"
             >
               <Sparkles className="icon-sm" strokeWidth={1.5} />
-              {t("Fix all failed")}
-              <Badge variant="count" size="xs" aria-hidden="true">
-                {counts.fail}
-              </Badge>
+              {failedRows.length === 1 ? t("Fix with AI") : t("Fix all failed")}
+              {failedRows.length > 1 ? (
+                <Badge variant="count" size="xs" aria-hidden="true">
+                  {failedRows.length}
+                </Badge>
+              ) : null}
             </Button>
           ) : null}
           <Button
@@ -857,7 +888,7 @@ export function InboxPrChecks({
           repair={repair}
           view={view}
           onShowCheck={(check) => {
-            setFilter("all");
+            setShowOthers(true);
             setSelection(null);
             setRevealed((previous) => ({
               name: check.name,
@@ -881,42 +912,14 @@ export function InboxPrChecks({
           onClose={() => setSelection(null)}
         />
       ) : null}
-      {rows.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2 py-1">
-          <Select
-            hideLabel
-            label={t("Filter checks")}
-            value={activeFilter}
-            onValueChange={(value) => {
-              if (value !== "attention" && value !== "all") return;
-              if (value === "attention" && !attention) return;
-              setFilter(value);
-              setShowOthers(false);
-              setSelection(null);
-            }}
-            options={[
-              {
-                value: "attention",
-                label: t("{p0} ({p1})", { p0: t("Needs attention"), p1: attention }),
-              },
-              {
-                value: "all",
-                label: t("{p0} ({p1})", { p0: t("All checks"), p1: rows.length }),
-              },
-            ]}
-          />
-        </div>
-      ) : null}
-      {rows.length === 0 ? (
-        <EmptyState size="inline" kind="empty" description={t("No checks reported")} />
-      ) : (
+      {rows.length === 0 ? null : (
         <>
           {groups.filter((group) => !group.other).map(renderGroup)}
           {othersHidden ? (
             <Disclosure
               size="sm"
-              className={activeFilter === "attention" ? "mt-3" : "[&>summary]:hidden"}
-              open={activeFilter !== "attention" || showOthers}
+              className={attention ? "mt-3" : "[&>summary]:hidden"}
+              open={!attention || showOthers}
               onOpenChange={setShowOthers}
               summary={describeCheckCounts(
                 {

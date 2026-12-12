@@ -450,6 +450,7 @@ function Fixture() {
       ) : null}
       {sentPastedText.length ? <AgentTranscript visible blocks={sentPastedText} /> : null}
       <Composer
+        paneDrop
         onReorderQueuedMessages={queueVisual ? (ids) => setFixtureRows(ids) : undefined}
         onEditQueuedMessage={pastedTextFixture || queueVisual ? () => {} : undefined}
         // A steer the Host accepted: its row waits to steer the running turn.
@@ -706,6 +707,7 @@ function Fixture() {
       }
     >
       <main
+        data-session-drop="composer-layout-fixture"
         style={
           visualBackground
             ? {
@@ -717,8 +719,8 @@ function Fixture() {
         }
         className={
           welcome
-            ? "flex h-screen min-w-0 flex-col bg-background-base text-content"
-            : `mx-auto flex min-h-screen flex-col gap-4 bg-background-base p-3 text-content ${footerQuota ? "max-w-none" : "max-w-3xl"}`
+            ? "relative flex h-full min-w-0 flex-col bg-background-base text-content"
+            : `relative mx-auto flex min-h-full flex-col gap-4 bg-background-base p-3 text-content ${footerQuota ? "max-w-none" : "max-w-3xl"}`
         }
       >
         {!welcome ? (

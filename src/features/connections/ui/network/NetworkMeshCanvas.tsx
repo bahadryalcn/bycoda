@@ -51,10 +51,10 @@ type Camera = {
 
 const NODE_W = 224;
 const NODE_H = 52;
-const LEFT_GAP = 40;
+const LEFT_GAP = 24;
 const RIGHT_GAP = 14;
-const TOP_Y = 36;
-const BOTTOM_PAD = 24;
+const TOP_Y = 28;
+const BOTTOM_PAD = 20;
 const MIDDLE_GUTTER = 208;
 const RIGHT_PAD = 24;
 const BASE_LEFT_X = 24;
@@ -501,12 +501,6 @@ export function NetworkMeshCanvas({
     selectedNodeId && Object.prototype.hasOwnProperty.call(graph.nodesById, selectedNodeId)
       ? focusedMeshSubgraph(graph, selectedNodeId)
       : null;
-  const selectedNode = selectedNodeId ? graph.nodesById[selectedNodeId] : undefined;
-  const selectedName = selectedNode
-    ? selectedNode.kind === "share"
-      ? selectedNode.title
-      : selectedNode.name
-    : undefined;
 
   const zoomBy = (delta: number) => {
     const cx = viewport.width / 2;
@@ -634,7 +628,7 @@ export function NetworkMeshCanvas({
               fontWeight="500"
               className="network-mesh-col-heading"
             >
-              {t("Computers (mesh)")}
+              {t("Computers")}
             </text>
             {hasRightColumn ? (
               <text
@@ -977,11 +971,11 @@ export function NetworkMeshCanvas({
                 : t("Show {p0} stopped", { p0: stoppedShares.length })}
             </Button>
           ) : null}
-          <Text size="caption" tone="muted">
-            {selectedName
-              ? t("Focused on {p0} · Click empty canvas to show all", { p0: selectedName })
-              : t("Drag to pan · Ctrl + scroll to zoom")}
-          </Text>
+          {!selectedNodeId ? (
+            <Text size="caption" tone="muted">
+              {t("Drag to pan · Ctrl + scroll to zoom")}
+            </Text>
+          ) : null}
           {selectedNodeId ? (
             <Button
               type="button"

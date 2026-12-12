@@ -53,6 +53,7 @@ import {
   type ConversationPreviewInput,
   type PreviewBrowserState,
   type PreviewPresentation,
+  visibleBrowserPanel,
 } from "../conversation/conversation-preview";
 import { isProjectConversationTool } from "../conversation/conversation-project-tools";
 import { isRuntimeReadConversationTool } from "../conversation/conversation-runtime-read-tools";
@@ -208,6 +209,30 @@ export async function dispatchConversationTools(
       const scopedDeviceEffect = { authorized: scopedDeviceAuthorized };
       const projectId = boundPrincipal.projectId;
       const project = await dependencies.engine.store.project(projectId);
+      const presentDevice = async (deviceId: string) =>
+        (await dependencies.conversationDesktop.call(
+          "ui.tools.open",
+          {
+            tab: "devices",
+            deviceId,
+            ...(sshMachine
+              ? { deviceSourceId: sshMachine }
+              : args.machineId !== undefined
+                ? { machineId: args.machineId }
+                : { projectHost: true }),
+          },
+          project.cwd,
+          boundPrincipal,
+          scopedDeviceAuthorized,
+        )) as { open: boolean; panels?: ReadonlyArray<DeviceOpenPanel> };
+      const presentBrowser = async () =>
+        (await dependencies.conversationDesktop.call(
+          "ui.tools.open",
+          { tab: "browser", projectHost: true },
+          project.cwd,
+          boundPrincipal,
+          scopedDeviceAuthorized,
+        )) as PreviewPresentation;
       const visibleProjects = conversationVisibleProjects(
         dependencies.engine.store,
         dependencies.conversationDesktop,
@@ -589,6 +614,7 @@ export async function dispatchConversationTools(
       } else if (action === "devices.open") {
         // Compose existing device host + lease + desktop panel authorities across local,
         // SSH device source, and paired remote machines without widening permissions.
+        const openInput: DeviceOpenInput = { ...args, show: true };
         if (args.machineId !== undefined) {
           const machineId = String(args.machineId);
           const relayDevice = (method: string, params: Record<string, unknown>) =>
@@ -599,7 +625,7 @@ export async function dispatchConversationTools(
               boundPrincipal,
               scopedDeviceAuthorized,
             );
-          request.result = await runDeviceOpen(args as DeviceOpenInput, {
+          request.result = await runDeviceOpen(openInput, {
             start: () => relayDevice("devices.start", {}),
             list: async () =>
               (await relayDevice("devices.list", {})) as {
@@ -614,17 +640,10 @@ export async function dispatchConversationTools(
                 leaseId: string;
                 expiresAt: number;
               },
-            present: async () =>
-              (await dependencies.conversationDesktop.call(
-                "ui.tools.open",
-                { tab: "devices", placement: "right", machineId },
-                project.cwd,
-                boundPrincipal,
-                scopedDeviceAuthorized,
-              )) as { open: boolean; panels?: ReadonlyArray<DeviceOpenPanel> },
+            present: presentDevice,
           });
         } else {
-          request.result = await runDeviceOpen(args as DeviceOpenInput, {
+          request.result = await runDeviceOpen(openInput, {
             start: async () => (await deviceCalls()).start(scopedDeviceEffect),
             list: async () => (await deviceCalls()).list(scopedDeviceEffect),
             boot: (deviceId) => dependencies.deviceHost.boot(deviceId, scopedDeviceEffect),
@@ -635,14 +654,7 @@ export async function dispatchConversationTools(
                 requestId,
                 scopedDeviceAuthorized,
               ),
-            present: async () =>
-              (await dependencies.conversationDesktop.call(
-                "ui.tools.open",
-                { tab: "devices", projectHost: true },
-                project.cwd,
-                boundPrincipal,
-                scopedDeviceAuthorized,
-              )) as { open: boolean; panels?: ReadonlyArray<DeviceOpenPanel> },
+            present: presentDevice,
           });
         }
       } else if (
@@ -697,6 +709,8 @@ export async function dispatchConversationTools(
           args as any,
           `${projectId}:${boundPrincipal.sessionId}`,
           scopedDeviceAuthorized,
+          undefined,
+          presentDevice,
         );
       else if (action === "devices.preview.status")
         request.result = await dependencies.devicePreviews.authorizedStatus(
@@ -795,6 +809,7 @@ export async function dispatchConversationTools(
             : { ...args, requestId: randomUUID() }) as unknown as ConversationPreviewInput,
           { projectId, sessionId: boundPrincipal.sessionId, principalId: request.tokenHash },
           {
+            autoShow: (await dependencies.sharedBrowser.profiles?.list())?.autoShow ?? true,
             authorize: async () => {
               if (!(await dependencies.conversationAccess.principalForToken(request.token)))
                 throw new Error("Session authority revoked.");
@@ -805,15 +820,7 @@ export async function dispatchConversationTools(
                 { ...params, projectId, sessionId: boundPrincipal.sessionId },
                 request.voiceBrowserOwner ?? request.token,
               )) as unknown as PreviewBrowserState,
-            present: async () =>
-              (await dependencies.conversationDesktop.call(
-                "ui.tools.open",
-                { tab: "browser", projectHost: true },
-                project.cwd,
-                boundPrincipal,
-                async () =>
-                  !!(await dependencies.conversationAccess.principalForToken(request.token)),
-              )) as PreviewPresentation,
+            present: presentBrowser,
           },
         );
       else if (action.startsWith("browser.")) {
@@ -839,6 +846,18 @@ export async function dispatchConversationTools(
           },
           request.voiceBrowserOwner ?? request.token,
         );
+        if (
+          action === "browser.open" &&
+          (request.result as PreviewBrowserState).open &&
+          (await dependencies.sharedBrowser.profiles?.list())?.autoShow
+        ) {
+          // Navigation already succeeded. A disconnected desktop must not make it retry.
+          const panel = await presentBrowser().catch(() => undefined);
+          request.result = {
+            ...(request.result as object),
+            panel: { open: !!visibleBrowserPanel(panel) },
+          };
+        }
         // Agents decide setup from real readiness, not from open:false.
         if (["browser.status", "browser.claim", "browser.release"].includes(action))
           request.result = await dependencies.browserRuntime.describe(request.result as object);

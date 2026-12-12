@@ -1,6 +1,27 @@
 import { expect, test } from "@playwright/test";
 import { PANE_MATRIX, expectLayoutContracts, openPane } from "../support/uiLayoutAssertions";
 
+test("Usage keeps all measured providers visible and loads session details in Projects", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 950 });
+  await page.goto("/tests/browser/settings/settings.html?section=usage&activity=1&ledger&lang=en");
+  const shares = page.locator(".usage-provider-shares");
+  await expect(shares.locator(".usage-share-row")).toHaveCount(6);
+  await expect(page.locator(".usage-provider-legend button")).toHaveCount(6);
+  await page.locator(".usage-metric-tile").filter({ hasText: "Estimated cost" }).click();
+  await expect(shares).toContainText("Unavailable");
+  await page.locator(".usage-metric-tile").filter({ hasText: "Total tokens" }).click();
+  await expect(shares).toContainText("Antigravity");
+  await expect(shares).toContainText("OpenCode");
+  expect(
+    await page.locator(".usage-analytics").evaluate((node) => node.scrollWidth - node.clientWidth),
+  ).toBeLessThanOrEqual(2);
+  await page.getByRole("tab", { name: "Projects", exact: true }).click();
+  await expect(page.locator("[data-usage-session]").first()).toBeVisible();
+  await expect(page.getByRole("region", { name: "Active time" })).toHaveCount(0);
+});
+
 for (const [theme, width] of [
   ["dark", 1920],
   ["light", 390],

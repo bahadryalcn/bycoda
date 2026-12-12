@@ -64,7 +64,7 @@ it("loads automatically on open, shows pending state, keeps the saved summary an
     .mockResolvedValueOnce(undefined);
   await render();
   expect(load).toHaveBeenCalledExactlyOnceWith("remote-command", 9);
-  expect(host.textContent).toContain("Loading full output…");
+  expect(host.querySelector('[role="status"][aria-label="Loading full output…"]')).not.toBeNull();
   expect(host.textContent).not.toContain("Load full output");
   await act(async () => {
     rejectFirst(new Error("Read unavailable"));

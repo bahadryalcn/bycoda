@@ -12,7 +12,16 @@ import {
 } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm, type ConfirmRequest } from "../../../shared/ui/ConfirmDialog";
-import { GitMerge, GitPullRequest, GitPullRequestClosed } from "../../../shared/ui/icons";
+import {
+  GitBranch,
+  GitCommitVertical,
+  GitMerge,
+  GitPullRequest,
+  GitPullRequestClosed,
+  GitPullRequestDraft,
+  RefreshCw,
+  X,
+} from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { SplitButton, type SplitButtonAction } from "../../../shared/ui/SplitButton";
 import { resolveMergeControl, type MergeBlocker, type MergeControl } from "../model/mergeControl";
@@ -95,6 +104,17 @@ function mergeMethodDescription(method: MergeMethod, t: Translate): string {
       return t("Combine the commits into one.");
     case "rebase":
       return t("Add the commits without a merge commit.");
+  }
+}
+
+function mergeMethodIcon(method: MergeMethod) {
+  switch (method) {
+    case "merge":
+      return <GitMerge className="icon-sm" strokeWidth={1.5} />;
+    case "squash":
+      return <GitCommitVertical className="icon-sm" strokeWidth={1.5} />;
+    case "rebase":
+      return <GitBranch className="icon-sm" strokeWidth={1.5} />;
   }
 }
 
@@ -263,24 +283,32 @@ export function PrMergeControl({ cwd, detail, onResolveConflicts, onDetail }: Pr
         id: `method:${method}`,
         label: mergeMethodLabel(method, t),
         description: mergeMethodDescription(method, t),
+        icon: mergeMethodIcon(method),
         checked: control.method === method,
         selectionRole: "radio",
         onSelect: () => setPreferred(method),
       });
+  const methodCount = actions.length;
+  const pushSectionAction = (action: SplitButtonAction) => {
+    const firstAfterMethods = methodCount > 0 && actions.length === methodCount;
+    actions.push(firstAfterMethods ? { ...action, separatorBefore: true } : action);
+  };
   const canAutoMerge =
     detail.autoMergeAllowed && detail.capabilities.autoMerge && detail.viewer.canMerge;
   if (open && !detail.isDraft && control.kind === "merge" && canAutoMerge && control.method)
-    actions.push({
+    pushSectionAction({
       id: "enable-auto-merge",
       label: t("Enable auto-merge"),
       description: t("Merge once the requirements are met."),
+      icon: <GitMerge className="icon-sm" strokeWidth={1.5} />,
       popup: "dialog",
       onSelect: () => start("enable-auto-merge", control.method),
     });
   if (detail.autoMerge && control.kind !== "disable-auto-merge" && canAutoMerge)
-    actions.push({
+    pushSectionAction({
       id: "disable-auto-merge",
       label: t("Disable auto-merge"),
+      icon: <X className="icon-sm" strokeWidth={1.5} />,
       onSelect: () => start("disable-auto-merge"),
     });
   if (
@@ -289,28 +317,37 @@ export function PrMergeControl({ cwd, detail, onResolveConflicts, onDetail }: Pr
     detail.viewer.canUpdateBranch &&
     (detail.mergeState === "behind" || (detail.behindBy ?? 0) > 0)
   )
-    actions.push({
+    pushSectionAction({
       id: "update-branch",
       label: t("Update branch"),
       description: t("Bring in the latest changes from {p0}.", {
         p0: detail.baseBranch || t("the base branch"),
       }),
+      icon: <RefreshCw className="icon-sm" strokeWidth={1.5} />,
       onSelect: () => start("update-branch"),
     });
   const canEdit = detail.capabilities.draft && detail.viewer.canUpdate;
   if (open && detail.isDraft && control.kind !== "ready" && canEdit)
-    actions.push({
+    pushSectionAction({
       id: "ready",
       label: t("Ready for review"),
+      icon: <GitPullRequest className="icon-sm" strokeWidth={1.5} />,
       onSelect: () => start("ready"),
     });
   if (open && !detail.isDraft && canEdit)
-    actions.push({ id: "draft", label: t("Convert to draft"), onSelect: () => start("draft") });
+    pushSectionAction({
+      id: "draft",
+      label: t("Convert to draft"),
+      icon: <GitPullRequestDraft className="icon-sm" strokeWidth={1.5} />,
+      onSelect: () => start("draft"),
+    });
   if (open && detail.capabilities.close && detail.viewer.canUpdate)
     actions.push({
       id: "close",
       label: t("Close pull request"),
+      icon: <GitPullRequestClosed className="icon-sm" strokeWidth={1.5} />,
       danger: true,
+      separatorBefore: true,
       popup: "dialog",
       onSelect: () => start("close"),
     });

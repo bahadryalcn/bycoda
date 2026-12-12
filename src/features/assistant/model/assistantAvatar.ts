@@ -25,6 +25,12 @@ export const assistantAvatarGeneratedValue = (id: string) => `${GENERATED_PREFIX
 
 export const assistantAvatarPresetValue = (id: AssistantAvatarPresetId) => `${PREFIX}${id}`;
 
+/** True when the owner explicitly chose an avatar (generated portrait, custom emoji/initials, or non-default preset). */
+export function hasCustomAssistantAvatar(value: string | undefined | null): boolean {
+  const text = value?.trim() ?? "";
+  return Boolean(text) && text !== assistantAvatarPresetValue(DEFAULT_ASSISTANT_AVATAR);
+}
+
 export const assistantAvatarImageUrl = (id: AssistantAvatarPresetId) =>
   `/assistant/avatars/${id}.webp`;
 

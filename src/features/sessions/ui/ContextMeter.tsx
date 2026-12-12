@@ -289,7 +289,7 @@ function ContextSignal({
     <span className="context-signal-frame" data-working={working ? "true" : undefined}>
       <Meter
         variant="ring"
-        size={working ? "md" : "sm"}
+        size="md"
         label={label}
         aria-hidden={label ? undefined : true}
         value={ratio === null ? null : ratio * 100}

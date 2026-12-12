@@ -77,7 +77,6 @@ function QuestionFormContent({
     title,
     total,
     index,
-    last,
     selected,
     customText,
     noteText,
@@ -288,7 +287,8 @@ function QuestionFormContent({
               align="end"
               disabled={held}
               loading={dismissing}
-              loadingLabel={pendingLabel}
+              loadingLabel={dismissing ? pendingLabel : undefined}
+              stableWidth={false}
               aria-describedby={held ? statusId : undefined}
               onClick={ctrl.skipCurrent}
             >
@@ -313,20 +313,22 @@ function QuestionFormContent({
                 {t("Back")}
               </Button>
             ) : null}
-            {/* The icon sits against the label: after "Next", before a delivery state. Only the
-                last step and the delivery states reserve width for the labels they can show, so a
-                plain "Next" is as wide as its text. */}
+            {/* The icon sits against the label: after "Next", before a delivery state. Keep the
+                button tight to its current label so resting "Send answer" never carries blank tail width. */}
             <Button
               variant="primary"
               size="sm"
               type="submit"
               disabled={!ready || held}
               loading={leadingIcon ? sending && !dismissing : undefined}
-              loadingLabel={leadingIcon ? pendingLabel : undefined}
-              startIcon={leadingIcon ? <SubmitIcon /> : undefined}
-              endIcon={leadingIcon ? undefined : <SubmitIcon />}
-              stableWidth={leadingIcon}
-              reserveLabels={last ? [t("Send again"), t("Connection issue")] : undefined}
+              loadingLabel={leadingIcon && sending && !dismissing ? pendingLabel : undefined}
+              startIcon={
+                leadingIcon ? <SubmitIcon className="icon-sm" strokeWidth={1.5} /> : undefined
+              }
+              endIcon={
+                leadingIcon ? undefined : <SubmitIcon className="icon-sm" strokeWidth={1.5} />
+              }
+              stableWidth={false}
               aria-describedby={status ? statusId : undefined}
             >
               {submitLabel}

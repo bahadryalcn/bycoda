@@ -592,6 +592,7 @@ it.each([
       ),
     );
     const trigger = container.querySelector<HTMLButtonElement>("button")!;
+    const closedHtml = trigger.innerHTML;
     expect(trigger.classList.contains("-ml-1.5")).toBe(false);
     expect(trigger.getAttribute("data-button-variant")).toBe("chip");
     expect(trigger.getAttribute("data-button-hierarchy")).toBe("ghost");
@@ -630,7 +631,7 @@ it.each([
     await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
     const restored = container.querySelector<HTMLButtonElement>("button")!;
     expect(restored.getAttribute("aria-label")).toBe("Choose worktree");
-    expect(restored.innerHTML).toBe(trigger.innerHTML);
+    expect(restored.innerHTML).toBe(closedHtml);
     expect(restored.className).toBe(trigger.className);
   },
 );

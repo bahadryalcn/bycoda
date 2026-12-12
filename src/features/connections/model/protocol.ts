@@ -217,7 +217,7 @@ export type HostDirectory = {
 export type HostModelCatalog = {
   accounts?: Partial<
     Record<
-      "codex" | "claude" | "grok",
+      "codex" | "claude" | "grok" | "antigravity",
       {
         isDefault?: boolean;
         duplicateOf?: string;

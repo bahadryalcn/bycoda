@@ -72,6 +72,30 @@ for (const { theme, width } of [
         await expect(
           notifications.getByRole("button", { name: "Review access", exact: true }),
         ).toBeVisible();
+        const fileAccess = page.getByRole("group", { name: "Current access", exact: true });
+        const fileBadge = fileAccess.locator("[data-variant='label']");
+        await expect(fileBadge).toHaveAttribute("data-size", "sm");
+        await expect(fileBadge).toHaveAttribute("data-tone", "info");
+        await expect(fileBadge).toHaveText("Selected folders only");
+        const notifBadgeBox = await notifications.locator("[data-variant='label']").boundingBox();
+        const fileBadgeBox = await fileBadge.boundingBox();
+        const notifActionBox = await notifications
+          .getByRole("button", { name: "Review access", exact: true })
+          .boundingBox();
+        const fileActionBox = await fileAccess
+          .getByRole("button", { name: "Manage", exact: true })
+          .boundingBox();
+        expect(notifBadgeBox).not.toBeNull();
+        expect(fileBadgeBox).not.toBeNull();
+        expect(notifActionBox).not.toBeNull();
+        expect(fileActionBox).not.toBeNull();
+        expect(
+          Math.abs(
+            notifBadgeBox!.x + notifBadgeBox!.width - (fileBadgeBox!.x + fileBadgeBox!.width),
+          ),
+        ).toBeLessThanOrEqual(1);
+        expect(Math.abs(notifActionBox!.x - fileActionBox!.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(notifActionBox!.width - fileActionBox!.width)).toBeLessThanOrEqual(1);
         const localPermissions = page.getByRole("region", { name: "This computer", exact: true });
         await localPermissions.getByRole("img", { name: "Help", exact: true }).focus();
         const help = page.getByRole("tooltip");

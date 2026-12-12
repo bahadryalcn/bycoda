@@ -6,7 +6,7 @@
 
 /* The inline flow reads as one compact column instead of stretching across the page. */
 .phone-pairing-inline {
-  gap: var(--ui-space-3);
+  gap: var(--ui-space-4);
   max-inline-size: 34rem;
 }
 
@@ -29,5 +29,18 @@
   flex-wrap: wrap;
   justify-content: center;
   align-items: start;
+  gap: var(--ui-space-2);
+}
+
+/* The live listener switch and extra option rows, label first and switch at the end. */
+.phone-pairing-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+}
+
+.phone-network-field {
+  display: flex;
+  flex-direction: column;
   gap: var(--ui-space-2);
 }

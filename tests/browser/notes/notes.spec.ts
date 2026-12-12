@@ -357,7 +357,7 @@ test("quotes selected note text from preview and source through the contextual m
   });
   const menu = page.getByRole("toolbar", { name: "Selected text actions" });
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole("button", { name: "Add to notes", exact: true })).toHaveCount(0);
+  await expect(menu.getByRole("button", { name: "Note", exact: true })).toHaveCount(0);
   await menu.getByRole("button", { name: "Add to chat", exact: true }).click();
   await expect
     .poll(() =>

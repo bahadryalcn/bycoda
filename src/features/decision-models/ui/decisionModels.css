@@ -19,6 +19,12 @@
   gap: var(--space-2);
   min-width: 0;
 }
+.decision-routing-task > svg {
+  flex-shrink: 0;
+}
+.decision-source-duplicate {
+  max-inline-size: 100%;
+}
 @container (max-width: 56rem) {
   .decision-routing-row {
     grid-template-columns: minmax(0, 1fr) 10rem;
@@ -26,7 +32,8 @@
   .decision-routing-task {
     grid-column: 1 / -1;
   }
-  .decision-source-duplicate {
-    max-width: 7rem;
+  .decision-routing-task:has(+ .decision-routing-automatic),
+  .decision-routing-automatic {
+    grid-column: auto;
   }
 }

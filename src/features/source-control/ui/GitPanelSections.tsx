@@ -16,12 +16,11 @@ import { Button } from "../../../shared/ui/Button";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Popover } from "../../../shared/ui/Popover";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
-import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
-import { Plus } from "../../../shared/ui/icons";
+import { Archive, Clock, GitGraph, GitPullRequest, RefreshCw } from "../../../shared/ui/icons";
 import { gitStashList, type GitHistoryCommit } from "../../../platform/tauri/fs";
 import { GIT_ACTIONS, useRemoteSupports } from "../../connections/public/remoteCapabilities";
 import { useDiffIndex } from "../hooks/useDiffIndex";
@@ -37,7 +36,7 @@ import { GitFeedback } from "./GitFeedback";
 import { GitHistoryGraph } from "./GitHistoryGraph";
 import { GitPullRequestSection } from "./GitPullRequestSection";
 import { GitStashSection } from "./GitStashSection";
-import { PullRequestOpenContext } from "./PullRequestOpenContext";
+import { openPullRequestLink, PullRequestOpenContext } from "./PullRequestOpenContext";
 
 type DockKey = GitPanelSection | null;
 
@@ -135,6 +134,9 @@ export function GitPanelSections({
   if (!showDock) return null;
 
   const panelWidth = dockWidth > 12 ? dockWidth - 12 : dockWidth > 0 ? dockWidth : undefined;
+  const compact = dockWidth > 0 && dockWidth < 340;
+  const iconsOnly = compact && dockWidth < 230;
+  const prLabel = hasOpenPr && pr ? `${t("PR")} #${pr.number}` : t("Pull request");
 
   const toggleDock = (key: GitPanelSection) => {
     setOpenDock((current) => (current === key ? null : key));
@@ -142,7 +144,7 @@ export function GitPanelSections({
 
   return (
     <>
-      {showPr && prUnsupported ? (
+      {showPr && prUnsupported && openDock !== "pullRequest" ? (
         <div
           {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0")}
           data-git-pr-unsupported=""
@@ -156,7 +158,7 @@ export function GitPanelSections({
         ref={dockRef}
         {...surfaceAttributes(
           { frame: "pane", edge: "top" },
-          "flex shrink-0 items-center gap-1 px-1.5 py-1",
+          "flex shrink-0 items-center justify-between gap-1 px-1.5 py-2",
         )}
         data-git-panel-dock=""
       >
@@ -164,18 +166,28 @@ export function GitPanelSections({
           <Button
             variant="item"
             size="sm"
+            padding={{ inline: "sm" }}
             motion="none"
             type="button"
             selected={openDock === "stashes"}
-            expanded={openDock === "stashes"}
+            expanded={compact ? undefined : openDock === "stashes"}
+            aria-expanded={openDock === "stashes"}
+            aria-label={
+              stashCount ? `${t("Stashes")} ${format.formatNumber(stashCount)}` : t("Stashes")
+            }
+            tooltip={compact ? t("Stashes") : undefined}
+            opens="up"
             aria-haspopup="dialog"
             data-section="stashes"
-            className="min-w-0 flex-1 justify-center gap-1"
+            startIcon={<Archive className="icon-sm shrink-0" strokeWidth={1.5} />}
+            className="min-w-0 flex-auto justify-center gap-1"
             onClick={() => toggleDock("stashes")}
           >
-            <Text size="caption" truncate>
-              {t("Stashes")}
-            </Text>
+            {!iconsOnly && (
+              <Text size="caption" truncate>
+                {t("Stashes")}
+              </Text>
+            )}
             {stashCount > 0 ? (
               <Badge size="xs" tone="neutral" appearance="subtle">
                 {format.formatNumber(stashCount)}
@@ -188,24 +200,27 @@ export function GitPanelSections({
           <Button
             variant="item"
             size="sm"
+            padding={{ inline: "sm" }}
             motion="none"
             type="button"
             selected={openDock === "pullRequest"}
-            expanded={openDock === "pullRequest"}
+            expanded={compact ? undefined : openDock === "pullRequest"}
+            aria-expanded={openDock === "pullRequest"}
+            aria-label={prLabel}
+            tooltip={compact ? prLabel : undefined}
+            opens="up"
             aria-haspopup="dialog"
             data-section="pullRequest"
             data-git-pull-request=""
-            className="min-w-0 flex-1 justify-center gap-1"
+            startIcon={<GitPullRequest className="icon-sm shrink-0" strokeWidth={1.5} />}
+            className="min-w-0 flex-auto justify-center gap-1"
             onClick={() => toggleDock("pullRequest")}
           >
-            <Text size="caption" truncate>
-              {hasOpenPr && pr ? `${t("PR")} #${pr.number}` : t("Pull request")}
-            </Text>
-            {prLoading ? (
-              <WorkingIndicator size="xs" label={t("Checking pull request…")} />
-            ) : !hasOpenPr && canCreatePr && onCreatePr && !prUnsupported ? (
-              <Plus aria-hidden className="icon-xs shrink-0" tone="secondary" />
-            ) : null}
+            {(!iconsOnly || hasOpenPr) && (
+              <Text size="caption" truncate>
+                {compact ? (hasOpenPr && pr ? `#${pr.number}` : t("PR")) : prLabel}
+              </Text>
+            )}
           </Button>
         ) : null}
 
@@ -213,18 +228,26 @@ export function GitPanelSections({
           <Button
             variant="item"
             size="sm"
+            padding={{ inline: "sm" }}
             motion="none"
             type="button"
             selected={openDock === "graph"}
-            expanded={openDock === "graph"}
+            expanded={compact ? undefined : openDock === "graph"}
+            aria-expanded={openDock === "graph"}
+            aria-label={t("Graph")}
+            tooltip={compact ? t("Graph") : undefined}
+            opens="up"
             aria-haspopup="dialog"
             data-section="graph"
-            className="min-w-0 flex-1 justify-center gap-1"
+            startIcon={<GitGraph className="icon-sm shrink-0" strokeWidth={1.5} />}
+            className="min-w-0 flex-auto justify-center gap-1"
             onClick={() => toggleDock("graph")}
           >
-            <Text size="caption" truncate>
-              {t("Graph")}
-            </Text>
+            {!iconsOnly && (
+              <Text size="caption" truncate>
+                {t("Graph")}
+              </Text>
+            )}
           </Button>
         ) : null}
       </div>
@@ -276,57 +299,51 @@ export function GitPanelSections({
               cwd={cwd}
               pr={pr}
               popover
-              onFocus={
-                openPullRequest
-                  ? () => {
-                      setOpenDock(null);
-                      openPullRequest(pr.url);
-                    }
-                  : undefined
-              }
+              onFocus={() => {
+                setOpenDock(null);
+                openPullRequestLink(cwd, pr.url, openPullRequest);
+              }}
             />
           ) : (
             <div className="flex min-h-0 flex-col pb-1" data-git-pull-request-empty="">
               <SectionLabel
                 className="px-1.5"
                 actions={
-                  prLoading ? (
-                    <WorkingIndicator size="xs" label={t("Checking pull request…")} />
-                  ) : canCreatePr && onCreatePr && !prUnsupported ? (
+                  prHasRemote && prBranch && !prUnsupported && !prError && !prLoading ? (
                     <Button
                       iconOnly
-                      size="sm"
-                      label={t("Create PR")}
-                      tooltip={t("Create PR")}
                       variant="ghost"
-                      motion="none"
-                      type="button"
-                      onClick={() => {
-                        setOpenDock(null);
-                        onCreatePr();
-                      }}
+                      size="sm"
+                      label={t("Refresh")}
+                      onClick={reloadPr}
                     >
-                      <Plus className="icon-sm" strokeWidth={1.5} />
+                      <RefreshCw className="icon-sm" strokeWidth={1.5} />
                     </Button>
                   ) : undefined
                 }
               >
-                {t("Pull request")}
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <GitPullRequest className="icon-sm shrink-0" strokeWidth={1.5} />
+                  <span>{t("Pull request")}</span>
+                  {prBranch ? (
+                    <Text size="caption" tone="secondary" truncate>
+                      {prBranch}
+                    </Text>
+                  ) : null}
+                </span>
               </SectionLabel>
               {prUnsupported ? (
                 <InlineMessage tone="neutral" inset="row" live="off">
                   {translate("Update bycoda Host to see pull requests.")}
                 </InlineMessage>
+              ) : prLoading ? (
+                <Skeleton lines={2} className="px-3 py-2" label={t("Checking pull request…")} />
               ) : prError ? (
                 <GitFeedback
                   title={t("Couldn’t check pull request")}
                   detail={prError}
                   onRetry={reloadPr}
                 />
-              ) : prLoading ? (
-                <LoadingText size="caption" tone="secondary" inset="row">
-                  {t("Checking pull request…")}
-                </LoadingText>
               ) : !prBranch ? (
                 <EmptyState
                   size="inline"
@@ -337,23 +354,26 @@ export function GitPanelSections({
               ) : !prHasRemote ? (
                 <EmptyState size="inline" kind="empty" inset="row" description={t("No remote")} />
               ) : (
-                <EmptyState
-                  size="inline"
-                  kind="empty"
-                  inset="row"
-                  description={t("No open pull request")}
-                  action={
-                    canCreatePr && onCreatePr
-                      ? {
-                          label: t("Create PR"),
-                          onClick: () => {
-                            setOpenDock(null);
-                            onCreatePr();
-                          },
-                        }
-                      : undefined
-                  }
-                />
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <Text size="caption" tone="secondary">
+                    {t("No open pull request")}
+                  </Text>
+                  {canCreatePr && onCreatePr ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      motion="none"
+                      type="button"
+                      startIcon={<GitPullRequest className="icon-sm" strokeWidth={1.5} />}
+                      onClick={() => {
+                        setOpenDock(null);
+                        onCreatePr();
+                      }}
+                    >
+                      {t("Create PR")}
+                    </Button>
+                  ) : null}
+                </div>
               )}
             </div>
           )}
@@ -443,6 +463,14 @@ export function usePanelPreferencesMenu({
           kind: "item" as const,
           id: section,
           label: SECTION_LABELS[section](),
+          icon:
+            section === "stashes" ? (
+              <Archive className="icon-sm" strokeWidth={1.5} />
+            ) : section === "pullRequest" ? (
+              <GitPullRequest className="icon-sm" strokeWidth={1.5} />
+            ) : (
+              <GitGraph className="icon-sm" strokeWidth={1.5} />
+            ),
           checked: shown[section],
         })),
         { kind: "sep" as const },
@@ -450,6 +478,7 @@ export function usePanelPreferencesMenu({
           kind: "item" as const,
           id: "auto-fetch",
           label: t("Auto Fetch"),
+          icon: <Clock className="icon-sm" strokeWidth={1.5} />,
           checked: autoFetch,
           disabled: !canFetch,
         },

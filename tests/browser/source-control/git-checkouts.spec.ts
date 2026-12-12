@@ -2,6 +2,179 @@ import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
+for (const width of [800, 1280]) {
+  test(`summary toolbar stays usable through loading, failure and preview at ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 760 });
+    await page.addInitScript(() => {
+      Object.assign(globalThis, { isTauri: true });
+      localStorage.setItem(
+        "bycoda.gitCommitGeneration.v1:/fixture",
+        JSON.stringify({ harness: "codex", model: "fixture" }),
+      );
+    });
+    const paneWidth = width === 800 ? 244 : 550;
+    const summary = page.locator("[data-git-summary]");
+    const draft = page.getByRole("textbox", { name: "Commit message" });
+    const capture = async (state: string) => {
+      await page.mouse.move(width - 1, 700);
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate(
+          (light) => document.documentElement.classList.toggle("theme-light", light),
+          theme === "light",
+        );
+        await page.screenshot({
+          path: `temp/verification/git-summary/${state}-${theme}-${width}.png`,
+          clip: { x: 0, y: 0, width: paneWidth, height: 355 },
+          animations: "disabled",
+        });
+      }
+    };
+    for (const fail of [false, true]) {
+      await page.goto(
+        "/tests/browser/source-control/git-workspace.html?action-feedback" +
+          (fail ? "&summary-error" : ""),
+      );
+      await page.locator("[data-git-file-list]").evaluate((list, w) => {
+        const pane = list.closest<HTMLElement>('[style*="100vh"]')!;
+        pane.style.width = w + "px";
+      }, paneWidth);
+      expect(
+        Math.abs((await page.locator("header").first().boundingBox())!.width - paneWidth),
+      ).toBeLessThanOrEqual(1);
+      await draft.fill("My draft");
+      await expect(summary).toBeVisible();
+      if (!fail) await capture("idle");
+      await summary.click();
+      await expect(summary).toHaveAttribute("aria-busy", "true");
+      await expect(
+        page.getByRole("button", { name: "Stop commit message generation" }),
+      ).toHaveCount(1);
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            (
+              window as unknown as { gitFixtureCalls: { args: { method?: string } }[] }
+            ).gitFixtureCalls.some((c) => c.args.method === "git.generateText"),
+          ),
+        )
+        .toBe(true);
+      if (!fail) await capture("loading");
+      await page.evaluate(() =>
+        (
+          window as unknown as { gitFixtureFinishAction: (name: string) => void }
+        ).gitFixtureFinishAction("summary"),
+      );
+      if (fail) {
+        await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+        await capture("error");
+        await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+      } else {
+        await expect(
+          page.getByText("Refresh product tour with Studio captures and navigation"),
+        ).toBeVisible();
+        await expect(page.getByText("AI message ready.")).toHaveCount(0);
+        await capture("ready");
+        await page.getByRole("button", { name: "Dismiss notice" }).click();
+      }
+      await expect(summary).toBeVisible();
+      await expect(draft).toHaveValue("My draft");
+    }
+  });
+}
+
+for (const theme of ["dark", "light"]) {
+  for (const width of [800, 1280]) {
+    test(`Git dock and account footer align during PR review ${theme} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 720 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const open = async (query: string) => {
+        await page.goto(`/tests/browser/source-control/git-workspace.html?${query}`);
+        await page.evaluate(
+          (light) => document.documentElement.classList.toggle("theme-light", light),
+          theme === "light",
+        );
+      };
+      await open("action-feedback&footer&pr=running");
+      const pr = page.locator('[data-section="pullRequest"]');
+      const settings = page.locator('[data-sidebar-account-footer] button[aria-label="Settings"]');
+      await expect(pr).toContainText("PR #");
+      await expect(settings).toBeVisible();
+      const center = async (locator: typeof pr) =>
+        locator.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return box.top + box.height / 2;
+        });
+      for (const scale of ["14px", "18px", ""]) {
+        await page.evaluate((value) => {
+          document.documentElement.style.fontSize = value;
+        }, scale);
+        expect(Math.abs((await center(pr)) - (await center(settings)))).toBeLessThanOrEqual(1);
+      }
+      await pr.click();
+      const dialog = page.getByRole("dialog", { name: "Pull request", exact: true });
+      await expect(dialog.locator("[data-git-pr-status]")).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/git-panel/pr-${theme}-${width}.png`,
+        clip: { x: 0, y: 0, width: 760, height: 720 },
+      });
+      await dialog.getByRole("button", { name: "Open pull request", exact: true }).click();
+      await expect(dialog).toBeHidden();
+      const reviews = await page.evaluate(() =>
+        (
+          window as unknown as { gitFixtureCalls: { command: string; args: { url?: string } }[] }
+        ).gitFixtureCalls
+          .filter((call) => call.command === "fixture.review")
+          .map((call) => call.args.url),
+      );
+      expect(reviews).toEqual(["https://github.com/bycoda/bycoda/pull/1886"]);
+      await open("repositories&many&footer");
+      await page.locator("[data-repository-picker]").click();
+      const repositories = page.getByRole("dialog", { name: "Repositories" });
+      await expect(repositories).toContainText("api/dto");
+      await expect(repositories).toContainText("web/dto");
+      await page.screenshot({
+        path: `temp/verification/git-panel/repos-${theme}-${width}.png`,
+        clip: { x: 230, y: 0, width: 530, height: 440 },
+      });
+      const pickerWidth = (await repositories.boundingBox())!.width;
+      await repositories.locator("input").fill("dto");
+      await expect(repositories).toContainText("2/5");
+      await page.keyboard.press("Escape");
+      await pr.click();
+      await expect(dialog).toContainText("No open pull request");
+      await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(dialog).toContainText("No open pull request");
+      await open("checkouts&idle");
+      await worktreeSwitch(page).click();
+      const trees = page.getByRole("dialog", { name: "Worktrees", exact: true });
+      await expect(trees).toContainText("chore/clean-one");
+      await expect(trees.getByRole("group", { name: "Worktrees", exact: true })).toContainText(
+        "chore/clean-one",
+      );
+      await page.screenshot({
+        path: `temp/verification/git-panel/trees-${theme}-${width}.png`,
+        clip: { x: 0, y: 0, width: 800, height: 460 },
+      });
+      await page.keyboard.press("Escape");
+      await branchTrigger(page).click();
+      const branches = page.getByRole("dialog", { name: "Branch picker", exact: true });
+      await expect(branches).toContainText("develop");
+      const box = (await branches.boundingBox())!;
+      // The shared minimum leaves room for search. Longer branch names can grow up to the viewport.
+      expect(box.width).toBeGreaterThanOrEqual(pickerWidth - 1);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      await page.screenshot({
+        path: `temp/verification/git-panel/branches-${theme}-${width}.png`,
+        clip: { x: 0, y: 0, width: 800, height: 540 },
+      });
+    });
+  }
+}
+
 for (const { theme, width } of themeByWidth([1280, 800]))
   test(`staged bulk action and compact headers ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -10,8 +183,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    const staged = page.getByText("Staged Changes", { exact: true }).locator("../../..");
-    const changes = page.getByText("Changes", { exact: true }).locator("../../..");
+    const staged = page.getByText("Staged", { exact: true }).locator("../../..");
+    const changes = page.getByText("Unstaged", { exact: true }).locator("../../..");
     const open = staged.getByRole("button", { name: "Open All Changes", exact: true });
     const discard = changes.getByRole("button", { name: "Discard All Changes", exact: true });
     await expect(open).toHaveAttribute("data-button-size", "xs");
@@ -142,7 +315,9 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     const open = page.getByRole("button", { name: "Open All Changes", exact: true });
     await expect(open).toBeVisible();
     const actions = open.locator("..");
-    await expect(actions.getByRole("button", { name: "Filter changed files" })).toBeVisible();
+    const toolbar = page.locator("[data-git-summary]").locator("..");
+    await expect(toolbar.getByRole("button", { name: "Filter changed files" })).toBeVisible();
+    await expect(toolbar.getByRole("button", { name: /View as (List|Tree)/ })).toBeVisible();
     await expect(actions.getByRole("button", { name: "Discard All Changes" })).toBeVisible();
     await expect(actions.getByRole("button", { name: "Stage all changes" })).toBeVisible();
     await expect(actions.getByRole("button", { name: "More actions" })).toHaveCount(0);

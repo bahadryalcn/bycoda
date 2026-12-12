@@ -101,4 +101,36 @@ describe("user turn layout", () => {
     expect(draft).toContain("May have been delivered");
     expect(draft.indexOf("Later")).toBeLessThan(draft.indexOf("May have been delivered"));
   });
+
+  it("keeps user and assistant action rows on uniform sm controls, icon-sm glyphs, and caption timestamps", () => {
+    const startedAt = Date.now() - 5_000;
+    const markup = renderToStaticMarkup(
+      createElement(AgentTranscript, {
+        blocks: [
+          { id: "u", role: "user", text: "Hello", startedAt, durationMs: 3_000 },
+          { id: "a", role: "assistant", text: "Reply text" },
+        ],
+        busy: false,
+        onSaveNote: () => {},
+        canRewindMessage: () => true,
+        onRewindMessage: () => {},
+      }),
+    );
+
+    const userActionsStart = markup.indexOf("user-message-actions");
+    const assistantActionsStart = markup.indexOf("data-transcript-actions-row");
+    expect(userActionsStart).toBeGreaterThan(-1);
+    expect(assistantActionsStart).toBeGreaterThan(userActionsStart);
+
+    const userActionsSlice = markup.slice(userActionsStart, assistantActionsStart);
+    expect(userActionsSlice).not.toContain("icon-md");
+    expect(userActionsSlice.match(/data-button-size="sm"/g)?.length).toBeGreaterThanOrEqual(3);
+
+    const times = [...markup.matchAll(/<time\b[^>]*class="([^"]*)"/g)].map((match) => match[1]);
+    expect(times.length).toBe(2);
+    for (const cls of times) {
+      expect(cls).toContain("text-ui-caption");
+      expect(cls).toContain("tabular-nums");
+    }
+  });
 });

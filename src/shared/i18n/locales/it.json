@@ -355,6 +355,7 @@
   "Rebase and merge": "Rebase e unisci",
   "Recheck review": "Ricontrolla la revisione",
   "Refresh": "Aggiorna",
+  "Refresh models": "Aggiorna modelli",
   "Reload": "Ricarica",
   "Reload queue": "Ricarica coda",
   "Remove": "Rimuovi",
@@ -15798,6 +15799,8 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Gli sfondi animati e dal vivo della chat si fermano mentre un'altra app è in primo piano.",
   "Decorative animations are off.": "Le animazioni decorative sono disattivate.",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Sfocatura smerigliata dietro menu, popover, finestre e pannelli mobili. 0 li mostra pieni.",
+  "Panel and menu opacity": "Opacità di pannelli e menu",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "Quanto la superficie tinta dal tema di menu, popover, finestre di dialogo e pannelli mobili copre ciò che sta dietro. 100% li mostra opachi senza sfocatura, più leggero per le prestazioni; così come 0 px di sfocatura.",
   "The workspace is switching. Send again in a moment.": "L'ambiente di lavoro sta cambiando. Invia di nuovo tra poco.",
   "Refresh this note before linking it.": "Aggiorna questa nota prima di collegarla.",
   "Steers when ready": "Reindirizza appena pronto",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "Primi {p0}",
   "Back to all days": "Torna a tutti i giorni",
   "Search secrets or projects": "Cerca segreti o progetti",
-  "{p0} secrets": "{p0} segreti"
+  "{p0} secrets": "{p0} segreti",
+  "Cite": "Cita",
+  "Translate": "Traduci"
 }

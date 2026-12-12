@@ -258,13 +258,17 @@ export function NotificationAlerts() {
             </InfoPopover>
           }
           feedback={saveFeedback("summary-enabled")}
-          modified={notificationsEnabled && summaryEnabled !== DAILY_SUMMARY_ENABLED_DEFAULT}
+          modified={
+            notificationsEnabled &&
+            summaryEnabled !== DAILY_SUMMARY_ENABLED_DEFAULT &&
+            !pending("summary-enabled")
+          }
           onReset={() => onSummaryEnabled(DAILY_SUMMARY_ENABLED_DEFAULT)}
         >
           <Toggle
             label={t("Daily summary")}
             on={summaryEnabled}
-            disabled={!notificationsEnabled}
+            disabled={!notificationsEnabled || pending("summary-enabled")}
             onChange={onSummaryEnabled}
           />
         </Row>
@@ -279,13 +283,16 @@ export function NotificationAlerts() {
           }
           feedback={saveFeedback("summary-time")}
           modified={
-            notificationsEnabled && summaryEnabled && summaryTime !== DAILY_SUMMARY_TIME_DEFAULT
+            notificationsEnabled &&
+            summaryEnabled &&
+            summaryTime !== DAILY_SUMMARY_TIME_DEFAULT &&
+            !pending("summary-time")
           }
           onReset={() => onSummaryTime(DAILY_SUMMARY_TIME_DEFAULT)}
         >
           <DailySummaryTime
             saved={summaryTime}
-            disabled={!notificationsEnabled || !summaryEnabled}
+            disabled={!notificationsEnabled || !summaryEnabled || pending("summary-time")}
             onCommit={onSummaryTime}
           />
         </Row>

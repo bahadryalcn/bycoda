@@ -36,14 +36,13 @@
   --weight: 400;
   --ink: var(--text-secondary);
 }
-/* Reserve both actions by default. Compact titles give that space back to the display text at rest. */
+/* Give Save/Cancel space back to the display text at rest; reserve only the idle/status icon until editing. */
 /* Inter at every size here: a heading host keeps its semantics but not the display face. */
 .line {
   display: block;
   min-width: 0;
   margin: 0;
-  /* Two compact actions, their gap and the offset from the frame: room is reserved in every state. */
-  padding-inline-end: calc(2 * var(--ui-control-height-sm) + var(--space-1) + var(--space-2));
+  padding-inline-end: calc(var(--ui-icon-sm) + var(--space-1) + var(--space-2));
   color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--size);
@@ -51,11 +50,15 @@
   line-height: var(--leading);
   letter-spacing: var(--tracking-body);
 }
-.root[data-multiline] .line {
-  padding-inline-end: calc(var(--ui-control-height-sm) + var(--space-3));
-}
 .root[data-variant="compact-title"]:not([data-editing], [data-multiline]) .line {
   padding-inline-end: calc(var(--ui-icon-sm) + var(--space-2));
+}
+.root[data-editing] .line {
+  /* Two compact actions, their gap and the offset from the frame: reserved only while actively editing. */
+  padding-inline-end: calc(2 * var(--ui-control-height-sm) + var(--space-1) + var(--space-2));
+}
+.root[data-editing][data-multiline] .line {
+  padding-inline-end: calc(var(--ui-control-height-sm) + var(--space-3));
 }
 .box {
   position: relative;

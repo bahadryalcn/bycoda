@@ -4,6 +4,7 @@ import { InlineError } from "../../../../shared/ui/InlineError";
 import { useConnectionErrorShownCentrally } from "../../../../shared/ui/connectionErrorGate";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import type { ProjectCrews, useProjectCrews } from "../../model/crewClient";
 
 type CrewState = ReturnType<typeof useProjectCrews>;
@@ -44,7 +45,14 @@ export function CrewsLoadState({
             description={t("Crews belong to a project folder. Pick or add a project first.")}
           />
         ) : (
-          <LoadingText layout="fill">{t("Loading crews…")}</LoadingText>
+          <SkeletonList
+            rows={5}
+            groups={2}
+            heading
+            leading="avatar"
+            trailing="badge"
+            label={t("Loading crews…")}
+          />
         )}
       </div>
     );

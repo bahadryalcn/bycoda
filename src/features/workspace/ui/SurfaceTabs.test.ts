@@ -107,15 +107,28 @@ describe("surfaceTabMenuItems", () => {
       newTerminalFile("/repo"),
     ]) {
       expect(surfaceTabMenuItems(t, file)).toEqual([
-        { kind: "item", id: "close", label: "Close" },
+        { kind: "item", id: "close", label: "Close", icon: expect.anything() },
         {
           kind: "item",
           id: "close-others",
           label: "Close others",
           disabled: false,
+          icon: expect.anything(),
         },
-        { kind: "item", id: "close-right", label: "Close tabs to the right", disabled: true },
-        { kind: "item", id: "close-left", label: "Close tabs to the left", disabled: true },
+        {
+          kind: "item",
+          id: "close-right",
+          label: "Close tabs to the right",
+          disabled: true,
+          icon: expect.anything(),
+        },
+        {
+          kind: "item",
+          id: "close-left",
+          label: "Close tabs to the left",
+          disabled: true,
+          icon: expect.anything(),
+        },
       ]);
     }
   });
@@ -160,6 +173,7 @@ describe("surfaceTabMenuItems", () => {
       id: "close-others",
       label: "Close others",
       disabled: true,
+      icon: expect.anything(),
     });
   });
 });

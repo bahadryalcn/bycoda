@@ -7,6 +7,7 @@ import { toolPreferences } from "../../host-tools/public/toolPreferences";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Group, Row, Select, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { preparedFileSize, readTextFile } from "../../../platform/tauri/fs";
 import {
@@ -72,8 +73,15 @@ export function BrowserProfileSettings() {
   const [problem, setProblem] = useState("");
   const [retryImport, setRetryImport] = useState<BrowserImportSource>();
   const [writing, setWriting] = useState(false);
+  const [savingTarget, setSavingTarget] = useState<string | null>(null);
   const busy = !listReady || writing;
   const [retry, setRetry] = useState(0);
+  const savingIndicator = (target: string) =>
+    savingTarget === target ? (
+      <LoadingText as="span" size="caption" tone="secondary">
+        {t("Saving…")}
+      </LoadingText>
+    ) : null;
 
   /** Detects installed browsers; a failure is kept so the import dialog never reads it as "none found". */
   const loadSources = async (isCurrent: () => boolean = () => true) => {
@@ -121,13 +129,21 @@ export function BrowserProfileSettings() {
     );
   };
   /** `problem` is the translated sentence shown when the operation fails. */
-  const run = (operation: () => Promise<unknown>, problem: string) => {
+  const run = (
+    operation: () => Promise<unknown>,
+    problem: string,
+    target: string | null = null,
+  ) => {
     setWriting(true);
+    setSavingTarget(target);
     setProblem("");
     setRetryImport(undefined);
     void operation()
       .catch(() => setProblem(problem))
-      .finally(() => setWriting(false));
+      .finally(() => {
+        setWriting(false);
+        setSavingTarget(null);
+      });
   };
   const importFile = () =>
     run(async () => {
@@ -200,13 +216,17 @@ export function BrowserProfileSettings() {
   };
   /** Host-stored switch for agent page scripts; the Host answers with the whole settings state. */
   const saveAgentScripts = (enabled: boolean) =>
-    run(async () => {
-      const updated = await requestProfiles("update", { action: "setAgentScripts", enabled });
-      lastBrowserProfiles = updated;
-      setState(updated);
-    }, t("Could not save browser profile settings."));
-  const save = (action: string, value: unknown) =>
-    run(() => update(action, value), t("Could not save browser profile settings."));
+    run(
+      async () => {
+        const updated = await requestProfiles("update", { action: "setAgentScripts", enabled });
+        lastBrowserProfiles = updated;
+        setState(updated);
+      },
+      t("Could not save browser profile settings."),
+      "agentScripts",
+    );
+  const save = (action: string, value: unknown, target = action) =>
+    run(() => update(action, value), t("Could not save browser profile settings."), target);
 
   const profileOptions = [
     { value: "isolated", label: t("Isolated") },
@@ -243,8 +263,6 @@ export function BrowserProfileSettings() {
             </SettingsFeedback>
           ) : !state ? (
             <SettingsFeedback state="loading">{t("Loading browser profiles…")}</SettingsFeedback>
-          ) : importing ? (
-            <SettingsFeedback state="loading">{t("Importing browser profile…")}</SettingsFeedback>
           ) : undefined
         }
       >
@@ -254,8 +272,8 @@ export function BrowserProfileSettings() {
               id="browser-default-profile"
               label={t("Default browser profile")}
               description={t("For regular websites.")}
-              descriptionVisible
             >
+              {savingIndicator("default")}
               <Select
                 label={t("Default browser profile")}
                 hideLabel
@@ -269,8 +287,8 @@ export function BrowserProfileSettings() {
               id="browser-development-profile"
               label={t("Development browser profile")}
               description={t("For localhost and loopback addresses.")}
-              descriptionVisible
             >
+              {savingIndicator("development")}
               <Select
                 label={t("Development browser profile")}
                 hideLabel
@@ -285,17 +303,20 @@ export function BrowserProfileSettings() {
                 key={profile.id}
                 label={profile.name}
                 description={t("Control whether agents can use this profile.")}
-                dependsOn={state.agentAccess}
               >
+                {savingIndicator(`grant:${profile.id}`)}
                 <Toggle
                   label={t("Allow agents to use {p0}", { p0: profile.name })}
                   on={profile.agents}
-                  disabled={busy}
-                  onChange={(agents) => save("grant", { id: profile.id, agents })}
+                  disabled={busy || !state.agentAccess}
+                  onChange={(agents) =>
+                    save("grant", { id: profile.id, agents }, `grant:${profile.id}`)
+                  }
                 />
                 <Button
                   size="sm"
                   variant="ghost"
+                  tone="danger"
                   disabled={busy}
                   label={t("Remove profile {p0}", { p0: profile.name })}
                   onClick={() => {
@@ -324,11 +345,13 @@ export function BrowserProfileSettings() {
                     })
                   : t("Reuse sign-ins from a browser on this computer in an isolated profile.")
               }
-              descriptionVisible
+              descriptionVisible={Boolean(sources?.defaultBrowser)}
             >
               <Button
                 size="sm"
                 variant="secondary"
+                loading={importing}
+                loadingLabel={t("Importing browser profile…")}
                 disabled={busy}
                 onClick={() => {
                   setChoosing(true);
@@ -378,6 +401,7 @@ export function BrowserProfileSettings() {
       {state && (
         <Group title={t("Browser behavior")} layout="full">
           <Row id="browser-agent-access" label={t("Agent browser access")}>
+            {savingIndicator("agentAccess")}
             <Toggle
               label={t("Agent browser access")}
               on={state.agentAccess}
@@ -393,6 +417,7 @@ export function BrowserProfileSettings() {
               "Allow new local Claude sessions to connect through the Chrome extension. Choose the Chrome profile and site access in Claude.",
             )}
           >
+            {savingIndicator("claudeChrome")}
             <Toggle
               label={t("Claude in Chrome")}
               on={state.claudeChrome}
@@ -411,8 +436,9 @@ export function BrowserProfileSettings() {
                   )
                 : t("Update bycoda Host on this computer to use page scripts.")
             }
-            descriptionVisible
+            descriptionVisible={!scriptsSupported}
           >
+            {savingIndicator("agentScripts")}
             <Toggle
               label={t("Agents can run page scripts")}
               on={scriptsSupported && state.agentScripts === true}
@@ -429,6 +455,7 @@ export function BrowserProfileSettings() {
             modified={!busy && state.autoShow !== BROWSER_PREFERENCE_DEFAULTS.autoShow}
             onReset={() => save("autoShow", BROWSER_PREFERENCE_DEFAULTS.autoShow)}
           >
+            {savingIndicator("autoShow")}
             <Toggle
               label={t("Auto-show browser preview")}
               on={state.autoShow}

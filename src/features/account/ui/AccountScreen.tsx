@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { Divider } from "../../../shared/ui/Divider";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
+import { Group, Row } from "../../../shared/ui/settings";
 import { TodayView } from "../../today";
 import { openSettingsSection } from "../../settings/public/settingsLink";
 import { useAccount } from "../hooks/useAccount";
@@ -15,7 +15,7 @@ import { AccountDevices } from "./AccountDevices";
 import { AccountHeader } from "./AccountHeader";
 import { AccountNews } from "./AccountNews";
 import { AccountProfile } from "./AccountProfile";
-import { AccountSecurity } from "./AccountSecurity";
+import { AccountSecurity, SecurityActivity } from "./AccountSecurity";
 import { AccountSignIn } from "./AccountSignIn";
 import { AccountSupport, GuestSupport } from "./AccountSupport";
 import { AccountStatus, isDeactivated } from "./AccountStatus";
@@ -61,8 +61,16 @@ export function AccountScreen() {
 
   if (state.phase === "starting") {
     return (
-      <div className={styles.screen} data-state="centered">
-        <LoadingText layout="fill">{t("Loading account…")}</LoadingText>
+      <div className={styles.screen}>
+        <SkeletonList
+          groups={2}
+          rows={5}
+          heading
+          framed
+          lines={2}
+          trailing="control"
+          label={t("Loading account…")}
+        />
       </div>
     );
   }
@@ -72,7 +80,6 @@ export function AccountScreen() {
         <EmptyState
           context="page"
           illustration="locked"
-          title={t("Accounts are not available")}
           description={t("Accounts are not available in this build of bycoda.")}
         />
       </div>
@@ -86,9 +93,7 @@ export function AccountScreen() {
           onSignIn={() => signIn().catch(() => undefined)}
           onCancel={() => cancelSignIn().catch(() => undefined)}
         />
-        <Divider />
         <TodayView />
-        <Divider />
         <GuestSupport />
       </div>
     );
@@ -143,6 +148,7 @@ export function AccountScreen() {
                       currentDeviceId={state.deviceId}
                       onSignOutThisDevice={signOut}
                     />
+                    <SecurityActivity />
                   </>
                 )}
               </div>
@@ -157,10 +163,17 @@ export function AccountScreen() {
             </TabPanel>
             <TabPanel value="notifications">
               <div className={styles.tabs}>
-                <Button variant="secondary" onClick={() => openSettingsSection("notifications")}>
-                  {t("Notification settings…")}
-                </Button>
-                <Divider />
+                <Group title={null}>
+                  <Row label={t("Choose which notifications reach you")}>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => openSettingsSection("notifications")}
+                    >
+                      {t("Open settings")}
+                    </Button>
+                  </Row>
+                </Group>
                 <AccountNews />
               </div>
             </TabPanel>

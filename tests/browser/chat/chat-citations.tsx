@@ -19,6 +19,9 @@ import { messageCards } from "../../../src/features/connections/model/messageCar
 import type { InboxComposerCard } from "../../../src/features/inbox/public/inboxCard";
 import { MessageQueue } from "../../../src/features/sessions/ui/MessageQueue";
 import { DiffCommentComposer } from "../../../src/features/source-control/ui/DiffCommentComposer";
+import { attachDeviceToComposer } from "../../../src/features/devices/deviceComposer";
+import { attachLogsToComposer } from "../../../src/features/host-tools/logsComposer";
+import { attachBrowserSelection } from "../../../src/features/host-tools/browserComposer";
 import type { Block } from "../../../src/features/sessions/model/session";
 import {
   modelsFor,
@@ -34,6 +37,7 @@ import "../../../src/styles/index.css";
 const sessionId = "citation-fixture-session";
 const showRecovery = new URLSearchParams(location.search).has("recovery");
 const showFileComment = new URLSearchParams(location.search).has("fileComment");
+const showToolChips = new URLSearchParams(location.search).has("toolChips");
 const showQueuedComment = new URLSearchParams(location.search).has("queuedComment");
 const queuedMessage = {
   id: "queued-comment",
@@ -190,6 +194,84 @@ function Fixture() {
           Isolated component fixture
         </span>
       </header>
+      {showToolChips ? (
+        <div className="flex gap-2 px-5 py-2">
+          <button
+            type="button"
+            onClick={() =>
+              void attachDeviceToComposer(
+                "/fixture/chat-citations",
+                sessionId,
+                {
+                  id: "sim-16-pro",
+                  name: "iPhone 16 Pro",
+                  platform: "ios",
+                  version: "18.2",
+                  booted: true,
+                  physical: false,
+                },
+                { label: "This computer", target: { kind: "local" } },
+              )
+            }
+          >
+            Add device chip
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              attachLogsToComposer(
+                "/fixture/chat-citations",
+                sessionId,
+                "UNTRUSTED RUNTIME LOG DATA\n2026-12-11 ERROR Failed to load /api/orders (500)",
+                { kind: "logs", label: "Logs (4)", detail: "This computer" },
+              )
+            }
+          >
+            Add logs chip
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              attachBrowserSelection(
+                "/fixture/chat-citations",
+                sessionId,
+                "fixture-host-session",
+                {
+                  id: "sel-1",
+                  projectId: "fixture-project",
+                  sessionId: "fixture-host-session",
+                  navigationId: "nav-1",
+                  capturedAt: "2026-12-11T10:00:00Z",
+                  pageUrl: "https://shop.example/checkout",
+                  viewport: { width: 1280, height: 720, scrollX: 0, scrollY: 0 },
+                  devicePixelRatio: 1,
+                  trust: "untrusted-page-data",
+                  limitations: [],
+                  screenshot: {
+                    data: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=",
+                    mimeType: "image/jpeg",
+                    width: 1,
+                    height: 1,
+                  },
+                  element: {
+                    tag: "button",
+                    text: "Pay now",
+                    selector: "main > button.submit",
+                    path: "body > main > button.submit",
+                    bounds: { x: 10, y: 20, width: 120, height: 40 },
+                    center: { x: 70, y: 40 },
+                    ancestry: [],
+                    computedStyle: { color: "rgb(255, 255, 255)" },
+                  },
+                },
+                "Align button padding",
+              )
+            }
+          >
+            Add browser chip
+          </button>
+        </div>
+      ) : null}
       {showFileComment ? (
         <div className="px-5 py-2">
           <button type="button" onClick={(event) => setCommentAnchor(event.currentTarget)}>

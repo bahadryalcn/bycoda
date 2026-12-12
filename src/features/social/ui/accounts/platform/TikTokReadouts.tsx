@@ -6,7 +6,7 @@ import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/Descr
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../../shared/ui/Skeleton";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../../shared/ui/Select";
 import { Text } from "../../../../../shared/ui/Text";
@@ -277,7 +277,7 @@ export function TikTokReadouts({
           </Disclosure>
         </>
       )}
-      {is("read") && !result && <LoadingText />}
+      {is("read") && !result && <Skeleton label={t("Loading…")} lines={3} />}
       {!result && !busy && !failureTitle && (
         <Text size="caption" tone="secondary">
           {businessComments && !postId

@@ -836,11 +836,68 @@ test.describe("surface modes", () => {
     const reply = page.locator("[data-transcript-reply]").first();
     const row = reply.locator("[data-transcript-actions-row]").first();
     await page.mouse.move(0, 0);
-    await expect(row).toHaveCSS("opacity", "0.4");
+    await expect(row).toHaveCSS("opacity", "0.68");
     await scrollToAsReader(page, row, true);
     const target = (await row.boundingBox())!;
     await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2);
     await expect(row).toHaveCSS("opacity", "1");
+  });
+
+  test("actions rows keep uniform icon sizes and matching timestamp typography", async ({
+    page,
+  }) => {
+    await mkdir("temp/verification/transcript-audit", { recursive: true });
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 800] as const) {
+        await page.setViewportSize({ width, height: 820 });
+        await open(page, { actions: "always", theme }, false);
+        const turn = page.locator("[data-transcript-turn]").first();
+        const userActionButton = turn.locator(".user-message-actions button").first();
+        await userActionButton.focus();
+        const replyRow = turn.locator("[data-transcript-actions-row]").first();
+        await scrollToAsReader(page, replyRow, true);
+        const metrics = await turn.evaluate((root) => {
+          const svgs = [
+            ...root.querySelectorAll(".user-message-actions button svg"),
+            ...root.querySelectorAll("[data-transcript-actions-row] button svg"),
+          ].map((svg) => {
+            const box = svg.getBoundingClientRect();
+            return { w: Math.round(box.width * 10) / 10, h: Math.round(box.height * 10) / 10 };
+          });
+          const buttons = [
+            ...root.querySelectorAll(".user-message-actions button"),
+            ...root.querySelectorAll("[data-transcript-actions-row] button"),
+          ].map((button) => {
+            const box = button.getBoundingClientRect();
+            return { w: Math.round(box.width * 10) / 10, h: Math.round(box.height * 10) / 10 };
+          });
+          const times = [
+            ...root.querySelectorAll(".user-message-actions time"),
+            ...root.querySelectorAll("[data-transcript-actions-row] time"),
+          ].map((el) => getComputedStyle(el).fontSize);
+          return { svgs, buttons, times };
+        });
+        expect(metrics.svgs.length).toBeGreaterThanOrEqual(4);
+        const firstSvg = metrics.svgs[0]!;
+        for (const svg of metrics.svgs) {
+          expect(Math.abs(svg.w - firstSvg.w)).toBeLessThanOrEqual(0.5);
+          expect(Math.abs(svg.h - firstSvg.h)).toBeLessThanOrEqual(0.5);
+        }
+        const firstBtn = metrics.buttons[0]!;
+        for (const btn of metrics.buttons) {
+          expect(Math.abs(btn.h - firstBtn.h)).toBeLessThanOrEqual(0.5);
+        }
+        if (metrics.times.length >= 2) {
+          for (const fontSize of metrics.times) {
+            expect(fontSize).toBe(metrics.times[0]);
+          }
+        }
+        await turn.screenshot({
+          path: `temp/verification/transcript-audit/transcript-${theme}-${width}.png`,
+          animations: "disabled",
+        });
+      }
+    }
   });
 
   test("reduced transparency makes the reply opaque and drops the backdrop filter", async ({

@@ -131,6 +131,8 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
   const canPreview = canOpen || canOpenFile;
   // A gone image has no picture worth showing; it reads as a marked file chip.
   const image = attachment.kind === "image" && canOpen;
+  const draftFile = !!draft && !image;
+  const inlineActions = pastedText || draftFile;
   const imageSize = draft && size;
   const imageContent =
     preview && failedThumbnail !== preview ? (
@@ -168,7 +170,7 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
         <AttachmentIdentity attachment={attachment} size={pastedText ? 16 : undefined} />
       </span>
       <Text as="span" tone="inherit" weight="medium" truncate className={styles.name}>
-        {loading ? t("Loading…") : displayName}
+        {displayName}
       </Text>
       <Text
         as="span"
@@ -205,7 +207,7 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
         {...actionContentScopeAttributes()}
         {...surfaceAttributes(
           { radius: pastedText ? "popup" : "card", variant: "attachment" },
-          `group ${styles.card} ${image ? styles.image : styles.file}`,
+          `group ${styles.card} ${image ? styles.image : styles.file} ${draftFile ? styles.draftFile : ""}`,
         )}
       >
         {image ? (
@@ -295,8 +297,12 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
           <div
             {...motionAttributes({ transition: "opacity" })}
             {...actionContentAttributes(
-              { phase: pastedText ? "always" : "interaction", hide: "opacity", focus: "within" },
-              pastedText ? `flex ${styles.pastedAction}` : "absolute end-0 top-1 flex",
+              {
+                phase: inlineActions ? "always" : "interaction",
+                hide: "opacity",
+                focus: "within",
+              },
+              inlineActions ? `flex ${styles.inlineActions}` : "absolute end-0 top-1 flex",
             )}
           >
             {!draft && token && onInsertToken ? (
@@ -315,7 +321,7 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
                   onInsertToken();
                 }}
               >
-                <Link className="icon-xs" />
+                <Link className="icon-sm" strokeWidth={1.5} />
               </Button>
             ) : null}
             {!draft && saveCopy.canSave ? (
@@ -334,7 +340,7 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
                   saveCopy.save();
                 }}
               >
-                <Download className="icon-xs" strokeWidth={2} />
+                <Download className="icon-sm" strokeWidth={1.5} />
               </Button>
             ) : null}
             {onRemove ? (
@@ -343,7 +349,7 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
                 size={draft ? "xs" : "sm"}
                 iconOnly
                 label={t("Remove {p0}", { p0: displayName })}
-                variant={pastedText ? "ghost" : "secondary"}
+                variant={inlineActions ? "ghost" : "secondary"}
                 shape="pill"
                 type="button"
                 onClick={(event) => {
@@ -351,7 +357,7 @@ export function AttachmentChip({ attachment, onRemove, draft, token, onInsertTok
                   onRemove();
                 }}
               >
-                <X className="icon-xs" strokeWidth={2} />
+                <X className="icon-sm" strokeWidth={1.5} />
               </Button>
             ) : null}
           </div>

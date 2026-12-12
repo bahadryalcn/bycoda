@@ -113,7 +113,7 @@ export function SubagentRunStatus({
   const state = (
     <span className={styles.state}>
       {waiting ? (
-        <CircleHelp className="icon-xs shrink-0" tone="feature" strokeWidth={2} />
+        <CircleHelp className="icon-xs shrink-0" tone="feature" />
       ) : (
         <AgentStatusDot status={status} />
       )}

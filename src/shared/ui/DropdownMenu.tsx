@@ -15,7 +15,7 @@ import { MenuRow } from "./MenuRow";
 import { LAYER } from "../lib/layers";
 import { observeResize } from "../lib/observeResize";
 import { popupSizeMinWidth } from "../lib/popover";
-import { Popover, popupListClassName, type PopoverAnchor } from "./Popover";
+import { Popover, type PopoverAnchor } from "./Popover";
 import { PopoverSearchHeader } from "./PopoverSearchHeader";
 import { Check, ChevronLeft, ChevronRight } from "./icons";
 import { Badge } from "./Badge";
@@ -142,7 +142,6 @@ export function DropdownMenu({
   width = size ? popupSizeMinWidth(size) : 228,
   gap,
   maxHeight,
-  frosted,
   closeOnSelect,
   search,
   highlight,
@@ -196,7 +195,6 @@ export function DropdownMenu({
       width={width}
       gap={gap}
       maxHeight={maxHeight}
-      frosted={frosted}
       search={search}
       highlight={highlight}
       initialActiveId={initialActiveId}
@@ -220,7 +218,6 @@ type SurfaceProps = {
   gap?: number;
   alignOffset?: number;
   maxHeight?: number;
-  frosted?: boolean;
   search?: DropdownMenuSearch;
   highlight?: "focus" | "state";
   initialActiveId?: string;
@@ -249,7 +246,6 @@ function MenuSurface({
   gap,
   alignOffset,
   maxHeight,
-  frosted,
   search,
   highlight,
   initialActiveId,
@@ -743,7 +739,6 @@ function MenuSurface({
       gap={gap}
       alignOffset={alignOffset}
       maxHeight={maxHeight}
-      frosted={frosted}
       layer={depth ? LAYER.submenu + depth - 1 : undefined}
       ignore={ignore}
       onContextMenu={(event) => event.preventDefault()}
@@ -761,7 +756,7 @@ function MenuSurface({
       }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave ?? (branch ? scheduleClose : undefined)}
-      className={`bycoda-arc ${styles.menu} ${search ? styles.searchable : popupListClassName}`}
+      className={`bycoda-arc ${styles.menu} ${search ? styles.searchable : slot.list}`}
     >
       {search ? (
         <>
@@ -791,7 +786,7 @@ function MenuSurface({
               activate(highlighted, document.getElementById(rowId(highlighted.id)), true);
             }}
           />
-          <div id={`${uid}-rows`} className={`${styles.body} ${popupListClassName}`}>
+          <div id={`${uid}-rows`} className={`${styles.body} ${slot.list}`}>
             {rowsMarkup}
           </div>
         </>

@@ -9,12 +9,14 @@ import {
 import { Button } from "../../../../shared/ui/Button";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
-import { Heading } from "../../../../shared/ui/Heading";
 import { FailureState } from "../../../../shared/ui/FailureState";
+import { Plus } from "../../../../shared/ui/icons";
 import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
-import { Text } from "../../../../shared/ui/Text";
 import { Group } from "../../../../shared/ui/settings";
 import { useModelSource } from "../../../sessions/public/modelSource";
+import { ModelPicker } from "../../../sessions/public/ModelPicker";
+import { defaultModelSettings } from "../../../sessions/public/models";
+import { isRemoteProvider, REMOTE_PROVIDERS } from "../../../connections/public/protocol";
 import {
   entrySettings,
   reorderKind,
@@ -89,6 +91,9 @@ export function ModelOrderList({
   const quotaLabel = useQuotaLabel();
   const root = useRef<HTMLDivElement>(null);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const addAnchor = useRef<HTMLButtonElement>(null);
+  const [addOpen, setAddOpen] = useState(false);
+  const [addSettings, setAddSettings] = useState<Record<string, string>>({});
   const { entries, pools } = draft.routing;
   const kindFor = (entry: ModelRoutingEntry) => kindOf(entry, source);
   const byKind = {
@@ -160,25 +165,16 @@ export function ModelOrderList({
       return next;
     });
   const clear = () => setChosen(new Set());
-  function addEntry() {
-    if (!addChoice) return;
+  function addEntry(target: Omit<ModelRoutingEntry, "id">) {
     const id = crypto.randomUUID();
-    change({
-      ...draft,
-      percentages: { ...draft.percentages, [id]: "" },
+    edit((current) => ({
+      ...current,
+      percentages: { ...current.percentages, [id]: "" },
       routing: {
-        ...draft.routing,
-        entries: [
-          ...entries,
-          {
-            ...addChoice.target,
-            id,
-            modelSettings: entrySettings(addChoice.target.modelSettings),
-            unknownLimit: "use" as const,
-          },
-        ],
+        ...current.routing,
+        entries: [...current.routing.entries, { ...target, id }],
       },
-    });
+    }));
   }
   const remove = (ids: readonly string[]) => {
     // A refused removal keeps the selection so the owner can adjust it.
@@ -279,43 +275,79 @@ export function ModelOrderList({
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Escape from any control inside the list clears the bulk selection; the controls themselves stay the interactive elements.
     <div ref={root} className="@container/model-order flex flex-col gap-4" onKeyDown={onKeyDown}>
-      <div className="grid gap-3">
-        <div className="grid min-w-0 gap-1">
-          <Heading as="h2" size="page">
-            {t("Model priority")}
-          </Heading>
-          {empty || jobs.length > 0 ? (
-            <Text size="caption" tone="secondary">
-              {empty
-                ? t("Set the order Bycoda tries models for background jobs.")
-                : t("Used by: {p0}", { p0: jobs.join(", ") })}
-            </Text>
-          ) : null}
-        </div>
-        <div>
-          <Button
-            size="sm"
-            variant={empty ? "ghost" : "primary"}
-            disabled={listFull || !addChoice}
-            disabledReason={addBlockedReason}
-            onClick={addEntry}
-          >
-            {t("Add model")}
-          </Button>
-        </div>
-      </div>
-      {empty ? (
-        <EmptyState
-          context="list"
-          icon={null}
-          title={t("No models configured")}
-          description={addChoice || !source.probed() ? "" : noProviderReason}
-          showDescription={!addChoice}
-          inset="none"
-        />
-      ) : (
-        listControls
-      )}
+      <Group
+        title={t("Model priority")}
+        description={
+          empty
+            ? t("Set the order Bycoda tries models for background jobs.")
+            : jobs.length > 0
+              ? t("Used by: {p0}", { p0: jobs.join(", ") })
+              : undefined
+        }
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            {empty ? null : listControls}
+            <Button
+              ref={addAnchor}
+              size="sm"
+              variant={empty ? "outline" : "primary"}
+              startIcon={<Plus className="icon-sm" aria-hidden />}
+              disabled={listFull || !addChoice}
+              disabledReason={addBlockedReason}
+              aria-haspopup="dialog"
+              aria-expanded={addOpen}
+              onClick={() => {
+                setAddSettings({});
+                setAddOpen(true);
+              }}
+            >
+              {t("Add model")}
+            </Button>
+            {addOpen && addChoice ? (
+              <ModelPicker
+                harness={addChoice.target.harness}
+                model={addChoice.target.model}
+                accountId={addChoice.target.providerAccountId}
+                values={{ ...addChoice.target.modelSettings, ...addSettings }}
+                allowedHarnesses={REMOTE_PROVIDERS}
+                presentation="field"
+                accountChoices
+                showExtras
+                hideAgentSettings
+                closeOnPick
+                openRequest={1}
+                externalTrigger={{ anchor: addAnchor, onDismiss: () => setAddOpen(false) }}
+                onChange={(harness, model, providerAccountId) => {
+                  if (!isRemoteProvider(harness)) return;
+                  addEntry({
+                    harness,
+                    model,
+                    providerAccountId,
+                    modelSettings: entrySettings({
+                      ...defaultModelSettings(source.resolve(harness, model)),
+                      ...addSettings,
+                    }),
+                    unknownLimit: "use",
+                  });
+                }}
+                onSettingsChange={(settings) =>
+                  setAddSettings((current) => ({ ...current, ...settings }))
+                }
+              />
+            ) : null}
+          </div>
+        }
+      >
+        {empty ? (
+          <EmptyState
+            size="inline"
+            icon={null}
+            title={t("No models configured")}
+            description={addChoice || !source.probed() ? "" : noProviderReason}
+            showDescription={!addChoice}
+          />
+        ) : null}
+      </Group>
       {!empty && status.error ? (
         <FailureState
           size="inline"

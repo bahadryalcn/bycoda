@@ -8,8 +8,22 @@ Incoming and outgoing counts compare a branch with its configured upstream.
 For a branch awaiting publication, the action is **Publish Branch**. **All clean**
 describes the uncommitted files in the working tree.
 
-The sidebar's **Changes** tab opens source control. Its caption hides when the
-icon and change counts need the available space. **Generate commit message**
+The sidebar's **Changes** tab opens source control. Compact tabs keep their
+names and switch to icons at the smallest width. Choose the project and worktree
+in the sidebar header, then the repository and branch below the tabs. At narrow
+widths, **Branch actions** also contains refresh and worktree management.
+
+Click a changed file to preview its diff in the editor, double-click to pin it,
+or use **Open File** in the context menu to edit the file. The filter and list/tree
+switch apply to both **Staged** and **Unstaged** files. The commit draft stays above the
+bottom toolbar. **Summarize** previews a suggested commit message for staged
+changes. When nothing is staged, it uses working tree changes and the names
+of untracked files. The same button shows progress and lets you stop waiting.
+Retry a failed request in place. Dismissing a preview leaves your draft intact.
+**Use AI message** copies the original suggestion into the draft. Committing
+remains a separate action.
+
+**Generate commit message**
 and pull request text generation run on the Host that owns the selected remote
 repository, using that Host's Git model routing and provider accounts. They never
 fall back to a local provider when the remote Host is unavailable. Stopping
@@ -50,7 +64,9 @@ their branch name. When the active worktree has initialized submodules or nested
 (such as `mobile`), the Changes header adapts automatically: 2–3 repositories show inline
 sibling switcher pills beside the active branch picker on one row, and 4 or more repositories
 switch to a compact searchable repository picker beside the branch picker plus a one-line rail
-for repositories with uncommitted changes (when two or more are dirty). Every repository keeps
+when another repository has uncommitted changes. The picker shows the repository count and
+distinguishes folders with the same name by path. Type to see matching and total counts.
+Every repository keeps
 its own commit draft, Stashes, Pull request and Graph scoped to the selected repository. Clean
 branches awaiting Publish, Push or Create PR show their primary action directly with a
 single-line clean status and **Amend** trigger, without an unused commit text box. Targeted
@@ -97,10 +113,12 @@ target. Below the changed-files list sits a single compact utility dock for **St
 upward popover above the dock without shrinking or shifting the changed-files list; **Graph**
 and **Pull request** keep their full-window views reachable in one click. When **Pull request**
 is enabled in the panel's context menu, its dock button always stays visible—showing `#N` when
-an open PR exists, or a quick **Create PR** action inside the popover when eligible.
+an open PR exists. Open the popover to see lookup progress, retry a failed check, refresh
+an empty result for the current branch or choose **Create PR** when eligible. **View PR**
+and the popover's expand action open the same in-app review when available.
 Right-click an empty part of the Git panel to show or hide Stashes, Pull request and Graph in
-every panel, or to switch Auto Fetch. The Changes tab totals reflect the active worktree (and
-its gitlinks) without scanning other worktrees.
+every panel, or to switch Auto Fetch. The Changes tab totals cover the repositories in an
+explicit workspace or the active worktree and its nested repositories in a single project.
 
 In narrow Commit graph windows, reopening Branches keeps the commit inspector visible; the commit column yields space while branch and file controls stay reachable.
 

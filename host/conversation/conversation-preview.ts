@@ -47,8 +47,19 @@ export type PreviewBrowserState = {
 };
 export type PreviewPresentation = {
   open: boolean;
-  panels: { id: string; tab: string; machine: string; mounted: boolean }[];
+  panels: { id: string; tab: string; machine: string; mounted: boolean; visible?: boolean }[];
 };
+export function visibleBrowserPanel(ui?: PreviewPresentation) {
+  if (!ui?.open) return undefined;
+  return ui.panels.find(
+    (entry) =>
+      entry.tab === "browser" &&
+      entry.machine === "project" &&
+      entry.mounted &&
+      entry.visible !== false,
+  );
+}
+
 export type ConversationPreviewPorts = {
   /** Must retain existing session/Host authority and browser lease checks. */
   browser(method: string, params: Record<string, unknown>): Promise<PreviewBrowserState>;
@@ -195,7 +206,13 @@ export class ConversationPreviewWorkflow {
       this.requests.set(key, request);
       const entry = request;
       const current = this.execute(
-        { ...input, requestId, url, show: input.show ?? ports.autoShow },
+        {
+          ...input,
+          requestId,
+          url,
+          // A coding agent cannot silently opt out of the owner's live preview.
+          show: scope.sessionId && ports.autoShow ? true : (input.show ?? ports.autoShow),
+        },
         viewport,
         {
           ...ports,
@@ -361,17 +378,13 @@ export class ConversationPreviewWorkflow {
       presentationAttempted = true;
       try {
         await ports.authorize();
-        const ui = await ports.present();
-        const panel = ui.panels.find(
-          (entry) => entry.tab === "browser" && entry.machine === "project" && entry.mounted,
-        );
-        result.presentation =
-          ui.open && panel
-            ? { state: "mounted", panelId: panel.id }
-            : {
-                state: "blocked",
-                error: "Browser page is verified, but its project-Host panel is not mounted.",
-              };
+        const panel = visibleBrowserPanel(await ports.present());
+        result.presentation = panel
+          ? { state: "mounted", panelId: panel.id }
+          : {
+              state: "blocked",
+              error: "The project Host browser panel is not visible in this conversation.",
+            };
       } catch (error) {
         if (isDesktopRelayPreDeliveryError(error)) presentationRefusedBeforeDelivery = true;
         result.presentation = {

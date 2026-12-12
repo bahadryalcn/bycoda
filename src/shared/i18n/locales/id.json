@@ -231,6 +231,7 @@
   "Ready": "Siap",
   "Reconnecting…": "Menghubungkan ulang…",
   "Refresh": "Muat ulang",
+  "Refresh models": "Muat ulang model",
   "Regular": "Reguler",
   "Remove": "Hapus",
   "Remove #{p0}": "Hapus #{p0}",
@@ -15858,6 +15859,8 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Latar belakang obrolan beranimasi dan latar hidup berhenti bergerak saat aplikasi lain berada di depan.",
   "Decorative animations are off.": "Animasi dekoratif dimatikan.",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Efek buram kaca di belakang menu, popover, dialog, dan panel mengambang. Nilai 0 menampilkannya solid.",
+  "Panel and menu opacity": "Opasitas panel dan menu",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "Seberapa banyak permukaan berwarna tema pada menu, popover, dialog, dan panel mengambang menutupi apa yang ada di belakangnya. 100% menampilkannya solid tanpa blur, lebih ringan untuk performa; begitu juga blur 0 px.",
   "Refresh this note before linking it.": "Muat ulang catatan ini sebelum menautkannya.",
   "Steers when ready": "Mengarahkan saat siap",
   "Use /automation from a regular session turn outside Plan mode.": "Gunakan /automation dari giliran sesi biasa di luar mode Rencana.",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "{p0} teratas",
   "Back to all days": "Kembali ke semua hari",
   "Search secrets or projects": "Cari rahasia atau proyek",
-  "{p0} secrets": "{p0} rahasia"
+  "{p0} secrets": "{p0} rahasia",
+  "Cite": "Kutip",
+  "Translate": "Terjemahkan"
 }

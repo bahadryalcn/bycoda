@@ -4,10 +4,10 @@
 
 .editor {
   min-block-size: 3lh;
-  max-block-size: min(10lh, 28dvh);
+  max-block-size: min(10lh, 26dvh);
   overflow: auto;
   overflow-wrap: anywhere;
-  padding: var(--ui-space-1);
+  padding: var(--ui-space-2) var(--ui-space-3);
   white-space: pre-wrap;
 }
 
@@ -17,8 +17,8 @@
 }
 
 .expandedEditor {
-  min-block-size: clamp(8lh, 32dvh, 16lh);
-  max-block-size: max(8lh, 42dvh);
+  min-block-size: clamp(9lh, 32dvh, 16lh);
+  max-block-size: max(9lh, 42dvh);
 }
 
 /* Document formatting inside the editable message body. */
@@ -53,7 +53,7 @@
 
 .placeholder {
   position: absolute;
-  inset-block-start: var(--ui-space-1);
-  inset-inline-start: var(--ui-space-1);
+  inset-block-start: var(--ui-space-2);
+  inset-inline-start: var(--ui-space-3);
   pointer-events: none;
 }

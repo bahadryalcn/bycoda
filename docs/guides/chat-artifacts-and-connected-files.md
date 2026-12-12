@@ -56,6 +56,7 @@ Undo and Redo move attachment paste and cut edits together with their draft text
 Plain-text copies include named attachment references. Bycoda keeps the copied bytes in
 the current app profile so pasting a reference back from a text editor can restore the
 attachment. If the copied record is unavailable, the reference stays in the draft as text.
+Drop files anywhere in a desktop chat to attach them to its draft. In split view, drop over the conversation you want. Dropping outside the chat keeps the destination's own behavior.
 Each draft holds up to 20 attachments. When a selection exceeds the remaining space, the composer attaches the files that fit and reports the limit.
 Copied folders appear as paths at their original inline position or after the message if they had no inline reference.
 You can also copy or cut a selection containing attachment references in the chat composer.

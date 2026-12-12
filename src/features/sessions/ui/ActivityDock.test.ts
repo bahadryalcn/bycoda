@@ -161,7 +161,32 @@ describe("ActivityDock", () => {
     expect(arrow()?.classList.contains("rotate-180")).toBe(true);
   });
 
-  it("places silent monochrome avatars on the right while Working with only finished subagents and opens standard docked list when idle", () => {
+  it("counts the five completed rows once across the current turn and session history", () => {
+    const finished = Array.from({ length: 5 }, (_, index) => ({
+      blockId: `delegated:${index}`,
+      sessionId: String(index),
+      name: `Review ${index}`,
+      kind: "agent" as const,
+      status: "done" as const,
+      detail: "",
+      startedAt: index < 3 ? 1100 : 900,
+    }));
+    render({
+      sessionId: "completed-history",
+      busy: true,
+      blocks: [user],
+      delegatedAgents: finished,
+      sessionSubagents: finished,
+    });
+    const toggle = container.querySelector<HTMLButtonElement>("[data-dock-toggle]")!;
+    expect(container.querySelector('[data-dock-figure="done"]')?.textContent).toBe("5");
+    expect(toggle.getAttribute("aria-label")).toContain("5 done");
+    expect(container.querySelector("[data-avatar-stack]")).toBeNull();
+    act(() => toggle.click());
+    expect(container.querySelectorAll('[data-dock-agent-state="done"]')).toHaveLength(5);
+  });
+
+  it("shows outcomes for history alone without repeating the finished agents as avatars", () => {
     const finished = [
       {
         blockId: "delegated:f1",
@@ -170,7 +195,7 @@ describe("ActivityDock", () => {
         name: "Audit 1",
         model: "Sonnet",
         kind: "agent" as const,
-        status: "done" as const,
+        status: "failed" as const,
         detail: "",
       },
       {
@@ -193,11 +218,9 @@ describe("ActivityDock", () => {
     });
     expect(dock()?.getAttribute("data-activity-dock")).toBe("working");
     expect(dock()?.hasAttribute("data-dock-subagents")).toBe(true);
-    // No active subagents: silent monochrome avatar stack sits on the right controls cluster.
-    const stack = container.querySelector("[data-dock-controls] [data-avatar-stack]");
-    expect(stack).not.toBeNull();
-    expect(stack?.querySelectorAll('[data-avatar-stack-item="silent"]')).toHaveLength(2);
-    expect(stack?.querySelectorAll('[data-avatar-stack-item="active"]')).toHaveLength(0);
+    expect(container.querySelector("[data-avatar-stack]")).toBeNull();
+    expect(container.querySelector('[data-dock-figure="done"]')?.textContent).toBe("1");
+    expect(container.querySelector('[data-dock-figure="failed"]')?.textContent).toBe("1");
     act(() => container.querySelector<HTMLButtonElement>("[data-dock-toggle]")?.click());
     expect(container.querySelectorAll("[data-dock-agent]")).toHaveLength(2);
   });
@@ -245,7 +268,7 @@ describe("ActivityDock", () => {
       ],
     });
     const figure = (key: string) => container.querySelector(`[data-dock-figure="${key}"]`);
-    expect(container.querySelectorAll('[data-avatar-stack-item="active"]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-avatar-stack-item="active"]')).toHaveLength(1);
     expect(figure("commands")?.textContent).toBe("1");
     expect(figure("waiting")?.textContent).toBe("1");
     expect(figure("waiting")?.getAttribute("data-tone")).toBe("feature");

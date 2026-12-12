@@ -14,7 +14,7 @@ import { CollectionFooter } from "../../../shared/ui/ContinuousList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Heading } from "../../../shared/ui/Heading";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { MessageTimeline } from "../../../shared/ui/MessageTimeline";
 import { ChevronDown, ExternalLink, RefreshCw } from "../../../shared/ui/icons";
 import { useThreadMessages } from "../hooks/useThreadMessages";
@@ -25,11 +25,11 @@ import { isAtThreadEnd } from "../model/threadMessages";
 import { MailComposer } from "./MailComposer";
 import { MessageReplyComposer } from "./MessageReplyComposer";
 import { MessagingProviderMark } from "./MessagingProviderMark";
-import { createThreadMessageProjection } from "./threadMessageItems";
+import { createThreadMessageProjection, MailReader } from "./threadMessageItems";
 
 /**
  * One conversation: header, the newest messages (earlier ones on request) oldest to newest and
- * the reply composer. A long conversation mounts only the rows near the viewport.
+ * the reply composer. Email reads as a document (subject, sender cards, files); chat as bubbles. A long conversation mounts only the rows near the viewport.
  */
 export function MessageThreadView({
   thread,
@@ -71,6 +71,8 @@ export function MessageThreadView({
   const firstId = messages?.[0]?.id;
   const lastId = messages?.[messages.length - 1]?.id;
   const previousLastId = useRef(lastId);
+  const openedMail = useRef(false);
+  const isEmail = thread.provider === "email";
 
   const scrollToEnd = () => {
     const element = scrollRef.current;
@@ -81,10 +83,16 @@ export function MessageThreadView({
     const arrived = lastId !== undefined && previousLastId.current !== lastId;
     previousLastId.current = lastId;
     if (followEnd.current) {
-      scrollToEnd();
+      // A single email starts at the top. Inline images may grow after first layout.
+      const scroller = scrollRef.current;
+      if (isEmail && lastId && firstId === lastId && scroller && !openedMail.current) {
+        scroller.scrollTop = 0;
+        followEnd.current = false;
+      } else scrollToEnd();
+      if (lastId) openedMail.current = true;
       setUnseen(false);
     } else if (arrived) setUnseen(true);
-  }, [loaded, lastId]);
+  }, [loaded, firstId, lastId, isEmail]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the last message in view when the mailbox pane or composer changes the available height.
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -150,11 +158,27 @@ export function MessageThreadView({
     openExternal(url).catch(() => setLinkFailed(true));
   });
   const [project] = useState(createThreadMessageProjection);
-  const items = messages ? project(messages, openLink, locale) : [];
+  const items = messages
+    ? project(messages, openLink, locale, isEmail ? "document" : "timeline")
+    : [];
   const providerLabel = messagingProviderLabel(thread.provider);
   const accountLine = account
     ? [...new Set([account.label || providerLabel, account.identity].filter(Boolean))].join(" · ")
     : providerLabel;
+  const participantLine = thread.participants.join(", ");
+  const metaLine = participantLine
+    ? t("{p0} · {p1}", { p0: participantLine, p1: accountLine })
+    : accountLine;
+  // An email reads as a document: the subject wraps at page size, people and account on their own lines.
+  const countLine =
+    isEmail && !hasEarlier && messages && messages.length > 0
+      ? messages.length === 1
+        ? t("1 message")
+        : t("{p0} messages", { p0: messages.length })
+      : null;
+  const accountMeta = countLine
+    ? t("{p0} · {p1}", { p0: accountLine, p1: countLine })
+    : accountLine;
   const draftKey = replyDraftKey(thread.accountId, thread.id);
   const sent = (message: ThreadMessage) => {
     // The reader's own reply is always shown, wherever they had scrolled.
@@ -172,67 +196,100 @@ export function MessageThreadView({
       <header
         {...surfaceAttributes(
           { frame: "pane", edge: "bottom" },
-          "flex shrink-0 items-start gap-2 px-4 py-2",
+          isEmail
+            ? "flex shrink-0 items-start gap-3 px-5 pt-4 pb-3"
+            : "flex shrink-0 items-start gap-2 px-4 py-2",
         )}
       >
-        <MessagingProviderMark
-          provider={thread.provider}
-          tone="secondary"
-          className="mt-0.5 block icon-sm shrink-0"
-        />
-        <div className="min-w-0 flex-1">
-          <Tooltip label={thread.title} when="overflow" asChild>
-            <Heading size="section" level={2} truncate dir="auto">
-              {thread.title || t("(No subject)")}
-            </Heading>
-          </Tooltip>
-          <Tooltip label={thread.participants.join(", ")} when="overflow" asChild>
-            <Text as="p" size="caption" tone="secondary" truncate>
-              {thread.participants.length > 0
-                ? t("{p0} · {p1}", { p0: thread.participants.join(", "), p1: accountLine })
-                : accountLine}
-            </Text>
-          </Tooltip>
-        </div>
-        <Button
-          iconOnly
-          variant="ghost"
-          label={t("Reload conversation")}
-          disabled={loading}
-          loading={loading && messages != null && !error}
-          onClick={reload}
-          className="shrink-0"
-        >
-          <RefreshCw className="icon-sm" strokeWidth={1.5} />
-        </Button>
-        {account?.connected &&
-        account.id === thread.accountId &&
-        account.provider === thread.provider ? (
-          <CopyButton
-            iconOnly
-            label={t("Copy link")}
-            text={buildMessageLink({
-              source: "message",
-              provider: thread.provider,
-              accountId: account.id,
-              revision: account.updatedAt,
-              threadId: thread.id,
-            })}
-            resetKeys={[account.id, account.updatedAt, thread.id]}
-            className="shrink-0"
-          />
-        ) : null}
-        {thread.url ? (
+        {isEmail ? (
+          <div className="min-w-0 flex-1">
+            <Tooltip label={thread.title} when="overflow" asChild>
+              <Heading size="page" level={2} dir="auto" truncate>
+                {thread.title || t("(No subject)")}
+              </Heading>
+            </Tooltip>
+            {participantLine && thread.participants.length > 1 ? (
+              <Tooltip label={participantLine} when="overflow" asChild>
+                <Text as="p" size="secondary" tone="primary" truncate className="mt-1">
+                  {participantLine}
+                </Text>
+              </Tooltip>
+            ) : null}
+            <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
+              <MessagingProviderMark
+                provider={thread.provider}
+                tone="secondary"
+                className="block icon-xs shrink-0"
+              />
+              <Tooltip label={accountMeta} when="overflow" asChild>
+                <Text as="p" size="caption" tone="secondary" truncate>
+                  {accountMeta}
+                </Text>
+              </Tooltip>
+            </div>
+          </div>
+        ) : (
+          <>
+            <MessagingProviderMark
+              provider={thread.provider}
+              tone="secondary"
+              className="mt-0.5 block icon-sm shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <Tooltip label={thread.title} when="overflow" asChild>
+                <Heading size="section" level={2} truncate dir="auto">
+                  {thread.title || t("(No subject)")}
+                </Heading>
+              </Tooltip>
+              <Tooltip label={metaLine} when="overflow" asChild>
+                <Text as="p" size="caption" tone="secondary" truncate>
+                  {metaLine}
+                </Text>
+              </Tooltip>
+            </div>
+          </>
+        )}
+        <div className="flex shrink-0 items-center gap-1">
           <Button
             iconOnly
             variant="ghost"
-            label={t("Open in {p0}", { p0: providerLabel })}
-            onClick={() => openLink(thread.url as string)}
-            className="shrink-0"
+            size="sm"
+            label={t("Reload conversation")}
+            disabled={loading}
+            loading={loading && messages != null && !error}
+            onClick={reload}
           >
-            <ExternalLink className="icon-sm" strokeWidth={1.5} />
+            <RefreshCw className="icon-sm" strokeWidth={1.5} />
           </Button>
-        ) : null}
+          {account?.connected &&
+          account.id === thread.accountId &&
+          account.provider === thread.provider ? (
+            <CopyButton
+              iconOnly
+              size="sm"
+              label={t("Copy link")}
+              text={buildMessageLink({
+                source: "message",
+                provider: thread.provider,
+                accountId: account.id,
+                revision: account.updatedAt,
+                threadId: thread.id,
+              })}
+              resetKeys={[account.id, account.updatedAt, thread.id]}
+            />
+          ) : null}
+          {thread.url ? (
+            <Button
+              iconOnly
+              variant="ghost"
+              size="sm"
+              label={t("Open in {p0}", { p0: providerLabel })}
+              onClick={() => openLink(thread.url as string)}
+            >
+              <ExternalLink className="icon-sm" strokeWidth={1.5} />
+            </Button>
+          ) : null}
+        </div>
       </header>
       {linkFailed ? (
         <InlineError className="mx-4 mt-2">{t("Could not open the link. Try again.")}</InlineError>
@@ -256,7 +313,14 @@ export function MessageThreadView({
                 retrying={loading}
               />
             ) : (
-              <LoadingText layout="fill">{t("Loading conversation…")}</LoadingText>
+              <SkeletonList
+                rows={3}
+                leading="avatar"
+                lines={2}
+                seed={2}
+                className="px-4 py-3"
+                label={t("Loading conversation…")}
+              />
             )}
           </div>
         ) : (
@@ -303,14 +367,18 @@ export function MessageThreadView({
                 />
               </div>
             ) : (
-              // The timeline's CSS module resets its own padding, so the gutter lives on a wrapper.
-              <div ref={timelineRef} className="px-4 py-3">
-                <MessageTimeline
-                  windowed
-                  label={t("Messages")}
-                  items={items}
-                  onSizeChange={keepEnd}
-                />
+              // The lists' CSS modules reset their own padding, so the gutter lives on a wrapper.
+              <div ref={timelineRef} className={isEmail ? "px-5 py-4" : "px-4 py-3"}>
+                {isEmail ? (
+                  <MailReader label={t("Messages")} items={items} onSizeChange={keepEnd} />
+                ) : (
+                  <MessageTimeline
+                    windowed
+                    label={t("Messages")}
+                    items={items}
+                    onSizeChange={keepEnd}
+                  />
+                )}
               </div>
             )}
           </>
@@ -323,7 +391,7 @@ export function MessageThreadView({
             size="sm"
             shape="pill"
             type="button"
-            startIcon={<ChevronDown className="icon-md" strokeWidth={2} />}
+            startIcon={<ChevronDown className="icon-sm" strokeWidth={1.5} />}
             onClick={jumpToLatest}
           >
             {t("Jump to latest")}
@@ -331,11 +399,11 @@ export function MessageThreadView({
         </div>
       ) : null}
       {onSent ? (
-        thread.provider === "email" ? (
+        isEmail ? (
           <MailComposer
             key={draftKey}
             draftKey={draftKey}
-            route={{ type: "reply", thread }}
+            route={{ type: "reply", thread, account }}
             onSent={sent}
           />
         ) : (

@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../../shared/ui/Skeleton";
 import { canRunHarnessTextPrompt } from "../../../../../integrations/harness";
 import { HARNESSES } from "../../../../sessions";
 import { defaultModelSettings, resolveModel } from "../../../../sessions/public/models";
@@ -19,7 +19,7 @@ const ModelPicker = lazy(() =>
 export function AppearanceModelPicker() {
   const [choice, setChoice] = useThemeGeneratorModel();
   return (
-    <Suspense fallback={<LoadingText />}>
+    <Suspense fallback={<Skeleton inline width="8rem" />}>
       <ModelPicker
         harness={choice.harness}
         model={choice.model}

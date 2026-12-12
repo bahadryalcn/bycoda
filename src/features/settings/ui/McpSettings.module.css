@@ -1,45 +1,41 @@
 .connections {
   container-type: inline-size;
   display: grid;
-  gap: 12px;
+  gap: var(--ui-space-3);
   scroll-margin-block-start: 8px;
 }
-.header {
+.scopeControls,
+.filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.scopeControls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-inline-size: 0;
-}
-/* The filter stays beside the search field at every width. */
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-inline-size: 0;
-}
-.toolbar > :not(.search) {
-  flex: none;
-}
-.search {
-  flex: 1 1 16rem;
-  min-inline-size: 0;
-}
-/* "Found in your agents": the disclosure heading sits over its list like a Group heading. */
-.discovered {
-  display: grid;
   gap: var(--ui-space-2);
   min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.toolbar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+.search {
+  min-inline-size: 0;
+}
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding-inline-end: var(--ui-space-2);
+}
+@container (max-width: 43rem) {
+  .toolbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .addServer {
+    grid-area: 1 / 2;
+    justify-self: end;
+  }
 }

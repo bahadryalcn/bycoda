@@ -25,13 +25,7 @@ import { recordFeatureHealth } from "../model/remoteLifecycle";
 import { reconnectRemoteMachine } from "../model/remoteReconnect";
 import { resetServersLayoutForTests } from "./serversLayout";
 
-vi.mock("./ServersConnectionTools", async () => {
-  const { ServerOrganization } = await import("./ServerOrganization");
-  return {
-    ServersConnectionTools: ({ server }: { server: ServerRecord }) =>
-      createElement(ServerOrganization, { server }),
-  };
-});
+vi.mock("./ServersConnectionTools", () => ({ ServersConnectionTools: () => null }));
 
 const fixture = vi.hoisted(() => ({
   machines: [] as RemoteMachine[],
@@ -419,7 +413,9 @@ it("separates initial loading and load failure from an empty successful inventor
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 50));
   });
-  expect(document.body.querySelector('[role="status"]')?.textContent).toContain("Loading servers");
+  expect(document.body.querySelector('[role="status"]')?.getAttribute("aria-label")).toContain(
+    "Loading servers",
+  );
   expect(document.body.textContent).not.toContain("No servers yet.");
   Object.assign(fixture, { loading: false, error: "unavailable" });
   await render();
@@ -457,7 +453,7 @@ it("narrows with group shortcuts while preserving the search", async () => {
   ];
   await render();
   await search("SSH");
-  const groups = document.querySelector('[aria-label="Group"]')!;
+  const groups = document.querySelector('[role="group"][aria-label="Groups"]')!;
   const production = [...groups.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Production"),
   )!;
@@ -563,86 +559,143 @@ it("edits an SSH-only endpoint with stable canonical ID and no password field", 
   });
 });
 
-it("patches only owned organization fields, leaving last-use and forwards native-owned", async () => {
+it("creates and assigns a new group in one step from the row, sending only the group", async () => {
   fixture.extraServers = [{ ...sshServer, metadata: { ...sshServer.metadata, lastUsedAt: 123 } }];
   await render();
-  await click("Personal SSH");
-  const form = document.body.querySelector("details form")!;
-  // An unchanged draft saves nothing; edit the group so a save happens.
-  const input = form.querySelector("input")!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Work");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await openOrganizer("ssh-stable", "group");
+  const picker = document.querySelector('[role="dialog"][aria-label="Move to group"]')!;
+  expect(picker.textContent).toContain("Not in a group");
+  expect(picker.textContent).toContain("Personal");
+  const input = picker.querySelector("input")!;
+  await type(input, "Work");
+  // The typed name narrows the list and offers to create it; Enter assigns it at once.
+  expect(picker.textContent).not.toContain("Not in a group");
+  expect(picker.querySelector('[aria-label="New group: Work"]')).toBeTruthy();
   await act(async () =>
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
   );
-  // Only the edited field is sent; last-use, forwards and untouched fields stay native-owned.
-  expect(updateServerMetadata).toHaveBeenCalledExactlyOnceWith("ssh-stable", {
-    group: "Work",
-  });
+  // Only the group is sent; last-use, forwards and untouched fields stay native-owned.
+  expect(updateServerMetadata).toHaveBeenCalledExactlyOnceWith("ssh-stable", { group: "Work" });
+  expect(document.querySelector('[aria-label="Move to group"][role="dialog"]')).toBeNull();
 });
 
 it("explicitly clears a saved group instead of omitting the patch field", async () => {
   fixture.extraServers = [sshServer];
   await render();
   await click("Personal SSH");
-  const form = document.body.querySelector("details form")!;
-  const input = form.querySelector("input")!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  const details = document.body.querySelector('[aria-label="Server details"]')!;
+  const trigger = details.querySelector<HTMLButtonElement>(
+    '[data-server-organize-trigger="group"]',
+  )!;
+  expect(trigger.textContent).toContain("Personal");
+  await act(async () => trigger.click());
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
   await act(async () =>
-    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
+    document.querySelector<HTMLButtonElement>('[data-server-group-option=""]')!.click(),
   );
   expect(updateServerMetadata).toHaveBeenCalledWith("ssh-stable", { group: "" });
 });
 
-it("filters favorites without clearing hidden selection and resets inside the popover", async () => {
+it("toggles existing tags and adds a typed tag from the one-click tag picker", async () => {
+  fixture.extraServers = [
+    sshServer,
+    {
+      ...sshServer,
+      id: "ssh:web",
+      name: "Web SSH",
+      metadata: { tags: ["prod", "web"], favorite: false },
+    },
+  ];
+  await render();
+  await openOrganizer("ssh:web", "tags");
+  const picker = document.querySelector('[role="dialog"][aria-label="Tags"]')!;
+  const chip = (tag: string) =>
+    picker.querySelector<HTMLButtonElement>(`[data-server-tag-option="${tag}"]`)!;
+  // Every tag in the inventory is offered, with this server's own tags pressed.
+  expect(chip("linux").getAttribute("aria-pressed")).toBe("false");
+  expect(chip("prod").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => chip("linux").click());
+  expect(updateServerMetadata).toHaveBeenLastCalledWith("ssh:web", {
+    tags: ["prod", "web", "linux"],
+  });
+  await act(async () => chip("prod").click());
+  expect(updateServerMetadata).toHaveBeenLastCalledWith("ssh:web", { tags: ["web", "linux"] });
+  const input = picker.querySelector("input")!;
+  await type(input, " edge ");
+  await act(async () =>
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+  );
+  expect(updateServerMetadata).toHaveBeenLastCalledWith("ssh:web", {
+    tags: ["web", "linux", "edge"],
+  });
+  expect(input.value).toBe("");
+  // The picker stays open for the next tag.
+  expect(chip("edge").getAttribute("aria-pressed")).toBe("true");
+});
+
+it("stars and unstars a server in one click from the row and the details header", async () => {
+  fixture.extraServers = [sshServer];
+  await render();
+  const star = (id: string) =>
+    [...document.querySelectorAll("li")]
+      .find((item) => item.querySelector(`[data-server-row="${id}"]`))!
+      .querySelector<HTMLButtonElement>("[data-server-favorite]")!;
+  expect(star("mac").getAttribute("aria-pressed")).toBe("false");
+  expect(star("ssh-stable").getAttribute("aria-pressed")).toBe("true");
+  await act(async () => star("mac").click());
+  expect(updateServerMetadata).toHaveBeenLastCalledWith("mac", { favorite: true });
+  // The star never selects the row or opens a menu.
+  expect(document.body.querySelector('[aria-label="Server details"]')).toBeNull();
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  await click("Personal SSH");
+  await click("Remove from favorites");
+  expect(updateServerMetadata).toHaveBeenLastCalledWith("ssh-stable", { favorite: false });
+});
+
+it("filters favorites with one pill without clearing the hidden selection", async () => {
   fixture.extraServers = [sshServer];
   await render();
   await click("Home Mac");
-  await click("Server filters");
-  const popover = document.querySelector('[role="dialog"][aria-label="Server filters"]')!;
-  const favorites = popover.querySelector(
-    '[role="switch"][aria-label="Favorites only"]',
-  ) as HTMLButtonElement;
-  await act(async () => favorites.click());
+  const filters = document.querySelector('[role="toolbar"][aria-label="Server filters"]')!;
+  const pill = (label: string) =>
+    [...filters.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+      button.textContent?.startsWith(label),
+    )!;
+  await act(async () => pill("Favorites").click());
+  expect(pill("Favorites").getAttribute("aria-pressed")).toBe("true");
+  expect(pill("All").getAttribute("aria-pressed")).toBe("false");
   expect(document.body.querySelectorAll("[data-server-row]")).toHaveLength(1);
   expect(document.body.querySelector("li")?.textContent).toContain("Personal SSH");
   expect(document.body.querySelector('[aria-label="Server details"]')?.textContent).toContain(
     "Home Mac",
   );
-  const reset = [...popover.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Reset filters"),
-  )!;
-  await act(async () => reset.click());
+  // Tags are one click too, and combine with the favorites filter.
+  const linux = filters.querySelector<HTMLButtonElement>('[aria-label="Tags"] button')!;
+  expect(linux.textContent).toContain("linux");
+  await act(async () => linux.click());
+  expect(document.body.querySelectorAll("[data-server-row]")).toHaveLength(1);
+  await act(async () => pill("All").click());
   expect(document.body.querySelectorAll("[data-server-row]")).toHaveLength(2);
+  expect(linux.getAttribute("aria-pressed")).toBe("false");
   expect(
     document.body.querySelector('[data-server-row][aria-pressed="true"]')?.textContent,
   ).toContain("Home Mac");
 });
 
-it("keeps sorting separate from filtering and exposes the applied filter summary", async () => {
+it("keeps sorting separate from filtering", async () => {
   fixture.extraServers = [sshServer];
   await render();
-  await click("Server filters");
-  const popover = document.querySelector('[role="dialog"][aria-label="Server filters"]')!;
-  const recent = popover.querySelector<HTMLButtonElement>(
-    '[role="switch"][aria-label="Recently used first"]',
-  )!;
+  const recent = document.querySelector<HTMLButtonElement>('[aria-label="Recently used first"]')!;
   await act(async () => recent.click());
+  expect(recent.getAttribute("aria-pressed")).toBe("true");
   expect(document.querySelectorAll("[data-server-row]")).toHaveLength(2);
-  const trigger = document.querySelector('[aria-label="Server filters"]')!;
-  expect(trigger.textContent).not.toContain("1");
-  const favorites = popover.querySelector<HTMLButtonElement>(
-    '[role="switch"][aria-label="Favorites only"]',
-  )!;
+  const favorites = [
+    ...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button'),
+  ].find((button) => button.textContent?.startsWith("Favorites"))!;
   await act(async () => favorites.click());
   expect(document.querySelectorAll("[data-server-row]")).toHaveLength(1);
-  expect(trigger.textContent).toContain("1");
-  // The applied filters live on the filter button; no standing summary bar repeats them.
+  expect(recent.getAttribute("aria-pressed")).toBe("true");
+  // The applied filters are the pressed pills; no standing summary bar repeats them.
   expect(document.querySelector(".servers-selection-bar")).toBeNull();
 });
 
@@ -674,6 +727,19 @@ const menuItem = (label: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
     item.textContent?.includes(label),
   );
+const type = async (input: HTMLInputElement, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const openOrganizer = async (id: string, kind: "group" | "tags") => {
+  const item = [...document.querySelectorAll("li")].find((entry) =>
+    entry.querySelector(`[data-server-row="${id}"]`),
+  )!;
+  await act(async () =>
+    item.querySelector<HTMLButtonElement>(`[data-server-organize-trigger="${kind}"]`)!.click(),
+  );
+};
 const openRowMenu = async (id: string) => {
   await act(async () =>
     rowFor(id).dispatchEvent(
@@ -724,6 +790,29 @@ it("offers Connect only for servers that can open a terminal and reaches the men
   expect(menuItem("Show details")).toBeTruthy();
   expect(menuItem("Connect")).toBeUndefined();
   expect(menuItem("Edit machine")).toBeTruthy();
+});
+
+it("keeps one-click SSH connect in place and suppresses duplicate starts while opening", async () => {
+  let finish!: (result: "cancelled") => void;
+  const pending = new Promise<"cancelled">((resolve) => {
+    finish = resolve;
+  });
+  terminalActions.open = vi.fn(() => pending);
+  await render();
+  const action = document.querySelector<HTMLButtonElement>('[aria-label="Connect to Home Mac"]')!;
+  expect(action).toBeTruthy();
+  await act(async () => action.click());
+  expect(action.getAttribute("aria-busy")).toBe("true");
+  expect(document.querySelector('[aria-label="Server details"]')).toBeNull();
+  await act(async () => {
+    action.click();
+    rowFor("mac").dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(terminalActions.open).toHaveBeenCalledTimes(1);
+  await act(async () => finish("cancelled"));
+  expect(action.hasAttribute("aria-busy")).toBe(false);
 });
 
 it("opens the same menu from the details overflow and edits a host machine through the existing flow", async () => {

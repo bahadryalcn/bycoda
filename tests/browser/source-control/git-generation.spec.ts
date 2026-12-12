@@ -14,7 +14,7 @@ test("commit generation notice fits the narrow Changes panel and closes from the
     await page.goto(`/tests/browser/source-control/git-generation.html?notice&${variant}`);
     const notice = page
       .getByRole("status")
-      .filter({ hasText: /Review the message|AI message ready/ });
+      .filter({ hasText: /Review the message|Generated commit message/ });
     const dismiss = page.getByRole("button", { name: "Dismiss notice" });
     const draft = page.getByRole("textbox", { name: "Commit message" });
     for (const theme of ["dark", "light"]) {

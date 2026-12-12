@@ -138,7 +138,7 @@ export function SummaryPanel({
           fieldSize="sm"
         />
       </Disclosure>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant="primary"
           size="sm"

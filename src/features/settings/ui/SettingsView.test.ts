@@ -1294,7 +1294,10 @@ describe("settings pages", () => {
       label: "Work",
     });
     await render("providers");
-    await accountAction("Work", "Make default");
+    // The inline star on a non-default account row makes it the default in one click.
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Make default: Work"]')!.click(),
+    );
     expect(defaultProviderAccountId("codex")).toBe("account-work");
     const menus = container.querySelectorAll<HTMLButtonElement>(
       '[aria-label="Actions for Default account"]',
@@ -1353,13 +1356,15 @@ describe("settings pages", () => {
     expect(container.textContent?.match(/Same sign-in as/g)).toHaveLength(1);
     // A signed-out profile carries no status label; its recovery is the Sign in action.
     expect(container.querySelector('[aria-label="Sign in to Max B"]')).not.toBeNull();
-    // The default account has no "Make default" item; the other accounts do.
+    // Only the non-default accounts offer the inline star; the default account's row has none.
+    expect(container.querySelector('[aria-label="Make default: Max A"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Make default: Max B"]')).not.toBeNull();
+    expect(container.querySelectorAll('[aria-label^="Make default:"]')).toHaveLength(2);
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[aria-label="Actions for Max A"]')!.click(),
     );
-    expect(document.querySelectorAll('[role="menuitem"][aria-label="Make default"]')).toHaveLength(
-      1,
-    );
+    // Making an account default is the star's job, not an overflow menu item.
+    expect(document.querySelector('[role="menuitem"][aria-label="Make default"]')).toBeNull();
     await act(async () =>
       document.querySelector<HTMLButtonElement>('[role="menuitem"][aria-label="Color…"]')!.click(),
     );

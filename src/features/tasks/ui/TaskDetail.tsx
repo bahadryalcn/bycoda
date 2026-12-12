@@ -178,7 +178,6 @@ export function TaskDetail({
             "flex min-h-9 shrink-0 items-center gap-2 px-3 py-1",
           )}
         >
-          {actions.pending ? <Spinner size="xs" delay label={t("Loading…")} /> : null}
           <StatusText tone={statusTextTone(status)} data-task-status={status.kind}>
             {status.label}
           </StatusText>
@@ -187,6 +186,9 @@ export function TaskDetail({
               {t("Suggested")}
             </Badge>
           ) : null}
+          <span className="inline-grid size-3 shrink-0 place-items-center">
+            {actions.pending ? <Spinner size="xs" delay label={t("Loading…")} /> : null}
+          </span>
           <TaskActions
             task={task}
             standalone

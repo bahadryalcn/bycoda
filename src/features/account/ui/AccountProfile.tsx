@@ -47,13 +47,16 @@ export function AccountProfile({ user }: { user: User }) {
       }
     >
       <Row label={t("Display name")}>
-        <InlineEdit
-          label={t("Display name")}
-          variant="body"
-          value={user.displayName}
-          validate={(next) => (next.trim() ? null : t("Enter a name."))}
-          onSave={(next) => nameUpdate.mutateAsync({ displayName: next.trim() })}
-        />
+        {/* The editor reserves room for its save actions; a floor keeps a short name whole. */}
+        <span className="grid min-w-48">
+          <InlineEdit
+            label={t("Display name")}
+            variant="body"
+            value={user.displayName}
+            validate={(next) => (next.trim() ? null : t("Enter a name."))}
+            onSave={(next) => nameUpdate.mutateAsync({ displayName: next.trim() })}
+          />
+        </span>
       </Row>
       <Row label={t("Member since")}>{memberSince(user)}</Row>
       <Row
@@ -62,7 +65,7 @@ export function AccountProfile({ user }: { user: User }) {
           user.timeZone === here ? t("Same as this computer.") : t("Differs from this computer.")
         }
       >
-        <span className="flex items-center gap-2">
+        <span className="flex flex-wrap items-center justify-end gap-2">
           {user.timeZone}
           {user.timeZone !== here ? (
             <Button variant="secondary" size="sm" loading={zoneUpdate.isPending} onClick={useHere}>

@@ -722,7 +722,11 @@ function PaneTreeComponent({
                 data-pane-maximize={leaf.id}
                 onClick={() => toggleMaximum(leaf.id)}
               >
-                {maximum ? <Minimize2 className="icon-sm" /> : <Maximize2 className="icon-sm" />}
+                {maximum ? (
+                  <Minimize2 className="icon-sm" strokeWidth={1.5} />
+                ) : (
+                  <Maximize2 className="icon-sm" strokeWidth={1.5} />
+                )}
               </Button>
             ) : null;
             return (

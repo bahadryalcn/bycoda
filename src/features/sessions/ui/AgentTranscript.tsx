@@ -6,7 +6,7 @@ import {
   type SearchSource,
 } from "../model/searchSources";
 import { innerScrollerTakes } from "../../../shared/hooks/useLockOverscroll";
-import { Spinner } from "../../../shared/ui/Spinner";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { JumpRelay } from "./transcriptJumpRelay";
 import { FrameMemory } from "./transcriptFrameMemory";
@@ -39,12 +39,9 @@ import {
   repromptReference,
   type TextActionTarget,
 } from "../model/translation";
-import {
-  selectedTextOffset,
-  translatedSelection,
-  type TranslationHistory,
-} from "../model/translationHistory";
+import { selectedTextOffset } from "../model/translationHistory";
 import { TranslationResultDialog } from "./TranslationResultDialog";
+import { QuestionAnswerCard } from "./QuestionAnswerCard";
 import { useTranscriptImageOpen } from "./TranscriptImagePreview";
 import { resolveTranscriptSelection, type TranscriptSelection } from "../model/transcriptSelection";
 import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
@@ -74,7 +71,6 @@ import {
   MoreHorizontal,
   ChartBreakoutSquare,
   X,
-  MessageSquare,
   Brain,
 } from "../../../shared/ui/icons";
 import { PerformanceTraceContext } from "./performanceTraceContext";
@@ -128,7 +124,6 @@ import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
 import { UserDraftFooter } from "./UserDraftFooter";
-import { Select } from "../../../shared/ui/Select";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import type {
@@ -150,10 +145,6 @@ import { legacyTaskListFromText } from "../model/taskList";
 import { useResolvedModelName, useTurnChangedFiles } from "../model/reactiveReads";
 import { BlockScanCache } from "../model/blockScanCache";
 import { sameBlocksIgnoringStreamingText } from "../model/stableBlocks";
-import {
-  projectTranslatedBlocks,
-  type TranslationProjection,
-} from "../model/translationProjection";
 import { TranscriptTurnCache } from "../model/transcriptTurnCache";
 import { ModelSwitchRow } from "./ModelSwitchRow";
 import { BranchOriginRow } from "./BranchOriginRow";
@@ -383,57 +374,29 @@ function AgentTranscriptComponent({
     source: string;
     displayed: string;
   } | null>(null);
-  const [translations, setTranslations] = useState<
-    Record<string, TranslationHistory & { source: string; translatedVisible: boolean }>
-  >({});
-  const [activeTranslation, setActiveTranslation] = useState<string | null>(null);
-  const [translationProjection] = useState(() => new FrameMemory<TranslationProjection>());
-  const sourceBlocks = useMemo(
-    () => projectTranslatedBlocks(persistedBlocks, translations, translationProjection.read()),
-    [persistedBlocks, translations, translationProjection],
-  );
-  useLayoutEffect(() => {
-    translationProjection.write({ source: persistedBlocks, translations, blocks: sourceBlocks });
-  }, [persistedBlocks, translations, sourceBlocks, translationProjection]);
   const translateSelection = useStableCallback(
     canOfferTranslation(translationContext)
       ? (liveSelection: TranscriptSelection, target: TextActionTarget) => {
-          // Read occurrence and text now, so the apply step checks the same snapshot it translated.
           const selection = resolveTranscriptSelection(liveSelection);
           if (!selection) return;
           const sourceBlock = persistedBlocks.find((block) => block.id === selection.responseId);
           if (target === "reprompt" && sourceBlock?.role !== "user") return;
           const source = sourceBlock?.text;
-          const displayed = sourceBlocks.find((block) => block.id === selection.responseId)?.text;
-          if (source !== undefined && displayed !== undefined)
-            setTranslationRequest({ selection, target, source, displayed });
+          if (source !== undefined)
+            setTranslationRequest({ selection, target, source, displayed: source });
         }
       : undefined,
   );
-  const activeVersion = activeTranslation ? translations[activeTranslation] : undefined;
-  const activeVersionValid =
-    activeTranslation &&
-    activeVersion &&
-    persistedBlocks.some(
-      (block) => block.id === activeTranslation && block.text === activeVersion.source,
-    );
-  const showTranslation = (translatedVisible: boolean) => {
-    if (!activeTranslation || !activeVersionValid) return;
-    setTranslations((current) => ({
-      ...current,
-      [activeTranslation]: { ...current[activeTranslation], translatedVisible },
-    }));
-  };
   const [authFilterPrev] = useState(() => new FrameMemory<DisplayFilterFrame>());
   const blocks = useMemo(
-    () => filterDisplayedBlocks(harness, sourceBlocks, authFilterPrev.read()),
-    [harness, sourceBlocks, authFilterPrev],
+    () => filterDisplayedBlocks(harness, persistedBlocks, authFilterPrev.read()),
+    [harness, persistedBlocks, authFilterPrev],
   );
   // Remember what each committed frame filtered, never from inside the memo:
   // a render that React discards must not move the baseline.
   useLayoutEffect(() => {
-    authFilterPrev.write({ harness, source: sourceBlocks, result: blocks });
-  }, [harness, sourceBlocks, blocks, authFilterPrev]);
+    authFilterPrev.write({ harness, source: persistedBlocks, result: blocks });
+  }, [harness, persistedBlocks, blocks, authFilterPrev]);
   const editableUserBlockId = lastUserTurnBlock(blocks)?.id;
   const retention = useContext(TranscriptRetentionContext);
   const retained = retention?.read();
@@ -727,103 +690,37 @@ function AgentTranscriptComponent({
             imageOpen.noteClick(event);
             captureCodeDisclosure(event.target, retention);
           }}
-          onPointerDown={(event) => {
-            const id = (event.target as HTMLElement)
-              .closest("[data-selectable-agent-response]")
-              ?.getAttribute("data-selectable-agent-response");
-            if (id && translations[id]) setActiveTranslation(id);
-          }}
           onKeyDown={(event) => {
-            const target = event.target as HTMLElement;
             if (
-              target === event.currentTarget &&
+              event.target === event.currentTarget &&
               visible &&
               !remoteHistoryError &&
-              !activeVersionValid &&
               ["ArrowUp", "PageUp", "Home"].includes(event.key)
             )
               onHistoryScroll(event.currentTarget.scrollTop, true);
-            if (
-              !activeVersionValid ||
-              event.shiftKey ||
-              event.ctrlKey ||
-              event.altKey ||
-              event.metaKey ||
-              target.closest('input, textarea, [contenteditable="true"], [role="dialog"]')
-            )
-              return;
-            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-              event.preventDefault();
-              showTranslation(event.key === "ArrowDown");
-            }
           }}
           className="agent-transcript h-full overflow-y-auto overscroll-none [overflow-anchor:none] font-mono text-ui-secondary leading-5"
         >
-          {activeVersionValid ? (
-            <div className="pointer-events-none sticky inset-bs-0 z-(--layer-pane-sheet) h-0">
-              <div
-                {...surfaceAttributes(
-                  { variant: "floating", frame: "card", radius: "card", elevation: "floating" },
-                  "pointer-events-auto absolute inset-bs-2 inset-ie-3 flex flex-wrap items-center justify-end gap-1 p-1 font-sans text-ui-caption text-(--transcript-ink-chrome)",
-                )}
-              >
-                <span className="px-1">{t("After applying: ↑ original, ↓ translation.")}</span>
-                <Select
-                  hideLabel
-                  fieldSize="sm"
-                  label={t("Translation view")}
-                  value={activeVersion.translatedVisible ? "translation" : "original"}
-                  onValueChange={(next) => showTranslation(next === "translation")}
-                  options={[
-                    { value: "original", label: t("Original text") },
-                    { value: "translation", label: t("Translation") },
-                  ]}
-                />
-                <CopyButton
-                  motion="none"
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  label={t("Copy")}
-                  resetKeys={[activeTranslation, activeVersion.translatedVisible]}
-                  errorDetail
-                  onCopy={() =>
-                    copyMessage(
-                      activeVersion.translatedVisible
-                        ? activeVersion.translated
-                        : activeVersion.original,
-                    )
-                  }
-                />
-                <Button
-                  motion="none"
-                  size="sm"
-                  variant="ghost"
-                  iconOnly
-                  label={t("Close translation")}
-                  onClick={() => setActiveTranslation(null)}
-                >
-                  <X />
-                </Button>
-              </div>
-            </div>
-          ) : null}
           {(remoteHistoryLoading || pagingLoading) &&
           !remoteHistoryError &&
           !pagingError &&
           blocks.length > 0 ? (
             <div className="pointer-events-none sticky inset-bs-0 z-(--layer-pane-sheet) flex h-0 justify-center">
-              <Spinner
-                size="md"
-                tone="muted"
-                label={t("Loading earlier messages…")}
-                className="mt-3"
-              />
+              <div
+                {...surfaceAttributes(
+                  { variant: "floating", frame: "card", radius: "pill", elevation: "floating" },
+                  "mt-2 inline-flex h-fit items-center px-2.5 py-1 font-sans",
+                )}
+              >
+                <LoadingText delay={false} size="caption">
+                  {t("Loading earlier messages…")}
+                </LoadingText>
+              </div>
             </div>
           ) : null}
           <div
             data-transcript-content
-            className="transcript-content mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 pb-8"
+            className="transcript-content mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4"
           >
             <TranscriptHistoryNotice
               initial={blocks.length === 0}
@@ -956,19 +853,25 @@ function AgentTranscriptComponent({
                 />
               );
             })}
-          </div>
-          {lastVisibleTurn < turns.length ? (
-            <div className="flex justify-center gap-2 px-4 py-3">
-              {hasHiddenNewerTurns ? (
-                <Button motion="none" variant="ghost" type="button" onClick={loadNewer}>
-                  {t("Load newer messages")}
+            {lastVisibleTurn < turns.length ? (
+              <div className="flex justify-center gap-2 px-4 py-3">
+                {hasHiddenNewerTurns ? (
+                  <Button motion="none" variant="ghost" size="sm" type="button" onClick={loadNewer}>
+                    {t("Load newer messages")}
+                  </Button>
+                ) : null}
+                <Button
+                  motion="none"
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  onClick={jumpToLatest}
+                >
+                  {t("Jump to latest")}
                 </Button>
-              ) : null}
-              <Button motion="none" variant="ghost" type="button" onClick={jumpToLatest}>
-                {t("Jump to latest")}
-              </Button>
-            </div>
-          ) : null}
+              </div>
+            ) : null}
+          </div>
           {onAddToChat || onSaveSelectionNote || canOfferTranslation(translationContext) ? (
             <TranscriptSelectionActions
               root={scrollerEl}
@@ -993,40 +896,16 @@ function AgentTranscriptComponent({
               })()}
               target={translationRequest.target}
               context={translationContext}
+              anchor={translationRequest.selection.rect}
               onClose={() => setTranslationRequest(null)}
-              onApply={(translation) => {
-                const { selection, source, displayed } = translationRequest;
-                const id = selection.responseId;
-                const start = selectedTextOffset(displayed, selection.text, selection.occurrence);
-                if (
-                  !id ||
-                  start < 0 ||
-                  (displayed.trim() !== selection.responseText?.trim() &&
-                    displayed.indexOf(
-                      selection.text,
-                      displayed.indexOf(selection.text) + selection.text.length,
-                    ) >= 0) ||
-                  persistedBlocks.find((block) => block.id === id)?.text !== source
-                )
-                  throw new Error("Message changed or selection ambiguous");
-                const history = translatedSelection(
-                  displayed,
-                  start,
-                  start + selection.text.length,
-                  translation,
-                );
-                setTranslations((current) => ({
-                  ...current,
-                  [id]: {
-                    ...history,
-                    original: current[id]?.source === source ? current[id].original : displayed,
-                    source,
-                    translatedVisible: true,
-                  },
-                }));
-                setActiveTranslation(id);
-                requestAnimationFrame(() => scroller.current?.focus({ preventScroll: true }));
-              }}
+              applyLabel={stableAddToChat ? t("Add to chat") : undefined}
+              onApply={
+                stableAddToChat
+                  ? (translation) => {
+                      stableAddToChat(translation);
+                    }
+                  : undefined
+              }
             />
           ) : null}
         </div>
@@ -1867,6 +1746,7 @@ function RemoteBlockLoad({
       <Button
         motion="none"
         variant="ghost"
+        size="sm"
         type="button"
         loading={state === "pending"}
         loadingLabel={t("Loading full output…")}
@@ -1943,7 +1823,7 @@ function TurnDuration({
     <div
       aria-label={label}
       data-transcript-actions-row
-      className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2.5 pt-1 pb-3 font-sans text-ui-body text-(--transcript-ink-chrome)"
+      className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 pt-1 pb-3 font-sans text-ui-body text-(--transcript-ink-chrome)"
     >
       <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1">
         {hasOutput ? null : stopped ||
@@ -2033,11 +1913,11 @@ function TurnDuration({
         </span>
       )}
       {completedAt != null ? (
-        <span className="flex shrink-0 items-center gap-2.5">
+        <span className="flex shrink-0 items-center gap-2">
           {labelHidden || !label ? null : dot}
           <Timestamp
             value={completedAt}
-            className="shrink-0 text-ui-secondary text-(--transcript-ink-faint)"
+            className="shrink-0 whitespace-nowrap font-sans text-ui-caption tabular-nums text-(--transcript-ink-faint)"
           />
         </span>
       ) : null}
@@ -2109,7 +1989,7 @@ function TurnMetricsBadge({
           onSelect: () => setOpen((value) => !value),
         })
       ) : (
-        <Button variant="ghost" iconOnly label={t("Turn metrics: {p0}", { p0: label })}>
+        <Button variant="ghost" size="sm" iconOnly label={t("Turn metrics: {p0}", { p0: label })}>
           <ChartBreakoutSquare className="icon-sm" strokeWidth={1.5} />
         </Button>
       )}
@@ -2170,11 +2050,12 @@ function CopyTurnButton({
   return (
     <CopyButton
       iconOnly={!showLabel}
+      size="sm"
       label={label}
       motion="none"
       variant="ghost"
       type="button"
-      icon={<ChatCopy className={showLabel ? "icon-sm" : "icon-md"} strokeWidth={1.5} />}
+      icon={<ChatCopy className="icon-sm" strokeWidth={1.5} />}
       resetKeys={[text, getText, attachments]}
       errorDetail
       onClick={(event) => event.stopPropagation()}
@@ -2210,6 +2091,7 @@ function SaveNoteButton({
     <>
       <Button
         iconOnly={!showLabel}
+        size="sm"
         label={saved ? t("Saved to Notes") : t("Save as note")}
         motion="none"
         variant="ghost"
@@ -2220,7 +2102,7 @@ function SaveNoteButton({
         startIcon={
           showLabel ? (
             saved ? (
-              <Check className="icon-sm" strokeWidth={1.5} />
+              <Check className="icon-sm" tone="success" strokeWidth={1.5} />
             ) : (
               <FilePlusCorner className="icon-sm" strokeWidth={1.5} />
             )
@@ -2235,9 +2117,9 @@ function SaveNoteButton({
       >
         {!showLabel &&
           (saved ? (
-            <Check className="icon-md" strokeWidth={1.5} />
+            <Check className="icon-sm" tone="success" strokeWidth={1.5} />
           ) : (
-            <FilePlusCorner className="icon-md" strokeWidth={1.5} />
+            <FilePlusCorner className="icon-sm" strokeWidth={1.5} />
           ))}
         {showLabel ? <span>{saved ? t("Saved to Notes") : t("Save as note")}</span> : null}
       </Button>
@@ -2279,6 +2161,7 @@ function MessageEditMenu({
         ref={trigger}
         motion="none"
         iconOnly
+        size="sm"
         label={label}
         variant="ghost"
         type="button"
@@ -2289,7 +2172,7 @@ function MessageEditMenu({
           setOpen((value) => !value);
         }}
       >
-        <MoreHorizontal className="icon-md" strokeWidth={1.5} />
+        <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
       </Button>
       {open ? (
         <DropdownMenu
@@ -2368,7 +2251,6 @@ const TranscriptBlock = memo(function TranscriptBlock({
   onRewindMessage?: (block: Block, action: "edit" | "return") => void;
   editing?: boolean;
 }) {
-  const t = useT();
   const replyRef = useRef<HTMLDivElement | null>(null);
   if (block.role === "user") {
     if (block.author?.kind === "delegation")
@@ -2382,41 +2264,13 @@ const TranscriptBlock = memo(function TranscriptBlock({
       return <ResumeTurnRow block={block} kind={resumeKind} embedded={embedded} />;
     if (block.questionAnswers?.length) {
       return (
-        <div
-          data-question-answer
-          role="group"
-          aria-label={t("Question and answer")}
-          className={`flex min-w-0 flex-col gap-2 font-sans ${embedded ? "" : "px-4"} pbs-1.5 pbe-5`}
-        >
-          <span className="sr-only">{t("Answered")}</span>
-          {block.questionAnswers.map(({ prompt, answers }, index) => (
-            <div key={index} className="flex min-w-0 flex-col gap-1.5">
-              <section
-                aria-label={t("AI question")}
-                className="flex min-w-0 max-w-[min(100%,36rem)] items-start gap-2 text-(--transcript-ink-body)"
-              >
-                <MessageSquare aria-hidden="true" className="mt-1 icon-sm shrink-0" />
-                <p className="min-w-0 whitespace-pre-wrap break-words text-ui-body leading-relaxed">
-                  {prompt}
-                </p>
-              </section>
-              <section className="min-w-0 ps-10" aria-label={t("Your answer")}>
-                <UserMessageBlock
-                  questionAnswer
-                  block={{ ...block, text: answers.join("\n"), questionAnswers: undefined }}
-                  layout={layout}
-                  cwd={cwd}
-                  onOpenFile={onOpenFile}
-                  onSaveNote={onSaveNote}
-                  canRewind={canRewindMessage?.(block.id) ?? false}
-                  onRewind={
-                    onRewindMessage ? (action) => onRewindMessage(block, action) : undefined
-                  }
-                />
-              </section>
-            </div>
-          ))}
-        </div>
+        <QuestionAnswerCard
+          block={block}
+          cwd={cwd}
+          embedded={embedded}
+          onOpenFile={onOpenFile}
+          onSaveNote={onSaveNote}
+        />
       );
     }
     return (
@@ -2765,7 +2619,7 @@ function UserMessageBlock({
       {block.startedAt != null && !showLabels ? (
         <Timestamp
           value={block.startedAt}
-          className="me-1 self-center whitespace-nowrap font-sans text-ui-caption tabular-nums text-(--transcript-ink-faint)"
+          className="me-1.5 self-center whitespace-nowrap font-sans text-ui-caption tabular-nums text-(--transcript-ink-faint)"
         />
       ) : null}
       {plainText || block.attachments?.length ? (
@@ -2787,12 +2641,13 @@ function UserMessageBlock({
         <Button
           motion="none"
           iconOnly={!showLabels}
+          size="sm"
           label={t("Edit from here")}
           variant="ghost"
           type="button"
           disabled={!canRewind}
           disabledReason={canRewind ? undefined : t("This conversation can no longer be rewound.")}
-          startIcon={<ChatEditMessage className={showLabels ? undefined : "icon-md"} />}
+          startIcon={<ChatEditMessage className="icon-sm" strokeWidth={1.5} />}
           onClick={(event) => {
             event.stopPropagation();
             dismiss?.();
@@ -2953,6 +2808,7 @@ function UserMessageBlock({
                 <Button
                   motion="none"
                   variant="ghost"
+                  size="xs"
                   type="button"
                   aria-expanded={expanded}
                   onClick={toggle}
@@ -3004,7 +2860,7 @@ function UserMessageBlock({
           />
         ) : null}
         {hasActions ? (
-          <div className="user-message-actions flex max-w-full flex-wrap items-center justify-end gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/usermsg:opacity-100 group-hover/usermsg:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
+          <div className="user-message-actions flex max-w-full flex-wrap items-center justify-end gap-1 opacity-0 transition-opacity duration-150 group-focus-within/usermsg:opacity-100 group-hover/usermsg:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
             {renderMessageActions()}
           </div>
         ) : null}
@@ -3135,7 +2991,7 @@ function WorkFoldLine({
       {harness ? (
         <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
       ) : (
-        <ChatWork className="icon-sm shrink-0" />
+        <ChatWork className="icon-sm shrink-0" strokeWidth={1.5} />
       )}
     </span>
   );
@@ -3298,8 +3154,8 @@ const TranscriptSelectionActions = memo(
   }) {
     const { selection, dismissSelection } = useTranscriptSelection(root, enabled);
     const translate = useStableCallback(
-      onTranslate && selection
-        ? (target: TextActionTarget) => onTranslate(selection, target)
+      onTranslate
+        ? (target: TextActionTarget, captured: TranscriptSelection) => onTranslate(captured, target)
         : undefined,
     );
     return (

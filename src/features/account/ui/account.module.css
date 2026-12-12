@@ -25,12 +25,12 @@
   flex-wrap: wrap;
 }
 
-.facts {
+/* Name and plan share one line; the name truncates before the plan wraps away. */
+.nameLine {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-  margin-block-start: var(--space-1);
+  min-width: 0;
 }
 
 .layout {

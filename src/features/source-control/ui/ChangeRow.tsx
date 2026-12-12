@@ -97,6 +97,12 @@ export const ChangeRow = memo(function ChangeRow({
       {
         id: "index",
         label: kind === "staged" ? "Unstage Changes" : "Stage Changes",
+        icon:
+          kind === "staged" ? (
+            <Minus className="icon-sm" strokeWidth={1.5} />
+          ) : (
+            <Plus className="icon-sm" strokeWidth={1.5} />
+          ),
         disabled: busy,
         run: () => perform(kind === "staged" ? "unstage" : "stage"),
       },
@@ -107,6 +113,7 @@ export const ChangeRow = memo(function ChangeRow({
               get label() {
                 return t("Discard Changes");
               },
+              icon: <Undo2 className="icon-sm" strokeWidth={1.5} />,
               danger: true,
               disabled: busy,
               run: () => perform("discard"),
@@ -174,7 +181,7 @@ export const ChangeRow = memo(function ChangeRow({
             <span className="flex min-w-0 flex-1 items-center gap-1.5">
               <Text
                 size="secondary"
-                tone="primary"
+                tone="inherit"
                 weight="medium"
                 truncate
                 className={`max-w-full shrink-0 ${file.status === "deleted" ? "line-through" : ""}`}
@@ -193,7 +200,7 @@ export const ChangeRow = memo(function ChangeRow({
                     mode="path"
                     title={false}
                     size="caption"
-                    tone="secondary"
+                    tone="muted"
                     className="min-w-0 flex-1"
                   >
                     {dir}
@@ -203,14 +210,10 @@ export const ChangeRow = memo(function ChangeRow({
             </span>
           </Button>
         </div>
-        {busy ? (
-          <div role="gridcell" className="flex shrink-0">
-            <WorkingIndicator label={t("Working")} />
-          </div>
-        ) : null}
         {/* Counts and status sit at the row end and yield to the actions on hover, keyboard
             focus or an open menu; they are as wide as the action slot so the actions never
-            cover the file name. Discard shares the menu's selection scope and confirmation path. */}
+            cover the file name. When busy, the inline WorkingIndicator replaces the counts inside
+            the same fixed-width cell so there is zero layout shift. */}
         <Text
           role="gridcell"
           data-action-yield=""
@@ -218,19 +221,25 @@ export const ChangeRow = memo(function ChangeRow({
           tone="primary"
           weight="medium"
           className={`flex shrink-0 items-center justify-end gap-1.5 tabular-nums ${
-            kind === "unstaged" ? "pointer-fine:w-17" : "pointer-fine:w-11"
+            kind === "unstaged" ? "pointer-fine:@min-[220px]/changes:w-17" : "pointer-fine:w-11"
           }`}
         >
-          <DiffStat additions={file.additions} deletions={file.deletions} />
-          <Tooltip label={statusLabel(file.status)} asChild>
-            <Text
-              size="inherit"
-              tone={statusTone(file.status)}
-              className="w-3.5 text-center font-mono"
-            >
-              {statusLetter(file.status)}
-            </Text>
-          </Tooltip>
+          {busy ? (
+            <WorkingIndicator label={t("Working")} />
+          ) : (
+            <>
+              <DiffStat additions={file.additions} deletions={file.deletions} />
+              <Tooltip label={statusLabel(file.status)} asChild>
+                <Text
+                  size="inherit"
+                  tone={statusTone(file.status)}
+                  className="w-3.5 text-center font-mono"
+                >
+                  {statusLetter(file.status)}
+                </Text>
+              </Tooltip>
+            </>
+          )}
         </Text>
         {/* Independent actions are not tab stops: the list moves into them with ArrowRight. */}
         <div
@@ -238,25 +247,32 @@ export const ChangeRow = memo(function ChangeRow({
           data-action-slot="collapse"
           className="flex shrink-0 items-center gap-1 pointer-fine:pe-2"
         >
-          {kind === "unstaged" && !busy ? (
+          {kind === "unstaged" ? (
             <InlineAction
               label={t("Discard Changes")}
+              disabled={busy}
               tabIndex={-1}
               onClick={() => perform("discard")}
             >
               <Undo2 className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
           ) : null}
-          {busy ? null : kind === "staged" ? (
+          {kind === "staged" ? (
             <InlineAction
               label={t("Unstage Changes")}
+              disabled={busy}
               tabIndex={-1}
               onClick={() => perform("unstage")}
             >
               <Minus className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
           ) : (
-            <InlineAction label={t("Stage Changes")} tabIndex={-1} onClick={() => perform("stage")}>
+            <InlineAction
+              label={t("Stage Changes")}
+              disabled={busy}
+              tabIndex={-1}
+              onClick={() => perform("stage")}
+            >
               <Plus className="icon-sm" strokeWidth={1.5} />
             </InlineAction>
           )}

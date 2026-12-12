@@ -405,15 +405,13 @@ describe("question delivery and ownership", () => {
     render(two);
     const next = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(names()).toEqual(["Skip", "Next"]);
-    // Only the last step and delivery states reserve the width of their other labels.
+    // Neither Next nor Send answer pads its resting width with invisible status-label ghosts.
     expect(next.querySelector("[data-reserve]")).toBeNull();
     act(() => container.querySelector<HTMLInputElement>('input[type="radio"]')!.click());
     act(() => next.click());
     expect(names()).toEqual(["Skip", "Back", "Send answer"]);
     const last = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    expect(
-      [...last.querySelectorAll("[data-reserve]")].map((item) => item.getAttribute("data-reserve")),
-    ).toEqual(expect.arrayContaining(["Send again", "Connection issue", "Sending answer…"]));
+    expect(last.querySelector("[data-reserve]")).toBeNull();
     for (const delivery of ["sending", "failed", "unknown", "queued"] as const) {
       render({ ...two, delivery });
       expect(names().every((name) => name !== "")).toBe(true);

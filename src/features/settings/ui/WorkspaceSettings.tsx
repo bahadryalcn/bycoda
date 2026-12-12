@@ -2,6 +2,8 @@ import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPrefere
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
+import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import {
   FILE_TAB_MODE_DEFAULT,
   LIVE_AGENTS_ENABLED_DEFAULT,
@@ -109,11 +111,7 @@ export function ExactGitRewindSetting() {
       modified={loaded && enabled}
       onReset={() => void save(false)}
       feedback={
-        pending && (isSaving || enabled === undefined) ? (
-          <SettingsFeedback state="loading">
-            {isSaving ? t("Saving…") : t("Loading…")}
-          </SettingsFeedback>
-        ) : error ? (
+        error ? (
           <SettingsFeedback
             state="error"
             details={error}
@@ -128,12 +126,23 @@ export function ExactGitRewindSetting() {
         ) : undefined
       }
     >
-      <Toggle
-        label={t("Exact Git rewind")}
-        on={enabled ?? false}
-        disabled={pending || !loaded}
-        onChange={save}
-      />
+      {pending && enabled === undefined ? (
+        <Skeleton inline width="2.25rem" label={t("Loading…")} />
+      ) : (
+        <span className="inline-flex items-center gap-2">
+          {pending && isSaving ? (
+            <LoadingText as="span" size="caption" tone="secondary">
+              {t("Saving…")}
+            </LoadingText>
+          ) : null}
+          <Toggle
+            label={t("Exact Git rewind")}
+            on={enabled ?? false}
+            disabled={pending || !loaded}
+            onChange={save}
+          />
+        </span>
+      )}
     </Row>
   );
 }

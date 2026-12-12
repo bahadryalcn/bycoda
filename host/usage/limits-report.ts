@@ -73,10 +73,8 @@ export type UsageLimitsReport = {
 
 export type LimitsDeps = {
   environmentId: string;
-  /** `opencode` and `antigravity` are single synthetic accounts, listed only while connected. */
-  accounts: () => Promise<
-    HostProviderAccountCatalog & { opencode?: Account[]; antigravity?: Account[] }
-  >;
+  /** OpenCode exposes one synthetic account while connected. */
+  accounts: () => Promise<HostProviderAccountCatalog & { opencode?: Account[] }>;
   fetchAccount: (provider: QuotaSource, accountId: string) => Promise<LimitsFetch>;
   now?: () => number;
 };

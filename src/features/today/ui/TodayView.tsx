@@ -16,7 +16,7 @@ import { BarChart, DonutChart, type BarChartDatum } from "../../../shared/ui/Cha
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { RefreshCw } from "../../../shared/ui/icons";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { SortableDataTable } from "../../../shared/ui/SortableDataTable";
@@ -61,7 +61,12 @@ function Stat({
   return (
     <Surface variant="page" padding="md">
       <div className={styles.stat}>
-        <Text size="caption" tone="secondary" leading="inherit" className="flex items-center gap-1">
+        <Text
+          size="caption"
+          tone="secondary"
+          leading="inherit"
+          className="flex min-h-(--ui-control-height-sm) items-center gap-1"
+        >
           {label}
           {info ? <InfoPopover label={label}>{info}</InfoPopover> : null}
         </Text>
@@ -166,7 +171,27 @@ export function TodayView() {
         </Alert>
       ) : null}
       {!data ? (
-        <LoadingText>{t("Loading activity")}</LoadingText>
+        <Skeleton
+          label={t("Loading activity")}
+          placeholder={
+            <div className={styles.body}>
+              <div className={styles.stats}>
+                {Array.from({ length: 4 }, (_, index) => (
+                  <Surface key={index} variant="page" padding="md">
+                    <div className={styles.stat}>
+                      <SkeletonBar width="60%" />
+                      <SkeletonBar width="40%" height="1.5rem" />
+                    </div>
+                  </Surface>
+                ))}
+              </div>
+              <div className={styles.charts}>
+                <SkeletonBar height="120px" />
+                <SkeletonBar height="120px" />
+              </div>
+            </div>
+          }
+        />
       ) : empty ? (
         <>
           <div className={styles.stats}>{activeStat}</div>
@@ -203,7 +228,11 @@ export function TodayView() {
               />
             </div>
             <ActivitySources overview={overview} />
-            <TodayCharts data={data} activity={activity ? activityBars(activity) : null} />
+            <TodayCharts
+              data={data}
+              activity={activity ? activityBars(activity) : null}
+              activityFailed={activityFailed}
+            />
             <ProjectTable data={data} />
           </div>
         </Motion>
@@ -226,7 +255,15 @@ export function TodayView() {
 const todayLabel = (label: string) => (label === "Unknown folder" ? t("Unknown folder") : label);
 
 /** Run time by project as a ring; run time by day (week) or active minutes of the last 7 days. */
-function TodayCharts({ data, activity }: { data: TodayData; activity: BarChartDatum[] | null }) {
+function TodayCharts({
+  data,
+  activity,
+  activityFailed,
+}: {
+  data: TodayData;
+  activity: BarChartDatum[] | null;
+  activityFailed: boolean;
+}) {
   const projects = data.projects
     .filter((project) => project.runMs > 0)
     .map((project) => ({
@@ -269,6 +306,7 @@ function TodayCharts({ data, activity }: { data: TodayData; activity: BarChartDa
         <div className={styles.chart}>
           <TodayBars
             bars={bars}
+            failed={!week && activityFailed}
             agentPeriod={
               week ? range(new Date(data.window.start), new Date(data.window.end)) : undefined
             }
@@ -280,7 +318,15 @@ function TodayCharts({ data, activity }: { data: TodayData; activity: BarChartDa
 }
 
 /** Keep the active-time history visible even before this computer has agent runs. */
-function TodayBars({ bars, agentPeriod }: { bars: BarChartDatum[] | null; agentPeriod?: string }) {
+function TodayBars({
+  bars,
+  agentPeriod,
+  failed,
+}: {
+  bars: BarChartDatum[] | null;
+  agentPeriod?: string;
+  failed: boolean;
+}) {
   return (
     <>
       <SectionLabel>
@@ -296,8 +342,13 @@ function TodayBars({ bars, agentPeriod }: { bars: BarChartDatum[] | null; agentP
           formatValue={formatActiveMinutes}
           height={120}
         />
+      ) : failed || bars ? (
+        <EmptyState
+          size="inline"
+          description={failed ? t("Active time is unavailable right now.") : t("No activity yet")}
+        />
       ) : (
-        <LoadingText>{t("Loading active time")}</LoadingText>
+        <Skeleton label={t("Loading active time")} placeholder={<SkeletonBar height="120px" />} />
       )}
     </>
   );

@@ -12,6 +12,7 @@ import { CopyButton } from "../../../shared/ui/CopyButton";
 import { DiffStat } from "../../../shared/ui/DiffStat";
 import { Heading } from "../../../shared/ui/Heading";
 import { ExternalLink, GitCompare, Terminal } from "../../../shared/ui/icons";
+import { SkeletonBar } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import { playCue } from "../../settings/public/sounds";
@@ -79,7 +80,7 @@ export function PrHeader({
             disabledReason={t("No link available")}
             onClick={() => openUrlSafely(url)}
           >
-            <ExternalLink className="icon-xs" strokeWidth={1.5} />
+            <ExternalLink className="icon-sm" strokeWidth={1.5} />
           </Button>
         </Text>
         {state ? (
@@ -97,6 +98,13 @@ export function PrHeader({
       <Heading size="section" level={2} lines={3} className="break-words">
         {title}
       </Heading>
+      {!detail ? (
+        // Holds the author, branch and size lines until the read arrives, so the tabs below never move.
+        <div className="flex min-w-0 flex-col gap-2 py-1" aria-hidden="true" data-pr-header-pending>
+          <SkeletonBar width="30%" />
+          <SkeletonBar width="46%" />
+        </div>
+      ) : null}
       {detail ? (
         <Text
           as="div"
@@ -136,7 +144,7 @@ export function PrHeader({
                 iconOnly
                 type="button"
                 className="shrink-0"
-                icon={<Terminal className="icon-xs" strokeWidth={1.5} />}
+                icon={<Terminal className="icon-sm" strokeWidth={1.5} />}
                 label={t("Copy command")}
                 tooltip={checkout}
                 resetKeys={[checkout]}

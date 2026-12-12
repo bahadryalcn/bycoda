@@ -411,4 +411,17 @@ describe("path relations", () => {
     expect(rebasePath("c:/USERS/me/App/src/a.ts", "C:/Users/ME/app", "D:/x")).toBe("D:/x/src/a.ts");
     expect(displayPath("c:/USERS/me/App/src/a.ts", "C:/Users/ME/app")).toBe("src/a.ts");
   });
+
+  it("strips file-URI leading slashes on Windows drive paths in displayPath", () => {
+    expect(
+      displayPath(
+        "/G:/Projects/my_projects/monocode/SPEC.md",
+        "G:\\Projects\\my_projects\\monocode",
+      ),
+    ).toBe("SPEC.md");
+    expect(displayPath("/G:/other/SPEC.md", "G:\\Projects\\my_projects\\monocode")).toBe(
+      "G:/other/SPEC.md",
+    );
+    expect(displayPath("remote://PC//G:/repo/README.md", "remote://PC/G:/repo")).toBe("README.md");
+  });
 });

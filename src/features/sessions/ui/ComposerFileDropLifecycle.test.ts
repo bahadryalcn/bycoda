@@ -162,8 +162,10 @@ afterEach(() => {
 });
 
 describe("Composer Explorer file drops", () => {
-  it("attaches a file from the pointer-driven Explorer drag", async () => {
-    await render();
+  it("attaches a file from an Explorer drag over the transcript", async () => {
+    await render({ paneDrop: true });
+    setDropRect(0, 350, 500, 500);
+    setDropRect(0, 0, 500, 500, container.querySelector<HTMLElement>("[data-session-drop]")!);
 
     act(() =>
       window.dispatchEvent(
@@ -206,15 +208,37 @@ describe("Composer Explorer file drops", () => {
 });
 
 describe("Composer image drops", () => {
-  it("does not attach a file dropped on the transcript background", async () => {
-    await render();
+  it("attaches once across the chat pane and releases ownership when disabled", async () => {
+    await render({ paneDrop: true });
     setDropRect(0, 350, 500, 500);
     const session = container.querySelector<HTMLElement>("[data-session-drop]")!;
+    setDropRect(0, 0, 500, 500, session);
     act(() => domDrag(session, "dragover"));
+    expect(session.dataset.dropIndicator).toBe("inside");
+    expect(session.hasAttribute("data-external-drop-owner")).toBe(true);
     await nativeDrop(["/Downloads/report.pdf"], 100, 100);
-    expect(invoke).not.toHaveBeenCalledWith("inspect_paths", expect.anything());
-    expect(attachmentCount()).toBe(0);
+    expect(attachmentCount()).toBe(1);
     expect(dropBadge()).toBeNull();
+    await render({ paneDrop: true, disabled: true });
+    expect(session.hasAttribute("data-external-drop-owner")).toBe(false);
+  });
+
+  it("leaves nested drop targets and standalone question forms to their owners", async () => {
+    await render({ paneDrop: true });
+    const session = container.querySelector<HTMLElement>("[data-session-drop]")!;
+    for (const attribute of [
+      "data-question-form",
+      "data-external-drop-owner",
+      "data-composer-box",
+      "data-session-drop",
+    ]) {
+      const other = document.createElement("div");
+      other.setAttribute(attribute, "");
+      session.append(other);
+      expect(domDrag(other, "dragover").defaultPrevented).toBe(false);
+      expect(dropBadge()).toBeNull();
+      other.remove();
+    }
   });
   it("accepts drops after a disabled composer becomes ready", async () => {
     await render({ disabled: true });
@@ -256,23 +280,27 @@ describe("Composer image drops", () => {
             "div",
             {},
             [0, 1, 2, 3].map((index) =>
-              composer({
-                key: index,
-                enabled: Math.floor(index / 2) === active,
-                focused: index === 2,
-              }),
+              createElement(
+                "div",
+                { key: index, "data-session-drop": String(index) },
+                composer({
+                  paneDrop: true,
+                  enabled: Math.floor(index / 2) === active,
+                  focused: index === 2,
+                }),
+              ),
             ),
           ),
         );
       });
-      const boxes = Array.from(container.querySelectorAll<HTMLElement>("[data-composer-box]"));
-      boxes.forEach((box, index) =>
+      const panes = Array.from(container.querySelectorAll<HTMLElement>("[data-session-drop]"));
+      panes.forEach((box, index) =>
         setDropRect((index % 2) * 400, 0, (index % 2) * 400 + 399, 500, box),
       );
-      return boxes;
+      return panes;
     };
     await setPair(0);
-    const boxes = await setPair(1);
+    const panes = await setPair(1);
     expect(listen).toHaveBeenCalledTimes(1);
     expect(handlers.size).toBe(1);
     for (const receive of handlers) {
@@ -285,15 +313,15 @@ describe("Composer image drops", () => {
       });
       receive({ payload: { type: "over", position: { x: 100, y: 100 } } as DragDropEvent });
     }
-    expect(boxes[2].dataset.dropIndicator).toBe("inside");
+    expect(panes[2].dataset.dropIndicator).toBe("inside");
     expect(dropBadge()).toBe("Attach 1 file");
     await nativeDrop(["/project/report.pdf"], 550, 100);
     expect(attachmentCount()).toBe(1);
-    expect(boxes[3].querySelector("[data-attachment-chip]")).not.toBeNull();
+    expect(panes[3].querySelector("[data-attachment-chip]")).not.toBeNull();
     expect(invoke.mock.calls.filter(([command]) => command === "inspect_paths")).toHaveLength(1);
     await setPair(0);
     await nativeDrop(["/project/other.pdf"], 120, 100);
-    expect(boxes[0].querySelector("[data-attachment-chip]")).not.toBeNull();
+    expect(panes[0].querySelector("[data-attachment-chip]")).not.toBeNull();
     expect(listen).toHaveBeenCalledTimes(1);
   });
 

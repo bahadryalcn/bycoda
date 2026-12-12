@@ -39,6 +39,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Search,
   Terminal,
   Wrench,
 } from "../../../shared/ui/icons";
@@ -256,6 +257,7 @@ function ProjectQuickActionsFor({
             kind: "item" as const,
             id: "loading",
             label: t("Finding installed editors…"),
+            icon: <Search className="icon-sm" strokeWidth={1.5} />,
             disabled: true,
           },
         ]
@@ -265,7 +267,7 @@ function ProjectQuickActionsFor({
       kind: "item",
       id: "folder",
       label: IS_MAC ? t("Finder") : t("File Explorer"),
-      icon: <FolderOpen tone="warning" className="icon-sm" />,
+      icon: <FolderOpen tone="warning" className="icon-sm" strokeWidth={1.5} />,
     },
   ];
   const actionItems: ExplorerMenuItem[] = [
@@ -278,7 +280,7 @@ function ProjectQuickActionsFor({
         label: action.name,
         description: action.command || action.url,
         shortcut: action.shortcut ? quickComposerShortcutLabel(action.shortcut) : undefined,
-        icon: <Icon className="icon-sm" />,
+        icon: <Icon className="icon-sm" strokeWidth={1.5} />,
         disabled: Boolean(action.command.trim() && !action.devServer && !onRun),
       };
     }),
@@ -287,7 +289,7 @@ function ProjectQuickActionsFor({
       kind: "item",
       id: "add",
       label: t("Add action…"),
-      icon: <Plus className="icon-sm" />,
+      icon: <Plus className="icon-sm" strokeWidth={1.5} />,
     },
     ...(actions.length
       ? [
@@ -295,12 +297,16 @@ function ProjectQuickActionsFor({
             kind: "item" as const,
             id: "edit-menu",
             label: t("Edit action"),
-            icon: <Pencil className="icon-sm" />,
-            submenu: actions.map((action) => ({
-              kind: "item" as const,
-              id: `edit:${action.id}`,
-              label: action.name,
-            })),
+            icon: <Pencil className="icon-sm" strokeWidth={1.5} />,
+            submenu: actions.map((action) => {
+              const Icon = ICONS[action.icon];
+              return {
+                kind: "item" as const,
+                id: `edit:${action.id}`,
+                label: action.name,
+                icon: <Icon className="icon-sm" strokeWidth={1.5} />,
+              };
+            }),
           },
         ]
       : []),
@@ -308,7 +314,11 @@ function ProjectQuickActionsFor({
   const selected = actions[0];
   const SelectedIcon = selected ? ICONS[selected.icon] : Play;
   const actionsLabel = selected ? t("Project actions") : t("Add action…");
-  const actionsIcon = selected ? <CheckList className="icon-sm" /> : <Plus className="icon-sm" />;
+  const actionsIcon = selected ? (
+    <CheckList className="icon-sm" strokeWidth={1.5} />
+  ) : (
+    <Plus className="icon-sm" strokeWidth={1.5} />
+  );
   const openActions = (anchor: HTMLElement) => {
     if (selected) setMenu({ kind: "actions", anchor });
     else {
@@ -329,7 +339,7 @@ function ProjectQuickActionsFor({
             ariaLabel: t("Run {p0}", { p0: selected.name }),
             // The name is the visible label; the tooltip adds only what it runs.
             tooltip: selected.command || selected.url,
-            icon: <SelectedIcon className="icon-sm" />,
+            icon: <SelectedIcon className="icon-md" strokeWidth={1.5} />,
             disabled:
               Boolean(selected.command.trim() && !selected.devServer && !onRun) ||
               !!launch?.pending,
@@ -390,7 +400,7 @@ function ProjectQuickActionsFor({
             kind: "item" as const,
             id: "menu:open",
             label: t("Open project in"),
-            icon: <FolderOpen className="icon-sm" />,
+            icon: <FolderOpen className="icon-sm" strokeWidth={1.5} />,
           },
         ]
       : []),
@@ -431,7 +441,7 @@ function ProjectQuickActionsFor({
             kind: "item" as const,
             id: "menu:open",
             label: t("Open project in"),
-            icon: <FolderOpen className="icon-sm" />,
+            icon: <FolderOpen className="icon-sm" strokeWidth={1.5} />,
           },
         ]
       : []),

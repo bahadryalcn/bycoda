@@ -257,6 +257,10 @@ const roadmapMessages: ThreadMessage[] = [
     author: "Priya Raman",
     authorAddress: "priya.raman@example.com",
     body: "Attached the final deck. Can you confirm the timeline before Friday?",
+    emailContent: {
+      html: "<p>Attached the final deck. Can you confirm the timeline before Friday?</p>",
+      inlineImages: [],
+    },
     at: minutes(4),
     outbound: false,
     attachments: [{ name: "Q4-roadmap-review-final-v3-with-appendix.pdf", size: 2_516_582 }],

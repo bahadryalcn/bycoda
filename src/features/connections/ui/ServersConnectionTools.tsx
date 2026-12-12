@@ -22,7 +22,6 @@ import { sshProxyEndpointText } from "./sshProxyEndpointText";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { ServerForwards } from "./ServerForwards";
 import { ServerActivity } from "./ServerActivity";
-import { ServerOrganization } from "./ServerOrganization";
 import { errorText } from "../../../shared/lib/errors";
 import { sanitizeConnectionError } from "../model/remoteConnection";
 
@@ -77,7 +76,7 @@ export function ServersConnectionTools({
     { value: "connection", label: t("Connection") },
     ...(canAssignKey ? [{ value: "forwards", label: t("Port forwarding") }] : []),
     { value: "automation", label: t("Automation") },
-    { value: "settings", label: t("Organization") },
+    { value: "settings", label: t("Settings") },
     { value: "activity", label: t("Activity") },
   ];
   const act = async (callback: () => Promise<void>) => {
@@ -268,7 +267,6 @@ export function ServersConnectionTools({
                 {t("SSH settings")}
               </Button>
             </div>
-            <ServerOrganization key={server.id} server={server} servers={servers} expanded />
           </TabPanel>
           <TabPanel value="activity" keepMounted>
             <ServerActivity key={server.id} server={server} expanded />

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../../shared/ui/Text";
 import { Toast } from "../../../../../shared/ui/ToastRegion";
 import { closeAiStudio, openAiStudio, useAiStudio } from "../../../model/aiStudio";
@@ -30,7 +30,7 @@ export function AppearanceStudioHost() {
   useEffect(() => recoverAppearanceJobs(), []);
   if (!target) return <GenerationToast />;
   return (
-    <Suspense fallback={<LoadingText />}>
+    <Suspense fallback={<SkeletonList rows={4} framed heading lines={2} label={t("Loading…")} />}>
       <Studio
         target={target}
         onClose={() => {

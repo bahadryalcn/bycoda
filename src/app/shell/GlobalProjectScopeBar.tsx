@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useFormat, useT } from "../../shared/i18n";
 import { Button } from "../../shared/ui/Button";
 import { DropdownMenu, type DropdownMenuItem } from "../../shared/ui/DropdownMenu";
+import { Text } from "../../shared/ui/Text";
 import { ChevronsUpDown, Folder, StandaloneChat, X } from "../../shared/ui/icons";
 import { PROJECTLESS_GROUP_KEY } from "../../features/sessions/model/globalSessionSections";
 import { SessionProjectIcon } from "../../features/projects/ui/useSessionProjectAppearance";
@@ -16,7 +17,7 @@ export type GlobalScopeProject = {
 };
 
 /**
- * Compact project-scope filter bar for All sessions: lets the owner focus on one or several
+ * Compact project-scope filter control for All sessions: lets the owner focus on one or several
  * projects without leaving the All sessions inbox, and reveals an active session's project if
  * it lies outside the chosen scope.
  */
@@ -26,6 +27,7 @@ export function GlobalProjectScopeBar({
   scopedProjects,
   hiddenActiveProject,
   onChange,
+  inline = false,
 }: {
   projects: readonly GlobalScopeProject[];
   hasProjectless: boolean;
@@ -33,6 +35,8 @@ export function GlobalProjectScopeBar({
   /** Set when the currently active conversation belongs to a project excluded by the scope. */
   hiddenActiveProject: { key: string; label: string } | null;
   onChange: (next: string[]) => void;
+  /** Renders flush inside a filter row (SidebarViewPopover) without standalone bar padding. */
+  inline?: boolean;
 }) {
   const t = useT();
   const format = useFormat();
@@ -75,6 +79,7 @@ export function GlobalProjectScopeBar({
       kind: "item",
       id: "__all__",
       label: t("All projects"),
+      icon: <Folder className="icon-sm" strokeWidth={1.5} />,
       checked: activeCount === 0,
       selectionRole: "radio",
     },
@@ -92,7 +97,7 @@ export function GlobalProjectScopeBar({
             kind: "item" as const,
             id: `project:${PROJECTLESS_GROUP_KEY}`,
             label: t("Standalone chats"),
-            icon: <StandaloneChat className="icon-xs shrink-0" strokeWidth={1.5} />,
+            icon: <StandaloneChat className="icon-sm shrink-0" strokeWidth={1.5} />,
             checked: includesProjectless,
           },
         ]
@@ -102,25 +107,35 @@ export function GlobalProjectScopeBar({
   return (
     <div
       data-global-project-scope=""
-      className="flex shrink-0 items-center gap-1 px-2 pt-1.5 pb-0.5"
+      className={
+        inline
+          ? "inline-flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1"
+          : "flex shrink-0 items-center gap-1 px-2 pt-1.5 pb-0.5"
+      }
     >
       <Button
-        variant="chip"
+        variant={inline ? "outline" : "chip"}
+        tone={inline && activeCount > 0 ? "accent" : "neutral"}
         size="xs"
+        motion="none"
         selected={activeCount > 0}
         startIcon={startIcon}
         endIcon={<ChevronsUpDown className="icon-xs shrink-0" strokeWidth={1.5} />}
         aria-haspopup="menu"
         aria-expanded={anchor !== null}
         aria-label={t("Filter by project")}
+        className="max-w-full"
         onClick={(event) => setAnchor((current) => (current ? null : event.currentTarget))}
       >
-        {triggerLabel}
+        <Text as="span" size="inherit" tone="inherit" truncate>
+          {triggerLabel}
+        </Text>
       </Button>
       {activeCount > 0 ? (
         <Button
           variant="ghost"
           size="xs"
+          motion="none"
           iconOnly
           label={t("All projects")}
           onClick={() => onChange([])}
@@ -132,7 +147,8 @@ export function GlobalProjectScopeBar({
         <Button
           variant="ghost"
           size="xs"
-          className="ms-auto min-w-0"
+          motion="none"
+          className={inline ? "min-w-0" : "ms-auto min-w-0"}
           onClick={() => onChange([...scopedProjects, hiddenActiveProject.key])}
         >
           {t("Include {p0}", { p0: hiddenActiveProject.label })}
@@ -144,6 +160,7 @@ export function GlobalProjectScopeBar({
           label={t("Filter by project")}
           items={items}
           size="sm"
+          align={inline ? "end" : "start"}
           closeOnSelect={false}
           onPick={(id) => {
             if (id === "__all__") {

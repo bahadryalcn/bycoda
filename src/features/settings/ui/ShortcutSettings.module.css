@@ -21,17 +21,17 @@
   max-inline-size: 24rem;
 }
 
-.summary {
-  margin-inline-start: auto;
-  white-space: nowrap;
+.category {
+  flex: 0 1 11rem;
+  min-inline-size: 8rem;
 }
 
-.activeFilters {
-  display: flex;
-  flex-wrap: wrap;
+.summary {
+  display: inline-flex;
   align-items: center;
-  gap: 4px 8px;
-  overflow-wrap: anywhere;
+  gap: 4px;
+  margin-inline-start: auto;
+  white-space: nowrap;
 }
 
 .list {
@@ -46,8 +46,8 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-  flex: 1 1 18rem;
-  inline-size: 18rem;
+  flex: 1 1 13rem;
+  inline-size: 13rem;
   min-inline-size: 0;
   max-inline-size: 100%;
   padding: 2px;
@@ -85,19 +85,4 @@
   flex: 0 0 28px;
   inline-size: 28px;
   block-size: 28px;
-}
-.context {
-  display: block;
-  max-inline-size: 100%;
-  overflow: clip;
-  white-space: nowrap;
-}
-.modified {
-  display: inline-block;
-  margin-inline-start: 8px;
-}
-
-.filterStack {
-  display: grid;
-  gap: 12px;
 }

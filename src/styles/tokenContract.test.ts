@@ -134,10 +134,12 @@ describe("pure dark floating role (SU-07)", () => {
   const { ink, ground, selected } = themes.dark;
   const floating = mix(ground, ink, floatingPure);
 
-  it("sits at or above the composer and card steps it floats over", () => {
-    expect(floatingPure).toBeGreaterThanOrEqual(composerPure);
+  // Owner 2026-12-11: the floating step is a calm, theme-tinted lift instead of the old gray slab
+  // above the composer; it still clears the card step and reads off the pure ground on its own.
+  it("sits above the card step and stays visible on the pure ground", () => {
     expect(floatingPure).toBeGreaterThan(cardPure);
-    expect(floatingPure).toBeGreaterThan(selected);
+    expect(floatingPure).toBeLessThan(composerPure);
+    expect(floatingPure).toBeLessThan(selected);
     expect(ratio(floating, ground)).toBeGreaterThanOrEqual(1.1);
   });
 });

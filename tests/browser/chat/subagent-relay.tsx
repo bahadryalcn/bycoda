@@ -221,6 +221,17 @@ function unstarted(id: string, name = "Subagent"): Block {
 function Fixture() {
   const params = new URLSearchParams(location.search);
   const statusColors = params.has("status-colors");
+  const completed = params.has("completed-history")
+    ? Array.from({ length: 5 }, (_, index) => ({
+        blockId: `delegated:done-${index}`,
+        sessionId: `done-${index}`,
+        harness: "codex" as const,
+        name: `Review ${index + 1}`,
+        kind: "agent" as const,
+        status: "done" as const,
+        detail: "",
+      }))
+    : undefined;
   const theme = params.get("theme");
   useEffect(() => {
     if (theme) document.documentElement.classList.toggle("theme-light", theme === "light");
@@ -337,7 +348,7 @@ function Fixture() {
             <ActivityDock
               sessionId="subagent-status-colors"
               harness="codex"
-              blocks={params.has("silent-overflow") ? [statusBlocks[0]] : statusBlocks}
+              blocks={completed ? [statusBlocks[0]] : statusBlocks}
               busy
               pendingQuestion={false}
               // `figures`: the provider reports sixteen subagents and four commands, most of them
@@ -348,19 +359,7 @@ function Fixture() {
                   : undefined
               }
               backgroundAgents={params.has("figures") ? 16 : undefined}
-              sessionSubagents={
-                params.has("silent-overflow")
-                  ? Array.from({ length: 38 }, (_, index) => ({
-                      blockId: `delegated:done-${index}`,
-                      sessionId: `done-${index}`,
-                      harness: (["claude", "codex", "opencode"] as const)[index % 3],
-                      name: `Completed ${index + 1}`,
-                      kind: "agent" as const,
-                      status: "done" as const,
-                      detail: "",
-                    }))
-                  : undefined
-              }
+              sessionSubagents={completed}
               delegatedAgents={
                 params.has("asks")
                   ? [
@@ -374,12 +373,12 @@ function Fixture() {
                         detail: "",
                       },
                     ]
-                  : undefined
+                  : completed?.slice(0, 3)
               }
               visible
               atEnd
               onOpenAgent={(entry) => sheet.open(entry.blockId)}
-              onStopAll={params.has("silent-overflow") ? undefined : async () => {}}
+              onStopAll={completed ? undefined : async () => {}}
             />
           </div>
         </div>

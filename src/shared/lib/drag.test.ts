@@ -41,6 +41,20 @@ describe("drop feedback badge", () => {
     expect(first.getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("moves one hint between a pane and pointer targets", () => {
+    const pane = row();
+    setDropFeedback("move", pointer, "Attach files", undefined, pane);
+    const badge = hint()!;
+    expect(badge.parentElement).toBe(pane);
+    expect(badge.hasAttribute("data-centered")).toBe(true);
+    expect(badge.style.left).toBe("50%");
+    setDropFeedback("move", pointer, "Move file");
+    expect(hint()).toBe(badge);
+    expect(badge.parentElement).toBe(document.body);
+    expect(badge.hasAttribute("data-centered")).toBe(false);
+    expect(badge.style.left).not.toBe("50%");
+  });
+
   it("uses a neutral blocked state with a default reason", () => {
     setDropFeedback("blocked", pointer);
     expect(hint()!.dataset.action).toBe("blocked");

@@ -416,7 +416,7 @@ export function ApprovalToasts({
                   type="button"
                   onClick={() => markNotificationsSeen()}
                 >
-                  <CheckCheck aria-hidden className="icon-sm" />
+                  <CheckCheck aria-hidden className="icon-sm" strokeWidth={1.5} />
                 </Button>
               ) : null}
               <Button
@@ -426,9 +426,9 @@ export function ApprovalToasts({
                 aria-pressed={popupsEnabled}
                 startIcon={
                   popupsEnabled ? (
-                    <Bell aria-hidden className="icon-sm" />
+                    <Bell aria-hidden className="icon-sm" strokeWidth={1.5} />
                   ) : (
-                    <BellOff aria-hidden className="icon-sm" />
+                    <BellOff aria-hidden className="icon-sm" strokeWidth={1.5} />
                   )
                 }
                 onClick={() => {
@@ -452,7 +452,7 @@ export function ApprovalToasts({
                   type="button"
                   onClick={dismissAll}
                 >
-                  <CircleX aria-hidden className="icon-sm" />
+                  <CircleX aria-hidden className="icon-sm" strokeWidth={1.5} />
                 </Button>
               ) : null}
               {history.length > 0 || confirmingClear ? (
@@ -467,7 +467,7 @@ export function ApprovalToasts({
                   aria-expanded={confirmingClear}
                   onClick={() => setConfirmingClear((open) => !open)}
                 >
-                  <Trash2 aria-hidden className="icon-sm" />
+                  <Trash2 aria-hidden className="icon-sm" strokeWidth={1.5} />
                 </Button>
               ) : null}
               {onOpenSettings ? (
@@ -482,7 +482,7 @@ export function ApprovalToasts({
                     onOpenSettings();
                   }}
                 >
-                  <Settings aria-hidden className="icon-sm" />
+                  <Settings aria-hidden className="icon-sm" strokeWidth={1.5} />
                 </Button>
               ) : null}
             </ButtonGroup>
@@ -587,7 +587,7 @@ export function ApprovalToasts({
               <LockedNotice onDismiss={() => dismiss("locked")} />
             ) : null}
             {eligible.length > MAX_POPUPS ? (
-              <Button variant="ghost" type="button" onClick={openPanel}>
+              <Button variant="ghost" size="sm" type="button" onClick={openPanel}>
                 {t("View all pending requests ({p0})", { p0: count })}
               </Button>
             ) : null}

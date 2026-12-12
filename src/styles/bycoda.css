@@ -201,6 +201,40 @@ html [data-composer-box][data-ui-focus-group] {
   backdrop-filter: var(--ui-chat-glass-filter, none);
 }
 
+/* Unified frosted bottom strip: joins the workspace chips onto the composer card so transcript text
+   scrolling behind the composer never bleeds through and obscures the chips. */
+html
+  [data-composer]:not([data-composer-reading])
+  [data-composer-box][data-ui-focus-group]:has(+ [data-composer-secondary]),
+html
+  [data-composer][data-composer-reading]
+  [data-composer-box][data-ui-focus-group]:has(
+    + [data-composer-secondary][data-composer-attention]
+  ) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+  border-block-end-color: var(--ui-pane-border);
+}
+
+html [data-composer-secondary] {
+  position: relative;
+  z-index: var(--layer-pane-sheet);
+  border: 1px solid var(--ui-composer-border);
+  border-block-start: 0;
+  border-end-start-radius: var(--ui-radius-popup);
+  border-end-end-radius: var(--ui-radius-popup);
+  background: var(--ui-chat-glass-fill, var(--ui-composer-surface));
+  box-shadow: var(--ui-composer-shadow);
+  -webkit-backdrop-filter: var(--ui-chat-glass-filter, none);
+  backdrop-filter: var(--ui-chat-glass-filter, none);
+}
+html
+  [data-composer][data-composer-reading]
+  [data-composer-secondary]:not([data-composer-attention]) {
+  border-width: 0;
+  box-shadow: none;
+}
+
 /* Operation boundaries retain their meaning independently of ordinary focus. */
 html [data-composer-box][data-composer-editing] {
   border-color: var(--ui-tone-accent-border);
@@ -276,7 +310,9 @@ html.theme-light .project-sigil {
 }
 /* Settings sits at the rail's bottom edge, below the update and repository footers. */
 .bycoda-rail-tools--footer {
-  padding-block: 2px 8px;
+  /* SidebarAccountFooter owns the same vertical inset as the Changes dock. */
+  padding-block: 0;
+  border-block-start: 1px solid var(--ui-pane-border);
   margin-block-end: 0;
 }
 /* Activity has its own space below the project ledger. */
@@ -309,10 +345,7 @@ html.theme-light .project-sigil {
 .bycoda-workspace-tabs .workspace-tab {
   container: workspace-tab / inline-size;
 }
-/* The same icon at every width keeps the tabs recognisable; only what sits beside it steps
-   down: icon + label + churn + badge, then icon + label + badge, then icon + badge, then
-   icon + a presence dot. The label is dropped before it could need an ellipsis, and every
-   tab steps together (the steps follow the bar, not each tab). */
+/* Full tabs show icons and names. The default width keeps names, the minimum keeps icons. */
 .workspace-tab-icon {
   display: block;
   flex: none;
@@ -329,19 +362,13 @@ html.theme-light .project-sigil {
 .workspace-tab-stats {
   display: none;
 }
-/* Tabs with a count need room for icon + label + badge; plain tabs only icon + label. */
-@container workspace-tabs (inline-size < 236px) {
+@container workspace-tabs (inline-size < 13.5rem) {
   .workspace-tab-content {
     display: none;
   }
 }
-@container workspace-tabs (inline-size < 340px) {
-  .bycoda-workspace-tabs:has([data-workspace-tab-counted]) .workspace-tab-content {
-    display: none;
-  }
-}
 /* Narrowest: the count becomes a dot that only says "there is something here". */
-@container workspace-tabs (inline-size < 190px) {
+@container workspace-tabs (inline-size < 190px) or (13.5rem <= inline-size < 260px) {
   .workspace-tab-badge {
     display: none;
   }
@@ -359,6 +386,21 @@ html.theme-light .project-sigil {
 @container workspace-tab (inline-size < 192px) {
   [data-workspace-tab-churn] .workspace-tab-content {
     display: none;
+  }
+}
+@container workspace-tabs (13.5rem <= inline-size < 340px) {
+  .workspace-tab-icon,
+  .workspace-tab-stats {
+    display: none;
+  }
+  .workspace-tab [role="tab"] .workspace-tab-content {
+    display: flex;
+    flex: 0 1 auto;
+  }
+  .workspace-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: var(--ui-font-caption);
   }
 }
 /* When the caption is visible, keep it whole and let long totals scroll. */
@@ -418,17 +460,16 @@ html.theme-light .project-sigil {
   }
 }
 .bycoda-rail-tools > button {
-  height: 28px;
-  min-height: 28px;
+  min-block-size: var(--ui-control-height-compact);
   gap: 8px;
   padding-inline: 8px;
 }
 .bycoda-rail-tools > button > svg {
-  width: 14px;
-  height: 14px;
+  width: var(--ui-icon-md);
+  height: var(--ui-icon-md);
 }
 .bycoda-rail-tools > button > span {
-  font-size: 12px;
+  font-size: var(--ui-font-secondary);
 }
 html.theme-light {
   --glass-blur: var(--user-glass-blur, 8px);

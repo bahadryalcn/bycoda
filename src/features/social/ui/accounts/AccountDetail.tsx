@@ -12,8 +12,11 @@ import {
   Globe,
   MessageSquare,
   MoreHorizontal,
+  Pause,
+  Play,
   Shield,
   SlidersHorizontal,
+  Trash2,
 } from "../../../../shared/ui/icons";
 import { PlatformMark } from "../common/PlatformIcon";
 import type { SocialAccount, SocialSnapshot } from "../../model/social";
@@ -135,12 +138,18 @@ export function AccountDetail({
       kind: "item",
       id: "pause",
       label: account.paused ? t("Resume account") : t("Pause account"),
+      icon: account.paused ? (
+        <Play className="icon-sm" aria-hidden />
+      ) : (
+        <Pause className="icon-sm" aria-hidden />
+      ),
       disabled: disabled || is("pause"),
     },
     {
       kind: "item",
       id: "remove",
       label: t("Remove connection"),
+      icon: <Trash2 className="icon-sm" aria-hidden />,
       danger: true,
       disabled: disabled || !account.connected,
     },

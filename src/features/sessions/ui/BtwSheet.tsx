@@ -571,12 +571,13 @@ export function BtwSheet({
         btw.canStartDraft ? (
           <Button
             iconOnly
+            size="sm"
             label={t("New side question")}
             variant="ghost"
             type="button"
             onClick={btw.startDraft}
           >
-            <Plus className="icon-sm" strokeWidth={1.5} />
+            <Plus className="icon-sm" strokeWidth={1.5} aria-hidden />
           </Button>
         ) : null
       }
@@ -611,7 +612,7 @@ export function BtwSheet({
                     type="button"
                     onClick={() => btw.closeTab(tab)}
                   >
-                    <X className="icon-xs" strokeWidth={1.5} />
+                    <X className="icon-xs" strokeWidth={1.5} aria-hidden />
                   </InlineAction>
                 </ActionHost>
               );
@@ -637,7 +638,7 @@ export function BtwSheet({
         />
       </div>
       {persisted?.status === "error" ? (
-        <div className="shrink-0 px-5 pb-3">
+        <div className="shrink-0 px-4 pb-3">
           <InlineError retry={{ onRetry: btw.retry, label: t("Retry") }}>
             {presentBtwThreadErrorWith(persisted, HARNESS_TITLE[harness], t)}
           </InlineError>
@@ -645,7 +646,7 @@ export function BtwSheet({
       ) : null}
 
       {/* Keep the same inset as the docked composer. */}
-      <div className="shrink-0 p-1.5 pt-0">
+      <div className="shrink-0 px-1.5 pb-1.5">
         {activeTabId ? (
           <Composer
             key={`${activeTabId}:${btw.seed.key}`}

@@ -53,6 +53,9 @@ vi.mock("../../account", () => ({
 }));
 vi.mock("../../../shared/ui/Modal", () => ({
   Modal: ({ children }: { children: unknown }) => children,
+  ModalFooter: ({ children }: { children: unknown }) => children,
+  ModalActions: ({ start, children }: { start?: unknown; children?: unknown }) =>
+    createElement("div", { "data-modal-actions": "" }, start, children),
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("../../connections/ui/ConnectionsSettings", () => ({

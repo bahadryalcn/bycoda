@@ -458,6 +458,9 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
       undefined,
       undefined,
       undefined,
+      undefined,
+      undefined,
+      undefined,
     );
     expect(mock.sent.find((m) => m.method === "initialize")?.params).toMatchObject({
       protocolVersion: 1,
@@ -505,6 +508,17 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     await turn;
   });
 
+  it("recycles ACP when the account changes and launches under the selected profile", async () => {
+    mock.binaryArgs = ["acp"];
+    mock.autoPrompt = true;
+    await provider.send({ ...input, providerAccountId: "personal" });
+    await provider.send({ ...input, providerAccountId: "work" });
+    expect(mock.spawn.mock.calls.map((call) => (call as unknown[])[4])).toEqual([
+      { provider: "antigravity", id: "personal" },
+      { provider: "antigravity", id: "work" },
+    ]);
+  });
+
   it("gives `agy acp` full access as a launch flag and relaunches when it changes", async () => {
     mock.binaryArgs = ["acp"];
     mock.autoPrompt = true;
@@ -518,6 +532,26 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     // A plan turn keeps asking, so the client can refuse its edits.
     await provider.send({ ...input, runtimeMode: "full-access", intent: "plan" });
     expect(spawnArgs()).toHaveLength(2);
+  });
+
+  it("launches `agy acp` with the session's auto-compact window and relaunches when it changes", async () => {
+    mock.binaryArgs = ["acp"];
+    mock.autoPrompt = true;
+    const windows = () => mock.spawn.mock.calls.map((call) => (call as unknown[])[12]);
+    await provider.send({ ...input, modelSettings: { autoCompactWindow: "300000" } });
+    expect(windows()).toEqual([300_000]);
+    // The setting is a launch value, never an ACP config option.
+    expect(
+      mock.sent.some(
+        (m) =>
+          m.method === "session/set_config_option" &&
+          (m.params as { configId?: string })?.configId === "autoCompactWindow",
+      ),
+    ).toBe(false);
+    await provider.send({ ...input, modelSettings: { autoCompactWindow: "300000" } });
+    expect(windows()).toHaveLength(1);
+    await provider.send({ ...input, modelSettings: { autoCompactWindow: "default" } });
+    expect(windows()).toEqual([300_000, undefined]);
   });
 
   it("rejects permission requests outside an active prompt", async () => {

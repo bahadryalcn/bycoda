@@ -1,5 +1,6 @@
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { InboxCollectionStatus } from "./InboxCollectionStatus";
+import { InboxListSkeleton } from "./InboxLoadingSkeletons";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
@@ -19,7 +20,6 @@ import { ButtonGroup } from "../../../shared/ui/ButtonGroup";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { FailureState } from "../../../shared/ui/FailureState";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { InboxGithubListControls, type InboxListLayout } from "./InboxGithubListControls";
 import { Sash } from "../../../shared/ui/Sash";
@@ -345,6 +345,7 @@ export function InboxView({
   const [connectMenuOpen, setConnectMenuOpen] = useState(false);
   const connectButtonRef = useRef<HTMLButtonElement | null>(null);
   const [filterMenu, setFilterMenu] = useState<HTMLButtonElement | null>(null);
+  const filterButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const projects = useMemo(() => inboxProjectsForRail(recents, cwd), [cwd, recents]);
   const projectOptions = useMemo(() => inboxProjectOptions(projects, logos), [logos, projects]);
@@ -545,7 +546,7 @@ export function InboxView({
   });
   const { items, providerErrors } = collection;
   const loading = collection.loading || collection.pendingProviders.includes(source);
-  const showCollectionTools = loading || items.length > 0 || narrowed;
+  const showCollectionTools = sourceAvailable;
   const linearProjects = linearProjectOptions(items);
 
   const { targetItem, patchTargetItem } = useLinkedTargetItem({ target, cwd, items });
@@ -724,6 +725,7 @@ export function InboxView({
       />
     ) : (
       <Button
+        ref={filterButtonRef}
         className="shrink-0"
         data-filter-trigger=""
         data-filter-active={filtersActive ? "" : undefined}
@@ -734,9 +736,9 @@ export function InboxView({
         aria-expanded={!!filterMenu}
         aria-haspopup="dialog"
         onClick={toggleFilterMenu}
-        badge={filterCount > 0 ? <CountBadge count={filterCount} /> : undefined}
+        badge={filterCount > 0 ? <CountBadge count={filterCount} tone="accent" /> : undefined}
       >
-        <ListFilter strokeWidth={1.5} />
+        <ListFilter className="icon-sm" strokeWidth={1.5} />
       </Button>
     );
 
@@ -908,7 +910,7 @@ export function InboxView({
                     aria-expanded={sortMenuOpen}
                     onClick={() => setSortMenuOpen((open) => !open)}
                   >
-                    <ChevronsUpDown className="icon-xs" strokeWidth={1.5} />
+                    <ChevronsUpDown className="icon-sm" strokeWidth={1.5} />
                   </Button>
                   {sortMenuOpen ? (
                     <DropdownMenu
@@ -1008,7 +1010,7 @@ export function InboxView({
             retrying={refreshAction === "retry"}
           />
         ) : loading && visibleItems.length === 0 ? (
-          <LoadingText layout="fill" />
+          <InboxListSkeleton label={t("Loading issues…")} />
         ) : visibleItems.length === 0 &&
           !(source === "jira" && collection.jiraContinuation.hasMore) ? (
           !pullRequestsOnly &&
@@ -1056,6 +1058,16 @@ export function InboxView({
               illustration="success"
               title={t("All clear")}
               description={t("No items to show.")}
+              action={
+                isGithubSource && defaultGithubScope && defaultGithubHidden.length > 0
+                  ? {
+                      label: t("Filter inbox"),
+                      onClick: () => {
+                        if (filterButtonRef.current) setFilterMenu(filterButtonRef.current);
+                      },
+                    }
+                  : undefined
+              }
             />
           )
         ) : (

@@ -4,7 +4,22 @@ import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { Tab, TabList, Tabs } from "../../../shared/ui/Tabs";
 import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { useT, type t } from "../../../shared/i18n";
-import { CircleAlert, GitCompare, Terminal, X } from "../../../shared/ui/icons";
+import {
+  AppWindow,
+  ArrowLeft,
+  ArrowRight,
+  CircleAlert,
+  CircleX,
+  Copy,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  GitCompare,
+  PanelLeftClose,
+  PanelRightClose,
+  Terminal,
+  X,
+} from "../../../shared/ui/icons";
 import type { PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { copyText } from "../../../platform/tauri/clipboard";
@@ -115,6 +130,7 @@ export function surfaceTabMenuItems(
             return translate("Move left");
           },
           disabled: !sides.left,
+          icon: <ArrowLeft className="icon-sm" strokeWidth={1.5} />,
         },
         {
           kind: "item",
@@ -123,6 +139,7 @@ export function surfaceTabMenuItems(
             return translate("Move right");
           },
           disabled: !sides.right,
+          icon: <ArrowRight className="icon-sm" strokeWidth={1.5} />,
         },
         { kind: "sep" },
       ]
@@ -133,6 +150,7 @@ export function surfaceTabMenuItems(
     get label() {
       return translate("Close");
     },
+    icon: <X className="icon-sm" strokeWidth={1.5} />,
   };
   const closeOthers: ExplorerMenuItem = {
     kind: "item",
@@ -141,6 +159,7 @@ export function surfaceTabMenuItems(
       return translate("Close others");
     },
     disabled: !canCloseOthers,
+    icon: <CircleX className="icon-sm" strokeWidth={1.5} />,
   };
   const closeActions: ExplorerMenuItem[] = [
     close,
@@ -152,6 +171,7 @@ export function surfaceTabMenuItems(
         return translate("Close tabs to the right");
       },
       disabled: !sides.right,
+      icon: <PanelRightClose className="icon-sm" strokeWidth={1.5} />,
     },
     {
       kind: "item",
@@ -160,6 +180,7 @@ export function surfaceTabMenuItems(
         return translate("Close tabs to the left");
       },
       disabled: !sides.left,
+      icon: <PanelLeftClose className="icon-sm" strokeWidth={1.5} />,
     },
   ];
   if (!isFilesystemTab(file) || isChangesTab(file)) {
@@ -177,6 +198,7 @@ export function surfaceTabMenuItems(
             },
             disabled: newWindow.dirty,
             description: newWindow.dirty ? translate("Save the file first") : undefined,
+            icon: <AppWindow className="icon-sm" strokeWidth={1.5} />,
           },
           { kind: "sep" as const },
         ]
@@ -189,13 +211,26 @@ export function surfaceTabMenuItems(
             get label() {
               return translate("Open in default app");
             },
+            icon: <ExternalLink className="icon-sm" strokeWidth={1.5} />,
           },
         ]
       : []),
     ...(isRemoteProjectPath(file.path)
-      ? [{ kind: "item" as const, id: "open-copy", label: translate("Open local copy") }]
+      ? [
+          {
+            kind: "item" as const,
+            id: "open-copy",
+            label: translate("Open local copy"),
+            icon: <Download className="icon-sm" strokeWidth={1.5} />,
+          },
+        ]
       : []),
-    { kind: "item" as const, id: "reveal", label: revealLabel(translate) },
+    {
+      kind: "item" as const,
+      id: "reveal",
+      label: revealLabel(translate),
+      icon: <FolderOpen className="icon-sm" strokeWidth={1.5} />,
+    },
     { kind: "sep" as const },
     {
       kind: "item",
@@ -203,6 +238,7 @@ export function surfaceTabMenuItems(
       get label() {
         return translate("Copy path");
       },
+      icon: <Copy className="icon-sm" strokeWidth={1.5} />,
     },
     {
       kind: "item",
@@ -210,6 +246,7 @@ export function surfaceTabMenuItems(
       get label() {
         return translate("Copy relative path");
       },
+      icon: <Copy className="icon-sm" strokeWidth={1.5} />,
     },
     {
       kind: "item",
@@ -217,6 +254,7 @@ export function surfaceTabMenuItems(
       get label() {
         return translate("Copy file name");
       },
+      icon: <Copy className="icon-sm" strokeWidth={1.5} />,
     },
     { kind: "sep" },
     ...moveActions,
@@ -755,7 +793,8 @@ export function SurfaceTabs({
                     onSelectFile(file.id);
                   }}
                   onDoubleClick={() => onPinFile?.(file.id)}
-                  className="relative flex min-w-0 flex-1 cursor-default items-center gap-1.5 self-center pe-7"
+                  reserveEndAction="control"
+                  className="relative flex min-w-0 flex-1 cursor-default items-center gap-1.5 self-center"
                 >
                   {terminal ? (
                     <Terminal className="icon-sm shrink-0" strokeWidth={1.5} />

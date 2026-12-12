@@ -11,7 +11,11 @@ import { runUpdateFlow } from "../../model/updater";
 import { HiddenDictationIndicator } from "../../../features/voice/ui/HiddenDictationIndicator";
 import { TerminalControls, UsageFooter } from "../../shell/UsageFooter";
 import { WorkspaceControls } from "../../shell/WorkspaceControls";
-import { useTitleBarControlsSlot, useTitleBarOverflowSlot } from "../../shell/TitleBarActionsSlot";
+import {
+  useTitleBarControlsSlot,
+  useTitleBarNotificationsSlot,
+  useTitleBarOverflowSlot,
+} from "../../shell/TitleBarActionsSlot";
 import { useSidebarUsageHost } from "../../shell/SidebarUsageSlot";
 import { Portal } from "../../../shared/ui/Portal";
 import { useT } from "../../../shared/i18n";
@@ -93,8 +97,10 @@ function WorkspaceFooterComponent({
   // beside the navigation, so the band below is on screen only for a prompt or a reminder.
   const controlsSlot = useTitleBarControlsSlot();
   const overflowSlot = useTitleBarOverflowSlot();
+  const notificationsSlot = useTitleBarNotificationsSlot();
   const usageHost = useSidebarUsageHost();
   const [bellFallback, setBellFallback] = useState<HTMLSpanElement | null>(null);
+  const bellTarget = notificationsSlot ?? notificationTriggerTarget ?? bellFallback ?? controlsSlot;
   // These views show no conversation: usage and the terminal controls leave with it.
   const overlayView =
     searchViewOpen ||
@@ -166,9 +172,9 @@ function WorkspaceFooterComponent({
         )}
       >
         <ApprovalToasts
-          // Without a sidebar the bell joins the title bar controls; the slot itself bridges
-          // the commit before its place there exists, so the band never flashes for it.
-          triggerTarget={notificationTriggerTarget ?? bellFallback ?? controlsSlot}
+          // Notifications live in the top-right title bar when present; otherwise fall back to an
+          // explicit target or the workspace footer slot.
+          triggerTarget={bellTarget}
           notices={pendingNotifications}
           popupNotices={hiddenApprovalToasts}
           onFocusSession={onOpenApprovalSession}
@@ -193,15 +199,11 @@ function WorkspaceFooterComponent({
       </div>
       {controlsSlot ? (
         <Portal target={controlsSlot}>
-          {notificationTriggerTarget ? null : (
+          {notificationsSlot || notificationTriggerTarget ? null : (
             <span ref={setBellFallback} className="inline-flex empty:hidden" />
           )}
-          {overlayView ? null : (
-            <>
-              {usageHost ? null : <UsageFooter embedded single {...usageProps} />}
-              <TerminalControls {...terminalProps} />
-            </>
-          )}
+          {usageHost || settingsOpen ? null : <UsageFooter embedded single {...usageProps} />}
+          {overlayView ? null : <TerminalControls {...terminalProps} />}
           {overflowSlot ? null : (
             <>
               {titleBarControls}
@@ -216,7 +218,7 @@ function WorkspaceFooterComponent({
           {devBadge}
         </Portal>
       ) : null}
-      {controlsSlot && usageHost && !overlayView ? (
+      {controlsSlot && usageHost && !settingsOpen ? (
         <Portal target={usageHost.element}>
           <UsageFooter embedded single={usageHost.single} {...usageProps} />
         </Portal>

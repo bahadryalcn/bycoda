@@ -6,7 +6,7 @@ import { gitBlame } from "../../../platform/tauri/fs";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useGitResource } from "../hooks/useGitResource";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
 import { formatAbsoluteTime, formatRelativeTime } from "../model/gitGraphDisplay";
 import { GitFeedback } from "./GitFeedback";
@@ -47,7 +47,7 @@ export function GitCommitBlameView({
         />
       ) : null}
       {resource.loading && !resource.data ? (
-        <LoadingText inset="row">{t("Loading…")}</LoadingText>
+        <Skeleton label={t("Loading…")} lines={4} className="px-3 py-2" />
       ) : null}
       {!sha ? <EmptyState size="inline" inset="row" description={t("No commits yet")} /> : null}
       <Text
@@ -100,9 +100,15 @@ export function GitCommitBlameView({
                     ]}
                   >
                     <span className="shrink-0 font-mono">{entry.shortSha}</span>
-                    <span className="min-w-0 flex-1 truncate text-end tabular-nums">
+                    <Text
+                      as="span"
+                      size="inherit"
+                      tone="inherit"
+                      truncate
+                      className="min-w-0 flex-1 text-end tabular-nums"
+                    >
                       {formatRelativeTime(entry.timestamp, now)}
-                    </span>
+                    </Text>
                   </Button>
                 ) : null}
               </Text>

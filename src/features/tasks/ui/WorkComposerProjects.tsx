@@ -1,12 +1,10 @@
 import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
-import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
+import { SearchableSelect, type SearchableSelectOption } from "../../../shared/ui/SearchableSelect";
 import { Text } from "../../../shared/ui/Text";
 import { X } from "../../../shared/ui/icons";
 import { WORK_DRAFT_MAX_PROJECTS } from "../../../shared/model/host-contracts/work-draft";
 import { TaskFormRow } from "./TaskFormFields";
-
-type ProjectOption = { value: string; label: string; keywords?: string };
 
 /**
  * A plan's other projects, after the lead project chosen in the chips; all on the lead's machine,
@@ -21,7 +19,7 @@ export function WorkComposerProjects({
 }: {
   projects: readonly string[];
   /** The lead's machine's projects that are not chosen yet. */
-  options: ProjectOption[];
+  options: SearchableSelectOption[];
   labelFor: (cwd: string) => string;
   disabled?: boolean;
   onChange: (projects: string[]) => void;
@@ -39,6 +37,7 @@ export function WorkComposerProjects({
         ) : (
           <SearchableSelect
             hideLabel
+            menuWidth={420}
             variant="pill"
             align="end"
             label={t("Add project")}

@@ -25,6 +25,8 @@ export type ToolsUiInput = {
   tab?: ToolsTab;
   placement?: ToolsPlacement;
   machineId?: string;
+  deviceId?: string;
+  deviceSourceId?: string;
   projectHost?: boolean;
 };
 export type ToolsUiState = {
@@ -80,7 +82,7 @@ export async function requestToolsUi(
     throw new Error("Room tools support only the project Host browser.");
   const allowed =
     action === "ui.tools.open"
-      ? ["tab", "placement", "machineId", "projectHost"]
+      ? ["tab", "placement", "machineId", "projectHost", "deviceId", "deviceSourceId"]
       : action === "ui.tools.place"
         ? ["placement"]
         : [];
@@ -105,6 +107,23 @@ export async function requestToolsUi(
     throw new Error("Invalid project Host selection.");
   if (input.projectHost === true && input.machineId !== undefined)
     throw new Error("Choose either the project Host or an explicit machine.");
+  if (input.deviceId !== undefined || input.deviceSourceId !== undefined) {
+    const { deviceId, deviceSourceId } = input;
+    if (
+      input.tab !== "devices" ||
+      typeof deviceId !== "string" ||
+      !deviceId.trim() ||
+      deviceId.length > 256 ||
+      (deviceSourceId !== undefined &&
+        (input.machineId !== undefined ||
+          input.projectHost === true ||
+          context.cwd.startsWith("remote://") ||
+          typeof deviceSourceId !== "string" ||
+          !/^ssh:[a-f0-9]{16}$/.test(deviceSourceId) ||
+          !deviceId.startsWith(`${deviceSourceId}:`)))
+    )
+      throw new Error("Invalid tools device target.");
+  }
   if (!handler) throw new Error("Conversation Tools workspace is not mounted in this window.");
   return handler(context, action as ToolsUiAction, input as ToolsUiInput);
 }

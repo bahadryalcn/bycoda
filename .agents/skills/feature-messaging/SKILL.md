@@ -70,8 +70,9 @@ owns account setup.
   an opaque `earlier` cursor each provider validates before it reaches a URL or command; the
   cursor comes back as `before`. A refresh merges the newest page into the loaded messages
   (`threadMessages.ts`) and never drops opened earlier pages or a sent reply; only an
-  explicit reload starts over. The timeline is `MessageTimeline windowed`; keep the
-  follow-the-end, earlier-page anchor and focus handling in `MessageThreadView` in step.
+  explicit reload starts over. Chat uses `MessageTimeline windowed`. Mail uses
+  `MailReader` with the same windowing hook and opens tall messages at the sender.
+  Keep scroll anchoring and focus handling in `MessageThreadView` in step.
 - Renderer caches (`model/messagingCache.ts`) belong to an account. Removing, saving or
   re-identifying an account, or a group lock engaging, drops its entries; a read that
   finishes after its account was dropped is discarded, never cached or shown.

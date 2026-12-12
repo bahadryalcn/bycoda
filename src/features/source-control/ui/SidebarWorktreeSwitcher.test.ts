@@ -436,7 +436,7 @@ it("omits the repeated primary branch when on main and shows a count for multipl
 it("shows only the branch identity when the header already names the project", async () => {
   setWorktreeFocus("/picker", { path: "/picker-a", branch: "feature-a" });
   await render(false, undefined, false);
-  expect(trigger().firstElementChild?.classList.contains("lucide-git-branch")).toBe(true);
+  expect(trigger().firstElementChild?.classList.contains("lucide-folder-tree")).toBe(true);
   expect(copyName()).toBe("feature-a");
   expect(trigger().querySelector("svg.lucide-chevron-right")).toBeNull();
 });
@@ -459,7 +459,7 @@ it("lists changes, project folder, other worktrees, and collapses clean agent wo
   const headings = [...document.querySelectorAll('[role="group"] > [role="presentation"]')].map(
     (node) => node.textContent,
   );
-  expect(headings).toEqual(["Uncommitted changes", "Agent worktrees · 1"]);
+  expect(headings).toEqual(["Uncommitted changes", "Worktrees", "Agent worktrees · 1"]);
 });
 
 it("shows each picker row once with no text marker; agent worktrees get the agent icon and no folder", async () => {
@@ -580,4 +580,28 @@ it("renders an explicit window icon beside open tab counts so they never look li
   const mainRow = option("main");
   expect(mainRow.textContent).toContain("4");
   expect(mainRow.querySelector("svg.lucide-app-window")).not.toBeNull();
+});
+
+it("gives the project monogram and title breathing room with medium primary header type", async () => {
+  await act(async () =>
+    root.render(
+      createElement(SidebarWorktreeSwitcher, {
+        cwd: "/clinic",
+        projectLabel: "clinic",
+        projectIcon: createElement("span", { "data-test-monogram": "CL" }, "CL"),
+        onSelect: select,
+      }),
+    ),
+  );
+  const button = trigger();
+  expect(button.className).toContain("gap-2");
+  expect(button.style.paddingInline).toContain("var(--space-2)");
+  const title = [...button.querySelectorAll("span")].find(
+    (node) => node.textContent === "clinic" && node.hasAttribute("data-weight"),
+  );
+  expect(title?.getAttribute("data-weight")).toBe("medium");
+  expect(title?.getAttribute("data-tone")).toBe("primary");
+
+  await render(false, undefined, false);
+  expect(trigger().style.paddingInline).toContain("var(--space-1)");
 });

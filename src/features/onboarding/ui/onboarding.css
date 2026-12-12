@@ -34,7 +34,7 @@
 /* Stage: heading and footer fixed, content scrolls */
 .onboarding-stage {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-block-size: 0;
 }
@@ -399,29 +399,7 @@ div.onboarding-project {
   gap: 4px;
 }
 
-/* Footer: one rule for every step */
-.onboarding-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-block-size: 58px;
-  padding-block: 12px;
-  padding-inline: clamp(16px, 3vw, 28px);
-}
-.onboarding-footer-start {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-inline-size: 0;
-}
-.onboarding-footer-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-inline-start: auto;
-}
+/* End of onboarding step rules. */
 
 @media (prefers-reduced-motion: no-preference) {
   .onboarding-feature,

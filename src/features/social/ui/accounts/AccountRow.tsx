@@ -26,12 +26,13 @@ export function AccountRow({ account, health, selected = false, onOpen }: Accoun
       as="li"
       variant="canvas"
       frame="pane"
-      padding="md"
+      padding="none"
       className="social-account-item"
       data-selected={selected || undefined}
     >
       <Button
         variant="item"
+        padding={{ inline: "lg", block: "md" }}
         className="social-account-row"
         aria-current={selected || undefined}
         selected={selected}

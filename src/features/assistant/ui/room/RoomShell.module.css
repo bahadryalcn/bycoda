@@ -97,6 +97,13 @@
   min-block-size: 0;
   padding: var(--ui-space-4);
 }
+/* First load: the room's list shape sits where Today's jobs will appear, not centered. */
+.stageSkeleton {
+  align-self: start;
+  inline-size: min(48rem, 100%);
+  padding-block-start: var(--ui-space-4);
+  min-inline-size: 0;
+}
 
 /* Status popovers (assistant status, presence, filter). */
 .statusContent {

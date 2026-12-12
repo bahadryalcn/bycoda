@@ -157,7 +157,7 @@ function TaskAgentTime({
                 <Text as="span" wrap="anywhere">
                   {entry.machineName}
                 </Text>
-                <Text as="span" tone="secondary" size="caption">
+                <Text as="span" tone="muted" size="caption">
                   {entry.stale ? t("Unavailable") : formatAgentMinutes(entry.usedMinutes)}
                 </Text>
               </li>
@@ -167,7 +167,7 @@ function TaskAgentTime({
                 <Text as="span" wrap="anywhere">
                   {name}
                 </Text>
-                <Text as="span" tone="secondary" size="caption">
+                <Text as="span" tone="muted" size="caption">
                   {t("Unavailable")}
                 </Text>
               </li>

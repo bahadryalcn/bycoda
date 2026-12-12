@@ -12,6 +12,7 @@ import { LiveText } from "./LiveText";
 import { MiddleTruncate } from "./MiddleTruncate";
 import { NoticeGlyph, type NoticeAction } from "./Notice";
 import { OutputBlock } from "./OutputBlock";
+import { surfaceAttributes } from "./Surface";
 import { Text } from "./Text";
 
 export type ApprovalRequestProps = {
@@ -71,7 +72,7 @@ export function ApprovalRequest({
       {appearance !== "compact" ? (
         <div className="flex min-w-0 items-center gap-1.5">
           <NoticeGlyph tone="warning" size="inline" />
-          <Heading as="div" size="item">
+          <Heading as="div" size="item" className="min-w-0 break-words">
             {title}
           </Heading>
         </div>
@@ -104,7 +105,7 @@ export function ApprovalRequest({
         </Disclosure>
       ) : null}
       {actionsPlacement === "header" ? (
-        <div className="flex flex-wrap items-center justify-end gap-2" data-no-drag="">
+        <div className="flex flex-wrap items-center justify-end gap-1.5" data-no-drag="">
           <ApprovalActions allow={allow} deny={deny} actions={actions} />
         </div>
       ) : null}
@@ -112,17 +113,31 @@ export function ApprovalRequest({
   );
 }
 
-/** The exact request on the code ground, with Copy and Wrap lines in its top corner. */
+/** The exact request on the code ground, with Copy and Wrap lines aligned beside it. */
 function ApprovalDetail({ detail }: { detail: string }) {
   const t = useT();
   const [wrap, setWrap] = useOutputWrap();
   const feedback = useCopyFeedback({ resetKeys: [detail], successMs: 2000 });
   return (
-    <div className="relative min-w-0">
-      <OutputBlock frame="filled" scroll wrap={wrap} className="max-h-48 min-w-0 pe-16">
+    <div
+      data-approval-detail=""
+      {...surfaceAttributes(
+        { variant: "inset", radius: "control" },
+        "grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start",
+      )}
+    >
+      <OutputBlock
+        tabIndex={0}
+        scroll
+        wrap={wrap}
+        {...surfaceAttributes(
+          { focusRing: "inset" },
+          "col-start-1 row-start-1 max-h-48 min-w-0 py-2 ps-3 pe-2",
+        )}
+      >
         {detail}
       </OutputBlock>
-      <div className="absolute end-1 top-1" data-no-drag="">
+      <div className="col-start-2 row-start-1 self-start py-1 pe-1.5" data-no-drag="">
         <FloatingButtonGroup
           label={t("Output actions")}
           variant="muted"

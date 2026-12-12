@@ -20,7 +20,14 @@ const ModelSettingsSchema = z
   .refine((value) => Object.keys(value).length <= 64, "Too many model settings");
 
 /** Providers whose CLI offers one browser sign-in command. */
-export const PROVIDER_LOGIN_HARNESSES = ["claude", "codex", "cursor", "grok", "fx"] as const;
+export const PROVIDER_LOGIN_HARNESSES = [
+  "claude",
+  "codex",
+  "cursor",
+  "grok",
+  "antigravity",
+  "fx",
+] as const;
 /** Providers whose model list is probed by running their CLI (the configured ACP agents are listed by `generic_acp_list`). */
 export const PROVIDER_CATALOG_HARNESSES = [
   "claude",
@@ -75,7 +82,10 @@ export const ProviderOperationSchema = z.discriminatedUnion("name", [
     accountId: AccountIdSchema.optional(),
   }),
   /** Antigravity's model list without publishing it (the account settings show it first). */
-  z.strictObject({ name: z.literal("catalog.discoverAntigravity") }),
+  z.strictObject({
+    name: z.literal("catalog.discoverAntigravity"),
+    accountId: AccountIdSchema.optional(),
+  }),
   /** One Codex app-server account call; the method set is fixed. */
   z.strictObject({
     name: z.literal("codex.account"),
@@ -89,6 +99,10 @@ export const ProviderOperationSchema = z.discriminatedUnion("name", [
         creditId: z.string().min(1).max(200).optional(),
       }),
     ]),
+  }),
+  z.strictObject({
+    name: z.literal("antigravity.identity"),
+    accountId: AccountIdSchema,
   }),
   z.strictObject({
     name: z.literal("grok.quota"),

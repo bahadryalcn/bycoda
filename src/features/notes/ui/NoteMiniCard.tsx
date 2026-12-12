@@ -49,7 +49,7 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
         </Text>
         <Text
           size="caption"
-          tone="secondary"
+          tone="muted"
           className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5"
         >
           <span className="shrink-0">{t("Note")}</span>
@@ -86,7 +86,7 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
           label={t("Remove note {p0}", { p0: card.title || t("Untitled") })}
           className="-my-0.5 -me-1 shrink-0"
         >
-          <X className="icon-sm" strokeWidth={2} />
+          <X className="icon-sm" strokeWidth={1.5} />
         </Button>
       ) : null}
     </Surface>

@@ -1,6 +1,6 @@
 import { withRoomPrivacyMutation } from "../../features/group-lock/model/roomPrivacyProjection";
 import { t } from "../../shared/i18n";
-import { Briefcase } from "../../shared/ui/icons";
+import { Briefcase, CircleDashed, UserRound } from "../../shared/ui/icons";
 import type { ModelRoutingScope } from "../../shared/model/host-contracts/model-routing";
 import {
   inheritedGroupKind,
@@ -25,6 +25,14 @@ function tagSubmenu(
   const item = (kind: ModelRoutingScope | "none") => ({
     kind: "item" as const,
     id: `${prefix}${kind}`,
+    icon:
+      kind === "personal" ? (
+        <UserRound className="icon-sm" strokeWidth={1.5} />
+      ) : kind === "work" ? (
+        <Briefcase className="icon-sm" strokeWidth={1.5} />
+      ) : (
+        <CircleDashed className="icon-sm" strokeWidth={1.5} />
+      ),
     // An inheriting item is not untagged, so this choice names the tag that applies.
     label:
       kind !== "none"
@@ -37,8 +45,8 @@ function tagSubmenu(
   return {
     id: `${prefix}tag`,
     label: t("Tag"),
-    value: effective && kindLabel(effective),
-    icon: Briefcase,
+    value: effective ? kindLabel(effective) : t("No tag"),
+    icon: effective === "personal" ? UserRound : Briefcase,
     submenu: [item("personal"), item("work"), item("none")],
   };
 }

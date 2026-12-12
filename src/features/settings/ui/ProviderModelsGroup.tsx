@@ -1,12 +1,13 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { ModelLabel } from "../../sessions/public/ModelLabel";
 import "./ProviderDefaults.css";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
+import { Star } from "../../../shared/ui/icons";
 import { SearchInput } from "../../../shared/ui/SearchInput";
-import { StatusText } from "../../../shared/ui/StatusText";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { isHarnessAvailable } from "../../../integrations/harness/core/availability";
 import type { HarnessId } from "../../../shared/model/harnessIdentity";
 import {
@@ -14,14 +15,20 @@ import {
   CatalogRefreshButton,
 } from "../../providers/public/CatalogReceiptStatus";
 import { refreshProviderCatalog } from "../../providers/public/catalogReceipts";
+import type { ProviderPreferenceOutcome } from "../../providers/public/providerPreferenceOutcome";
 import {
   catalogModelsFor,
-  defaultModelId,
   isModelEnabled,
+  resolveModel,
   saveModelEnabled,
   type AgentModel,
 } from "../../sessions/public/models";
 import { Group, Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
+import { effectiveDefaultChoice, withDefaultModel } from "../model/defaultChoice";
+import { EMPTY_DRAFT, type DefaultsTarget } from "../model/providerDefaultsDraft";
+import { saveDefaultsDraft } from "../model/providerDefaultsSave";
+
+const globalTarget: DefaultsTarget = { kind: "global" };
 
 /** "200K context", with the upstream provider first for multi-provider harnesses. */
 function modelMeta(model: AgentModel): string | undefined {
@@ -53,6 +60,9 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
   const enabledCount = models.filter((model) => isModelEnabled(model.id)).length;
   const [query, setQuery] = useState("");
   const [freeOnly, setFreeOnly] = useState(false);
+  const [enabledFilter, setEnabledFilter] = useState("all");
+  const [saveOutcome, setSaveOutcome] = useState<ProviderPreferenceOutcome>();
+  const listId = useId();
   const needle = query.trim().toLocaleLowerCase();
   const freeLabel = t("Free");
   const typedFree =
@@ -61,9 +71,12 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
   const filterFree = harness === "opencode" && (freeOnly || typedFree);
   const bulkModels = filterFree ? freeModels : models;
   const filtered = bulkModels.filter(
-    (model) => typedFree || `${model.name} ${model.id}`.toLocaleLowerCase().includes(needle),
+    (model) =>
+      (enabledFilter !== "enabled" || isModelEnabled(model.id)) &&
+      (typedFree || `${model.name} ${model.id}`.toLocaleLowerCase().includes(needle)),
   );
-  const defaultId = defaultModelId(harness);
+  const choice = effectiveDefaultChoice(globalTarget, EMPTY_DRAFT, harness);
+  const defaultId = models.length ? resolveModel(harness, choice.model).id : undefined;
   const keptModel = models.find((model) => model.id === defaultId) ?? models[0];
   const guard = t("Keep one model enabled. Hide the provider to remove it from the picker.");
 
@@ -92,6 +105,13 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
         </span>
       }
       description={t("Models turned off stay out of every model picker. Changes save at once.")}
+      feedback={
+        saveOutcome?.state === "unsaved" ? (
+          <SettingsFeedback state="error">
+            {t("Not saved. {p0}", { p0: saveOutcome.message })}
+          </SettingsFeedback>
+        ) : undefined
+      }
       dependency={models.length > 0 && enabledCount <= 1 ? guard : undefined}
       action={
         <div className="provider-models-actions">
@@ -134,7 +154,10 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
         </div>
       }
     >
-      {models.length > 5 || freeModels.length > 0 || query.length > 0 ? (
+      {models.length > 5 ||
+      freeModels.length > 0 ||
+      query.length > 0 ||
+      enabledFilter === "enabled" ? (
         <div
           {...surfaceAttributes(
             { variant: "canvas", frame: "pane", edge: "block-end" },
@@ -142,12 +165,25 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
           )}
         >
           <SearchInput
+            containerClassName="min-w-0 flex-1"
             aria-label={t("Search models…")}
             appearance="field"
             placeholder={t("Search models…")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
+          {models.length > 5 || enabledFilter === "enabled" ? (
+            <SegmentedControl
+              label={t("Filter models")}
+              size="sm"
+              value={enabledFilter}
+              onValueChange={setEnabledFilter}
+              options={[
+                { value: "all", label: t("All") },
+                { value: "enabled", label: t("Enabled") },
+              ]}
+            />
+          ) : null}
         </div>
       ) : null}
       <div {...surfaceAttributes({ frame: "pane", edge: "block" }, "provider-models-list")}>
@@ -162,6 +198,7 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
             onReset={() => {
               setQuery("");
               setFreeOnly(false);
+              setEnabledFilter("all");
             }}
           >
             {t("No matching models")}
@@ -170,16 +207,15 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
           filtered.map((model) => {
             const on = isModelEnabled(model.id);
             const last = on && enabledCount <= 1;
+            const isDefault = on && model.id === defaultId;
+            const modelNameId = `${listId}-${model.id}`;
             return (
               <Row
                 key={model.id}
                 density="compact"
                 label={
-                  <span className="provider-model-name">
+                  <span className="provider-model-name" id={modelNameId}>
                     <ModelLabel model={model.id} harness={model.harness} name={model.name} />
-                    {model.id === defaultId ? (
-                      <StatusText tone="done">{t("Default")}</StatusText>
-                    ) : null}
                     {model.free ? (
                       <Badge size="sm" tone="success" className="shrink-0">
                         {freeLabel}
@@ -188,9 +224,32 @@ export function ProviderModelsGroup({ harness }: { harness: HarnessId }) {
                   </span>
                 }
                 description={modelMeta(model)}
-                disabled={last}
-                disabledReason={guard}
               >
+                {on ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    iconOnly
+                    label={isDefault ? t("Default") : t("Set as default")}
+                    tooltip={isDefault ? undefined : t("Set as default")}
+                    aria-describedby={modelNameId}
+                    aria-disabled={isDefault || undefined}
+                    selected={isDefault}
+                    tabIndex={isDefault ? -1 : undefined}
+                    onClick={() => {
+                      if (isDefault) return;
+                      const draft = withDefaultModel(EMPTY_DRAFT, [globalTarget], choice, model.id);
+                      setSaveOutcome(saveDefaultsDraft(draft, globalTarget));
+                    }}
+                  >
+                    <Star
+                      className="icon-sm"
+                      tone={isDefault ? "warning" : undefined}
+                      fill={isDefault ? "currentColor" : "none"}
+                      aria-hidden
+                    />
+                  </Button>
+                ) : null}
                 <Toggle
                   label={t("Use {p0}", { p0: model.name })}
                   on={on}

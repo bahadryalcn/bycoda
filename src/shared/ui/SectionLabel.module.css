@@ -203,38 +203,32 @@
   }
 }
 
-/* variant="rail": the sidebar section header. Caption size and medium weight, the leading gutter
-   (--ui-list-gutter) and the 16px mark column that ListRow rows share, so header and rows align.
-   The gutter lives on the row; the inner buttons add none. */
-.root[data-variant="rail"] {
-  padding-inline: var(--ui-list-gutter, 0.5rem);
-}
-.root[data-variant="rail"] .text {
+/* variant="rail": the sidebar section header. Secondary type (14px) and medium weight, with the
+   16px mark column that ListRow rows share, so header and rows align. Keyed off
+   `data-section-variant`: a `host` row is an ActionHost, which owns `data-variant`. The inline
+   gutter comes from `[data-rail-section-header]` above. */
+.root[data-section-variant="rail"] .text {
   font-size: var(--ui-font-secondary);
   line-height: var(--ui-leading-secondary);
 }
-.root[data-variant="rail"] .count {
+/* The current page (All sessions, Crews) reads at full ink, like the Standalone chats header. */
+.root[data-section-variant="rail"][data-selected] .text {
+  color: var(--color-content);
+}
+.root[data-section-variant="rail"] .count {
   font-size: var(--ui-font-secondary);
 }
-.root[data-variant="rail"] :is(.toggle, .labelButton) {
-  padding-inline: 0;
-}
-.root[data-variant="rail"] .mark {
+.root[data-section-variant="rail"] .mark {
   gap: var(--space-2);
 }
-.root[data-variant="rail"] :is(.icon, .chevron),
-.root[data-variant="rail"] :is(.icon, .chevron) > svg {
+.root[data-section-variant="rail"] :is(.icon, .chevron),
+.root[data-section-variant="rail"] :is(.icon, .chevron) > svg {
   inline-size: var(--ui-icon-md);
   block-size: var(--ui-icon-md);
 }
-.root[data-variant="rail"] :is(.icon, .chevron) {
+.root[data-section-variant="rail"] :is(.icon, .chevron) {
   justify-content: center;
   align-items: center;
-}
-@container rail (max-width: 140px) {
-  .root[data-variant="rail"][data-compact-rail] {
-    padding-inline: 0;
-  }
 }
 
 .menu {

@@ -68,7 +68,7 @@ test("sidebar toggle shows all three fitted pane states", async ({ page }, testI
       await expect(toggle).toBeVisible();
       await expect(toggle).not.toHaveAttribute("aria-pressed");
       const glyph = toggle.locator("svg");
-      await expect(glyph).toHaveCSS("width", "14px");
+      await expect(glyph).toHaveCSS("width", "16px");
       await expect(glyph).toHaveAttribute("data-icon", icon);
       const screenshot = `sidebar-toggle-${state}-${theme}.png`;
       const evidenceDir = process.env.BYCODA_SIDEBAR_TOGGLE_EVIDENCE;
@@ -97,22 +97,29 @@ test("notification bell lives beside Settings in both left rail modes", async ({
         theme === "light",
       );
       const bell = page.getByRole("button", { name: "Notifications", exact: true });
-      const footer = page.locator("[data-sidebar-account-footer]").filter({ has: bell });
+      const titlebar = page.locator("header.bycoda-titlebar").filter({ has: bell });
       await expect(bell).toHaveCount(1);
+      await expect(titlebar).toHaveCount(1);
       await expect(bell).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(bell).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
-      await expect(footer.getByRole("button", { name: "Settings", exact: true })).toBeVisible();
-      await expect(bell.locator("[data-notification-badge]")).toHaveText("9");
-      const badgeMotion = bell.locator("[data-enter=rise]");
-      await expect(badgeMotion).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(badgeMotion).toHaveCSS("animation-name", "none");
+      await expect(
+        page
+          .locator("[data-sidebar-account-footer]")
+          .getByRole("button", { name: "Settings", exact: true })
+          .first(),
+      ).toBeVisible();
+      await expect(bell.locator("[data-notification-badge]")).toBeVisible();
+      await expect(bell.locator("[data-notification-badge]")).toHaveText("");
+      await expect(bell).toHaveAccessibleDescription("9");
       const bounds = (await bell.boundingBox())!;
       const glyph = (await bell.locator("svg").boundingBox())!;
       const badge = (await bell.locator("[data-notification-badge]").boundingBox())!;
       expect(badge.x).toBeGreaterThanOrEqual(glyph.x + glyph.width / 2);
-      expect(badge.y + badge.height / 2).toBeLessThan(glyph.y);
-      expect(bounds.x + bounds.width).toBeLessThan(width / 2);
-      expect(bounds.y).toBeGreaterThan(650);
+      expect(badge.y).toBeGreaterThanOrEqual(bounds.y);
+      expect(badge.y + badge.height).toBeLessThanOrEqual(glyph.y + glyph.height / 2 + 2);
+      expect(badge.x + badge.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+      expect(bounds.x).toBeGreaterThan(width / 2);
+      expect(bounds.y + bounds.height).toBeLessThanOrEqual(60);
       await page.screenshot({ path: `temp/verification/notification-bell/${theme}-${width}.png` });
       await bell.focus();
       await page.keyboard.press("Enter");
@@ -140,21 +147,22 @@ test("a capped notification count stays inside the bell beside Settings", async 
         theme === "light",
       );
       const bell = page.getByRole("button", { name: "Notifications", exact: true });
-      await expect(bell.locator("[data-notification-badge]")).toHaveText("99+");
-      const settings = page
-        .locator("[data-sidebar-account-footer]")
-        .getByRole("button", { name: "Settings", exact: true });
-      const badge = (await bell.locator("[data-enter=rise]").boundingBox())!;
+      await expect(bell.locator("[data-notification-badge]")).toBeVisible();
+      await expect(bell.locator("[data-notification-badge]")).toHaveText("");
+      await expect(bell).toHaveAccessibleDescription("120");
+      const layoutBtn = page.getByRole("button", { name: "Layout", exact: true });
+      const badge = (await bell.locator("[data-notification-badge]").boundingBox())!;
       const bellBounds = (await bell.boundingBox())!;
-      const settingsBounds = (await settings.boundingBox())!;
+      const layoutBounds = (await layoutBtn.boundingBox())!;
       expect(badge.x + badge.width).toBeLessThanOrEqual(bellBounds.x + bellBounds.width);
-      // The narrow rail stacks Settings below the bell, so check that the boxes do not intersect.
-      const overlapsSettings =
-        badge.x < settingsBounds.x + settingsBounds.width &&
-        settingsBounds.x < badge.x + badge.width &&
-        badge.y < settingsBounds.y + settingsBounds.height &&
-        settingsBounds.y < badge.y + badge.height;
-      expect(overlapsSettings).toBe(false);
+      expect(badge.y).toBeGreaterThanOrEqual(bellBounds.y);
+      // The capped badge must not overlap the adjacent title-bar control.
+      const overlapsAdjacent =
+        badge.x < layoutBounds.x + layoutBounds.width &&
+        layoutBounds.x < badge.x + badge.width &&
+        badge.y < layoutBounds.y + layoutBounds.height &&
+        layoutBounds.y < badge.y + badge.height;
+      expect(overlapsAdjacent).toBe(false);
       await page.screenshot({
         path: `temp/verification/notification-bell/capped-${theme}-${width}.png`,
       });
@@ -172,8 +180,8 @@ test("notification bell updates only the count when a notification arrives", asy
   const glyphBounds = await glyph.boundingBox();
   await page.getByRole("button", { name: "Add fixture notification" }).click();
   await expect(bell).toHaveAccessibleDescription("10");
-  await expect(bell.locator("[data-notification-badge]")).toHaveText("10");
-  await expect(bell.locator("[data-enter=rise]")).toHaveCSS("animation-name", /motion-rise/);
+  await expect(bell.locator("[data-notification-badge]")).toBeVisible();
+  await expect(bell.locator("[data-notification-badge]")).toHaveText("");
   await expect(glyph).toHaveCSS("transform", "none");
   expect(await bell.boundingBox()).toEqual(bounds);
   expect(await glyph.boundingBox()).toEqual(glyphBounds);
@@ -364,6 +372,11 @@ test("the window has no status band: controls join the title bar and usage the n
     await page.goto(`${base}&expandedRail`);
     await expect(chips(footer)).toHaveCount(1);
     await expect(footer.locator('[data-usage-attention="danger"]')).toBeVisible();
+    // Opening a non-conversation view (Inbox) hides terminal controls but keeps provider usage in the footer.
+    await page.locator('[data-usage-guide="rail-inbox"]').click();
+    await expect(controls.locator('[data-usage-guide="terminal-toggle"]')).toHaveCount(0);
+    await expect(chips(footer)).toHaveCount(1);
+    await expect(footer.locator('[data-usage-attention="danger"]')).toBeVisible();
 
     // No navigation on screen: the bell and usage join the title bar controls.
     await page.goto(`${base}&hiddenRail&closed`);
@@ -402,7 +415,10 @@ async function installNavigationFixture(page: Page) {
           currentWindow: { label: "fixture" },
         },
         transformCallback: () => 1,
-        invoke: async (command: string, args?: { method?: string; kind?: string }) => {
+        invoke: async (
+          command: string,
+          args?: { method?: string; kind?: string; cwd?: string },
+        ) => {
           if (new URLSearchParams(location.search).has("linkGithub")) {
             if (command === "git_github_repo") return "acme/widgets";
             if (command === "git_github_work_items") {
@@ -440,6 +456,21 @@ async function installNavigationFixture(page: Page) {
               createdAt: Date.now() - index * 60000,
               updatedAt: Date.now() - index * 60000,
             }));
+          if (command === "git_submodules" && fixture.has("gitCompact"))
+            return ["core-pack", "api/dto", "web/dto"];
+          const compact = fixture.has("gitCompact");
+          const fileNames =
+            compact && args?.cwd?.endsWith("/dto")
+              ? []
+              : compact && args?.cwd?.endsWith("/core-pack")
+                ? ["Button.tsx"]
+                : ["Sidebar.tsx", "Tabs.tsx", "theme.css"];
+          if (command === "git_diff_stats" && compact)
+            return {
+              files: fileNames.length,
+              additions: fileNames.length * 12,
+              deletions: fileNames.length * 2,
+            };
           if (command === "git_diff_stats")
             return new URLSearchParams(location.search).has("railPolish")
               ? { files: 3, additions: 364, deletions: 12 }
@@ -447,20 +478,22 @@ async function installNavigationFixture(page: Page) {
           if (command === "git_diff_index")
             return {
               repository: true,
-              branch: "main",
+              branch: compact && args?.cwd?.endsWith("-wt") ? "ai-features" : "main",
+              conflicts: [],
+              operation: null,
               files: new URLSearchParams(location.search).has("railPolish")
-                ? Array.from({ length: 3 }, (_, index) => ({
-                    path: `/fixture/file-${index}.ts`,
-                    relative: `file-${index}.ts`,
+                ? fileNames.map((name, index) => ({
+                    path: compact ? `${args?.cwd}/${name}` : `/fixture/file-${index}.ts`,
+                    relative: compact ? name : `file-${index}.ts`,
                     status: "modified",
-                    additions: index === 0 ? 364 : 0,
-                    deletions: index === 0 ? 12 : 0,
-                    staged: false,
-                    unstaged: true,
+                    additions: compact ? 12 : index === 0 ? 364 : 0,
+                    deletions: compact ? 2 : index === 0 ? 12 : 0,
+                    staged: fixture.has("gitCompact") && index === 0,
+                    unstaged: !fixture.has("gitCompact") || index !== 0,
                   }))
                 : [],
-              additions: new URLSearchParams(location.search).has("railPolish") ? 364 : 0,
-              deletions: new URLSearchParams(location.search).has("railPolish") ? 12 : 0,
+              additions: compact ? fileNames.length * 12 : fixture.has("railPolish") ? 364 : 0,
+              deletions: compact ? fileNames.length * 2 : fixture.has("railPolish") ? 12 : 0,
               ahead: 0,
               behind: 0,
               upstream: null,
@@ -563,7 +596,7 @@ async function installNavigationFixture(page: Page) {
   });
 }
 
-test("workspace picker keeps clinic and master in full and uses compact spacing", async ({
+test("workspace picker keeps clinic and master in full with clean monogram spacing", async ({
   page,
 }, testInfo) => {
   await installNavigationFixture(page);
@@ -596,14 +629,20 @@ test("workspace picker keeps clinic and master in full and uses compact spacing"
       await picker.evaluate((button) => ({
         gap: getComputedStyle(button).columnGap,
         decorations: button.querySelectorAll("[data-workspace-copy-decoration]").length,
-        names: [...button.querySelectorAll("span")]
-          .filter((span) => span.textContent === "clinic" || span.textContent === "master")
-          .map((span) => span.scrollWidth <= span.clientWidth),
+        names: ["clinic", "master"].map((name) => {
+          const labels = [...button.querySelectorAll("span")].filter(
+            (span) => span.textContent === name,
+          );
+          return (
+            labels.length > 0 &&
+            labels.every((span) => span.clientWidth > 0 && span.scrollWidth <= span.clientWidth)
+          );
+        }),
       })),
     );
   }
   for (const geometry of geometries)
-    expect(geometry).toEqual({ gap: "2px", decorations: 1, names: [true, true] });
+    expect(geometry).toEqual({ gap: "8px", decorations: 1, names: [true, true] });
 });
 
 test("workspace picker contains its rendered children at narrow widths", async ({
@@ -733,7 +772,7 @@ test("workspace picker uses spare header width before clipping names", async ({
             clipped: element.scrollWidth > element.clientWidth + 1,
           })),
       );
-      expect(labels).toHaveLength(2);
+      expect([...new Set(labels.map((label) => label.text))]).toEqual(["bycoda", "main"]);
       expect(labels.filter((label) => label.clipped)).toEqual([]);
       const bounds = (await header.boundingBox())!;
       for (const control of await header.getByRole("button").all()) {
@@ -979,6 +1018,30 @@ test("expanded tool row and compact rail share tool order, including overflow", 
   await expect(toolButtons).toHaveCount(canonical.length);
   await expect(overflow).toHaveCount(0);
   expect(await labels(toolButtons)).toEqual(canonical);
+
+  const groupBox = (await tools.locator("[data-rail-tool-group]").boundingBox())!;
+  const iconBoxes = await Promise.all(
+    (await toolButtons.all()).map(async (button) => (await button.locator("svg").boundingBox())!),
+  );
+  const leftInset = iconBoxes[0].x - groupBox.x;
+  const rightInset =
+    groupBox.x +
+    groupBox.width -
+    (iconBoxes[iconBoxes.length - 1].x + iconBoxes[iconBoxes.length - 1].width);
+  expect(Math.abs(leftInset - rightInset)).toBeLessThanOrEqual(1);
+  for (let index = 0; index < iconBoxes.length - 1; index += 1) {
+    const gap = iconBoxes[index + 1].x - (iconBoxes[index].x + iconBoxes[index].width);
+    expect(Math.abs(gap - leftInset * 2)).toBeLessThanOrEqual(1.5);
+  }
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await tools.screenshot({
+      path: `temp/verification/rail-tool-row-center/${theme}.png`,
+    });
+  }
 });
 
 test("standalone sidebar keeps project picker space and single-row tool overflow", async ({
@@ -1091,8 +1154,10 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
       for (const label of ["Sessions", "Explorer", "Changes"]) {
         const tab = tabNamed(label);
         await expect(tab).toBeVisible();
-        // The same icon stays at every width; the label steps away before it could be clipped.
-        await expect(tab.locator(".workspace-tab-icon")).toBeVisible();
+        // Compact tabs prioritize the name. The smallest panes keep the icon.
+        await expect(
+          tab.locator(".workspace-tab-icon:visible, .workspace-tab-content:visible").first(),
+        ).toBeVisible();
         if (await tab.locator(".workspace-tab-content").isVisible()) {
           const labelBounds = await tab
             .locator(".workspace-tab-content > span")
@@ -1189,7 +1254,7 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
   const moreActions = page.getByRole("button", { name: "More actions", exact: true });
   if (await moreActions.isVisible()) {
     await moreActions.click();
-    await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
+    await page.getByRole("button", { name: "Search sessions", exact: true }).click();
   } else {
     await page.getByRole("button", { name: "Search sessions", exact: true }).click();
   }
@@ -1254,7 +1319,7 @@ test("workspace header keeps location before session tools and holds no window n
       const moreActions = header.getByRole("button", { name: "More actions", exact: true });
       if (await moreActions.isVisible()) {
         await moreActions.click();
-        await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
+        await page.getByRole("button", { name: "Search sessions", exact: true }).click();
       } else {
         await header.getByRole("button", { name: "Search sessions", exact: true }).click();
       }
@@ -1476,6 +1541,81 @@ test("session rows mark discussions that hold unsent composer text", async ({ pa
   }
 });
 
+test("compact Git navigation keeps files above the draft and all switches reachable", async ({
+  page,
+}) => {
+  await installNavigationFixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(
+    "/tests/browser/app-shell/compact-navigation.html?railPolish&gitCompact&pickerWidth&pickerBranch=ai-features&pickerPane=244",
+  );
+  const sidebar = page.locator('aside[data-side-pane="workspace"]');
+  const changes = sidebar.getByRole("tab", { name: /^Changes/ });
+  await changes.click();
+  const file = sidebar.getByText("Tabs.tsx", { exact: true }).first();
+  await expect(file).toBeVisible();
+  await expect(sidebar.locator("[data-repository-picker]")).toBeVisible();
+  await file.click();
+  await expect(page.locator("output[aria-label='Selected action']")).toContainText(
+    "diff /fixture/",
+  );
+  await page.mouse.move(700, 500);
+  for (const viewport of [1280, 800]) {
+    await page.setViewportSize({ width: viewport, height: 800 });
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      for (const width of [244, 180, 320]) {
+        await sidebar.evaluate(
+          (pane, value) => pane.style.setProperty("inline-size", value + "px", "important"),
+          width,
+        );
+        await sidebar.screenshot({
+          path: `temp/verification/git-compact/panel-${theme}-${viewport}-${width}.png`,
+        });
+        expect((await file.boundingBox())!.y).toBeLessThan(
+          (await sidebar.locator("textarea").first().boundingBox())!.y,
+        );
+        await expect(sidebar.getByRole("button", { name: "Switch worktree" })).toBeVisible();
+        await expect(sidebar.getByRole("button", { name: /^Switch project/ })).toBeVisible();
+        await expect(sidebar.getByRole("button", { name: "Branch ai-features" })).toBeVisible();
+        await expect(sidebar.locator("[data-git-panel-dock]")).toBeVisible();
+        await expect(sidebar.getByRole("button", { name: /View as (Tree|List)/ })).toHaveCount(1);
+        await expect(sidebar.locator("[data-git-summary]")).toBeVisible();
+      }
+    }
+  }
+  await sidebar.evaluate((pane) => pane.style.setProperty("inline-size", "244px", "important"));
+  await page.evaluate(() => document.documentElement.classList.remove("theme-light"));
+  for (const name of [/^Switch project/, "Switch worktree", "Branch ai-features"]) {
+    const trigger = sidebar.getByRole("button", { name });
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  }
+  await sidebar.getByRole("button", { name: "Branch actions" }).click();
+  await expect(page.getByText("Refresh source control", { exact: true })).toBeVisible();
+  await expect(page.getByText("Manage worktrees…", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await sidebar.locator("[data-repository-picker]").click();
+  const repositories = page.getByRole("dialog", { name: "Repositories" });
+  await expect(repositories).toContainText("api/dto");
+  await expect(repositories).toContainText("web/dto");
+  await repositories.screenshot({
+    path: "temp/verification/git-compact/repositories-dark-800-244.png",
+  });
+  await repositories.getByText("core-pack", { exact: true }).click();
+  await expect(sidebar.getByText("Button.tsx", { exact: true })).toBeVisible();
+  await sidebar.getByRole("tab", { name: /^Explorer/ }).click();
+  await sidebar.getByRole("tab", { name: /^Sessions/ }).click();
+  await changes.click();
+  await expect(sidebar.getByText("Button.tsx", { exact: true })).toBeVisible();
+});
+
 test("Changes hides the full caption when it would overlap its icon or counts", async ({
   page,
 }, testInfo) => {
@@ -1553,7 +1693,7 @@ test("rail polish aligns sections and swaps row actions without losing identity"
       await page.mouse.move(width - 20, 900);
       const headings = page.locator("[data-section-label][data-compact-rail]");
       const positions: number[] = [];
-      for (const label of ["Activity", "Pinned", "Groups", "Projects", "All sessions", "Crews"]) {
+      for (const label of ["Activity", "Pinned", "Projects", "All sessions", "Crews"]) {
         const heading = headings.filter({ has: page.getByText(label, { exact: true }) }).first();
         await expect(heading).toBeVisible();
         const mark = heading.locator("[data-rail-section-mark]").first();

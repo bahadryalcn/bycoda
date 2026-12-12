@@ -17,7 +17,11 @@ import {
 } from "../../../src/integrations/harness/core/availabilityState";
 import { setHarnessModels } from "../../../src/features/sessions/model/models";
 import { agentDefaultsFixtureCommand } from "./agent-defaults-fixture";
-import { installSignedInAccountFixture, signedInAccountCommand } from "./settings-account-fixture";
+import {
+  installSignedInAccountFixture,
+  signedInAccountCommand,
+  signedOutAccountCommand,
+} from "./settings-account-fixture";
 import { useState } from "react";
 import { rememberRemoteProject } from "../../../src/features/connections/public/remoteProjects";
 import { VoiceAssistantFixture } from "./voice-assistant-fixture";
@@ -388,6 +392,8 @@ if (generationFixture) {
   });
 }
 const signedInAccount = new URLSearchParams(location.search).get("account") === "signedIn";
+const accountFixture = new URLSearchParams(location.search).get("account");
+const signedOutAccount = accountFixture === "signedOut" || accountFixture === "unavailable";
 if (signedInAccount) installSignedInAccountFixture();
 const browserProfileFixture = new URLSearchParams(location.search).has("browserProfiles");
 let browserProfileState = {
@@ -647,6 +653,10 @@ mockIPC(
     }
     if (signedInAccount) {
       const account = signedInAccountCommand(command);
+      if (account !== undefined) return account;
+    }
+    if (signedOutAccount) {
+      const account = signedOutAccountCommand(command, accountFixture !== "unavailable");
       if (account !== undefined) return account;
     }
     if (generationFixture && command === "add_background_library_image")
@@ -987,16 +997,22 @@ mockIPC(
         ];
       if (command === "remote_request" && args.method === "projects.list")
         return [
-          { id: "fixture-project-a", cwd: "/fixture/project-a", name: "Fixture project A" },
-          { id: "fixture-project-b", cwd: "/fixture/project-b", name: "Fixture project B" },
+          { id: "fixture-project-a", cwd: "/fixture/project-a", name: "clinic" },
+          { id: "fixture-project-b", cwd: "/fixture/project-b", name: "pf-ui-portal" },
         ];
       if (command === "remote_request" && args.method === "secrets.owner.list") {
         const day = 86_400_000;
-        const secret = (n: number, projectId: string, name: string, expiresAt: number | null) => ({
+        const secret = (
+          n: number,
+          projectId: string,
+          name: string,
+          expiresAt: number | null,
+          purpose = `Synthetic fixture purpose ${n}`,
+        ) => ({
           secretRef: `fixture-secret-${n}`,
           projectId,
           name,
-          purpose: `Synthetic fixture purpose ${n}`,
+          purpose,
           createdAt: Date.now() - n * day,
           expiresAt,
           materialized: false,
@@ -1013,6 +1029,28 @@ mockIPC(
                     "fixture-project-b",
                     "Staging DB password (fixture)",
                     Date.now() + 2 * day,
+                  ),
+                  // Long, URL-bearing purposes: the description must wrap inside the label column.
+                  secret(
+                    4,
+                    "fixture-project-a",
+                    "DOKPLOY_API_KEY",
+                    null,
+                    "Clinic production stack'lerini Dokploy'da kurmak için API anahtarı. http://100.106.53.9:3000 > Settings > Profile > API/CLI bölümünden oluşturup buraya yapıştır. Sohbete yazma.",
+                  ),
+                  secret(
+                    5,
+                    "fixture-project-b",
+                    "PF_PORTAL_LOGIN_PASSWORD",
+                    null,
+                    "Keycloak (dev-pf-auth) 'Geçersiz kullanıcı adı veya şifre' dedi; localhost:3000 girişi için şifreyi yeniden girin (kullanıcı adı yanlışsa sonra onu da isteyeceğim)",
+                  ),
+                  secret(
+                    6,
+                    "fixture-project-a",
+                    "UNBROKEN_URL_TOKEN",
+                    null,
+                    "https://example.invalid/very/long/unbroken/path/segment/that/never/breaks/for/a/whitespace/opportunity/at/all/0123456789abcdef",
                   ),
                 ],
         };

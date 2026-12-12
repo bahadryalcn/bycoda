@@ -11,6 +11,7 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
+import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import {
   Group,
   RevealedSetting,
@@ -174,8 +175,8 @@ export function ProvidersPage({
   const revealedSetting = useContext(RevealedSetting);
   const handledReveal = useRef<string | null>(null);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync CLI availability and versions with the Host on the first visit.
   useEffect(() => {
-    // The first visit checks CLI versions once so each header shows its version unprompted.
     if (getHarnessUpdateSnapshot().checks) {
       void probeHarnessAvailability();
       return;
@@ -185,8 +186,8 @@ export function ProvidersPage({
       .catch(() => undefined);
   }, []);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribe to CLI updates from other windows for the lifetime of this page.
   useEffect(() => {
-    // Another window's update leaves this window's versions stale.
     const unlisten = onHarnessUpdated(() => {
       if (getHarnessUpdateSnapshot().checks) {
         void checkInstalledHarnessVersions().catch(() => undefined);
@@ -252,6 +253,7 @@ export function ProvidersPage({
     (harness) => harness === activeProvider || openedProviders.includes(harness),
   );
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Apply a settings search reveal once, deferring navigation while an account operation is busy.
   useEffect(() => {
     if (accountBusy) return;
     if (!revealedSetting) {
@@ -299,9 +301,11 @@ export function ProvidersPage({
     }
   }, [revealedSetting, modelsVersion, activeProvider, accountBusy, setTab]);
 
+  const { checks: sharedChecks, checking, runs, error: checkError } = updateSnapshot;
+  const checks = mergeProviderCliChecks(sharedChecks, rowChecks);
   const listDefault = storedDefaultProvider({ kind: "global" });
   const entryFor = (harness: HarnessId): ProviderListEntry => {
-    const check = updateSnapshot.checks?.find((entry) => entry.harness === harness);
+    const check = checks?.find((entry) => entry.harness === harness);
     const accountKey = supportsProviderAccounts(harness)
       ? `${harness}:${defaultProviderAccountId(harness)}`
       : null;
@@ -340,8 +344,6 @@ export function ProvidersPage({
   const entries = orderedHarnesses.map(entryFor);
 
   // Update summary for the whole page; each provider's own state lives in its Status group.
-  const { checks: sharedChecks, checking, runs, error: checkError } = updateSnapshot;
-  const checks = mergeProviderCliChecks(sharedChecks, rowChecks);
   const pendingUpdates = pendingHarnessUpdates(checks ?? []).filter(
     (update) => runs[update.harness]?.status !== "updating",
   );
@@ -473,6 +475,7 @@ export function ProvidersPage({
                       <Button
                         size="sm"
                         stableWidth
+                        disabled={checking}
                         onClick={() => {
                           for (const update of pendingUpdates) void runHarnessUpdate(update);
                         }}
@@ -501,29 +504,6 @@ export function ProvidersPage({
               </Group>
             ) : null}
             <div className="provider-cli-workspace">
-              <div className="provider-cli-select">
-                <SearchableSelect
-                  hideLabel
-                  label={t("Providers")}
-                  value={activeProvider ?? ""}
-                  disabled={accountBusy}
-                  searchPlaceholder={t("Search providers…")}
-                  options={entries.map((entry) => ({
-                    value: entry.harness,
-                    label: HARNESS_TITLE[entry.harness],
-                    description: [
-                      providerMetaLine(entry),
-                      entry.isDefault ? t("Default provider") : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" · "),
-                  }))}
-                  onChange={(value) => {
-                    const provider = orderedHarnesses.find((harness) => harness === value);
-                    if (provider) setSelectedProvider(provider);
-                  }}
-                />
-              </div>
               <ProviderList
                 entries={entries}
                 active={activeProvider}
@@ -542,6 +522,30 @@ export function ProvidersPage({
                 <div className="provider-cli-section settings-topics">
                   {activeProvider ? (
                     <div className="provider-detail-head">
+                      <div className="provider-cli-select">
+                        <SearchableSelect
+                          hideLabel
+                          label={t("Providers")}
+                          value={activeProvider}
+                          disabled={accountBusy}
+                          searchPlaceholder={t("Search providers…")}
+                          options={entries.map((entry) => ({
+                            value: entry.harness,
+                            label: HARNESS_TITLE[entry.harness],
+                            icon: <HarnessIcon harness={entry.harness} size="sm" />,
+                            description: [
+                              providerMetaLine(entry),
+                              entry.isDefault ? t("Default provider") : "",
+                            ]
+                              .filter(Boolean)
+                              .join(" · "),
+                          }))}
+                          onChange={(value) => {
+                            const provider = orderedHarnesses.find((harness) => harness === value);
+                            if (provider) setSelectedProvider(provider);
+                          }}
+                        />
+                      </div>
                       <ProviderDetailHeader
                         harness={activeProvider}
                         signInCompleted={standaloneSignIn === activeProvider}

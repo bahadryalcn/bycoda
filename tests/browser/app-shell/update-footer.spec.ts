@@ -265,13 +265,13 @@ test("compact account rail preserves its width, standard targets and action orde
   const rail = page.locator("[data-account-fixture-rail]");
   const footer = rail.locator("[data-sidebar-account-footer]");
   await expect(footer.getByRole("button", { name: "Talk to Emir", exact: true })).toBeVisible();
-  await expect(footer.locator("[data-account-menu-trigger]")).toBeVisible();
+  await expect(footer.locator("[data-account-menu-trigger]")).toHaveCount(0);
   expect((await rail.boundingBox())!.width).toBe(56);
   const top = rail.getByRole("navigation", { name: "Workspace tools" });
   for (const button of await top.getByRole("button").all()) {
     expect((await button.boundingBox())!.height).toBe(28);
     const icon = button.locator("svg").first();
-    expect((await icon.boundingBox())!.width).toBe(14);
+    expect((await icon.boundingBox())!.width).toBe(16);
   }
   for (const button of await footer.getByRole("button").all()) {
     expect((await button.boundingBox())!.height).toBe(28);
@@ -279,12 +279,7 @@ test("compact account rail preserves its width, standard targets and action orde
   const order = await footer
     .getByRole("button", { includeHidden: true })
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
-  expect(order).toEqual([
-    "Talk to Emir",
-    `Update to ${nextVersion}`,
-    "Settings",
-    expect.stringMatching(/^Account: Guest\./),
-  ]);
+  expect(order).toEqual(["Talk to Emir", `Update to ${nextVersion}`, "Settings"]);
   const bounds = (await rail.boundingBox())!;
   for (const button of await footer.getByRole("button").all()) {
     const box = (await button.boundingBox())!;
@@ -565,7 +560,7 @@ test("captures account rail and footer in both themes and widths", async ({ page
   for (const compact of [true, false]) {
     await page.goto(`${route}?account${compact ? "&compact" : ""}`);
     await expect(page.getByRole("button", { name: "Talk to Emir", exact: true })).toBeVisible();
-    await expect(page.locator("[data-account-menu-trigger]")).toBeVisible();
+    await expect(page.locator("[data-account-menu-trigger]")).toHaveCount(0);
     for (const theme of ["light", "dark"]) {
       await page.evaluate(
         (light) => document.documentElement.classList.toggle("theme-light", light),
@@ -593,7 +588,7 @@ test("narrow expanded footer retains every action with a long assistant name", a
   const rail = page.locator("[data-account-fixture-rail]");
   const footer = rail.locator("[data-sidebar-account-footer]");
   await expect(footer.getByRole("button", { name: `Talk to ${name}`, exact: true })).toBeVisible();
-  await expect(footer.locator("[data-account-menu-trigger]")).toBeVisible();
+  await expect(footer.locator("[data-account-menu-trigger]")).toHaveCount(0);
   expect((await rail.boundingBox())!.width).toBe(200);
   const update = footer.getByRole("button", { name: `Update to ${nextVersion}`, exact: true });
   await update.hover();

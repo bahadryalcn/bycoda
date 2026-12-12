@@ -9,6 +9,7 @@ import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { JsonViewer } from "../../../../shared/ui/JsonViewer";
 import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { Modal, ModalActions } from "../../../../shared/ui/Modal";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Text } from "../../../../shared/ui/Text";
@@ -186,7 +187,7 @@ export function ContentProgramReview({
       }}
       footer={footer}
     >
-      {detail.isPending ? <LoadingText>{t("Loading…")}</LoadingText> : null}
+      {detail.isPending ? <Skeleton label={t("Loading…")} lines={4} /> : null}
       {detail.error ? (
         <InlineError
           details={redactDiagnosticText(detail.error.message)}
@@ -208,7 +209,7 @@ export function ContentProgramReview({
               {program.totalPosts ?? t("Unlimited")}
             </DescriptionItem>
           </DescriptionList>
-          {preview.isLoading ? <LoadingText>{t("Loading…")}</LoadingText> : null}
+          {preview.isLoading ? <Skeleton label={t("Loading…")} lines={3} /> : null}
           {preview.error ? (
             <InlineError
               details={redactDiagnosticText(preview.error.message)}
@@ -237,6 +238,7 @@ export function ContentProgramReview({
               {!sample || sample.targets.some((target) => target.status === "pending") ? (
                 <Button
                   variant="secondary"
+                  size="sm"
                   loading={busy === "generate"}
                   loadingLabel={t("Generating…")}
                   disabled={!!disabledReason}
@@ -271,6 +273,7 @@ export function ContentProgramReview({
                   !target.jobId ? (
                     <Button
                       variant="secondary"
+                      size="sm"
                       disabled={!!disabledReason}
                       disabledReason={disabledReason}
                       onClick={() =>
@@ -287,6 +290,7 @@ export function ContentProgramReview({
                   {target.variant && target.status === "review" && !target.jobId ? (
                     <Button
                       variant="secondary"
+                      size="sm"
                       disabled={!!disabledReason}
                       disabledReason={disabledReason}
                       onClick={() =>

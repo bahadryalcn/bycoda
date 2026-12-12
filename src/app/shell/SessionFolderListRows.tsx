@@ -9,7 +9,7 @@ import { railBackgroundColor } from "../../features/workspace/model/tabGroups";
 import styles from "./Sidebar.module.css";
 import { useT } from "../../shared/i18n";
 import { ContextMenu, type ContextMenuItem } from "../../shared/ui/ContextMenu";
-import { CheckCheck, Clock, Pin } from "../../shared/ui/icons";
+import { Archive, CheckCheck, Clock, Pin, Trash2 } from "../../shared/ui/icons";
 import { WorkingIndicator } from "../../shared/ui/WorkingIndicator";
 import { FolderRow, FolderRenameRow } from "./SessionFolderRows";
 import type { FolderEntry, SessionListVirtualProps } from "./sessionListWindow";
@@ -180,10 +180,25 @@ export function SessionGroupListRow({
     entry.kind === "settled" && ids.length
       ? [
           ...(onArchiveAll
-            ? [{ kind: "item" as const, id: "archive-all", label: t("Archive all") }]
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "archive-all",
+                  label: t("Archive all"),
+                  icon: <Archive className="icon-sm" strokeWidth={1.5} />,
+                },
+              ]
             : []),
           ...(onDeleteAll
-            ? [{ kind: "item" as const, id: "delete-all", label: t("Delete all"), danger: true }]
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "delete-all",
+                  label: t("Delete all"),
+                  icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
+                  danger: true,
+                },
+              ]
             : []),
         ]
       : [];

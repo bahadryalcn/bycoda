@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { themeByWidth } from "../support/uiLayoutAssertions";
+import { THEMES, themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const { theme, width } of themeByWidth([800, 1280])) {
   test(`skill group checklist ${theme} ${width}`, async ({ page }) => {
@@ -175,10 +175,8 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
       const menu = page.getByRole("menu", { name: "Actions for arc", exact: true });
       await expect(menu).toBeVisible();
       await expect(menu).toBeFocused();
-      const firstItem = menu.getByRole("menuitem", {
-        name: "New group with this skill…",
-        exact: true,
-      });
+      // On/off and groups sit on the row; the menu holds only the file actions.
+      const firstItem = menu.getByRole("menuitem", { name: "Copy path", exact: true });
       await expect(menu).toHaveAttribute(
         "aria-activedescendant",
         (await firstItem.getAttribute("id"))!,
@@ -330,3 +328,62 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     ).toHaveCount(1);
   });
 }
+
+// One-click library: row switch, row group picker and visible filter chips.
+for (const theme of THEMES)
+  for (const width of [1280, 800])
+    test(`skills one-click library ${theme} ${width}`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}&lang=en`,
+      );
+      const dir = "temp/verification/wave4/mcp-skills";
+      mkdirSync(dir, { recursive: true });
+      const list = page.getByRole("region", { name: "Skills", exact: true });
+      await expect(list.getByRole("switch", { name: "Enable arc", exact: true })).toBeChecked();
+      await expect(
+        list.getByRole("switch", { name: "Enable skill-2", exact: true }),
+      ).not.toBeChecked();
+      // Status chips narrow the list without the search box.
+      const status = page.getByRole("radiogroup", { name: "Show skills", exact: true });
+      await status.getByRole("radio", { name: "Off", exact: true }).click();
+      await expect(list.getByRole("switch")).toHaveCount(1);
+      await status.getByRole("radio", { name: "All", exact: true }).click();
+
+      // A group is one click from the row: the add icon opens the group checklist.
+      const row = list.locator("[data-action-host]").filter({
+        has: page.getByRole("button", { name: "arc", exact: true }),
+      });
+      await row.hover();
+      await row.getByRole("button", { name: "Add to group", exact: true }).click();
+      await page.getByRole("menuitem", { name: "New group…", exact: true }).click();
+      await page.getByRole("textbox", { name: "Group name" }).fill("Design and interface review");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(
+        row.getByRole("button", { name: "Group: Design and interface review", exact: true }),
+      ).toBeVisible();
+      // The list stays in view; the group filter now offers the new group.
+      await page.getByRole("button", { name: "All groups", exact: true }).click();
+      await page
+        .getByRole("menuitemradio", { name: "Design and interface review", exact: true })
+        .click();
+      await expect(list.getByRole("switch")).toHaveCount(1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await page.screenshot({ path: `${dir}/skills-grouped-${theme}-${width}.png` });
+      await page.getByRole("button", { name: "Design and interface review", exact: true }).click();
+      await page.getByRole("menuitemradio", { name: "All groups", exact: true }).click();
+      await row
+        .getByRole("button", { name: "Group: Design and interface review", exact: true })
+        .click();
+      await expect(
+        page.getByRole("menuitemcheckbox", { name: "Design and interface review" }),
+      ).toBeChecked();
+      await page.screenshot({ path: `${dir}/skills-group-picker-${theme}-${width}.png` });
+      await page.keyboard.press("Escape");
+      expect(errors).toEqual([]);
+    });

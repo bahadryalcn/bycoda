@@ -214,8 +214,8 @@ it("automatically refreshes a recording checkpoint without presenting it as an e
     );
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(
-      container.querySelector('[role="status"]:not([class*="srOnly"])')?.textContent,
-    ).toContain("Loading changes");
+      container.querySelector('[role="status"][aria-label="Loading changes…"]'),
+    ).not.toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(container.querySelector("[data-session-review]")).not.toBeNull();
     expect(container.querySelector('[role="status"]:not([class*="srOnly"])')).toBeNull();
@@ -312,7 +312,9 @@ it("treats the typed recording code as a wait, not an error", async () => {
     mocks.status.mockRejectedValueOnce(new Error("Checkpoint reworded [CHECKPOINT_RECORDING]"));
     await renderRecording("typed");
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(container.textContent).toContain("Loading changes");
+    expect(
+      container.querySelector('[role="status"][aria-label="Loading changes…"]'),
+    ).not.toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(container.querySelector("[data-session-review]")).not.toBeNull();
   } finally {
@@ -340,7 +342,7 @@ it("backs off, stops after a bounded number of polls and offers an explicit refr
     expect(mocks.status).toHaveBeenCalledTimes(calls + RECORDING_POLL.maxAttempts);
     expect(stalledAlert()).toBeDefined();
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(container.textContent).not.toContain("Loading changes");
+    expect(container.querySelector('[role="status"][aria-label="Loading changes…"]')).toBeNull();
 
     await act(async () => vi.advanceTimersByTimeAsync(120_000));
     expect(mocks.status).toHaveBeenCalledTimes(calls + RECORDING_POLL.maxAttempts);
@@ -348,7 +350,9 @@ it("backs off, stops after a bounded number of polls and offers an explicit refr
     // An explicit refresh starts a new bounded wait.
     await act(async () => refreshButton().click());
     expect(mocks.status).toHaveBeenCalledTimes(calls + RECORDING_POLL.maxAttempts + 1);
-    expect(container.textContent).toContain("Loading changes");
+    expect(
+      container.querySelector('[role="status"][aria-label="Loading changes…"]'),
+    ).not.toBeNull();
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(mocks.status).toHaveBeenCalledTimes(calls + RECORDING_POLL.maxAttempts + 2);
   } finally {
@@ -419,7 +423,9 @@ it("does not poll while the page is hidden and resumes when it is visible", asyn
     const calls = mocks.status.mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
     expect(mocks.status).toHaveBeenCalledTimes(calls);
-    expect(container.textContent).toContain("Loading changes");
+    expect(
+      container.querySelector('[role="status"][aria-label="Loading changes…"]'),
+    ).not.toBeNull();
     hidden = false;
     await act(async () => {
       document.dispatchEvent(new Event("visibilitychange"));

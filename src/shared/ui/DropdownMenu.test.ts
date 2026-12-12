@@ -78,7 +78,7 @@ it("windows long flat menus while focusing and picking actions across the full l
     expect(document.activeElement?.getAttribute("aria-setsize")).toBe("1000");
     const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
     await act(async () => {
-      menu.scrollTop = 280 * 28;
+      menu.scrollTop = 280 * 34;
       menu.dispatchEvent(new Event("scroll"));
     });
     expect(menu.querySelector('[data-menu-id="280"]')).not.toBeNull();

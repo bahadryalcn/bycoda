@@ -13,7 +13,7 @@ import {
 import { useT } from "../../../i18n";
 import { LAYER } from "../../../lib/layers";
 import { Check, ChevronRight } from "../../icons";
-import { Popover, popupListClassName } from "../../Popover";
+import { Popover } from "../../Popover";
 import { contextMenuSlotClassName as slot } from "./context-menu";
 
 type MenuAction = {
@@ -402,7 +402,7 @@ export function NativeContextMenu({
           if (submenu) scheduleClose();
           onMouseLeave?.();
         }}
-        className={`${popupListClassName} overflow-y-auto overscroll-none ${className ?? ""}`}
+        className={`${slot.list} overflow-y-auto overscroll-none ${className ?? ""}`}
       >
         {header ? (
           <>
@@ -451,7 +451,7 @@ export function NativeContextMenu({
             scheduleClose();
             onMouseLeave?.();
           }}
-          className={`overflow-y-auto overscroll-none ${submenuSearch ? "" : popupListClassName}`}
+          className={`overflow-y-auto overscroll-none ${submenuSearch ? "" : slot.list}`}
         >
           {submenuSearch ? (
             <div className="sticky top-0 z-10 bg-(--ui-surface-floating) pb-1">
@@ -467,7 +467,7 @@ export function NativeContextMenu({
               />
             </div>
           ) : null}
-          <div className={submenuSearch ? popupListClassName : undefined}>
+          <div className={submenuSearch ? slot.list : undefined}>
             {submenuItems.length === 0 && submenuSearch ? (
               <ComboboxStatus empty>{submenuSearch.emptyLabel}</ComboboxStatus>
             ) : null}

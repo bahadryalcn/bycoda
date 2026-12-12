@@ -340,19 +340,25 @@ it("chooses the dictation language from the composer and disables it while liste
   await render();
   const options = () =>
     element.querySelector<HTMLButtonElement>('button[aria-label="Dictation language"]')!;
-  const item = (name: string) =>
-    [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((row) =>
+  const option = (name: string) =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((row) =>
       row.textContent?.includes(name),
     );
+  const footerButton = (name: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>("[data-picker-footer] button")].find(
+      (button) => button.textContent?.includes(name),
+    );
   await act(async () => options().click());
-  expect(item("Dictation recognition")).toBeUndefined();
-  await act(async () => item("Türkçe")!.click());
+  expect(option("Dictation recognition")).toBeUndefined();
+  await act(async () => option("Türkçe")!.click());
   expect(loadVoiceSettings().dictationLanguage).toBe("tr");
-  expect(item("Türkçe")).toBeUndefined();
+  expect(option("Türkçe")).toBeUndefined();
   const opened = vi.fn();
   window.addEventListener("bycoda:open-settings", opened, { once: true });
   await act(async () => options().click());
-  await act(async () => item("Dictation settings")!.click());
+  const settingsBtn = footerButton("Dictation settings")!;
+  expect(settingsBtn.querySelector("svg")).not.toBeNull();
+  await act(async () => settingsBtn.click());
   expect(opened).toHaveBeenCalledWith(expect.objectContaining({ detail: "dictation" }));
   expect(loadVoiceSettings().dictationLanguage).toBe("tr");
   await act(async () => element.querySelector("button")!.click());

@@ -338,7 +338,11 @@ it.each([undefined, "auto", "[]"])(
     expect(mode(initial === "[]" ? "Off" : "Automatic").getAttribute("aria-checked")).toBe("true");
     act(() => mode("Custom").click());
     expect(change).not.toHaveBeenCalled();
-    act(() => container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!.click());
+    // Custom with nothing picked opens the Add model picker by itself: one click, not two.
+    expect(container.querySelector('[aria-haspopup="dialog"]')!.getAttribute("aria-expanded")).toBe(
+      "true",
+    );
+    expect(container.textContent).toContain("Choose a model");
     expect(
       [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent).join(" "),
     ).not.toContain("Automatic");
@@ -475,6 +479,8 @@ it("turns Automatic off when a ceiling bar is chosen", () => {
           {
             id: "crossSubagentMaxEffort",
             label: "Subagent max effort",
+            description:
+              "The highest thinking level a subagent may use, whatever the main model's own level. Automatic sets no limit.",
             kind: "select",
             value: "",
             options: [
@@ -493,6 +499,50 @@ it("turns Automatic off when a ceiling bar is chosen", () => {
   expect(high.disabled).toBe(false);
   act(() => high.click());
   expect(change).toHaveBeenLastCalledWith({ extras: { crossSubagentMaxEffort: "high" } });
+  // What Automatic means is visible beside the scale, and the row stays live while subagents run.
+  const row = high.closest(".settings-row")!;
+  expect(row.getAttribute("data-disabled")).toBeNull();
+  expect(row.textContent).toContain("Automatic sets no limit");
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+it("keeps a saved effort ceiling resettable even when subagents are off", () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const change = vi.fn();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  act(() =>
+    root.render(
+      createElement(ProviderDefaultExtras, {
+        harness: "claude",
+        inheritedDefaults: { extras: { crossSubagents: "[]" } },
+        scopeDefaults: { extras: { crossSubagentMaxEffort: "high" } },
+        resetLabel: "Reset",
+        onSessionDefaultsChange: change,
+        extras: [
+          {
+            id: "crossSubagentMaxEffort",
+            label: "Subagent max effort",
+            description:
+              "The highest thinking level a subagent may use, whatever the main model's own level. Automatic sets no limit.",
+            kind: "select",
+            value: "",
+            options: [
+              { value: "", label: "Automatic" },
+              { value: "low", label: "Low" },
+              { value: "high", label: "High" },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+  expect(container.textContent).toContain("Subagents off");
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Reset"]')!.click());
+  expect(change).toHaveBeenCalled();
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();

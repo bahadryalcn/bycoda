@@ -8,6 +8,8 @@ import { PickerListRoot } from "../../../shared/ui/picker/PickerList";
 import { usePointerMovement } from "../../../shared/ui/picker/usePointerMovement";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Text } from "../../../shared/ui/Text";
 import { terminalText } from "../../../shared/lib/terminalText";
 import { EmptyState } from "../../../shared/ui/EmptyState";
@@ -590,7 +592,7 @@ export function SearchView({
             actions={
               onCompact ? (
                 <Button variant="ghost" iconOnly label={t("Restore")} onClick={onCompact}>
-                  <Minimize2 className="icon-sm" />
+                  <Minimize2 className="icon-sm" strokeWidth={1.5} />
                 </Button>
               ) : null
             }
@@ -659,9 +661,15 @@ export function SearchView({
         }
       >
         {!empty && loading && rowCount === 0 ? (
-          <LoadingText delay={false} inset="row">
-            {t("Searching…")}
-          </LoadingText>
+          <SkeletonList
+            rows={5}
+            leading="icon"
+            lines={2}
+            trailing="text"
+            density="compact"
+            seed={3}
+            label={t("Searching…")}
+          />
         ) : null}
         {empty ? (
           <EmptyState
@@ -718,7 +726,7 @@ export function SearchView({
         <>
           <div className="min-w-0 flex-1">{searchField}</div>
           <Button variant="ghost" iconOnly label={t("Full screen")} onClick={onExpand}>
-            <Maximize2 className="icon-sm" />
+            <Maximize2 className="icon-sm" strokeWidth={1.5} />
           </Button>
         </>
       }
@@ -795,16 +803,9 @@ function ResultList({
         return (
           <div key={hit.id} role="presentation">
             {index === 0 || hits[index - 1].kind !== hit.kind ? (
-              <Text
-                as="div"
-                size="caption"
-                tone="secondary"
-                weight="medium"
-                role="presentation"
-                className="flex items-center gap-2 px-2 pb-1 pt-2"
-              >
-                <span>{heading}</span>
-              </Text>
+              <SectionLabel as="div" role="presentation" className="px-2 pb-1 pt-2">
+                {heading}
+              </SectionLabel>
             ) : null}
             <Tooltip label={fullIdentity} when="overflow">
               <ListRow
@@ -826,10 +827,10 @@ function ResultList({
                 <span className="app-search-result-copy">
                   <Text
                     as="span"
-                    size="inherit"
-                    tone="inherit"
+                    size="secondary"
+                    tone="primary"
                     weight="medium"
-                    leading="inherit"
+                    leading="snug"
                     truncate
                     {...actionContentAttributes(
                       { phase: "always", reveal: "wrap" },
@@ -840,9 +841,9 @@ function ResultList({
                   </Text>
                   {row.preview ? (
                     <Text
-                      size="inherit"
+                      size="caption"
                       tone="secondary"
-                      leading="inherit"
+                      leading="normal"
                       {...actionContentAttributes({
                         phase: "always",
                         reveal: "preview",
@@ -860,7 +861,7 @@ function ResultList({
                   ) : null}
                   <Text
                     size="caption"
-                    tone="secondary"
+                    tone="muted"
                     leading="inherit"
                     truncate
                     {...actionContentAttributes(

@@ -10,8 +10,10 @@ import { forEachConcurrent } from "../../../shared/lib/concurrent";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { RefreshCw } from "../../../shared/ui/icons";
+import { Spinner } from "../../../shared/ui/Spinner";
 import { Switch } from "../../../shared/ui/Switch";
-import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Group, Row } from "../../../shared/ui/settings";
 import { useDecisionModels } from "../hooks/useDecisionModels";
 import type { DecisionModelsClient } from "../model/decisionModelsClient";
 import type { DecisionSource, DiscoveryCandidate } from "../model/decisionTypes";
@@ -102,8 +104,10 @@ export function DecisionModelsSettings({
   );
   const [dialog, setDialog] = useState<Dialog>(null);
   const [topError, setTopError] = useState<unknown>(null);
+  const [privacyError, setPrivacyError] = useState<unknown>(null);
   const { confirm, dialog: confirmDialog } = useConfirm();
   const busy = model.isPending("add") || model.isPending("routing");
+  const savingPrivacy = model.isPending("routing-local-only");
   const pick = (path: AddPath) => {
     setTopError(null);
     if (path === "folder") setDialog({ kind: "folder" });
@@ -182,8 +186,8 @@ export function DecisionModelsSettings({
     }
   };
   const changePersonalData = (value: boolean) => {
-    setTopError(null);
-    actions.changeLocalOnly(value).catch((error: unknown) => setTopError(error));
+    setPrivacyError(null);
+    actions.changeLocalOnly(value).catch((error: unknown) => setPrivacyError(error));
   };
   const closeDialog = () => setDialog(null);
   const privacyLabel = remote
@@ -263,7 +267,6 @@ export function DecisionModelsSettings({
         <Group
           title={remote ? t("Found on the Host") : t("Found on this computer")}
           description={t("Local services and model folders. Nothing connects until you add it.")}
-          descriptionVisible
           action={
             <div className="flex shrink-0 items-center justify-end gap-2">
               <ScanSettings
@@ -296,23 +299,26 @@ export function DecisionModelsSettings({
             info={t(
               "Applies to contact interest scores, message sentiment and choosing who runs a board task.",
             )}
+            feedback={privacyError !== null ? <ErrorNotice error={privacyError} /> : undefined}
           >
             {model.routingLoaded ? (
-              <Switch
-                id={privacyControlId}
-                aria-label={privacyLabel}
-                checked={model.localOnly}
-                disabled={
-                  !model.routingLoaded ||
-                  model.isPending("routing-read") ||
-                  model.isPending("routing-local-only")
-                }
-                onCheckedChange={changePersonalData}
-              />
+              <div className="flex items-center gap-2">
+                <span className="grid size-4 place-items-center">
+                  {savingPrivacy ? <Spinner size="xs" tone="muted" /> : null}
+                </span>
+                <Switch
+                  id={privacyControlId}
+                  aria-label={privacyLabel}
+                  checked={model.localOnly}
+                  disabled={model.isPending("routing-read")}
+                  busy={savingPrivacy}
+                  onCheckedChange={changePersonalData}
+                />
+              </div>
             ) : model.routingError !== null ? (
               <Text>{t("Unavailable")}</Text>
             ) : (
-              <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+              <Skeleton inline width="var(--ui-control-height-compact)" />
             )}
           </Row>
           {model.routingLoaded && sources?.length ? (

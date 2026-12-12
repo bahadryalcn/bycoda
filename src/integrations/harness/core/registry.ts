@@ -1399,7 +1399,7 @@ async function refreshAdapterCatalog(
     name: "catalog.refresh",
     harness: harness as (typeof PROVIDER_CATALOG_HARNESSES)[number],
     // The account list lives in this window's storage, which the Host cannot read.
-    ...(harness === "claude" || harness === "codex"
+    ...(harness === "claude" || harness === "codex" || harness === "antigravity"
       ? { accountId: defaultHarnessAccount(harness).id }
       : {}),
   });

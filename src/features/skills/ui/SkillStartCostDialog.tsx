@@ -5,9 +5,9 @@ import { useFormat, useT } from "../../../shared/i18n";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Modal } from "../../../shared/ui/Modal";
 import { Select } from "../../../shared/ui/Select";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { DataTable, DataTableRow } from "../../../shared/ui/SortableDataTable";
 import { Text } from "../../../shared/ui/Text";
 import { loadSkillStartCosts, presentSkillStartCost } from "../model/skillStartCosts";
@@ -37,7 +37,6 @@ export function SkillStartCostDialog({
         "Estimate from installed skill descriptions. Actual startup usage depends on the provider.",
       )}
       size="md"
-      solid
       onClose={onClose}
     >
       <div className="grid gap-3">
@@ -108,7 +107,15 @@ function SkillStartCostMeasurement({
       </InlineError>
     );
   if (measurement.isFetching)
-    return <LoadingText>{t("Measuring skill descriptions…")}</LoadingText>;
+    return (
+      <SkeletonList
+        rows={4}
+        lines={1}
+        trailing="text"
+        density="compact"
+        label={t("Measuring skill descriptions…")}
+      />
+    );
   const row = measurement.data?.find((cost) => cost.provider === provider);
   if (!row)
     return <EmptyState size="inline" description={t("No eligible skill descriptions found.")} />;

@@ -3,6 +3,7 @@ import { ChatBackgroundMedia } from "../../settings/public/ChatBackgroundMedia";
 import { chatBackgroundKind } from "../../../shared/lib/chatBackgroundKind";
 import { loadChatBackgroundScope, subscribeThemeStorage } from "../../settings/public/appearance";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { TranscriptSkeleton } from "./TranscriptHistoryNotice";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { Text } from "../../../shared/ui/Text";
@@ -1301,8 +1302,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
     blocked: !!session.pendingQuestion || editingLastTurn || btw.open,
   });
   useComposerReadingMotion(composerDockedRef, dockComposer, composerReading);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep --transcript-dock-clearance synced with the floating composer dock's ResizeObserver.
-  useEffect(() => {
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep --transcript-dock-clearance synced with the floating composer dock's ResizeObserver before transcript scroll layout runs.
+  useLayoutEffect(() => {
     const scope = transcriptScope.current;
     if (!scope) return;
     const dock = dockComposer ? composerDockedRef.current : null;
@@ -1310,19 +1311,31 @@ const LocalSessionPane = memo(function LocalSessionPane({
       scope.style.removeProperty("--transcript-dock-clearance");
       return;
     }
+    const measure = () => Math.max(dock.getBoundingClientRect().height, dock.offsetHeight);
     const sync = (height: number) => {
+      // Hidden or parked tabs measure 0; never clobber a valid clearance with 0px.
+      if (!Number.isFinite(height) || height <= 0) return;
       scope.style.setProperty("--transcript-dock-clearance", `${Math.ceil(height)}px`);
     };
-    sync(dock.getBoundingClientRect().height);
+    const initial = measure();
+    sync(initial);
+    // When a hidden tab becomes visible, layout can settle on the next animation frame.
+    let frame = 0;
+    if (visible && initial <= 0) {
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        sync(measure());
+      });
+    }
     const stop = observeResize(dock, (entry) => {
-      const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+      const height = entry.borderBoxSize?.[0]?.blockSize || measure() || entry.contentRect.height;
       sync(height);
     });
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       stop();
-      scope.style.removeProperty("--transcript-dock-clearance");
     };
-  }, [dockComposer, composerDockedRef]);
+  }, [dockComposer, composerDockedRef, visible]);
   // Typing never re-renders this pane: the hook commits only presence and the consumed
   // seed, and hands the latest text to the closure snapshot on demand.
   const {
@@ -1921,6 +1934,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       : undefined;
   const ownerComposer = (
     <Composer
+      paneDrop
       notices={composerNotices}
       key={session.id}
       disabled={composerDisabled}
@@ -2143,7 +2157,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const hasPaneHeader = inSplit;
   const paneHeaderSurface = surfaceAttributes(
     { frame: "pane", edge: "bottom" },
-    "session-pane-header shrink-0 touch-none items-center gap-1.5 px-2 select-none",
+    "session-pane-header shrink-0 touch-none items-center gap-x-(--ui-space-2) gap-y-(--ui-space-1) px-2 select-none",
   );
   const paneHeaderDrag = actionDragAttributes(
     { grab: !!onPaneDragStart },
@@ -2202,7 +2216,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           {
             id: "session-approval-grants",
             label: t("Session approvals"),
-            icon: <Shield className="icon-sm" />,
+            icon: <Shield className="icon-sm" strokeWidth={1.5} />,
             onSelect: onManageSessionApprovalGrants,
           },
         ]
@@ -2312,7 +2326,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
             onPaneDragStart(event);
           }}
         >
-          <div className="session-header-title flex min-w-0 flex-1 items-center gap-1.5">
+          <div className="session-header-title flex min-w-0 flex-1 items-center gap-(--ui-space-1)">
             {onPaneDragStart ? (
               <GripVertical className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
             ) : null}
@@ -2455,7 +2469,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
               truncated={session.rewindHistoryTruncated}
             />
           ) : null}
-          {remoteSessionLoading ? <SurfaceLoading title={t("Loading session…")} /> : null}
+          {remoteSessionLoading ? (
+            <SurfaceLoading title={t("Loading session…")}>
+              <TranscriptSkeleton />
+            </SurfaceLoading>
+          ) : null}
           {!remoteSessionLoading && remoteSessionUnavailable ? remoteSessionUnavailable : null}
           {!remoteSessionLoading && !remoteSessionUnavailable && isEmpty ? (
             embedded || session.inboxAsk ? (
@@ -2663,7 +2681,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     size="sm"
                     shape="pill"
                     type="button"
-                    startIcon={<ChevronDown className="icon-md" strokeWidth={2} />}
+                    startIcon={<ChevronDown className="icon-sm" strokeWidth={1.5} />}
                     data-jump-to-bottom
                     onClick={() => jumpToBottomRef.current?.()}
                   >

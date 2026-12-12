@@ -44,13 +44,13 @@ function kindLabel(kind: FeedbackKind): string {
 function kindIcon(kind: FeedbackKind) {
   switch (kind) {
     case "idea":
-      return <AiIdea className="icon-sm" />;
+      return <AiIdea className="icon-sm" strokeWidth={1.5} />;
     case "problem":
-      return <CircleAlert className="icon-sm" />;
+      return <CircleAlert className="icon-sm" strokeWidth={1.5} />;
     case "praise":
-      return <Star className="icon-sm" />;
+      return <Star className="icon-sm" strokeWidth={1.5} />;
     case "other":
-      return <MoreHorizontal className="icon-sm" />;
+      return <MoreHorizontal className="icon-sm" strokeWidth={1.5} />;
   }
 }
 
@@ -195,6 +195,7 @@ function FeedbackForm({ signedIn, open }: { signedIn: boolean; open: boolean }) 
               content: (
                 <Star
                   className="icon-md"
+                  strokeWidth={1.5}
                   tone={draft.rating !== null && n <= draft.rating ? "warning" : "muted"}
                 />
               ),
@@ -269,6 +270,7 @@ function FeedbackElsewhere() {
           {repositoryUrl ? (
             <Button
               variant="secondary"
+              size="sm"
               onClick={() => {
                 setFailed(false);
                 openExternal(`${repositoryUrl.replace(/\/+$/, "")}/issues/new`).catch(() =>

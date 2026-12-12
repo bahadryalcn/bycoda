@@ -78,7 +78,7 @@ test.describe("provider identity touch access", () => {
       const name = row.locator(".provider-account-name");
       await expect(name).toContainText("Aleksandra Wiśniewska-Kowalczyk");
       await expect(name).toHaveCSS("overflow-wrap", "anywhere");
-      await expect(row.getByRole("img", { name: "Default account", exact: true })).toBeVisible();
+      await expect(row.getByRole("button", { name: "Default account", exact: true })).toBeVisible();
       await row.getByRole("button", { name: "Reveal email", exact: true }).tap();
       const email = row.getByRole("button", { name: "Hide email", exact: true });
       await expect(email).toHaveAttribute("aria-pressed", "true");

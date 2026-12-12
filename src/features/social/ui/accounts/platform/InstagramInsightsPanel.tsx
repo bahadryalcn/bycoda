@@ -5,7 +5,7 @@ import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/Descr
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../../shared/ui/Skeleton";
 import { Select } from "../../../../../shared/ui/Select";
 import { Text } from "../../../../../shared/ui/Text";
 import { TextField } from "../../../../../shared/ui/TextField";
@@ -83,7 +83,7 @@ export function InstagramInsightsPanel({
           }}
         />
       </Disclosure>
-      {is("insights") && !insights ? <LoadingText /> : null}
+      {is("insights") && !insights ? <Skeleton label={t("Loading…")} lines={3} /> : null}
       {insights ? (
         <DescriptionList size="sm">
           {Object.entries(insights.metrics).map(([key, metric]) => (

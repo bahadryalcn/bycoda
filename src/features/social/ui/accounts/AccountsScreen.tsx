@@ -1,5 +1,7 @@
 import { InlineError } from "../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Plus } from "../../../../shared/ui/icons";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
@@ -86,6 +88,7 @@ export function AccountsScreen({
           <DisabledReason
             variant="primary"
             size="sm"
+            startIcon={<Plus className="icon-sm" aria-hidden />}
             onClick={() => setConnectOpen(true)}
             {...gateProps(connectGate)}
           >
@@ -108,9 +111,13 @@ export function AccountsScreen({
       ) : null}
       <section className="social-accounts-section" aria-label={t("Accounts")}>
         {!snapshot && data.loading ? (
-          <LoadingText delay={false} className="social-muted">
-            {t("Loading…")}
-          </LoadingText>
+          <Skeleton
+            delay={false}
+            label={t("Loading…")}
+            placeholder={
+              <SkeletonList leading="icon" lines={2} rows={3} trailing="badge" framed seed={1} />
+            }
+          />
         ) : null}
         {accounts.length ? (
           <ul className="social-account-list">

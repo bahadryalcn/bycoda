@@ -1,6 +1,201 @@
 import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
-import { themeByWidth } from "../support/uiLayoutAssertions";
+import { THEMES, themeByWidth } from "../support/uiLayoutAssertions";
+
+const accountsEvidence = "temp/verification/overnight-settings/accounts-defaults";
+const accountsMatrix = process.env.BYCODA_ACCOUNTS_DEFAULTS_MATRIX
+  ? THEMES.flatMap((theme) => [1280, 800].map((width) => ({ theme, width })))
+  : themeByWidth([1280, 800]);
+
+const oneClickEvidence = "temp/verification/wave4/accounts-defaults";
+
+for (const { theme, width } of accountsMatrix) {
+  test(`Antigravity profiles and defaults ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?providersFixture&agyAccounts&workFixture=empty&section=providers&theme=${theme}&lang=en`,
+    );
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    const picker = page.locator(".provider-cli-select").getByRole("button");
+    if (await picker.isVisible()) {
+      await picker.click();
+      await page.getByRole("option", { name: /^Antigravity/ }).click();
+    } else {
+      await page
+        .locator(".provider-cli-selector")
+        .getByRole("button", { name: /^Antigravity/ })
+        .click();
+    }
+    const accounts = page.locator('[data-setting-id="provider-accounts"]:visible');
+    const add = accounts.getByRole("button", { name: "Add account", exact: true });
+    await expect(add).toBeVisible();
+    await expect(accounts.locator('[data-settings-part="account"]:visible')).toHaveCount(2);
+    const models = page.locator('[data-setting-id="enabled-models"]:visible');
+    const lastModel = models.getByRole("switch", { name: /Gemini 4 Neon/ });
+    await expect(lastModel).toBeChecked();
+    await expect(lastModel).toBeDisabled();
+    // The last model is in use. Only turning it off is unavailable.
+    await expect(
+      models.locator(".settings-row").filter({ hasText: "Gemini 4 Neon" }),
+    ).toBeEnabled();
+    const capture = async (name: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await page.screenshot({
+        path: `temp/verification/agy-accounts/${name}-${theme}-${width}.png`,
+      });
+    };
+    await capture("providers");
+    // Both accounts have the same fixture failure. Its reason stays inspectable once.
+    const details = accounts.getByRole("button", { name: "Details: Usage unavailable" });
+    await expect(details).toHaveCount(1);
+    await details.click();
+    await expect(page.getByText("Antigravity usage requires the local host")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await add.click();
+    await expect(page.getByRole("dialog").last().getByRole("textbox").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("tab", { name: "Defaults", exact: true }).click();
+    await page
+      .getByRole("button", { name: /^Default provider/ })
+      .first()
+      .click();
+    await page.getByRole("option", { name: /^Antigravity/ }).click();
+    await expect(page.getByRole("button", { name: /^Default account/ }).first()).toContainText(
+      "Studio Google",
+    );
+    await capture("defaults");
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    const leave = page.getByRole("dialog").last();
+    await expect(leave.getByRole("button", { name: "Discard and leave" })).toBeVisible();
+    await leave.getByRole("button", { name: "Keep editing" }).click();
+    await expect(page.getByRole("button", { name: /^Default account/ }).first()).toContainText(
+      "Studio Google",
+    );
+    await page.getByRole("button", { name: "Discard", exact: true }).click();
+    await page.getByRole("tab", { name: "Automatic models", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Model priority" })).toBeVisible();
+    await capture("automatic");
+  });
+}
+
+for (const { theme, width } of accountsMatrix) {
+  test(`Providers manages model and account defaults in place: ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?providersFixture&section=providers&theme=${theme}&lang=en`,
+    );
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    const models = page.locator('[data-setting-id="enabled-models"]');
+    const row = (name: string) =>
+      models.locator('[data-settings-part="row"]').filter({
+        has: page.getByRole("switch", { name: `Use ${name}`, exact: true }),
+      });
+    const picked = row("GPT-6.1 Terra");
+    const off = row("GPT-6-Astra");
+    await off.getByRole("switch").click();
+    await expect(off.getByRole("button", { name: "Set as default", exact: true })).toHaveCount(0);
+    await models.getByRole("radio", { name: "Enabled", exact: true }).click();
+    await expect(off).toHaveCount(0);
+    await picked.getByRole("button", { name: "Set as default", exact: true }).click();
+    await expect(picked.getByRole("button", { name: "Default", exact: true })).toBeDisabled();
+    await expect(models.getByRole("button", { name: "Default", exact: true })).toHaveCount(1);
+    await models.screenshot({ path: `${oneClickEvidence}/providers-models-${theme}-${width}.png` });
+    await models.getByRole("radio", { name: "All", exact: true }).click();
+    await expect(off.getByRole("switch")).not.toBeChecked();
+    await page.getByRole("tab", { name: "Defaults", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Default model/ })).toContainText(
+      "GPT-6.1 Terra",
+    );
+
+    await page.getByRole("tab", { name: "Providers", exact: true }).click();
+    const picker = page.locator(".provider-cli-select").getByRole("button");
+    if (await picker.isVisible()) {
+      await picker.click();
+      await page.getByRole("option", { name: /^Claude Code/ }).click();
+    } else {
+      await page
+        .locator(".provider-cli-selector")
+        .getByRole("button", { name: /^Claude Code,/ })
+        .click();
+    }
+    const accounts = page.locator('[data-setting-id="provider-accounts"]:visible');
+    const work = accounts
+      .locator('[data-settings-part="account"]')
+      .filter({ hasText: "Engineering workspace" });
+    await expect(
+      accounts.getByRole("button", { name: "Sign in to Previous workspace" }),
+    ).toBeVisible();
+    await work.getByRole("button", { name: "Make default: Engineering workspace" }).click();
+    await expect(work.getByRole("button", { name: "Default account", exact: true })).toBeDisabled();
+    await accounts.screenshot({
+      path: `${oneClickEvidence}/providers-accounts-${theme}-${width}.png`,
+    });
+  });
+
+  test(`Defaults keeps the save actions together: ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/settings/settings.html?providersFixture&longNames&section=providers&theme=${theme}&lang=en`,
+    );
+    await page.getByRole("tab", { name: "Defaults", exact: true }).click();
+    const provider = page.getByRole("button", { name: /^Default provider:/ });
+    const accountName = page
+      .getByRole("group", { name: "Provider and account", exact: true })
+      .getByText("Personal account with a very long display name", { exact: true });
+    const providerBox = (await provider.boundingBox())!;
+    expect(providerBox.x + providerBox.width).toBeLessThanOrEqual(
+      (await accountName.boundingBox())!.x,
+    );
+    const model = page.getByRole("button", { name: /^Default model/ });
+    await model.click();
+    await page.getByRole("option", { name: "GPT-6.1 Terra", exact: true }).click();
+    const bar = page.locator('[data-settings-save-bar="models-defaults"]');
+    const changes = bar.getByRole("button", { name: "1 unsaved change", exact: true });
+    const discard = bar.getByRole("button", { name: "Discard", exact: true });
+    const save = bar.getByRole("button", { name: "Save", exact: true });
+    await expect(save).toBeEnabled();
+    await page.screenshot({ path: `${oneClickEvidence}/defaults-${theme}-${width}.png` });
+    const apply = bar.getByRole("button", { name: /^Apply to:/ });
+    const saveBox = (await save.boundingBox())!;
+    const applyBox = (await apply.boundingBox())!;
+    const changesBox = (await changes.boundingBox())!;
+    expect(saveBox.y).toBe((await discard.boundingBox())!.y);
+    expect(applyBox.height).toBeLessThan(44);
+    expect(changesBox.x + changesBox.width).toBeLessThanOrEqual(applyBox.x);
+    if (width === 800) {
+      expect(applyBox.y + applyBox.height).toBeLessThanOrEqual(saveBox.y);
+    } else {
+      expect(changesBox.y).toBe(saveBox.y);
+    }
+    await page.locator("[data-settings-scroller]").evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await page.screenshot({
+      path: `${oneClickEvidence}/defaults-delegation-${theme}-${width}.png`,
+    });
+    await save.click();
+    await expect(bar.getByRole("button", { name: "Saved to All projects" })).toBeVisible();
+  });
+}
+
+test("Defaults hides the generic account label and avoids a misleading star for an unnamed single account", async ({
+  page,
+}) => {
+  await page.goto(
+    "/tests/browser/settings/settings.html?providersFixture&genericAccount&section=providers&lang=en",
+  );
+  await page.getByRole("tab", { name: "Defaults", exact: true }).click();
+  const row = page.getByRole("group", { name: "Provider", exact: true });
+  await expect(row.locator("svg.lucide-star")).toHaveCount(0);
+  await expect(row.getByText("Default account", { exact: true })).toHaveCount(0);
+});
 
 for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`direct MCP Hub management: ${theme} ${width}`, async ({ page }) => {
@@ -150,9 +345,9 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(paidModel).toHaveAttribute("aria-checked", "false");
   });
 
-for (const { theme, width } of themeByWidth([1280, 800]))
+for (const { theme, width } of accountsMatrix)
   test(`provider defaults scope ${theme} ${width}`, async ({ page }) => {
-    mkdirSync("temp/verification/providers-1114/defaults", { recursive: true });
+    mkdirSync(accountsEvidence, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(
@@ -185,10 +380,20 @@ for (const { theme, width } of themeByWidth([1280, 800]))
         true,
       );
       await page.screenshot({
-        path: `temp/verification/providers-1114/defaults/${state}-${theme}-${width}.png`,
+        path: `${accountsEvidence}/${state}-${theme}-${width}.png`,
       });
     };
     await capture("defaults");
+    await expect(page.getByRole("button", { name: /^Provider defaults:/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
+    const scroller = page.locator("[data-settings-scroller]");
+    await scroller.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await capture("defaults-delegation");
+    await scroller.evaluate((node) => {
+      node.scrollTop = 0;
+    });
     await scope.click();
     await page.getByRole("option", { name: "Groups and projects", exact: true }).click();
     // Choosing Groups and projects opens the multi-select picker, which stays open until Done.
@@ -213,8 +418,9 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(scope).toHaveAccessibleName("Where these settings apply: All projects");
   });
 
-for (const { theme, width } of themeByWidth([1280, 800]))
+for (const { theme, width } of accountsMatrix)
   test(`provider settings repair ${theme} ${width}`, async ({ page }) => {
+    mkdirSync(accountsEvidence, { recursive: true });
     mkdirSync("temp/verification/providers-1114", { recursive: true });
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -269,18 +475,20 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       await toggle.click();
       await expect(toggle).toBeChecked({ checked: initial });
     }
-    const capture = async (surface: string) => {
+    const capture = async (surface: string, directory = accountsEvidence) => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
       await page.screenshot({
-        path: `temp/verification/providers-1114/${surface}-${theme}-${width}.png`,
+        path: `${directory}/${surface}-${theme}-${width}.png`,
       });
     };
     await capture("accounts");
     await accounts.getByRole("button", { name: "Add account", exact: true }).click();
     const accountDialog = page.getByRole("dialog", { name: "Add account", exact: true });
     const draft = accountDialog.getByRole("textbox", { name: "Account name", exact: true });
+    await expect(draft).toBeVisible();
+    await capture("add-account");
     await draft.fill("Retained provider draft");
     // Exercise a programmatic settings navigation while the modal owns pointer and keyboard focus.
     await page
@@ -290,8 +498,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(accountDialog).toHaveCount(0);
     await expect(page.locator(".settings-page-title")).toHaveText("Usage & limits");
     await expect(providerTabs).toBeHidden();
-    await expect(page.getByRole("heading", { name: "Active time", exact: true })).toBeVisible();
-    await capture("usage");
+    await expect(page.getByRole("region", { name: "Active time", exact: true })).toBeVisible();
+    await capture("usage", "temp/verification/providers-1114");
     await page
       .getByRole("tablist", { name: "Usage views", exact: true })
       .getByRole("tab", { name: "Limits", exact: true })
@@ -299,11 +507,11 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(
       page.getByRole("heading", { name: "Provider account limit", exact: true }),
     ).toBeVisible();
-    await capture("usage-limits");
+    await capture("usage-limits", "temp/verification/providers-1114");
     await page.locator("[data-settings-scroller]").evaluate((node) => {
       node.scrollTop = node.scrollHeight;
     });
-    await capture("usage-bottom");
+    await capture("usage-bottom", "temp/verification/providers-1114");
     await categories.getByRole("tab", { name: "Accounts and defaults", exact: true }).click();
     await expect(draft).toHaveValue("Retained provider draft");
     await accountDialog.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -338,6 +546,104 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       }
     }
   });
+
+for (const { theme, width } of accountsMatrix) {
+  test(`accounts and defaults provider states ${theme} ${width}`, async ({ page }) => {
+    mkdirSync(accountsEvidence, { recursive: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const capture = async (state: string) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width,
+      );
+      await page.screenshot({ path: `${accountsEvidence}/${state}-${theme}-${width}.png` });
+    };
+    const openProviders = async (query = "") => {
+      await page.goto(
+        `/tests/browser/settings/settings.html?providersFixture&section=providers&theme=${theme}&lang=en${query}`,
+      );
+      await page.getByRole("tab", { name: "Providers", exact: true }).click();
+      await expect(page.locator(".provider-detail-header")).toBeVisible();
+    };
+    const choose = async (provider: string) => {
+      const picker = page.locator(".provider-cli-select").getByRole("button");
+      if (await picker.isVisible()) {
+        await picker.click();
+        await page.getByRole("option", { name: new RegExp(`^${provider}\\b`) }).click();
+        return;
+      }
+      const rail = page.locator(".provider-cli-selector");
+      const item = rail.getByRole("button", { name: new RegExp(`^${provider}(?:,|$)`) });
+      if (!(await item.isVisible())) await rail.getByText("Available to install").click();
+      await item.click();
+    };
+
+    await openProviders();
+    await choose("Claude Code");
+    const accounts = page.locator('[data-setting-id="provider-accounts"]');
+    await expect(accounts.getByText("Engineering workspace", { exact: true })).toBeVisible();
+    await expect(
+      accounts.getByRole("button", { name: "Sign in to Previous workspace" }),
+    ).toBeVisible();
+    await capture("providers-overview");
+    await accounts.getByRole("button", { name: "Actions for Engineering workspace" }).click();
+    await expect(page.getByRole("menuitem", { name: "Edit account" })).toBeVisible();
+    await capture("account-actions");
+    await page.keyboard.press("Escape");
+
+    await choose("Cursor");
+    await expect(
+      page.getByRole("button", { name: "Sign in to Cursor", exact: true }),
+    ).toBeVisible();
+    await capture("provider-cli-sign-in");
+    await choose("OpenCode");
+    const ollama = page.getByRole("region", { name: "Local models (Ollama)", exact: true });
+    await ollama.scrollIntoViewIfNeeded();
+    await capture("provider-ollama");
+    await choose("ACP Agent");
+    await expect(page.locator(".provider-detail-header")).toContainText("ACP Agent");
+    await expect(page.getByRole("heading", { name: "ACP agents", exact: true })).toBeVisible();
+    await capture("provider-custom-acp");
+
+    await choose("Hermes Agent");
+    const setup = page.getByRole("button", { name: "Show Hermes Agent CLI details" });
+    await expect(setup).toHaveText("Set up");
+    const rail = page.locator(".provider-cli-selector");
+    if (await rail.isVisible()) {
+      await rail.getByText("Available to install").click();
+      await expect(rail.getByRole("button", { name: /^Hermes Agent,/ })).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+      await expect(rail.getByRole("button", { name: /^omp,/ })).toBeHidden();
+    }
+    await capture("provider-cli-missing");
+    await setup.click();
+    const cliDialog = page.getByRole("dialog", { name: "Hermes Agent CLI details" });
+    await expect(cliDialog).toBeVisible();
+    await capture("provider-cli-setup");
+    await cliDialog.getByRole("button", { name: /^Edit Hermes Agent CLI path$/ }).click();
+    await expect(cliDialog.getByRole("textbox", { name: "CLI path" })).toBeVisible();
+    await capture("provider-cli-path");
+
+    await openProviders();
+    await choose("Pi");
+    await page.evaluate(() => sessionStorage.setItem("fixture-check-pending", "1"));
+    const check = page.getByRole("button", { name: "Check for updates: Pi", exact: true });
+    const before = await check.boundingBox();
+    await check.click();
+    await expect(check).toHaveAttribute("aria-busy", "true");
+    expect(await check.boundingBox()).toEqual(before);
+    await capture("provider-cli-checking");
+
+    await openProviders("&emptyProvider");
+    await choose("Codex");
+    await expect(
+      accounts.getByText("No accounts. Add an account to sign in.", { exact: true }),
+    ).toBeVisible();
+    await capture("provider-accounts-empty");
+  });
+}
 
 for (const { theme, width } of themeByWidth([1280, 800]))
   test(`Models work limit usage feedback ${theme} ${width}`, async ({ page }) => {

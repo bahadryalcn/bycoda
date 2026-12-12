@@ -119,7 +119,7 @@ function DiffCommentInlineBody({
         form={form}
         title={
           <span className="inline-flex items-center gap-1.5">
-            <MessageSquare className="icon-xs" strokeWidth={1.5} />
+            <MessageSquare className="icon-sm" strokeWidth={1.5} />
             {/* The full path:line stays in the tooltip and the accessible name. */}
             {number == null
               ? t("Comment on {p0}", { p0: form.location })
@@ -206,7 +206,7 @@ function DiffCommentFormBody({
             type="button"
             onClick={form.discard}
           >
-            <X className="icon-xs" strokeWidth={1.5} />
+            <X className="icon-sm" strokeWidth={1.5} />
           </Button>
         )}
       </div>

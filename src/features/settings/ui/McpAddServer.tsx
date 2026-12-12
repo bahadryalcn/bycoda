@@ -360,6 +360,7 @@ export function AddServerModal({
       onClose={() => {
         if (!adding.current) onClose();
       }}
+      initialFocus={hubMode && !editing ? "[data-mcp-server-name]" : undefined}
       fitViewport
       footer={
         <ModalActions>
@@ -405,6 +406,7 @@ export function AddServerModal({
             ) : null}
             {nameInJson === null ? (
               <TextField
+                data-mcp-server-name=""
                 label={t("Name")}
                 value={name}
                 disabled={busy || added}

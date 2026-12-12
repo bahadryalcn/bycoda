@@ -1605,6 +1605,7 @@
   "Release notes": "Informacje o wydaniu",
   "Release notes for this version are not available in this build.": "Informacje o wydaniu dla tej wersji nie są dostępne w tym buildzie.",
   "Refresh": "Odśwież",
+  "Refresh models": "Odśwież modele",
   "Saving…": "Zapisywanie…",
   "Filter automations": "Filtruj automatyzacje",
   "New automation": "Nowa automatyzacja",
@@ -15784,6 +15785,8 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Animowane tła czatu i na żywo stoją w miejscu, gdy przed nimi jest inna aplikacja.",
   "Decorative animations are off.": "Animacje dekoracyjne są wyłączone.",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Matowe rozmycie za menu, wyskakującymi oknami, dialogami i pływającymi panelami. 0 pokazuje je pełne.",
+  "Panel and menu opacity": "Krycie paneli i menu",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "Jak bardzo zabarwiona motywem powierzchnia menu, okienek, okien dialogowych i pływających paneli zakrywa to, co jest pod nimi. 100% pokazuje je jako pełne, bez rozmycia, co odciąża wydajność; podobnie rozmycie 0 px.",
   "The workspace is switching. Send again in a moment.": "Obszar roboczy się przełącza. Wyślij ponownie za chwilę.",
   "Refresh this note before linking it.": "Odśwież tę notatkę przed powiązaniem.",
   "Steers when ready": "Kieruje, gdy będzie gotowe",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "Top {p0}",
   "Back to all days": "Wróć do wszystkich dni",
   "Search secrets or projects": "Szukaj sekretów lub projektów",
-  "{p0} secrets": "Sekrety: {p0}"
+  "{p0} secrets": "Sekrety: {p0}",
+  "Cite": "Cytuj",
+  "Translate": "Przetłumacz"
 }

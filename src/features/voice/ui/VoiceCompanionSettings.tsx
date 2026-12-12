@@ -1,9 +1,8 @@
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
 import { Button } from "../../../shared/ui/Button";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
-import { Select } from "../../../shared/ui/Select";
 import { t } from "../../../shared/i18n";
-import { Toggle } from "../../../shared/ui/settings";
+import { Select, Toggle } from "../../../shared/ui/settings";
 import { saveVoicePreference } from "../model/voiceSettingsSave";
 import { VoiceVisualizer } from "./VoiceVisualizer";
 import { loadVoiceMemory, saveVoiceMemory, useVoiceMemory } from "../model/voiceMemory";
@@ -22,27 +21,24 @@ export function openAssistantRoom(tab: "settings" | "memory") {
 export function VoiceMemoryRow({ assistantMemoryCount }: { assistantMemoryCount?: number }) {
   const memory = useVoiceMemory();
   return (
-    <Row
-      id="voice-memory"
-      label={t("Memory")}
-      // The note count opens the Room's memory tab; the switch stays the row's only control.
-      dependency={
+    <Row id="voice-memory" label={t("Memory")}>
+      {/* The note count opens the Room's memory tab; it sits beside the switch so the row stays one line. */}
+      <div className="flex items-center gap-3">
         <Button variant="link" size="sm" onClick={() => openAssistantRoom("memory")}>
           {t("{p0} notes", { p0: assistantMemoryCount ?? memory.notes.length })}
         </Button>
-      }
-    >
-      <Toggle
-        label={t("Memory")}
-        on={memory.enabled}
-        onChange={(enabled) =>
-          saveVoicePreference(
-            "voice-memory",
-            () => saveVoiceMemory({ ...loadVoiceMemory(), enabled }),
-            () => loadVoiceMemory().enabled === enabled,
-          )
-        }
-      />
+        <Toggle
+          label={t("Memory")}
+          on={memory.enabled}
+          onChange={(enabled) =>
+            saveVoicePreference(
+              "voice-memory",
+              () => saveVoiceMemory({ ...loadVoiceMemory(), enabled }),
+              () => loadVoiceMemory().enabled === enabled,
+            )
+          }
+        />
+      </div>
     </Row>
   );
 }
@@ -78,7 +74,7 @@ export function VoiceSpeakingFaceRow({
           { value: "face", label: t("Face") },
           { value: "silhouette", label: t("ASCII silhouette") },
         ]}
-        onValueChange={(value) =>
+        onChange={(value) =>
           change({ speakingFace: value === "silhouette" ? value : value === "face" })
         }
       />

@@ -7,7 +7,8 @@ import { Button } from "../../../../shared/ui/Button";
 import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../../shared/ui/Heading";
 import { InlineError } from "../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { StatusDot } from "../../../../shared/ui/StatusDot";
 import { TextField } from "../../../../shared/ui/TextField";
 import type { SocialClient } from "../../model/socialClient";
 import { FailureState } from "../../../../shared/ui/FailureState";
@@ -92,8 +93,7 @@ export function ConversationView({
         description={t("Choose a conversation to read and reply.")}
       />
     );
-  if (thread.isPending)
-    return <LoadingText layout="fill">{t("Loading conversation…")}</LoadingText>;
+  if (thread.isPending) return <Skeleton label={t("Loading conversation…")} avatar lines={5} />;
   if (!thread.data)
     return (
       <FailureState
@@ -148,6 +148,7 @@ export function ConversationView({
     kind: "item" as const,
     id: status,
     label: t("Mark as {p0}", { p0: statusText(status) }),
+    icon: <StatusDot tone={statusTone(status)} />,
   }));
   const pickStatus = (id: string) => {
     setStatusOpen(false);
@@ -216,9 +217,9 @@ export function ConversationView({
             ref={statusButton}
             variant="secondary"
             size="sm"
+            expanded={statusOpen}
             disabled={saving}
             aria-haspopup="menu"
-            aria-expanded={statusOpen}
             onClick={() => setStatusOpen((open) => !open)}
           >
             {t("Change status")}
@@ -347,17 +348,19 @@ export function ConversationView({
         </InlineError>
       ) : null}
 
-      <MessageTimeline lines={lines} />
+      {lines.length > 0 ? <MessageTimeline lines={lines} /> : null}
       {item?.person && timeline.isPending ? (
-        <LoadingText>{t("Loading conversation…")}</LoadingText>
+        <Skeleton label={t("Loading conversation…")} lines={3} />
       ) : null}
       {lines.length === 0 && (!item?.person || (timeline.isSuccess && !timeline.isError)) ? (
-        <EmptyState
-          size="inline"
-          kind="empty"
-          className="inbox-note"
-          description={t("No messages in this conversation yet.")}
-        />
+        <div className="inbox-timeline-empty">
+          <EmptyState
+            size="inline"
+            kind="empty"
+            className="inbox-note"
+            description={t("No messages in this conversation yet.")}
+          />
+        </div>
       ) : null}
 
       {conversation.instagramSource === "live_comment" ? (

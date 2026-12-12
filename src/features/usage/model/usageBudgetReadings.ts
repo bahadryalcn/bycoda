@@ -8,6 +8,8 @@ import {
 } from "../../projects/model/projectGroups";
 import { providerAccounts, sessionProviderAccountId } from "../../providers/model/providerAccounts";
 import { fetchProviderUsage } from "../../providers/model/providerUsage";
+import { piUsageProvider } from "../../providers/model/piUsage";
+import { readLocalUsageLedger } from "../data/usageSources";
 import { loadFreshRateLimits } from "../../providers/model/rateLimitsCache";
 import { getSession } from "../../sessions/data/sessionStore";
 import type { Session } from "../../sessions/model/session";
@@ -53,11 +55,17 @@ export function budgetGroupLookup(): (cwd: string) => string | undefined {
 export function createBudgetReader(sessions: readonly Session[], now = Date.now()) {
   const groupFor = budgetGroupLookup();
   const reports = new Map<string, ReturnType<typeof fetchProviderUsage>>();
+  const ledgers = new Map<number, ReturnType<typeof readLocalUsageLedger>>();
   const histories = new Map<string, ReturnType<typeof getSession>>();
   const read = async (budget: UsageBudget): Promise<BudgetReading> => {
     try {
       if (budget.metric === "accountPercent") {
-        const exists = providerAccounts(budget.provider).some((a) => a.id === budget.accountId);
+        const exists =
+          budget.provider === "opencode" ||
+          budget.provider === "pi-anthropic" ||
+          budget.provider === "pi-openai-codex"
+            ? budget.accountId === "default"
+            : providerAccounts(budget.provider).some((a) => a.id === budget.accountId);
         if (!exists) return budgetReading(budget, null);
         return accountBudgetReading(
           budget,
@@ -65,14 +73,6 @@ export function createBudgetReader(sessions: readonly Session[], now = Date.now(
           Date.now(),
         );
       }
-      if (
-        budget.scope === "machine" &&
-        sessions.some(
-          (session) =>
-            !session.cwd.startsWith("remote://") && !["codex", "claude"].includes(session.harness),
-        )
-      )
-        return budgetReading(budget, null);
       if (budget.scope === "session") {
         let session = sessions.find((s) => s.id === budget.target);
         if (!session || session.historyPartial || session.historyLoading) {
@@ -100,6 +100,48 @@ export function createBudgetReader(sessions: readonly Session[], now = Date.now(
         return budgetReading(budget, null);
       if (budget.scope === "project" && budget.target.startsWith("remote://"))
         return budgetReading(budget, null);
+      const since = Math.floor(budgetSince(budget.period, now) / 900_000) * 900_000;
+      if (since > 0) {
+        let pending = ledgers.get(since);
+        if (!pending) {
+          pending = Promise.resolve(readLocalUsageLedger(since, now, false)).then((snapshot) =>
+            snapshot?.coverage.refreshing ? readLocalUsageLedger(since, now, false) : snapshot,
+          );
+          ledgers.set(since, pending);
+        }
+        const ledger = await pending;
+        if (ledger) {
+          if (
+            ledger.coverage.refreshing ||
+            ledger.coverage.truncatedRollups ||
+            !ledger.coverage.lastIndexedAt ||
+            ledger.sinceMs > since
+          )
+            return budgetReading(budget, null);
+          let used = 0;
+          for (const row of ledger.rollups) {
+            if (
+              row.project.startsWith("remote://") ||
+              !budgetMatches(budget, { id: "", cwd: row.project }, groupFor)
+            )
+              continue;
+            if (isProjectLocked(row.project) || row.meteredTurns < row.turns)
+              return budgetReading(budget, null);
+            used += rowTokens(row);
+          }
+          return budgetReading(budget, used);
+        }
+      }
+      // Legacy and all-time scans can only verify the two native log formats.
+      if (
+        sessions.some(
+          (s) =>
+            !s.cwd.startsWith("remote://") &&
+            budgetMatches(budget, s, groupFor) &&
+            !["codex", "claude"].includes(s.harness),
+        )
+      )
+        return budgetReading(budget, null);
       const accounts = (["codex", "claude"] as const).flatMap(providerAccounts);
       if (!accounts.length) return budgetReading(budget, null);
       // IDs are unique, but linked/default profiles may resolve to one log home.
@@ -113,7 +155,6 @@ export function createBudgetReader(sessions: readonly Session[], now = Date.now(
         )
       )
         return budgetReading(budget, null);
-      const since = Math.floor(budgetSince(budget.period, now) / 900_000) * 900_000;
       const results = await Promise.all(
         accounts.map((account) => {
           const key = `${account.provider}:${account.id}:${since}`;
@@ -217,7 +258,10 @@ export function blockingUsageBudgets(session: Session): UsageBudget[] {
       b.action === "block" &&
       budgetMatches(b, session, groupFor) &&
       (b.metric === "tokens" ||
-        (session.harness === b.provider &&
-          sessionProviderAccountId(b.provider, session) === b.accountId)),
+        (session.harness === "pi"
+          ? b.provider === `pi-${piUsageProvider(session.model)}`
+          : session.harness === b.provider &&
+            (b.provider === "opencode" ||
+              sessionProviderAccountId(b.provider, session) === b.accountId))),
   );
 }

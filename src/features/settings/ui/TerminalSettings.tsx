@@ -1,6 +1,6 @@
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { t, useLocale } from "../../../shared/i18n";
 import { remoteRequest, useRemoteMachines } from "../../connections/public/connections";
 import { HOST_UPDATE_NOTICE } from "../../connections/public/remoteCapabilities";
@@ -30,7 +30,7 @@ import {
   useConfirmedPreferences,
 } from "../../../shared/ui/settings";
 import { errorText } from "../../../shared/lib/errors";
-import { HostShellRow, shellCount } from "./HostShellRow";
+import { HostShellRow } from "./HostShellRow";
 import "./SettingsCollection.css";
 import "./TerminalSettings.css";
 
@@ -101,7 +101,6 @@ export function TerminalPage() {
       <Group
         id="host-shells"
         title={t("Default shell by machine")}
-        persistence={{ mode: "automatic" }}
         info={
           <InfoPopover className="shrink-0" label={t("How it works")} width={360}>
             <p>
@@ -128,18 +127,7 @@ export function TerminalPage() {
             detailId="terminal-available-shells"
             name={t("This computer")}
             kind="local"
-            status={
-              problem
-                ? { tone: "danger", label: t("Unavailable") }
-                : scanning
-                  ? { tone: "info", label: t("Looking for shells…") }
-                  : listed
-                    ? {
-                        tone: listed.profiles.length > 0 ? "success" : "warning",
-                        label: shellCount(listed.profiles.length),
-                      }
-                    : { tone: "neutral", label: t("Not checked yet") }
-            }
+            saveState={saving ? "saving" : undefined}
             listed={listed}
             chosen={chosen ?? ""}
             effectiveId={current}
@@ -177,8 +165,6 @@ export function TerminalPage() {
                     "The shell was saved on this computer, but this window could not remember it, so it may still show the previous choice. Retry updates only this window; the saved shell is not written again.",
                   )}
                 </SettingsFeedback>
-              ) : saving ? (
-                <SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>
               ) : problem ? (
                 <SettingsFeedback
                   state="error"
@@ -250,16 +236,14 @@ export function RemoteMachineShells() {
       ) : null}
       {!loaded && loading ? (
         <div className="terminal-host-notice">
-          <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+          <SkeletonList
+            rows={1}
+            lines={1}
+            trailing="control"
+            density="comfortable"
+            label={t("Loading…")}
+          />
         </div>
-      ) : null}
-      {loaded && !loading && !error && remoteMachines.length === 0 ? (
-        <EmptyState
-          size="inline"
-          className="settings-collection-empty"
-          descriptionText={{ size: "caption", tone: "secondary", leading: "normal" }}
-          description={t("Add a machine under Machines to configure its default shell here.")}
-        />
       ) : null}
       {remoteMachines.map((machine) => (
         <RemoteMachineShell key={machine.id} machine={machine} />
@@ -379,18 +363,7 @@ function RemoteMachineShellState({ machine }: { machine: RemoteMachine }) {
     <HostShellRow
       name={machine.name}
       kind={local ? "synced" : "remote"}
-      status={
-        problem
-          ? { tone: "danger", label: t("Unavailable") }
-          : loading
-            ? { tone: "info", label: t("Asking the machine…") }
-            : listed
-              ? {
-                  tone: listed.profiles.length > 0 ? "success" : "warning",
-                  label: shellCount(listed.profiles.length),
-                }
-              : { tone: "neutral", label: t("Not checked yet") }
-      }
+      saveState={saving ? "saving" : saved ? "saved" : undefined}
       listed={listed}
       chosen={chosen}
       effectiveId={listed ? chosen || (listed.defaultId ?? undefined) : undefined}
@@ -435,10 +408,6 @@ function RemoteMachineShellState({ machine }: { machine: RemoteMachine }) {
                 })}
               </span>
             ) : null}
-          </SettingsFeedback>
-        ) : saving || saved ? (
-          <SettingsFeedback state={saved ? "success" : "loading"}>
-            {saving ? t("Saving…") : loading ? t("Asking the machine…") : t("Saved")}
           </SettingsFeedback>
         ) : null
       }

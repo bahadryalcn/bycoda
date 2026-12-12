@@ -522,7 +522,7 @@ export function CheckRepairProgress({
   const lead = repairPriority.find((state) => totals.has(state))!;
   return (
     <>
-      <div className="space-y-2" aria-label={t("Repair progress")}>
+      <section className="space-y-2" aria-label={t("Repair progress")}>
         {groups.map((group) => (
           <RepairCard
             key={group.sessionId}
@@ -532,7 +532,7 @@ export function CheckRepairProgress({
             onShowCheck={onShowCheck}
           />
         ))}
-      </div>
+      </section>
       <LiveText className="sr-only" text={states[lead].count(formatNumber(totals.get(lead)!))} />
     </>
   );

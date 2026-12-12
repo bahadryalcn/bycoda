@@ -1,11 +1,11 @@
 import { QueryClientContext } from "@tanstack/react-query";
-import { useContext, useState } from "react";
+import { useContext, useState, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { remoteSessionFor } from "../../connections/public/connections";
 import type { SessionPullRequestLink } from "../../../shared/model/host-contracts/pull-requests";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
-import { Eye } from "../../../shared/ui/icons";
+import { Eye, EyeOff, GitPullRequest } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { NoticeButton } from "../../../shared/ui/Notice";
 import { NoticeCard } from "../../../shared/ui/NoticeCard";
@@ -27,6 +27,7 @@ function MenuAction({
   label,
   menuLabel,
   links,
+  itemIcon,
   quiet,
   all,
   onPick,
@@ -34,6 +35,7 @@ function MenuAction({
   label: string;
   menuLabel: string;
   links: readonly SessionPullRequestLink[];
+  itemIcon: ReactNode;
   quiet?: boolean;
   /** Adds a last row that picks every link. */
   all?: string;
@@ -62,8 +64,13 @@ function MenuAction({
             onPick(id === "*" ? links : links.filter((link) => link.id === id));
           }}
           items={[
-            ...links.map((link) => ({ kind: "item" as const, id: link.id, label: linkName(link) })),
-            ...(all ? [{ kind: "item" as const, id: "*", label: all }] : []),
+            ...links.map((link) => ({
+              kind: "item" as const,
+              id: link.id,
+              label: linkName(link),
+              icon: itemIcon,
+            })),
+            ...(all ? [{ kind: "item" as const, id: "*", label: all, icon: itemIcon }] : []),
           ]}
         />
       ) : null}
@@ -124,6 +131,7 @@ function WatchingNotice({ cwd, sessionId: shellId, onOpen }: Props) {
               label={t("Details")}
               menuLabel={t("Pull requests")}
               links={holding}
+              itemIcon={<GitPullRequest className="icon-sm" strokeWidth={1.5} />}
               onPick={([link]) => link && onOpen(link.url)}
             />
             <MenuAction
@@ -131,6 +139,7 @@ function WatchingNotice({ cwd, sessionId: shellId, onOpen }: Props) {
               label={t("Stop")}
               menuLabel={t("Stop")}
               links={holding}
+              itemIcon={<EyeOff className="icon-sm" strokeWidth={1.5} />}
               all={t("Stop all")}
               onPick={stop}
             />

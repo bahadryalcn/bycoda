@@ -91,7 +91,7 @@ export function useSessionLifecycleActions({
     settle: {
       id: "settle",
       label,
-      icon: <Icon aria-hidden className="icon-sm" strokeWidth={1.5} />,
+      icon: <Icon aria-hidden className="icon-md" strokeWidth={1.5} />,
       disabled: !hasMessages && !settled,
       onSelect: () => {
         const checkOwner = () => {

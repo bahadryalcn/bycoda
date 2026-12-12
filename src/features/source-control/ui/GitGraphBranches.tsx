@@ -3,7 +3,7 @@ import { ActionHost, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
@@ -12,7 +12,15 @@ import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { pathKey } from "../../../shared/lib/paths";
 import { useState, useMemo, useDeferredValue } from "react";
 import { t, useLocale } from "../../../shared/i18n/git";
-import { Check, GitBranch, Plus } from "../../../shared/ui/icons";
+import {
+  ArrowLeftRight,
+  Check,
+  GitBranch,
+  GitMerge,
+  Pencil,
+  Plus,
+  Trash2,
+} from "../../../shared/ui/icons";
 import {
   gitBranches,
   gitCheckout,
@@ -112,23 +120,38 @@ export function GitGraphBranches({
       id: "checkout",
       label: t("Checkout"),
       disabled: branch.current && !branch.remote,
+      icon: <GitBranch className="icon-sm" strokeWidth={1.5} />,
     },
-    { kind: "item", id: "create", label: t("Create branch from here…") },
+    {
+      kind: "item",
+      id: "create",
+      label: t("Create branch from here…"),
+      icon: <Plus className="icon-sm" strokeWidth={1.5} />,
+    },
     { kind: "sep" },
     {
       kind: "item",
       id: "merge",
       label: t("Merge into current branch"),
       disabled: branch.current || !!data?.detached,
+      icon: <GitMerge className="icon-sm" strokeWidth={1.5} />,
     },
     {
       kind: "item",
       id: "rebase",
       label: t("Rebase current branch onto here"),
       disabled: branch.current || !!data?.detached,
+      icon: <ArrowLeftRight className="icon-sm" strokeWidth={1.5} />,
     },
     ...(!branch.remote
-      ? [{ kind: "item" as const, id: "rename", label: t("Rename branch…") }]
+      ? [
+          {
+            kind: "item" as const,
+            id: "rename",
+            label: t("Rename branch…"),
+            icon: <Pencil className="icon-sm" strokeWidth={1.5} />,
+          },
+        ]
       : []),
     { kind: "sep" },
     {
@@ -137,6 +160,7 @@ export function GitGraphBranches({
       label: branch.remote ? t("Delete from remote…") : t("Delete Branch…"),
       danger: true,
       disabled: branch.current && !branch.remote,
+      icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
     },
   ];
   return (
@@ -157,7 +181,7 @@ export function GitGraphBranches({
             disabledReason={disabled ? t("Wait for the current operation to finish") : undefined}
             onClick={() => create("HEAD")}
           >
-            <Plus className="icon-sm" />
+            <Plus className="icon-sm" strokeWidth={1.5} />
           </Button>
         }
       />
@@ -174,7 +198,9 @@ export function GitGraphBranches({
       </div>
       <div className="min-h-0 overflow-y-auto pb-3">
         {error ? <InlineError inset="row" details={error} retry={{ onRetry: refresh }} /> : null}
-        {loading && !data ? <LoadingText inset="row">{t("Loading branches…")}</LoadingText> : null}
+        {loading && !data ? (
+          <Skeleton label={t("Loading branches…")} lines={4} className="px-3 py-2" />
+        ) : null}
         {data?.detached ? (
           <InlineMessage tone="warning" live="off" inset="row">
             {t("Detached HEAD")}
@@ -226,14 +252,14 @@ export function GitGraphBranches({
                             className="min-w-0 flex-1"
                           >
                             {current ? (
-                              <Check className="icon-sm shrink-0" tone="accent" />
+                              <Check className="icon-sm shrink-0" tone="accent" strokeWidth={1.5} />
                             ) : (
-                              <GitBranch className="icon-sm shrink-0" />
+                              <GitBranch className="icon-sm shrink-0" strokeWidth={1.5} />
                             )}
                             <Text
                               as="span"
                               size="inherit"
-                              tone={current ? "primary" : "secondary"}
+                              tone={current ? "primary" : "inherit"}
                               truncate
                             >
                               {reference(branch)}

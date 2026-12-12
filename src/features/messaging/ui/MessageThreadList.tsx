@@ -9,11 +9,18 @@ import { ActionHost } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { StatusDot } from "../../../shared/ui/StatusDot";
-import { messagingProviderLabel, threadKey, threadUnread } from "../model/messageThreads";
+import { Timestamp } from "../../../shared/ui/Timestamp";
+import {
+  messagingProviderLabel,
+  threadKey,
+  threadPreview,
+  threadUnread,
+} from "../model/messageThreads";
 import type { MessageThread } from "../model/messagingTypes";
 import { MessagingProviderMark } from "./MessagingProviderMark";
 
 const PREVIEW_GRAPHEMES = 160;
+const MAIL_PREVIEW_GRAPHEMES = 96;
 const PARTICIPANTS_GRAPHEMES = 80;
 
 const MessageThreadRow = memo(function MessageThreadRow({
@@ -31,14 +38,20 @@ const MessageThreadRow = memo(function MessageThreadRow({
 }) {
   const locale = useLocale();
   const unread = threadUnread(thread);
+  const mail = thread.provider === "email";
   const time =
     thread.updatedAt > 0 && now > 0
       ? formatRelativeTime(thread.updatedAt, { locale, style: "short", now })
       : "";
   const title = thread.title || t("(No subject)");
-  const preview = truncateGraphemes(thread.preview.replace(/\s+/g, " ").trim(), PREVIEW_GRAPHEMES);
+  const normalizedPreview = threadPreview(thread);
+  const preview =
+    mail && normalizedPreview === title.trim()
+      ? ""
+      : truncateGraphemes(normalizedPreview, mail ? MAIL_PREVIEW_GRAPHEMES : PREVIEW_GRAPHEMES);
   const participants = truncateGraphemes(thread.participants.join(", "), PARTICIPANTS_GRAPHEMES);
-  const source = [participants, accountLabel].filter(Boolean).join(" · ");
+  const source = mail ? accountLabel : [participants, accountLabel].filter(Boolean).join(" · ");
+  const heading = mail ? participants || t("Unknown") : title;
   const provider = messagingProviderLabel(thread.provider);
   return (
     <ActionHost selected={active} className="w-full min-w-0">
@@ -47,54 +60,91 @@ const MessageThreadRow = memo(function MessageThreadRow({
         layout="stacked"
         className="w-full min-w-0"
         type="button"
-        tooltip={thread.title}
+        tooltip={mail ? undefined : thread.title}
         tooltipWhen="overflow"
         aria-current={active ? "true" : undefined}
         selected={active}
-        aria-label={[provider, title, source, preview, time, unread ? t("Unread") : ""]
+        aria-label={[
+          provider,
+          mail ? heading : "",
+          title,
+          source,
+          preview,
+          time,
+          unread ? t("Unread") : "",
+        ]
           .filter(Boolean)
           .join(", ")}
         onClick={() => onSelect(thread)}
       >
         <span className="flex min-w-0 items-center gap-1.5">
-          <MessagingProviderMark
-            provider={thread.provider}
-            tone="secondary"
-            className="block icon-sm shrink-0"
-          />
+          {mail ? (
+            <span className="flex w-2 shrink-0 justify-center">
+              {unread ? <StatusDot tone="accent" label={t("Unread")} /> : null}
+            </span>
+          ) : (
+            <MessagingProviderMark
+              provider={thread.provider}
+              tone="secondary"
+              className="block icon-sm shrink-0"
+            />
+          )}
           <Text
             dir="auto"
             size="secondary"
             tone="neutral"
             leading="snug"
-            weight={unread ? "medium" : "regular"}
+            weight={unread || mail ? "medium" : "regular"}
             truncate
             className="min-w-0 flex-1"
           >
-            {title}
+            {heading}
           </Text>
           {time ? (
-            <Text size="caption" tone="secondary" className="shrink-0 tabular-nums">
-              {time}
-            </Text>
+            <Timestamp
+              value={thread.updatedAt}
+              format="relative"
+              relativeStyle="short"
+              size="caption"
+              tone="secondary"
+              tooltip={false}
+              className="shrink-0"
+            />
           ) : null}
-          {unread ? <StatusDot tone="accent" label={t("Unread")} /> : null}
+          {!mail && unread ? <StatusDot tone="accent" label={t("Unread")} /> : null}
         </span>
+        {mail ? (
+          <Text
+            dir="auto"
+            size="secondary"
+            tone={unread ? "neutral" : "secondary"}
+            weight={unread ? "medium" : "regular"}
+            truncate
+            className="min-w-0 ps-3.5"
+          >
+            {title}
+          </Text>
+        ) : null}
         {preview ? (
           <ClampText
             as="span"
-            lines={2}
+            lines={mail ? 1 : 2}
             expandable={false}
             size="caption"
             tone="secondary"
             dir="auto"
-            className="min-w-0 wrap-anywhere"
+            className={mail ? "min-w-0 wrap-anywhere ps-3.5" : "min-w-0 wrap-anywhere"}
           >
             {preview}
           </ClampText>
         ) : null}
         {source ? (
-          <Text size="caption" tone="secondary" truncate className="min-w-0">
+          <Text
+            size="caption"
+            tone="muted"
+            truncate
+            className={mail ? "min-w-0 ps-3.5" : "min-w-0"}
+          >
             {source}
           </Text>
         ) : null}
@@ -113,7 +163,7 @@ export function MessageThreadList({
   threads: readonly MessageThread[];
   selectedKey: string | null;
   stateKey: string;
-  /** Account names to show per row; null when only one account exists. */
+  /** Account names to show per row when the toolbar does not identify the mailbox. */
   accountLabels: ReadonlyMap<string, string> | null;
   onSelect: (thread: MessageThread) => void;
 }) {

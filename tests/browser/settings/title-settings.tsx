@@ -82,7 +82,8 @@ function AssignmentsFixture({ machineId, supported }: { machineId: string; suppo
   const [failed, setFailed] = useState(false);
   if (!supported) return <p>Background work is not available on this Host.</p>;
   if (!routing.state) return null;
-  const current = draft ?? orderDraft(routing.state, NO_LIMITS);
+  const saved = orderDraft(routing.state, NO_LIMITS);
+  const current = draft ?? saved;
   async function save() {
     try {
       await routing.save.mutateAsync({
@@ -101,7 +102,7 @@ function AssignmentsFixture({ machineId, supported }: { machineId: string; suppo
         machineId={machineId}
         draft={current}
         savedVersion={routing.state.version}
-        live={!draft}
+        saved={saved.routing}
         disabled={routing.save.isPending}
         onChange={setDraft}
       />

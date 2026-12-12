@@ -100,7 +100,7 @@ export function PrPeopleSection({ cwd, detail }: { cwd: string; detail: PullRequ
   const editable = detail.viewer.canUpdate;
   return (
     <div
-      className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1.5"
+      className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-4 gap-y-1.5"
       data-pr-people
     >
       <MetadataRow
@@ -235,11 +235,11 @@ function MetadataRow({
 
   return (
     <>
-      <Text as="div" size="caption" tone="secondary" className="flex min-h-6 items-center">
+      <Text as="div" size="caption" tone="secondary" className="flex min-h-7 items-center">
         {title}
       </Text>
       <div className="flex min-w-0 flex-col gap-1" data-pr-metadata={field}>
-        <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-1">
+        <div className="flex min-h-7 min-w-0 flex-wrap items-center gap-1">
           {chips.length === 0 ? (
             <Text size="caption" tone="secondary">
               {t("None")}
@@ -306,7 +306,7 @@ function MetadataRow({
                     props.onClick(event);
                   }}
                 >
-                  <Plus className="icon-xs" strokeWidth={1.5} />
+                  <Plus className="icon-sm" strokeWidth={1.5} />
                 </Button>
               )}
             />

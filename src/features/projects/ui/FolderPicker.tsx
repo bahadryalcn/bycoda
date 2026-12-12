@@ -17,6 +17,7 @@ import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { ActionHost } from "../../../shared/ui/ActionHost";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { useT } from "../../../shared/i18n";
 import { useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties } from "react";
 import {
@@ -281,7 +282,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
             <CheckboxMark checked={chosen} size="sm" />
           </span>
         ) : null}
-        <Folder tone="muted" className="icon-md shrink-0" />
+        <Folder tone="muted" className="icon-sm shrink-0" strokeWidth={1.5} />
         <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
           {entry.name}
         </Text>
@@ -334,7 +335,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
               }
               onClick={() => navigate(parent)}
             >
-              <ArrowLeft className="icon-md" />
+              <ArrowLeft className="icon-sm" strokeWidth={1.5} />
             </Button>
             <form
               className="min-w-0 flex-1"
@@ -387,6 +388,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
           >
             <Button
               variant="secondary"
+              size="sm"
               motion="none"
               type="button"
               disabled={busy || !home}
@@ -400,6 +402,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
             {roots.map((path) => (
               <Button
                 variant="secondary"
+                size="sm"
                 motion="none"
                 key={path}
                 type="button"
@@ -431,7 +434,16 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
           </Text>
           <div className="relative flex h-[min(340px,50dvh)] min-h-0 shrink flex-col px-3 py-2">
             {/* Status overlays the list, so the rows never jump while loading. */}
-            {loading ? (
+            {loading && entries.length === 0 ? (
+              <SkeletonList
+                rows={6}
+                leading="icon"
+                lines={1}
+                density="compact"
+                label={t("Loading folders…")}
+                className="pointer-events-none absolute inset-x-3 top-2 z-1"
+              />
+            ) : loading ? (
               <LoadingText inset="row" className="pointer-events-none absolute inset-x-3 top-2 z-1">
                 {t("Loading folders…")}
               </LoadingText>
@@ -519,6 +531,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
                     <li key={pathKey(path)} className="min-w-0 max-w-full">
                       <Tooltip asChild label={prettyCwd(path)}>
                         <Badge
+                          size="sm"
                           truncate
                           className="max-w-60"
                           removeLabel={t("Remove {p0}", { p0: name })}
@@ -555,7 +568,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
               }}
             >
               <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2">
-                <FolderPlus tone="muted" className="icon-md shrink-0" />
+                <FolderPlus tone="muted" className="icon-sm shrink-0" strokeWidth={1.5} />
                 <TextField
                   hideLabel
                   label=""
@@ -568,11 +581,12 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
                   className="min-w-0 flex-1"
                 />
               </div>
-              <Button variant="secondary" motion="none" type="submit" disabled={busy}>
+              <Button variant="primary" size="sm" motion="none" type="submit" disabled={busy}>
                 {t("Create")}
               </Button>
               <Button
-                variant="secondary"
+                variant="ghost"
+                size="sm"
                 motion="none"
                 type="button"
                 disabled={busy}
@@ -619,6 +633,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
           >
             <Button
               variant="secondary"
+              size="sm"
               motion="none"
               type="button"
               disabled={busy || loading || !directory}
@@ -634,11 +649,12 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
                 setError(undefined);
               }}
             >
-              <FolderPlus className="icon-sm" />
+              <FolderPlus className="icon-sm" strokeWidth={1.5} />
               {t("New folder")}
             </Button>
             <Button
               variant="secondary"
+              size="sm"
               motion="none"
               type="button"
               tooltip={t("Choose a drive, network location or folders using the system picker")}
@@ -654,6 +670,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
             </Button>
             <Button
               variant="secondary"
+              size="sm"
               motion="none"
               type="button"
               tooltip={managerLabel}
@@ -668,7 +685,7 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
               }
               onClick={() => void run(() => openPathWithDefaultApp(directory))}
             >
-              <FolderOpen className="icon-sm" />
+              <FolderOpen className="icon-sm" strokeWidth={1.5} />
               {managerLabel}
             </Button>
           </div>

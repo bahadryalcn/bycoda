@@ -5,7 +5,7 @@ import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/Descr
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../../shared/ui/Skeleton";
 import { Text } from "../../../../../shared/ui/Text";
 import type { InstagramEarnings, InstagramEarningsKind } from "../../../model/socialBrowser";
 import type { SocialClient } from "../../../model/socialClient";
@@ -63,7 +63,7 @@ export function InstagramEarningsPanel({
           {snapshot ? t("Refresh") : t("Read Instagram earnings")}
         </Button>
       </div>
-      {is("earnings") && !snapshot ? <LoadingText /> : null}
+      {is("earnings") && !snapshot ? <Skeleton label={t("Loading…")} lines={3} /> : null}
       {snapshot?.values.length ? (
         <DescriptionList size="sm">
           {snapshot.values.map(({ kind, amount }) => (

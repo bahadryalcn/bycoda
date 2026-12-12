@@ -1,4 +1,5 @@
 import { gitHeadMessage, type GitDiffIndex } from "../../../platform/tauri/fs";
+import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { useLayoutEffect, useRef } from "react";
 import type { HarnessId } from "../../sessions";
 import { generateCommitMessage } from "../model/gitTextGeneration";
@@ -41,19 +42,29 @@ export function useCommitDraft({
   // Generation and staging may outlive/remount the visible panel; the checkout
   // runtime owns both the observed identity and synchronous mutation revision.
   const generationMutation = runtime.generationIndex;
-  // Generation reads only the staged diff, so unstaged edits (an agent writing
-  // files meanwhile) must not invalidate its result. Line counts mix staged and
-  // unstaged lines, so only the staged paths and statuses take part; staging
-  // from the panel bumps `version` separately.
+  // Staged files take priority. When none are staged the Host falls back to
+  // working tree changes. While staging, ignore unrelated unstaged edits and
+  // mixed line counts. Panel staging bumps `version` separately.
+  const hasStaged = index?.files.some((file) => file.staged);
   generationMutation.identity = JSON.stringify([
     index?.branch,
     index?.head,
-    index?.files.filter((file) => file.staged).map((file) => [file.relative, file.status]),
+    hasStaged
+      ? index?.files.filter((file) => file.staged).map((file) => [file.relative, file.status])
+      : index?.files.map((file) => [file.relative, file.status, file.additions, file.deletions]),
   ]);
   // Generating reads the changes without touching the index, so it does not
   // take `busy` and files can be staged while it runs.
   const [generating, setGenerating] = useGitPanelState(cwd, "generating");
-  const [generationResult, setGenerationResult] = useGitPanelState(cwd, "generationResult");
+  const [storedResult, setGenerationResult] = useGitPanelState(cwd, "generationResult");
+  // A suggestion can remain open across staging operations and checkout switches.
+  const generationResult =
+    storedResult?.source &&
+    index &&
+    (storedResult.source.identity !== generationMutation.identity ||
+      storedResult.source.version !== generationMutation.version)
+      ? { ...storedResult, changesUpdated: true }
+      : storedResult;
   const [storedMessage, setStoredMessage] = useGitPanelState(cwd, "message");
   const [generationChoice] = useGitGenerationChoice(cwd);
   const [commitGenerationChoice, setCommitGenerationChoice] = useGitGenerationChoice(cwd, "commit");
@@ -88,13 +99,12 @@ export function useCommitDraft({
 
   const dismissGenerationResult = () => setGenerationResult(null);
   const useGeneratedMessage = () => {
-    const result = runtime.state.generationResult;
-    if (!result?.suggestion) return;
-    setMessage(result.suggestion);
-    setGenerationResult(result.changesUpdated ? { changesUpdated: true } : null);
+    if (!generationResult?.suggestion || runtime.state.generationResult !== storedResult) return;
+    setMessage(generationResult.suggestion);
+    setGenerationResult(generationResult.changesUpdated ? { changesUpdated: true } : null);
   };
 
-  const generate = async () => {
+  const generate = async (mode: "draft" | "preview" = "draft") => {
     if (
       !canGenerate ||
       generateAbortRef.current ||
@@ -109,7 +119,7 @@ export function useCommitDraft({
     const context = generationMutation.identity;
     const mutation = generationMutation.version;
     generateAbortRef.current = controller;
-    setGenerating(true);
+    setGenerating(mode);
     setGenerationResult(null);
     setGitFeedback(cwd, null);
     try {
@@ -123,18 +133,30 @@ export function useCommitDraft({
         const changesUpdated =
           generationMutation.identity !== context || generationMutation.version !== mutation;
         if (
+          mode === "preview" ||
           runtime.state.message !== draft ||
           runtime.state.amendTarget !== amendTarget ||
           (amendTarget !== null && generationMutation.identity !== context)
         ) {
-          setGenerationResult({ changesUpdated, suggestion: generated });
+          setGenerationResult({
+            changesUpdated,
+            suggestion: generated,
+            source: { identity: context, version: mutation },
+          });
           return;
         }
         setMessage(generated);
         if (changesUpdated) setGenerationResult({ changesUpdated });
       }
     } catch (error) {
-      if (!controller.signal.aborted) fail(error, "Couldn’t generate commit message");
+      if (controller.signal.aborted || generateAbortRef.current !== controller) return;
+      if (mode === "preview") {
+        setGenerationResult({
+          changesUpdated: false,
+          error:
+            presentRemoteError(error, { explicit: true }) || t("Couldn’t generate commit message"),
+        });
+      } else fail(error, "Couldn’t generate commit message");
     } finally {
       if (generateAbortRef.current === controller) {
         generateAbortRef.current = null;
@@ -187,7 +209,8 @@ export function useCommitDraft({
   return {
     message,
     setMessage,
-    generating,
+    generating: !!generating,
+    previewing: generating === "preview",
     generationResult,
     dismissGenerationResult,
     useGeneratedMessage,

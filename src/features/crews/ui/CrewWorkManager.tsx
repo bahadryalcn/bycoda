@@ -5,7 +5,7 @@ import { Button } from "../../../shared/ui/Button";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { ChevronLeft } from "../../../shared/ui/icons";
@@ -214,7 +214,13 @@ export function CrewWorkManager({
                 onRetry={() => state.refetch()}
               />
             ) : (
-              <LoadingText layout="fill">{t("Loading crews…")}</LoadingText>
+              <SkeletonList
+                rows={5}
+                heading
+                leading="avatar"
+                trailing="badge"
+                label={t("Loading crews…")}
+              />
             )}
           </div>
         ) : noWork ? (

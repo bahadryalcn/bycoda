@@ -66,7 +66,6 @@ export function DictationSettings() {
           id="dictation-enabled"
           label={t("Dictation")}
           description={t("Turn speech into text in the message box.")}
-          descriptionVisible
           modified={settings.dictationEnabled !== DEFAULTS.dictationEnabled}
           onReset={() => change({ dictationEnabled: DEFAULTS.dictationEnabled })}
         >
@@ -76,6 +75,7 @@ export function DictationSettings() {
             onChange={(dictationEnabled) => change({ dictationEnabled })}
           />
         </Row>
+        <MicrophoneInputSettings />
         {showDetails ? (
           <>
             <Row
@@ -101,7 +101,8 @@ export function DictationSettings() {
                             )
                     }`.trim()
               }
-              descriptionVisible
+              // Only a cloud engine changes where audio goes, and the owner must see that.
+              descriptionVisible={settings.dictationEngine !== "local"}
             >
               <Select
                 hideLabel
@@ -166,58 +167,6 @@ export function DictationSettings() {
                 }
               />
             </Row>
-          </>
-        ) : null}
-      </Group>
-      <Group
-        title={t("Audio input")}
-        description={t("Voice assistant and dictation share this microphone.")}
-        descriptionVisible
-      >
-        <MicrophoneInputSettings />
-      </Group>
-      {showDetails ? (
-        <>
-          <Group title={t("Shortcuts")}>
-            <Row
-              id="dictation-key"
-              label={t("Dictation key")}
-              description={t(
-                "Hold the shortcut in the message box to start. Press it again to stop.",
-              )}
-              descriptionVisible
-            >
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label={t("Change {p0} shortcut", { p0: t("Dictation key") })}
-                onClick={() => openSettingsSection("keybindings")}
-              >
-                {key ?? t("Disabled")}
-              </Button>
-            </Row>
-            <Row
-              id="dictation-hold-time"
-              label={t("Hold time")}
-              modified={settings.dictationHoldMs !== DEFAULTS.dictationHoldMs}
-              onReset={() => change({ dictationHoldMs: DEFAULTS.dictationHoldMs })}
-            >
-              <Select
-                hideLabel
-                label={t("Hold time")}
-                value={String(settings.dictationHoldMs)}
-                options={DICTATION_HOLD_TIMES.map((ms) => ({
-                  value: String(ms),
-                  label:
-                    ms === 1000
-                      ? t("1 second")
-                      : t("{p0} seconds", { p0: formatNumber(ms / 1000) }),
-                }))}
-                onChange={(value) => change({ dictationHoldMs: Number(value) })}
-              />
-            </Row>
-          </Group>
-          <Group title={t("Dictation filters")}>
             <Row
               id="dictation-silence-filter"
               label={t("Filter silence and noise")}
@@ -248,6 +197,48 @@ export function DictationSettings() {
                 label={t("Remove filler words")}
                 on={settings.dictationRemoveFillers}
                 onChange={(dictationRemoveFillers) => change({ dictationRemoveFillers })}
+              />
+            </Row>
+          </>
+        ) : null}
+      </Group>
+      {showDetails ? (
+        <>
+          <Group title={t("Shortcuts")}>
+            <Row
+              id="dictation-key"
+              label={t("Dictation key")}
+              description={t(
+                "Hold the shortcut in the message box to start. Press it again to stop.",
+              )}
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={t("Change {p0} shortcut", { p0: t("Dictation key") })}
+                onClick={() => openSettingsSection("keybindings")}
+              >
+                {key ?? t("Disabled")}
+              </Button>
+            </Row>
+            <Row
+              id="dictation-hold-time"
+              label={t("Hold time")}
+              modified={settings.dictationHoldMs !== DEFAULTS.dictationHoldMs}
+              onReset={() => change({ dictationHoldMs: DEFAULTS.dictationHoldMs })}
+            >
+              <Select
+                hideLabel
+                label={t("Hold time")}
+                value={String(settings.dictationHoldMs)}
+                options={DICTATION_HOLD_TIMES.map((ms) => ({
+                  value: String(ms),
+                  label:
+                    ms === 1000
+                      ? t("1 second")
+                      : t("{p0} seconds", { p0: formatNumber(ms / 1000) }),
+                }))}
+                onChange={(value) => change({ dictationHoldMs: Number(value) })}
               />
             </Row>
           </Group>

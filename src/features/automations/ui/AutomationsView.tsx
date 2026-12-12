@@ -10,9 +10,8 @@ import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { ArrowLeft, Sparkles, Plus } from "../../../shared/ui/icons";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import type { RemoteMachine } from "../../connections/model/protocol";
@@ -292,8 +291,16 @@ function AutomationsContent({
   };
   const [revealStatus, setRevealStatus] = useState<"" | "draft" | "filter" | "unavailable">("");
   // A Host repeat open in the work composer is an unsaved draft too.
-  const [repeatEditing, setRepeatEditing] = useState(false);
+  const [repeatEditingId, setRepeatEditingId] = useState<string | null>(null);
+  const repeatEditing = selectedId !== null && repeatEditingId === selectedId;
   const holdsDraft = draft != null || (repeatEditing && composerEdit);
+  async function openAutomation(automation: Automation, edit: boolean) {
+    if (savingRef.current || (holdsDraft && !(await confirmDiscard()))) return;
+    setDraft(null);
+    setSelectedId(automationKey(automation));
+    setRepeatEditingId(edit ? automationKey(automation) : null);
+    setCompactListOpen(false);
+  }
   const revealAttempt = useRef<number | undefined>(undefined);
   const revealDone = useRef<number | undefined>(undefined);
   function applyReveal(resetFilters = false, refreshMissing = true) {
@@ -320,6 +327,7 @@ function AutomationsContent({
       return;
     }
     if (clearForTarget) clearFilters();
+    setRepeatEditingId(null);
     setSelectedId(automationKey(target));
     setCompactListOpen(false);
     revealDone.current = revealAutomation.token;
@@ -385,9 +393,6 @@ function AutomationsContent({
               : t("The linked automation is unavailable on its original computer.")}
         </InlineMessage>
       )}
-      {host.fetching && !(unreachableNames.length && !unreachableShownCentrally) ? (
-        <LoadingText>{t("Loading…")}</LoadingText>
-      ) : null}
       {assistantOpen && onLaunchAssistant ? (
         <AutomationAssistant
           cwd={cwd}
@@ -476,13 +481,12 @@ function AutomationsContent({
               toggling.has(automationKey(automation)) || deleting === automationKey(automation)
             }
             isDisabled={(automation) => saving || running === automationKey(automation)}
-            onSelect={async (automation) => {
-              if (savingRef.current || (draft && !(await confirmDiscard()))) return;
-              setDraft(null);
-              setSelectedId(automationKey(automation));
-              setCompactListOpen(false);
-            }}
+            runningId={running}
+            dirtyId={draft?.id ? selectedId : null}
+            onSelect={(automation) => void openAutomation(automation, false)}
+            onEdit={(automation) => void openAutomation(automation, true)}
             onToggle={(automation, enabled) => void onToggle(automation, enabled)}
+            onRun={(automation) => void onRun(automation)}
           />
         ) : null}
 
@@ -503,13 +507,13 @@ function AutomationsContent({
             />
           ) : loading && !editorDraft ? (
             <div className="min-h-0 flex-1">
-              <SurfaceLoading />
+              <Skeleton lines={7} className="p-4" />
             </div>
           ) : editorDraft && composerEdit ? (
             <HostRepeatDetail
               key={selectedId}
               editing={repeatEditing}
-              onEditingChange={setRepeatEditing}
+              onEditingChange={(editing) => setRepeatEditingId(editing ? selectedId : null)}
               draft={editorDraft}
               automation={selected}
               projectLabel={projects.get(projectKey(editorDraft.cwd))}

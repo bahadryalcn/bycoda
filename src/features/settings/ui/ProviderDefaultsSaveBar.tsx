@@ -3,7 +3,7 @@ import "./ProviderDefaults.css";
 import type { DefaultsDraft, DefaultsTarget } from "../model/providerDefaultsDraft";
 import { prepareDefaultsDraft } from "../model/providerDefaultsSupport";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
-import { Select } from "../../../shared/ui/Select";
+import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { LayoutGrid } from "../../../shared/ui/icons";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { Text } from "../../../shared/ui/Text";
@@ -63,14 +63,15 @@ export function ProviderDefaultsSaveBar({
       onSave={onSave}
       onDiscard={onDiscard}
       leading={
-        <>
-          {pending > 0 && draft && onDraftChange && activeProvider && providers.length > 1 ? (
-            <>
-              <Text size="caption" tone="muted" className="whitespace-nowrap">
-                {t("Apply to")}
-              </Text>
-              <Select
+        pending > 0 && draft && onDraftChange && activeProvider && providers.length > 1 ? (
+          <div className="provider-defaults-apply">
+            <Text size="caption" tone="secondary" className="whitespace-nowrap">
+              {t("Apply to")}
+            </Text>
+            <div className="min-w-0">
+              <SearchableSelect
                 hideLabel
+                searchable={false}
                 label={t("Apply to")}
                 value={draft.providerScope ?? "this"}
                 options={[
@@ -85,44 +86,44 @@ export function ProviderDefaultsSaveBar({
                     icon: <LayoutGrid className="icon-sm" />,
                   },
                 ]}
-                onValueChange={(value) =>
+                onChange={(value) =>
                   onDraftChange({ ...draft, providerScope: value === "all" ? "all" : undefined })
                 }
               />
-            </>
-          ) : null}
-          {skips.length ? (
-            <div className="provider-defaults-notes">
-              <Badge size="xs" tone="warning">
-                {skips.length === 1
-                  ? t("1 field skipped")
-                  : t("{p0} fields skipped", { p0: skips.length })}
-              </Badge>
-              <InfoPopover label={t("Apply details")}>
-                {skips.map((skip) => (
-                  <Text
-                    key={`${skip.harness}:${skip.field}`}
-                    as="p"
-                    size="caption"
-                    tone="muted"
-                    className="provider-save-bar-note"
-                  >
-                    {t("{p0}: {p1} is not available for {p2}", {
-                      p0: skip.field,
-                      p1: skip.value ?? t("Automatic"),
-                      p2: HARNESS_TITLE[skip.harness],
-                    })}
-                  </Text>
-                ))}
-              </InfoPopover>
             </div>
-          ) : null}
-        </>
+          </div>
+        ) : null
       }
       successLabel={
         saveState.state === "saved" ? t("Saved to {p0}", { p0: saveState.target }) : undefined
       }
     >
+      {skips.length ? (
+        <div className="provider-defaults-notes">
+          <Badge size="xs" tone="warning">
+            {skips.length === 1
+              ? t("1 field skipped")
+              : t("{p0} fields skipped", { p0: skips.length })}
+          </Badge>
+          <InfoPopover label={t("Apply details")}>
+            {skips.map((skip) => (
+              <Text
+                key={`${skip.harness}:${skip.field}`}
+                as="p"
+                size="caption"
+                tone="muted"
+                className="provider-save-bar-note"
+              >
+                {t("{p0}: {p1} is not available for {p2}", {
+                  p0: skip.field,
+                  p1: skip.value ?? t("Automatic"),
+                  p2: HARNESS_TITLE[skip.harness],
+                })}
+              </Text>
+            ))}
+          </InfoPopover>
+        </div>
+      ) : null}
       {saveState.state === "error" ? (
         <InlineError>{t("Not saved. {p0}", { p0: saveState.message })}</InlineError>
       ) : null}

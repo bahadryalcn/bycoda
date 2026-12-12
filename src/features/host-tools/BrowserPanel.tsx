@@ -105,6 +105,8 @@ type Props = {
   initialUrl?: string;
   /** Explicit navigation request; each ID navigates once, in this or any other window. */
   navigation?: { id: string; url: string };
+  /** The agent already navigated the shared page. Read it without opening another URL. */
+  previewRequestId?: string;
   sessionId?: string;
   composerSessionId?: string;
   composerWindow?: string;
@@ -143,6 +145,7 @@ function ProjectBrowserPanel({
   cwd,
   initialUrl,
   navigation,
+  previewRequestId,
   sessionId,
   composerSessionId = sessionId,
   composerWindow,
@@ -195,6 +198,7 @@ function ProjectBrowserPanel({
   const activeRef = useRef(active);
   activeRef.current = active;
   const initialized = useRef(false);
+  const shownPreview = useRef<string | undefined>(undefined);
   const [actualSize, setActualSize] = useState(() => toolPreferences.browserActualSize.load());
   const [error, setError] = useState("");
   const [inputBlocked, setInputBlocked] = useState(
@@ -690,9 +694,16 @@ function ProjectBrowserPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (!active || initialized.current) return;
+    if (!active) return;
+    const first = !initialized.current;
+    if (
+      !first &&
+      (!previewRequestId || shownPreview.current === previewRequestId || busy || selecting)
+    )
+      return;
+    shownPreview.current = previewRequestId;
     initialized.current = true;
-    if (initialUrl && !mode.current && canUseLocal(initialUrl)) {
+    if (!previewRequestId && initialUrl && !mode.current && canUseLocal(initialUrl)) {
       startLocal(initialUrl);
       setBusy(false);
       return;
@@ -700,7 +711,7 @@ function ProjectBrowserPanel({
     void action(async () => {
       const status = await request("browser.status");
       if (!status) return;
-      if (initialUrl) {
+      if (initialUrl && !previewRequestId) {
         const parsed = new URL(initialUrl);
         if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password)
           throw new Error(t("Use an HTTP or HTTPS address."));
@@ -717,11 +728,22 @@ function ProjectBrowserPanel({
         }
         return;
       }
-      if (status?.url) setUrl(status.url);
+      if (previewRequestId && status.open && localPage) setLocalPage(undefined);
+      if (status.url) {
+        const address = status.url;
+        setUrl((draft) =>
+          first ||
+          !draft ||
+          draft === localAddress.current ||
+          draft === toolPreferences.browserHomeUrl.load()
+            ? address
+            : draft,
+        );
+      }
       if (status?.open) await request("browser.frame");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+  }, [active, previewRequestId, busy, selecting]);
   useEffect(() => {
     if (active || !pressedPointer.current) return;
     const pressed = pressedPointer.current;
@@ -1953,7 +1975,6 @@ function ProjectBrowserPanel({
           aria-label={t("Selected browser element")}
           data-dialog-popover
           autoFocus
-          solid
           variant="panel"
           className="host-browser-selection-popover bycoda-arc"
           onDismiss={() => setSelectionOpen(false)}

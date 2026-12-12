@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { TextField } from "../../../../shared/ui/TextField";
 import { Row } from "../../../../shared/ui/settings";
 import { teamsSaveInput } from "./chatAccountInputs";
@@ -73,24 +74,26 @@ function TeamsAccountForm({ account, onSaved, onCancel, onSavingChange }: Accoun
           }}
         />
       </Row>
-      <Row
-        stacked
-        label={t("Microsoft app client ID")}
-        info={t("Only needed when your organization requires its own app registration.")}
-      >
-        <TextField
+      <Disclosure variant="row" textSize="secondary" summary={t("Advanced")}>
+        <Row
+          stacked
           label={t("Microsoft app client ID")}
-          hideLabel
-          aria-label={t("Microsoft app client ID")}
-          value={clientId}
-          onChange={(event) => setClientId(event.target.value)}
-          placeholder="00000000-0000-0000-0000-000000000000"
-          autoComplete="off"
-          spellCheck={false}
-          monospace
-          disabled={saving}
-        />
-      </Row>
+          info={t("Only needed when your organization requires its own app registration.")}
+        >
+          <TextField
+            label={t("Microsoft app client ID")}
+            hideLabel
+            aria-label={t("Microsoft app client ID")}
+            value={clientId}
+            onChange={(event) => setClientId(event.target.value)}
+            placeholder="00000000-0000-0000-0000-000000000000"
+            autoComplete="off"
+            spellCheck={false}
+            monospace
+            disabled={saving}
+          />
+        </Row>
+      </Disclosure>
       <AccountFormActions
         saving={saving}
         error={error}

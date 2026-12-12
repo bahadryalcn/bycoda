@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
 import { t } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { ModelLabel } from "../../sessions/public/ModelLabel";
 import { modelDisplayName } from "../../sessions/public/modelDisplayName";
 import { Select } from "../../../shared/ui/settings";
@@ -40,6 +39,7 @@ export function DictationModelSettings({
   const chosen = settings.dictationModels[engine];
   const value =
     chosen ?? (engine === "openrouter" ? (available[0]?.id ?? "") : dictationModel(engine, chosen));
+  const loadingCatalog = engine === "openrouter" && pending && !openRouterNeedsKey;
   const options = [
     ...available.map((model) => ({
       value: model.id,
@@ -62,10 +62,10 @@ export function DictationModelSettings({
       id="dictation-model"
       label={t("Model")}
       feedback={
-        // One message at a time: key required, loading, load failure, or a saved model that is gone.
-        openRouterNeedsKey ? undefined : engine === "openrouter" && pending ? (
-          <LoadingText>{t("Loading transcription models…")}</LoadingText>
-        ) : engine === "openrouter" && error ? (
+        // One message at a time: key required, load failure, or a saved model that is gone.
+        // Loading is shown inside the select, so the row keeps its height while the catalog loads.
+        openRouterNeedsKey || (engine === "openrouter" && pending) ? undefined : engine ===
+            "openrouter" && error ? (
           <InlineError
             retry={{
               onRetry: () => {
@@ -88,7 +88,8 @@ export function DictationModelSettings({
       <Select
         hideLabel
         label={t("Model")}
-        value={value}
+        value={loadingCatalog ? "" : value}
+        placeholder={loadingCatalog ? t("Loading transcription models…") : undefined}
         options={options}
         disabled={engine === "openrouter" && (openRouterNeedsKey || pending || error || !models)}
         onChange={(next) =>

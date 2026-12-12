@@ -269,7 +269,7 @@ export function WorktreePicker({
               disabled={busy}
               fullWidth
               align="start"
-              startIcon={<Plus className="icon-sm" />}
+              startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
               onClick={() => {
                 setOpen(false);
                 setCreating(true);
@@ -286,7 +286,7 @@ export function WorktreePicker({
                 disabledReason={busy ? t("Wait for the current operation to finish") : undefined}
                 fullWidth
                 align="start"
-                startIcon={<GitBranch className="icon-sm" />}
+                startIcon={<GitBranch className="icon-sm" strokeWidth={1.5} />}
                 onClick={() => {
                   setOpen(false);
                   setBranchPicker(true);
@@ -303,7 +303,7 @@ export function WorktreePicker({
                 disabled={busy}
                 fullWidth
                 align="start"
-                startIcon={<Settings className="icon-sm" />}
+                startIcon={<Settings className="icon-sm" strokeWidth={1.5} />}
                 onClick={() => {
                   dismiss();
                   onManage();

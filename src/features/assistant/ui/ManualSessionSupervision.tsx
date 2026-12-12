@@ -1,5 +1,5 @@
 import { describeRemoteError } from "../../connections/public/remoteFailure";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -307,9 +307,7 @@ export function ManualSessionSupervision({
           )}
           {!data ? (
             pending ? (
-              <LoadingText size="caption" delay={false} className={styles.muted}>
-                {t("Loading…")}
-              </LoadingText>
+              <Skeleton lines={2} />
             ) : (
               <InlineError text={{ size: "caption" }}>
                 {t("Manual supervision state is unavailable. Refresh to retry.")}
@@ -459,9 +457,7 @@ export function ManualSessionSupervision({
       )}
       {!data ? (
         pending ? (
-          <LoadingText size="caption" delay={false} className={styles.muted}>
-            {t("Loading…")}
-          </LoadingText>
+          <Skeleton lines={2} />
         ) : (
           <InlineError text={{ size: "caption" }}>
             {t("Manual supervision state is unavailable. Refresh to retry.")}

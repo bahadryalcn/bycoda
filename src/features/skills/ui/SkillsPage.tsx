@@ -9,9 +9,11 @@ import { SkillAdvancedDialog } from "./SkillAdvancedDialog";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { ClampText } from "../../../shared/ui/ClampText";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { SkillActionsMenu } from "./SkillActionsMenu";
-import { SkillsLibraryToolbar } from "./SkillsLibraryToolbar";
+import { SkillsLibraryToolbar, type SkillGroupFilter } from "./SkillsLibraryToolbar";
+import { SkillRowGroupPicker } from "./SkillRowGroupPicker";
 import { SkillStartCostDialog } from "./SkillStartCostDialog";
 import { useSkillGroups } from "../index";
 import { SkillGroupNavList } from "./SkillGroupNavList";
@@ -178,12 +180,20 @@ export function SkillsPage({
     `skills:${pathKey(cwd)}:filter`,
     "all",
   );
+  const [storedGroupFilter, setGroupFilter] = useRetainedState<SkillGroupFilter>(
+    `skills:${pathKey(cwd)}:group-filter`,
+    "all",
+  );
+  // A deleted group no longer narrows the list.
+  const groupFilter =
+    storedGroupFilter === "ungrouped" || skillGroups.some((group) => group.id === storedGroupFilter)
+      ? storedGroupFilter
+      : "all";
   const [detailTab, setDetailTab] = useState<"document" | "machines">("document");
   const [actionsMenu, setActionsMenu] = useState<{
     skill: DiscoveredSkill;
     machine: Machine | null;
     anchor: HTMLElement;
-    groupId?: string;
   } | null>(null);
   const [creating, setCreating] = useState(false);
   const [showRecommended, setShowRecommended] = useState(false);
@@ -583,7 +593,16 @@ export function SkillsPage({
     return !machine && disabledPaths.includes(skill.path);
   };
   const entries = useMemo(() => mergeSkillLibrary(lists), [lists]);
-  const shownEntries = filterSkillEntries(entries, query, listFilter, isOff, lists);
+  const groupedNames = new Set(skillGroups.flatMap((group) => group.skillNames));
+  const groupMembers =
+    groupFilter === "all" || groupFilter === "ungrouped"
+      ? null
+      : new Set(skillGroups.find((group) => group.id === groupFilter)?.skillNames ?? []);
+  const shownEntries = filterSkillEntries(entries, query, listFilter, isOff, lists).filter(
+    (entry) =>
+      groupFilter === "all" ||
+      (groupFilter === "ungrouped" ? !groupedNames.has(entry.name) : groupMembers?.has(entry.name)),
+  );
   const groups = (["project", "user", "builtin"] as const)
     .map((scope) => ({
       scope,
@@ -771,18 +790,37 @@ export function SkillsPage({
     }
   };
 
-  const renderRow = (entry: (typeof shownEntries)[number], groupId?: string) => {
+  const renderRow = (entry: (typeof shownEntries)[number]) => {
     const { skill, machine } = entry.primary;
     const machineId = machine?.environmentId ?? "local";
     const selected = previewSkill?.path === skill.path;
     const presence = skillPresence(entry.name, lists);
+    const off = isOff(entry.primary);
     return (
       <SkillRow
         entry={entry}
         selected={selected}
         modified={drafts[skill.path] !== undefined}
-        off={isOff(entry.primary)}
+        off={off}
         busy={policyTarget === JSON.stringify([machineId, skill.path])}
+        group={
+          <SkillRowGroupPicker
+            name={entry.name}
+            groups={skillGroups}
+            onNewGroup={() => setGroupEdit({ kind: "create", skillNames: [entry.name] })}
+            onError={setGroupError}
+          />
+        }
+        toggle={
+          policies[machineId] ? (
+            <Toggle
+              label={t("Enable {p0}", { p0: entry.name })}
+              on={!off}
+              disabled={policySaving}
+              onChange={(enabled) => void onToggle(skill, enabled, machine)}
+            />
+          ) : null
+        }
         cells={
           machines.length
             ? lists.map((list, index) => ({
@@ -798,7 +836,7 @@ export function SkillsPage({
         actionsOpen={actionsMenu?.skill.path === skill.path}
         nameRef={registerPreviewButton(`name:${skill.path}`)}
         onOpen={() => onPreview(skill, machine)}
-        onActions={(anchor) => setActionsMenu({ skill, machine, anchor, groupId })}
+        onActions={(anchor) => setActionsMenu({ skill, machine, anchor })}
         copy={{
           transferable: canTransferSkill(skill),
           blocked:
@@ -865,6 +903,9 @@ export function SkillsPage({
         size="sm"
         onClick={() => setStartCostOpen(true)}
         aria-haspopup="dialog"
+        tooltip={t(
+          "Estimate from installed skill descriptions. Actual startup usage depends on the provider.",
+        )}
       >
         {t("Start cost")}
       </Button>
@@ -922,6 +963,9 @@ export function SkillsPage({
             onView={groupView.setView}
             filter={listFilter}
             onFilter={setListFilter}
+            groups={skillGroups}
+            groupFilter={groupFilter}
+            onGroupFilter={setGroupFilter}
             showMissing={machines.length > 0}
             busy={busy}
             onNewSkill={() => setCreating(true)}
@@ -967,7 +1011,16 @@ export function SkillsPage({
           loading={localLoading}
         >
           {machineAlerts}
-          {libraryLoading ? <LoadingText>{t("Loading skills…")}</LoadingText> : null}
+          {libraryLoading ? (
+            <SkeletonList
+              rows={6}
+              lines={1}
+              trailing="switch"
+              density="compact"
+              seed={1}
+              label={t("Loading skills…")}
+            />
+          ) : null}
           {skills === null && error ? (
             <CollectionFooter error={error} onRetry={() => requestRefresh("local")} />
           ) : null}
@@ -983,6 +1036,7 @@ export function SkillsPage({
                 onReset={() => {
                   setQuery("");
                   setListFilter("all");
+                  setGroupFilter("all");
                 }}
                 resetLabel={t("Clear filters")}
               />
@@ -1035,6 +1089,9 @@ export function SkillsPage({
                 <Heading size="page" level={2}>
                   {previewSkill.name}
                 </Heading>
+                {policyTarget === JSON.stringify([shownOn, previewSkill.path]) ? (
+                  <Spinner size="xs" delay label={t("Saving…")} />
+                ) : null}
                 {lists.find((list) => (list.machine?.environmentId ?? "local") === shownOn)
                   ?.policyKnown ? (
                   <Toggle
@@ -1047,19 +1104,17 @@ export function SkillsPage({
                     onChange={(enabled) => void onToggle(previewSkill, enabled, previewMachine)}
                   />
                 ) : null}
-                {policyTarget === JSON.stringify([shownOn, previewSkill.path]) ? (
-                  <Spinner size="xs" delay label={t("Saving…")} />
-                ) : null}
                 <Button
                   ref={closePreview}
                   variant="ghost"
+                  size="sm"
                   iconOnly
                   label={t("Close skill preview")}
                   tooltip={t("Close preview (Escape)")}
                   disabled={saving}
                   onClick={() => setPreviewSkill(null)}
                 >
-                  <X className="icon-sm" aria-hidden="true" />
+                  <X className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
                 </Button>
               </div>
               <div className={styles.meta}>
@@ -1075,7 +1130,7 @@ export function SkillsPage({
                   ].join(" / ")}
                 </Text>
                 {previewSkill.modelInvocable === false || previewSkill.userInvocable === false ? (
-                  <Badge size="xs">
+                  <Badge size="sm">
                     {previewSkill.modelInvocable === false
                       ? previewSkill.userInvocable === false
                         ? t("Invocation disabled")
@@ -1084,7 +1139,7 @@ export function SkillsPage({
                   </Badge>
                 ) : null}
                 {!canDeleteSkill(previewSkill) || previewMachine ? (
-                  <Badge size="xs">
+                  <Badge size="sm">
                     {!canDeleteSkill(previewSkill) ? t("Managed skill") : t("Read-only copy")}
                   </Badge>
                 ) : null}
@@ -1129,52 +1184,62 @@ export function SkillsPage({
                         setPreviewMode(mode === "edit" ? "preview" : mode);
                     }}
                   />
-                  {editable && drafts[previewSkill.path] !== undefined ? (
-                    <Button
-                      variant="ghost"
-                      disabled={saving}
-                      onClick={() => {
-                        setDraftBases((current) => {
-                          const next = { ...current };
-                          delete next[previewSkill.path];
-                          return next;
-                        });
-                        setDrafts((current) => {
-                          const next = { ...current };
-                          delete next[previewSkill.path];
-                          return next;
-                        });
-                      }}
-                    >
-                      {t("Discard changes")}
-                    </Button>
-                  ) : null}
                   {editable &&
-                  (dirty ||
+                  (drafts[previewSkill.path] !== undefined ||
+                    dirty ||
                     saving ||
                     (savedDocument?.path === previewSkill.path &&
                       savedDocument.content === draft)) ? (
-                    <Button
-                      variant="primary"
-                      loading={saving}
-                      loadingLabel={t("Saving…")}
-                      success={
-                        !dirty &&
-                        savedDocument?.path === previewSkill.path &&
-                        savedDocument.content === draft
-                      }
-                      successLabel={t("Saved")}
-                      tooltip={t("Save (Ctrl/Cmd+S)")}
-                      disabled={!dirty || previewText === null}
-                      disabledReason={
-                        previewText === null
-                          ? t("The skill file is still loading.")
-                          : t("There are no changes to save.")
-                      }
-                      onClick={() => void onSave()}
-                    >
-                      {t("Save")}
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      {drafts[previewSkill.path] !== undefined ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={saving}
+                          onClick={() => {
+                            setDraftBases((current) => {
+                              const next = { ...current };
+                              delete next[previewSkill.path];
+                              return next;
+                            });
+                            setDrafts((current) => {
+                              const next = { ...current };
+                              delete next[previewSkill.path];
+                              return next;
+                            });
+                          }}
+                        >
+                          {t("Discard changes")}
+                        </Button>
+                      ) : null}
+                      {dirty ||
+                      saving ||
+                      (savedDocument?.path === previewSkill.path &&
+                        savedDocument.content === draft) ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={saving}
+                          loadingLabel={t("Saving…")}
+                          success={
+                            !dirty &&
+                            savedDocument?.path === previewSkill.path &&
+                            savedDocument.content === draft
+                          }
+                          successLabel={t("Saved")}
+                          tooltip={t("Save (Ctrl/Cmd+S)")}
+                          disabled={!dirty || previewText === null}
+                          disabledReason={
+                            previewText === null
+                              ? t("The skill file is still loading.")
+                              : t("There are no changes to save.")
+                          }
+                          onClick={() => void onSave()}
+                        >
+                          {t("Save")}
+                        </Button>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
               )}
@@ -1211,7 +1276,9 @@ export function SkillsPage({
                       {t("Could not read SKILL.md.")}
                     </InlineError>
                   ) : draft === null ? (
-                    <LoadingText>{t("Loading skill…")}</LoadingText>
+                    <div className={styles.rawPane}>
+                      <Skeleton lines={5} label={t("Loading skill…")} />
+                    </div>
                   ) : editingSource || split ? (
                     <div className={split ? styles.split : styles.editPane}>
                       <section
@@ -1284,27 +1351,22 @@ export function SkillsPage({
         <SkillGroupDialogs
           edit={groupEdit}
           onClose={() => setGroupEdit(null)}
-          onCreated={(group) => groupView.selectGroup(group.id)}
+          // A group started from a row already holds that skill; the list stays in view.
+          onCreated={(group) => {
+            if (groupEdit.kind !== "create" || !groupEdit.skillNames.length)
+              groupView.selectGroup(group.id);
+          }}
           skillNames={new Set(entries.map((entry) => entry.name))}
         />
       ) : null}
       {actionsMenu ? (
         <SkillActionsMenu
           target={actionsMenu}
-          policyAvailable={!!policies[actionsMenu.machine?.environmentId ?? "local"]}
-          off={isOff({
-            skill: actionsMenu.skill,
-            machine: actionsMenu.machine,
-          })}
-          policySaving={policySaving}
           deleteBlocked={deleting !== null || transferring !== null || saving}
           onClose={() => setActionsMenu(null)}
-          onToggle={onToggle}
           onCopyPath={onCopyPath}
           onReveal={onReveal}
           onDelete={onDelete}
-          onEdit={setGroupEdit}
-          onError={setGroupError}
         />
       ) : null}
     </Text>

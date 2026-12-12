@@ -136,11 +136,12 @@ export function SetLockPasswordDialog({ mode, onClose, onDone }: Props) {
       onClose={busy ? () => {} : onClose}
       footer={
         <ModalActions>
-          <Button type="button" onClick={onClose} variant="ghost" disabled={busy}>
+          <Button type="button" size="sm" onClick={onClose} variant="ghost" disabled={busy}>
             {t("Cancel")}
           </Button>
           <Button
             type="submit"
+            size="sm"
             form={formId}
             disabled={busy || cooldown.remainingMs > 0}
             aria-describedby={cooldown.remainingMs > 0 ? "set-lock-password-error" : undefined}

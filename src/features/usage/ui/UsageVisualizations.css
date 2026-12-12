@@ -26,6 +26,9 @@
 .usage-share-row > button > :last-child {
   text-align: end;
 }
+.usage-share-row > button > :nth-child(2):last-child {
+  grid-column: 2 / -1;
+}
 .usage-series-swatch {
   flex: none;
 }

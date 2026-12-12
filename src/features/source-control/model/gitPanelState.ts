@@ -5,14 +5,19 @@ import { t } from "../../../shared/i18n/git";
 
 export type AmendTarget = { branch: string | null; head: string | null };
 
-export type CommitGenerationResult = { changesUpdated: boolean; suggestion?: string };
+export type CommitGenerationResult = {
+  changesUpdated: boolean;
+  suggestion?: string;
+  error?: string;
+  source?: { identity: string; version: number };
+};
 
 type PanelState = {
   busy: string | null;
   pending: string | null;
   status: string | null;
   message: string;
-  generating: boolean;
+  generating: false | "draft" | "preview";
   generationResult: CommitGenerationResult | null;
   stashAction: "create" | `entry:${string}` | null;
   amendTarget: AmendTarget | null;
@@ -66,7 +71,7 @@ const entries = new CheckoutCache<string, ReturnType<typeof createEntry>>(
     !!entry.state.pending ||
     !!entry.state.status ||
     !!entry.state.message ||
-    entry.state.generating ||
+    !!entry.state.generating ||
     !!entry.state.generationResult ||
     !!entry.state.stashAction ||
     !!entry.state.amendTarget ||

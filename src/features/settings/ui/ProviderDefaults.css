@@ -1,4 +1,5 @@
-/* Layout only; controls and typography retain their shared owners. */
+/* Hallmark: shape: app screen; theme: locked Bycoda; scope: app; signature: aligned defaults and save actions. */
+/* Critique: keep the save actions aligned as the provider name grows. */
 /* Pages scroll in the shared settings scroller only. Never size or clip
    [data-settings-scroller] from a page with :has(): the Providers page stays mounted
    (hidden) beside Usage, so such a rule also locks whichever page is showing. */
@@ -6,6 +7,36 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
+}
+[data-settings-save-bar="models-defaults"] {
+  container: defaults-save / inline-size;
+}
+.provider-defaults-apply {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  gap: var(--ui-space-2);
+}
+/* Wide bar: count, Apply to and the actions share one line; a long provider name truncates.
+   Narrow bar: count and Apply to take the first line in full and the actions wrap under it,
+   so the target name stays readable instead of truncating to a few letters. */
+@container defaults-save (inline-size >= 36rem) {
+  :where([data-settings-save-bar="models-defaults"]) :has(> .provider-defaults-apply) {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    flex: 1 1 0;
+  }
+}
+@container defaults-save (inline-size < 36rem) {
+  :where([data-settings-save-bar="models-defaults"]) :has(> .provider-defaults-apply) {
+    flex-basis: 100%;
+  }
+  :where([data-settings-save-bar="models-defaults"]) .provider-defaults-apply {
+    flex: 1 1 0;
+  }
+  :where([data-settings-save-bar="models-defaults"]) :has(> .provider-defaults-apply) + * {
+    margin-inline-start: auto;
+  }
 }
 .provider-effort {
   inline-size: min(100%, 17rem);

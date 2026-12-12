@@ -26,7 +26,7 @@ function experimentalChoices(): ExperimentalChoice[] {
   return [
     {
       id: "social",
-      group: "features",
+      group: "messages",
       label: t("Social Media"),
       description: t("Manage social accounts, drafts and conversations."),
       icon: <Globe aria-hidden="true" className="icon-md shrink-0" strokeWidth={1.5} />,
@@ -113,9 +113,9 @@ export function ExperimentalPage() {
 
   const choices = experimentalChoices();
   const groups: { id: ExperimentalFeatureGroup; title: string; info?: ReactNode }[] = [
-    { id: "features", title: t("Features"), info: <ExperimentalHelp /> },
+    // Social Media joins Messages so no group holds a single switch; one help covers the page.
+    { id: "messages", title: t("Messages"), info: <ExperimentalHelp /> },
     { id: "inbox", title: t("Inbox connections") },
-    { id: "messages", title: t("Messages") },
   ];
 
   return (

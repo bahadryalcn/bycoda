@@ -208,6 +208,26 @@ it("uses the remote Host for its localhost address", async () => {
   );
   expect(invoke).not.toHaveBeenCalledWith("local_browser_preview_open", expect.anything());
 });
+it("reads the agent's frame once when an empty mounted browser receives a preview", async () => {
+  const render = (previewRequestId?: string) =>
+    act(async () =>
+      root.render(createElement(BrowserPanel, { cwd: "/project", previewRequestId })),
+    );
+  vi.mocked(hostFeatureRequest).mockResolvedValue({ open: false });
+  await render();
+  vi.mocked(hostFeatureRequest).mockClear().mockResolvedValue({
+    open: true,
+    url: "https://example.test",
+    controlling: false,
+  });
+  await render("watch");
+  await render("watch");
+  expect(vi.mocked(hostFeatureRequest).mock.calls.map((call) => call[2])).toEqual([
+    "browser.status",
+    "browser.frame",
+  ]);
+});
+
 it("updates the address after page navigation while preserving an edited address draft", async () => {
   let url = "https://example.test";
   vi.mocked(hostFeatureRequest).mockImplementation(async () => ({

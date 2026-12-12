@@ -494,17 +494,20 @@ export function PickerList({
 export function PickerFooter({
   children,
   align = "end",
+  layout = "row",
   className,
 }: {
   children: ReactNode;
   /** `between` puts the first child at the start, the rest at the end. */
   align?: "start" | "end" | "between";
+  layout?: "row" | "column";
   className?: string;
 }) {
   return (
     <div
       data-picker-footer=""
       data-align={align}
+      data-layout={layout}
       className={[styles.footer, className].filter(Boolean).join(" ")}
       onMouseDown={(event) => {
         // Pressing a footer action must not blur the search field or list first.

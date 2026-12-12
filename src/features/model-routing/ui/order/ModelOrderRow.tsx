@@ -36,7 +36,7 @@ import { useQuotaLabel } from "./useQuotaLabel";
  * shows only the lead and model.
  */
 const ORDER_COLUMNS =
-  "grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 @min-[58rem]/model-order:grid-cols-[5rem_minmax(0,1fr)_4.5rem_5.5rem_6.5rem_10rem_2rem]";
+  "grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 @min-[58rem]/model-order:grid-cols-[5rem_minmax(0,1fr)_4.25rem_5rem_6.5rem_7.5rem_2rem]";
 export const ORDER_GRID = `grid ${ORDER_COLUMNS}`;
 /** Inline labels for rows below 58rem, where the columns have no titles; wider, the header names them. */
 const NARROW_LABEL = "@min-[58rem]/model-order:sr-only";
@@ -193,7 +193,7 @@ export function ModelOrderRow({
           {format.formatNumber(index + 1)}
         </Text>
       </div>
-      <div className="col-start-2 col-end-3 row-start-1 min-w-0">
+      <div className="col-start-2 col-end-4 row-start-1 min-w-0 @min-[58rem]/model-order:col-end-3">
         <ModelPicker
           harness={entry.harness}
           model={entry.model}
@@ -229,7 +229,7 @@ export function ModelOrderRow({
         />
       </div>
       {/* Below 58rem these settings wrap under the model; wider, each takes its own column. */}
-      <div className="col-start-2 col-end-4 row-start-2 flex flex-wrap items-center gap-3 @min-[58rem]/model-order:contents">
+      <div className="col-start-2 col-end-3 row-start-2 flex flex-wrap items-center gap-3 @min-[58rem]/model-order:contents">
         <div className="flex @min-[58rem]/model-order:col-start-3 @min-[58rem]/model-order:row-start-1">
           <ModelProfileBadge harness={entry.harness} model={entry.model} />
         </div>
@@ -263,6 +263,7 @@ export function ModelOrderRow({
             {/* A switch, so the row's only checkbox stays the selection; its label shows when the column has no title. */}
             <div className="flex @min-[58rem]/model-order:col-start-5 @min-[58rem]/model-order:row-start-1">
               <Switch
+                compact
                 label={<span className={NARROW_LABEL}>{t("Skip if limit unknown")}</span>}
                 labelText={{ size: "caption", tone: "secondary" }}
                 aria-label={t("Skip if limit unknown")}
@@ -298,7 +299,7 @@ export function ModelOrderRow({
           ) : null}
         </div>
       </div>
-      <div className="col-start-3 row-start-1 @min-[58rem]/model-order:col-start-7">
+      <div className="col-start-3 row-start-2 self-start @min-[58rem]/model-order:col-start-7 @min-[58rem]/model-order:row-start-1 @min-[58rem]/model-order:self-center">
         <Button
           iconOnly
           variant="ghost"

@@ -1237,6 +1237,7 @@
   "Release notes": "發行說明",
   "Release notes for this version are not available in this build.": "此版本中不提供此版本的發行說明。",
   "Refresh": "重新整理",
+  "Refresh models": "重新整理模型",
   "Saving…": "正在儲存…",
   "Filter automations": "過濾器自動化",
   "New automation": "新的自動化",
@@ -15784,6 +15785,8 @@
   "Decorative animations are off.": "裝飾動畫已關閉。",
   "Panel and menu blur": "面板和選單模糊",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "選單、彈出框、對話方塊和浮動面板背後的磨砂模糊。設為 0 時顯示為不透明。",
+  "Panel and menu opacity": "面板和選單不透明度",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "選單、彈出框、對話框和浮動面板的主題色表面對其後方內容的遮蓋程度。100% 顯示為無模糊的實色，對效能更友善；0 px 模糊也是如此。",
   "The workspace is switching. Send again in a moment.": "工作區正在切換。請稍後再傳送。",
   "Refresh this note before linking it.": "連結前請先重新整理此筆記。",
   "Steers when ready": "就緒後轉向",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "前 {p0}",
   "Back to all days": "返回所有日期",
   "Search secrets or projects": "搜尋金鑰或專案",
-  "{p0} secrets": "{p0} 個金鑰"
+  "{p0} secrets": "{p0} 個金鑰",
+  "Cite": "引用",
+  "Translate": "翻譯"
 }

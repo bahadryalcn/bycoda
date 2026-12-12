@@ -6,6 +6,7 @@ import { DropdownMenu } from "../../../../../shared/ui/DropdownMenu";
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { AppWindow, MoreHorizontal, Pencil, Play, Trash2 } from "../../../../../shared/ui/icons";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { ChatBackgroundMedia } from "../../ChatBackgroundMedia";
 import {
   deleteBackgroundLibraryImage,
@@ -222,7 +223,7 @@ export function BackgroundLibrary({ appearance }: { appearance: AppearanceSettin
           {t("Could not load the image library. Retry to see your saved images.")}
         </SettingsFeedback>
       ) : !loaded ? (
-        <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+        <SkeletonList rows={2} lines={2} density="comfortable" label={t("Loading…")} />
       ) : null}
       {loaded && !error && images.length === 0 ? (
         <SettingsFeedback state="empty">{t("Images you use appear here.")}</SettingsFeedback>

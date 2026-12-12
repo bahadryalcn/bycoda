@@ -14,10 +14,6 @@
   min-inline-size: 0;
   font-variant-numeric: tabular-nums;
 }
-.resource-empty {
-  color: var(--host-tool-muted);
-  font-size: var(--ui-font-caption);
-}
 .resource-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));

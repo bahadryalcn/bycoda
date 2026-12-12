@@ -854,3 +854,25 @@ it("sizes the menu from menuMinWidth and menuMaxHeight, defaulting to 240", asyn
   await openMenu();
   expect(menu().parentElement!.style.width || menu().style.width).toBe("380px");
 });
+
+it("keeps a fixed menuWidth and the frosted popover surface when menuWidth is set", async () => {
+  vi.stubGlobal("innerWidth", 1280);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(700);
+  await act(async () =>
+    root.render(
+      createElement(SearchableSelect, {
+        label: "Project",
+        value: "a",
+        menuWidth: 420,
+        onChange: vi.fn(),
+        options: [{ value: "a", label: "Alpha", meta: "G:/Projects/very/long/path" }],
+      }),
+    ),
+  );
+  await openMenu();
+  const menu = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label]')!;
+  const frame = menu.parentElement!;
+  expect(frame.querySelector(".popover-backdrop")).not.toBeNull();
+  expect(frame.querySelector(".popover-solid")).toBeNull();
+  expect(frame.style.width).toBe("420px");
+});

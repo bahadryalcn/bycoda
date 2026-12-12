@@ -192,7 +192,7 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
         }
         onClick={() => (onTriggerClick ? onTriggerClick() : setOpen((value) => !value))}
       >
-        <HarnessIcon harness={iconHarness} className="icon-sm shrink-0" />
+        <HarnessIcon harness={iconHarness} className="icon-md shrink-0" />
         {attention && !compactStat ? (
           <span
             data-usage-attention={attention}

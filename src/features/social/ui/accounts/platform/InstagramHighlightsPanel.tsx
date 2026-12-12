@@ -8,7 +8,7 @@ import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { ListRow } from "../../../../../shared/ui/ListRow";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../../shared/ui/Text";
 import { TextField } from "../../../../../shared/ui/TextField";
 import type { InstagramHighlightChange, InstagramHighlights } from "../../../model/socialBrowser";
@@ -103,7 +103,9 @@ export function InstagramHighlightsPanel({
           {snapshot ? t("Refresh") : t("Read Instagram Highlights")}
         </Button>
       </div>
-      {is("highlights") && !snapshot ? <LoadingText /> : null}
+      {is("highlights") && !snapshot ? (
+        <SkeletonList label={t("Loading…")} lines={1} rows={3} />
+      ) : null}
       {snapshot ? (
         <>
           {!snapshot.items.length ? (

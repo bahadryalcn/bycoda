@@ -7,7 +7,7 @@ import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionE
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useState } from "react";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { gitCommitFileDiff, gitCommitFiles, type GitChangedFile } from "../../../platform/tauri/fs";
 import { useNeededSections } from "../hooks/useNeededSections";
 import { runDiffWorker } from "../model/diffWorker";
@@ -125,17 +125,12 @@ export function CommitDiff({ cwd, sha }: Props) {
         label: file.relative,
         binary: loaded?.binary,
         tooLarge: loaded?.tooLarge,
-        emptyMessage:
-          loaded == null
-            ? t("Loading…")
-            : loaded.error
-              ? t("Couldn’t load diff: {p0}", { p0: loaded.error })
-              : unified != null &&
-                  unified.additions === 0 &&
-                  unified.deletions === 0 &&
-                  !loaded.binary
-                ? t("No textual diff")
-                : undefined,
+        loadingLabel: loaded == null ? t("Loading…") : undefined,
+        emptyMessage: loaded?.error
+          ? t("Couldn’t load diff: {p0}", { p0: loaded.error })
+          : unified != null && unified.additions === 0 && unified.deletions === 0 && !loaded?.binary
+            ? t("No textual diff")
+            : undefined,
         additions: unified?.additions ?? file.additions,
         deletions: unified?.deletions ?? file.deletions,
         blocks: unified?.blocks ?? [],
@@ -183,7 +178,7 @@ export function CommitDiff({ cwd, sha }: Props) {
     );
   }
   if (files == null) {
-    return <SurfaceLoading />;
+    return <Skeleton lines={5} className="px-3 py-2" />;
   }
 
   return (

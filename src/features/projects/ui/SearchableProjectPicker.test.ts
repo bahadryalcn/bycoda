@@ -185,3 +185,41 @@ it("keeps broad search results windowed and selects an offscreen project by path
   );
   expect(onSelectProject).toHaveBeenCalledExactlyOnceWith(recents[99]!.path);
 });
+
+it("follows the frosted popover surface, a fixed clamped width across scrolling, and a single monogram icon even with emoji titles", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("innerWidth", 1280);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(320);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(36);
+  const recents = [
+    { path: "/projects/short/app", openedAt: 2 },
+    { path: "/projects/deeply/nested/organization/workspace/very-long-repo-name", openedAt: 1 },
+  ];
+  localStorage.setItem(
+    "bycoda:tab-group:labels",
+    JSON.stringify({ "/projects/short/app": "📘 wallet-api-docs" }),
+  );
+  await act(async () =>
+    root.render(
+      createElement(SearchableProjectPicker, {
+        cwd: recents[0]!.path,
+        recents,
+        onSelectProject: vi.fn(),
+      }),
+    ),
+  );
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click(),
+  );
+  const dialog = document.querySelector<HTMLElement>(
+    '[role="dialog"][aria-label="Project picker"]',
+  )!;
+  const frame = dialog.parentElement!;
+  expect(frame.querySelector(".popover-backdrop")).not.toBeNull();
+  expect(frame.querySelector(".popover-solid")).toBeNull();
+  expect(frame.style.width).toBe("420px");
+  const firstRow = dialog.querySelector<HTMLElement>('[role="option"]')!;
+  // Only one SVG monogram badge is rendered; the emoji stays intact in the project title.
+  expect(firstRow.querySelectorAll("svg[data-project-monogram]")).toHaveLength(1);
+  expect(firstRow.textContent).toContain("📘 wallet-api-docs");
+});

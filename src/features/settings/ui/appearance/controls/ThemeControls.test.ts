@@ -128,7 +128,7 @@ it("labels tone sliders and shows depth in dark mode", async () => {
     const reset = host.querySelector<HTMLButtonElement>(".settings-group-heading .settings-reset")!;
     await act(async () => reset.click());
     expect(appearance.onTint).toHaveBeenCalledWith(216, 24);
-    expect(appearance.onDarkLightness).toHaveBeenCalledWith(4);
+    expect(appearance.onDarkLightness).toHaveBeenCalledWith(7);
     expect(appearance.onPreferences).toHaveBeenCalledWith({ surfaceContrast: 100 });
   } finally {
     await act(async () => root.unmount());

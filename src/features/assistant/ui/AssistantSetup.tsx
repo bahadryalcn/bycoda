@@ -1,5 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Text, textAttributes } from "../../../shared/ui/Text";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
@@ -469,9 +469,7 @@ export function AssistantSetup({
           </InlineError>
         )}
         {!draft && !loadError ? (
-          <LoadingText delay={false} className={styles.muted}>
-            {t("Loading…")}
-          </LoadingText>
+          <SkeletonList label={t("Loading…")} rows={3} trailing="control" density="comfortable" />
         ) : null}
         {!draft ? null : (
           <>

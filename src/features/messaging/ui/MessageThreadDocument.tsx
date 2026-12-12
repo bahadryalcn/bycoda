@@ -4,6 +4,7 @@ import { useT } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 import type { MessageThreadReference } from "../../../shared/model/integrationLinks";
 import { FailureState } from "../../../shared/ui/FailureState";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import {
   getGroupLockView,
@@ -58,7 +59,13 @@ export function MessageThreadDocument({
       />
     );
   }
-  if (!query.data) return <SurfaceLoading />;
+  if (!query.data) {
+    return (
+      <SurfaceLoading title={t("Loading conversation…")}>
+        <SkeletonList rows={3} leading="avatar" lines={2} seed={2} />
+      </SurfaceLoading>
+    );
+  }
   return (
     <MessageThreadView
       key={generation}

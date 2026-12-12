@@ -46,8 +46,8 @@ it("shows the shared sign-in as a named account row without profile actions", ()
 });
 
 it("renames the shared sign-in from the account menu", () => {
-  act(() => root.render(createElement(SharedCliAccountCard, { provider: "antigravity" })));
-  act(() => button("Actions for Antigravity").click());
+  act(() => root.render(createElement(SharedCliAccountCard, { provider: "opencode" })));
+  act(() => button("Actions for OpenCode").click());
   act(() => button("Edit account").click());
   const input = document.querySelector<HTMLInputElement>("dialog input, [role='dialog'] input")!;
   act(() => {
@@ -56,7 +56,7 @@ it("renames the shared sign-in from the account menu", () => {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   act(() => input.form!.requestSubmit());
-  expect(sharedCliAccount("antigravity").label).toBe("Google work");
+  expect(sharedCliAccount("opencode").label).toBe("Google work");
   expect(container.querySelector("[data-settings-part='account']")!.textContent).toContain(
     "Google work",
   );

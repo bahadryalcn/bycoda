@@ -70,11 +70,18 @@ describe("AccountDevices sign out of other devices", () => {
     mocks.isError = state === "error";
     await render();
     expect(container.textContent).not.toContain("No phone signed in");
-    await vi.waitFor(() =>
-      expect(container.textContent).toContain(
-        state === "pending" ? "Loading devices" : "Could not load your devices",
-      ),
-    );
+    if (state === "pending") {
+      expect(container.querySelector("[data-shape]")).not.toBeNull();
+      await vi.waitFor(() =>
+        expect(
+          container.querySelector('[role="status"][aria-label*="Loading devices"]'),
+        ).not.toBeNull(),
+      );
+    } else {
+      await vi.waitFor(() =>
+        expect(container.textContent).toContain("Could not load your devices"),
+      );
+    }
   });
 
   it("shows the phone empty state only after a successful list", async () => {

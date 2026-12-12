@@ -46,6 +46,7 @@ import {
   Save,
   Table,
   Underline,
+  WrapText,
 } from "../../../shared/ui/icons";
 import { requestAddToChat } from "../../sessions/public/quoteDraft";
 import type { UdfAlignment } from "../model/udfDocument";
@@ -569,10 +570,30 @@ export function RichDocumentPages({
   ];
 
   const blockMenuItems: DropdownMenuItem[] = [
-    { kind: "item", id: "h1", label: t("Heading 1"), icon: <Heading className="icon-sm" /> },
-    { kind: "item", id: "h2", label: t("Heading 2"), icon: <Heading className="icon-sm" /> },
-    { kind: "item", id: "h3", label: t("Heading 3"), icon: <Heading className="icon-sm" /> },
-    { kind: "item", id: "paragraph", label: t("Paragraph") },
+    {
+      kind: "item",
+      id: "h1",
+      label: t("Heading 1"),
+      icon: <Heading className="icon-sm" strokeWidth={1.5} />,
+    },
+    {
+      kind: "item",
+      id: "h2",
+      label: t("Heading 2"),
+      icon: <Heading className="icon-sm" strokeWidth={1.5} />,
+    },
+    {
+      kind: "item",
+      id: "h3",
+      label: t("Heading 3"),
+      icon: <Heading className="icon-sm" strokeWidth={1.5} />,
+    },
+    {
+      kind: "item",
+      id: "paragraph",
+      label: t("Paragraph"),
+      icon: <WrapText className="icon-sm" strokeWidth={1.5} />,
+    },
     ...(supportsAlignment
       ? [
           { kind: "sep" as const },
@@ -583,15 +604,30 @@ export function RichDocumentPages({
         ]
       : []),
     { kind: "sep" },
-    { kind: "item", id: "ul", label: t("Bullet list"), icon: <ListBullet className="icon-sm" /> },
+    {
+      kind: "item",
+      id: "ul",
+      label: t("Bullet list"),
+      icon: <ListBullet className="icon-sm" strokeWidth={1.5} />,
+    },
     {
       kind: "item",
       id: "ol",
       label: t("Numbered list"),
-      icon: <ListNumbered className="icon-sm" />,
+      icon: <ListNumbered className="icon-sm" strokeWidth={1.5} />,
     },
-    { kind: "item", id: "table", label: t("Table"), icon: <Table className="icon-sm" /> },
-    { kind: "item", id: "hr", label: t("Divider"), icon: <Minus className="icon-sm" /> },
+    {
+      kind: "item",
+      id: "table",
+      label: t("Table"),
+      icon: <Table className="icon-sm" strokeWidth={1.5} />,
+    },
+    {
+      kind: "item",
+      id: "hr",
+      label: t("Divider"),
+      icon: <Minus className="icon-sm" strokeWidth={1.5} />,
+    },
   ];
 
   const saveControls = editable ? (

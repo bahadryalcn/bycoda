@@ -198,6 +198,15 @@
 .compact[data-inline-icon="spreadsheet"] {
   --chip-ink: var(--ui-tone-success-fg);
 }
+.compact[data-inline-icon="device"] {
+  --chip-ink: var(--color-teal);
+}
+.compact[data-inline-icon="logs"] {
+  --chip-ink: var(--ui-tone-warning-fg);
+}
+.compact[data-inline-icon="browser"] {
+  --chip-ink: var(--ui-tone-info-fg);
+}
 .compact:is([data-inline-reference="skill"], [data-inline-reference="group"]) {
   --chip-ink: var(--ui-tone-warning-fg);
   font-family: var(--font-mono);

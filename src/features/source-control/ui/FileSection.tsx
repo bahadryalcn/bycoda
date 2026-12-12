@@ -2,9 +2,29 @@ import type { ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
-import { FolderTree, ListBullet } from "../../../shared/ui/icons";
+import { ListTree, ListBullet } from "../../../shared/ui/icons";
 import type { ChangesView } from "../../settings";
 import styles from "./CheckoutHeader.module.css";
+
+export function FileViewToggle({ view, onToggle }: { view: ChangesView; onToggle: () => void }) {
+  useLocale();
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      motion="none"
+      iconOnly
+      label={view === "tree" ? t("View as List") : t("View as Tree")}
+      onClick={onToggle}
+    >
+      {view === "tree" ? (
+        <ListBullet className="icon-sm" strokeWidth={1.5} />
+      ) : (
+        <ListTree className="icon-sm" strokeWidth={1.5} />
+      )}
+    </Button>
+  );
+}
 
 export function FileSection({
   title,
@@ -36,7 +56,6 @@ export function FileSection({
   headerExtra?: ReactNode;
   children: ReactNode;
 }) {
-  useLocale();
   return (
     <div>
       {/* In a narrow pane the icon group wraps under the title instead of squeezing the title to
@@ -73,22 +92,7 @@ export function FileSection({
         </div>
         <div className={styles.actionSlots}>
           {headerExtra}
-          {view && onToggleView ? (
-            <Button
-              size="xs"
-              variant="ghost"
-              motion="none"
-              iconOnly
-              label={view === "tree" ? t("View as List") : t("View as Tree")}
-              onClick={onToggleView}
-            >
-              {view === "tree" ? (
-                <ListBullet className="icon-sm" strokeWidth={1.5} />
-              ) : (
-                <FolderTree className="icon-sm" strokeWidth={1.5} />
-              )}
-            </Button>
-          ) : null}
+          {view && onToggleView ? <FileViewToggle view={view} onToggle={onToggleView} /> : null}
           {headerActions.map((action) =>
             action.label ? (
               <Button

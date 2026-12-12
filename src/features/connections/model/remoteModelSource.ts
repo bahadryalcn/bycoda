@@ -2,7 +2,12 @@ import type { ModelSource } from "../../sessions/public/modelSource";
 import type { AgentModel } from "../../sessions/public/models";
 import type { HarnessId, Session } from "../../sessions";
 import { usableHostAccounts } from "../../providers/public/providerAccountId";
-import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
+import {
+  DEFAULT_PROVIDER_ACCOUNT_ID,
+  providerAccountColorValue,
+  providerAccounts,
+  supportsProviderAccounts,
+} from "../../providers/public/providerAccounts";
 import type { HostDescriptor, RemoteProvider } from "./protocol";
 import { hostImplicitAccount } from "../../../shared/model/helperSettings";
 import { remoteModelControls } from "./remoteModels";
@@ -12,6 +17,8 @@ export type RemoteModelSourceInput = {
   catalog: ReturnType<typeof useRemoteModelCatalog>["catalog"];
   environmentId: string;
   hostLabel?: string;
+  /** True when this session targets this computer's local sync Host. */
+  local?: boolean;
   hostSession: Session | undefined;
   descriptor: HostDescriptor | undefined;
   providers: RemoteProvider[];
@@ -23,6 +30,7 @@ export function buildRemoteModelSource({
   catalog,
   environmentId,
   hostLabel,
+  local = false,
   hostSession,
   descriptor,
   providers,
@@ -35,19 +43,48 @@ export function buildRemoteModelSource({
     ? (hostSession.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID)
     : undefined;
   const accounts = Object.fromEntries(
-    Object.entries(catalog?.accounts ?? {}).map(([provider, profiles]) => [
-      provider,
-      usableHostAccounts(profiles, provider === hostSession?.harness ? activeAccountId : undefined),
-    ]),
+    Object.entries(catalog?.accounts ?? {}).map(([provider, profiles]) => {
+      const usable = usableHostAccounts(
+        profiles,
+        provider === hostSession?.harness ? activeAccountId : undefined,
+      );
+      if (!local || !supportsProviderAccounts(provider as HarnessId)) return [provider, usable];
+      const stored = new Map(
+        providerAccounts(provider as "claude" | "codex" | "grok" | "antigravity").map((entry) => [
+          entry.id,
+          entry,
+        ]),
+      );
+      return [
+        provider,
+        usable.map((account) => {
+          const own = stored.get(account.id);
+          if (!own) return account;
+          const hasCustomLabel =
+            own.label.trim().length > 0 &&
+            (account.id !== DEFAULT_PROVIDER_ACCOUNT_ID || own.label !== "Default account");
+          return {
+            ...account,
+            ...(hasCustomLabel ? { label: own.label } : {}),
+            ...(own.color ? { color: providerAccountColorValue(own) } : {}),
+            ...(own.kind ? { kind: own.kind } : {}),
+          };
+        }),
+      ];
+    }),
   );
   return {
     id: `remote:${environmentId}`,
+    ...(local ? { local: true } : {}),
     label: hostLabel,
     // Only the Host's own lists; a provider it has not reported yet stays absent (unknown).
     accounts,
-    accountsKnown: (harness) => !!catalog?.accounts?.[harness as "claude" | "codex" | "grok"],
+    accountsKnown: (harness) =>
+      !!catalog?.accounts?.[harness as "claude" | "codex" | "grok" | "antigravity"],
     implicitAccount: (harness) =>
-      hostImplicitAccount(catalog?.accounts?.[harness as "claude" | "codex" | "grok"]),
+      hostImplicitAccount(
+        catalog?.accounts?.[harness as "claude" | "codex" | "grok" | "antigravity"],
+      ),
     modelsFor: models,
     resolve: (harness, id = "") => {
       const provider = harness as RemoteProvider;

@@ -1237,6 +1237,7 @@
   "Release notes": "リリースノート",
   "Release notes for this version are not available in this build.": "このバージョンのリリース ノートは、このビルドでは利用できません。",
   "Refresh": "リフレッシュ",
+  "Refresh models": "モデルを更新",
   "Saving…": "保存中…",
   "Filter automations": "フィルターの自動化",
   "New automation": "新しい自動化",
@@ -15784,6 +15785,8 @@
   "Decorative animations are off.": "装飾アニメーションはオフです。",
   "Panel and menu blur": "パネルとメニューのぼかし",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "メニュー、ポップオーバー、ダイアログ、フローティングパネルの背後のすりガラス効果。0 では不透明に表示します。",
+  "Panel and menu opacity": "パネルとメニューの不透明度",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "メニュー、ポップオーバー、ダイアログ、フローティングパネルのテーマ色の面が背後をどれだけ覆うか。100% はぼかしなしの不透明表示になり、パフォーマンスへの負荷が軽くなります。ぼかし 0 px も同様です。",
   "The workspace is switching. Send again in a moment.": "ワークスペースを切り替えています。少し待ってからもう一度送信してください。",
   "Refresh this note before linking it.": "リンクする前にこのメモを更新してください。",
   "Steers when ready": "準備ができ次第ステアリング",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "上位 {p0}",
   "Back to all days": "すべての日へ戻る",
   "Search secrets or projects": "シークレットまたはプロジェクトを検索する",
-  "{p0} secrets": "シークレット {p0} 件"
+  "{p0} secrets": "シークレット {p0} 件",
+  "Cite": "引用",
+  "Translate": "翻訳"
 }

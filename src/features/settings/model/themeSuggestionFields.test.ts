@@ -94,11 +94,13 @@ describe("sanitizeThemeGroup", () => {
     expect(
       sanitizeThemeGroup("interface", {
         glassBlur: "theme",
+        glassOpacity: 120,
         scrollbarColor: "custom",
         scrollbarCustomColor: "#AABBCC",
       }),
     ).toEqual({
       glassBlur: "theme",
+      glassOpacity: 100,
       scrollbarColor: "custom",
       scrollbarCustomColor: "#aabbcc",
     });

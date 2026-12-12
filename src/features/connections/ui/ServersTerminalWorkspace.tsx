@@ -422,7 +422,7 @@ export function ServersTerminalWorkspace({
                 label={t("Servers")}
                 onClick={() => setActive(null)}
               >
-                <ArrowLeft className="icon-sm" />
+                <ArrowLeft aria-hidden className="icon-sm" strokeWidth={1.5} />
               </Button>
               <Tabs
                 value={active ?? ""}
@@ -472,8 +472,8 @@ export function ServersTerminalWorkspace({
                           void requestClose(terminal.id);
                         }}
                       >
-                        <Terminal aria-hidden className="icon-sm shrink-0" />
-                        <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
+                        <Terminal aria-hidden className="icon-sm shrink-0" strokeWidth={1.5} />
+                        <Text size="secondary" tone="inherit" truncate className="min-w-0 flex-1">
                           {terminal.name}
                         </Text>
                         <ServerTerminalStatus lifecycle={terminal.lifecycle} />
@@ -491,7 +491,7 @@ export function ServersTerminalWorkspace({
                           }
                         }}
                       >
-                        <X className="icon-xs" />
+                        <X aria-hidden className="icon-xs" strokeWidth={1.5} />
                       </InlineAction>
                     </ActionHost>
                   ))}

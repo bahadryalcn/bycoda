@@ -98,13 +98,18 @@
   grid-template-columns: repeat(4, minmax(6.5rem, 1fr));
   gap: var(--ui-space-2) var(--ui-space-4);
 }
-@media (max-width: 640px) {
+@container (max-width: 640px) {
   .usage-page .usage-active-time {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--ui-space-2);
   }
   .usage-page .usage-active-time .usage-active-metrics {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container (max-width: 380px) {
+  .usage-page .usage-active-time .usage-active-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .usage-metrics {
@@ -156,7 +161,7 @@
 }
 .usage-overview-main {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(19rem, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(22rem, 1fr);
   gap: var(--ui-space-4);
 }
 .usage-overview-main:has(> :only-child) {
@@ -165,7 +170,7 @@
 .usage-share {
   display: grid;
   align-content: start;
-  gap: var(--ui-space-4);
+  gap: var(--ui-space-2);
 }
 .usage-analysis-grid {
   display: grid;
@@ -178,8 +183,8 @@
 }
 .usage-contributions {
   display: grid;
-  gap: var(--ui-space-3);
-  margin-block-start: var(--ui-space-4);
+  gap: var(--ui-space-2);
+  margin-block-start: var(--ui-space-3);
 }
 .usage-contribution {
   display: grid;

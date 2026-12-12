@@ -116,7 +116,7 @@ it("opens with only the eager budget loaded, then only the file whose row moved"
     if (i < EAGER) expect(m.emptyMessage).toBeUndefined();
     else {
       // Placeholder with the index counts until the section is seen.
-      expect(m.emptyMessage).toBe("Loading…");
+      expect(m.loadingLabel).toBe("Loading…");
       expect(m.additions).toBe(1);
     }
   });
@@ -334,13 +334,13 @@ it("still shows the full-panel failure when nothing has loaded yet", async () =>
 
 it("updates cached diff labels after a language change without reloading Git data", async () => {
   const previous = getDomainLanguagePreference("git");
-  const before = models().at(-1)!.emptyMessage;
+  const before = models().at(-1)!.loadingLabel;
   api.files.mockClear();
   api.diff.mockClear();
   try {
     await act(async () => setDomainLanguagePreference("git", "tr"));
-    expect(models().at(-1)!.emptyMessage).toBe(t("Loading…"));
-    expect(models().at(-1)!.emptyMessage).not.toBe(before);
+    expect(models().at(-1)!.loadingLabel).toBe(t("Loading…"));
+    expect(models().at(-1)!.loadingLabel).not.toBe(before);
     expect(api.files).not.toHaveBeenCalled();
     expect(api.diff).not.toHaveBeenCalled();
   } finally {

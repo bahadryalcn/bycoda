@@ -83,8 +83,8 @@ export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
         className="my-2 h-(--inline-visual-height) min-w-0 overflow-hidden font-sans"
         data-inline-visual-error
       >
-        <div className="flex h-full items-center gap-2 ps-3.5 pe-2">
-          <CircleAlert className="icon-sm shrink-0 text-(--ui-tone-danger-fg)" aria-hidden />
+        <div className="flex h-full items-center gap-2 px-3">
+          <CircleAlert className="icon-sm shrink-0" tone="danger" strokeWidth={1.5} aria-hidden />
           <Text
             role="alert"
             size="caption"
@@ -93,7 +93,13 @@ export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
           >
             {t("Preview unavailable")}
           </Text>
-          <Button variant="ghost" size="sm" type="button" onClick={resolved.retry}>
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            className="shrink-0"
+            onClick={resolved.retry}
+          >
             {t("Try again")}
           </Button>
         </div>
@@ -178,7 +184,7 @@ function InlineVisualFrame({
         aria-expanded={sourceOpen}
         onClick={() => setSourceOpen(!sourceOpen)}
       >
-        <CodeBlock className="icon-sm" />
+        <CodeBlock className="icon-sm" strokeWidth={1.5} aria-hidden />
       </Button>
       {location !== "panel" ? (
         <Button
@@ -189,7 +195,7 @@ function InlineVisualFrame({
           data-visual-action="panel"
           onClick={() => go("panel")}
         >
-          <PanelRight className="icon-sm" />
+          <PanelRight className="icon-sm" strokeWidth={1.5} aria-hidden />
         </Button>
       ) : null}
       {location !== "expanded" ? (
@@ -201,12 +207,12 @@ function InlineVisualFrame({
           data-visual-action="expanded"
           onClick={() => go("expanded")}
         >
-          <Maximize2 className="icon-sm" />
+          <Maximize2 className="icon-sm" strokeWidth={1.5} aria-hidden />
         </Button>
       ) : null}
       {location === "panel" ? (
         <Button variant="ghost" size="sm" iconOnly label={t("Close")} onClick={() => go("inline")}>
-          <X className="icon-sm" />
+          <X className="icon-sm" strokeWidth={1.5} aria-hidden />
         </Button>
       ) : null}
     </>
@@ -243,13 +249,15 @@ function InlineVisualFrame({
         {view !== "inline" ? (
           <div
             data-inline-visual-row
-            className="absolute inset-0 flex items-center justify-center px-2 py-1"
+            className="absolute inset-0 flex items-center justify-center px-3 py-2"
           >
             <div className="flex min-w-0 max-w-full items-center gap-2">
-              <PanelRight className="icon-sm shrink-0" />
-              <Text size="caption" tone="inherit" truncate className="min-w-0">
-                {valid.title}
-              </Text>
+              <PanelRight className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden />
+              <OverflowTooltip label={valid.title}>
+                <Text size="caption" tone="inherit" truncate className="min-w-0">
+                  {valid.title}
+                </Text>
+              </OverflowTooltip>
               <Button
                 variant="ghost"
                 size="sm"
@@ -257,7 +265,7 @@ function InlineVisualFrame({
                 label={t("Close")}
                 onClick={() => go("inline")}
               >
-                <X className="icon-sm" />
+                <X className="icon-sm" strokeWidth={1.5} aria-hidden />
               </Button>
             </div>
           </div>

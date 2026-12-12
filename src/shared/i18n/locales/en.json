@@ -1609,6 +1609,7 @@
   "Release notes": "Release notes",
   "Release notes for this version are not available in this build.": "Release notes for this version are not available in this build.",
   "Refresh": "Refresh",
+  "Refresh models": "Refresh models",
   "Saving…": "Saving…",
   "Filter automations": "Filter automations",
   "New automation": "New automation",
@@ -15784,6 +15785,8 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Animated chat and live backgrounds hold still while another app is in front.",
   "Decorative animations are off.": "Decorative animations are off.",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.",
+  "Panel and menu opacity": "Panel and menu opacity",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.",
   "The workspace is switching. Send again in a moment.": "The workspace is switching. Send again in a moment.",
   "Refresh this note before linking it.": "Refresh this note before linking it.",
   "Steers when ready": "Steers when ready",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "Top {p0}",
   "Back to all days": "Back to all days",
   "Search secrets or projects": "Search secrets or projects",
-  "{p0} secrets": "{p0} secrets"
+  "{p0} secrets": "{p0} secrets",
+  "Cite": "Cite",
+  "Translate": "Translate"
 }

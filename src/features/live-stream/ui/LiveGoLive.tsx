@@ -104,6 +104,7 @@ function LiveStreamCredentials({
           <div>
             <Button
               variant="secondary"
+              size="sm"
               type="submit"
               disabled={feedback.busy || streamLocked || !status.obs.configured}
               disabledReason={
@@ -145,6 +146,7 @@ function LiveStreamCredentials({
           <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"
+              size="sm"
               type="submit"
               disabled={feedback.busy}
               loading={eulerPending}
@@ -154,7 +156,13 @@ function LiveStreamCredentials({
               {t("Save Euler key")}
             </Button>
             {status.eulerKeyConfigured ? (
-              <Button variant="ghost" disabled={feedback.busy} onClick={() => saveEuler("")}>
+              <Button
+                variant="ghost"
+                tone="danger"
+                size="sm"
+                disabled={feedback.busy}
+                onClick={() => saveEuler("")}
+              >
                 {t("Remove Euler key")}
               </Button>
             ) : null}

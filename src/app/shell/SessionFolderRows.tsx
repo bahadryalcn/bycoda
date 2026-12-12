@@ -111,7 +111,7 @@ export function FolderRow({
       {showCount ? (
         <span
           data-action-yield={actionCount ? "" : undefined}
-          className={`text-end ${actionCount === 2 ? "pointer-fine:w-10" : actionCount === 1 ? "pointer-fine:w-5" : ""}`}
+          className={`text-end ${actionCount === 2 ? "pointer-fine:min-w-10" : actionCount === 1 ? "pointer-fine:min-w-5" : ""}`}
         >
           {count}
         </span>
@@ -173,7 +173,7 @@ export function FolderRow({
       }}
       size="sm"
       padding={{ inline: "lg", block: "xs" }}
-      className="group relative flex w-full min-w-0 touch-none items-center gap-1.5 text-start"
+      className="group relative flex min-w-0 flex-1 touch-none items-center gap-1.5 text-start"
     >
       <Text
         as="span"
@@ -194,7 +194,7 @@ export function FolderRow({
   if (!actionCount && !ground) return header;
   const newSessionLabel = t("New session");
   return (
-    <ActionHost className="w-full" ground={ground}>
+    <ActionHost hoverReveal interactionOpen={menuOpen} className="w-full" ground={ground}>
       {header}
       <span data-action-slot="collapse" className="flex shrink-0 items-center pe-2">
         {onNewSession ? (

@@ -1,9 +1,11 @@
 import {
+  PickerFooter,
   PickerList,
-  PickerPopover,
   usePickerList,
   type PickerOption,
 } from "../../../shared/ui/picker";
+import { Popover } from "../../../shared/ui/Popover";
+import { LAYER } from "../../../shared/lib/layers";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { PopoverSearchHeader } from "../../../shared/ui/PopoverSearchHeader";
@@ -33,6 +35,8 @@ import { Folder, Plus } from "../../../shared/ui/icons";
 import { ProjectLogoIcon } from "./ProjectLogoIcon";
 import { ProjectMascot } from "./ProjectMascot";
 import { PROJECT_WINDOW_THRESHOLD, ProjectOptionIcon } from "./ProjectOptionIcon";
+
+const PROJECT_PICKER_WIDTH = 420;
 
 function ProjectPickerResults({
   choices,
@@ -70,6 +74,7 @@ function ProjectPickerResults({
       <PickerList
         label={t("Project picker")}
         controller={list}
+        query={query}
         emptyLabel={t("No projects found")}
         windowed={choices.length > PROJECT_WINDOW_THRESHOLD}
         className="min-h-0 flex-1 overflow-y-auto overscroll-none"
@@ -142,9 +147,12 @@ export function SearchableProjectPicker({
   onDismiss,
 }: Props) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [layer, setLayer] = useState<number | null>(null);
+  const open = layer !== null;
   const pickerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const wasProjectMenuActive = useRef(projectMenuActive);
   const groupLabels = useProjectLabels();
   const groupColors = useTabGroupColors();
   const groupCustomColors = useTabGroupCustomColors();
@@ -175,7 +183,7 @@ export function SearchableProjectPicker({
     ...places.ordered.filter((path) => !isCurrent(path)),
   ];
 
-  const closePicker = () => setOpen(false);
+  const closePicker = () => setLayer(null);
   const dismissPicker = () => {
     closePicker();
     onDismiss?.();
@@ -183,12 +191,13 @@ export function SearchableProjectPicker({
 
   const openPicker = () => {
     if (disabled) return;
-    setOpen(true);
+    setLayer(pickerRef.current?.closest('[role="dialog"]') ? LAYER.dialogPopover : LAYER.popover);
   };
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- open after mount so the popover anchors to the placed trigger
   useEffect(() => {
-    if (openOnMount) setOpen(true);
+    if (openOnMount)
+      setLayer(pickerRef.current?.closest('[role="dialog"]') ? LAYER.dialogPopover : LAYER.popover);
   }, [openOnMount]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- focus search on open and again after the anchored popover is placed
@@ -200,6 +209,14 @@ export function SearchableProjectPicker({
     });
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- restore search focus once the project context menu or dialog closes
+  useEffect(() => {
+    if (open && !projectMenuActive && wasProjectMenuActive.current) {
+      searchRef.current?.focus({ preventScroll: true });
+    }
+    wasProjectMenuActive.current = projectMenuActive;
+  }, [open, projectMenuActive]);
 
   const pickProject = (path: string) => {
     if (disabled || (localOnly && !isLocalProject(path))) return;
@@ -236,7 +253,7 @@ export function SearchableProjectPicker({
         ? (event: React.MouseEvent<HTMLButtonElement>) => {
             event.preventDefault();
             event.stopPropagation();
-            onProjectContextMenu(path, event.clientX, event.clientY, searchRef.current);
+            onProjectContextMenu(path, event.clientX, event.clientY, event.currentTarget);
           }
         : undefined,
     };
@@ -251,6 +268,7 @@ export function SearchableProjectPicker({
       className={`relative flex h-full min-w-0 items-center${className ? ` ${className}` : ""}`}
     >
       <Button
+        ref={triggerRef}
         variant="item"
         iconOnly={compact}
         label={choose}
@@ -273,7 +291,7 @@ export function SearchableProjectPicker({
           openPicker();
         }}
         leading="none"
-        className={`flex min-w-0 items-center ${compact ? "justify-center" : "gap-1.5"}${
+        className={`flex min-w-0 items-center ${compact ? "justify-center" : "gap-2"}${
           buttonClassName ? ` ${buttonClassName}` : ""
         }`}
       >
@@ -310,17 +328,27 @@ export function SearchableProjectPicker({
         )}
       </Button>
       {open && !disabled ? (
-        <PickerPopover
-          open
+        <Popover
           anchor={pickerRef}
           side="bottom"
           align="start"
-          size="md"
+          gap={4}
+          width={PROJECT_PICKER_WIDTH}
           maxHeight={380}
-          label={t("Project picker")}
-          onDismiss={dismissPicker}
-          dismissible={!projectMenuActive}
-          inputRef={searchRef}
+          constrainHeight
+          layer={layer}
+          role="dialog"
+          aria-label={t("Project picker")}
+          data-dialog-popover=""
+          onDismiss={
+            projectMenuActive
+              ? undefined
+              : (reason) => {
+                  dismissPicker();
+                  if (reason === "escape") triggerRef.current?.focus({ preventScroll: true });
+                }
+          }
+          className="bycoda-arc bycoda-arc-menu flex flex-col overflow-hidden"
         >
           <ProjectPickerResults
             choices={choices}
@@ -328,41 +356,43 @@ export function SearchableProjectPicker({
             searchRef={searchRef}
             onPick={pickProject}
           />
-          {onSelectNoProject ? (
-            <div className="shrink-0">
-              <Button
-                variant="item"
-                motion="none"
-                type="button"
-                selected={!inProject}
-                onClick={() => {
-                  closePicker();
-                  if (inProject) onSelectNoProject();
-                }}
-                className="flex w-full items-center gap-2.5 text-start"
-              >
-                <span>{t("Standalone chats")}</span>
-              </Button>
-            </div>
+          {onSelectNoProject || onOpenProject ? (
+            <PickerFooter layout="column">
+              {onSelectNoProject ? (
+                <Button
+                  variant="item"
+                  motion="none"
+                  type="button"
+                  fullWidth
+                  align="start"
+                  selected={!inProject}
+                  onClick={() => {
+                    closePicker();
+                    if (inProject) onSelectNoProject();
+                  }}
+                >
+                  <span>{t("Standalone chats")}</span>
+                </Button>
+              ) : null}
+              {onOpenProject ? (
+                <Button
+                  variant="item"
+                  motion="none"
+                  type="button"
+                  fullWidth
+                  align="start"
+                  startIcon={<Plus className="icon-sm shrink-0" strokeWidth={1.5} />}
+                  onClick={() => {
+                    closePicker();
+                    onOpenProject();
+                  }}
+                >
+                  <span>{openProjectLabel ?? t("New project")}</span>
+                </Button>
+              ) : null}
+            </PickerFooter>
           ) : null}
-          {onOpenProject ? (
-            <div className="shrink-0">
-              <Button
-                variant="item"
-                motion="none"
-                type="button"
-                onClick={() => {
-                  closePicker();
-                  onOpenProject();
-                }}
-                className="flex w-full items-center gap-2.5 text-start"
-              >
-                <Plus className="icon-sm shrink-0" strokeWidth={1.5} />
-                <span>{openProjectLabel ?? t("New project")}</span>
-              </Button>
-            </div>
-          ) : null}
-        </PickerPopover>
+        </Popover>
       ) : null}
     </div>
   );

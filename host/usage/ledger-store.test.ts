@@ -53,6 +53,22 @@ describe("usage ledger store", () => {
   });
   afterEach(async () => db.close());
 
+  it("uses the first event key on a latest timestamp tie without dropping earlier usage", async () => {
+    await upsertUsageEvents(
+      db,
+      [
+        event("a", { title: "older" }),
+        event("z", { title: "later key", timestampMs: timestampMs + 1 }),
+        event("b", { title: "winner", timestampMs: timestampMs + 1 }),
+      ],
+      now,
+    );
+    const result = await queryUsageLedger(db, "host", window, now);
+    expect(result.sessions).toMatchObject([
+      { title: "winner", input: 300, startedAt: timestampMs, lastActivityAt: timestampMs + 1 },
+    ]);
+  });
+
   it("adds the provider session column to an existing ledger without losing events", async () => {
     await upsertUsageEvents(db, [event("legacy")], now);
     await db.exec(`

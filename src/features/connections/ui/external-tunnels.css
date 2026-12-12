@@ -67,3 +67,32 @@
 .external-tunnel-wide {
   flex-basis: 100%;
 }
+
+/* Start form: what to share, then provider and local address side by side. */
+.external-tunnel-start {
+  gap: var(--ui-space-4);
+}
+.external-tunnel-start [role="radiogroup"] {
+  justify-self: stretch;
+}
+.external-tunnel-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--ui-space-3) var(--ui-space-4);
+  min-inline-size: 0;
+}
+/* Refresh and setup help sit on the select's row instead of under it. */
+.external-tunnel-provider {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+}
+.external-tunnel-provider > :first-child {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.external-tunnel-start form:empty {
+  display: none;
+}

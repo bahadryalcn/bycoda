@@ -14,7 +14,7 @@ import { LoadingText } from "../../../shared/ui/LoadingText";
 import { t, useLocale } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
-import { Lock, MoreHorizontal } from "../../../shared/ui/icons";
+import { Lock, MoreHorizontal, RotateCcw, ShieldOff } from "../../../shared/ui/icons";
 import "./GroupPrivacy.css";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { loadProjectGroupAssignments, projectGroupTree } from "../../projects/public/projectGroups";
@@ -194,10 +194,11 @@ export function GroupLockSettings({
           <>
             {/* Reset and Remove are rare and destructive; both keep their confirmations. */}
             <Row label={t("Password is set")}>
-              <Button className="shrink-0" onClick={() => setDialog({ kind: "change" })}>
+              <Button size="sm" className="shrink-0" onClick={() => setDialog({ kind: "change" })}>
                 {t("Change password…")}
               </Button>
               <Button
+                size="sm"
                 variant="ghost"
                 iconOnly
                 label={t("More actions")}
@@ -208,7 +209,7 @@ export function GroupLockSettings({
                   setPasswordMenu((current) => (current ? null : anchor));
                 }}
               >
-                <MoreHorizontal className="icon-md" strokeWidth={1.5} aria-hidden />
+                <MoreHorizontal className="icon-sm" strokeWidth={1.5} aria-hidden />
               </Button>
             </Row>
           </>
@@ -217,7 +218,7 @@ export function GroupLockSettings({
             label={t("No password set")}
             description={t("Add a password to protect groups and hidden names.")}
           >
-            <Button className="shrink-0" onClick={() => setDialog({ kind: "set" })}>
+            <Button size="sm" className="shrink-0" onClick={() => setDialog({ kind: "set" })}>
               {t("Set lock password…")}
             </Button>
           </Row>
@@ -300,6 +301,7 @@ export function GroupLockSettings({
         action={
           lock.groups.length === 0 ? undefined : (
             <Button
+              size="sm"
               className="shrink-0"
               disabled={!hasLockable || Boolean(pendingWrites["lock-all"])}
               disabledReason={
@@ -309,7 +311,7 @@ export function GroupLockSettings({
               }
               loading={!unsaved["lock-all"] && Boolean(pendingWrites["lock-all"])}
               loadingLabel={t("Updating…")}
-              startIcon={<Lock className="icon-sm" />}
+              startIcon={<Lock className="icon-sm" strokeWidth={1.5} />}
               tooltip={
                 hasLockable ? t("Also hides groups that are temporarily visible.") : undefined
               }
@@ -432,6 +434,7 @@ export function GroupLockSettings({
                       {locked ? (
                         <Lock
                           className="icon-xs shrink-0"
+                          strokeWidth={1.5}
                           tone="secondary"
                           role="img"
                           aria-label={t("Locked")}
@@ -463,8 +466,19 @@ export function GroupLockSettings({
           align="end"
           label={t("More actions")}
           items={[
-            { kind: "item", id: "forgot", label: t("Reset…") },
-            { kind: "item", id: "remove", label: t("Remove protection…"), danger: true },
+            {
+              kind: "item",
+              id: "forgot",
+              label: t("Reset…"),
+              icon: <RotateCcw className="icon-sm" strokeWidth={1.5} />,
+            },
+            {
+              kind: "item",
+              id: "remove",
+              label: t("Remove protection…"),
+              danger: true,
+              icon: <ShieldOff className="icon-sm" strokeWidth={1.5} />,
+            },
           ]}
           onClose={() => setPasswordMenu(null)}
           onPick={(id) => {

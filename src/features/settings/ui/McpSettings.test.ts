@@ -427,9 +427,10 @@ it("lists agent-discovered servers under Found in your agents and imports with o
     oauth: [{ name: "linear", state: "none" }],
   });
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
-  const foundRegion = container.querySelector('[aria-label="Found in your agents"]')!;
-  expect(foundRegion).not.toBeNull();
+  const foundTab = container.querySelector('[role="tab"][aria-selected="true"]')!;
+  expect(foundTab.textContent).toContain("Found in your agents");
   const linearRow = rowOf("linear");
+  expect(linearRow.closest('[role="tabpanel"]')?.getAttribute("aria-labelledby")).toBe(foundTab.id);
   expect(linearRow.textContent).toContain("linear");
   const addButton = [...linearRow.querySelectorAll<HTMLButtonElement>("button")].find(
     (b) => b.textContent === "Add",
@@ -684,6 +685,38 @@ it("starts a Host sign-in from the quick action and lists Host-only servers", as
   expect(invoke.mock.calls.some(([command]) => command === "mcp_provider_login")).toBe(false);
 });
 
+it("re-tests a failed server from its row in one click", async () => {
+  const checkConnection = vi.fn(async () => ({ checkedAt: 2, toolCount: 1, tools: ["search"] }));
+  hubMock.hub = makeHub({
+    loading: {
+      policy: { version: 1, mode: "onDemand", direct: [] },
+      corrupt: false,
+      servers: [],
+      connectionChecks: true,
+      inventory: [
+        {
+          name: "plugin-docs",
+          kind: "http",
+          source: "claude-plugin",
+          sources: ["claude-plugin"],
+          aliases: [],
+          signedIn: true,
+        },
+      ],
+    } as McpHub["loading"],
+    oauth: [{ name: "plugin-docs", state: "signed-in" }],
+    checks: new Map([["plugin-docs", { checkedAt: 1, failed: true, reason: "timeout" }]]),
+    checkConnection,
+  });
+  await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+  expect(rowOf("plugin-docs").textContent).toContain("Connection failed");
+  const recheck = [...rowOf("plugin-docs").querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "Check again",
+  );
+  await act(async () => recheck!.click());
+  expect(checkConnection).toHaveBeenCalledWith("plugin-docs");
+});
+
 it("sets the session startup mode and a per-server direct start from the Host policy", async () => {
   hubMock.hub = makeHub({
     loading: {
@@ -736,7 +769,7 @@ it("locks the startup select while the Host policy file is corrupt", async () =>
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("The MCP loading file is unreadable");
   expect(container.textContent).toContain("Applies to new sessions on This computer.");
-  expect(container.textContent).toContain("The Host starts servers when requested.");
+  expect(container.textContent).not.toContain("The Host starts servers when requested.");
   expect(
     container.querySelector<HTMLButtonElement>('[aria-label="Start MCP servers: When needed"]')!
       .disabled,
@@ -1008,9 +1041,9 @@ it("reads the entry when JSON opens and saves with the loaded revision", async (
   });
   expect(configArea().value).toBe("{}");
   const save = () => sheetButtons("Save")[0];
-  expect(save().getAttribute("aria-disabled")).toBe("true");
+  expect(save()).toBeUndefined();
   await type(configArea(), '{"url":"https://new.example"}');
-  expect(save().getAttribute("aria-disabled")).not.toBe("true");
+  expect(save()?.getAttribute("aria-disabled")).not.toBe("true");
   const discovery = invoke.getMockImplementation()!;
   invoke.mockImplementation(async (command: string, args: unknown) =>
     command === "mcp_server_config_write"
@@ -1171,7 +1204,7 @@ it("shows Sign out even when static headers exist and collapses built-in tool hi
   expect(history.open).toBe(false);
   expect(history.textContent).toContain("Built-in tool history");
 
-  // Sign out is accessible both on the row and inside the detail sheet even with static headers.
+  // The detail sheet retains sign-out even when static headers exist.
   await openDetail("linear");
   const signOutBtn = sheetButtons("Sign out for this project")[0];
   expect(signOutBtn).toBeTruthy();
@@ -1179,7 +1212,7 @@ it("shows Sign out even when static headers exist and collapses built-in tool hi
   expect(signOut).toHaveBeenCalledWith("linear");
 });
 
-it("lists configured servers first and folds Found in your agents until opened or searched", async () => {
+it("shows both server tabs and brings search hits in agent discoveries into view", async () => {
   invoke.mockImplementation(async (command: string) => (command === "mcp_discover" ? [] : ""));
   hubMock.hub = makeHub({
     loading: {
@@ -1213,26 +1246,22 @@ it("lists configured servers first and folds Found in your agents until opened o
     ],
   });
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
-  const toggle = () =>
-    [...container.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((button) =>
-      button.textContent?.startsWith("Found in your agents"),
+  const tab = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((button) =>
+      button.textContent?.startsWith(name),
     )!;
-  const found = () => container.querySelector('[aria-label="Found in your agents"]');
-  const servers = container.querySelector("section[aria-labelledby]")!;
-  expect(servers.textContent).toContain("MCP servers");
+  const managed = tab("MCP servers");
+  const found = tab("Found in your agents");
+  expect(managed?.getAttribute("aria-selected")).toBe("true");
+  expect(found?.getAttribute("aria-selected")).toBe("false");
+  expect(found.textContent).toContain("1");
   expect(rowButton("linear")).not.toBeNull();
-  // Configured servers lead; the discoveries fold away and show their count.
-  expect(servers.compareDocumentPosition(toggle()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(toggle().getAttribute("aria-expanded")).toBe("false");
-  expect(toggle().textContent).toContain("1");
-  expect(found()).toBeNull();
-  // A search opens the discoveries so every hit stays visible.
   await search("notion");
-  expect(found()).not.toBeNull();
+  expect(found.getAttribute("aria-selected")).toBe("true");
   expect(rowButton("notion")).not.toBeNull();
   await search("");
-  expect(found()).toBeNull();
-  await act(async () => toggle().click());
-  expect(toggle().getAttribute("aria-expanded")).toBe("true");
+  expect(managed.getAttribute("aria-selected")).toBe("true");
+  await act(async () => found.click());
+  expect(found.getAttribute("aria-selected")).toBe("true");
   expect(rowButton("notion")).not.toBeNull();
 });

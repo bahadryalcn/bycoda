@@ -73,13 +73,21 @@ vi.mock("../../../../shared/ui/settings", async () => {
   const { SettingsSaveBar } = await import("../../../../shared/ui/settings/SettingsSaveBar");
   return {
     SettingsSaveBar,
+    SettingResetButton: ({ onReset }: { onReset: () => void }) =>
+      createElement("button", {
+        type: "button",
+        "aria-label": "Restore default",
+        onClick: onReset,
+      }),
     SettingsFeedback: ({ children }: { children: ReactNode }) => createElement("p", null, children),
     Group: ({
       title,
+      description,
       action,
       children,
     }: {
       title?: ReactNode;
+      description?: string;
       action?: ReactNode;
       children: ReactNode;
     }) =>
@@ -87,6 +95,7 @@ vi.mock("../../../../shared/ui/settings", async () => {
         "section",
         null,
         title ? createElement("h3", null, title) : null,
+        description ? createElement("p", null, description) : null,
         action,
         children,
       ),
@@ -505,28 +514,37 @@ it("starts an empty catalog with setup instead of the role assignment form", asy
   expect(tabButton("Models & order").getAttribute("aria-selected")).toBe("true");
 });
 
-it("offers four tabs over one save bar and opens on Jobs", async () => {
+it("offers four tabs and opens on Jobs with no unsaved changes", async () => {
   await renderScreen([modelEntry("s1", "grok")]);
   const tabs = [...container.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
   // Helpers (subagents, advisor) live in Defaults only, so there is no Agents tab.
   expect(tabs).toEqual(["Jobs", "Models & order", "Groups", "Limits"]);
   expect(tabButton("Jobs").getAttribute("aria-selected")).toBe("true");
   expect(container.textContent).toContain("Task worker");
-  expect(container.querySelectorAll("[data-settings-save-bar]")).toHaveLength(1);
+  expect(container.querySelector("[data-settings-save-bar]")).toBeNull();
 });
 
-it("offers setup above every tab, not only Models & order", async () => {
+it("offers setup beside every tab, quiet when configured and primary when empty", async () => {
   await renderScreen([modelEntry("s1", "grok")]);
-  expect(container.textContent).toContain("Set up with rules");
-  expect(container.textContent).toContain("Fills models, groups and jobs in one draft.");
+  const rulesBtn = () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Set up with rules",
+    )!;
+  expect(rulesBtn().getAttribute("data-button-variant")).toBe("outline");
+  expect(container.querySelector('[role="img"][aria-label="Help"]')).not.toBeNull();
   await openTab("Groups");
   expect(container.textContent).toContain("Set up with rules");
+  await act(() => root.unmount());
+  root = createRoot(container);
+  await renderScreen([]);
+  expect(rulesBtn().getAttribute("data-button-variant")).toBe("primary");
 });
 
 it("marks the tab with unsaved changes and keeps one Save for all of them", async () => {
   await renderScreen([modelEntry("s1", "grok")]);
   await openTab("Models & order");
   await act(() => picker.onChange("codex", "gpt-new"));
+  expect(container.querySelectorAll("[data-settings-save-bar]")).toHaveLength(1);
   const dot = (name: string) => tabButton(name).querySelector('[aria-label="Unsaved changes"]');
   expect(dot("Models & order")).not.toBeNull();
   expect(dot("Jobs")).toBeNull();
@@ -674,7 +692,12 @@ it("splits models into work, personal and shared lists by account kind", async (
     modelEntry("s2", "claude"),
   ]);
   await openTab("Models & order");
-  expect(headings().slice(0, 3)).toEqual(["Work accounts", "Personal accounts", "Shared models"]);
+  expect(headings().slice(0, 4)).toEqual([
+    "Model priority",
+    "Work accounts",
+    "Personal accounts",
+    "Shared models",
+  ]);
   expect(container.querySelectorAll('[aria-label^="Remove model"]')).toHaveLength(4);
   // Each list numbers its own rows from 1. The legacy default account is Personal.
   const labels = [...container.querySelectorAll('[aria-label^="Remove model"]')].map((item) =>
@@ -686,7 +709,7 @@ it("splits models into work, personal and shared lists by account kind", async (
 it("uses one All models title when no entry has a resolvable provider account", async () => {
   await renderScreen([modelEntry("s1", "cursor"), modelEntry("s2", "claude", "missing")]);
   await openTab("Models & order");
-  expect(headings()[0]).toBe("All models");
+  expect(headings().slice(0, 2)).toEqual(["Model priority", "All models"]);
   expect(headings()).not.toContain("Work accounts");
   expect(headings()).not.toContain("Personal accounts");
   expect(headings()).not.toContain("Shared models");

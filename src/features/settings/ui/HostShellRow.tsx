@@ -3,7 +3,6 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
 import { MonitorSmartphone, Server, RefreshCw } from "../../../shared/ui/icons";
@@ -15,9 +14,6 @@ import { useContext, useId, useState, type ReactNode } from "react";
 
 type HostKind = "local" | "synced" | "remote";
 
-export const shellCount = (count: number) =>
-  count === 1 ? t("1 shell") : t("{p0} shells", { p0: count });
-
 /**
  * One host in the shell list: identity, detection/connection status, the effective
  * profile and the choice. The machine's shell inventory is its expandable detail.
@@ -27,7 +23,7 @@ export function HostShellRow({
   detailId,
   name,
   kind,
-  status,
+  saveState,
   listed,
   chosen,
   effectiveId,
@@ -47,7 +43,7 @@ export function HostShellRow({
   detailId?: string;
   name: string;
   kind: HostKind;
-  status: { tone: BadgeTone; label: string };
+  saveState?: "saving" | "saved";
   listed: ShellProfiles | null;
   /** Saved pick, "" for Automatic. */
   chosen: string;
@@ -117,14 +113,34 @@ export function HostShellRow({
             ) : (
               <MonitorSmartphone aria-hidden className="icon-sm" />
             )}
+            {saveState ? (
+              <StatusText tone={saveState === "saved" ? "done" : "running"}>
+                {saveState === "saved" ? t("Saved") : t("Saving…")}
+              </StatusText>
+            ) : null}
           </Text>
           {missing ? (
-            <Text as="p" leading="normal" className="settings-collection-meta">
-              {t("The shell you picked is no longer installed, so the system default is used.")}
+            <Text
+              as="p"
+              size="caption"
+              tone="muted"
+              leading="normal"
+              className="settings-collection-meta"
+            >
+              {t("The shell you picked is no longer installed, so the system default is used.")}{" "}
+              <Button
+                variant="link"
+                size="sm"
+                type="button"
+                disabled={disabled || loading}
+                disabledReason={t("Wait for the current operation to finish")}
+                onClick={() => onChoose("")}
+              >
+                {t("Restore default")}
+              </Button>
             </Text>
           ) : null}
         </div>
-        {status.tone === "warning" ? <Badge tone={status.tone}>{status.label}</Badge> : null}
         <div className="terminal-host-select">
           <SearchableSelect
             hideLabel
@@ -150,17 +166,23 @@ export function HostShellRow({
         <div className="settings-collection-actions">
           <Button
             variant="ghost"
+            size="sm"
             iconOnly
             label={refreshLabel}
             loading={loading}
             disabled={refreshDisabled || loading}
-            disabledReason={t("Wait for the current operation to finish")}
+            disabledReason={
+              refreshDisabled && !loading
+                ? t("Wait for the current operation to finish")
+                : undefined
+            }
             onClick={onRefresh}
           >
             <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
           </Button>
           <Button
             variant="ghost"
+            size="sm"
             iconOnly
             label={t("Available shells on {p0}", { p0: name })}
             expanded={expanded}
@@ -207,7 +229,13 @@ export function HostShellRow({
                     >
                       {profile.name}
                     </Text>
-                    <Text as="p" leading="normal" className="settings-collection-meta">
+                    <Text
+                      as="p"
+                      size="caption"
+                      tone="muted"
+                      leading="normal"
+                      className="settings-collection-meta"
+                    >
                       {profile.path}
                     </Text>
                   </div>

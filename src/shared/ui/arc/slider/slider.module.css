@@ -141,10 +141,10 @@
   width: var(--slider-thumb);
   height: var(--slider-thumb);
   translate: 50% -50%;
-  border: 1px solid var(--ui-control-thumb-border);
+  border: 1px solid color-mix(in oklab, var(--color-content) 65%, var(--control-thumb));
   border-radius: var(--radius-pill);
   background: var(--control-thumb);
-  box-shadow: var(--control-thumb-shadow);
+  box-shadow: var(--ui-control-thumb-shadow);
   pointer-events: auto;
   cursor: grab;
   outline: none;
@@ -246,6 +246,7 @@
 .root[data-disabled] .thumb {
   border-color: var(--ui-control-disabled-border);
   background: var(--ui-control-disabled-surface);
+  box-shadow: var(--control-thumb-shadow);
 }
 .root[data-disabled] .readout,
 .root[data-disabled] .markLabel {

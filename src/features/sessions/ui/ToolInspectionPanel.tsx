@@ -1,7 +1,7 @@
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
@@ -291,7 +291,7 @@ export function ToolInspectionPanel({
       tone={hasError ? "danger" : undefined}
       padding="none"
       data-tool-inspection
-      className="flex min-w-0 flex-col gap-2 overflow-clip pb-2"
+      className="flex min-w-0 flex-col gap-2 overflow-clip"
     >
       {presentation.map(({ section, json }, index) => {
         const layout = layoutOf(section);
@@ -304,8 +304,8 @@ export function ToolInspectionPanel({
             <div
               className={
                 inlineActions
-                  ? "col-start-2 row-start-1 self-start pe-2 pt-1"
-                  : "flex min-h-7 items-center justify-end gap-2 pe-2 ps-3"
+                  ? "col-start-2 row-start-1 self-start py-1 pe-1.5"
+                  : "flex min-h-7 items-center justify-end gap-2 pt-1 pe-1.5 ps-3"
               }
             >
               {hasSectionHeadings || layout ? (
@@ -355,7 +355,7 @@ export function ToolInspectionPanel({
                 tabIndex={0}
                 {...surfaceAttributes(
                   { focusRing: "inset" },
-                  "max-h-80 overflow-auto overscroll-contain py-1",
+                  "max-h-80 overflow-auto overscroll-contain pt-1 pb-2",
                 )}
               >
                 <ToolInspectionSplitDiff text={section.text} wrap={wrap} />
@@ -379,8 +379,10 @@ export function ToolInspectionPanel({
                 wrap={wrap}
                 {...surfaceAttributes(
                   { focusRing: "inset" },
-                  "max-h-80 overflow-auto overscroll-contain px-3 " +
-                    (inlineActions ? "col-start-1 row-start-1 self-start pt-2" : "py-1"),
+                  "max-h-80 overflow-auto overscroll-contain " +
+                    (inlineActions
+                      ? "col-start-1 row-start-1 self-start py-1.5 ps-3 pe-2"
+                      : "px-3 pt-1 pb-2"),
                 )}
               >
                 {section.diff ? (
@@ -395,7 +397,12 @@ export function ToolInspectionPanel({
               </OutputBlock>
             )}
             {(section.truncated && section.text && !remote) || section.legacy ? (
-              <Text as="p" size="caption" tone="secondary" className="col-span-full px-3 pt-1">
+              <Text
+                as="p"
+                size="caption"
+                tone="secondary"
+                className="col-span-full px-3 pt-0.5 pb-2"
+              >
                 {section.legacy
                   ? t("Only a shortened preview was saved for this older tool call.")
                   : t("Content shortened to keep this conversation responsive.")}
@@ -405,17 +412,15 @@ export function ToolInspectionPanel({
         );
       })}
       {!sections.length && block.tool?.outputTruncated && !remote ? (
-        <Text as="p" size="caption" tone="secondary" className="px-3 pt-2">
+        <Text as="p" size="caption" tone="secondary" className="px-3 py-2">
           {t("Output left out to keep this run small.")}
         </Text>
       ) : null}
       {remote ? (
         remoteStatus === "pending" ? (
-          <div className="px-3 pt-1">
-            <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
-          </div>
+          <Skeleton lines={3} label={t("Loading full output…")} className="px-3 py-2" />
         ) : remoteStatus === "failed" ? (
-          <div className="px-3 pt-1">
+          <div className="px-3 py-2">
             <InlineError
               retry={
                 canLoadRemote

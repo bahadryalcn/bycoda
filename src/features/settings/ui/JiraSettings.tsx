@@ -1,6 +1,5 @@
 import { PasswordField } from "../../../shared/ui/PasswordField";
 import { Text } from "../../../shared/ui/Text";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { InboxScopeCollection } from "./InboxScopeCollection";
 import { JiraDefaultProjectSettings } from "./JiraDefaultProjectSettings";
@@ -11,6 +10,7 @@ import { Row } from "../../../shared/ui/settings";
 import { errorText } from "../../../shared/lib/errors";
 import {
   InboxAccountActions,
+  InboxAccountChecking,
   InboxConnectionStatus,
   InboxConnectionError,
   useConnectionVerification,
@@ -279,28 +279,25 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
         info={t(
           "Connect your Jira Cloud site using your Atlassian email and an API token without scopes. Disconnect deletes the saved credentials.",
         )}
-        persistence={{
-          mode: "explicit",
-          state: operation === "save" ? "saving" : token ? "dirty" : "idle",
-        }}
       >
         <div
           className="inbox-credential w-full min-w-0"
           data-state={checking || (status?.connected && !editing) ? "summary" : "form"}
         >
           {checking ? (
-            <LoadingText>{t("Checking Jira connection…")}</LoadingText>
+            <InboxAccountChecking />
           ) : status?.connected && !editing ? (
             <div className="inbox-account-summary">
               <div className="flex min-w-0 flex-col">
-                <Text as="span" size="caption" tone="secondary" className="break-all">
+                <Text as="span" size="caption" tone="muted" className="break-all">
                   {status.site}
                 </Text>
-                <Text as="span" size="caption" tone="secondary" className="flex min-w-0">
+                <Text as="span" size="caption" tone="muted" className="flex min-w-0">
                   <PrivateEmail key={status.email} email={status.email} />
                 </Text>
               </div>
               <Button
+                size="sm"
                 stableWidth
                 disabled={busy}
                 onClick={() => {
@@ -357,6 +354,8 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
               <div className="flex flex-wrap items-center gap-3">
                 {status?.connected ? (
                   <Button
+                    size="sm"
+                    variant="ghost"
                     stableWidth
                     type="button"
                     disabled={busy}
@@ -369,6 +368,7 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                   </Button>
                 ) : null}
                 <Button
+                  size="sm"
                   stableWidth
                   variant="primary"
                   className="shrink-0"
@@ -380,6 +380,7 @@ export function JiraSettings({ active = true }: { active?: boolean } = {}) {
                   {t("Connect")}
                 </Button>
                 <Button
+                  size="sm"
                   stableWidth
                   variant="link"
                   type="button"

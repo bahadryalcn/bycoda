@@ -190,7 +190,7 @@ export function CheckRepairForm({
       header={
         <>
           <div className="flex shrink-0 items-start gap-2.5 px-3.5 pb-3 pt-3.5">
-            <Sparkles tone="secondary" className="mt-0.5 icon-md shrink-0" strokeWidth={1.5} />
+            <Sparkles tone="secondary" className="mt-0.5 icon-sm shrink-0" strokeWidth={1.5} />
             <div className="min-w-0 flex-1">
               <Text as="p" size="secondary" weight="medium" tone="neutral" leading="normal">
                 {t("Fix with AI")}

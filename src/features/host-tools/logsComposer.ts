@@ -1,10 +1,55 @@
-type Receiver = (text: string) => boolean;
+export type ToolDraftKind = "device" | "logs" | "browser";
+
+export type ToolDraftMeta = {
+  kind: ToolDraftKind;
+  label: string;
+  detail?: string;
+  comment?: string;
+};
+
+type Receiver = (text: string, meta?: ToolDraftMeta) => boolean;
 
 export const MAX_LOG_DRAFT_CHARACTERS = 32_000;
 const receivers = new Map<string, Receiver>();
 const key = (cwd: string, sessionId: string) => JSON.stringify([cwd, sessionId]);
 const DRAFT_EVENT = "bycoda:logs-draft";
-type DraftRequest = { id: string; cwd: string; sessionId: string; text: string; replyTo: string };
+type DraftRequest = {
+  id: string;
+  cwd: string;
+  sessionId: string;
+  text: string;
+  meta?: ToolDraftMeta;
+  replyTo: string;
+};
+
+function sanitizeMeta(meta: unknown): ToolDraftMeta | undefined {
+  if (!meta || typeof meta !== "object") return undefined;
+  const { kind, label, detail, comment } = meta as Record<string, unknown>;
+  if (
+    (kind !== "device" && kind !== "logs" && kind !== "browser") ||
+    typeof label !== "string" ||
+    !label.trim() ||
+    label.length > 256 ||
+    label.includes("\0")
+  )
+    return undefined;
+  if (
+    detail !== undefined &&
+    (typeof detail !== "string" || detail.length > 512 || detail.includes("\0"))
+  )
+    return undefined;
+  if (
+    comment !== undefined &&
+    (typeof comment !== "string" || comment.length > 4000 || comment.includes("\0"))
+  )
+    return undefined;
+  return {
+    kind,
+    label: label.trim(),
+    ...(detail?.trim() ? { detail: detail.trim() } : {}),
+    ...(comment?.trim() ? { comment: comment.trim() } : {}),
+  };
+}
 
 async function receiveWindowDrafts(cwd: string, sessionId: string, receive: Receiver) {
   const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
@@ -17,11 +62,12 @@ async function receiveWindowDrafts(cwd: string, sessionId: string, receive: Rece
       typeof payload.replyTo !== "string"
     )
       return;
+    const safeMeta = sanitizeMeta(payload.meta);
     const accepted =
       typeof payload.text === "string" &&
       !!payload.text.trim() &&
       payload.text.length <= MAX_LOG_DRAFT_CHARACTERS &&
-      receive(payload.text);
+      (safeMeta ? receive(payload.text, safeMeta) : receive(payload.text));
     await emitTo(payload.replyTo, `${DRAFT_EVENT}-ack`, { id: payload.id, accepted });
   });
 }
@@ -46,9 +92,11 @@ export async function attachLogsToComposerAcrossWindows(
   sessionId: string,
   text: string,
   composerWindow?: string,
+  meta?: ToolDraftMeta,
 ) {
+  const safeMeta = sanitizeMeta(meta);
   if (receivers.has(key(cwd, sessionId)) || !composerWindow)
-    return attachLogsToComposer(cwd, sessionId, text);
+    return attachLogsToComposer(cwd, sessionId, text, safeMeta);
   if (!text.trim() || text.length > MAX_LOG_DRAFT_CHARACTERS)
     throw new Error("Choose a smaller log selection before adding it to the draft.");
   const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
@@ -81,6 +129,7 @@ export async function attachLogsToComposerAcrossWindows(
             cwd,
             sessionId,
             text,
+            ...(safeMeta ? { meta: safeMeta } : {}),
             replyTo: sender.label,
           });
         })
@@ -93,10 +142,17 @@ export async function attachLogsToComposerAcrossWindows(
   }
 }
 
-export function attachLogsToComposer(cwd: string, sessionId: string, text: string) {
+export function attachLogsToComposer(
+  cwd: string,
+  sessionId: string,
+  text: string,
+  meta?: ToolDraftMeta,
+) {
   if (!text.trim() || text.length > MAX_LOG_DRAFT_CHARACTERS)
     throw new Error("Choose a smaller log selection before adding it to the draft.");
   const receiver = receivers.get(key(cwd, sessionId));
   if (!receiver) throw new Error("Open the target conversation composer before adding logs.");
-  if (!receiver(text)) throw new Error("The target composer cannot accept logs right now.");
+  const safeMeta = sanitizeMeta(meta);
+  if (!(safeMeta ? receiver(text, safeMeta) : receiver(text)))
+    throw new Error("The target composer cannot accept logs right now.");
 }

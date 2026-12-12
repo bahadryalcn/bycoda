@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { t, useLocale } from "../../../shared/i18n";
+import { useEffect, useId, useRef, useState } from "react";
+import { useT } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 import { Button } from "../../../shared/ui/Button";
+import { FieldLabel } from "../../../shared/ui/Field";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Select } from "../../../shared/ui/Select";
-import { Surface } from "../../../shared/ui/Surface";
+import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
+import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
+import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import {
   MAX_MAIL_BODY_CHARS,
   MAX_MAIL_HTML_BYTES,
@@ -25,11 +28,19 @@ import { replyToThread, sendMail } from "../model/messagingApi";
 import { accountGeneration, subscribeMessagingCaches } from "../model/messagingCache";
 import type { MessageThread, MessagingAccount, ThreadMessage } from "../model/messagingTypes";
 import { clearReplyDraft, readReplyDraft } from "../model/replyDrafts";
+import { MessagingProviderMark } from "./MessagingProviderMark";
 import { RichMailEditor } from "./RichMailEditor";
 
 type Route =
   | { type: "new"; accounts: MessagingAccount[]; defaultAccountId: string }
-  | { type: "reply"; thread: MessageThread };
+  | { type: "reply"; thread: MessageThread; account?: MessagingAccount };
+
+function formatMailAccount(account: MessagingAccount, t: ReturnType<typeof useT>): string {
+  const label = account.label.trim();
+  const identity = account.identity.trim();
+  if (!label || label === identity) return identity || label;
+  return identity ? t("{p0} · {p1}", { p0: label, p1: identity }) : label;
+}
 
 /** Mail-specific compose fields, with a draft and retry identity scoped to the open destination. */
 export function MailComposer({
@@ -43,7 +54,8 @@ export function MailComposer({
   onSent: (message: ThreadMessage) => void;
   onSendingChange?: (sending: boolean) => void;
 }) {
-  useLocale();
+  const t = useT();
+  const baseId = useId();
   const isReply = route.type === "reply";
   const defaultAccountId = isReply ? route.thread.accountId : route.defaultAccountId;
   const [draft, setDraft] = useState(
@@ -59,6 +71,10 @@ export function MailComposer({
   const body = draft.content.body.trim();
   const canSend = Boolean(body || draft.files.length);
   const [toLabel, ccLabel, bccLabel] = [t("To"), t("Cc"), t("Bcc")];
+  const fromId = `${baseId}-from`;
+  const ccId = `${baseId}-cc`;
+  const bccId = `${baseId}-bcc`;
+  const subjectId = `${baseId}-subject`;
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Purge the mounted editor when its account is invalidated or the workspace locks.
   useEffect(
@@ -159,11 +175,15 @@ export function MailComposer({
   const startSend = () =>
     send().catch((cause: unknown) => console.error("Mail send failed:", cause));
 
-  const recipient = (field: "to" | "cc" | "bcc", label: string) => (
+  const recipientField = (field: "to" | "cc" | "bcc", label: string, id: string) => (
     <TextField
-      id={field === "to" ? "mail-compose-recipient" : undefined}
+      id={id}
       label={label}
+      hideLabel
+      appearance="quiet"
       fieldSize="sm"
+      fieldVariant="compact"
+      fieldClassName="min-w-0 flex-1"
       value={draft[field]}
       readOnly={sending}
       placeholder={field === "to" ? t("Enter email addresses separated by commas.") : undefined}
@@ -174,46 +194,197 @@ export function MailComposer({
     />
   );
 
-  return (
-    <Surface
-      padding={isReply ? "sm" : "none"}
-      frame={isReply ? "pane" : undefined}
-      edge={isReply ? "top" : undefined}
-      aria-busy={sending}
-      className={isReply ? "flex shrink-0 flex-col gap-2" : "flex flex-col gap-2"}
+  const copiesToggle =
+    draft.cc || draft.bcc ? null : (
+      <FieldGroup variant="bare" disabled={sending}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          aria-expanded={copies}
+          className="shrink-0"
+          onClick={() => setCopies(!copies)}
+        >
+          {t("{p0} · {p1}", { p0: ccLabel, p1: bccLabel })}
+        </Button>
+      </FieldGroup>
+    );
+
+  const sendButton = (
+    <Button
+      type="button"
+      variant="primary"
+      size="sm"
+      disabled={!canSend}
+      loading={sending}
+      disabledReason={canSend ? undefined : t("Write a message or add an attachment.")}
+      loadingLabel={t("Sending…")}
+      shortcut="Mod+Enter"
+      className="shrink-0"
+      onClick={startSend}
     >
-      {isReply ? null : (
+      {t("Send")}
+    </Button>
+  );
+
+  const replyAccount = isReply ? route.account : undefined;
+  const replySenderLine = replyAccount
+    ? t("From {p0}", { p0: formatMailAccount(replyAccount, t) })
+    : null;
+  const copyFields = copies ? (
+    <>
+      {(["cc", "bcc"] as const).map((field) => {
+        const id = field === "cc" ? ccId : bccId;
+        const label = field === "cc" ? ccLabel : bccLabel;
+        return (
+          <div key={field} className="flex min-w-0 items-center gap-2 px-3 py-1">
+            <FieldLabel
+              htmlFor={id}
+              size="caption"
+              tone="secondary"
+              weight="medium"
+              className="min-w-16 shrink-0"
+            >
+              {label}
+            </FieldLabel>
+            {recipientField(field, label, id)}
+          </div>
+        );
+      })}
+    </>
+  ) : null;
+
+  const selectedAccount = isReply
+    ? undefined
+    : route.accounts.find((account) => account.id === draft.accountId);
+  const singleAccount =
+    !isReply && route.accounts.length === 1 && selectedAccount ? selectedAccount : null;
+
+  const composerBody = (
+    <>
+      {isReply ? (
         <>
-          <Select
-            label={t("From")}
-            value={draft.accountId}
-            fieldSize="sm"
-            disabled={sending}
-            options={route.accounts.map((account) => ({
-              value: account.id,
-              label:
-                !account.label || account.label === account.identity
-                  ? account.identity
-                  : `${account.label} · ${account.identity}`,
-            }))}
-            onValueChange={(accountId) => update({ accountId })}
-          />
-          {recipient("to", toLabel)}
-          <TextField
-            label={t("Subject")}
-            fieldSize="sm"
-            value={draft.subject}
-            readOnly={sending}
-            onChange={(event) => update({ subject: event.target.value })}
-          />
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+              {replySenderLine ? (
+                <>
+                  <MessagingProviderMark
+                    provider="email"
+                    tone="muted"
+                    className="icon-xs shrink-0"
+                  />
+                  <OverflowTooltip label={replySenderLine}>
+                    <Text size="caption" tone="secondary" truncate className="min-w-0">
+                      {replySenderLine}
+                    </Text>
+                  </OverflowTooltip>
+                </>
+              ) : (
+                <Text size="caption" tone="secondary" weight="medium">
+                  {t("Reply")}
+                </Text>
+              )}
+            </div>
+            {copiesToggle}
+          </div>
+          {copies ? (
+            <Surface frame="card" radius="field" padding="none" dividers="pane" className="min-w-0">
+              {copyFields}
+            </Surface>
+          ) : null}
         </>
+      ) : (
+        <Surface frame="card" radius="field" padding="none" dividers="pane" className="min-w-0">
+          {singleAccount ? (
+            <div className="flex min-w-0 items-center gap-2 px-3 py-1.5">
+              <Text size="caption" tone="secondary" weight="medium" className="min-w-16 shrink-0">
+                {t("From")}
+              </Text>
+              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                <MessagingProviderMark provider="email" tone="muted" className="icon-xs shrink-0" />
+                <OverflowTooltip label={formatMailAccount(singleAccount, t)}>
+                  <Text size="secondary" tone="primary" truncate className="min-w-0">
+                    {formatMailAccount(singleAccount, t)}
+                  </Text>
+                </OverflowTooltip>
+              </div>
+            </div>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2 px-3 py-1">
+              <FieldLabel
+                htmlFor={fromId}
+                size="caption"
+                tone="secondary"
+                weight="medium"
+                className="min-w-16 shrink-0"
+              >
+                {t("From")}
+              </FieldLabel>
+              <div className="min-w-0 flex-1">
+                <Select
+                  id={fromId}
+                  label={t("From")}
+                  hideLabel
+                  value={draft.accountId}
+                  fieldSize="sm"
+                  fieldVariant="compact"
+                  controlWidth="fill"
+                  disabled={sending}
+                  options={route.accounts.map((account) => ({
+                    value: account.id,
+                    label: formatMailAccount(account, t),
+                    icon: (
+                      <MessagingProviderMark
+                        provider="email"
+                        tone="muted"
+                        className="icon-xs shrink-0"
+                      />
+                    ),
+                  }))}
+                  onValueChange={(accountId) => update({ accountId })}
+                />
+              </div>
+            </div>
+          )}
+          <div className="flex min-w-0 items-center gap-2 px-3 py-1">
+            <FieldLabel
+              htmlFor="mail-compose-recipient"
+              size="caption"
+              tone="secondary"
+              weight="medium"
+              className="min-w-16 shrink-0"
+            >
+              {toLabel}
+            </FieldLabel>
+            {recipientField("to", toLabel, "mail-compose-recipient")}
+            {copiesToggle}
+          </div>
+          {copyFields}
+          <div className="flex min-w-0 items-center gap-2 px-3 py-1">
+            <FieldLabel
+              htmlFor={subjectId}
+              size="caption"
+              tone="secondary"
+              weight="medium"
+              className="min-w-16 shrink-0"
+            >
+              {t("Subject")}
+            </FieldLabel>
+            <TextField
+              id={subjectId}
+              label={t("Subject")}
+              hideLabel
+              appearance="quiet"
+              fieldSize="sm"
+              fieldVariant="compact"
+              fieldClassName="min-w-0 flex-1"
+              value={draft.subject}
+              readOnly={sending}
+              onChange={(event) => update({ subject: event.target.value })}
+            />
+          </div>
+        </Surface>
       )}
-      {copies ? (
-        <div className="grid min-w-0 grid-cols-2 gap-2">
-          {recipient("cc", ccLabel)}
-          {recipient("bcc", bccLabel)}
-        </div>
-      ) : null}
       <RichMailEditor
         expanded={!isReply}
         key={editorRevision}
@@ -224,36 +395,26 @@ export function MailComposer({
         readOnly={sending}
         onChange={(content, files) => update({ content, files })}
         onSend={startSend}
+        footerTrailing={sendButton}
       />
       {feedback ? <InlineError details={feedback.details}>{feedback.title}</InlineError> : null}
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1">
-        {draft.cc || draft.bcc ? null : (
-          <FieldGroup variant="bare" disabled={sending}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-expanded={copies}
-              onClick={() => setCopies(!copies)}
-            >
-              {t("{p0} · {p1}", { p0: ccLabel, p1: bccLabel })}
-            </Button>
-          </FieldGroup>
-        )}
-        <Button
-          type="button"
-          variant="primary"
-          size="sm"
-          disabled={!canSend}
-          loading={sending}
-          disabledReason={canSend ? undefined : t("Write a message or add an attachment.")}
-          loadingLabel={t("Sending…")}
-          className="ms-auto shrink-0"
-          onClick={startSend}
-        >
-          {t("Send")}
-        </Button>
+    </>
+  );
+
+  if (isReply) {
+    return (
+      <div
+        aria-busy={sending}
+        {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0 px-5 py-3")}
+      >
+        <div className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-2">{composerBody}</div>
       </div>
-    </Surface>
+    );
+  }
+
+  return (
+    <div aria-busy={sending} className="flex min-w-0 flex-col gap-2.5">
+      {composerBody}
+    </div>
   );
 }

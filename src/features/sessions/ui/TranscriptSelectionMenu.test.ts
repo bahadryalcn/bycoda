@@ -147,7 +147,7 @@ describe("TranscriptSelectionMenu", () => {
           }),
         ),
       );
-      act(() => actionButton("Add citation").click());
+      act(() => actionButton("Cite").click());
       lost = true;
       await scrollWindow();
       expect(onDismiss).not.toHaveBeenCalled();
@@ -188,7 +188,7 @@ describe("TranscriptSelectionMenu", () => {
         createElement(TranscriptSelectionMenu, { ...props, sessionId: "session-1", selection }),
       ),
     );
-    act(() => actionButton("Add citation").click());
+    act(() => actionButton("Cite").click());
     expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull();
     act(() =>
       root.render(
@@ -227,7 +227,7 @@ describe("TranscriptSelectionMenu", () => {
       rect: new DOMRect(10, 20, 100, 20),
     };
     act(() => root.render(createElement(TranscriptSelectionMenu, { ...props, selection })));
-    act(() => actionButton("Add citation").click());
+    act(() => actionButton("Cite").click());
     act(() => root.render(createElement(TranscriptSelectionMenu, { ...props, selection: null })));
     const field = document.querySelector<HTMLTextAreaElement>("textarea")!;
     await act(async () => {
@@ -269,7 +269,7 @@ describe("TranscriptSelectionMenu", () => {
         }),
       ),
     );
-    await act(async () => actionButton("Add to notes").click());
+    await act(async () => actionButton("Note").click());
     act(() => root.render(createElement(TranscriptSelectionMenu, { ...props, selection: null })));
     act(() =>
       root.render(
@@ -326,7 +326,7 @@ describe("TranscriptSelectionMenu", () => {
         }),
       ),
     );
-    const button = actionButton("Add to notes");
+    const button = actionButton("Note");
     await act(async () => button.click());
     expect(onDismiss).not.toHaveBeenCalled();
     expect(button.getAttribute("aria-disabled")).toBe("true");
@@ -359,17 +359,57 @@ describe("TranscriptSelectionMenu", () => {
     );
 
     const toolbar = document.querySelector('[role="toolbar"][aria-label="Selected text actions"]');
-    // Copy and the add action keep a visible label; notes is an icon button with the same accessible name.
+    // Every selection action shows a short readable label alongside its icon.
     expect(toolbar?.textContent).toContain("Add to chat");
-    expect(toolbar?.textContent).not.toContain("Add to notes");
-    const notes = actionButton("Add to notes");
-    expect(notes.hasAttribute("data-icon-only")).toBe(true);
+    expect(toolbar?.textContent).toContain("Note");
+    const notes = actionButton("Note");
+    expect(notes.hasAttribute("data-icon-only")).toBe(false);
     expect(actionButton("Add to chat").hasAttribute("data-icon-only")).toBe(false);
-    expect(toolbar?.querySelectorAll('[role="separator"]')).toHaveLength(1);
+    expect(toolbar?.querySelectorAll('[role="separator"]')).toHaveLength(0);
     act(() => notes.click());
 
     expect(onAddToNotes).toHaveBeenCalledWith("A useful link");
     expect(onAddToChat).not.toHaveBeenCalled();
     expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("starts translation in one click using the last remembered language", async () => {
+    localStorage.setItem("bycoda.translationTarget", "tr");
+    try {
+      const onTranslate = vi.fn();
+      const onDismiss = vi.fn();
+      const selection = {
+        text: "Hello world",
+        responseId: "reply-1",
+        rect: new DOMRect(10, 20, 100, 20),
+        resolveSource: () => ({ responseText: "Hello world", occurrence: 0 }),
+      };
+      act(() =>
+        root.render(
+          createElement(TranscriptSelectionMenu, {
+            sessionId: "session-1",
+            selection,
+            onTranslate,
+            onDismiss,
+          }),
+        ),
+      );
+      expect(actionButton("Translate to English")).toBeUndefined();
+      expect(actionButton("Translate to Chinese")).toBeUndefined();
+      const translate = actionButton("Translate");
+      expect(translate).toBeDefined();
+      await act(async () => translate.click());
+      expect(onTranslate).toHaveBeenCalledWith(
+        "tr",
+        expect.objectContaining({
+          text: "Hello world",
+          responseId: "reply-1",
+          responseText: "Hello world",
+          occurrence: 0,
+        }),
+      );
+    } finally {
+      localStorage.removeItem("bycoda.translationTarget");
+    }
   });
 });

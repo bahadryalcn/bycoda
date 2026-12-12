@@ -36,7 +36,7 @@ export function DelimitedFileView(props: ComponentProps<typeof FileEditorType>) 
       <div
         {...surfaceAttributes(
           { frame: "pane", edge: "bottom" },
-          "flex shrink-0 items-center gap-2 px-3 py-1.5",
+          "flex min-h-(--ui-control-height-compact) shrink-0 items-center gap-2 px-2.5 py-1",
         )}
       >
         <TabStrip

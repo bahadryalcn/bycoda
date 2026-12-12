@@ -345,6 +345,32 @@ export function SettingsView({
     return () => window.removeEventListener("keydown", onKey);
   }, [embedded]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Opens the page-bar search from `/` or Ctrl/Cmd+F so any setting is one keystroke away.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const find = (event.ctrlKey || event.metaKey) && !event.altKey && event.key === "f";
+      const slash = event.key === "/" && !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (!find && !slash) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      // `/` is a character wherever text is being typed; Ctrl+F stays the browser's inside the editors.
+      if (
+        target?.closest("input, textarea, select, [contenteditable]:not([contenteditable=false])")
+      )
+        return;
+      const root = panelRef.current?.querySelector(".settings-page-bar .settings-search");
+      if (!root) return;
+      const field = root.querySelector<HTMLInputElement>("input");
+      const trigger = root.querySelector<HTMLButtonElement>("button:not([hidden])");
+      if (!field && !trigger) return;
+      event.preventDefault();
+      if (trigger) trigger.click();
+      else field?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
   // One header row per page: identity on the left, 28px ghost icon actions on the right.
   const pageBar = (
     <header

@@ -8,7 +8,7 @@ import { ASSISTANT_FOLDERS_MAX } from "../../../../../shared/model/assistantFold
 import { Alert } from "../../../../../shared/ui/Alert";
 import { Button } from "../../../../../shared/ui/Button";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { FolderPlus, X } from "../../../../../shared/ui/icons";
 import { Row, Toggle } from "../../../../../shared/ui/settings";
 import type { assistantRequest } from "../../../model/assistantClient";
@@ -48,7 +48,17 @@ export function AssistantFoldersSettings({
       accessRef.current = null;
     };
   });
-  if (state.loading && !state.saved) return <LoadingText>{t("Loading folders…")}</LoadingText>;
+  if (state.loading && !state.saved)
+    return (
+      <SkeletonList
+        label={t("Loading folders…")}
+        rows={2}
+        lines={1}
+        leading="icon"
+        trailing="control"
+        density="comfortable"
+      />
+    );
   if (!state.saved)
     return (
       <Row label={t("Assistant folders")} stacked>

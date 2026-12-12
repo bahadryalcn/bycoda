@@ -7,6 +7,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { ImagePlus, Sparkles } from "../../../../../shared/ui/icons";
 import { Button } from "../../../../../shared/ui/Button";
+import { Skeleton } from "../../../../../shared/ui/Skeleton";
 import { IS_LINUX } from "../../../../../platform/tauri/platform";
 import { useColorScheme } from "../../../../../shared/hooks/useColorScheme";
 import { workspaceBackgroundImage } from "../../../../../shared/theme/workspaceBackground";
@@ -397,7 +398,7 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
               {media ? <ChatBackgroundMedia path={appearance.chatBackgroundPath} /> : null}
               {imageState === "loading" ? (
                 <div className="p-2">
-                  <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
+                  <Skeleton lines={2} label={t("Loading…")} />
                 </div>
               ) : imageState === "ready" &&
                 appearance.newThreadBackgroundEffect === "gradient-blur" ? (

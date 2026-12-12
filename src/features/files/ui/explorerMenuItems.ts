@@ -1,10 +1,31 @@
-import type { ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { t } from "../../../shared/i18n/technical";
 import { IS_MAC, IS_WIN, MOD, SHIFT } from "../../../platform/tauri/platform";
 import type { DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
+import {
+  Clock,
+  Copy,
+  CornerDownRight,
+  Eye,
+  File,
+  FilePlus,
+  FilePlusCorner,
+  FolderOpen,
+  FolderPlus,
+  Pencil,
+  RotateCcw,
+  SquarePlus,
+  Terminal,
+  Trash2,
+  UserRound,
+  type IconComponent,
+} from "../../../shared/ui/icons";
 import type { ExplorerMenuItem } from "./ExplorerMenu";
 import type { Clip, MenuTarget } from "./fileTreeSupport";
 import { parentPath } from "../../../shared/lib/paths";
+
+const menuIcon = (Icon: IconComponent) =>
+  createElement(Icon, { className: "icon-sm", strokeWidth: 1.5 });
 
 /** The platform's name for showing a file in its folder. */
 export const revealLabel = () =>
@@ -52,7 +73,15 @@ export function explorerItems(
   );
   return [
     ...(selectionCount > 1 && canOpenSelection
-      ? [{ kind: "item" as const, id: "open", label: t("Open"), shortcut: "Enter" }]
+      ? [
+          {
+            kind: "item" as const,
+            id: "open",
+            label: t("Open"),
+            shortcut: "Enter",
+            icon: menuIcon(File),
+          },
+        ]
       : []),
     {
       kind: "item",
@@ -61,6 +90,7 @@ export function explorerItems(
         return t("New file");
       },
       description: createIn,
+      icon: menuIcon(FilePlus),
     },
     {
       kind: "item",
@@ -69,6 +99,7 @@ export function explorerItems(
         return t("New folder");
       },
       description: createIn,
+      icon: menuIcon(FolderPlus),
     },
     { kind: "sep" },
     {
@@ -79,6 +110,7 @@ export function explorerItems(
       },
       shortcut: `${MOD}X`,
       disabled: target.isRoot,
+      icon: menuIcon(CornerDownRight),
     },
     {
       kind: "item",
@@ -88,6 +120,7 @@ export function explorerItems(
       },
       shortcut: `${MOD}C`,
       disabled: target.isRoot,
+      icon: menuIcon(Copy),
     },
     {
       kind: "item",
@@ -97,6 +130,7 @@ export function explorerItems(
       },
       shortcut: `${MOD}V`,
       disabled: pasteBlocked,
+      icon: menuIcon(SquarePlus),
     },
     {
       kind: "item",
@@ -105,6 +139,7 @@ export function explorerItems(
         return t("Duplicate");
       },
       disabled: target.isRoot,
+      icon: menuIcon(FilePlusCorner),
     },
     { kind: "sep" },
     {
@@ -114,6 +149,7 @@ export function explorerItems(
         return t("Copy path");
       },
       shortcut: `${MOD}${SHIFT}C`,
+      icon: menuIcon(Copy),
     },
     {
       kind: "item",
@@ -121,6 +157,7 @@ export function explorerItems(
       get label() {
         return t("Copy relative path");
       },
+      icon: menuIcon(Copy),
     },
     { kind: "sep" },
     {
@@ -131,6 +168,7 @@ export function explorerItems(
       },
       shortcut: "F2",
       disabled: target.isRoot || selectionCount > 1,
+      icon: menuIcon(Pencil),
     },
     {
       kind: "item",
@@ -141,6 +179,7 @@ export function explorerItems(
       shortcut: "⌫",
       disabled: target.isRoot,
       danger: true,
+      icon: menuIcon(Trash2),
     },
     { kind: "sep" },
     ...(canInspectGit && !target.isDir && selectionCount <= 1
@@ -151,6 +190,7 @@ export function explorerItems(
             get label() {
               return t("File history");
             },
+            icon: menuIcon(Clock),
           },
           {
             kind: "item" as const,
@@ -158,6 +198,7 @@ export function explorerItems(
             get label() {
               return t("Blame");
             },
+            icon: menuIcon(UserRound),
           },
           { kind: "sep" as const },
         ]
@@ -170,10 +211,11 @@ export function explorerItems(
             get label() {
               return t("Open in Terminal");
             },
+            icon: menuIcon(Terminal),
           },
         ]
       : []),
-    { kind: "item", id: "reveal", label: revealLabel() },
+    { kind: "item", id: "reveal", label: revealLabel(), icon: menuIcon(FolderOpen) },
   ];
 }
 
@@ -269,7 +311,14 @@ export function explorerHeaderItems(
       label: t("Show excluded files"),
       checked: showExcluded,
       selectionRole: "checkbox",
+      icon: menuIcon(Eye),
     },
-    { kind: "item", id: "reset", label: t("Reset"), disabled: showExcluded === excludedDefault },
+    {
+      kind: "item",
+      id: "reset",
+      label: t("Reset"),
+      disabled: showExcluded === excludedDefault,
+      icon: menuIcon(RotateCcw),
+    },
   ];
 }

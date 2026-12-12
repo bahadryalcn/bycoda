@@ -16,7 +16,7 @@ const SIGN_OUT_DEADLINE_MS = 30_000;
 const TERMINAL_PREFIX = "terminal-";
 
 type RemoveArgs = {
-  provider: "claude" | "codex" | "grok";
+  provider: "claude" | "codex" | "grok" | "antigravity";
   accountId: string;
   credentialsOnly?: boolean;
 };

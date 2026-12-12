@@ -2,6 +2,7 @@ import { useState } from "react";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
+import { Disclosure } from "../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
@@ -112,22 +113,26 @@ export function BrowserProfileImportDialog({
             }))}
           />
           {selected && inspectUrl && (
-            <div className="mt-3 grid gap-1">
-              <Text as="p" size="secondary" tone="muted">
-                {t(
-                  "For protected profiles (such as Chrome or Edge on Windows), open {p0} in {p1}, enable remote debugging, and keep {p1} open while importing.",
-                  { p0: inspectUrl, p1: selected.browserName },
-                )}
-              </Text>
-              <div>
-                <CopyButton
-                  size="xs"
-                  variant="ghost"
-                  label={t("Copy URL")}
-                  text={inspectUrl}
-                  resetKeys={[inspectUrl]}
-                />
-              </div>
+            <div className="mt-3">
+              <Disclosure variant="compact" textSize="caption" summary={t("How it works")}>
+                <div className="grid gap-1.5 pt-1">
+                  <Text as="p" size="caption" tone="secondary" leading="normal">
+                    {t(
+                      "For protected profiles (such as Chrome or Edge on Windows), open {p0} in {p1}, enable remote debugging, and keep {p1} open while importing.",
+                      { p0: inspectUrl, p1: selected.browserName },
+                    )}
+                  </Text>
+                  <div>
+                    <CopyButton
+                      size="xs"
+                      variant="ghost"
+                      label={t("Copy URL")}
+                      text={inspectUrl}
+                      resetKeys={[inspectUrl]}
+                    />
+                  </div>
+                </div>
+              </Disclosure>
             </div>
           )}
         </>

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, useState } from "react";
+import { act, createElement, useState, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
@@ -22,6 +22,23 @@ const state = vi.hoisted(() => ({
   selected: undefined as unknown,
   missing: false,
   clientFor: [] as string[],
+  lifecycle: "running",
+  lifecycleListeners: new Set<() => void>(),
+}));
+
+vi.mock("@tanstack/react-query", async (importActual) => ({
+  ...(await importActual<typeof import("@tanstack/react-query")>()),
+  useIsFetching: () => 0,
+}));
+vi.mock("../../connections/public/localHostService", () => ({
+  useLocalHostState: () =>
+    useSyncExternalStore(
+      (listener) => {
+        state.lifecycleListeners.add(listener);
+        return () => state.lifecycleListeners.delete(listener);
+      },
+      () => state.lifecycle,
+    ),
 }));
 
 // The scope owns which Host is chosen; this suite checks only what the page does with it.
@@ -114,6 +131,7 @@ afterEach(() => {
   state.selected = undefined;
   state.missing = false;
   state.clientFor = [];
+  state.lifecycle = "running";
 });
 
 it("keeps the search anchor and reports a loading Host without binding to any machine", () => {
@@ -125,8 +143,24 @@ it("keeps the search anchor and reports a loading Host without binding to any ma
   });
   expect(rendered()).toBeNull();
   expect(element.querySelector('[data-setting-id="decision-models"]')).not.toBeNull();
-  expect(element.textContent).toContain("Loading");
+  expect(element.querySelector('[role="status"][aria-label="Loading…"]')).not.toBeNull();
   expect(state.clientFor).toEqual([]);
+});
+
+it("waits for the starting local Host and opens the editor without Retry", () => {
+  state.lifecycle = "starting";
+  choose({ ...local("offline", "This computer's Host is not connected."), machine: undefined });
+  void render();
+  expect(element.textContent).not.toContain("This computer is offline.");
+  expect(state.clientFor).toEqual([]);
+
+  act(() => {
+    choose(local("connected"));
+    state.lifecycle = "running";
+    for (const listener of state.lifecycleListeners) listener();
+  });
+  expect(rendered()).toBe("local-1");
+  expect(state.clientFor).toEqual(["local-1"]);
 });
 
 it("reports this computer's offline Host and never falls back to a listed remote machine", () => {

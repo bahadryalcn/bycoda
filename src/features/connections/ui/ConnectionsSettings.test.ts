@@ -204,16 +204,75 @@ it("opens Connect on the Computer tab for a Servers request made before Settings
 
 it("opens the requested Connect tab from the network actions", async () => {
   await render();
-  await act(async () => button("Copy connect link").click());
+  await act(async () => rootConnect().click());
   expect(tabNamed("Computer").getAttribute("aria-selected")).toBe("true");
-  await act(async () => tabNamed("Share link").click());
+  await act(async () =>
+    document
+      .querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')
+      ?.click(),
+  );
+  await act(async () => button("Share a link").click());
   expect(tabNamed("Share link").getAttribute("aria-selected")).toBe("true");
+});
+
+it("generates and copies a connect link in one click when this computer has an active Host", async () => {
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", {
+    ...navigator,
+    clipboard: { writeText },
+  });
+  machines = [{ ...machine, ssh: undefined, endpoint: "http://127.0.0.1:3776", localHost: true }];
+  const previous = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "remote_request") {
+      const method = (args as { method: string }).method;
+      if (method === "desktop.access.status") {
+        return {
+          enabled: true,
+          state: "ready",
+          caPin: `sha256/${"A".repeat(43)}=`,
+          lan: { address: "192.168.1.10", port: 3778, endpoint: "https://192.168.1.10:3778" },
+        };
+      }
+      if (method === "mobile.pairing.create") {
+        return {
+          pairingId: "pairing-1",
+          environmentId: machine.environmentId,
+          ticket: "t".repeat(43),
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        };
+      }
+    }
+    return previous(command, args);
+  });
+  vi.mocked(useSyncStatus).mockReturnValue({
+    state: "ok",
+    lastSyncAt: Date.now(),
+    pendingOps: 0,
+  });
+  await render();
+  const inspector = container.querySelector(".network-inspector-body")!;
+  expect(inspector.textContent).toContain("Pair phone");
+  expect(inspector.textContent).not.toContain("Remove");
+  expect(
+    inspector.querySelector(".network-inspector-header .connection-sync")?.textContent,
+  ).toContain("Synced");
+  await act(async () => {
+    button("Copy connect link").click();
+    await vi.waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+  });
+  const firstCall = (writeText.mock.calls as unknown[][])[0];
+  expect(firstCall?.[0]).toMatch(/^bycoda:\/\/connect\/v1\//);
+  expect(button("Copied")).toBeTruthy();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
 it("explains why a link for this computer cannot pair it with itself", async () => {
   machines = [{ ...machine, ssh: undefined, endpoint: "http://127.0.0.1:3776", localHost: true }];
   await render();
-  await act(async () => button("Copy connect link").click());
+  await act(async () => rootConnect().click());
   const paste = 'section[aria-label="Paste connect link"]';
   await fill(
     `${paste} input`,

@@ -33,7 +33,7 @@ export function ComposerAddMenu({
         disabledReason={(disabled ? disabledReason : uploadUnavailable) ?? t("Action unavailable.")}
         onClick={onUpload}
       >
-        <Plus className="icon-sm" />
+        <Plus className="icon-sm" strokeWidth={1.5} />
       </Button>
     </div>
   );

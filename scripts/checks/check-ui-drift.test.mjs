@@ -1704,3 +1704,114 @@ test("duplicate-feedback-channel rejects running status badges or labels paired 
     0,
   );
 });
+
+test("rail section headers keep the secondary type step", () => {
+  const count = (file, text) =>
+    rulesOf(file, text).filter((rule) => rule === "rail-section-caption").length;
+  const shell = "src/app/shell/Rail.tsx";
+  assert.equal(
+    count(shell, '<SectionLabel variant="rail" size="caption">Projects</SectionLabel>'),
+    1,
+  );
+  assert.equal(count(shell, '<RailSectionHeader label={t("Crews")} size="caption" />'), 1);
+  assert.equal(
+    count(
+      "src/features/crews/ui/Rail.tsx",
+      '<ActionHost data-rail-section-header=""><Button><Text size="caption" weight="medium">{t("Standalone chats")}</Text></Button></ActionHost>',
+    ),
+    1,
+  );
+  assert.equal(
+    count(shell, '<SectionLabel variant="rail" size="secondary">Projects</SectionLabel>'),
+    0,
+  );
+  assert.equal(count(shell, '<RailSectionHeader label={t("All sessions")} />'), 0);
+  assert.equal(
+    count(
+      shell,
+      '<ActionHost data-rail-section-header=""><Button><Text size="secondary" weight="medium">{t("Standalone chats")}</Text></Button></ActionHost>',
+    ),
+    0,
+  );
+  // Ordinary captions and other folders are untouched.
+  assert.equal(count(shell, '<SectionLabel size="caption">Groups</SectionLabel>'), 0);
+  assert.equal(
+    count("src/shared/ui/Demo.tsx", '<SectionLabel variant="rail" size="caption">P</SectionLabel>'),
+    0,
+  );
+});
+
+test("shell chrome icons stay at icon-md", () => {
+  const icons = 'import { Settings, Menu, X } from "../../shared/ui/icons";\n';
+  const count = (file, text) =>
+    rulesOf(file, icons + text).filter((rule) => rule === "shell-chrome-icon-size").length;
+  for (const file of [
+    "src/app/shell/SidebarTools.tsx",
+    "src/app/shell/SidebarAccountFooter.tsx",
+    "src/app/shell/TitleBar.tsx",
+  ]) {
+    for (const size of ["icon-xs", "size-3", "size-3.5"])
+      assert.equal(
+        count(file, `const a = <Settings className="${size}" strokeWidth={1.5} />;`),
+        1,
+        `${file} ${size}`,
+      );
+    assert.equal(
+      count(
+        file,
+        '<Button iconOnly label="Menu"><Menu className="icon-sm" strokeWidth={1.5} /></Button>',
+      ),
+      1,
+    );
+    assert.equal(
+      count(
+        file,
+        '<IconButton label="Settings"><Settings className="icon-sm" strokeWidth={1.5} /></IconButton>',
+      ),
+      1,
+    );
+    assert.equal(count(file, 'const tool = { icon: <Icon className="icon-xs" /> };'), 1);
+    assert.equal(
+      count(
+        file,
+        '<IconButton label="Settings"><Settings className="icon-md" strokeWidth={1.5} /></IconButton>',
+      ),
+      0,
+    );
+    // icon-sm outside an icon-only button (a menu item icon) is not chrome.
+    assert.equal(count(file, 'const item = { icon: <Menu className="icon-sm" /> };'), 0);
+  }
+  assert.equal(
+    count(
+      "src/app/shell/TitleBar.tsx",
+      '<InlineAction label="Close">\n{/* ui-drift-ignore: shell-chrome-icon-size -- tab close glyph */}\n<X className="icon-xs" />\n</InlineAction>',
+    ),
+    0,
+  );
+  assert.equal(count("src/app/shell/ProjectRail.tsx", '<Settings className="icon-xs" />'), 0);
+});
+
+test("settings-row-saving-feedback flags Row unsavedNote/feedback with Saving or LoadingText", () => {
+  const file = "src/features/demo/DemoSettings.tsx";
+  const count = (source) =>
+    rulesOf(file, source).filter((rule) => rule === "settings-row-saving-feedback").length;
+  assert.equal(
+    count(
+      '<Row label="Lock" unsavedNote={<LoadingText>{t("Saving…")}</LoadingText>}><Switch /></Row>',
+    ),
+    1,
+  );
+  assert.equal(
+    count(
+      '<Row label="Lock" feedback={<SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>}><Switch /></Row>',
+    ),
+    1,
+  );
+  // Error feedback and inline saving inside children are allowed.
+  assert.equal(
+    count(
+      '<Row label="Lock" feedback={<SettingsFeedback state="error">Failed</SettingsFeedback>}><LoadingText>{t("Saving…")}</LoadingText><Switch /></Row>',
+    ),
+    0,
+  );
+});

@@ -4,6 +4,7 @@ import { DiffStat } from "../../../shared/ui/DiffStat";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { Button } from "../../../shared/ui/Button";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
@@ -76,6 +77,7 @@ export type UnifiedDiffFileModel = {
   binary?: boolean;
   tooLarge?: boolean;
   emptyMessage?: string;
+  loadingLabel?: string;
   additions: number;
   deletions: number;
   blocks: UnifiedBlock[];
@@ -655,6 +657,7 @@ function equalFileModel(previous: UnifiedDiffFileModel, next: UnifiedDiffFileMod
     previous.binary === next.binary &&
     previous.tooLarge === next.tooLarge &&
     previous.emptyMessage === next.emptyMessage &&
+    previous.loadingLabel === next.loadingLabel &&
     previous.additions === next.additions &&
     previous.deletions === next.deletions &&
     (previous.blocks === next.blocks ||
@@ -691,6 +694,8 @@ function FileBody({
   useLocale();
   if (file.binary) return <EmptyBody>{t("Binary file changed")}</EmptyBody>;
   if (file.tooLarge) return <EmptyBody>{t("Diff is too large to display")}</EmptyBody>;
+  if (file.loadingLabel)
+    return <Skeleton label={file.loadingLabel} lines={3} className="px-3 py-2" />;
   if (file.emptyMessage) return <EmptyBody>{file.emptyMessage}</EmptyBody>;
   if (file.blocks.length === 0) return <EmptyBody>{t("No textual diff")}</EmptyBody>;
 
@@ -1451,7 +1456,7 @@ function FoldBar({
         type="button"
         onClick={() => onReveal(foldId, "up")}
       >
-        <ChevronUp className="icon-xs" strokeWidth={2} />
+        <ChevronUp className="icon-sm" strokeWidth={1.5} />
       </Button>
       <Button
         size="sm"
@@ -1463,7 +1468,7 @@ function FoldBar({
         type="button"
         onClick={() => onReveal(foldId, "down")}
       >
-        <ChevronDown className="icon-xs" strokeWidth={2} />
+        <ChevronDown className="icon-sm" strokeWidth={1.5} />
       </Button>
       <Button
         size="sm"

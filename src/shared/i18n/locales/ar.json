@@ -360,6 +360,7 @@
   "Rebase and merge": "إعادة الأساس والدمج",
   "Recheck review": "إعادة فحص المراجعة",
   "Refresh": "تحديث",
+  "Refresh models": "تحديث النماذج",
   "Reload": "إعادة التحميل",
   "Reload queue": "إعادة تحميل الطابور",
   "Remove": "إزالة",
@@ -6367,6 +6368,8 @@
   "Reset interface font": "إعادة ضبط خط الواجهة",
   "Colorblind-safe": "مناسب لعمى الألوان",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "تمويه مصنفر خلف القوائم والنوافذ المنبثقة ومربعات الحوار واللوحات العائمة. القيمة 0 تعرضها معتمة تمامًا.",
+  "Panel and menu opacity": "عتامة اللوحات والقوائم",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "مقدار تغطية السطح الملوّن بلون السمة في القوائم والنوافذ المنبثقة ومربعات الحوار واللوحات العائمة لما خلفها. تعرضها 100% صلبة بلا تمويه، وهذا أخف على الأداء؛ وكذلك تمويه 0 px.",
   "Choose how added (+) and removed (−) lines are highlighted.": "اختر كيفية إبراز الأسطر المضافة (+) والمحذوفة (−).",
   "Size and density": "الحجم والكثافة",
   "You can also use Ctrl+=, Ctrl+-, and Ctrl+0 (Cmd on macOS).": "يمكنك أيضًا استخدام Ctrl+= وCtrl+- وCtrl+0 (أو Cmd على macOS).",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "أعلى {p0}",
   "Back to all days": "العودة إلى جميع الأيام",
   "Search secrets or projects": "بحث في القيم السرية أو المشاريع",
-  "{p0} secrets": "{p0} من القيم السرية"
+  "{p0} secrets": "{p0} من القيم السرية",
+  "Cite": "اقتباس",
+  "Translate": "ترجمة"
 }

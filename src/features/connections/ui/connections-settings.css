@@ -44,3 +44,28 @@
   gap: var(--ui-space-1) var(--ui-space-2);
   margin-block-start: var(--ui-space-1);
 }
+
+.connections-inline-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  inline-size: var(--ui-icon-md, 1rem);
+  block-size: var(--ui-icon-md, 1rem);
+}
+
+.connections-connect-link {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+  max-inline-size: 38rem;
+}
+
+.connections-connect-link > :not(:first-child) {
+  flex-shrink: 0;
+}
+
+.network-inspector-identity > .connection-sync {
+  margin-block-start: 0;
+}

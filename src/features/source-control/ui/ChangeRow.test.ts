@@ -45,15 +45,45 @@ it.each(["audio.ts", "routes/clientTp.ts", "utils/clientTp.ts", "routes/getAudio
     );
     const name = host.querySelector("[data-git-file] [data-truncate]")!;
     expect(name.getAttribute("data-size")).toBe("secondary");
-    expect(name.getAttribute("data-tone")).toBe("primary");
+    expect(name.getAttribute("data-tone")).toBe("inherit");
     expect(name.getAttribute("data-weight")).toBe("medium");
     if (relative.includes("/")) {
       const path = name.nextElementSibling!;
       expect(path.getAttribute("data-weight")).toBe("regular");
-      expect(path.querySelector('[data-size="caption"][data-tone="secondary"]')).not.toBeNull();
+      expect(path.querySelector('[data-size="caption"][data-tone="muted"]')).not.toBeNull();
     }
   },
 );
+
+it("renders the inline busy indicator inside the fixed-width yield cell without extra gridcells", async () => {
+  const renderRow = (busy: boolean) =>
+    act(async () =>
+      root.render(
+        createElement(ChangeRow, {
+          file: {
+            path: "/repo/a.ts",
+            relative: "a.ts",
+            status: "modified",
+            additions: 1,
+            deletions: 0,
+            staged: false,
+            unstaged: true,
+          },
+          kind: "unstaged",
+          selected: false,
+          busy,
+          onOpenFile: vi.fn(),
+          onAction: vi.fn(),
+        }),
+      ),
+    );
+  await renderRow(false);
+  const idleCells = host.querySelectorAll('[role="gridcell"]').length;
+  await renderRow(true);
+  expect(host.querySelectorAll('[role="gridcell"]').length).toBe(idleCells);
+  const yieldCell = host.querySelector("[data-action-yield]")!;
+  expect(yieldCell.querySelector('[role="status"]')?.textContent).toBe("Working");
+});
 
 it.each(["staged", "unstaged"] as const)(
   "opens deleted %s entries as diffs while keeping physical-file actions disabled",

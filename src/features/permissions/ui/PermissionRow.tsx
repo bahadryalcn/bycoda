@@ -18,8 +18,8 @@ import {
   permissionReady,
 } from "../model/permissions";
 import { PermissionRestartButton } from "./PermissionRestartButton";
+import { PermissionRowTrailing } from "./PermissionRowTrailing";
 import { PermissionSetupDialog } from "./PermissionSetupDialog";
-import styles from "./PermissionRow.module.css";
 
 /**
  * One OS permission. A ready permission shows only its badge. "Allow" shows
@@ -76,6 +76,25 @@ export function PermissionRow({
   }
 
   const initialLoading = !report && loading && !failed;
+  const action =
+    ready || initialLoading ? null : failed ? (
+      recheck ? (
+        <Button size="sm" fullWidth loading={loading} onClick={() => void refresh()}>
+          {t("Check again")}
+        </Button>
+      ) : null
+    ) : restart ? (
+      <PermissionRestartButton fullWidth />
+    ) : promptInPlace ? (
+      <Button size="sm" fullWidth loading={requesting} onClick={() => void allow()}>
+        {t("Allow")}
+      </Button>
+    ) : (
+      <Button size="sm" fullWidth onClick={() => setSetup(true)}>
+        {t("Review access")}
+      </Button>
+    );
+
   return (
     <>
       <Row
@@ -84,37 +103,25 @@ export function PermissionRow({
         description={t("Used by: {p0}", { p0: info.usedBy })}
         descriptionVisible
         descriptionTone="muted"
+        controlWidth="fill"
       >
-        <span className={styles.badges}>
-          <PermissionStatusBadge
-            state={initialLoading ? "checking" : failed ? "unknown" : entry.state}
-            restart={restart}
-            animate
-          />
-          {helperState && helperState !== entry.state && (
-            <Badge size="xs" tone={permissionBadge(helperState).tone}>
-              {t("Helper: {p0}", { p0: permissionBadge(helperState).label })}
-            </Badge>
-          )}
-        </span>
-        {!ready && !initialLoading && (
-          <span className={styles.actions}>
-            {failed && recheck && (
-              <Button loading={loading} onClick={() => void refresh()}>
-                {t("Check again")}
-              </Button>
-            )}
-            {restart && <PermissionRestartButton />}
-            {!failed && !restart && promptInPlace && (
-              <Button loading={requesting} onClick={() => void allow()}>
-                {t("Allow")}
-              </Button>
-            )}
-            {!failed && !restart && !promptInPlace && (
-              <Button onClick={() => setSetup(true)}>{t("Review access")}</Button>
-            )}
-          </span>
-        )}
+        <PermissionRowTrailing
+          status={
+            <>
+              <PermissionStatusBadge
+                state={initialLoading ? "checking" : failed ? "unknown" : entry.state}
+                restart={restart}
+                animate
+              />
+              {helperState && helperState !== entry.state && (
+                <Badge size="sm" tone={permissionBadge(helperState).tone}>
+                  {t("Helper: {p0}", { p0: permissionBadge(helperState).label })}
+                </Badge>
+              )}
+            </>
+          }
+          action={action}
+        />
       </Row>
       {setup && (
         <PermissionSetupDialog

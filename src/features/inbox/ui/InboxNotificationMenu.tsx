@@ -1,6 +1,7 @@
 import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
+import { Bell, BellOff, CalendarDays, CheckCheck, Clock, Settings } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n";
 import { useState } from "react";
 import {
@@ -80,6 +81,7 @@ export function InboxNotificationMenu({ x, y, projectPaths, onOpenSettings, onCl
         return t("Mark all as read");
       },
       disabled: !hasUnread,
+      icon: <CheckCheck className="icon-sm" strokeWidth={1.5} />,
     },
     { kind: "sep" },
     {
@@ -89,7 +91,18 @@ export function InboxNotificationMenu({ x, y, projectPaths, onOpenSettings, onCl
         return t("Mute all projects");
       },
       disabled: !allIds.length,
-      submenu: notificationMuteActions(),
+      icon: <BellOff className="icon-sm" strokeWidth={1.5} />,
+      submenu: notificationMuteActions().map((action) => ({
+        ...action,
+        icon:
+          action.id === "mute:indefinite" ? (
+            <BellOff className="icon-sm" strokeWidth={1.5} />
+          ) : action.id === "mute:custom" ? (
+            <CalendarDays className="icon-sm" strokeWidth={1.5} />
+          ) : (
+            <Clock className="icon-sm" strokeWidth={1.5} />
+          ),
+      })),
     },
     {
       kind: "item",
@@ -98,6 +111,7 @@ export function InboxNotificationMenu({ x, y, projectPaths, onOpenSettings, onCl
         return t("Resume muted projects");
       },
       disabled: !mutedIds.length,
+      icon: <Bell className="icon-sm" strokeWidth={1.5} />,
     },
   ];
   if (onOpenSettings)
@@ -107,6 +121,7 @@ export function InboxNotificationMenu({ x, y, projectPaths, onOpenSettings, onCl
       get label() {
         return t("Notification settings…");
       },
+      icon: <Settings className="icon-sm" strokeWidth={1.5} />,
     });
 
   if (customOpen)

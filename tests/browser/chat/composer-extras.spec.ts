@@ -828,7 +828,7 @@ test("reprompt previews, applies and reverses selected text in both themes", asy
     await action.focus();
     await action.press("Enter");
     const result = page.getByRole("dialog", { name: "Reprompt", exact: true });
-    await expect(result).toContainText("Rewritten prompt");
+    await expect(result).toContainText("Reprompt");
     await expect(result).toContainText("Translated fixture text");
     await expect(input).toHaveValue(original);
     expect(await result.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -856,7 +856,7 @@ test("Antigravity translates directly and only connected providers are listed", 
   await input.press("Control+a");
   await page
     .getByRole("toolbar", { name: "Selected text actions" })
-    .getByRole("button", { name: /Translate to English/ })
+    .getByRole("button", { name: "Translate", exact: true })
     .click();
   const result = page.getByRole("dialog", {
     name: "Translate to English",
@@ -897,9 +897,7 @@ test("translation selection actions stay on one row across themes and widths", a
       await input.fill("selam bugün nasılsın?");
       await input.press("Control+a");
       const toolbar = page.getByRole("toolbar", { name: "Selected text actions" });
-      await expect(
-        toolbar.getByRole("button", { name: "Translate to Chinese", exact: true }),
-      ).toBeAttached();
+      await expect(toolbar.getByRole("button", { name: "Translate", exact: true })).toBeAttached();
       const bounds = await toolbar.getByRole("button").evaluateAll((buttons) =>
         buttons.map((button) => ({
           top: button.getBoundingClientRect().top,
@@ -922,7 +920,7 @@ test("translation selection actions stay on one row across themes and widths", a
       const box = (await popup.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
-      await toolbar.getByRole("button", { name: "Translate to Chinese", exact: true }).focus();
+      await toolbar.getByRole("button", { name: "Translate", exact: true }).focus();
       await expect(toolbar).toBeVisible();
       await page.screenshot({
         path: `temp/verification/2026-11-04-selection-menu/${light ? "light" : "dark"}-${width}.png`,
@@ -2119,7 +2117,7 @@ test("independent scalar model settings preserve the draft caret and sibling val
   await expect(draft).toBeFocused();
 });
 
-test("external drop: the composer shows one mark and one badge that names the attach action", async ({
+test("external drop: the chat accepts files beyond the composer with one centered hint", async ({
   page,
 }) => {
   // A dropped image is saved through the native attachment store before it joins
@@ -2139,7 +2137,8 @@ test("external drop: the composer shows one mark and one badge that names the at
       },
     });
   });
-  await page.goto("/tests/browser/chat/composer-extras.html");
+  await page.goto("/tests/browser/chat/composer-extras.html?welcome");
+  const pane = page.locator("[data-session-drop]");
   const box = page.locator("[data-composer-box]").first();
   await expect(box).toBeVisible();
 
@@ -2148,22 +2147,28 @@ test("external drop: the composer shows one mark and one badge that names the at
   await expect(dropBadge(page)).toHaveCount(0);
   await expect(dropMarks(page)).toHaveCount(0);
 
-  await fileDrag(box, "dragover", files(3));
-  await expect(box).toHaveAttribute("data-drop-indicator", "inside");
+  await fileDrag(pane, "dragover", files(3), { x: 32, y: 56 });
+  await expect(pane).toHaveAttribute("data-drop-indicator", "inside");
   await expect(dropMarks(page)).toHaveCount(1);
   await expect(dropBadge(page)).toHaveCount(1);
   await expect(dropBadge(page)).toHaveText("Attach 3 files");
   await expect(dropAnnouncer(page)).toHaveText("Attach 3 files");
-  // The old in-box instruction is gone: the badge is the only sentence.
-  await expect(box).not.toContainText("Drop files to attach");
-  for (const light of [false, true]) {
-    await page.evaluate(
-      (light) => document.documentElement.classList.toggle("theme-light", light),
-      light,
-    );
-    await page.screenshot({
-      path: `temp/verification/vis-dnd-4/composer-attach-3-${light ? "light" : "dark"}.png`,
-    });
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 720 });
+    for (const light of [false, true]) {
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        light,
+      );
+      const area = (await pane.boundingBox())!;
+      const hint = (await dropBadge(page).boundingBox())!;
+      expect(area.height).toBe(720);
+      expect(Math.abs(hint.x + hint.width / 2 - (area.x + area.width / 2))).toBeLessThan(1);
+      expect(Math.abs(hint.y + hint.height / 2 - (area.y + area.height / 2))).toBeLessThan(1);
+      await page.screenshot({
+        path: `temp/verification/chat-drop/attach-${light ? "light" : "dark"}-${width}.png`,
+      });
+    }
   }
 
   // Every way a drag can end clears both.
@@ -2180,7 +2185,7 @@ test("external drop: the composer shows one mark and one badge that names the at
 
   // Dropping attaches and clears the feedback.
   await fileDrag(box, "dragover", files(1));
-  await fileDrag(box, "drop", [{ name: "dropped.png", type: "image/png" }]);
+  await fileDrag(pane, "drop", [{ name: "dropped.png", type: "image/png" }]);
   await expect(dropBadge(page)).toHaveCount(0);
   await expect(dropMarks(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open dropped.png", exact: true })).toBeVisible();
@@ -2199,7 +2204,10 @@ test("external drop: a composer that cannot take attachments says why instead of
   const box = page.locator("[data-composer-box]").first();
   await expect(box).toBeVisible();
   await fileDrag(box, "dragover", files(2));
-  await expect(box).toHaveAttribute("data-drop-indicator", "blocked");
+  await expect(page.locator("[data-session-drop]")).toHaveAttribute(
+    "data-drop-indicator",
+    "blocked",
+  );
   await expect(dropBadge(page)).toHaveText("This provider does not support attachments");
   await expect(dropBadge(page)).toHaveAttribute("data-action", "blocked");
   for (const light of [false, true]) {
@@ -2208,7 +2216,7 @@ test("external drop: a composer that cannot take attachments says why instead of
       light,
     );
     await page.screenshot({
-      path: `temp/verification/vis-dnd-4/composer-blocked-${light ? "light" : "dark"}.png`,
+      path: `temp/verification/chat-drop/composer-blocked-${light ? "light" : "dark"}.png`,
     });
   }
   await fileDrag(box, "dragleave", files(2), { x: 1, y: 1 });

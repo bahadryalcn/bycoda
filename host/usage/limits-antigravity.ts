@@ -259,11 +259,16 @@ export function parseAntigravityUsage(body: unknown, now = Date.now()): ParsedLi
 }
 
 type CommandOutput = { stdout: string; stderr: string };
-type UsageRunner = (path: string) => Promise<CommandOutput>;
+type UsageRunner = (path: string, accountId?: string) => Promise<CommandOutput>;
 
-async function runAgyUsage(path: string): Promise<CommandOutput> {
+async function runAgyUsage(path: string, accountId?: string): Promise<CommandOutput> {
+  const { providerAccountEnvironment } = await import("../providers/provider-accounts");
+  const profile = await providerAccountEnvironment({ provider: "antigravity", id: accountId });
+  const env = { ...process.env, ...profile?.set };
+  for (const key of profile?.remove ?? []) delete env[key];
   const launch = await providerLaunch(path, ["usage", "--json"]);
   return execFileAsync(launch.command, launch.args, {
+    env,
     timeout: REQUEST_MS,
     maxBuffer: MAX_BODY_BYTES,
     windowsHide: true,
@@ -292,6 +297,7 @@ export async function fetchAntigravityLimits(
   resolveAntigravity: () => Promise<{ path: string }>,
   run: UsageRunner = runAgyUsage,
   now = Date.now,
+  accountId?: string,
 ): Promise<LimitsFetch> {
   let resolvedPath: string;
   try {
@@ -307,7 +313,7 @@ export async function fetchAntigravityLimits(
   }
   let stdout: string;
   try {
-    const result = await run(path);
+    const result = await run(path, accountId);
     stdout = result.stdout;
   } catch (error) {
     const { text, timedOut } = errorOutput(error);

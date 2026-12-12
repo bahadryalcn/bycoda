@@ -30,7 +30,7 @@ export {
 } from "./authSupport";
 
 /** Account new sessions run under; a model catalog depends on its sign-in. */
-export function defaultHarnessAccount(provider: "claude" | "codex") {
+export function defaultHarnessAccount(provider: "claude" | "codex" | "antigravity") {
   return { provider, id: defaultProviderAccountId(provider) };
 }
 
@@ -59,6 +59,7 @@ const LOGIN_RESOLVERS: Partial<Record<HarnessId, () => Promise<{ path: string }>
   codex: () => child.resolveCodexBinary(),
   cursor: () => child.resolveCursorBinary(),
   grok: () => child.resolveGrokBinary(),
+  antigravity: () => child.resolveAntigravityBinary(),
   fx: () => child.resolveFxBinary(),
 };
 
@@ -117,6 +118,12 @@ async function runHarnessLogin(
   const childId = loginChildId(harness, accountId);
   const previous = child.captureChildProcess(childId);
   const [{ path }, cwd] = await Promise.all([resolve(), homeDir()]);
+  if (harness === "antigravity" && !/(?:^|[\\/])agy(?:\.exe|\.cmd)?$/i.test(path))
+    throw new HarnessLoginError(
+      "unsupported",
+      harness,
+      "Antigravity account sign-in requires the agy CLI.",
+    );
   signal?.throwIfAborted();
   if (previous) await child.killChild(previous).catch(() => undefined);
   signal?.throwIfAborted();

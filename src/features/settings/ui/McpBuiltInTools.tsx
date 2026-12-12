@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useFormat, useT } from "../../../shared/i18n";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { Select } from "../../../shared/ui/Select";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Text } from "../../../shared/ui/Text";
 import { Row, SettingsFeedback } from "../../../shared/ui/settings";
 import type { McpBuiltInSession } from "../model/mcp";
@@ -46,14 +47,16 @@ export function McpBuiltInTools({
         sessions?.length ? t("{p0} recent conversations", { p0: sessions.length }) : undefined
       }
     >
-      <div className="px-3.5 py-2.5">
-        <Text as="p" size="caption" tone="secondary">
-          {t("Shows which built-in bycoda tools were attached in recent conversations.")}
-        </Text>
-      </div>
       {pending ? (
         <div className="px-3.5 py-2.5">
-          <SettingsFeedback state="loading">{t("Checking session attachments…")}</SettingsFeedback>
+          <SkeletonList
+            rows={4}
+            lines={1}
+            trailing="text"
+            density="comfortable"
+            seed={3}
+            label={t("Checking session attachments…")}
+          />
         </div>
       ) : !selected ? (
         <div className="px-3.5 py-2.5">
@@ -83,7 +86,7 @@ export function McpBuiltInTools({
                 ? t("Detached")
                 : t("Unverified");
             return (
-              <Row key={group} label={label} description={permission} descriptionVisible>
+              <Row key={group} label={label} info={permission}>
                 <Text as="span" size="caption" tone="secondary">
                   {verifiedAt == null
                     ? status

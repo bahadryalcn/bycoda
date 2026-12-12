@@ -1,5 +1,6 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { DiffStat } from "../../../shared/ui/DiffStat";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
@@ -281,9 +282,23 @@ function SessionReviewContent({
     return null;
   if (recording === "waiting") {
     return (
-      <LoadingText delay={false} inset="row">
-        {t("Loading changes…")}
-      </LoadingText>
+      <div className="pt-1 pb-2 font-sans" data-session-review-shell>
+        <Skeleton
+          delay={false}
+          label={t("Loading changes…")}
+          placeholder={
+            <SkeletonList
+              rows={2}
+              heading
+              framed
+              leading="icon"
+              lines={1}
+              trailing="text"
+              density="compact"
+            />
+          }
+        />
+      </div>
     );
   }
   if (recording === "stalled") {
@@ -365,7 +380,7 @@ function SessionReviewContent({
             className="flex items-center gap-2 px-3 py-2.5 text-(--transcript-ink-chrome)"
             data-session-review-receipt={receipt}
           >
-            <Check className="icon-sm shrink-0 text-(--ui-tone-success-fg)" aria-hidden />
+            <Check className="icon-sm shrink-0" tone="success" strokeWidth={1.5} aria-hidden />
             <LiveText text={receipt === "kept" ? t("Changes kept") : t("Changes undone")} />
           </Text>
         </Surface>
@@ -417,7 +432,7 @@ function SessionReviewContent({
     <div className="pt-1 pb-2 font-sans" data-session-review-shell>
       <Surface variant="card" padding="none" className="overflow-hidden" data-session-review>
         {errorNotice}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 py-2 ps-3 pe-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2">
           <div className="flex min-w-0 flex-1 items-center gap-2 text-(--transcript-ink-emphasis)">
             <Text as="div" size="body" tone="inherit" truncate className="min-w-0">
               {files.length === 1
@@ -436,6 +451,7 @@ function SessionReviewContent({
           <div className="flex shrink-0 flex-wrap items-center gap-1.5" data-session-review-actions>
             <Button
               variant="ghost"
+              size="sm"
               type="button"
               tooltip={t("Keep all session changes and dismiss this card")}
               disabled={disabled}
@@ -451,6 +467,7 @@ function SessionReviewContent({
             </Button>
             <Button
               variant="secondary"
+              size="sm"
               type="button"
               onClick={() => onOpenDiff(undefined, { sessionId, cwd })}
             >
@@ -502,23 +519,26 @@ function SessionReviewContent({
           ))}
         </ScrollArea>
         {files.length > 3 ? (
-          <Button
-            fullWidth
-            variant="item"
-            type="button"
-            expanded={expanded}
-            chevron="start"
-            onClick={() => setExpanded((open) => !open)}
-            className="w-full text-start"
-          >
-            <span>
-              {expanded
-                ? t("Show fewer files")
-                : hiddenFileCount === 1
-                  ? t("Show {p0} more file", { p0: hiddenFileCount })
-                  : t("Show {p0} more files", { p0: hiddenFileCount })}
-            </span>
-          </Button>
+          <div {...surfaceAttributes({ frame: "pane", edge: "top" })}>
+            <Button
+              fullWidth
+              variant="item"
+              size="sm"
+              type="button"
+              expanded={expanded}
+              chevron="start"
+              onClick={() => setExpanded((open) => !open)}
+              className="w-full text-start"
+            >
+              <Text as="span" size="caption" tone="secondary">
+                {expanded
+                  ? t("Show fewer files")
+                  : hiddenFileCount === 1
+                    ? t("Show {p0} more file", { p0: hiddenFileCount })
+                    : t("Show {p0} more files", { p0: hiddenFileCount })}
+              </Text>
+            </Button>
+          </div>
         ) : null}
       </Surface>
     </div>
@@ -590,7 +610,7 @@ function DiffCounts({ file }: { file: CheckpointFile }) {
         weight="medium"
         className="inline-flex shrink-0 items-center gap-1"
       >
-        <TriangleAlert className="icon-xs" aria-hidden />
+        <TriangleAlert className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden />
         {t("Mixed changes")}
       </Text>
     );

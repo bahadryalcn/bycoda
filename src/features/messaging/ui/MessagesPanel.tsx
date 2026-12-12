@@ -10,10 +10,10 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { FilterTrigger } from "../../../shared/ui/FilterTrigger";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Sash } from "../../../shared/ui/Sash";
 import { SearchInput, SearchInputGroup } from "../../../shared/ui/SearchInput";
 import { Select } from "../../../shared/ui/Select";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { ChevronLeft, RefreshCw, Search, Settings } from "../../../shared/ui/icons";
 import { useMessageThreads } from "../hooks/useMessageThreads";
 import { useWindowActive } from "../hooks/useWindowActive";
@@ -126,7 +126,7 @@ export function MessagesPanel({
     ? accounts.find((account) => account.id === selected.accountId)
     : undefined;
   const accountLabels =
-    !selectedMailboxId && accounts.length > 1
+    !selectedMailboxId && (provider === "email" || accounts.length > 1)
       ? new Map(accounts.map((account) => [account.id, account.label || account.identity]))
       : null;
   const disconnected = shownAccounts.filter((account) => !account.connected);
@@ -181,7 +181,16 @@ export function MessagesPanel({
         retrying={loading}
       />
     ) : threads.length === 0 && !loaded ? (
-      <LoadingText layout="fill" />
+      <SkeletonList
+        rows={8}
+        leading="icon"
+        lines={2}
+        trailing="text"
+        density="comfortable"
+        seed={5}
+        className="p-1.5"
+        label={t("Loading conversations…")}
+      />
     ) : visible.length === 0 ? (
       narrowed ? (
         <EmptyState
@@ -221,11 +230,12 @@ export function MessagesPanel({
       >
         {sourceRow}
         {provider === "email" && accounts.length > 0 ? (
-          <div className="flex shrink-0 items-center gap-1 px-2 pt-1">
+          <div className="flex shrink-0 items-center gap-1 px-2 py-1">
             <div className="min-w-0 flex-1">
               <Select
                 label={t("Account")}
                 hideLabel
+                fieldSize="sm"
                 controlWidth="fill"
                 value={selectedMailboxId ?? ""}
                 options={[
@@ -244,8 +254,10 @@ export function MessagesPanel({
             <Button
               iconOnly
               variant="ghost"
+              size="sm"
               label={t("Manage messaging accounts")}
               onClick={openSettings}
+              className="shrink-0"
             >
               <Settings className="icon-sm" strokeWidth={1.5} />
             </Button>
@@ -254,7 +266,11 @@ export function MessagesPanel({
         ) : null}
         <div className="flex h-9 shrink-0 items-center gap-1 px-2">
           <SearchInputGroup appearance="field" className="min-w-0 flex-1">
-            <Search className="pointer-events-none icon-xs shrink-0" tone="secondary" />
+            <Search
+              className="pointer-events-none icon-sm shrink-0"
+              strokeWidth={1.5}
+              tone="secondary"
+            />
             <SearchInput
               focusOwner="group"
               value={search}
@@ -281,6 +297,7 @@ export function MessagesPanel({
             iconOnly
             label={t("Refresh messages")}
             variant="ghost"
+            size="sm"
             type="button"
             disabled={loading}
             loading={
@@ -340,8 +357,12 @@ export function MessagesPanel({
             "inbox-detail-back shrink-0 px-2 py-1",
           )}
         >
-          <Button variant="ghost" onClick={() => setDetailScope(null)}>
-            <ChevronLeft className="icon-sm" aria-hidden="true" />
+          <Button
+            variant="ghost"
+            size="sm"
+            startIcon={<ChevronLeft className="icon-sm" strokeWidth={1.5} />}
+            onClick={() => setDetailScope(null)}
+          >
             {t("Back")}
           </Button>
         </div>

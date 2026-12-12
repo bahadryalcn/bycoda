@@ -42,6 +42,18 @@ const session = (overrides: Partial<UsageLedgerSessionRow>): UsageLedgerSessionR
   ...overrides,
 });
 
+it("uses the project and a short identifier for raw CLI session names", () => {
+  const title = "rollout-2026-10-20T13-25-03-01a1f87c-58b3-bdbc-8a34-6a65d2761c2b";
+  const nodes = buildSessionTree(
+    [session({ title })],
+    emptyUsageFilters(),
+    createUsagePricing([]),
+    () => null,
+  );
+  const html = renderToStaticMarkup(createElement(UsageSessionTree, { nodes, metric: "cost" }));
+  expect(html).toContain("app · 761c2b");
+  expect(html).toContain(title);
+});
 const tree = () =>
   buildSessionTree(
     [

@@ -336,4 +336,55 @@ describe("tool output inspection", () => {
     );
     expect(panels).toContain("git add -A\ngit status --short");
   });
+
+  it("strips leading-slash Windows drive paths and aligns collapsed failed tool errors inside a phase", () => {
+    const blocks: Block[] = [
+      { id: "user", role: "user", text: "Check spec" },
+      {
+        id: "read-ok",
+        role: "tool",
+        text: "Read /G:/Projects/my_projects/monocode/README.md",
+        tool: {
+          kind: "read",
+          status: "completed",
+          preview: { kind: "read", path: "/G:/Projects/my_projects/monocode/README.md" },
+        },
+      },
+      {
+        id: "read-fail",
+        role: "tool",
+        text: "Read /G:/Projects/my_projects/monocode/SPEC.md",
+        tool: {
+          kind: "read",
+          status: "failed",
+          detail: "file does not exist",
+          preview: { kind: "read", path: "/G:/Projects/my_projects/monocode/SPEC.md" },
+        },
+      },
+    ];
+    act(() =>
+      root.render(
+        createElement(AgentTranscript, {
+          blocks,
+          cwd: "G:\\Projects\\my_projects\\monocode",
+          busy: true,
+        }),
+      ),
+    );
+    const group = container.querySelector<HTMLElement>(
+      'summary[aria-label^="Show the steps for"]',
+    )!;
+    act(() => group.click());
+
+    const failedSummary = container.querySelector<HTMLElement>(
+      'summary[aria-label="Show error details for Read SPEC.md"]',
+    );
+    expect(failedSummary).not.toBeNull();
+    expect(container.textContent).not.toContain("/G:/Projects/my_projects/monocode");
+
+    const errorLine = failedSummary?.closest(".transcript-tool-row")?.querySelector("p");
+    expect(errorLine?.textContent).toBe("file does not exist");
+    expect(errorLine?.className).toContain("px-2");
+    expect(errorLine?.className).toContain("pb-1.5");
+  });
 });

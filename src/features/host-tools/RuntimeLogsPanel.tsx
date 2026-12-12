@@ -6,6 +6,7 @@ import { useRuntimeTerminalMonitor } from "./hooks/useRuntimeTerminalMonitor";
 import { MAX_POLL_FAILURES, pollDelay } from "./model/pollBackoff";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { FailureState } from "../../shared/ui/FailureState";
+import { SkeletonList } from "../../shared/ui/SkeletonList";
 import { ScrollArea } from "../../shared/ui/ScrollArea";
 import { Alert } from "../../shared/ui/Alert";
 import { Popover } from "../../shared/ui/Popover";
@@ -31,6 +32,7 @@ import { t, useLocale } from "../../shared/i18n/technical";
 import {
   ArrowDown,
   Bot,
+  Download,
   Globe,
   MoreHorizontal,
   Pause,
@@ -38,6 +40,7 @@ import {
   RefreshCw,
   Search,
   Square,
+  Trash2,
 } from "../../shared/ui/icons";
 import { hostFeatureRequest, hostToolRequest } from "../connections/model/hostFeatureClient";
 import { hostToolTargetKey, type HostToolTarget } from "../connections/model/hostToolTarget";
@@ -509,6 +512,11 @@ function ScopedRuntimeLogsPanel({
         composerSessionId ?? sessionId,
         runtimeLogsAgentPrompt(entries, buffer.sources, { cwd, hostLabel }),
         composerWindow,
+        {
+          kind: "logs",
+          label: `${t("Logs")} (${entries.length})`,
+          ...(hostLabel ? { detail: hostLabel } : {}),
+        },
       );
       if (alive.current)
         setNotice(t("Logs added to conversation draft. Review and send when ready."));
@@ -796,6 +804,7 @@ function ScopedRuntimeLogsPanel({
               ref={monitorTrigger}
               motion="none"
               variant="ghost"
+              size="sm"
               iconOnly
               label={t("Website monitors")}
               selected={monitors.length > 0}
@@ -807,13 +816,14 @@ function ScopedRuntimeLogsPanel({
                 setMonitorsOpen((open) => !open);
               }}
             >
-              <Globe className="icon-sm" />
+              <Globe className="icon-sm" strokeWidth={1.5} />
             </Button>
           )}
           <Button
             ref={moreTrigger}
             motion="none"
             variant="ghost"
+            size="sm"
             iconOnly
             type="button"
             aria-haspopup="menu"
@@ -825,7 +835,7 @@ function ScopedRuntimeLogsPanel({
               setMoreOpen((open) => !open);
             }}
           >
-            <MoreHorizontal className="icon-sm" />
+            <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
           </Button>
           {moreOpen ? (
             <DropdownMenu
@@ -837,6 +847,7 @@ function ScopedRuntimeLogsPanel({
                   id: "export",
                   label: t("Export logs"),
                   description: exportScope,
+                  icon: <Download className="icon-sm" strokeWidth={1.5} />,
                   disabled: exporting || (!chosen.length && !filteredCount),
                 },
                 { kind: "sep" },
@@ -844,6 +855,7 @@ function ScopedRuntimeLogsPanel({
                   kind: "item",
                   id: "clear",
                   label: t("Clear view"),
+                  icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
                   danger: true,
                 },
               ]}
@@ -867,7 +879,6 @@ function ScopedRuntimeLogsPanel({
           side="bottom"
           align="end"
           width={380}
-          solid
           onDismiss={() => setMonitorsOpen(false)}
           variant="panel"
           className="runtime-logs-monitors-popover"
@@ -1045,6 +1056,16 @@ function ScopedRuntimeLogsPanel({
                 />
               ))}
             </ol>
+          ) : !loaded && busy && !error ? (
+            <SkeletonList
+              className="p-2"
+              rows={6}
+              density="compact"
+              lines={2}
+              trailing="text"
+              seed={4}
+              label={t("Connecting to the log stream…")}
+            />
           ) : error && !loaded ? (
             <FailureState
               illustration="unreachable"

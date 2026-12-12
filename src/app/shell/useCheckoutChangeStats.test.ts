@@ -38,10 +38,10 @@ let focus: WorktreeFocus | undefined;
 let root: Root;
 let host: HTMLDivElement;
 
-function View() {
+function View({ repositories }: { repositories?: string[] }) {
   const result = useCheckoutChangeStats({
     gitRoot: "/repo",
-    repositoryPaths: undefined,
+    repositoryPaths: repositories,
     focus,
     active: true,
   });
@@ -95,6 +95,16 @@ it("reads only the active/session worktree and its gitlinks without summing othe
   delete FILES["/repo"];
   delete FILES["/repo/mobile"];
   delete FILES["/trees/worker"];
+});
+
+it("counts explicit workspace repositories once and ignores cached worktree focus", async () => {
+  await act(async () =>
+    root.render(createElement(View, { repositories: ["/repo", "/repo/mobile", "/api"] })),
+  );
+  expect(data.multiple).toHaveBeenLastCalledWith(["/repo", "/repo/mobile", "/api"], true);
+  const result = JSON.parse(host.textContent!);
+  expect(result.changeStats.files).toBe(3);
+  expect(result.changeScope).toBeNull();
 });
 
 it("does not cap the total: four digits stay exact", async () => {

@@ -893,3 +893,18 @@ export function antigravityElicitationResponse(
 export { asRecord } from "../../../../shared/lib/records";
 
 export { stringField } from "../../../../shared/lib/records";
+
+/**
+ * The session's auto-compact threshold in tokens, or undefined for the provider default. `agy acp`
+ * reads it at launch (the Host sets `AGY_CLI_AUTO_COMPACT_OVERRIDE` for that child only), so a
+ * change takes a new process.
+ */
+export function antigravityAutoCompactWindow(
+  settings: Readonly<Record<string, string>> | undefined,
+): number | undefined {
+  const raw = settings?.autoCompactWindow;
+  if (!raw || !/^\d+$/.test(raw)) return undefined;
+  const tokens = Number(raw);
+  if (!Number.isSafeInteger(tokens) || tokens < 50_000 || tokens > 1_000_000) return undefined;
+  return tokens;
+}

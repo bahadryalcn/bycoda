@@ -33,14 +33,22 @@ vi.mock("../../../shared/ui/SearchableSelect", () => ({
     label: string;
     value: string;
     disabled: boolean;
-    options: { value: string; label: string; meta?: string; group?: string }[];
+    options: {
+      value: string;
+      label: string;
+      icon?: unknown;
+      meta?: string;
+      group?: string;
+    }[];
     onChange: (path: string) => void;
   }) =>
     createElement(
       "button",
       {
         "data-picker": "true",
-        "data-options": JSON.stringify(options.slice(1)),
+        "data-options": JSON.stringify(
+          options.slice(1).map(({ icon, ...rest }) => ({ ...rest, hasIcon: Boolean(icon) })),
+        ),
         "aria-label": label,
         disabled,
         onClick: () => onChange("/work/app"),
@@ -94,15 +102,20 @@ it("groups folders by computer with readable paths and never names a locked one"
       container.querySelectorAll<HTMLElement>("button[data-picker]")[index]!.dataset.options!,
     );
   expect(options(0)).toEqual([
-    { value: "/work/app", label: "app", meta: "/work", group: "This computer" },
+    { value: "/work/app", label: "app", meta: "/work", group: "This computer", hasIcon: true },
     expect.objectContaining({
       value: "remote://studio-env/srv/shop",
       label: "shop",
       meta: "/srv",
       group: expect.stringContaining("Remote computer"),
+      hasIcon: true,
     }),
   ]);
-  expect(options(2)).toContainEqual({ value: "/work/private", label: "Unavailable" });
+  expect(options(2)).toContainEqual({
+    value: "/work/private",
+    label: "Unavailable",
+    hasIcon: false,
+  });
   expect(JSON.stringify(options(2))).not.toContain('"label":"private"');
 });
 

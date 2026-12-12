@@ -6,7 +6,6 @@ import { projectName, readablePath } from "../../../shared/lib/paths";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
-import { Heading } from "../../../shared/ui/Heading";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { shortSha } from "../../../shared/lib/shortSha";
@@ -89,9 +88,17 @@ export function WorktreeRow({
       <div className={`settings-collection-main ${styles.identity}`}>
         <div className={styles.line}>
           <Tooltip label={identityHint} when={identityHint === folderName ? "overflow" : "always"}>
-            <Heading size="item" leading="inherit" truncate className={styles.title}>
+            <Text
+              as="span"
+              size="secondary"
+              tone="primary"
+              weight="medium"
+              leading="inherit"
+              truncate
+              className={styles.title}
+            >
               {folderName}
-            </Heading>
+            </Text>
           </Tooltip>
           {statusLabel && (
             <InfoTooltip label={t("Status")} icon={<StatusIcon aria-hidden className="icon-xs" />}>

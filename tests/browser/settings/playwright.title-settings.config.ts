@@ -14,7 +14,7 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   webServer: {
     command:
-      "pnpm exec vite --config tests/browser/settings/vite.title-settings.config.ts --host 127.0.0.1 --port 1479 --strictPort",
+      "node tests/browser/settings/serve-settings.mjs tests/browser/settings/vite.title-settings.config.ts",
     cwd: "../../..",
     url: "http://127.0.0.1:1479/settings/title-settings.html",
     reuseExistingServer: false,

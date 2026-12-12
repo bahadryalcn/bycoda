@@ -338,7 +338,11 @@ export function McpServerDetail({
           machineName,
           globalOnly ? t("Global") : projectName(cwd),
           transport.toUpperCase(),
-          stale ? t("Unavailable") : repeatsSignIn ? undefined : statusLabel(status),
+          stale
+            ? t("Unavailable")
+            : repeatsSignIn || status === "configured"
+              ? undefined
+              : statusLabel(status),
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -346,7 +350,7 @@ export function McpServerDetail({
           if (!changingManaged.current) leave.guard(onClose);
         }}
       >
-        <div className="grid gap-6">
+        <div className="grid gap-3">
           {hub.error ? (
             <InlineError
               details={hub.error}
@@ -587,7 +591,7 @@ export function McpServerDetail({
                 >
                   <Button
                     size="sm"
-                    variant={imported.source === "changed" ? "secondary" : undefined}
+                    variant="secondary"
                     tone={imported.source === "removed" ? "danger" : undefined}
                     loading={
                       managedBusy === (imported.source === "changed" ? "reimport" : "remove")
@@ -621,6 +625,7 @@ export function McpServerDetail({
                     </Button>
                     <Button
                       size="sm"
+                      variant="secondary"
                       tone="danger"
                       loading={managedBusy === "remove"}
                       disabled={configLocked || !!managedBusy}
@@ -698,7 +703,7 @@ export function McpServerDetail({
                                 )
                               }
                             >
-                              <FolderOpen className="icon-sm" />
+                              <FolderOpen className="icon-sm" strokeWidth={1.5} />
                             </Button>
                           ) : null}
                           <CopyButton
@@ -751,6 +756,7 @@ export function McpServerDetail({
                       <Row label={t("Remove from {p0}", { p0: scopeLabel(server.scope) })}>
                         <Button
                           size="sm"
+                          variant="secondary"
                           tone="danger"
                           loading={actions.busyKey === `${key}:remove`}
                           disabled={configLocked}

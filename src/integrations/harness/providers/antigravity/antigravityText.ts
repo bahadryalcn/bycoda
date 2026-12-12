@@ -205,7 +205,9 @@ async function runStreamText(
           : []),
       ],
       workspace.cwd,
-      undefined,
+      input.providerAccountId
+        ? { provider: "antigravity", id: input.providerAccountId }
+        : undefined,
       "antigravity",
     );
     if (input.signal?.aborted) abort();
@@ -287,7 +289,9 @@ async function runAcpText(
       binary.path,
       binary.args,
       antigravitySpawnCwd(binary.path, workspace.cwd),
-      undefined,
+      input.providerAccountId
+        ? { provider: "antigravity", id: input.providerAccountId }
+        : undefined,
       "antigravity",
     );
     input.signal?.throwIfAborted();

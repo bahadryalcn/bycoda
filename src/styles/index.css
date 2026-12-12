@@ -33,6 +33,10 @@ html[data-control-density="comfortable"] {
   --ui-control-height-lg: 2.75rem;
   --ui-knob-size: 1.125rem;
   --ui-control-checkbox-size: 1.125rem;
+  --ui-icon-xs: calc(0.75rem * var(--ui-type-scale, 1));
+  --ui-icon-sm: calc(0.9375rem * var(--ui-type-scale, 1));
+  --ui-icon-md: calc(1rem * var(--ui-type-scale, 1));
+  --ui-icon-lg: calc(1.25rem * var(--ui-type-scale, 1));
 }
 html[data-control-density="touch"] {
   --ui-color-swatch-target: 2.75rem;
@@ -44,6 +48,10 @@ html[data-control-density="touch"] {
   --ui-control-height-lg: 3rem;
   --ui-knob-size: 1.25rem;
   --ui-control-checkbox-size: 1.25rem;
+  --ui-icon-xs: calc(0.875rem * var(--ui-type-scale, 1));
+  --ui-icon-sm: calc(1rem * var(--ui-type-scale, 1));
+  --ui-icon-md: calc(1.125rem * var(--ui-type-scale, 1));
+  --ui-icon-lg: calc(1.375rem * var(--ui-type-scale, 1));
 }
 
 html [data-transcript-content],
@@ -503,11 +511,11 @@ html.theme-light {
   --ui-leading-body: calc(1.375rem * var(--ui-type-scale, 1));
   --ui-leading-title: calc(1.5rem * var(--ui-type-scale, 1));
   --ui-leading-heading: calc(1.75rem * var(--ui-type-scale, 1));
-  /* Icon scale: pair with --ui-icon-stroke (set strokeWidth={1.5} on lucide-style icons). */
-  --ui-icon-xs: 0.75rem;
-  --ui-icon-sm: 0.875rem;
-  --ui-icon-md: 1rem;
-  --ui-icon-lg: 1.25rem;
+  /* Icon scale: scales with --ui-type-scale alongside chrome typography; pair with --ui-icon-stroke (1.5). */
+  --ui-icon-xs: calc(0.75rem * var(--ui-type-scale, 1));
+  --ui-icon-sm: calc(0.875rem * var(--ui-type-scale, 1));
+  --ui-icon-md: calc(1rem * var(--ui-type-scale, 1));
+  --ui-icon-lg: calc(1.25rem * var(--ui-type-scale, 1));
   --ui-icon-stroke: 1.5;
   /* One floating family for Popover, Modal, Select, Menu and Combobox surfaces. */
   --ui-radius-floating: 0.75rem;
@@ -568,9 +576,14 @@ html.theme-light {
     var(--ui-layer-base)
   );
   /* Opaque ground of every floating surface (dialogs, sheets, popovers, menus, tooltips, toasts,
-     floating panels) where glass is off: the theme's raised step; the Pure canvas maps it near the
-     pure ground below. Popup backdrops paint --ui-floating-glass over it when blur is available. */
-  --ui-surface-floating: var(--ui-surface-raised);
+     floating panels): a calm, theme-tinted lift over the tinted ground, never the 16% raised gray
+     slab (owner 2026-12-11, translated: "some places stay gray; everything must match the theme").
+     Popup backdrops paint --ui-floating-glass, the same surface made translucent, when blur is on. */
+  --ui-surface-floating: color-mix(
+    in oklab,
+    var(--color-content) calc(6% * var(--appearance-layer-strength, 1)),
+    var(--ui-tint-base)
+  );
   --ui-floating-edge: color-mix(
     in oklab,
     var(--color-content)
@@ -663,18 +676,25 @@ html.theme-light {
      A thin canvas tint plus a dimmed, saturated blur keeps blurred text from turning into a
      flat gray slab (owner 2026-11-03: "çok gri duruyor"); a hairline edge and top light
      mark the pane. */
-  --ui-activity-dock-glass: color-mix(in oklab, var(--color-background-base) 28%, transparent);
+  --ui-activity-dock-glass: var(--ui-floating-glass);
   --ui-activity-dock-blur: var(--glass-blur);
-  --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.5) brightness(0.8);
+  --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.35);
   --ui-activity-dock-edge:
     inset 0 0 0 1px color-mix(in oklab, var(--color-content) 8%, transparent),
     inset 0 1px 0 color-mix(in oklab, var(--color-content) 7%, transparent);
-  /* Floating glass for every popup backdrop (menus, popovers, tooltips, dialogs, sheets): a theme
-     tint over a strong, saturated blur, so the pane beneath shows through as color instead of a
-     flat gray card (owner 2026-11-03 and 2026-11-26, translated: "I don't want this gray look").
-     Without blur the backdrop falls back to the opaque --ui-surface-floating. */
-  --ui-floating-glass: color-mix(in oklab, var(--color-background-base) 22%, transparent);
-  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(1.8) brightness(0.82);
+  /* Floating glass for every popup backdrop (menus, popovers, tooltips, dialogs, sheets): the
+     theme-tinted floating surface at the user's glass opacity over a soft blur, so the pane
+     beneath is gently faded and frosted while text stays crisp, with no gray wash
+     (owner 2026-12-11, translated: "a slightly faded glass behind, theme-matched, no gray").
+     `--user-glass-opacity` is Appearance > Interface > Panel and menu opacity; at 100%, with blur
+     off, under performance mode or reduced transparency the backdrop paints the opaque
+     --ui-surface-floating without a backdrop filter. */
+  --ui-floating-glass: color-mix(
+    in oklab,
+    var(--ui-surface-floating) var(--user-glass-opacity, 84%),
+    transparent
+  );
+  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(1.35);
   --ui-floating-glass-edge: inset 0 1px 0 color-mix(in oklab, var(--color-content) 10%, transparent);
   --ui-frosted-divider: var(--ui-pane-border);
   /* Large editable regions and boxed setting groups are identified by surface
@@ -1121,11 +1141,17 @@ html.theme-light {
   --ui-composer-border: color-mix(in oklab, var(--color-content) 13%, var(--ui-composer-surface));
   --ui-composer-shadow: 0 1px 2px color-mix(in oklab, var(--color-content) 5%, transparent);
   /* Light glass: a milky canvas veil that brightens the blur instead of dimming it. */
-  --ui-activity-dock-glass: color-mix(in oklab, var(--color-background-base) 45%, transparent);
-  --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.4) brightness(1.06);
-  /* Light floating glass: a milky veil that brightens what it blurs. */
-  --ui-floating-glass: color-mix(in oklab, var(--color-background-base) 36%, transparent);
-  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.6) brightness(1.05);
+  --ui-activity-dock-glass: var(--ui-floating-glass);
+  --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.3) brightness(1.03);
+  /* Light floating surface: near white carrying a trace of the theme tint, never ink-gray. The
+     glass is that surface at the light opacity, a milky veil that keeps what it blurs bright. */
+  --ui-surface-floating: color-mix(in oklab, var(--palette-solidInk) 72%, var(--ui-tint-base));
+  --ui-floating-glass: color-mix(
+    in oklab,
+    var(--ui-surface-floating) var(--user-glass-opacity, 86%),
+    transparent
+  );
+  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.3) brightness(1.03);
   --ui-floating-glass-edge: inset 0 1px 0
     color-mix(in oklab, var(--color-background-base) 85%, transparent);
   --ui-activity-dock-edge:
@@ -1161,12 +1187,12 @@ html.theme-light {
 html[data-canvas-background="pure"] {
   --color-background-base: var(--palette-canvasPureDark);
   --ui-chat-canvas: var(--color-background-base);
-  /* Opaque floating ground near the pure ground instead of a mid gray slab. The mix is in srgb:
-     an oklab mix this close to black rounds to the canvas itself. */
+  /* Opaque floating ground a quiet, theme-tinted step above the pure ground instead of a mid gray
+     slab. The mix is in srgb: an oklab mix this close to black rounds to the canvas itself. */
   --ui-surface-floating: color-mix(
     in srgb,
-    var(--color-content) calc(10% * var(--appearance-layer-strength, 1)),
-    var(--color-background-base)
+    var(--color-content) calc(7% * var(--appearance-layer-strength, 1)),
+    color-mix(in srgb, var(--ui-tint-base) 40%, var(--color-background-base))
   );
   /* Groups and cards read as cards on the black ground: a faint ink fill over whatever surface
      holds them, framed by the card border. */
@@ -1180,13 +1206,13 @@ html[data-canvas-background="pure"] {
   /* A canvas-tinted veil vanishes on pure black, so the activity/queue glass is a faint light
      veil over an undimmed blur here: translucent, yet distinct from the transcript
      (owner 2026-11-04, translated: "it was fully black ... it should be semi-transparent with a glass effect"). */
-  --ui-activity-dock-glass: color-mix(in oklab, var(--color-content) 8%, transparent);
-  --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.6);
+  --ui-activity-dock-glass: var(--ui-floating-glass);
+  --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.35);
 }
 html.theme-light[data-canvas-background="pure"] {
   --color-background-base: var(--palette-canvasPureLight);
   --ui-chat-pane-canvas: var(--ui-chat-canvas);
-  --ui-surface-floating: var(--ui-surface-raised);
+  --ui-surface-floating: color-mix(in oklab, var(--palette-solidInk) 72%, var(--ui-tint-base));
   --ui-card-surface: transparent;
   /* Mirror of the dark step: a faint off-white on the white ground. */
   --ui-composer-surface: color-mix(in oklab, var(--color-content) 3%, var(--color-background-base));
@@ -1194,8 +1220,8 @@ html.theme-light[data-canvas-background="pure"] {
      bubbles, code and cards readable as surfaces. Hover/pressed/selected derive from it. */
   --ui-surface: color-mix(in oklab, var(--color-content) 3%, var(--ui-tint-base));
   /* Light mirror of the pure glass: a faint ink veil, so the pane still reads on white. */
-  --ui-activity-dock-glass: color-mix(in oklab, var(--color-content) 4%, transparent);
-  --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.4) brightness(1.04);
+  --ui-activity-dock-glass: var(--ui-floating-glass);
+  --ui-activity-dock-filter: blur(var(--ui-activity-dock-blur)) saturate(1.3) brightness(1.03);
 }
 
 /* Per-file local light/dark theme override for inspecting and editing documents
@@ -1226,9 +1252,13 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-surface-muted: color-mix(in oklab, var(--color-content) 4%, var(--color-background-base));
   --ui-surface: color-mix(in oklab, var(--color-content) 3%, var(--ui-tint-base));
   --ui-surface-raised: var(--palette-canvasPureLight);
-  --ui-surface-floating: var(--palette-canvasPureLight);
-  --ui-floating-glass: color-mix(in oklab, var(--color-background-base) 88%, transparent);
-  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.6) brightness(1.05);
+  --ui-surface-floating: color-mix(in oklab, var(--palette-solidInk) 72%, var(--ui-tint-base));
+  --ui-floating-glass: color-mix(
+    in oklab,
+    var(--ui-surface-floating) var(--user-glass-opacity, 86%),
+    transparent
+  );
+  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.5)) saturate(1.3) brightness(1.03);
   --ui-floating-glass-edge: inset 0 1px 0
     color-mix(in oklab, var(--color-background-base) 85%, transparent);
   --ui-floating-shadow:
@@ -1322,9 +1352,17 @@ html.theme-light[data-canvas-background="pure"] {
   --ui-surface-muted: color-mix(in oklab, var(--color-content) 5%, var(--ui-layer-base));
   --ui-surface: color-mix(in oklab, var(--color-content) 9%, var(--ui-layer-base));
   --ui-surface-raised: color-mix(in oklab, var(--color-content) 13%, var(--ui-layer-base));
-  --ui-surface-floating: color-mix(in srgb, var(--color-content) 10%, var(--color-background-base));
-  --ui-floating-glass: color-mix(in oklab, var(--color-background-base) 82%, transparent);
-  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(1.8) brightness(0.82);
+  --ui-surface-floating: color-mix(
+    in srgb,
+    var(--color-content) 7%,
+    color-mix(in srgb, var(--ui-tint-base) 40%, var(--color-background-base))
+  );
+  --ui-floating-glass: color-mix(
+    in oklab,
+    var(--ui-surface-floating) var(--user-glass-opacity, 84%),
+    transparent
+  );
+  --ui-floating-glass-filter: blur(calc(var(--glass-blur) * 1.25)) saturate(1.35);
   --ui-floating-glass-edge: inset 0 1px 0 color-mix(in oklab, var(--color-content) 10%, transparent);
   --ui-floating-shadow:
     0 8px 24px color-mix(in oklab, var(--color-scrim) 32%, transparent),
@@ -1890,6 +1928,8 @@ html.has-native-glass:not(.theme-light) .sidebar-glass {
 }
 
 html[data-performance-no-blur],
+html.glass-blur-off,
+html.glass-solid-overlay,
 [data-session-streaming="true"] {
   --ui-chat-glass-fill: initial;
   --ui-chat-glass-edge: initial;
@@ -3448,6 +3488,50 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
   box-shadow: var(--ui-elevation-floating);
   font-size: var(--ui-font-caption, 12px);
   white-space: nowrap;
+}
+
+/* Center a single drop target across all children of a pane. */
+[data-drop-indicator]:has(> .pointer-drop-hint[data-centered])::after {
+  inset: 0.625rem;
+  z-index: calc(var(--layer-drag) - 1);
+  border: 2px dashed color-mix(in oklab, var(--ui-drop-frame) 65%, transparent);
+  border-radius: 1rem;
+  background: color-mix(in oklab, var(--ui-surface) 45%, transparent);
+  backdrop-filter: blur(2px);
+  box-shadow: none;
+}
+
+[data-drop-indicator="blocked"]:has(> .pointer-drop-hint[data-centered])::after {
+  border-color: var(--ui-drop-blocked);
+}
+
+.pointer-drop-hint[data-centered] {
+  position: absolute;
+  translate: -50% -50%;
+  align-items: center;
+  gap: 0.625rem;
+  inline-size: max-content;
+  max-inline-size: min(26rem, 85%);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: 1rem;
+  border-color: var(--color-stroke);
+  font-size: var(--ui-font-title);
+  font-weight: 600;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pointer-drop-hint[data-centered][data-action="move"]::before {
+  content: "+";
+  flex: none;
+  inline-size: 1.625rem;
+  border-radius: 50%;
+  background: var(--ui-tone-accent-subtle);
+  color: var(--ui-tone-accent-fg);
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.625rem;
 }
 
 /* One line: the subject ellipsizes inside the badge's max width and keeps the full name in the DOM. */
@@ -5463,8 +5547,10 @@ html:not(.theme-light) .markdown-code-token,
 }
 
 @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
-  /* Panel and menu blur at 0 drops the filter: the solid floating surface costs nothing. */
-  html:not([data-performance-no-blur], .glass-blur-off) :is(.popover-backdrop, .popover-frosted) {
+  /* Panel and menu blur at 0 or opacity at 100% drops the filter: the solid floating surface
+     costs nothing. */
+  html:not([data-performance-no-blur], .glass-blur-off, .glass-solid-overlay)
+    :is(.popover-backdrop, .popover-frosted) {
     background: var(--ui-floating-glass);
     box-shadow: var(--ui-floating-glass-edge);
     -webkit-backdrop-filter: var(--ui-floating-glass-filter);
@@ -5954,7 +6040,7 @@ html.is-reordering
 }
 
 /* Attachment kind ink: a chip or pill tells an image from a document at a glance. Links
-   keep the info tone, so no kind uses it. */
+   keep the info tone and errors keep the danger tone, so no attachment kind uses either. */
 [data-attachment-kind] {
   --ui-attachment-ink: var(--ui-tone-accent-fg);
 }
@@ -5969,7 +6055,7 @@ html.is-reordering
   --ui-attachment-ink: var(--ui-tone-warning-fg);
 }
 [data-attachment-kind="pdf"] {
-  --ui-attachment-ink: var(--ui-tone-danger-fg);
+  --ui-attachment-ink: var(--color-feature);
 }
 [data-attachment-kind="folder"],
 [data-attachment-kind="archive"],

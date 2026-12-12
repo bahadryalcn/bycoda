@@ -5,7 +5,7 @@ import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/DescriptionList";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { StatRow, StatTile } from "../../../../../shared/ui/StatTile";
 import { Surface } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
@@ -146,7 +146,9 @@ export function FacebookPageActivity({
           ))}
         </StatRow>
       ) : null}
-      {!page && work.is("list") ? <LoadingText>{t("Loading…")}</LoadingText> : null}
+      {!page && work.is("list") ? (
+        <SkeletonList label={t("Loading…")} lines={2} rows={3} framed />
+      ) : null}
       {!page && !work.is("list") && !work.failureTitle ? (
         <Text as="p" size="secondary" tone="muted">
           {mentions

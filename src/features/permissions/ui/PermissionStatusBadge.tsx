@@ -34,7 +34,7 @@ export function PermissionStatusBadge({
       easing="enter"
       enter={animate ? "rise" : undefined}
     >
-      <Badge size="xs" tone={badge.tone}>
+      <Badge size="sm" tone={badge.tone}>
         {badge.label}
       </Badge>
     </Motion>

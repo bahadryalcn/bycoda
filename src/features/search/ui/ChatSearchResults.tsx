@@ -86,20 +86,28 @@ export function ChatFilterBar({
         ref={trigger}
         variant="secondary"
         size="sm"
-        tone="accent"
+        tone={active ? "accent" : undefined}
         label={t("Chat search filters")}
         selected={active}
         aria-expanded={filterOpen}
         onClick={() => setFilterOpen((value) => !value)}
       >
-        <SlidersHorizontal className="icon-sm" />
+        <SlidersHorizontal className="icon-sm" strokeWidth={1.5} />
         <span>{scopeLabel(filters.scope)}</span>
         {active ? <Badge variant="dot" tone="info" label={t("Filters active")} /> : null}
       </Button>
       {filterOpen ? (
-        <Popover anchor={trigger} align="end" onDismiss={() => setFilterOpen(false)}>
+        <Popover
+          anchor={trigger}
+          align="end"
+          kind="dialog"
+          aria-label={t("Chat search filters")}
+          width={260}
+          variant="panel"
+          onDismiss={() => setFilterOpen(false)}
+        >
           <div
-            className="flex flex-col items-stretch gap-3 p-3"
+            className="flex flex-col items-stretch gap-2.5"
             role="group"
             aria-label={t("Chat search filters")}
           >
@@ -311,8 +319,8 @@ export function ChatSearchResults({
                   <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
                   <Text
                     as="span"
-                    size="inherit"
-                    tone="inherit"
+                    size="secondary"
+                    tone="primary"
                     weight="medium"
                     leading="inherit"
                     truncate
@@ -331,18 +339,18 @@ export function ChatSearchResults({
                           aria-label={t("Archived conversation")}
                           className="shrink-0"
                         >
-                          <Archive className="icon-sm" />
+                          <Archive className="icon-sm" strokeWidth={1.5} />
                         </span>
                       </Tooltip>
                     ) : null}
                     {session.hitCount > 0 ? (
-                      <Text size="caption" tone="secondary" className="shrink-0 tabular-nums">
+                      <Text size="caption" tone="muted" className="shrink-0 tabular-nums">
                         {session.hitCount === 1
                           ? t("1 match")
                           : t("{p0} matches", { p0: session.hitCount })}
                       </Text>
                     ) : null}
-                    <Text size="caption" tone="secondary" className="shrink-0">
+                    <Text size="caption" tone="muted" className="shrink-0">
                       {formatChatDate(session.updatedAt)}
                     </Text>
                   </span>

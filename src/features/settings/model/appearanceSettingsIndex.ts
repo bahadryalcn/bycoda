@@ -217,6 +217,15 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
       "blur glass frosted menu popover dialog tooltip panel performance bulanıklık cam menü",
   },
   {
+    id: "glass-opacity",
+    section: "appearance",
+    get label() {
+      return t("Panel and menu opacity");
+    },
+    keywords:
+      "opacity translucency transparency glass frosted solid menu popover dialog panel performance opaklık saydamlık cam katı",
+  },
+  {
     id: "accent-color",
     section: "appearance",
     get label() {

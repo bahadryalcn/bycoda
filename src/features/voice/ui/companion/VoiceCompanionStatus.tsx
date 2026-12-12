@@ -76,11 +76,13 @@ export function VoiceCompanionStatus({
                 iconOnly
                 size="sm"
                 variant="ghost"
+                tone="danger"
                 label={t("Stop work")}
                 onClick={onStopWork}
                 className={styles.statusEnd}
               >
-                <Square className="icon-sm" />
+                {/* Filled stop mark: an outline square beside the status reads as a checkbox. */}
+                <Square className="icon-sm" fill="currentColor" />
               </Button>
             )}
           </div>

@@ -3,6 +3,7 @@ import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { t, useLocale } from "../../../shared/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -141,18 +142,32 @@ export function QuickGitPopupPicker({
   // WorkspacePicker before it is enabled closes it permanently on first use.
   // Give the native window real content to measure while Git is loading.
   if (waiting)
-    return (
+    return settled ? (
       <Text as="div" size="caption" tone="inherit" className="flex items-center gap-3 px-3 py-3">
         <LiveText
           className="flex-1"
           size="inherit"
           tone="secondary"
-          text={settled ? t("Couldn’t load branches for this project.") : t("Loading…")}
+          text={t("Couldn’t load branches for this project.")}
         />
-        <Button variant="ghost" motion="none" onClick={() => finish()}>
+        <Button variant="ghost" size="sm" motion="none" onClick={() => finish()}>
           {t("Close")}
         </Button>
       </Text>
+    ) : (
+      // Branch-shaped rows give the native window the picker's real size while Git loads.
+      <div className="flex flex-col gap-2 p-3">
+        <SkeletonList rows={4} lines={1} leading="icon" density="compact" label={t("Loading…")} />
+        <Button
+          variant="ghost"
+          size="sm"
+          motion="none"
+          className="self-end"
+          onClick={() => finish()}
+        >
+          {t("Close")}
+        </Button>
+      </div>
     );
   if (request.kind === "branch")
     return (

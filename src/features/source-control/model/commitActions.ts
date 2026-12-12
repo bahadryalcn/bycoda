@@ -1,6 +1,24 @@
+import { createElement } from "react";
 import type { GitHistoryCommit, GitRemote, GitResetMode } from "../../../platform/tauri/fs";
 import type { ExplorerMenuItem } from "../../files";
 import { t } from "../../../shared/i18n/git";
+import {
+  Copy,
+  ExternalLink,
+  FileDiff,
+  GitBranch,
+  GitCommitVertical,
+  GitMerge,
+  Pin,
+  RotateCcw,
+  Trash2,
+  Undo2,
+  UserRound,
+  type IconComponent,
+} from "../../../shared/ui/icons";
+
+const menuIcon = (Icon: IconComponent) =>
+  createElement(Icon, { className: "icon-sm", strokeWidth: 1.5 });
 
 export type CommitAction =
   | "open-changes"
@@ -21,15 +39,16 @@ export function commitMenuItems(
   mutationsDisabled = false,
 ): ExplorerMenuItem[] {
   return [
-    { kind: "item", id: "open-changes", label: t("Open changes") },
-    { kind: "item", id: "blame", label: t("Open in blame") },
-    { kind: "item", id: "github", label: t("Open on GitHub") },
+    { kind: "item", id: "open-changes", label: t("Open changes"), icon: menuIcon(FileDiff) },
+    { kind: "item", id: "blame", label: t("Open in blame"), icon: menuIcon(UserRound) },
+    { kind: "item", id: "github", label: t("Open on GitHub"), icon: menuIcon(ExternalLink) },
     { kind: "sep" },
     {
       kind: "item",
       id: "checkout",
       label: t("Checkout (Detached)"),
       disabled: mutationsDisabled,
+      icon: menuIcon(GitCommitVertical),
     },
     { kind: "sep" },
     {
@@ -37,12 +56,14 @@ export function commitMenuItems(
       id: "branch",
       label: t("Create branch…"),
       disabled: mutationsDisabled,
+      icon: menuIcon(GitBranch),
     },
     {
       kind: "item",
       id: "tag",
       label: t("Create Tag…"),
       disabled: mutationsDisabled,
+      icon: menuIcon(Pin),
     },
     { kind: "sep" },
     {
@@ -50,30 +71,35 @@ export function commitMenuItems(
       id: "cherry-pick",
       label: t("Cherry-Pick"),
       disabled: commit.head || mutationsDisabled,
+      icon: menuIcon(GitMerge),
     },
     {
       kind: "item",
       id: "revert",
       label: t("Revert Commit"),
       disabled: mutationsDisabled,
+      icon: menuIcon(Undo2),
     },
     {
       kind: "item",
       id: "reset",
       label: t("Reset Current Branch to Here"),
       disabled: commit.head || mutationsDisabled,
+      icon: menuIcon(RotateCcw),
       submenu: [
         {
           kind: "item",
           id: "reset-soft",
           label: t("Soft"),
           description: t("Keep changes staged"),
+          icon: menuIcon(Undo2),
         },
         {
           kind: "item",
           id: "reset-mixed",
           label: t("Mixed"),
           description: t("Keep changes unstaged"),
+          icon: menuIcon(RotateCcw),
         },
         {
           kind: "item",
@@ -81,12 +107,13 @@ export function commitMenuItems(
           label: t("Hard"),
           description: t("Discard all changes"),
           danger: true,
+          icon: menuIcon(Trash2),
         },
       ],
     },
     { kind: "sep" },
-    { kind: "item", id: "copy-sha", label: t("Copy Commit ID") },
-    { kind: "item", id: "copy-message", label: t("Copy Commit Message") },
+    { kind: "item", id: "copy-sha", label: t("Copy Commit ID"), icon: menuIcon(Copy) },
+    { kind: "item", id: "copy-message", label: t("Copy Commit Message"), icon: menuIcon(Copy) },
   ];
 }
 

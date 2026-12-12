@@ -192,13 +192,13 @@ function SkillPickerList({
         active={highlighted}
         icon={
           group ? (
-            <SkillGroupIcon />
+            <SkillGroupIcon className="icon-sm" strokeWidth={1.5} />
           ) : skill.kind === "file" || (skill.kind === "native" && skill.origin === "skill") ? (
-            <SkillIcon />
+            <SkillIcon className="icon-sm" strokeWidth={1.5} />
           ) : skill.kind === "template" ? (
-            <File />
+            <File className="icon-sm" strokeWidth={1.5} />
           ) : (
-            <Terminal />
+            <Terminal className="icon-sm" strokeWidth={1.5} />
           )
         }
         onMouseDown={(e) => e.preventDefault()}
@@ -381,7 +381,7 @@ export function CreateSkillForm({
         parentInput();
         onCancel();
       }}
-      className={variant === "inline" ? "px-2.5 py-2" : undefined}
+      className={variant === "inline" ? "grid gap-3 px-2.5 py-2" : "grid gap-3"}
     >
       <TextField
         monospace={variant === "inline"}

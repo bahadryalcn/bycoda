@@ -20,6 +20,7 @@ import { Spinner } from "../../../shared/ui/Spinner";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { t, useLocale } from "../../../shared/i18n/technical";
@@ -1134,9 +1135,9 @@ function FileTreeInner({
               onClick={() => setHeaderMenu((open) => !open)}
             >
               {showExcludedFiles ? (
-                <ListFilter className="icon-sm" />
+                <ListFilter className="icon-sm" strokeWidth={1.5} />
               ) : (
-                <MoreHorizontal className="icon-sm" />
+                <MoreHorizontal className="icon-sm" strokeWidth={1.5} />
               )}
             </InlineAction>
             <ExplorerSyncStatus state={rootDataState} onRefresh={refreshRoot} />
@@ -1163,7 +1164,7 @@ function FileTreeInner({
                     search: Search,
                     reveal: FolderOpen,
                   }[id];
-                  return <Icon className="icon-sm" />;
+                  return <Icon className="icon-sm" strokeWidth={1.5} />;
                 },
               )}
               onPick={(id) => {
@@ -1420,9 +1421,28 @@ function TreeChildren({
           </InlineError>
         </div>
       ) : loading && entries === null ? (
-        <div style={pad}>
-          <LoadingText inset="row">{t("Loading…")}</LoadingText>
-        </div>
+        depth === 0 ? (
+          <SkeletonList
+            rows={6}
+            density="compact"
+            leading="icon"
+            lines={1}
+            seed={1}
+            label={t("Loading…")}
+            className="px-2 py-1"
+          />
+        ) : (
+          <div style={pad} className="pe-2">
+            <SkeletonList
+              rows={3}
+              density="compact"
+              leading="icon"
+              lines={1}
+              seed={depth + 2}
+              label={t("Loading…")}
+            />
+          </div>
+        )
       ) : null}
       {!error && !loading && entries !== null && visible.length === 0 && !show ? (
         <Text
@@ -1622,7 +1642,7 @@ const TreeNode = memo(function TreeNode({
           {/* Name stays at content weight; excluded entries recede, Git state lives in the end slot only. */}
           <TreeRowLabel>
             {entry.ignored ? (
-              <Text as="em" size="inherit" tone="secondary">
+              <Text as="em" size="inherit" tone="muted">
                 {entry.name}
               </Text>
             ) : (

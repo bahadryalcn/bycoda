@@ -4,6 +4,7 @@ import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { EmptyState } from "../../../shared/ui/EmptyState";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { Surface } from "../../../shared/ui/Surface";
@@ -174,7 +175,7 @@ export function InboxPrChangesGlance({
             />
           </>
         ) : null}
-        {loading ? <Spinner size="xs" tone="secondary" /> : null}
+        {loading && diff ? <Spinner size="xs" tone="secondary" /> : null}
         {files.length > 0 ? (
           <Button variant="ghost" type="button" onClick={() => onOpenFile()} className="ms-auto">
             {files.length > shown.length
@@ -185,6 +186,17 @@ export function InboxPrChangesGlance({
         ) : null}
       </Text>
       {error ? <ErrorNotice title={t("Could not load the code changes.")} detail={error} /> : null}
+      {loading && !diff && !error ? (
+        <SkeletonList
+          rows={3}
+          lines={1}
+          leading="icon"
+          trailing="text"
+          density="compact"
+          seed={3}
+          label={t("Loading diff…")}
+        />
+      ) : null}
       {diff && files.length === 0 ? (
         <EmptyState size="inline" kind="empty" description={t("No file changes")} />
       ) : shown.length > 0 ? (

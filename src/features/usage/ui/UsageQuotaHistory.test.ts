@@ -38,6 +38,7 @@ it("shows distinct accounts together by default and obeys provider/account filte
     { id: "default", provider: "codex" as const, label: "Personal", color: "pink" as const },
     { id: "work", provider: "claude" as const, label: "Work", color: "teal" as const },
     { id: "empty", provider: "claude" as const, label: "Unused" },
+    { id: "default", provider: "antigravity" as const, label: "Default account" },
   ];
   const render = (provider: string[] = [], account: string[] = []) =>
     act(async () =>
@@ -71,6 +72,7 @@ it("shows distinct accounts together by default and obeys provider/account filte
       "Codex · Personal10%",
       "Claude Code · Work80%",
       "Claude Code · UnusedNo records",
+      "Antigravity · Default accountNo records",
     ]);
     // The legend follows the page's remaining/used switch, as the account rows do.
     prefs.remaining = true;
@@ -79,6 +81,7 @@ it("shows distinct accounts together by default and obeys provider/account filte
       "Codex · Personal90%",
       "Claude Code · Work20%",
       "Claude Code · UnusedNo records",
+      "Antigravity · Default accountNo records",
     ]);
     prefs.remaining = false;
     await render();

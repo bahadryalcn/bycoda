@@ -194,6 +194,7 @@
   "Close": "Đóng",
   "Pull requests": "Pull request",
   "Refresh": "Làm mới",
+  "Refresh models": "Làm mới mô hình",
   "Saving…": "Đang lưu…",
   "New automation": "Tự động hóa mới",
   "No automations yet": "Chưa có tự động hóa",
@@ -15798,6 +15799,8 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Hình nền chat động và hình nền trực tiếp đứng yên khi ứng dụng khác ở phía trước.",
   "Decorative animations are off.": "Hiệu ứng trang trí đã tắt.",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Làm mờ kính phía sau menu, popover, hộp thoại và bảng nổi. 0 là hiển thị đặc.",
+  "Panel and menu opacity": "Độ mờ đục của bảng và menu",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "Mức bề mặt mang màu chủ đề của menu, popover, hộp thoại và bảng nổi che phủ phần phía sau. 100% hiển thị chúng đặc, không làm mờ, nhẹ hơn cho hiệu năng; làm mờ 0 px cũng vậy.",
   "The workspace is switching. Send again in a moment.": "Đang chuyển không gian làm việc. Gửi lại sau giây lát.",
   "Refresh this note before linking it.": "Làm mới ghi chú này trước khi liên kết.",
   "Steers when ready": "Chen hướng dẫn khi sẵn sàng",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "Top {p0}",
   "Back to all days": "Quay lại tất cả các ngày",
   "Search secrets or projects": "Tìm bí mật hoặc dự án",
-  "{p0} secrets": "{p0} bí mật"
+  "{p0} secrets": "{p0} bí mật",
+  "Cite": "Trích dẫn",
+  "Translate": "Dịch"
 }

@@ -133,13 +133,13 @@ bycoda reads your inbox without marking anything as read and sends through your
 SMTP server.
 
 - **Gmail**: choose **Sign in with Google**, select the mailbox in the Google account
-  picker and finish signing in in the browser that
-  opens, then save. The address fills in from the signed-in account. Google sign-in
-  is open to the first 100 users while bycoda's Google app is in testing, and a
-  Workspace administrator can block it. When Google shows an error page instead of
-  returning to bycoda, choose **Use an app password instead** under the sign-in button
-  (also under **Advanced**) and enter a Gmail app password; it needs 2-step
-  verification on your Google account.
+  picker and finish signing in in your default browser. Check the returned mailbox
+  address before saving. If Google says the browser or app may be insecure, cancel
+  the pending sign-in. Use an up-to-date, [supported browser](https://support.google.com/accounts/answer/7675428)
+  with JavaScript enabled and a regular profile without automation or interfering
+  extensions. Restart sign-in from bycoda. A Workspace administrator may restrict access.
+  If your account permits app passwords, **Use an app password instead** is available
+  under the sign-in button and **Advanced**. It requires two-step verification.
 - **Outlook / Hotmail**: temporarily unavailable. Outlook.com no longer accepts IMAP
   passwords, and Microsoft sign-in is not registered yet. Saved Outlook accounts can
   still be edited.
@@ -182,8 +182,12 @@ options.
 **Google.** In Google Cloud, create an OAuth client of type **Desktop app** and add
 the Gmail API. While the consent screen is in **Testing**, only listed test users (up
 to 100) can sign in and their refresh tokens expire after 7 days, so they must sign in
-again weekly. The Gmail scope (`https://mail.google.com/`) is restricted: a public
-release needs Google's app verification and a CASA security assessment.
+again weekly. In [Branding](https://support.google.com/cloud/answer/15549049),
+use a monitored support account or a Google Group you manage and update developer
+contact details separately. Changing the support address does not transfer project
+ownership or verify the app. Public Gmail IMAP/SMTP access requires
+[restricted scope verification](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol)
+for `https://mail.google.com/`. Check security assessment requirements with Google.
 
 **Slack.** Create a Slack app, turn on **PKCE** under OAuth & Permissions, add the
 redirect URL `https://bycoda.codes/oauth/slack/` (a static page that forwards the sign-in code to `http://localhost:47213/callback` on your device) and add these **user token** scopes:
@@ -195,14 +199,17 @@ app so other workspaces can install it.
 
 Open Inbox > **Mail** or **Slack** to read recent conversations. In **Mail**,
 choose **All mail accounts** or a single mailbox above the list. Each scope keeps
-its own search and selected conversation.
+its own search and selected conversation. Mail rows show participants above the
+subject and preview. In the combined list, check the mailbox below the preview
+before opening a message. Replies use that mailbox.
 
 Mail displays formatted content when the message includes it. Embedded images can
-appear in the body. Remote images stay blocked. Open **Plain text** to view the
-text version.
+appear in the body. Remote images stay blocked. When the plain version contains
+different text, open **Plain text** to read it.
 
 Choose **New message** and pick a sending account, or open a conversation to reply
-from its mailbox. The new-message editor has a larger writing area with headings,
+from its mailbox. Check **From** above the reply before sending. Use **Cc · Bcc**
+to add copy recipients. The new-message editor has a larger writing area with headings,
 quotes, underline, strikethrough, undo and redo. Use the editor to format text,
 add links, attach files or insert images in the body. You can add up to 10 files
 or inline images with a combined limit of 10 MiB. Send with **Send** or Ctrl/Cmd+Enter.

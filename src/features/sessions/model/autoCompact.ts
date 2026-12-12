@@ -42,9 +42,15 @@ export function withAutoCompactToggle(model: AgentModel): AgentModel {
   };
 }
 
+/**
+ * Providers whose adapter applies a window to one session only: Codex as a per-thread config
+ * override, Antigravity as the launch environment of its own `agy acp` child.
+ */
+const AUTO_COMPACT_WINDOW_HARNESSES: readonly string[] = ["codex", "antigravity"];
+
 /** Only expose native controls with a session-scoped transport in the adapter. */
 export function withAutoCompactSettings(model: AgentModel): AgentModel {
-  if (model.harness !== "codex") return model;
+  if (!AUTO_COMPACT_WINDOW_HARNESSES.includes(model.harness)) return model;
   const windows = AUTO_COMPACT_WINDOWS.filter(
     (tokens) => !model.contextWindow || tokens <= model.contextWindow,
   );

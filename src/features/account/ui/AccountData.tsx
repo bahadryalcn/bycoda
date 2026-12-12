@@ -11,7 +11,7 @@ import { formatDays, formatDuration } from "../../../shared/i18n/format";
 import { errorText } from "../../../shared/lib/errors";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Group, Row } from "../../../shared/ui/settings";
 import { AnonymousUsageSetting } from "./AnonymousUsageSetting";
 import { ActivitySharingSetting, SharingHistorySetting } from "../../data-sharing";
@@ -148,15 +148,23 @@ export function AccountData() {
         "bycoda never stores your sessions, prompts, code, file names or project names.",
       )}
       feedback={
-        query.isPending ? (
-          <LoadingText>{t("Loading your data summary…")}</LoadingText>
-        ) : query.isError ? (
+        query.isError ? (
           <InlineError retry={{ onRetry: () => query.refetch(), pending: query.isFetching }}>
             {t("Could not load your data summary.")}
           </InlineError>
         ) : undefined
       }
     >
+      {query.isPending ? (
+        <SkeletonList
+          rows={5}
+          lines={1}
+          trailing="text"
+          density="comfortable"
+          label={t("Loading your data summary…")}
+          className="px-4 py-3"
+        />
+      ) : null}
       {summary ? <StoredData summary={summary} /> : null}
       <DataExportRow />
       <AnonymousUsageSetting />

@@ -240,6 +240,9 @@ let abandonFailedOnce = false;
 let runbookMode: "ready" | "ambiguous" | "preclaim" = "ready";
 const runbookTickets = new Map<string, number>();
 let inventoryLoads = 0;
+/** Synthetic metadata writes for Host records, so one-click favorite, group and tag edits show. */
+const machineMetadata = new Map<string, Record<string, unknown>>();
+const organizeTags = [["prod", "web"], ["staging"], [], ["prod", "db"], []];
 const machines = Array.from({ length: params.has("emptyServers") ? 0 : 35 }, (_, index) => ({
   id: `fixture-${index}`,
   environmentId: `environment-${index}`,
@@ -584,12 +587,16 @@ Object.assign(window, {
                   metadata: {
                     tags: [],
                     favorite: false,
-                    ...(params.has("serversRedesign")
+                    ...(params.has("serversRedesign") || params.has("organizeFixture")
                       ? {
                           group: ["Production", "Development", "Infrastructure"][index % 3],
                           colorIndex: [1, 3, 5][index % 3],
                         }
                       : {}),
+                    ...(params.has("organizeFixture")
+                      ? { tags: organizeTags[index % 5], favorite: index % 4 === 0 }
+                      : {}),
+                    ...machineMetadata.get(machine.id),
                   },
                 })),
                 ...sshRecords,
@@ -634,6 +641,10 @@ Object.assign(window, {
       if (command === "server_metadata_update") {
         const record = sshRecords.find((item) => item.id === input.id);
         if (record) record.metadata = { ...record.metadata, ...(input.metadata as object) };
+        else {
+          const id = String(input.id);
+          machineMetadata.set(id, { ...machineMetadata.get(id), ...(input.metadata as object) });
+        }
         return;
       }
       if (command === "ssh_forward_list") return [...forwardStatuses.values()];

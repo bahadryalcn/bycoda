@@ -44,11 +44,7 @@ export function VoiceSettings() {
         setup={setup}
         companion={companion}
       />
-      <Group
-        title={t("Audio devices")}
-        description={t("Voice assistant and dictation share this microphone.")}
-        descriptionVisible
-      >
+      <Group title={t("Audio devices")}>
         <MicrophoneInputSettings />
         {companion ? <AudioOutputSettings /> : null}
       </Group>
@@ -57,7 +53,9 @@ export function VoiceSettings() {
           settings={settings}
           change={change}
           assistantMemoryCount={assistant?.memory.length}
-        />
+        >
+          <VoiceWakeRows settings={settings} change={change} profile={assistant?.profile} />
+        </VoiceConversationStyle>
       ) : null}
       {companion ? (
         <Group title={t("Appearance")}>
@@ -65,18 +63,14 @@ export function VoiceSettings() {
           <VoiceSpeakingFaceRow settings={settings} change={change} />
         </Group>
       ) : null}
-      {companion || revealed === "voice-wake" ? (
+      {!companion && revealed === "voice-wake" ? (
         <Group title={t("Voice activation")}>
-          {companion ? (
-            <VoiceWakeRows settings={settings} change={change} profile={assistant?.profile} />
-          ) : (
-            <Row
-              id="voice-wake"
-              label={t("Wake and sleep phrases")}
-              disabled
-              disabledReason={t("Turn on voice to use wake and sleep phrases.")}
-            />
-          )}
+          <Row
+            id="voice-wake"
+            label={t("Wake and sleep phrases")}
+            disabled
+            disabledReason={t("Turn on voice to use wake and sleep phrases.")}
+          />
         </Group>
       ) : null}
     </div>
@@ -112,7 +106,6 @@ function VoiceAssistantGroup({
         id="voice-companion"
         label={t("Voice assistant")}
         description={t("Talk with your assistant and hear spoken replies.")}
-        descriptionVisible
         modified={!installing && settings.enabled !== DEFAULTS.enabled}
         onReset={() => change({ enabled: DEFAULTS.enabled })}
       >

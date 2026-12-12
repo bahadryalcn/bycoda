@@ -6,7 +6,7 @@ import "../../../src/styles/index.css";
 // Isolated synthetic data and native mocks. No real permissions, credentials or files.
 const query = new URLSearchParams(location.search);
 const surface = query.get("surface") ?? "privacy";
-if (surface === "file-error") {
+if (surface === "file-error" || query.has("fileMode")) {
   mockWindows("main");
   Object.assign(globalThis, { isTauri: true });
 }
@@ -41,6 +41,7 @@ const ids = [
   "full-disk-access",
 ];
 const permissionState = query.get("state") ?? "denied";
+const fileMode = query.get("fileMode") ?? "selected-folders";
 let permissionReads = 0;
 mockIPC(async (command) => {
   if (command === "system_permissions_status") {
@@ -58,9 +59,13 @@ mockIPC(async (command) => {
         state:
           surface === "permissions" && !["microphone", "camera", "notifications"].includes(id)
             ? "not-required"
-            : permissionState === "pending" || permissionState === "manual"
-              ? "denied"
-              : permissionState,
+            : permissionState === "mixed"
+              ? id === "notifications"
+                ? "denied"
+                : "granted"
+              : permissionState === "pending" || permissionState === "manual"
+                ? "denied"
+                : permissionState,
         canRequest: false,
         canOpenSettings: permissionState !== "restricted",
       })),
@@ -68,7 +73,7 @@ mockIPC(async (command) => {
   }
   if (command === "get_file_access_mode") {
     if (surface === "file-error") throw new Error("Synthetic file status failure");
-    return "selected-folders";
+    return fileMode;
   }
   if (command === "get_file_access_recoveries") return [];
   if (

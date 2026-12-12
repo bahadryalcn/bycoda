@@ -160,7 +160,7 @@ function LargeTextFileView({ path, onRetry }: { path: string; onRetry: () => voi
         tone="muted"
         {...surfaceAttributes(
           { frame: "pane", edge: "bottom" },
-          "flex min-h-[var(--ui-control-height-compact)] shrink-0 flex-wrap items-center gap-1 px-2.5",
+          "flex min-h-(--ui-control-height-compact) shrink-0 flex-wrap items-center gap-1 px-2.5",
         )}
       >
         <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
@@ -198,7 +198,7 @@ function LargeTextFileView({ path, onRetry }: { path: string; onRetry: () => voi
           <Button
             size="sm"
             variant="ghost"
-            startIcon={<Folder className="icon-xs" strokeWidth={1.5} />}
+            startIcon={<Folder className="icon-sm" strokeWidth={1.5} />}
             onClick={() => void reveal()}
           >
             {revealLabel()}

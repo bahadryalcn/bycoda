@@ -1609,6 +1609,7 @@
   "Release notes": "Нотатки до релізу",
   "Release notes for this version are not available in this build.": "Нотатки до релізу для цієї версії недоступні в цій збірці.",
   "Refresh": "Оновити",
+  "Refresh models": "Оновити моделі",
   "Saving…": "Збереження…",
   "Filter automations": "Фільтрувати автоматизації",
   "New automation": "Нова автоматизація",
@@ -15784,6 +15785,8 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Анімовані фони чату та живі фони зупиняються, коли інша програма на передньому плані.",
   "Decorative animations are off.": "Декоративні анімації вимкнено.",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Матове розмиття за меню, спливними вікнами, діалогами та плавучими панелями. Значення 0 робить їх суцільними.",
+  "Panel and menu opacity": "Непрозорість панелей і меню",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "Наскільки забарвлена в колір теми поверхня меню, спливних вікон, діалогів і плаваючих панелей закриває те, що під нею. 100% робить їх суцільними без розмиття, що легше для продуктивності; як і розмиття 0 px.",
   "The workspace is switching. Send again in a moment.": "Робочий простір перемикається. Надішліть знову за мить.",
   "Refresh this note before linking it.": "Оновіть цю нотатку, перш ніж додавати посилання на неї.",
   "Steers when ready": "Спрямує, коли буде готово",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "Топ {p0}",
   "Back to all days": "Повернутися до всіх днів",
   "Search secrets or projects": "Пошук секретів або проєктів",
-  "{p0} secrets": "Секретів: {p0}"
+  "{p0} secrets": "Секретів: {p0}",
+  "Cite": "Цитувати",
+  "Translate": "Перекласти"
 }

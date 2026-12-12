@@ -17,6 +17,7 @@ import {
   Maximize2,
   MessageSquarePlus,
   Minimize2,
+  Moon,
   Palette,
   Pause,
   Pencil,
@@ -25,6 +26,7 @@ import {
   Search,
   Smartphone,
   Square,
+  Sun,
 } from "../../../shared/ui/icons";
 import type { DeviceAction, DevicePlatform } from "../types";
 
@@ -163,21 +165,47 @@ export function DeviceRail({
     value: T,
     label: string,
     current: T | undefined,
+    icon?: ReactNode,
   ): DropdownMenuItem => ({
     kind: "item",
     id: `${prefix}:${value}`,
     label,
+    icon,
     selectionRole: "radio",
     checked: current === value,
   });
   const menuItems: Record<Menu, DropdownMenuItem[]> = {
     rotate: [
-      choice("rotate", "portrait", t("Portrait"), applied.rotate),
-      choice("rotate", "landscape", t("Landscape"), applied.rotate),
+      choice(
+        "rotate",
+        "portrait",
+        t("Portrait"),
+        applied.rotate,
+        <Smartphone className="icon-sm" strokeWidth={1.5} aria-hidden />,
+      ),
+      choice(
+        "rotate",
+        "landscape",
+        t("Landscape"),
+        applied.rotate,
+        <Smartphone className="icon-sm -rotate-90" strokeWidth={1.5} aria-hidden />,
+      ),
     ],
     appearance: [
-      choice("appearance", "light", t("Light"), applied.appearance),
-      choice("appearance", "dark", t("Dark"), applied.appearance),
+      choice(
+        "appearance",
+        "light",
+        t("Light"),
+        applied.appearance,
+        <Sun className="icon-sm" strokeWidth={1.5} aria-hidden />,
+      ),
+      choice(
+        "appearance",
+        "dark",
+        t("Dark"),
+        applied.appearance,
+        <Moon className="icon-sm" strokeWidth={1.5} aria-hidden />,
+      ),
     ],
     textSize: [
       choice("textSize", "small", t("Small"), applied.textSize),

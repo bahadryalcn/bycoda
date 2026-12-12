@@ -70,7 +70,7 @@ export function SidebarUpdateFooter({
       <Spinner size="md" className="shrink-0" />
     ) : icon ? (
       <span className="relative grid icon-md shrink-0 place-items-center">
-        <ArrowDownCircle className="icon-md" aria-hidden />
+        <ArrowDownCircle className="icon-md" strokeWidth={1.5} aria-hidden />
         <StatusDot
           tone={snapshot.phase === "error" ? "warning" : "accent"}
           appearance="solid"

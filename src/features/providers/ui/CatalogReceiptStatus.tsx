@@ -86,11 +86,11 @@ export function CatalogRefreshButton({ harness }: { harness: HarnessId }) {
       size="sm"
       variant="ghost"
       iconOnly
-      label={t("Refresh")}
+      label={t("Refresh models")}
       tooltip={
         at
-          ? `${t("Refresh")} · ${t("Last checked: {p0}", { p0: formatDate(at, { dateStyle: "short", timeStyle: "short" }) })}`
-          : t("Refresh")
+          ? `${t("Refresh models")} · ${t("Last checked: {p0}", { p0: formatDate(at, { dateStyle: "short", timeStyle: "short" }) })}`
+          : t("Refresh models")
       }
       loading={receipt?.status === "refreshing"}
       onClick={() => {

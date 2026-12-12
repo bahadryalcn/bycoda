@@ -3,16 +3,15 @@ import { useEffect, type ReactNode, type Ref } from "react";
 import { IS_MAC } from "../../../../platform/tauri/platform";
 import { useStableCallback } from "../../../../shared/hooks/useStableCallback";
 import { t } from "../../../../shared/i18n";
-import { AssistantAvatarMark } from "../../../assistant/public/avatar";
+import { AssistantAvatarMark, hasCustomAssistantAvatar } from "../../../assistant/public/avatar";
 import { Button } from "../../../../shared/ui/Button";
-import { AppWindow } from "../../../../shared/ui/icons";
+import { AppWindow, VoiceRoom } from "../../../../shared/ui/icons";
 import { Portal } from "../../../../shared/ui/Portal";
 import { StatusDot } from "../../../../shared/ui/StatusDot";
 import { keybindingPressed } from "../../../settings/public/settings";
 import { useKeybindingShortcut } from "../../../settings/public/useKeybindingShortcut";
 import type { VoiceVisual } from "../../model/voiceSettings";
 import type { VoiceVisualState } from "../../model/voiceVisualState";
-import { VoiceVisualizer } from "../VoiceVisualizer";
 import type { useVoiceWake } from "../useVoiceWake";
 import styles from "../VoiceCompanion.module.css";
 import { useVoiceLauncherSlot } from "./voiceLauncherSlot";
@@ -83,7 +82,7 @@ export function voiceStatusTone(state: VoiceVisualState) {
  */
 export function VoiceLauncher({
   ref,
-  visual,
+  visual: _visual,
   name,
   avatar,
   state,
@@ -113,6 +112,7 @@ export function VoiceLauncher({
   }, [open]);
   const slot = useVoiceLauncherSlot();
   const compact = slot?.hasAttribute("data-compact") === true;
+  const docked = Boolean(slot);
   const label = returnToWindow
     ? t("Return voice companion to this window")
     : name
@@ -120,18 +120,23 @@ export function VoiceLauncher({
       : t("Voice companion");
   const tone = voiceStatusTone(state);
   const wake = wakeControls?.indicator;
-  const icon = name ? (
+  const showCustomAvatar = Boolean(name && hasCustomAssistantAvatar(avatar));
+  const icon = (
     <span className={styles.launcherAvatar} data-state={state}>
-      <AssistantAvatarMark
-        avatarSize={slot ? "sm" : undefined}
-        className={slot ? undefined : styles.launcherMark}
-        value={avatar}
-        name={name}
-        size="caption"
-        tone="secondary"
-        weight="medium"
-        leading="none"
-      />
+      {showCustomAvatar ? (
+        <AssistantAvatarMark
+          avatarSize={slot ? "sm" : undefined}
+          className={slot ? undefined : styles.launcherMark}
+          value={avatar}
+          name={name}
+          size="caption"
+          tone="secondary"
+          weight="medium"
+          leading="none"
+        />
+      ) : (
+        <VoiceRoom className="icon-md" strokeWidth={1.5} aria-hidden />
+      )}
       {tone && (
         <StatusDot
           className={styles.launcherDot}
@@ -151,30 +156,29 @@ export function VoiceLauncher({
         />
       )}
     </span>
-  ) : (
-    <VoiceVisualizer visual={visual} state="off" small="icon" />
   );
   return (
     <VoiceLauncherFrame>
       <Button
         ref={ref}
-        shape="pill"
+        shape={docked ? undefined : "pill"}
         variant={slot ? "ghost" : "secondary"}
-        iconOnly={compact}
+        size={docked ? "sm" : undefined}
+        iconOnly={docked}
         {...(slot
           ? { className: styles.launcherButton }
           : surfaceAttributes({ variant: "floating", frame: "pane" }, styles.launcherButton))}
         data-docked={slot ? "" : undefined}
         label={label}
         aria-description={wake ? wakeStatusText(wake) : undefined}
-        tooltip={compact || returnToWindow ? label : undefined}
+        tooltip={docked || returnToWindow ? label : undefined}
         shortcut={shortcut}
         tooltipSide={compact ? "right" : "top"}
-        startIcon={compact ? undefined : icon}
-        truncate={Boolean(slot)}
+        startIcon={docked ? undefined : icon}
+        truncate={false}
         onClick={onOpen}
       >
-        {compact ? icon : name || t("Voice")}
+        {docked ? icon : name || t("Voice")}
       </Button>
     </VoiceLauncherFrame>
   );

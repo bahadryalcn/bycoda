@@ -116,6 +116,9 @@ export function seedProvidersFixture() {
     accounts.claude[0].label = "Aleksandra Wiśniewska-Kowalczyk · Araştırma 🧑🏽‍💻";
   }
   if (new URLSearchParams(location.search).has("emptyProvider")) accounts.codex.length = 0;
+  // The CLI's own profile without a chosen name: the Defaults card marks it "Default".
+  if (new URLSearchParams(location.search).has("genericAccount"))
+    accounts.codex[0].label = "Default account";
   if (new URLSearchParams(location.search).has("longNames")) {
     HARNESS_TITLE.codex = "Codex with a very long provider display name";
     accounts.codex[0].label = "Personal account with a very long display name";
@@ -167,6 +170,20 @@ export function seedProvidersFixture() {
         codex: accounts.codex.map((account) => ({ ...account, label: "Studio", kind: undefined })),
       }
     : accounts;
+  if (new URLSearchParams(location.search).has("agyAccounts")) {
+    Object.assign(stored, {
+      antigravity: [
+        { id: "default", provider: "antigravity", label: "Personal Google", kind: "personal" },
+        {
+          id: "account-studio",
+          provider: "antigravity",
+          label: "Studio Google",
+          kind: "work",
+          isDefault: true,
+        },
+      ],
+    });
+  }
   localStorage.setItem("bycoda.providerAccounts.v2", JSON.stringify(stored));
   localStorage.setItem(
     "bycoda.lastModel",

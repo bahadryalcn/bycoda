@@ -28,13 +28,16 @@
   gap: var(--ui-space-1);
   min-inline-size: 0;
 }
-.automation-list-row-part {
-  display: inline-block;
-  max-inline-size: 100%;
-  overflow-wrap: anywhere;
+.automation-list-row-metadata {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
 }
-.automation-list-row-switch {
-  margin-block-start: var(--ui-space-2);
+.automation-list-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  padding-block-start: var(--ui-space-1);
 }
 .automation-workspace {
   container-type: inline-size;

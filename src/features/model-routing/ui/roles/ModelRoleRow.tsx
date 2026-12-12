@@ -5,11 +5,12 @@ import type {
   ModelRoutingRole,
   ModelRoutingTarget,
 } from "../../../../shared/model/host-contracts/model-routing";
+import { Button } from "../../../../shared/ui/Button";
 import { InlineMessage } from "../../../../shared/ui/InlineError";
-import { Select } from "../../../../shared/ui/Select";
+import { SearchableSelect } from "../../../../shared/ui/SearchableSelect";
 import { Switch } from "../../../../shared/ui/Switch";
+import { Row, SettingResetButton } from "../../../../shared/ui/settings";
 import { Text } from "../../../../shared/ui/Text";
-import { Row } from "../../../../shared/ui/settings";
 import { ModelPicker } from "../../../sessions/public/ModelPicker";
 import {
   defaultModelId,
@@ -95,25 +96,43 @@ export function ModelRoleRow({
   // Every job says which model it runs on now, so the order and groups need no explanation.
   const resolved = preview?.data;
   const previewNode =
-    !helper && !preview?.isError && resolved?.ok ? (
-      <Text as="p" size="caption" tone="secondary">
-        <ResolvedRoutingModel target={resolved.target} compact />
-      </Text>
+    !preview?.isError && resolved?.ok ? (
+      <ResolvedRoutingModel target={resolved.target} compact />
     ) : preview ? (
       <ModelRolePreview preview={preview} helper={helper} />
     ) : null;
+  const modified = !disabled && (helper ? !automatic : value !== "order");
+  const selectedOption = options.find((option) => option.value === value);
+  const nonDefaultChoice = value !== "order";
+  // A job's default is any model in order; a helper's default is its Automatic selection.
+  const reset = () => onChange(helper ? undefined : { kind: "order" });
   return (
     <Row
-      label={label}
-      // Under the title, so the reset icon stays beside the title instead of after the preview.
-      scope={previewNode}
+      density="compact"
+      // Keep the resolved model visible below the job name when columns get narrow.
+      label={
+        <span className="flex min-w-0 items-center gap-x-4 @max-[47rem]/settings-row:flex-col @max-[47rem]/settings-row:items-start">
+          <span className="flex w-44 max-w-full shrink-0 items-center gap-1.5 @max-[47rem]/settings-row:w-auto">
+            <span className="min-w-0">{label}</span>
+            {modified ? <SettingResetButton onReset={reset} disabled={disabled} /> : null}
+          </span>
+          {previewNode ? (
+            <Text
+              as="span"
+              size="caption"
+              tone="secondary"
+              truncate
+              className="min-w-0 max-w-full flex-1 @max-[47rem]/settings-row:flex-none"
+            >
+              {previewNode}
+            </Text>
+          ) : null}
+        </span>
+      }
       disabled={disabled}
       disabledReason={t("Wait for the current save to finish.")}
-      // A job's default is any model in order; a helper's default is its Automatic selection.
-      modified={!disabled && (helper ? !automatic : value !== "order")}
-      onReset={() => onChange(helper ? undefined : { kind: "order" })}
-      // A fixed model needs its picker beside the choice; a helper fits its choice and switch.
-      controlWidth={choice?.kind === "fixed" ? "fill" : helper ? "wide" : undefined}
+      // A fixed model needs its picker beside the choice; quiet chip triggers stay compact otherwise.
+      controlWidth={choice?.kind === "fixed" ? "fill" : "default"}
       feedback={
         choice?.kind === "fixed" ? (
           <InlineMessage tone="warning">
@@ -124,27 +143,45 @@ export function ModelRoleRow({
         ) : null
       }
     >
-      <div className="flex min-w-0 w-full flex-wrap items-center justify-end gap-2">
+      <div
+        className={`flex min-w-0 max-w-full flex-wrap items-center justify-end gap-3 ${choice?.kind === "fixed" ? "w-136" : "w-full"}`}
+      >
         {automatic ? null : (
-          <div className="w-56 max-w-full shrink-0">
-            <Select
-              label={t("Model for {p0}", { p0: label })}
-              hideLabel
-              value={value}
-              disabled={disabled}
-              options={options}
-              onValueChange={(next) => {
-                if (next === value) return;
-                if (next.startsWith(POOL_PREFIX))
-                  onChange({
-                    kind: "pool",
-                    poolId: next.slice(POOL_PREFIX.length),
-                  });
-                else if (next === "fixed") onChange({ kind: "fixed", target: fixedTarget() });
-                else onChange({ kind: "order" });
-              }}
-            />
-          </div>
+          <SearchableSelect
+            label={t("Model for {p0}", { p0: label })}
+            hideLabel
+            searchable={options.length > 8}
+            align="end"
+            menuMinWidth={200}
+            value={value}
+            disabled={disabled}
+            options={options}
+            onChange={(next) => {
+              if (next === value) return;
+              if (next.startsWith(POOL_PREFIX))
+                onChange({
+                  kind: "pool",
+                  poolId: next.slice(POOL_PREFIX.length),
+                });
+              else if (next === "fixed") onChange({ kind: "fixed", target: fixedTarget() });
+              else onChange({ kind: "order" });
+            }}
+            renderTrigger={({ props, open, selectedLabel }) => (
+              <Button
+                {...props}
+                variant="chip"
+                size="sm"
+                motion="none"
+                expanded={open}
+                selected={open || nonDefaultChoice}
+                className="min-w-0 max-w-52"
+              >
+                <Text size="inherit" tone="inherit" leading="inherit" truncate>
+                  {selectedLabel ?? selectedOption?.label ?? value}
+                </Text>
+              </Button>
+            )}
+          />
         )}
         {choice?.kind === "fixed" ? (
           <div className="min-w-0 flex-1 basis-52">
@@ -194,7 +231,6 @@ export function ModelRoleRow({
         ) : null}
         {helper ? (
           <Switch
-            label={t("Automatic")}
             aria-label={t("Automatic model for {p0}", { p0: label })}
             checked={automatic}
             compact

@@ -173,8 +173,7 @@ function dimensionKey(sample: UsageSample, dimension: UsageDimension): string {
   if (dimension === "actorKind") return sample.actorKind ?? "main";
   return sample[dimension];
 }
-/** Sessions active inside the window; the ledger is read from the previous window's start for the comparison. */
-// shortcut: a session overlapping the window edge keeps its whole-window totals; upgrade with a per-window session query.
+/** Guard against cached session rows from the previous window during a refresh. */
 const sessionsInWindow = (sessions: readonly UsageLedgerSessionRow[], window: UsageWindow) =>
   sessions.filter((row) => row.lastActivityAt >= window.start && row.startedAt < window.end);
 /** Keeps the tree roots whose own session or any subagent matches the search. */
@@ -258,12 +257,20 @@ function viewForSetting(revealed: string | null, fallback: string) {
 }
 
 export function UsageOverview({
+  activeTime,
+  activeProviders = [],
+  hiddenProviders = [],
+  extraQuotas = [],
   refresh = 0,
   limits,
   limitsOnly = false,
   onRefresh,
 }: {
   refresh?: number;
+  activeTime?: ReactNode;
+  activeProviders?: readonly string[];
+  hiddenProviders?: readonly string[];
+  extraQuotas?: readonly import("./UsagePage").ExtraQuota[];
   /** Page-level reload; the toolbar refresh calls it on every tab. Without it the page reloads its own usage. */
   onRefresh?: () => void;
   limits?: (filters: UsageFilters) => ReactNode;
@@ -295,7 +302,7 @@ export function UsageOverview({
     if (preset !== "custom") setInterval(presetWindow(preset, Date.now()));
   }
   const [filters, setFilters] = useState<UsageFilters>(emptyUsageFilters);
-  const [metric, setMetric] = useState<UsageMetric>("cost");
+  const [selectedMetric, setMetric] = useState<UsageMetric | null>(null);
   const [overviewDimension, setOverviewDimension] = useState<UsageDimension>("provider");
   const [projectDimension, setProjectDimension] = useState<UsageDimension>("project");
   const dimension = view === "projects" ? projectDimension : overviewDimension;
@@ -343,84 +350,104 @@ export function UsageOverview({
   const accounts = useMemo(() => PROVIDER_ACCOUNT_PROVIDERS.flatMap(providerAccounts), [version]);
   const quotaHistory = useRateLimitHistory(view === "limits" && preset === "all");
   const pricing = useMemo(() => createUsagePricing(prices?.models), [prices]);
-  const since = preset === "all" ? 0 : Math.max(0, previousUsageWindow(interval).start);
-  const queryKey = `${since}:${interval.end}:${reload}:${refresh}:${version}`;
+  const includeSessions = view === "projects";
+  // Only summary charts compare periods. Project totals must exclude earlier turns.
+  const since =
+    preset === "all"
+      ? 0
+      : includeSessions
+        ? interval.start
+        : Math.max(0, previousUsageWindow(interval).start);
+  const analyticsVisible = !limitsOnly && view !== "limits";
+  const queryKey = `${since}:${interval.end}:${reload}:${refresh}:${version}:${includeSessions}`;
   const machineUsage = useMachineUsage(
     since,
     `${interval.end}:${reload}:${refresh}`,
-    !limitsOnly && view !== "limits",
+    analyticsVisible,
     interval.end,
+    includeSessions,
   );
   const otherMachines = machineUsage.machines;
   const localReady =
     load.reportsKey === queryKey && load.turnsKey === queryKey && load.ledgerKey === queryKey;
   const ledger = validLedger(load.ledger);
-  const refreshing = !limitsOnly && (!localReady || machineUsage.loading);
+  const refreshing = analyticsVisible && (!localReady || machineUsage.loading);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- synchronizes external account reports with the selected interval and ignores superseded results
   useEffect(() => {
-    if (limitsOnly) return;
+    if (!analyticsVisible) return;
     let cancelled = false;
-    const sources = loadUsageSources(accounts, since, interval.end);
-    void sources.prices.then((nextPrices) => {
-      if (!cancelled) setLoad((previous) => ({ ...previous, prices: nextPrices }));
-    });
-    void sources.reports.then((reports) => {
+    // StrictMode cleans up the first mount synchronously. Skip superseded reads before sending RPCs.
+    queueMicrotask(() => {
       if (cancelled) return;
-      const failed = reports.filter((r) => r.failed).length;
-      setLoad((previousLoad) => ({
-        ...previousLoad,
-        queryKey: previousLoad.turnsKey === queryKey ? queryKey : previousLoad.queryKey,
-        reportsKey: queryKey,
-        usage: reports.map(({ account, rows, failed: unavailable }) => ({
-          account,
-          rows: unavailable
-            ? (previousLoad.usage.find(
-                (r) => r.account.id === account.id && r.account.provider === account.provider,
-              )?.rows ?? [])
-            : rows,
-        })),
-        failed,
-        reportsStale: reports.some(
-          ({ account, failed }) =>
-            failed &&
-            previousLoad.usage.some(
-              (report) =>
-                report.account.id === account.id &&
-                report.account.provider === account.provider &&
-                report.rows.length > 0,
-            ),
-        ),
-        refreshedAt: previousLoad.turnsKey === queryKey ? Date.now() : previousLoad.refreshedAt,
-        error:
-          accounts.length > 0 && failed === accounts.length
-            ? "Usage could not be read for the selected accounts. Reload usage to try again."
-            : null,
-      }));
-    });
-    void sources.turns.then((turns) => {
-      if (cancelled) return;
-      setLoad((previous) => ({
-        ...previous,
-        queryKey: previous.reportsKey === queryKey ? queryKey : previous.queryKey,
-        turnsKey: queryKey,
-        turns: turns ?? previous.turns,
-        turnsFailed: turns === null,
-        turnsStale: turns === null && previous.turns !== null,
-        refreshedAt: previous.reportsKey === queryKey ? Date.now() : previous.refreshedAt,
-      }));
-    });
-    void sources.ledger.then((nextLedger) => {
-      if (cancelled) return;
-      setLoad((previous) => ({
-        ...previous,
-        ledger: validLedger(nextLedger),
-        ledgerKey: queryKey,
-      }));
+      const sources = loadUsageSources(accounts, since, interval.end, {
+        includeSessions,
+        preview: (snapshot) => {
+          if (cancelled) return false;
+          setLoad((previous) => ({ ...previous, ledger: snapshot, ledgerKey: queryKey }));
+          return true;
+        },
+      });
+      void sources.prices.then((nextPrices) => {
+        if (!cancelled) setLoad((previous) => ({ ...previous, prices: nextPrices }));
+      });
+      void sources.reports.then((reports) => {
+        if (cancelled) return;
+        const failed = reports.filter((r) => r.failed).length;
+        setLoad((previousLoad) => ({
+          ...previousLoad,
+          queryKey: previousLoad.turnsKey === queryKey ? queryKey : previousLoad.queryKey,
+          reportsKey: queryKey,
+          usage: reports.map(({ account, rows, failed: unavailable }) => ({
+            account,
+            rows: unavailable
+              ? (previousLoad.usage.find(
+                  (r) => r.account.id === account.id && r.account.provider === account.provider,
+                )?.rows ?? [])
+              : rows,
+          })),
+          failed,
+          reportsStale: reports.some(
+            ({ account, failed }) =>
+              failed &&
+              previousLoad.usage.some(
+                (report) =>
+                  report.account.id === account.id &&
+                  report.account.provider === account.provider &&
+                  report.rows.length > 0,
+              ),
+          ),
+          refreshedAt: previousLoad.turnsKey === queryKey ? Date.now() : previousLoad.refreshedAt,
+          error:
+            accounts.length > 0 && failed === accounts.length
+              ? "Usage could not be read for the selected accounts. Reload usage to try again."
+              : null,
+        }));
+      });
+      void sources.turns.then((turns) => {
+        if (cancelled) return;
+        setLoad((previous) => ({
+          ...previous,
+          queryKey: previous.reportsKey === queryKey ? queryKey : previous.queryKey,
+          turnsKey: queryKey,
+          turns: turns ?? previous.turns,
+          turnsFailed: turns === null,
+          turnsStale: turns === null && previous.turns !== null,
+          refreshedAt: previous.reportsKey === queryKey ? Date.now() : previous.refreshedAt,
+        }));
+      });
+      void sources.ledger.then((nextLedger) => {
+        if (cancelled) return;
+        setLoad((previous) => ({
+          ...previous,
+          ledger: validLedger(nextLedger),
+          ledgerKey: queryKey,
+        }));
+      });
     });
     return () => {
       cancelled = true;
     };
-  }, [accounts, since, interval.end, queryKey, limitsOnly]);
+  }, [accounts, since, interval.end, queryKey, analyticsVisible, includeSessions]);
   const lock = useLockSnapshot();
   const [groupRevision, setGroupRevision] = useState(0);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens for external project path changes to refresh usage grouping
@@ -557,6 +584,20 @@ export function UsageOverview({
     return [...localFallback, ...fromLedgers];
   }, [ledger, machineUsage.ledgerResults, sessions, window, lock, filters, pricing, groupFor]);
   const chartSamples = useMemo(() => [...filtered, ...runtime], [filtered, runtime]);
+  // Prefer the metric covering the most providers until the user chooses one.
+  const metric = useMemo<UsageMetric>(() => {
+    if (selectedMetric) return selectedMetric;
+    const priced = new Set<string>();
+    const metered = new Set<string>();
+    const timed = new Set<string>();
+    for (const sample of chartSamples) {
+      if (sample.cost > 0) priced.add(sample.provider);
+      if (sample.tokens > 0) metered.add(sample.provider);
+      if (sample.duration > 0) timed.add(sample.provider);
+    }
+    if (timed.size > Math.max(priced.size, metered.size)) return "duration";
+    return metered.size > priced.size ? "tokens" : "cost";
+  }, [selectedMetric, chartSamples]);
   const actualResolution = effectiveResolution(window, resolution);
   const chart = useMemo(
     () => usageBuckets(chartSamples, window, actualResolution, dimension, metric),
@@ -573,10 +614,6 @@ export function UsageOverview({
     () => usageBreakdown(chartSamples, "provider", metric),
     [chartSamples, metric],
   );
-  const projects = useMemo(
-    () => usageBreakdown(chartSamples, "project", metric),
-    [chartSamples, metric],
-  );
   const models = useMemo(
     () =>
       usageBreakdown(chartSamples, "model", metric).map((row) => ({
@@ -591,10 +628,6 @@ export function UsageOverview({
   );
   const providerColors = useMemo(
     () => usageColorMap(accounts, chartSamples, "provider"),
-    [accounts, chartSamples],
-  );
-  const projectColors = useMemo(
-    () => usageColorMap(accounts, chartSamples, "project"),
     [accounts, chartSamples],
   );
   const modelColors = useMemo(
@@ -636,43 +669,35 @@ export function UsageOverview({
       account: new Map(view === "limits" ? undefined : baseOptions.account),
     };
     for (const account of accounts) {
-      if (view === "limits" && account.provider !== "codex" && account.provider !== "claude")
-        continue;
+      if (hiddenProviders.includes(account.provider)) continue;
+      if (view === "limits" && account.provider === "grok") continue;
       result.provider.set(account.provider, usageProviderLabel(account.provider));
       result.account.set(
         `${account.provider}:${account.id}`,
         `${usageProviderLabel(account.provider)} · ${accountDisplayLabel(account, accounts)}`,
       );
     }
-    if (view === "limits") {
+    if (view !== "limits") {
+      for (const id of activeProviders) result.provider.set(id, usageProviderLabel(id));
+    }
+    for (const extra of extraQuotas) {
+      result.provider.set(extra.provider, usageProviderLabel(extra.provider));
+      if (view === "limits")
+        result.account.set(
+          `${extra.provider}:${extra.id}`,
+          `${usageProviderLabel(extra.provider)} · ${extra.label}`,
+        );
+    }
+    if (view === "limits" && !hiddenProviders.includes("grok")) {
       result.provider.set("grok", usageProviderLabel("grok"));
       result.account.set("grok:default", usageProviderLabel("grok"));
-      result.provider.set("antigravity", usageProviderLabel("antigravity"));
-      result.account.set("antigravity:default", usageProviderLabel("antigravity"));
     }
     return result;
-  }, [baseOptions, accounts, view]);
+  }, [baseOptions, accounts, view, activeProviders, hiddenProviders, extraQuotas]);
   const quotaFilters = {
     ...emptyUsageFilters(),
-    provider: filters.provider.filter(
-      (provider) =>
-        provider === "grok" ||
-        provider === "antigravity" ||
-        accounts.some(
-          (account) =>
-            account.provider === provider && (provider === "codex" || provider === "claude"),
-        ),
-    ),
-    account: filters.account.filter(
-      (key) =>
-        key === "grok:default" ||
-        key === "antigravity:default" ||
-        accounts.some(
-          (account) =>
-            `${account.provider}:${account.id}` === key &&
-            (account.provider === "codex" || account.provider === "claude"),
-        ),
-    ),
+    provider: filters.provider.filter((provider) => options.provider.has(provider)),
+    account: filters.account.filter((key) => options.account.has(key)),
   };
   const effectiveFilters = view === "limits" ? quotaFilters : filters;
   const filterKeys: (keyof UsageFilters)[] =
@@ -806,7 +831,9 @@ export function UsageOverview({
   const partial =
     !unavailable &&
     (ledger
-      ? ledger.coverage.truncatedRollups || ledger.coverage.truncatedSessions
+      ? ledger.coverage.truncatedRollups ||
+        (includeSessions && ledger.coverage.truncatedSessions) ||
+        (localReady && !!ledger.coverage.refreshing)
       : load.failed > 0 || load.turnsFailed || !!load.turns?.truncated);
   const hasFilteredData = filtered.length > 0 || runtime.length > 0;
   const hasMeteredSamples = filtered.some((s) => s.source === "logs");
@@ -880,6 +907,65 @@ export function UsageOverview({
       </Button>
     );
   };
+  const chartControls = (
+    <div
+      role="group"
+      aria-label={t("Chart options")}
+      className="usage-controls usage-chart-options"
+    >
+      {view !== "overview" && (
+        <Select
+          hideLabel
+          controlWidth="compact"
+          label={t("Chart metric")}
+          value={metric}
+          onValueChange={(v) => setMetric(v as UsageMetric)}
+          options={metricKeys.map((value) => ({
+            value,
+            label: metricName(value),
+          }))}
+        />
+      )}
+      {view !== "time" && (
+        <Select
+          hideLabel
+          controlWidth="compact"
+          label={t("Group by")}
+          value={dimension}
+          onValueChange={(v) => setDimension(v as UsageDimension)}
+          options={(
+            [
+              "provider",
+              "account",
+              "accountKind",
+              "actorKind",
+              "model",
+              "project",
+              ...(otherMachines.length ? (["machine"] as const) : []),
+            ] as const
+          ).map((value) => ({
+            value,
+            label: names[value],
+          }))}
+        />
+      )}
+      {view === "overview" && (
+        <Select
+          hideLabel
+          controlWidth="compact"
+          label={t("Resolution")}
+          value={resolution}
+          onValueChange={(v) => setResolution(v as UsageResolution)}
+          options={[
+            { value: "15m", label: t("15 minutes") },
+            { value: "hour", label: t("Hourly") },
+            { value: "day", label: t("Daily") },
+            { value: "week", label: t("Weekly") },
+          ]}
+        />
+      )}
+    </div>
+  );
   return (
     <section
       id="setting-cost-overview"
@@ -998,6 +1084,20 @@ export function UsageOverview({
           <div className="usage-band-scope">
             <InfoPopover label={t("Data sources and coverage")}>
               <p>{limitsOnly ? t("This machine") : t("This machine · Local session logs")}</p>
+              {analyticsVisible && showAnalytics && !isEmptyPeriod && (
+                <UsageDataNotes
+                  unpriced={unpriced}
+                  pricedCoverage={
+                    totals.tokens ? formatUsagePercent((pricedTokens / totals.tokens) * 100) : "—"
+                  }
+                  pricesUnavailable={prices === null}
+                  sessionDurationUnavailable={durationUnavailable}
+                  showTurnCount={!ledger}
+                  timedTurns={sessions.reduce((n, s) => n + s.timedTurns, 0)}
+                  turns={sessions.reduce((n, s) => n + s.turns, 0)}
+                  truncated={Boolean(load.turns?.truncated)}
+                />
+              )}
               {view !== "limits" && otherMachines.length > 0 ? (
                 <p>
                   {t("Other machines · Provider logs read through their Host: {p0}", {
@@ -1031,6 +1131,7 @@ export function UsageOverview({
           </div>
         </div>
       </div>
+      {view === "overview" && activeTime}
       {showActiveBar && (
         <div role="region" aria-label={t("Filters")} className="usage-filter-chips">
           {preset === "custom" && (
@@ -1206,9 +1307,14 @@ export function UsageOverview({
             (stale
               ? t("Previous usage remains visible. Some sources could not be refreshed.")
               : t("Some account logs could not be read. Totals are partial."))}
-          {ledger && (ledger.coverage.truncatedRollups || ledger.coverage.truncatedSessions) && (
-            <p>{t("Usage is limited to its newest records. Select a shorter interval.")}</p>
-          )}
+          {ledger?.coverage.refreshing &&
+            localReady &&
+            t("Previous usage remains visible. Some sources could not be refreshed.")}
+          {ledger &&
+            (ledger.coverage.truncatedRollups ||
+              (includeSessions && ledger.coverage.truncatedSessions)) && (
+              <p>{t("Usage is limited to its newest records. Select a shorter interval.")}</p>
+            )}
           {!ledger && load.turnsFailed && (
             <p>
               {t(
@@ -1324,70 +1430,11 @@ export function UsageOverview({
               )}
             </Text>
           )}
-          {!isEmptyPeriod && !limitsOnly && view !== "limits" && view !== "projects" && (
-            <div
-              role="group"
-              aria-label={t("Chart options")}
-              className="usage-controls usage-chart-options"
-            >
-              {/* The metric tiles choose the metric on Overview; Time analysis chooses it here. */}
-              {view !== "overview" && (
-                <Select
-                  hideLabel
-                  controlWidth="compact"
-                  label={t("Chart metric")}
-                  value={metric}
-                  onValueChange={(v) => setMetric(v as UsageMetric)}
-                  options={metricKeys.map((value) => ({
-                    value,
-                    label: metricName(value),
-                  }))}
-                />
-              )}
-              {view === "overview" && (
-                <>
-                  <Select
-                    hideLabel
-                    controlWidth="compact"
-                    label={t("Group by")}
-                    value={dimension}
-                    onValueChange={(v) => setDimension(v as UsageDimension)}
-                    options={(
-                      [
-                        "provider",
-                        "account",
-                        "accountKind",
-                        "actorKind",
-                        "model",
-                        "project",
-                        ...(otherMachines.length ? (["machine"] as const) : []),
-                      ] as const
-                    ).map((value) => ({
-                      value,
-                      label: names[value],
-                    }))}
-                  />
-                  <Select
-                    hideLabel
-                    controlWidth="compact"
-                    label={t("Resolution")}
-                    value={resolution}
-                    onValueChange={(v) => setResolution(v as UsageResolution)}
-                    options={[
-                      { value: "15m", label: t("15 minutes") },
-                      { value: "hour", label: t("Hourly") },
-                      { value: "day", label: t("Daily") },
-                      { value: "week", label: t("Weekly") },
-                    ]}
-                  />
-                </>
-              )}
-            </div>
-          )}
           {!isEmptyPeriod && view === "overview" && !metricUnavailable && (
             <>
               <div className="usage-overview-main">
                 <UsageTrend
+                  controls={chartControls}
                   {...chart}
                   metric={metric}
                   resolution={actualResolution}
@@ -1407,16 +1454,6 @@ export function UsageOverview({
               </div>
               <div className="usage-analysis-grid">
                 <Contribution
-                  title={t("Leading projects")}
-                  rows={projects}
-                  metric={metric}
-                  colors={projectColors}
-                  onSelect={(value) => {
-                    chooseFilter("project", value);
-                    setView("projects");
-                  }}
-                />
-                <Contribution
                   title={t("By model")}
                   rows={models}
                   metric={metric}
@@ -1428,6 +1465,7 @@ export function UsageOverview({
           )}
           {!isEmptyPeriod && view === "time" && !metricUnavailable && (
             <TimeDistribution
+              controls={chartControls}
               samples={chartSamples}
               metric={metric}
               window={window}
@@ -1443,44 +1481,7 @@ export function UsageOverview({
                 id="setting-provider-usage"
                 data-setting-id="provider-usage"
               >
-                <div
-                  role="group"
-                  aria-label={t("Chart options")}
-                  className="usage-controls usage-chart-options"
-                >
-                  <Select
-                    hideLabel
-                    controlWidth="compact"
-                    label={t("Chart metric")}
-                    value={metric}
-                    onValueChange={(v) => setMetric(v as UsageMetric)}
-                    options={metricKeys.map((value) => ({
-                      value,
-                      label: metricName(value),
-                    }))}
-                  />
-                  <Select
-                    hideLabel
-                    controlWidth="compact"
-                    label={t("Group by")}
-                    value={dimension}
-                    onValueChange={(v) => setDimension(v as UsageDimension)}
-                    options={(
-                      [
-                        "provider",
-                        "account",
-                        "accountKind",
-                        "actorKind",
-                        "model",
-                        "project",
-                        ...(otherMachines.length ? (["machine"] as const) : []),
-                      ] as const
-                    ).map((value) => ({
-                      value,
-                      label: names[value],
-                    }))}
-                  />
-                </div>
+                {chartControls}
                 <div className="usage-controls usage-search-actions">
                   <SearchInput
                     appearance="field"
@@ -1538,26 +1539,18 @@ export function UsageOverview({
               />
             </>
           )}
-          {isEmptyPeriod ? null : (
-            <UsageDataNotes
-              unpriced={unpriced}
-              pricedCoverage={
-                totals.tokens ? formatUsagePercent((pricedTokens / totals.tokens) * 100) : "—"
-              }
-              pricesUnavailable={prices === null}
-              sessionDurationUnavailable={durationUnavailable}
-              timedTurns={sessions.reduce((n, s) => n + s.timedTurns, 0)}
-              turns={sessions.reduce((n, s) => n + s.turns, 0)}
-              truncated={Boolean(load.turns?.truncated)}
-            />
-          )}
         </>
       )}
       {limits && limitsVisited && (
         <Activity mode={view === "limits" ? "visible" : "hidden"}>
           <div hidden={view !== "limits"} className="usage-limits-view">
             {limits(quotaFilters)}
-            <QuotaHistory window={window} filters={quotaFilters} accounts={accounts} />
+            <QuotaHistory
+              window={window}
+              filters={quotaFilters}
+              accounts={accounts.filter((a) => !hiddenProviders.includes(a.provider))}
+              extra={extraQuotas}
+            />
           </div>
         </Activity>
       )}

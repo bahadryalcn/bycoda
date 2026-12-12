@@ -2,11 +2,11 @@ import { errorText } from "../../../shared/lib/errors";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { Text } from "../../../shared/ui/Text";
 import { LiveText } from "../../../shared/ui/LiveText";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { X } from "../../../shared/ui/icons";
 import type { CommitGenerationResult } from "../model/gitPanelState";
@@ -19,7 +19,7 @@ import { isDivergedPull } from "../model/commitActions";
 
 export function GitLoading({ text }: { text: string }) {
   useLocale();
-  return <LoadingText inset="row">{text}</LoadingText>;
+  return <Skeleton label={text} lines={3} className="px-3 py-2" />;
 }
 
 export function GitCommitGenerationNotice({
@@ -27,31 +27,91 @@ export function GitCommitGenerationNotice({
   onUse,
   onDismiss,
   disabled,
+  tools,
+  onRetry,
 }: {
   result: CommitGenerationResult;
   onUse: () => void;
   onDismiss: () => void;
   disabled?: boolean;
+  tools?: ReactNode;
+  onRetry?: () => void;
 }) {
   useLocale();
+  if (result.error) {
+    return (
+      <div className="flex min-w-0 items-center gap-1 pe-1.5">
+        <div className="min-w-0 flex-1">
+          <GitFeedback
+            title={t("Couldn’t generate commit message")}
+            detail={result.error}
+            onRetry={onRetry}
+            onDismiss={onDismiss}
+          />
+        </div>
+        {tools}
+      </div>
+    );
+  }
+  // Format only the preview. Applying it keeps the original commit message intact.
+  const [subject, ...lines] = result.suggestion?.trim().split(/\r?\n/) ?? [];
+  const body = lines.map((line) => line.trim()).filter(Boolean);
+  const bullet = /^[-*•]\s+/;
   return (
-    <div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
-      <InlineMessage tone="warning" className="me-auto flex-1 self-center">
-        {result.changesUpdated ? t("Changes updated. Review the message.") : t("AI message ready.")}
-      </InlineMessage>
-      {result.suggestion && (
-        <Button
-          size="xs"
-          onClick={onUse}
-          disabled={disabled}
-          disabledReason={disabled ? t("Wait for the current operation to finish") : undefined}
-        >
-          {t("Use AI message")}
+    <div className="flex min-w-0 flex-col gap-1 px-1.5 py-1">
+      <div className="flex w-full items-center gap-1">
+        {result.changesUpdated ? (
+          <InlineMessage tone="warning" className="min-w-0 flex-1">
+            {t("Changes updated. Review the message.")}
+          </InlineMessage>
+        ) : (
+          <LiveText
+            text={subject}
+            size="secondary"
+            weight="medium"
+            className="min-w-0 flex-1 ps-1 wrap-anywhere"
+          />
+        )}
+        <Button variant="ghost" size="xs" iconOnly label={t("Dismiss notice")} onClick={onDismiss}>
+          <X className="icon-sm" strokeWidth={1.5} />
         </Button>
-      )}
-      <Button size="xs" iconOnly label={t("Dismiss notice")} onClick={onDismiss}>
-        <X className="icon-sm" />
-      </Button>
+      </div>
+      {result.changesUpdated && subject ? (
+        <Text size="secondary" weight="medium" className="px-1 wrap-anywhere">
+          {subject}
+        </Text>
+      ) : null}
+      {body.length > 0 && body.every((line) => bullet.test(line)) ? (
+        <Text as="ul" size="caption" tone="secondary" className="list-disc ps-5 pe-1 wrap-anywhere">
+          {body.map((line, index) => (
+            <li key={index}>{line.replace(bullet, "")}</li>
+          ))}
+        </Text>
+      ) : body.length > 0 ? (
+        <Text
+          as="div"
+          size="caption"
+          tone="secondary"
+          className="px-1 whitespace-pre-line wrap-anywhere"
+        >
+          {body.join("\n")}
+        </Text>
+      ) : null}
+      {result.suggestion || tools ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
+          {result.suggestion && (
+            <Button
+              size="xs"
+              onClick={onUse}
+              disabled={disabled}
+              disabledReason={disabled ? t("Wait for the current operation to finish") : undefined}
+            >
+              {t("Use AI message")}
+            </Button>
+          )}
+          {tools}
+        </div>
+      ) : null}
     </div>
   );
 }

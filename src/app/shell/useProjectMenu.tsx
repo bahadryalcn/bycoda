@@ -12,21 +12,25 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStableCallback } from "../../shared/hooks/useStableCallback";
 import { useMenuError } from "./useMenuError";
 import {
+  ArrowDown,
   ArrowDownCircle,
   ArrowUp,
   BellOff,
   CheckList,
-  ChevronDown,
+  ChevronsUpDown,
   ExternalLink,
   EyeOff,
+  Folder,
   FolderOpen,
   FolderPlus,
+  FolderTree,
   GitBranch,
   ImagePlus,
   Lock,
   LockOpen,
   Link2,
   RefreshCw,
+  Shield,
   SplitSquare,
   Ungroup,
   Trash2,
@@ -619,18 +623,20 @@ export function useProjectMenu({
                 {
                   id: "reorder-project",
                   label: t("Reorder"),
-                  icon: ArrowUp,
+                  icon: ChevronsUpDown,
                   submenu: [
                     {
                       kind: "item" as const,
                       id: "move-project-up",
                       label: t("Move up"),
+                      icon: <ArrowUp className="icon-sm" strokeWidth={1.5} />,
                       disabled: !projectMenu.move.up,
                     },
                     {
                       kind: "item" as const,
                       id: "move-project-down",
                       label: t("Move down"),
+                      icon: <ArrowDown className="icon-sm" strokeWidth={1.5} />,
                       disabled: !projectMenu.move.down,
                     },
                   ],
@@ -763,7 +769,7 @@ export function useProjectMenu({
         get label() {
           return t("Move down");
         },
-        icon: ChevronDown,
+        icon: ArrowDown,
         disabled: groupIndex >= groupIds.length - 1,
       },
       {
@@ -934,18 +940,21 @@ export function useProjectMenu({
                   {
                     id: "workspace-parent",
                     label: t("Move to group"),
-                    icon: FolderPlus,
+                    value: workspaceDestinations.find((item) => item.id === parentId)?.name,
+                    icon: FolderTree,
                     submenu: [
                       {
                         kind: "item" as const,
                         id: "workspace-parent:new",
                         label: t("New group…"),
+                        icon: <FolderPlus className="icon-sm" strokeWidth={1.5} />,
                       },
                       { kind: "sep" as const },
                       ...workspaceDestinations.map((item) => ({
                         kind: "item" as const,
                         id: `workspace-parent:${item.id}`,
                         label: item.name,
+                        icon: <Folder className="icon-sm" strokeWidth={1.5} />,
                         checked: item.id === parentId,
                       })),
                     ],
@@ -970,10 +979,13 @@ export function useProjectMenu({
             ...groupItems.filter((item) => item.id === "fetch-all"),
           ],
           [
-            branch("order", t("Reorder group"), ArrowUp, moveItems),
+            branch("order", t("Reorder group"), ChevronsUpDown, moveItems),
             groupKindItem(group),
             ...lockItems.filter((item) => item.id === "lock-group" || item.id === "unlock-group"),
-            branch("privacy", t("Group privacy"), Lock, privacyItems),
+            {
+              ...branch("privacy", t("Group privacy"), Shield, privacyItems),
+              value: locked ? t("Locked") : group.lockable ? t("Unlocked") : undefined,
+            },
           ],
           !locked ? [{ ...branch("delete", t("Delete"), Trash2, deleteItems), danger: true }] : [],
         ])}

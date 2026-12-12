@@ -21,7 +21,7 @@ export function ServerIdentity({ accent, kind }: { accent?: string; kind?: "host
       )}
       style={{ "--surface-user-color": accent } as CSSProperties}
     >
-      <Glyph aria-hidden className="icon-md" />
+      <Glyph aria-hidden className="icon-md" strokeWidth={1.5} />
     </span>
   );
   return name ? <Tooltip label={name}>{glyph}</Tooltip> : glyph;

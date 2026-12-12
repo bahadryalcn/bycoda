@@ -253,7 +253,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     get description() {
       return t("Projects and conversations you have archived.");
     },
-    keywords: "archived restore delete hidden",
+    keywords: "archived archive restore unarchive delete hidden projects conversations",
   },
   {
     id: "experimental",

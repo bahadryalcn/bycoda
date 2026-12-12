@@ -1,4 +1,4 @@
-import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { Text } from "../../../shared/ui/Text";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
@@ -21,7 +21,8 @@ import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Checkbox } from "../../../shared/ui/Checkbox";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { Divider } from "../../../shared/ui/Divider";
@@ -32,8 +33,6 @@ import { FailureState } from "../../../shared/ui/FailureState";
 import { ContextMenu, type ContextMenuItem } from "../../../shared/ui/ContextMenu";
 import { Popover } from "../../../shared/ui/Popover";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
-import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { Switch } from "../../../shared/ui/Switch";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { QuickConnect } from "./QuickConnect";
 import {
@@ -54,20 +53,25 @@ import {
 } from "../model/serverInventory";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import {
+  CheckList,
+  Clock,
+  Copy,
+  Download,
+  Folder,
+  Info,
   LayoutGrid,
   ListBullet,
+  MoreHorizontal,
+  Palette,
+  Pencil,
   Plus,
   Server,
-  ListFilter,
-  X,
-  Pencil,
-  MoreHorizontal,
-  Trash2,
-  Terminal,
-  Info,
+  Settings,
   Star,
-  Palette,
-  Copy,
+  Terminal,
+  Trash2,
+  X,
+  Zap,
 } from "../../../shared/ui/icons";
 import { requestMachineEdit } from "../model/connections";
 import { removeMachine } from "../model/removeMachine";
@@ -77,8 +81,37 @@ import { RemoteConnectionDetails } from "./RemoteConnectionDetails";
 import { ServerItem, type ServerMenuAt } from "./ServerItem";
 import { ServerColorPopover } from "./ServerColorPopover";
 import { ServerIdentity } from "./ServerIdentity";
+import { ServerOrganization } from "./ServerOrganization";
+import {
+  ServerOrganizePopover,
+  serverGroups,
+  serverTags,
+  type ServerOrganizeKind,
+} from "./ServerQuickOrganize";
 import { serverAccentColor } from "./serverColor";
 import { useServersLayout, type ServersLayout } from "./serversLayout";
+
+function ServersCardsSkeleton() {
+  return (
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] content-start gap-2">
+      {Array.from({ length: 4 }, (_, index) => (
+        <Surface key={index} variant="card" padding="none">
+          <div className="flex flex-col gap-2 p-3">
+            <div className="flex items-center gap-2">
+              <SkeletonBar shape="square" width="2rem" height="2rem" />
+              <SkeletonBar width={`${55 + (index % 3) * 12}%`} height="0.75rem" />
+            </div>
+            <SkeletonBar width={`${65 + ((index + 1) % 3) * 10}%`} height="0.5rem" />
+            <div className="mbs-1 flex items-center justify-between gap-2">
+              <SkeletonBar shape="pill" width="4rem" height="1.125rem" />
+              <SkeletonBar shape="pill" width="3rem" height="1.125rem" />
+            </div>
+          </div>
+        </Surface>
+      ))}
+    </div>
+  );
+}
 
 function ViewToggle({
   layout,
@@ -97,13 +130,13 @@ function ViewToggle({
         {
           value: "list",
           label: t("List view"),
-          icon: <ListBullet aria-hidden className="icon-sm" />,
+          icon: <ListBullet aria-hidden className="icon-sm" strokeWidth={1.5} />,
           iconOnly: true,
         },
         {
           value: "cards",
           label: t("Card view"),
-          icon: <LayoutGrid aria-hidden className="icon-sm" />,
+          icon: <LayoutGrid aria-hidden className="icon-sm" strokeWidth={1.5} />,
           iconOnly: true,
         },
       ]}
@@ -134,22 +167,33 @@ export function ServersView({
   const [layout, setLayout] = useServersLayout();
   const [detailReady, setDetailReady] = useState(true);
   const detailOpenTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const connectingIds = useRef(new Set<string>());
+  const [connecting, setConnecting] = useState<Set<string>>(new Set());
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Release the pointer inspection timer when the catalog unmounts so it cannot update an unmounted view.
   useLayoutEffect(() => () => clearTimeout(detailOpenTimer.current), []);
   const canConnect = (server: ServerRecord) =>
     Boolean(openTerminal && (server.kind === "ssh" || server.machine?.ssh));
-  const connect = (server: ServerRecord) => {
-    if (!canConnect(server)) return;
-    clearTimeout(detailOpenTimer.current);
-    setDetailReady(true);
-    setSelectedId(server.id);
-    void openTerminal?.(server).catch((reason) =>
-      setFailure({
-        title: t("Couldn’t open a terminal on {p0}", { p0: server.name }),
-        error: errorText(reason),
-        retry: () => connect(server),
-      }),
-    );
+  const connect = (server: ServerRecord, inspect = true) => {
+    if (!openTerminal || !canConnect(server) || connectingIds.current.has(server.id)) return;
+    connectingIds.current.add(server.id);
+    setConnecting(new Set(connectingIds.current));
+    if (inspect) {
+      clearTimeout(detailOpenTimer.current);
+      setDetailReady(true);
+      setSelectedId(server.id);
+    }
+    void openTerminal(server)
+      .catch((reason) =>
+        setFailure({
+          title: t("Couldn’t open a terminal on {p0}", { p0: server.name }),
+          error: errorText(reason),
+          retry: () => connect(server, inspect),
+        }),
+      )
+      .finally(() => {
+        connectingIds.current.delete(server.id);
+        setConnecting(new Set(connectingIds.current));
+      });
   };
   const [quickConnect, setQuickConnect] = useState(false);
   const [sshSettings, setSshSettings] = useState(false);
@@ -157,11 +201,14 @@ export function ServersView({
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsAnchor = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<ServerRecord | "new" | undefined>();
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersAnchor = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ serverId: string; at: ServerMenuAt } | undefined>();
   const [colorTarget, setColorTarget] = useState<{
     serverId: string;
+    at: ServerMenuAt;
+  }>();
+  const [organize, setOrganize] = useState<{
+    serverId: string;
+    kind: ServerOrganizeKind;
     at: ServerMenuAt;
   }>();
   const [deleteTarget, setDeleteTarget] = useState<{ server: ServerRecord }>();
@@ -197,10 +244,9 @@ export function ServersView({
       ? machineAddress(server.machine)
       : `${endpoint?.user ? `${endpoint.user}@` : ""}${endpoint?.host ?? ""}`;
   };
-  const groups = [
-    ...new Set(servers.flatMap((server) => (server.metadata.group ? [server.metadata.group] : []))),
-  ].sort();
-  const tags = [...new Set(servers.flatMap((server) => server.metadata.tags))].sort();
+  const groups = serverGroups(servers);
+  const tags = serverTags(servers);
+  const favoriteCount = servers.filter((server) => server.metadata.favorite).length;
   const filtered = servers.filter(
     (server) =>
       `${server.name} ${address(server)} ${server.machine?.ssh?.alternate ?? ""} ${server.metadata.group ?? ""} ${server.metadata.tags.join(" ")}`
@@ -224,10 +270,17 @@ export function ServersView({
       ?.focus({ preventScroll: true });
   };
   const menuServer = menu ? servers.find((server) => server.id === menu.serverId) : undefined;
+  const organizeServer = organize
+    ? servers.find((server) => server.id === organize.serverId)
+    : undefined;
   const colorServer = colorTarget
     ? servers.find((server) => server.id === colorTarget.serverId)
     : undefined;
   const filterCount = Number(!!group) + Number(!!tag) + Number(favoritesOnly);
+  // One-click narrowing: favorites, groups and tags are pills, never hidden behind a panel.
+  const showQuickFilters =
+    servers.length > 0 &&
+    (groups.length > 0 || tags.length > 0 || favoriteCount > 0 || filterCount > 0);
   // Search, filters and the layout switch only mean something once there are servers to narrow.
   const showCollectionTools =
     !loaded || servers.length > 0 || !!search.trim() || filterCount > 0 || recentFirst;
@@ -300,11 +353,19 @@ export function ServersView({
       });
     }
   };
+  const canEdit = (server: ServerRecord) => server.kind === "ssh" || Boolean(server.machine?.ssh);
+  const editLabel = (server: ServerRecord) =>
+    server.kind === "ssh" ? t("Edit SSH server") : t("Edit machine");
+  const editServer = (server: ServerRecord) => {
+    if (server.kind === "ssh") setEditor(server);
+    else requestMachineEdit(server.id);
+  };
   const menuItems = (server: ServerRecord): ContextMenuItem[] => [
     {
       kind: "item",
       id: "select",
       label: t("Select"),
+      icon: <CheckList aria-hidden className="icon-sm" strokeWidth={1.5} />,
       disabled: bulkBusy || checkedIds.has(server.id),
     },
     ...(canConnect(server)
@@ -313,7 +374,8 @@ export function ServersView({
             kind: "item" as const,
             id: "connect",
             label: t("Connect"),
-            icon: <Terminal aria-hidden className="icon-sm" />,
+            icon: <Terminal aria-hidden className="icon-sm" strokeWidth={1.5} />,
+            disabled: connecting.has(server.id),
           },
         ]
       : []),
@@ -321,16 +383,16 @@ export function ServersView({
       kind: "item",
       id: "details",
       label: t("Show details"),
-      icon: <Info aria-hidden className="icon-sm" />,
+      icon: <Info aria-hidden className="icon-sm" strokeWidth={1.5} />,
     },
     // A Host record without SSH settings has no editor in Connections settings.
-    ...(server.kind === "ssh" || server.machine?.ssh
+    ...(canEdit(server)
       ? [
           {
             kind: "item" as const,
             id: "edit",
-            label: server.kind === "ssh" ? t("Edit SSH server") : t("Edit machine"),
-            icon: <Pencil aria-hidden className="icon-sm" />,
+            label: editLabel(server),
+            icon: <Pencil aria-hidden className="icon-sm" strokeWidth={1.5} />,
           },
         ]
       : []),
@@ -342,28 +404,41 @@ export function ServersView({
         <Star
           aria-hidden
           className="icon-sm"
+          strokeWidth={1.5}
           fill={server.metadata.favorite ? "currentColor" : "none"}
         />
       ),
     },
     {
       kind: "item",
+      id: "group",
+      label: t("Move to group"),
+      icon: <Folder aria-hidden className="icon-sm" strokeWidth={1.5} />,
+    },
+    {
+      kind: "item",
+      id: "tags",
+      label: t("Add tag…"),
+      icon: <Plus aria-hidden className="icon-sm" strokeWidth={1.5} />,
+    },
+    {
+      kind: "item",
       id: "color",
       label: t("Color…"),
-      icon: <Palette aria-hidden className="icon-sm" />,
+      icon: <Palette aria-hidden className="icon-sm" strokeWidth={1.5} />,
     },
     {
       kind: "item",
       id: "copy",
       label: t("Copy address"),
-      icon: <Copy aria-hidden className="icon-sm" />,
+      icon: <Copy aria-hidden className="icon-sm" strokeWidth={1.5} />,
     },
     { kind: "sep" },
     {
       kind: "item",
       id: "delete",
       label: t("Delete"),
-      icon: <Trash2 aria-hidden className="icon-sm" />,
+      icon: <Trash2 aria-hidden className="icon-sm" strokeWidth={1.5} />,
       danger: true,
       disabled: bulkBusy,
     },
@@ -373,16 +448,11 @@ export function ServersView({
     if (id === "select") {
       setSelectedId(undefined);
       checkServer(server.id, true);
-    } else if (id === "connect") connect(server);
+    } else if (id === "connect") connect(server, false);
     else if (id === "details") setSelectedId(server.id);
-    else if (id === "edit") {
-      if (server.kind === "ssh") setEditor(server);
-      else requestMachineEdit(server.id);
-    } else if (id === "favorite")
-      void runAction(
-        () => updateServerMetadata(server.id, { favorite: !server.metadata.favorite }),
-        t("Couldn’t update {p0}", { p0: server.name }),
-      );
+    else if (id === "edit") editServer(server);
+    else if (id === "favorite") toggleFavorite(server);
+    else if (id === "group" || id === "tags") setOrganize({ serverId: server.id, kind: id, at });
     else if (id === "color") setColorTarget({ serverId: server.id, at });
     else if (id === "copy")
       void runAction(
@@ -398,6 +468,19 @@ export function ServersView({
     }
   };
   const openServerMenu = (serverId: string, at: ServerMenuAt) => setMenu({ serverId, at });
+  const toggleFavorite = (server: ServerRecord) =>
+    void runAction(
+      () => updateServerMetadata(server.id, { favorite: !server.metadata.favorite }),
+      t("Couldn’t update {p0}", { p0: server.name }),
+    );
+  const openOrganize = (server: ServerRecord, kind: ServerOrganizeKind, at: HTMLElement) =>
+    setOrganize((current) =>
+      current?.serverId === server.id && current.kind === kind && current.at === at
+        ? undefined
+        : { serverId: server.id, kind, at },
+    );
+  const organizingFor = (server: ServerRecord) =>
+    organize?.serverId === server.id ? organize.kind : undefined;
   // Deleting is not reversible: the question stays open until the store confirms, and a second press is ignored.
   const deleteServer = async (server: ServerRecord) => {
     if (deleting || bulkLock.current) return;
@@ -438,7 +521,7 @@ export function ServersView({
             tone="inherit"
             className="flex min-w-0 flex-1 items-center gap-2 px-3"
           >
-            <Server aria-hidden className="icon-sm shrink-0" tone="muted" />
+            <Server aria-hidden className="icon-sm shrink-0" tone="muted" strokeWidth={1.5} />
             <Text size="inherit" tone="inherit" truncate>
               {t("Servers")}
             </Text>
@@ -463,73 +546,14 @@ export function ServersView({
                 onChange={(event) => setSearch(event.target.value)}
               />
               <Button
-                ref={filtersAnchor}
                 variant="ghost"
                 iconOnly
-                label={t("Server filters")}
-                selected={filterCount > 0 || recentFirst}
-                aria-expanded={filtersOpen}
-                aria-haspopup="dialog"
-                onClick={() => setFiltersOpen(!filtersOpen)}
+                label={t("Recently used first")}
+                pressed={recentFirst}
+                onClick={() => setRecentFirst(!recentFirst)}
               >
-                <ListFilter aria-hidden className="icon-sm" />
-                {filterCount > 0 ? (
-                  <Text aria-hidden tone="inherit" className="tabular-nums">
-                    {filterCount}
-                  </Text>
-                ) : null}
+                <Clock aria-hidden className="icon-sm" strokeWidth={1.5} />
               </Button>
-              {filtersOpen ? (
-                <Popover
-                  anchor={filtersAnchor}
-                  align="end"
-                  width={280}
-                  kind="dialog"
-                  aria-label={t("Server filters")}
-                  variant="panel"
-                  onDismiss={() => setFiltersOpen(false)}
-                >
-                  <div className="flex flex-col gap-3">
-                    <SearchableSelect
-                      hideLabel
-                      label={t("Tags")}
-                      value={tag}
-                      options={[
-                        { value: "", label: t("All tags") },
-                        ...tags.map((value) => ({ value, label: value })),
-                      ]}
-                      onChange={setTag}
-                    />
-                    <Switch
-                      label={t("Favorites only")}
-                      checked={favoritesOnly}
-                      onCheckedChange={setFavoritesOnly}
-                    />
-                    <div {...surfaceAttributes({ frame: "pane", edge: "top" }, "pt-3")}>
-                      <Switch
-                        label={t("Recently used first")}
-                        checked={recentFirst}
-                        onCheckedChange={setRecentFirst}
-                      />
-                    </div>
-                    <Button
-                      variant="ghost"
-                      disabled={!filterCount && !recentFirst}
-                      disabledReason={
-                        !filterCount && !recentFirst ? t("No filters are applied.") : undefined
-                      }
-                      onClick={() => {
-                        setGroup("");
-                        setTag("");
-                        setFavoritesOnly(false);
-                        setRecentFirst(false);
-                      }}
-                    >
-                      {t("Reset filters")}
-                    </Button>
-                  </div>
-                </Popover>
-              ) : null}
               <ViewToggle layout={layout} onChange={setLayout} />
             </>
           ) : null}
@@ -540,7 +564,7 @@ export function ServersView({
             variant="primary"
             aria-expanded={actionsOpen}
             aria-haspopup="menu"
-            startIcon={<Plus aria-hidden className="icon-sm" />}
+            startIcon={<Plus aria-hidden className="icon-sm" strokeWidth={1.5} />}
             onClick={() => setActionsOpen(!actionsOpen)}
           >
             {t("Add")}
@@ -554,20 +578,38 @@ export function ServersView({
                   kind: "item",
                   id: "add-ssh",
                   label: t("Add SSH server"),
-                  description: t("SSH terminal access"),
+                  icon: <Terminal aria-hidden className="icon-sm" strokeWidth={1.5} />,
                 },
                 {
                   kind: "item",
                   id: "add-machine",
                   label: t("Add a computer"),
                   description: t("Connect a computer running bycoda Host"),
+                  icon: <Server aria-hidden className="icon-sm" strokeWidth={1.5} />,
                 },
                 ...(openQuick
-                  ? [{ kind: "item" as const, id: "quick-connect", label: t("Quick connect") }]
+                  ? [
+                      {
+                        kind: "item" as const,
+                        id: "quick-connect",
+                        label: t("Quick connect"),
+                        icon: <Zap aria-hidden className="icon-sm" strokeWidth={1.5} />,
+                      },
+                    ]
                   : []),
                 { kind: "sep" },
-                { kind: "item", id: "import-termius", label: t("Import from Termius") },
-                { kind: "item", id: "ssh-settings", label: t("SSH settings") },
+                {
+                  kind: "item",
+                  id: "import-termius",
+                  label: t("Import from Termius"),
+                  icon: <Download aria-hidden className="icon-sm" strokeWidth={1.5} />,
+                },
+                {
+                  kind: "item",
+                  id: "ssh-settings",
+                  label: t("SSH settings"),
+                  icon: <Settings aria-hidden className="icon-sm" strokeWidth={1.5} />,
+                },
               ]}
               onClose={() => setActionsOpen(false)}
               onPick={(id) => {
@@ -604,30 +646,86 @@ export function ServersView({
           />
         </div>
       ) : null}
-      {groups.length > 0 ? (
+      {showQuickFilters ? (
         <div
-          aria-label={t("Group")}
+          role="toolbar"
+          aria-label={t("Server filters")}
           className="flex shrink-0 flex-wrap items-center gap-1 px-3 py-2"
         >
-          <Button variant="ghost" pressed={!group} onClick={() => setGroup("")}>
-            {t("All")}{" "}
+          <Button
+            variant="ghost"
+            size="sm"
+            pressed={filterCount === 0}
+            onClick={() => {
+              setGroup("");
+              setTag("");
+              setFavoritesOnly(false);
+            }}
+          >
+            {t("All")}
             <Badge size="xs" variant="count">
               {servers.length}
             </Badge>
           </Button>
-          {groups.map((name) => (
+          {favoriteCount > 0 || favoritesOnly ? (
             <Button
-              key={name}
               variant="ghost"
-              pressed={group === name}
-              onClick={() => setGroup(group === name ? "" : name)}
+              size="sm"
+              pressed={favoritesOnly}
+              startIcon={
+                <Star
+                  aria-hidden
+                  className="icon-sm"
+                  strokeWidth={1.5}
+                  tone={favoritesOnly ? "accent" : undefined}
+                  fill={favoritesOnly ? "currentColor" : "none"}
+                />
+              }
+              onClick={() => setFavoritesOnly(!favoritesOnly)}
             >
-              {name}
+              {t("Favorites")}
               <Badge size="xs" variant="count">
-                {servers.filter((server) => server.metadata.group === name).length}
+                {favoriteCount}
               </Badge>
             </Button>
-          ))}
+          ) : null}
+          {groups.length > 0 ? (
+            <div role="group" aria-label={t("Groups")} className="contents">
+              {groups.map((name) => (
+                <Button
+                  key={name}
+                  variant="ghost"
+                  size="sm"
+                  pressed={group === name}
+                  startIcon={<Folder aria-hidden className="icon-sm" strokeWidth={1.5} />}
+                  onClick={() => setGroup(group === name ? "" : name)}
+                >
+                  {name}
+                  <Badge size="xs" variant="count">
+                    {servers.filter((server) => server.metadata.group === name).length}
+                  </Badge>
+                </Button>
+              ))}
+            </div>
+          ) : null}
+          {tags.length > 0 ? (
+            <div role="group" aria-label={t("Tags")} className="contents">
+              {tags.map((name) => (
+                <Button
+                  key={name}
+                  variant="ghost"
+                  size="sm"
+                  pressed={tag === name}
+                  onClick={() => setTag(tag === name ? "" : name)}
+                >
+                  <Text as="span" size="inherit" tone="muted" aria-hidden>
+                    #
+                  </Text>
+                  {name}
+                </Button>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col @min-[44rem]/servers:flex-row">
@@ -635,8 +733,10 @@ export function ServersView({
           ref={setList}
           className={[
             "servers-catalog min-h-0 min-w-0 flex-1 overflow-y-auto p-2 @min-[44rem]/servers:p-3",
-            // An empty or fully filtered catalog centers its state in the free space.
-            !loaded || servers.length === 0 || filtered.length === 0 ? "flex flex-col" : "",
+            // An empty, failed or fully filtered catalog centers its state in the free space.
+            (!loaded && error) || (loaded && (servers.length === 0 || filtered.length === 0))
+              ? "flex flex-col"
+              : "",
           ]
             .filter(Boolean)
             .join(" ")}
@@ -653,7 +753,17 @@ export function ServersView({
             />
           ) : null}
           {!loaded && !error ? (
-            <LoadingText layout="fill">{t("Loading servers…")}</LoadingText>
+            layout === "cards" ? (
+              <Skeleton label={t("Loading servers…")} placeholder={<ServersCardsSkeleton />} />
+            ) : (
+              <SkeletonList
+                rows={5}
+                leading="icon"
+                lines={2}
+                trailing="control"
+                label={t("Loading servers…")}
+              />
+            )
           ) : null}
           {loaded && servers.length === 0 ? (
             <EmptyState
@@ -719,26 +829,29 @@ export function ServersView({
               />
               <Button
                 variant="ghost"
+                size="sm"
                 disabled={bulkBusy}
                 disabledReason={bulkBusy ? t("Wait for the current action to finish.") : undefined}
                 onClick={() => setCheckedIds(new Set())}
               >
                 {t("Clear selection")}
               </Button>
-              <div className="ms-auto flex gap-1">
+              <div className="ms-auto flex flex-wrap items-center gap-1">
                 <Button
                   variant="ghost"
+                  size="sm"
                   disabled={bulkBusy}
                   disabledReason={
                     bulkBusy ? t("Wait for the current action to finish.") : undefined
                   }
                   onClick={() => void runBulk(checkedServers, false)}
-                  startIcon={<Star className="icon-sm" />}
+                  startIcon={<Star aria-hidden className="icon-sm" strokeWidth={1.5} />}
                 >
                   {t("Favorite")}
                 </Button>
                 <Button
                   tone="danger"
+                  size="sm"
                   disabled={bulkBusy}
                   disabledReason={
                     bulkBusy ? t("Wait for the current action to finish.") : undefined
@@ -747,53 +860,60 @@ export function ServersView({
                     setFailure(undefined);
                     setBulkTargets([...checkedServers]);
                   }}
-                  startIcon={<Trash2 className="icon-sm" />}
+                  startIcon={<Trash2 aria-hidden className="icon-sm" strokeWidth={1.5} />}
                 >
                   {t("Delete selected")}
                 </Button>
               </div>
             </Text>
           ) : null}
-          <ul
-            aria-label={t("Servers")}
-            data-servers-layout={layout}
-            className={
-              layout === "cards"
-                ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] content-start gap-2"
-                : "flex flex-col gap-0.5"
-            }
-          >
-            {filtered.map((server) => (
-              <ServerItem
-                key={server.id}
-                server={server}
-                address={address(server)}
-                layout={layout}
-                selected={selectedId === server.id}
-                checked={checkedIds.has(server.id)}
-                selectionMode={checkedServers.length > 0}
-                busy={bulkBusy}
-                onCheck={(checked) => {
-                  setSelectedId(undefined);
-                  checkServer(server.id, checked);
-                }}
-                accent={serverAccentColor(server)}
-                canConnect={canConnect(server)}
-                onSelect={(event) => {
-                  clearTimeout(detailOpenTimer.current);
-                  setSelectedId(server.id);
-                  // Let the first pointer double-click finish before the catalog reflows.
-                  // Keyboard and assistive activation open the details immediately.
-                  const defer =
-                    event.detail > 0 && canConnect(server) && !(selected && detailReady);
-                  setDetailReady(!defer);
-                  if (defer) detailOpenTimer.current = setTimeout(() => setDetailReady(true), 240);
-                }}
-                onConnect={() => connect(server)}
-                onMenu={(at) => openServerMenu(server.id, at)}
-              />
-            ))}
-          </ul>
+          {filtered.length > 0 ? (
+            <ul
+              aria-label={t("Servers")}
+              data-servers-layout={layout}
+              className={
+                layout === "cards"
+                  ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] content-start gap-2"
+                  : "flex flex-col gap-0.5"
+              }
+            >
+              {filtered.map((server) => (
+                <ServerItem
+                  key={server.id}
+                  server={server}
+                  address={address(server)}
+                  layout={layout}
+                  selected={selectedId === server.id}
+                  checked={checkedIds.has(server.id)}
+                  selectionMode={checkedServers.length > 0}
+                  busy={bulkBusy}
+                  onCheck={(checked) => {
+                    setSelectedId(undefined);
+                    checkServer(server.id, checked);
+                  }}
+                  accent={serverAccentColor(server)}
+                  canConnect={canConnect(server)}
+                  connecting={connecting.has(server.id)}
+                  onSelect={(event) => {
+                    clearTimeout(detailOpenTimer.current);
+                    setSelectedId(server.id);
+                    // Let the first pointer double-click finish before the catalog reflows.
+                    // Keyboard and assistive activation open the details immediately.
+                    const defer =
+                      event.detail > 0 && canConnect(server) && !(selected && detailReady);
+                    setDetailReady(!defer);
+                    if (defer)
+                      detailOpenTimer.current = setTimeout(() => setDetailReady(true), 240);
+                  }}
+                  onConnect={(inspect) => connect(server, inspect)}
+                  onMenu={(at) => openServerMenu(server.id, at)}
+                  onFavorite={() => toggleFavorite(server)}
+                  onOrganize={(kind, anchor) => openOrganize(server, kind, anchor)}
+                  organizing={organizingFor(server)}
+                />
+              ))}
+            </ul>
+          ) : null}
         </div>
         {selected && detailReady ? (
           <Activity mode={inventoryVisible ? "visible" : "hidden"}>
@@ -819,10 +939,15 @@ export function ServersView({
                 onClose={closeDetails}
                 header={
                   <PaneHeader
-                    leading={<ServerIdentity accent={serverAccentColor(selected)} />}
+                    leading={
+                      <ServerIdentity
+                        accent={serverAccentColor(selected)}
+                        kind={selected.machine ? "host" : "ssh"}
+                      />
+                    }
                     title={
                       <OverflowTooltip label={selected.name}>
-                        <Text as="span" size="inherit" tone="inherit" truncate className="block">
+                        <Text as="span" size="secondary" tone="inherit" truncate className="block">
                           {selected.name}
                         </Text>
                       </OverflowTooltip>
@@ -832,12 +957,41 @@ export function ServersView({
                         <Button
                           variant="ghost"
                           iconOnly
+                          pressed={selected.metadata.favorite}
+                          label={
+                            selected.metadata.favorite
+                              ? t("Remove from favorites")
+                              : t("Add to favorites")
+                          }
+                          onClick={() => toggleFavorite(selected)}
+                        >
+                          <Star
+                            aria-hidden
+                            className="icon-sm"
+                            strokeWidth={1.5}
+                            tone={selected.metadata.favorite ? "accent" : undefined}
+                            fill={selected.metadata.favorite ? "currentColor" : "none"}
+                          />
+                        </Button>
+                        {canEdit(selected) ? (
+                          <Button
+                            variant="ghost"
+                            iconOnly
+                            label={editLabel(selected)}
+                            onClick={() => editServer(selected)}
+                          >
+                            <Pencil aria-hidden className="icon-sm" strokeWidth={1.5} />
+                          </Button>
+                        ) : null}
+                        <Button
+                          variant="ghost"
+                          iconOnly
                           label={t("Server actions")}
                           aria-haspopup="menu"
                           aria-expanded={menu?.serverId === selected.id}
                           onClick={(event) => openServerMenu(selected.id, event.currentTarget)}
                         >
-                          <MoreHorizontal aria-hidden className="icon-sm" />
+                          <MoreHorizontal aria-hidden className="icon-sm" strokeWidth={1.5} />
                         </Button>
                         <Button
                           variant="ghost"
@@ -845,7 +999,7 @@ export function ServersView({
                           label={t("Close server details")}
                           onClick={closeDetails}
                         >
-                          <X aria-hidden className="icon-sm" />
+                          <X aria-hidden className="icon-sm" strokeWidth={1.5} />
                         </Button>
                       </>
                     }
@@ -853,6 +1007,11 @@ export function ServersView({
                 }
               >
                 <div className="min-w-0 px-4 pbs-3 pbe-2">
+                  <ServerOrganization
+                    server={selected}
+                    organizing={organizingFor(selected)}
+                    onOrganize={(kind, anchor) => openOrganize(selected, kind, anchor)}
+                  />
                   {selected.machine ? (
                     <div className="mbe-3 flex flex-wrap items-start justify-between gap-2">
                       <MachineStatus
@@ -916,6 +1075,16 @@ export function ServersView({
           items={menuItems(menuServer)}
           onPick={(id) => pickMenuItem(menuServer, id, menu.at)}
           onClose={() => setMenu(undefined)}
+        />
+      ) : null}
+      {organizeServer && organize ? (
+        <ServerOrganizePopover
+          key={`${organize.serverId}:${organize.kind}`}
+          server={organizeServer}
+          servers={servers}
+          kind={organize.kind}
+          anchor={organize.at}
+          onDismiss={() => setOrganize(undefined)}
         />
       ) : null}
       {colorServer && colorTarget ? (

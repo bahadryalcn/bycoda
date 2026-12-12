@@ -1,8 +1,10 @@
+import { useEffect, useRef } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { Plus, X } from "../../../shared/ui/icons";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
+import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { ModelAccountLabel } from "./ModelAccountIdentity";
 import type { DelegationOption } from "../model/crossDelegation";
@@ -10,9 +12,10 @@ import type { ModelSetting } from "../model/models";
 import { delegationPickerOption, delegationPickerOptions } from "./DelegationSettings";
 
 /**
- * The models of a custom delegation list, all visible: one row each with the provider icon, the
- * model, its account and a remove action, led by an Add model picker that renders its rows like the
- * composer's model picker. `selected` holds option values in their saved order.
+ * The models of a custom delegation list, all visible: a header with the count and an Add model
+ * picker, then one row each in a recessed well with the provider icon, the model, its account and
+ * a remove action. With no model yet the header asks for one and Add model is the filled main
+ * action. `selected` holds option values in their saved order.
  */
 export function DelegationModelList({
   setting,
@@ -21,6 +24,7 @@ export function DelegationModelList({
   limit,
   disabled = false,
   disabledReason,
+  openOnMount = false,
   onChange,
 }: {
   setting: ModelSetting;
@@ -32,6 +36,8 @@ export function DelegationModelList({
   disabled?: boolean;
   /** Translated reason the list is locked. */
   disabledReason?: string;
+  /** Open the picker as soon as the list appears: choosing Custom is followed by picking models. */
+  openOnMount?: boolean;
   onChange: (selected: string[]) => void;
 }) {
   const t = useT();
@@ -40,40 +46,72 @@ export function DelegationModelList({
   // Entries without a clear account have their own row (HelperAccountFix) and are not pickable.
   const unclear = new Set(options.flatMap((item) => (item.accountFix ? [item.value] : [])));
   const shown = selected.filter((value) => !unclear.has(value));
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const openNow = useRef(openOnMount && !disabled);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- imperatively opens the mounted SearchableSelect trigger once when openOnMount is set
+  useEffect(() => {
+    if (!openNow.current) return;
+    openNow.current = false;
+    trigger.current?.click();
+  }, []);
   return (
-    <div className="flex w-full min-w-0 flex-col gap-1">
-      {/* Add leads the list, as in the model panel, so a long list never pushes it out of view. */}
-      <SearchableSelect
-        multiple
-        hideLabel
-        label={t("Add model")}
-        searchPlaceholder={t("Search models")}
-        value={shown}
-        disabled={disabled}
-        disabledReason={disabledReason}
-        align="end"
-        menuMinWidth={320}
-        menuMaxHeight={360}
-        options={delegationPickerOptions(setting, t).map((option) => ({
-          ...option,
-          disabled: option.disabled || (full && !selected.includes(option.value)),
-        }))}
-        onChange={(next) => onChange([...selected.filter((value) => unclear.has(value)), ...next])}
-        renderTrigger={({ props }) => (
-          <Button
-            {...props}
-            variant="outline"
-            size="sm"
-            shape="pill"
-            startIcon={<Plus className="icon-sm" aria-hidden />}
-            className="self-end"
-          >
-            {t("Add model")}
-          </Button>
-        )}
-      />
+    <div className="flex w-full min-w-0 flex-col gap-2 @min-[28rem]/settings-row:contents">
+      {/* Add leads the list, so a long list never pushes it out of view. With no model yet the
+          prompt sits right beside it. */}
+      <div
+        className={`flex min-w-0 items-center gap-3 @min-[28rem]/settings-row:ms-auto ${shown.length ? "justify-between" : "justify-end"}`}
+      >
+        <Text size="caption" tone="muted" truncate className="min-w-0">
+          {shown.length === 0
+            ? t("Choose a model")
+            : limit !== undefined
+              ? t("{p0} of {p1} selected", { p0: shown.length, p1: limit })
+              : null}
+        </Text>
+        <SearchableSelect
+          multiple
+          hideLabel
+          label={t("Add model")}
+          searchPlaceholder={t("Search models")}
+          value={shown}
+          disabled={disabled}
+          disabledReason={disabledReason}
+          align="end"
+          menuMinWidth={380}
+          menuMaxHeight={360}
+          options={delegationPickerOptions(setting, t).map((option) => ({
+            ...option,
+            disabled: option.disabled || (full && !selected.includes(option.value)),
+          }))}
+          onChange={(next) =>
+            onChange([...selected.filter((value) => unclear.has(value)), ...next])
+          }
+          renderTrigger={({ props: { ref, ...props } }) => (
+            <Button
+              {...props}
+              ref={(node: HTMLButtonElement | null) => {
+                trigger.current = node;
+                if (typeof ref === "function") ref(node);
+                else if (ref) ref.current = node;
+              }}
+              variant={shown.length ? "secondary" : "primary"}
+              size="sm"
+              startIcon={<Plus className="icon-sm" aria-hidden />}
+            >
+              {t("Add model")}
+            </Button>
+          )}
+        />
+      </div>
       {shown.length ? (
-        <ul aria-label={label} className="flex min-w-0 flex-col">
+        <Surface
+          as="ul"
+          variant="inset"
+          padding="none"
+          dividers="card"
+          aria-label={label}
+          className="w-full min-w-0"
+        >
           {shown.map((value) => {
             const option = options.find((item) => item.value === value);
             const row = option ? delegationPickerOption(setting, option, t) : undefined;
@@ -82,7 +120,7 @@ export function DelegationModelList({
               <li
                 key={value}
                 data-delegation-model
-                className="flex min-h-8 min-w-0 items-center gap-2"
+                className="flex min-h-9 min-w-0 items-center gap-2 ps-3 pe-1"
               >
                 <span className="grid size-4 shrink-0 place-items-center" aria-hidden>
                   {row?.icon}
@@ -96,7 +134,9 @@ export function DelegationModelList({
                   className="flex min-w-0 flex-1 items-center gap-1"
                 >
                   {/* The provider names the copy: Claude Code's Sonnet and OpenCode's are different runs. */}
-                  {row?.group ? <span className="shrink-0">{row.group}</span> : null}
+                  {row?.group && (option?.unavailable || row.group !== option?.accountLabel) ? (
+                    <span className="shrink-0">{row.group}</span>
+                  ) : null}
                   {option?.unavailable ? (
                     t("Unavailable")
                   ) : option?.accountLabel ? (
@@ -120,7 +160,7 @@ export function DelegationModelList({
               </li>
             );
           })}
-        </ul>
+        </Surface>
       ) : null}
     </div>
   );
@@ -145,9 +185,16 @@ export function DelegationChecklist({
   const t = useT();
   const options = delegationPickerOptions(setting, t);
   return (
-    <ul aria-label={label} className="flex w-full min-w-0 flex-col">
+    <Surface
+      as="ul"
+      variant="inset"
+      padding="none"
+      dividers="card"
+      aria-label={label}
+      className="w-full min-w-0"
+    >
       {options.map((option) => (
-        <li key={option.value} className="flex min-h-8 min-w-0 items-center">
+        <li key={option.value} className="flex min-h-9 min-w-0 items-center ps-3 pe-2">
           {/* Icon, name and end control line up with the model rows above. */}
           <Checkbox
             className="w-full min-w-0 flex-row-reverse items-center justify-between"
@@ -174,6 +221,6 @@ export function DelegationChecklist({
           />
         </li>
       ))}
-    </ul>
+    </Surface>
   );
 }

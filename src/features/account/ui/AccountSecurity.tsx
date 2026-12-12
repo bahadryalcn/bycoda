@@ -7,7 +7,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Timeline } from "../../../shared/ui/Timeline";
 import { Clock } from "../../../shared/ui/icons";
 import { Group, Row } from "../../../shared/ui/settings";
@@ -22,7 +22,7 @@ import {
 import sectionStyles from "./accountSections.module.css";
 
 /** The last 90 days of sign-ins and account changes, newest first, loaded page by page. */
-function SecurityActivity() {
+export function SecurityActivity() {
   useLocale();
   const query = useSecurityActivity();
   const items = query.data?.pages.flatMap((page) => page.items) ?? [];
@@ -33,7 +33,15 @@ function SecurityActivity() {
       description={t("Sign-ins and account changes of the last 90 days. No IP addresses are kept.")}
     >
       <div className={sectionStyles.activity}>
-        {query.isPending ? <LoadingText>{t("Loading activity…")}</LoadingText> : null}
+        {query.isPending ? (
+          <SkeletonList
+            rows={4}
+            leading="icon"
+            lines={2}
+            trailing="text"
+            label={t("Loading activity…")}
+          />
+        ) : null}
         {query.isError ? (
           <InlineError retry={{ onRetry: () => query.refetch(), pending: query.isFetching }}>
             {t("Could not load your account activity.")}
@@ -52,7 +60,7 @@ function SecurityActivity() {
               title: securityEventTitle(item.kind),
               meta: securityEventMeta(item, locale) || undefined,
               tone: securityEventTone(item.kind),
-              icon: <Clock className="icon-xs" aria-hidden />,
+              icon: <Clock className="icon-xs" strokeWidth={1.5} aria-hidden />,
             }))}
           />
         ) : null}
@@ -72,9 +80,9 @@ function SecurityActivity() {
 }
 
 /**
- * Sign-in security owned by bycoda: the sign-in methods, the privacy-settings link and the
- * account's own activity log. Password and two-step
- * settings belong to the sign-in provider and open on the web when a portal is configured.
+ * Sign-in security owned by bycoda in one card: the sign-in methods, the password page when a
+ * portal is configured (password and two-step belong to the sign-in provider) and the link to this
+ * computer's privacy settings. The account's activity log is `SecurityActivity`.
  */
 export function AccountSecurity({ user }: { user: User }) {
   useLocale();
@@ -82,44 +90,39 @@ export function AccountSecurity({ user }: { user: User }) {
   const url = securityUrl();
 
   return (
-    <>
-      <Group
-        title={t("Sign-in")}
-        description={t("bycoda never sees your password; your sign-in provider checks it.")}
-        feedback={
-          error ? (
-            <InlineError details={error}>{t("Could not open the account page.")}</InlineError>
-          ) : undefined
-        }
-      >
-        <Row label={t("Sign-in methods")}>
-          {user.signInMethods.length
-            ? user.signInMethods.map((method) => signInMethodLabel(method)).join(", ")
-            : t("None recorded")}
-        </Row>
-        {url ? (
-          <Row
-            label={t("Password and two-step verification")}
-            description={t("Change them on your account page in the browser.")}
+    <Group
+      title={t("Privacy and security")}
+      description={t("bycoda never sees your password; your sign-in provider checks it.")}
+      feedback={
+        error ? (
+          <InlineError details={error}>{t("Could not open the account page.")}</InlineError>
+        ) : undefined
+      }
+    >
+      <Row label={t("Sign-in methods")}>
+        {user.signInMethods.length
+          ? user.signInMethods.map((method) => signInMethodLabel(method)).join(", ")
+          : t("None recorded")}
+      </Row>
+      {url ? (
+        <Row
+          label={t("Password and two-step verification")}
+          description={t("Change them on your account page in the browser.")}
+        >
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => openExternal(url).catch((failure) => setError(errorText(failure)))}
           >
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => openExternal(url).catch((failure) => setError(errorText(failure)))}
-            >
-              {t("Open account page")}
-            </Button>
-          </Row>
-        ) : null}
-      </Group>
-      <Group title={t("Privacy and security")}>
-        <Row label={t("Privacy settings")}>
-          <Button variant="secondary" size="sm" onClick={() => openSettingsSection("groupLock")}>
-            {t("Open settings")}
+            {t("Open account page")}
           </Button>
         </Row>
-      </Group>
-      <SecurityActivity />
-    </>
+      ) : null}
+      <Row label={t("Privacy settings")}>
+        <Button variant="secondary" size="sm" onClick={() => openSettingsSection("groupLock")}>
+          {t("Open settings")}
+        </Button>
+      </Row>
+    </Group>
   );
 }

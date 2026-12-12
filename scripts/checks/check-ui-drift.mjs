@@ -79,6 +79,10 @@ export const ruleScopes = {
   "transcript-reply-fill": "TSX in src/features/sessions/ui (excluding tests)",
   "endless-animation-cost": "every CSS file in src (excluding tests)",
   "root-has-selector": "every CSS file in src (excluding tests)",
+  "rail-section-caption": "TSX in src/app/shell and src/features (excluding tests)",
+  "shell-chrome-icon-size":
+    "src/app/shell/SidebarTools.tsx, SidebarAccountFooter.tsx and TitleBar.tsx",
+  "settings-row-saving-feedback": "TSX in src/features (excluding tests)",
 };
 
 export const rules = {
@@ -131,6 +135,12 @@ export const rules = {
   "transcript-reply-fill":
     "background fill or backdrop filter on a transcript element that is not the data-transcript-reply surface; the reply surface owns the fill, so the chrome around it stays transparent",
   "icon-size-class": "size-3/3.5/4/5 on a shared icon component (use icon-* sizes)",
+  "rail-section-caption":
+    'rail section header on caption type: SectionLabel variant="rail" or RailSectionHeader with size="caption", or caption Text inside a data-rail-section-header row (rail headers use size="secondary", 14px, like All sessions, Standalone chats, Projects, Pinned and Crews)',
+  "shell-chrome-icon-size":
+    "undersized shell chrome icon in SidebarTools, SidebarAccountFooter or TitleBar: icon-xs/size-3/size-3.5 on an icon, or icon-sm on the icon of an icon-only Button/IconButton (chrome icons are icon-md, 16px, strokeWidth 1.5)",
+  "settings-row-saving-feedback":
+    "Settings Row renders Saving/loading feedback in unsavedNote or feedback (inserts a second line and shifts rows below; place the spinner/Saving indicator inline beside the row control instead)",
   "icon-numeric-size": "numeric size={n} prop",
   "icon-stroke-width": "strokeWidth other than 1.5 or 2",
   "lucide-import": "direct lucide-react import outside src/shared/ui/icons.tsx",
@@ -955,6 +965,14 @@ export function scanFile(file, text, definitions) {
   }
 
   const icons = sharedIconNames(source);
+  // Shell chrome (top-left tools, account footer, title bar) keeps one 16px icon step.
+  const shellChrome =
+    /^(?:src\/app\/shell\/(?:SidebarTools|SidebarAccountFooter|SidebarUpdate|TitleBar|WorkspaceControls|UsageFooter)\.tsx|src\/features\/host-tools\/ConversationToolsButton\.tsx)$/.test(
+      file,
+    );
+  const isIconTag = (name) => icons.has(name) || /^(?:[A-Z]\w*)?Icon$/.test(name);
+  const railHeaderScope =
+    !isCss && /^src\/(?:app\/shell|features)\//.test(file) && !isTestPath(file);
   const catalog = definitions.catalog;
   if (catalog?.deprecated.size) {
     const importPattern =
@@ -1007,6 +1025,53 @@ export function scanFile(file, text, definitions) {
     }
     const attributes = topLevel(tag.span);
     if (icons.has(tag.name) && iconSizeClass.test(tag.span)) add("icon-size-class", tag.start);
+    if (railHeaderScope) {
+      const railCaption = /\ssize=["']caption["']/.test(attributes);
+      if (
+        railCaption &&
+        (tag.name === "RailSectionHeader" ||
+          (tag.name === "SectionLabel" && /\svariant=["']rail["']/.test(attributes)))
+      )
+        add("rail-section-caption", tag.start);
+      if (/\sdata-rail-section-header(?=[\s=/>])/.test(attributes)) {
+        const subtree = subtreeOf(source, tag);
+        for (const inner of subtree.matchAll(
+          /<(?:Text|TabLabel)(?=[\s/>])[^>]*\ssize=["']caption["']/g,
+        ))
+          add("rail-section-caption", tag.start + inner.index);
+      }
+    }
+    if (shellChrome && isIconTag(tag.name)) {
+      const iconClass = classNameText(tag.span);
+      if (/(?<![\w-])(?:icon-xs|size-3|size-3\.5)(?![\w.-])/.test(iconClass))
+        add("shell-chrome-icon-size", tag.start);
+    }
+    if (
+      shellChrome &&
+      (tag.name === "IconButton" ||
+        (tag.name === "Button" && /\siconOnly(?=[\s=/>])/.test(attributes)))
+    ) {
+      const subtree = subtreeOf(source, tag);
+      for (const inner of jsxTags(subtree))
+        if (
+          inner.start > 0 &&
+          isIconTag(inner.name) &&
+          /(?<![\w-])icon-sm(?![\w-])/.test(classNameText(inner.span))
+        )
+          add("shell-chrome-icon-size", tag.start + inner.start);
+    }
+    if (
+      file.startsWith("src/features/") &&
+      (tag.name === "Row" || tag.name === "SettingRow") &&
+      /\s(?:unsavedNote|feedback)\s*=\s*\{/.test(tag.span)
+    ) {
+      const propMatch = /\s(?:unsavedNote|feedback)\s*=\s*\{/.exec(tag.span);
+      if (propMatch) {
+        const expr = tag.span.slice(propMatch.index);
+        if (/(?:<LoadingText\b|t\(["']Saving)/.test(expr))
+          add("settings-row-saving-feedback", tag.start + propMatch.index);
+      }
+    }
     // title="" only suppresses an inherited tooltip; it renders nothing.
     const title = attributes.search(/\stitle\s*=/);
     const emptyTitle = /^\stitle\s*=\s*(?:""|'')/.test(attributes.slice(title));

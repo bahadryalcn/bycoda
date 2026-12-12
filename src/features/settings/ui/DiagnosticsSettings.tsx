@@ -11,6 +11,7 @@ import {
 import { Button } from "../../../shared/ui/Button";
 import { Trash2 } from "../../../shared/ui/icons";
 import { CopyButton } from "../../../shared/ui/CopyButton";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Group, Row, Toggle, SettingsFeedback } from "../../../shared/ui/settings";
 import { loadHostStallProfiles, saveHostStallProfiles } from "../model/hostStallProfiles";
 
@@ -73,8 +74,6 @@ function HostStallProfilesRow() {
     >
       {t("Could not confirm the Host setting.")}
     </SettingsFeedback>
-  ) : enabled === undefined ? (
-    <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
   ) : saving ? (
     <SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>
   ) : undefined;
@@ -88,12 +87,16 @@ function HostStallProfilesRow() {
       )}
       feedback={feedback}
     >
-      <Toggle
-        label={t("Host CPU profiles")}
-        on={enabled === true}
-        disabled={enabled === undefined || saving}
-        onChange={onChange}
-      />
+      {enabled === undefined && !readError ? (
+        <Skeleton inline width="2.25rem" label={t("Loading…")} />
+      ) : (
+        <Toggle
+          label={t("Host CPU profiles")}
+          on={enabled === true}
+          disabled={enabled === undefined || saving}
+          onChange={onChange}
+        />
+      )}
     </Row>
   );
 }
@@ -203,12 +206,14 @@ export function DiagnosticsGroup() {
         }
       >
         <CopyButton
+          size="sm"
           className="shrink-0"
           label={t("Copy trace")}
           text={traceJson}
           onClick={() => setResult(null)}
         />
         <Button
+          size="sm"
           className="shrink-0"
           startIcon={<Trash2 strokeWidth={1.5} aria-hidden />}
           onClick={onClear}

@@ -78,7 +78,7 @@ export function WorkspaceControls({
           disabledReason={canRefresh ? undefined : t("This view updates on its own.")}
           onClick={refreshView}
         >
-          <RefreshCw className="icon-sm" />
+          <RefreshCw className="icon-md" strokeWidth={1.5} />
         </Button>
         <SoundsButton />
         <FullscreenButton />
@@ -158,7 +158,7 @@ function WorkspaceControlsMenu({
         data-tauri-drag-region="false"
         onClick={() => setOpen(!open)}
       >
-        <MoreHorizontal className="icon-sm" />
+        <MoreHorizontal className="icon-md" strokeWidth={1.5} />
       </Button>
       {open ? (
         <DropdownMenu

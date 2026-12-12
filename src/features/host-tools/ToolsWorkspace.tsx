@@ -11,6 +11,7 @@ import {
   type ToolsWorkspaceTransfer,
 } from "./toolsTransferLedger";
 import { restoreBrowserDraftTransfer } from "./browserDraftTransfer";
+import { toolPreferences } from "./model/toolPreferences";
 import { ErrorNotice } from "../../shared/ui/ErrorNotice";
 import { Text } from "../../shared/ui/Text";
 import { Button } from "../../shared/ui/Button";
@@ -680,16 +681,22 @@ export function ToolsWorkspace({
         let expectedMachine: string | undefined;
         let expectedTab: ToolsTab | undefined;
         if (action === "ui.tools.open") {
+          if (input.tab === "devices" && !toolPreferences.devicesEnabled.load())
+            throw new Error("Devices are disabled in settings.");
           const existing = live.current.panes.find((pane) => owns(pane) && !pane.onlyTab);
           expectedId = existing?.id ?? crypto.randomUUID();
           expectedTab =
             input.tab ?? views.current.get(expectedId)?.tab ?? existing?.initialTab ?? "devices";
           expectedMachine =
-            input.projectHost === true
-              ? "project"
-              : input.machineId === undefined
-                ? (views.current.get(expectedId)?.machine ?? existing?.initialMachine ?? "project")
-                : `machine:${input.machineId}`;
+            input.deviceSourceId !== undefined
+              ? `deviceSource:${input.deviceSourceId}`
+              : input.projectHost === true
+                ? "project"
+                : input.machineId === undefined
+                  ? (views.current.get(expectedId)?.machine ??
+                    existing?.initialMachine ??
+                    "project")
+                  : `machine:${input.machineId}`;
           const pane: ToolPane = {
             ...existing,
             ...context,
@@ -707,6 +714,7 @@ export function ToolsWorkspace({
               id: crypto.randomUUID(),
               tab: expectedTab,
               machine: expectedMachine,
+              deviceId: input.deviceId,
             },
           };
           setPanes((previous) =>

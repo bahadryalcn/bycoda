@@ -550,7 +550,7 @@ export function NoteEditablePreview({
     {
       id: "bold",
       label: t("Bold"),
-      icon: <Bold className="icon-xs" />,
+      icon: <Bold className="icon-sm" />,
       iconOnly: true,
       pressed: format.bold,
       shortcut: "Mod+B",
@@ -559,7 +559,7 @@ export function NoteEditablePreview({
     {
       id: "italic",
       label: t("Italic"),
-      icon: <Italic className="icon-xs" />,
+      icon: <Italic className="icon-sm" />,
       iconOnly: true,
       pressed: format.italic,
       shortcut: "Mod+I",
@@ -568,7 +568,7 @@ export function NoteEditablePreview({
     {
       id: "strike",
       label: t("Strikethrough"),
-      icon: <Strikethrough className="icon-xs" />,
+      icon: <Strikethrough className="icon-sm" />,
       iconOnly: true,
       pressed: format.strike,
       shortcut: "Mod+Shift+X",
@@ -577,7 +577,7 @@ export function NoteEditablePreview({
     {
       id: "code",
       label: t("Inline code"),
-      icon: <CodeBlock className="icon-xs" />,
+      icon: <CodeBlock className="icon-sm" />,
       iconOnly: true,
       pressed: format.code,
       shortcut: "Mod+E",
@@ -590,7 +590,7 @@ export function NoteEditablePreview({
     {
       id: "heading",
       label: t("Heading"),
-      icon: <Heading className="icon-xs" />,
+      icon: <Heading className="icon-sm" />,
       iconOnly: true,
       pressed: format.heading !== null,
       onSelect: () =>
@@ -601,7 +601,7 @@ export function NoteEditablePreview({
     {
       id: "ul",
       label: t("Bullet list"),
-      icon: <ListBullet className="icon-xs" />,
+      icon: <ListBullet className="icon-sm" />,
       iconOnly: true,
       pressed: format.ul,
       onSelect: () => execInlineCommand("insertUnorderedList"),
@@ -609,7 +609,7 @@ export function NoteEditablePreview({
     {
       id: "ol",
       label: t("Numbered list"),
-      icon: <ListNumbered className="icon-xs" />,
+      icon: <ListNumbered className="icon-sm" />,
       iconOnly: true,
       pressed: format.ol,
       onSelect: () => execInlineCommand("insertOrderedList"),
@@ -617,7 +617,7 @@ export function NoteEditablePreview({
     {
       id: "quote",
       label: t("Blockquote"),
-      icon: <BlockQuote className="icon-xs" />,
+      icon: <BlockQuote className="icon-sm" />,
       iconOnly: true,
       pressed: format.blockquote,
       onSelect: () =>
@@ -629,7 +629,7 @@ export function NoteEditablePreview({
     {
       id: "copy",
       label: copiedSelection ? t("Copied") : t("Copy"),
-      icon: copiedSelection ? <Check className="icon-xs" /> : <Copy className="icon-xs" />,
+      icon: copiedSelection ? <Check className="icon-sm" /> : <Copy className="icon-sm" />,
       iconOnly: true,
       onSelect: () => {
         const textToCopy = selectionPopup?.text;
@@ -682,7 +682,7 @@ export function NoteEditablePreview({
           >
             <Button
               ref={handleButtonRef}
-              size="xs"
+              size="sm"
               variant="ghost"
               iconOnly
               label={t("Block formatting")}
@@ -691,7 +691,7 @@ export function NoteEditablePreview({
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => setBlockMenuOpen((open) => !open)}
             >
-              <Plus className="icon-xs" />
+              <Plus className="icon-sm" />
             </Button>
             {blockMenuOpen ? (
               <DropdownMenu

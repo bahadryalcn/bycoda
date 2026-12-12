@@ -286,4 +286,10 @@ describe("model action recovery", () => {
     ).toHaveLength(12);
     expect(host.textContent).not.toContain("Show more");
   });
+  it("selects an installed model in one click directly from its row", async () => {
+    const change = vi.fn();
+    await render(change, "");
+    await click("Select", row("small"));
+    expect(change).toHaveBeenCalledWith({ dictationLocalModelPath: "owned/small" });
+  });
 });

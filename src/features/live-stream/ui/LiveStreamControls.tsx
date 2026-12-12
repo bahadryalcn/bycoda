@@ -5,8 +5,8 @@ import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { Check, Play, Square } from "../../../shared/ui/icons";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { StatusText } from "../../../shared/ui/StatusText";
 import type {
   LiveStreamAccountsQuery,
@@ -133,7 +133,7 @@ export function LiveStreamControls({
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {managed ? null : accounts.isPending ? (
-        <Skeleton className="h-24 w-full" />
+        <SkeletonList rows={3} lines={1} density="compact" label={t("Loading…")} />
       ) : (
         <LiveDestinationPicker
           accounts={available}
@@ -166,7 +166,13 @@ export function LiveStreamControls({
         {shouldStop ? (
           <Button
             variant="secondary"
-            startIcon={activity?.needsPlatformConfirmation ? <Check /> : <Square />}
+            startIcon={
+              activity?.needsPlatformConfirmation ? (
+                <Check className="icon-sm" strokeWidth={1.5} />
+              ) : (
+                <Square className="icon-sm" strokeWidth={1.5} />
+              )
+            }
             disabled={feedback.busy || starting || stopping || !activity}
             disabledReason={t("Wait for the current live stream action to finish.")}
             loading={stopping}
@@ -179,8 +185,8 @@ export function LiveStreamControls({
           </Button>
         ) : (
           <Button
-            variant="secondary"
-            startIcon={<Play />}
+            variant={obs.configured ? "primary" : "secondary"}
+            startIcon={<Play className="icon-sm" strokeWidth={1.5} />}
             disabled={
               feedback.busy ||
               !activity ||
@@ -239,7 +245,7 @@ export function LiveStreamControls({
           {t("Could not check broadcast status.")}
         </InlineError>
       ) : live.isPending ? (
-        <LoadingText />
+        <Skeleton inline width="10rem" label={t("Loading…")} />
       ) : reason ? (
         <InlineMessage tone={activity?.state === "failed" ? "danger" : "warning"}>
           {reason}

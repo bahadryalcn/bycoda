@@ -3,9 +3,12 @@ import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useT } from "../../../shared/i18n";
 import type { SessionApprovalGrant } from "../../../shared/model/sessionApprovalGrant";
 import { Button } from "../../../shared/ui/Button";
+import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Modal } from "../../../shared/ui/Modal";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 
 export function SessionApprovalGrantsDialog({
@@ -19,11 +22,13 @@ export function SessionApprovalGrantsDialog({
   const [grants, setGrants] = useState<SessionApprovalGrant[]>();
   const [error, setError] = useState<"load" | "revoke">();
   const [busy, setBusy] = useState(false);
+  const [revokingId, setRevokingId] = useState<string>();
   const inFlight = useRef(false);
   const update = useStableCallback(async (grantId?: string) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
+    setRevokingId(grantId);
     setError(undefined);
     try {
       setGrants(await request(grantId));
@@ -32,6 +37,7 @@ export function SessionApprovalGrantsDialog({
     } finally {
       inFlight.current = false;
       setBusy(false);
+      setRevokingId(undefined);
     }
   });
 
@@ -43,28 +49,50 @@ export function SessionApprovalGrantsDialog({
 
   return (
     <Modal title={t("Session approvals")} size="sm" onClose={onClose}>
-      {busy && !grants ? <LoadingText delay={false}>{t("Loading…")}</LoadingText> : null}
-      {grants?.length === 0 ? <Text>{t("No active session approvals")}</Text> : null}
-      {grants?.map((grant) => (
-        <div key={grant.id} className="flex flex-wrap items-center justify-between gap-2">
-          <Text>{t("Workspace filename search")} (Claude Glob)</Text>
-          <Button
-            variant="secondary"
-            size="sm"
-            loading={busy}
-            onClick={() => void update(grant.id)}
-          >
-            {t("Revoke")}
-          </Button>
-        </div>
-      ))}
-      {error ? (
-        <InlineError retry={error === "load" ? { onRetry: () => void update() } : undefined}>
-          {error === "load"
-            ? t("Could not load session approvals")
-            : t("Could not revoke the session approval")}
-        </InlineError>
-      ) : null}
+      <div className="flex flex-col gap-3">
+        {busy && !grants ? (
+          <Skeleton
+            delay={false}
+            label={t("Loading…")}
+            placeholder={<SkeletonList rows={2} lines={1} trailing="control" density="compact" />}
+          />
+        ) : null}
+        {grants?.length === 0 ? (
+          <EmptyState size="inline" kind="empty" description={t("No active session approvals")} />
+        ) : null}
+        {grants && grants.length > 0 ? (
+          <ul {...surfaceAttributes({ dividers: "pane" }, "flex flex-col")}>
+            {grants.map((grant) => (
+              <li
+                key={grant.id}
+                className="flex min-w-0 flex-wrap items-center justify-between gap-2 py-2"
+              >
+                <Text size="secondary" tone="primary" className="min-w-0">
+                  {t("Workspace filename search")} (Claude Glob)
+                </Text>
+                <Button
+                  variant="secondary"
+                  tone="danger"
+                  size="sm"
+                  loading={revokingId === grant.id}
+                  disabled={busy && revokingId !== grant.id}
+                  disabledReason={t("Wait for the current action to finish.")}
+                  onClick={() => void update(grant.id)}
+                >
+                  {t("Revoke")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {error ? (
+          <InlineError retry={error === "load" ? { onRetry: () => void update() } : undefined}>
+            {error === "load"
+              ? t("Could not load session approvals")
+              : t("Could not revoke the session approval")}
+          </InlineError>
+        ) : null}
+      </div>
     </Modal>
   );
 }

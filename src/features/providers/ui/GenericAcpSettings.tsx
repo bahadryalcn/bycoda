@@ -10,7 +10,7 @@ import { LoadingText } from "../../../shared/ui/LoadingText";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { PasswordField } from "../../../shared/ui/PasswordField";
 import { t, useLocale } from "../../../shared/i18n";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { hostFeatureRequest } from "../../connections/public/hostFeatureClient";
 import { localHostRequest } from "../../connections/public/localHost";
 import { parseRemotePath } from "../../connections/model/remoteProjects";
@@ -21,11 +21,10 @@ import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { RefreshCw } from "../../../shared/ui/icons";
-import { Surface } from "../../../shared/ui/Surface";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
 import { TextField } from "../../../shared/ui/TextField";
 import { TextareaField } from "../../../shared/ui/TextareaField";
-import { Group, settingDomId } from "../../../shared/ui/settings";
+import { Group } from "../../../shared/ui/settings";
 import type { AcpRegistryEntry, GenericAcpConfig, GenericAcpSummary } from "../model/genericAcp";
 
 // Stable keys: each operation's label is translated at render time, never looked up dynamically.
@@ -42,59 +41,6 @@ export function GenericAcpSettings({
   embedded?: boolean;
 }) {
   return <GenericAcpMachineSettings key={cwd} cwd={cwd} embedded={embedded} />;
-}
-
-function AcpSettingsShell({
-  embedded,
-  action,
-  scope,
-  children,
-}: {
-  embedded: boolean;
-  action: ReactNode;
-  scope: string;
-  children: ReactNode;
-}) {
-  if (!embedded) {
-    return (
-      <Group
-        id="acp-agents"
-        layout="full"
-        variant="box"
-        title={t("ACP agents")}
-        scope={scope}
-        persistence={{ mode: "explicit" }}
-        action={action}
-      >
-        {children}
-      </Group>
-    );
-  }
-
-  return (
-    <Surface
-      as="section"
-      variant="card"
-      padding="none"
-      id={settingDomId("acp-agents")}
-      data-setting-id="acp-agents"
-      className="mt-8 min-w-0 overflow-hidden"
-      aria-label={t("ACP agents")}
-    >
-      <div
-        {...surfaceAttributes(
-          { frame: "pane", edge: "bottom" },
-          "flex flex-wrap items-center justify-between gap-2 px-3 py-2",
-        )}
-      >
-        <Text as="p" size="caption" tone="secondary" leading="snug" className="min-w-0">
-          {scope}
-        </Text>
-        {action}
-      </div>
-      {children}
-    </Surface>
-  );
 }
 
 function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: boolean }) {
@@ -302,9 +248,12 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
       aria-label={t("Generic ACP agents")}
       aria-busy={loading || !!busy}
     >
-      <AcpSettingsShell
-        embedded={embedded}
+      <Group
+        id="acp-agents"
+        layout="full"
+        title={t("ACP agents")}
         scope={scope}
+        persistence={embedded ? undefined : { mode: "explicit" }}
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
@@ -645,7 +594,7 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
             </div>
           </Disclosure>
         </div>
-      </AcpSettingsShell>
+      </Group>
     </div>
   );
 }

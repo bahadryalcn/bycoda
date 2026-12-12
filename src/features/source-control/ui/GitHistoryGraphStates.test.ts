@@ -171,7 +171,9 @@ it("shows loading before an empty graph and settles to the real empty state", as
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 50));
   });
-  expect(container.textContent).toContain("Loading commit graph…");
+  expect(
+    container.querySelector('[role="status"][aria-label="Loading commit graph…"]'),
+  ).not.toBeNull();
   expect(container.textContent).not.toContain("No commits yet");
   expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
   await act(async () => request.resolve({ head: null, commits: [] }));
@@ -333,7 +335,9 @@ it("loads the full branch history when the full graph opens", async () => {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 50));
   });
-  expect(document.body.textContent?.match(/Loading commit graph/g)?.length).toBe(2);
+  expect(
+    document.querySelectorAll('[role="status"][aria-label="Loading commit graph…"]'),
+  ).toHaveLength(2);
   await act(async () => request.resolve({ head: commit.sha, commits: [commit] }));
   expect(document.body.textContent?.match(/Existing commit/g)?.length).toBe(2);
 });

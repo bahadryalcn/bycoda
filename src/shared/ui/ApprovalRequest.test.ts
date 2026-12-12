@@ -40,7 +40,9 @@ const decisionButtons = (host: HTMLElement) =>
 it("keeps exact request on the shared code ground and Allow as the sole primary", () => {
   const { host, allow, deny, always } = mount();
   expect(host.querySelector("pre")?.textContent).toBe("echo <exact>\nsecond line");
-  expect(host.querySelector("pre")?.getAttribute("data-frame")).toBe("filled");
+  const detailBox = host.querySelector("[data-approval-detail]");
+  expect(detailBox?.getAttribute("data-surface-variant")).toBe("inset");
+  expect(detailBox?.getAttribute("data-surface-radius")).toBe("control");
   expect(host.querySelectorAll('[data-button-variant="primary"]')).toHaveLength(1);
   const buttons = decisionButtons(host);
   expect([...buttons].map((button) => button.textContent)).toEqual(["Always", "Deny", "Allow"]);

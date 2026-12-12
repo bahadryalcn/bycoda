@@ -216,7 +216,7 @@ export function AccountSupport() {
         </Row>
       </Group>
       <Group title={null}>
-        <Row label={t("Other ways to reach us")}>
+        <Row label={t("Other ways to reach us")} controlWidth="fill">
           <span className="flex flex-wrap items-center justify-end gap-2">
             <Button variant="secondary" size="sm" onClick={openFeedbackDialog}>
               {t("Send feedback")}

@@ -60,7 +60,7 @@ function KindIcon({ kind, neutral }: { kind?: ActivityKind; neutral: boolean }) 
   const props = {
     className: "icon-sm",
     tone: neutral ? "secondary" : "inherit",
-    strokeWidth: 1.75,
+    strokeWidth: 1.5,
     "aria-hidden": true,
   } as const;
   switch (kind) {

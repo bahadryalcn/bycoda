@@ -87,7 +87,7 @@ export function SessionRowStatus({
   const t = useT();
   if (kind === "idle") {
     return (
-      <Text tone="secondary" className="shrink-0 tabular-nums">
+      <Text size="caption" tone="muted" className="shrink-0 tabular-nums">
         {time}
       </Text>
     );
@@ -124,7 +124,7 @@ export function SessionRowStatus({
       ) : kind === "opening" ? (
         <Spinner size="xs" className="shrink-0" />
       ) : kind === "done" ? (
-        <Check className="icon-xs" strokeWidth={2} />
+        <Check className="icon-xs" />
       ) : kind === "draft" ? (
         <PenLine className="icon-xs" strokeWidth={1.5} />
       ) : (

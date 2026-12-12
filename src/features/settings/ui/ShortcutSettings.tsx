@@ -1,17 +1,17 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { Button } from "../../../shared/ui/Button";
-import { Popover } from "../../../shared/ui/Popover";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import styles from "./ShortcutSettings.module.css";
 import { t, useLocale } from "../../../shared/i18n";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
-import { RotateCcw, ListFilter, X } from "../../../shared/ui/icons";
+import { RotateCcw, X } from "../../../shared/ui/icons";
 import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
@@ -115,6 +115,8 @@ export function ShortcutEditor({
   const [error, setError] = useState<{ title: string; detail: string } | null>(null);
   const [preview, setPreview] = useState("");
   const [busyKind, setBusyKind] = useState<"reset" | "enable" | null>(null);
+  // Hover or keyboard focus on the row reveals the one-click clear action.
+  const [engaged, setEngaged] = useState(false);
   const savedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears the transient Saved feedback timer on unmount.
   useEffect(() => () => clearTimeout(savedTimer.current), []);
@@ -295,6 +297,12 @@ export function ShortcutEditor({
       {...surfaceAttributes({ radius: "control" }, styles.editor)}
       aria-busy={busy}
       data-capturing={recording || undefined}
+      onPointerEnter={() => setEngaged(true)}
+      onPointerLeave={() => setEngaged(false)}
+      onFocus={() => setEngaged(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setEngaged(false);
+      }}
     >
       <div className={styles.control}>
         <div
@@ -374,6 +382,16 @@ export function ShortcutEditor({
               onClick={() => void run(onReset, "reset")}
             >
               <RotateCcw aria-hidden strokeWidth={1.5} />
+            </Button>
+          ) : display && engaged && !busy && !disabled ? (
+            // Clearing is one click on the row; the slot is reserved, so showing it moves nothing.
+            <Button
+              variant="ghost"
+              iconOnly
+              label={`${t("Clear shortcut")}: ${name}`}
+              onClick={() => void run(onDisable)}
+            >
+              <X aria-hidden className="icon-sm" />
             </Button>
           ) : null}
         </span>
@@ -538,25 +556,13 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow({
       id={keybindingSettingId(row.command)}
       density="compact"
       label={
-        <span className="inline-flex min-w-0 items-center gap-2">
-          <Text size="inherit" tone={disabled ? "disabled" : "inherit"}>
-            {keybindingActionLabel(row.command)}
-          </Text>
-          {modified ? (
-            <Text as="span" size="caption" tone="accent" weight="medium" leading="inherit">
-              {t("Modified")}
-            </Text>
-          ) : null}
-        </span>
+        <Text size="inherit" tone={disabled ? "disabled" : "inherit"}>
+          {keybindingActionLabel(row.command)}
+        </Text>
       }
-      scope={
-        row.when === "Always" ? undefined : (
-          <OverflowTooltip label={t("When: {p0}", { p0: keybindingWhenLabel(row.when) })}>
-            <Text size="inherit" tone="muted" leading="inherit" truncate className={styles.context}>
-              {t("When: {p0}", { p0: keybindingWhenLabel(row.when) })}
-            </Text>
-          </OverflowTooltip>
-        )
+      // The context sits behind the info control so every row keeps one line.
+      info={
+        row.when === "Always" ? undefined : t("When: {p0}", { p0: keybindingWhenLabel(row.when) })
       }
       description={[
         acceptsHoldKey(row.command) && !disabled ? t("Hold to start. Press again to stop.") : "",
@@ -570,10 +576,10 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow({
         .filter(Boolean)
         .join(" ")}
       feedback={
-        feedback ? (
+        feedback && feedback.state !== "loading" ? (
           <SettingsFeedback
             state={feedback.state}
-            immediate={feedback.state !== "loading"}
+            immediate
             extra={
               feedback.state === "error" ? (
                 <ErrorDetails title={feedback.title} detail={feedback.detail} />
@@ -584,31 +590,36 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow({
               ? feedback.detail
                 ? `${feedback.title} ${feedback.detail}`
                 : feedback.title
-              : feedback.state === "loading"
-                ? t("Saving…")
-                : t("Saved")}
+              : t("Saved")}
           </SettingsFeedback>
         ) : overlapWarning ? (
           <SettingsFeedback state="warning">{overlapWarning}</SettingsFeedback>
         ) : undefined
       }
     >
-      {row.command === "App: Quick Composer" ? (
-        <QuickComposerShortcutEditor
-          disabled={saving}
-          onSaved={onSaved}
-          onFeedbackChange={setFeedback}
-        />
-      ) : (
-        <KeybindingShortcutEditor
-          command={row.command}
-          display={disabled ? null : row.keys || t("Unassigned")}
-          modified={Boolean(override)}
-          disabled={saving}
-          onSave={onSave}
-          onFeedbackChange={setFeedback}
-        />
-      )}
+      <span className="inline-flex min-w-0 items-center gap-2">
+        {feedback?.state === "loading" ? (
+          <LoadingText as="span" size="caption" tone="secondary">
+            {t("Saving…")}
+          </LoadingText>
+        ) : null}
+        {row.command === "App: Quick Composer" ? (
+          <QuickComposerShortcutEditor
+            disabled={saving}
+            onSaved={onSaved}
+            onFeedbackChange={setFeedback}
+          />
+        ) : (
+          <KeybindingShortcutEditor
+            command={row.command}
+            display={disabled ? null : row.keys || t("Unassigned")}
+            modified={Boolean(override)}
+            disabled={saving}
+            onSave={onSave}
+            onFeedbackChange={setFeedback}
+          />
+        )}
+      </span>
     </Row>
   );
 });
@@ -631,10 +642,8 @@ export function KeybindingsPage() {
   const [query, setQuery] = useRetainedState("keybindings:query", "");
   const [category, setCategory] = useRetainedState("keybindings:category", "all");
   const [status, setStatus] = useRetainedState("keybindings:status", "all");
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const pendingSave = useRef(false);
-  const filterAnchor = useRef<HTMLButtonElement>(null);
   const [lastRevealed, setLastRevealed] = useState(revealed);
   if (revealed !== lastRevealed) {
     setLastRevealed(revealed);
@@ -758,105 +767,47 @@ export function KeybindingsPage() {
             autoComplete="off"
           />
         </div>
-        <Button
-          ref={filterAnchor}
-          variant="ghost"
-          iconOnly
-          label={t("Filters")}
-          selected={filtered}
-          aria-expanded={filtersOpen}
-          aria-haspopup="dialog"
-          onClick={() => setFiltersOpen(!filtersOpen)}
-        >
-          <ListFilter aria-hidden strokeWidth={1.5} />
-        </Button>
+        <SegmentedControl
+          size="sm"
+          label={t("Status")}
+          optionIdPrefix="keybindings-status"
+          value={status}
+          onValueChange={setStatus}
+          options={[
+            { value: "all", label: t("All") },
+            { value: "modified", label: t("Modified") },
+            { value: "disabled", label: t("Disabled") },
+            { value: "unassigned", label: t("Unassigned") },
+          ]}
+        />
+        <div className={styles.category}>
+          <Select
+            hideLabel
+            label={t("Category")}
+            value={category}
+            onChange={setCategory}
+            options={[
+              { value: "all", label: t("All categories") },
+              ...categories.map((value) => ({
+                value,
+                label: keybindingCategoryLabel(value),
+              })),
+            ]}
+          />
+        </div>
         {query.trim() || filtered ? (
-          <InlineMessage
-            tone="neutral"
-            icon={null}
-            live="polite"
-            className={`${styles.summary} tabular-nums`}
-          >
-            {t("Showing {p0} of {p1} bindings", { p0: rows.length, p1: allRows.length })}
-          </InlineMessage>
-        ) : null}
-        {filtersOpen ? (
-          <Popover
-            anchor={filterAnchor}
-            kind="dialog"
-            aria-label={t("Filters")}
-            width={280}
-            variant="panel"
-            flow="scroll"
-            onDismiss={() => setFiltersOpen(false)}
-          >
-            <Text as="div" size="caption" tone="secondary" leading="inherit">
-              <div className={styles.filterStack}>
-                <Text as="span" size="secondary" weight="medium" tone="primary">
-                  {t("Category")}
-                </Text>
-                <Select
-                  hideLabel
-                  label={t("Category")}
-                  value={category}
-                  onChange={setCategory}
-                  options={[
-                    { value: "all", label: t("All categories") },
-                    ...categories.map((value) => ({
-                      value,
-                      label: keybindingCategoryLabel(value),
-                    })),
-                  ]}
-                />
-                <Text as="span" size="secondary" weight="medium" tone="primary">
-                  {t("Status")}
-                </Text>
-                <Select
-                  hideLabel
-                  label={t("Status")}
-                  value={status}
-                  onChange={setStatus}
-                  options={[
-                    { value: "all", label: t("All bindings") },
-                    { value: "modified", label: t("Modified") },
-                    { value: "disabled", label: t("Disabled") },
-                    { value: "unassigned", label: t("Unassigned") },
-                  ]}
-                />
-                <Button
-                  variant="ghost"
-                  onClick={resetFilters}
-                  disabled={!filtered}
-                  disabledReason={t("No filters are set.")}
-                >
-                  {t("Reset filters")}
-                </Button>
-              </div>
-            </Text>
-          </Popover>
+          <span className={styles.summary}>
+            <InlineMessage tone="neutral" icon={null} live="polite" className="tabular-nums">
+              {t("Showing {p0} of {p1} bindings", { p0: rows.length, p1: allRows.length })}
+            </InlineMessage>
+            {filtered ? (
+              <Button variant="ghost" size="sm" onClick={resetFilters}>
+                {t("Reset filters")}
+              </Button>
+            ) : null}
+          </span>
         ) : null}
       </div>
-      {filtered ? (
-        <Text as="div" size="caption" tone="secondary" leading="inherit">
-          <div className={styles.activeFilters}>
-            <span>
-              {[
-                category !== "all"
-                  ? `${t("Category")}: ${keybindingCategoryLabel(category)}`
-                  : null,
-                status !== "all"
-                  ? `${t("Status")}: ${status === "modified" ? t("Modified") : status === "disabled" ? t("Disabled") : t("Unassigned")}`
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-            <Button variant="ghost" size="sm" onClick={resetFilters}>
-              {t("Reset filters")}
-            </Button>
-          </div>
-        </Text>
-      ) : null}
       <div className={styles.list}>
         {rows.length === 0 ? (
           <SettingsFeedback

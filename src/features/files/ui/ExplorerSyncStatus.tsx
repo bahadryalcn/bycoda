@@ -50,7 +50,9 @@ export function ExplorerSyncStatus({
         {state.phase === "error" && !shownCentrally && (
           <LiveText className="sr-only" mode="assertive" text={state.error ?? ""} />
         )}
-        {warn ? <CircleAlert aria-hidden tone="warning" className="icon-xs shrink-0" /> : null}
+        {warn ? (
+          <CircleAlert aria-hidden tone="warning" className="icon-xs shrink-0" strokeWidth={1.5} />
+        ) : null}
         {shownError ? (
           <Text size="inherit" tone="inherit" truncate className="min-w-0 max-w-40">
             {errorHeadline(shownError)}
@@ -73,7 +75,7 @@ export function ExplorerSyncStatus({
           onClick={onRefresh}
           loading={busy}
         >
-          <RefreshCw aria-hidden className="icon-sm" />
+          <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
         </InlineAction>
       </Text>
     </Tooltip>

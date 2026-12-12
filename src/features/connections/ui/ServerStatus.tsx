@@ -76,7 +76,7 @@ export function MachineStatus({
     return null;
   // Health is readable whenever it is live or a problem; SSH capability is a separate type label.
   const badge = (
-    <Badge variant="dot" size="sm" tone={tone}>
+    <Badge variant="dot" size={quiet ? "xs" : "sm"} tone={tone}>
       <LiveText text={label} />
     </Badge>
   );
@@ -116,18 +116,18 @@ export function ReconnectAction({ machine }: { machine: RemoteMachine }) {
         }
         onClick={() => void reconnectRemoteMachine(machine.environmentId, { signIn: true })}
       >
-        <RefreshCw aria-hidden className="icon-sm" />
+        <RefreshCw aria-hidden className="icon-sm" strokeWidth={1.5} />
       </Button>
-      {reconnecting ? (
+      <span className={reconnecting ? "inline-flex" : "invisible inline-flex"}>
         <Button
           variant="ghost"
           iconOnly
           label={t("Stop reconnecting")}
           onClick={() => cancelRemoteReconnect(machine.environmentId)}
         >
-          <X aria-hidden className="icon-sm" />
+          <X aria-hidden className="icon-sm" strokeWidth={1.5} />
         </Button>
-      ) : null}
+      </span>
     </>
   );
 }

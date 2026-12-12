@@ -3,13 +3,12 @@ import { useState } from "react";
 import { dateTimeFormat, getLocale, t, useLocale } from "../../../shared/i18n";
 import { formatRelativeTime } from "../../../shared/i18n/format";
 import { errorText } from "../../../shared/lib/errors";
-import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { InlineEdit } from "../../../shared/ui/InlineEdit";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Laptop, Smartphone } from "../../../shared/ui/icons";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { useDevices } from "../hooks/useAccountData";
@@ -23,12 +22,13 @@ const PLATFORM_NAMES = {
   web: "Web",
 } as const;
 
-/** Platform, OS, app version and either "this computer" facts or when it was last seen. */
+/** Platform, OS, app version, release channel and either "this computer" facts or when it was last seen. */
 export function deviceSummary(device: Device, isThis: boolean): string {
   const parts = [
     PLATFORM_NAMES[device.platform],
     device.osVersion,
     `bycoda ${device.appVersion}`,
+    channelLabel(device.channel),
     isThis
       ? t("Signed in {p0}", {
           p0: dateTimeFormat(getLocale(), { dateStyle: "medium" }).format(
@@ -113,14 +113,13 @@ export function AccountDevices({
   const rows = (list: Device[]) =>
     list.map((device) => {
       const isThis = device.id === currentDeviceId || device.current === true;
-      const channel = channelLabel(device.channel);
       const Icon = device.kind === "mobile" ? Smartphone : Laptop;
       return (
         <Row
           key={device.id}
           label={
             <span className="flex min-w-0 items-center gap-2">
-              <Icon className="icon-sm shrink-0" aria-hidden />
+              <Icon className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden />
               <InlineEdit
                 label={t("Device name")}
                 variant="body"
@@ -128,13 +127,12 @@ export function AccountDevices({
                 validate={(next) => (next.trim() ? null : t("Enter a name."))}
                 onSave={(next) => rename.mutateAsync({ id: device.id, name: next.trim() })}
               />
-              {isThis ? <StatusText tone="done">{t("This computer")}</StatusText> : null}
-              {channel ? <Badge>{channel}</Badge> : null}
             </span>
           }
           descriptionVisible
           description={deviceSummary(device, isThis)}
         >
+          {isThis ? <StatusText tone="done">{t("This computer")}</StatusText> : null}
           <Button
             variant="ghost"
             size="sm"
@@ -148,9 +146,7 @@ export function AccountDevices({
       );
     });
 
-  const status = query.isPending ? (
-    <LoadingText>{t("Loading devices…")}</LoadingText>
-  ) : query.isError ? (
+  const status = query.isError ? (
     <InlineError retry={{ onRetry: () => query.refetch(), pending: query.isFetching }}>
       {t("Could not load your devices.")}
     </InlineError>
@@ -181,7 +177,19 @@ export function AccountDevices({
           ) : undefined)
         }
       >
-        {rows(desktops)}
+        {query.isPending ? (
+          <SkeletonList
+            rows={2}
+            leading="icon"
+            lines={2}
+            trailing="control"
+            density="comfortable"
+            label={t("Loading devices…")}
+            className="px-4 py-3"
+          />
+        ) : (
+          rows(desktops)
+        )}
       </Group>
       {query.isSuccess ? (
         <Group

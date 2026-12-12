@@ -19,6 +19,7 @@ export const APPEARANCE_RANGES = {
   chatBackgroundOpacity: { min: 0.05, max: 0.65 },
   chatBackgroundBlur: { min: 0, max: 40 },
   glassBlur: { min: 0, max: 24 },
+  glassOpacity: { min: 55, max: 100 },
   uiScale: { min: 0.5, max: 2 },
   liveIntensity: { min: 0.05, max: 0.8 },
   codeSize: { min: 11, max: 18 },

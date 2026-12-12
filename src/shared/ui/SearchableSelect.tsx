@@ -226,6 +226,8 @@ export function SearchableSelect(
     align?: PopoverAlign;
     /** Menu width floor in px (never narrower than the trigger). Default 240. */
     menuMinWidth?: number;
+    /** Fixed menu width in px (never narrower than the trigger), clamped to the viewport. Prevents virtualized rows from resizing the popup. */
+    menuWidth?: number;
     /** Menu height cap in px for searchable or long lists. Default 240. */
     menuMaxHeight?: number;
     /** Show an "All" plus per-group filter above the list when options have two or more distinct groups. */
@@ -369,6 +371,7 @@ function SearchableSelectMenu({
   side = "bottom",
   align = "end",
   menuMinWidth = 240,
+  menuWidth: fixedMenuWidth,
   menuMaxHeight = 240,
   groupFilter = false,
   searchLocale,
@@ -409,6 +412,7 @@ function SearchableSelectMenu({
   side?: PopoverSide;
   align?: PopoverAlign;
   menuMinWidth?: number;
+  menuWidth?: number;
   menuMaxHeight?: number;
   groupFilter?: boolean;
 } & SelectionOptions) {
@@ -515,7 +519,9 @@ function SearchableSelectMenu({
 
   const openMenu = () => {
     if (disabled || readOnly || trigger.current?.matches(":disabled")) return;
-    setMenuWidth(Math.max(menuMinWidth, trigger.current?.getBoundingClientRect().width ?? 0));
+    setMenuWidth(
+      Math.max(fixedMenuWidth ?? menuMinWidth, trigger.current?.getBoundingClientRect().width ?? 0),
+    );
     setQuery("");
     setGroupKey(ALL_GROUPS);
     const committed = options.findIndex(
@@ -821,7 +827,8 @@ function SearchableSelectMenu({
           side={side}
           align={align}
           gap={4}
-          minWidth={menuWidth}
+          width={fixedMenuWidth != null ? menuWidth : undefined}
+          minWidth={fixedMenuWidth == null ? menuWidth : undefined}
           maxHeight={longMenu ? menuMaxHeight : undefined}
           constrainHeight
           layer={popoverLayer}
@@ -899,7 +906,7 @@ function SearchableSelectMenu({
             aria-activedescendant={searchable ? undefined : activeId}
             tabIndex={searchable ? undefined : 0}
             onKeyDown={searchable ? undefined : onSearchKeyDown}
-            className={`${popupListClassName} min-h-0 flex-1 overflow-y-auto overscroll-none`}
+            className={`${styles.list} ${popupListClassName} min-h-0 flex-1 overflow-y-auto overscroll-none`}
             renderOption={(option, index, entryIndex, measure) => (
               <OptionRow
                 key={option.value}

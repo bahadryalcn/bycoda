@@ -1,4 +1,4 @@
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { NoteSaveStatus } from "./NoteSaveStatus";
@@ -457,11 +457,11 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
                         selected={row.note.id === selected?.id}
                         className="flex w-full items-center gap-2"
                       >
-                        <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
+                        <Text size="secondary" tone="inherit" truncate className="min-w-0 flex-1">
                           {row.note.title}
                         </Text>
                         {time ? (
-                          <Text size="caption" tone="secondary" className="shrink-0 tabular-nums">
+                          <Text size="caption" tone="muted" className="shrink-0 tabular-nums">
                             {time}
                           </Text>
                         ) : null}
@@ -560,7 +560,15 @@ function SessionNotesContent({ sessionId, cwd }: Props) {
           }
         />
       ) : (
-        <SurfaceLoading className="min-h-0 flex-1" title={t("Loading notes…")} />
+        <SkeletonList
+          className="min-h-0 flex-1 p-3"
+          rows={4}
+          density="compact"
+          leading="icon"
+          trailing="text"
+          lines={1}
+          label={t("Loading notes…")}
+        />
       )}
       {!selectedDetail && (
         <div {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "session-note-actions")}>

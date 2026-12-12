@@ -24,6 +24,12 @@ it("validates the narrow UI contract and passes explicit targets to the register
     ["ui.tools.open", { tab: "tasks" }],
     ["ui.tools.open", { projectHost: "yes" }],
     ["ui.tools.open", { projectHost: true, machineId: "mac" }],
+    ["ui.tools.open", { tab: "browser", deviceId: "phone" }],
+    ["ui.tools.open", { tab: "devices", deviceId: " " }],
+    [
+      "ui.tools.open",
+      { tab: "devices", deviceSourceId: "ssh:1234567890abcdef", deviceId: "other" },
+    ],
     ["ui.tools.eval", { code: "anything" }],
   ])
     await expect(

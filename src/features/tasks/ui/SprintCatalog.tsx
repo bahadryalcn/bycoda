@@ -1,6 +1,6 @@
 import { useT } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import type { SprintBoardController } from "../model/sprintClient";
 import { sprintProjectKey, type SprintProjectRef } from "../model/hostSprints";
@@ -76,7 +76,7 @@ export function SprintCatalog({
           }}
         />
       ) : catalog.loading ? (
-        <SurfaceLoading label={t("Loading sprints…")} />
+        <SkeletonList rows={4} leading="icon" trailing="badge" label={t("Loading sprints…")} />
       ) : !failures.length ? (
         <EmptyState
           size="inline"

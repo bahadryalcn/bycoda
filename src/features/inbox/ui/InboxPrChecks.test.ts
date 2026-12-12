@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -171,7 +170,7 @@ it("keeps expanded details on the same check when checks share a URL", async () 
   expect(rowOpen("lint")).toBe(false);
 });
 
-it("filters attention checks without hiding cancelled or unknown outcomes", async () => {
+it("folds passed checks behind one toggle without hiding cancelled or unknown outcomes", async () => {
   render(
     createElement(InboxPrChecks, {
       view: view({
@@ -190,15 +189,19 @@ it("filters attention checks without hiding cancelled or unknown outcomes", asyn
       onRefresh: () => {},
     }),
   );
-  expect(selectTrigger(container, "Filter checks").textContent).toMatch(/^Needs attention/);
+  expect(container.querySelector('button[aria-label^="Filter checks"]')).toBeNull();
   const visibleNames = () =>
     Array.from(container.querySelectorAll("li:not([hidden]) [data-check-name]"))
       .filter((el) => !el.closest("[hidden], details:not([open])"))
       .map((el) => el.textContent);
   expect(visibleNames()).toEqual(["Tests", "Build", "Deploy", "External scan"]);
-  await chooseSelect(selectTrigger(container, "Filter checks"), /^All checks/);
+  const others = () =>
+    Array.from(container.querySelectorAll<HTMLElement>("details > summary")).find((summary) =>
+      /passed/i.test(summary.textContent ?? ""),
+    )!;
+  await act(async () => others().click());
   expect(visibleNames()).toEqual(["Tests", "Build", "Deploy", "External scan", "Lint", "Publish"]);
-  await chooseSelect(selectTrigger(container, "Filter checks"), /^Needs attention/);
+  await act(async () => others().click());
   expect(visibleNames()).toEqual(["Tests", "Build", "Deploy", "External scan"]);
 });
 

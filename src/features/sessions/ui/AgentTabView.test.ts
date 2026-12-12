@@ -124,8 +124,7 @@ it.each(["worker", "main"])("offers the correct selection actions in %s chat", a
     );
     const toolbar = document.querySelector('[aria-label="Selected text actions"]');
     expect(toolbar).not.toBeNull();
-    // Notes is an icon button, so find it by its accessible name.
-    const notes = toolbar!.querySelector<HTMLButtonElement>('button[aria-label="Add to notes"]')!;
+    const notes = toolbar!.querySelector<HTMLButtonElement>('button[aria-label="Note"]')!;
     expect(notes).not.toBeNull();
     expect(toolbar!.textContent!.includes("Add to chat")).toBe(view === "main");
     await act(async () => notes.click());

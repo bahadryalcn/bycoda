@@ -1,5 +1,6 @@
+import { Badge } from "../../../../shared/ui/Badge";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { useEffect, useState } from "react";
@@ -120,9 +121,7 @@ export function PersonPanel({
       size="sm"
     >
       {loading && !detail ? (
-        <LoadingText delay={false} className="audience-muted">
-          {t("Loading person…")}
-        </LoadingText>
+        <Skeleton delay={false} label={t("Loading person…")} avatar lines={5} />
       ) : null}
       {error ? (
         <InlineError details={error}>{t("Could not save this change. Try again.")}</InlineError>
@@ -153,25 +152,19 @@ export function PersonPanel({
 
           <section className="audience-panel-section" aria-labelledby="person-stage-heading">
             <SectionLabel labelId="person-stage-heading">{t("Status")}</SectionLabel>
-            <Text as="ol" leading="inherit" className="audience-pipeline">
+            <ol className="audience-pipeline">
               {PIPELINE_STAGES.map((stage) => (
-                <Text
-                  as="li"
-                  size="inherit"
-                  tone={stage === person.stage ? "accent" : "secondary"}
-                  leading="inherit"
-                  key={stage}
-                  data-current={stage === person.stage ? "true" : undefined}
-                  {...surfaceAttributes({
-                    radius: "control",
-                    frame: stage === person.stage ? "accent" : "pane",
-                    tone: stage === person.stage ? "accent" : undefined,
-                  })}
-                >
-                  {stageLabel(stage)}
-                </Text>
+                <li key={stage} data-current={stage === person.stage ? "true" : undefined}>
+                  <Badge
+                    size="sm"
+                    tone={stage === person.stage ? "accent" : "neutral"}
+                    appearance={stage === person.stage ? "outline" : "subtle"}
+                  >
+                    {stageLabel(stage)}
+                  </Badge>
+                </li>
               ))}
-            </Text>
+            </ol>
             <Select
               label={t("Change stage")}
               value={person.stage}

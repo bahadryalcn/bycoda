@@ -4,6 +4,7 @@ import { Button } from "../../../shared/ui/Button";
 import {
   PickerFooter,
   PickerList,
+  PickerPopover,
   PopoverSearchHeader,
   usePickerList,
 } from "../../../shared/ui/picker";
@@ -11,8 +12,7 @@ import { useT, type t as Translate } from "../../../shared/i18n";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { basename, pickFolders } from "../../../platform/tauri/fs";
 import { pathKey, prettyCwd } from "../../../shared/lib/paths";
-import { Folder, Plus, RotateCcw } from "../../../shared/ui/icons";
-import { Popover } from "../../../shared/ui/Popover";
+import { Folder, FolderPlus, Plus, RotateCcw } from "../../../shared/ui/icons";
 import { useRemoteMachines } from "../../connections/public/connections";
 import { pickFolderOnMachine } from "../../connections/public/machineFolderPick";
 import { parseRemotePath, useRemoteProjectsOn } from "../../connections/public/remoteProjects";
@@ -292,7 +292,7 @@ export function SessionDirsPicker({
         {shown(path)}
       </Text>
     ),
-    icon: <Folder className="icon-sm" />,
+    icon: <Folder className="icon-sm" strokeWidth={1.5} />,
   });
   const listed = worktreeMatching;
   const options = listed
@@ -321,15 +321,18 @@ export function SessionDirsPicker({
   });
 
   return (
-    <div ref={root} className="relative min-w-0 max-w-40">
+    <div ref={root} className="relative min-w-0 max-w-48">
+      {/* oxlint-disable-next-line bycoda/transcript-row-trigger -- composer footer popover trigger, not a transcript step disclosure */}
       <Button
+        size="sm"
         variant="chip"
+        motion="none"
         type="button"
         tooltip={(worktreeMode ? chosenRepos : [project, ...extras]).map(shown).join("\n")}
         aria-label={
           worktreeMode ? t("Repositories for this session") : t("Folders for this session")
         }
-        aria-expanded={open}
+        expanded={open}
         aria-haspopup="dialog"
         disabled={!enabled}
         disabledReason={disabledReason}
@@ -343,7 +346,7 @@ export function SessionDirsPicker({
           }
         }}
       >
-        <Folder
+        <FolderPlus
           className="icon-sm shrink-0"
           tone={overridden && !worktreeMode ? "accent" : undefined}
           strokeWidth={1.5}
@@ -352,51 +355,44 @@ export function SessionDirsPicker({
           {label}
         </Text>
       </Button>
-      {open ? (
-        <Popover
-          anchor={root}
-          side="top"
-          minWidth={320}
-          onDismiss={(reason) => dismiss(reason === "escape")}
-          kind="dialog"
-          aria-label={
-            worktreeMode ? t("Repositories for this session") : t("Folders for this session")
-          }
-          className="flex min-h-0 flex-col"
-        >
-          {worktreeMode ? (
-            <Text as="p" size="caption" tone="secondary" className="px-3 pt-2">
-              {t("Each gets its own worktree on the session's branch")}
-            </Text>
-          ) : null}
-          <PopoverSearchHeader
-            type="search"
-            label={t("Search folders")}
-            placeholder={t("Search folders…")}
-            value={query}
-            onValueChange={setQuery}
-            {...list.searchProps}
-          />
-          <PickerList
-            label={
-              worktreeMode ? t("Repositories for this session") : t("Folders for this session")
-            }
-            controller={list}
-            density="sm"
-            emptyLabel={t("No matching folders")}
-            className="max-h-64"
-          />
-          {problem ? <Alert tone="danger">{problem}</Alert> : null}
+      <PickerPopover
+        open={open}
+        anchor={root}
+        side="top"
+        align="end"
+        size="lg"
+        maxHeight={320}
+        onDismiss={(reason) => dismiss(reason === "escape")}
+        label={worktreeMode ? t("Repositories for this session") : t("Folders for this session")}
+        header={
+          <>
+            {worktreeMode ? (
+              <Text as="p" size="caption" tone="secondary" className="px-3 pt-2">
+                {t("Each gets its own worktree on the session's branch")}
+              </Text>
+            ) : null}
+            <PopoverSearchHeader
+              type="search"
+              label={t("Search folders")}
+              placeholder={t("Search folders…")}
+              value={query}
+              onValueChange={setQuery}
+              {...list.searchProps}
+            />
+          </>
+        }
+        footer={
           <PickerFooter align="start">
             {!remoteOwner || machineId ? (
               <Button
                 variant="ghost"
+                size="sm"
                 type="button"
                 disabled={blocked}
                 disabledReason={disabledReason}
                 onClick={() => void browse()}
                 loading={picking}
-                startIcon={<Plus className="icon-sm" />}
+                startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
               >
                 {t("Add folder…")}
               </Button>
@@ -405,6 +401,7 @@ export function SessionDirsPicker({
               <>
                 <Button
                   variant="ghost"
+                  size="sm"
                   type="button"
                   disabled={blocked || projectDirs.length === 0}
                   disabledReason={blocked ? undefined : t("No folders to select.")}
@@ -414,6 +411,7 @@ export function SessionDirsPicker({
                 </Button>
                 <Button
                   variant="ghost"
+                  size="sm"
                   type="button"
                   disabled={blocked || chosenRepos.length === 0}
                   disabledReason={blocked ? undefined : t("No folders are selected.")}
@@ -426,6 +424,7 @@ export function SessionDirsPicker({
             {overridden && !worktreeMode ? (
               <Button
                 variant="ghost"
+                size="sm"
                 iconOnly
                 label={t("Reset")}
                 type="button"
@@ -433,12 +432,20 @@ export function SessionDirsPicker({
                 disabledReason={disabledReason}
                 onClick={() => saveSessionAdditionalDirs(sessionId, project, null)}
               >
-                <RotateCcw className="icon-sm" />
+                <RotateCcw className="icon-sm" strokeWidth={1.5} />
               </Button>
             ) : null}
           </PickerFooter>
-        </Popover>
-      ) : null}
+        }
+      >
+        <PickerList
+          label={worktreeMode ? t("Repositories for this session") : t("Folders for this session")}
+          controller={list}
+          density="sm"
+          emptyLabel={t("No matching folders")}
+        />
+        {problem ? <Alert tone="danger">{problem}</Alert> : null}
+      </PickerPopover>
     </div>
   );
 }

@@ -78,13 +78,6 @@ export function LocalDictationModelRow({
   const [menuOpen, setMenuOpen] = useState(false);
   const unavailable = model.available === false;
   const items: DropdownMenuItem[] = [
-    {
-      kind: "item",
-      id: "select",
-      label: t("Select"),
-      disabled: selected || unavailable,
-      disabledReason: selected ? t("This model is already selected.") : undefined,
-    },
     { kind: "item", id: "test", label: t("Test model load"), disabled: unavailable },
     { kind: "sep" },
     { kind: "item", id: "delete", label: t("Delete"), danger: true },
@@ -121,7 +114,23 @@ export function LocalDictationModelRow({
         </div>
       ) : (
         <div className="flex items-center gap-2">
-          <StatusText tone="done">{selected ? t("Selected") : t("Installed")}</StatusText>
+          {selected ? (
+            <StatusText tone="done">{t("Selected")}</StatusText>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy || unavailable}
+              disabledReason={
+                unavailable
+                  ? t("Unavailable on this platform")
+                  : t("Wait for the current operation to finish")
+              }
+              onClick={onSelect}
+            >
+              {t("Select")}
+            </Button>
+          )}
           <Button
             ref={trigger}
             variant="ghost"
@@ -147,8 +156,7 @@ export function LocalDictationModelRow({
               size="sm"
               onClose={() => setMenuOpen(false)}
               onPick={(id) => {
-                if (id === "select") onSelect();
-                else if (id === "test") onTest();
+                if (id === "test") onTest();
                 else if (id === "delete") onDelete();
               }}
             />

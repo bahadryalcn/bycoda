@@ -77,9 +77,9 @@ export const antigravityAdapter: HarnessAdapter = {
       forgetAntigravityStreamSession(sessionId, context),
     ]);
   },
-  bindSession: (threadId, providerSessionId, cwd) => {
-    bindAntigravitySession(threadId, providerSessionId, cwd);
-    bindAntigravityStreamSession(threadId, providerSessionId, cwd);
+  bindSession: (threadId, providerSessionId, cwd, accountId) => {
+    bindAntigravitySession(threadId, providerSessionId, cwd, accountId);
+    bindAntigravityStreamSession(threadId, providerSessionId, cwd, accountId);
   },
   refreshCatalog: refreshAntigravityCatalog,
   generateTitle: generateAntigravitySessionTitle,

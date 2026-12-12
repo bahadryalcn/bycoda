@@ -21,6 +21,7 @@ export type DeviceOpenPanel = {
   tab: string;
   machine: string;
   mounted: boolean;
+  visible?: boolean;
 };
 
 export type DeviceOpenPresentation =
@@ -39,7 +40,7 @@ export type DeviceOpenPorts = {
     deviceId: string,
     requestId: string,
   ) => Promise<{ deviceId: string; leaseId: string; expiresAt: number }>;
-  present?: () => Promise<{
+  present?: (deviceId: string) => Promise<{
     open: boolean;
     panels?: ReadonlyArray<DeviceOpenPanel>;
   }>;
@@ -199,9 +200,11 @@ export async function runDeviceOpen(
     presentation = { state: "unavailable" };
   } else {
     try {
-      const ui = await ports.present();
+      const ui = await ports.present(target.id);
       const mountedPanel = ui.open
-        ? ui.panels?.find((panel) => panel.tab === "devices" && panel.mounted)
+        ? ui.panels?.find(
+            (panel) => panel.tab === "devices" && panel.mounted && panel.visible !== false,
+          )
         : undefined;
       presentation = mountedPanel
         ? { state: "mounted", panelId: mountedPanel.id }

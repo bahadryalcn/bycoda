@@ -68,7 +68,7 @@ export function NewSessionProjectDialog({
     {
       value: NO_PROJECT_CWD,
       title: t("Standalone chats"),
-      icon: <StandaloneChat className="icon-sm" />,
+      icon: <StandaloneChat className="icon-sm" strokeWidth={1.5} />,
       disabled: busy,
     },
     ...projects.map(({ path }) => {

@@ -16,11 +16,12 @@ export type ExternalDropPointer = { clientX: number; clientY: number };
 
 let announced = "";
 
-/** Marks `target`, shows the badge at `pointer` and announces the sentence once per change. */
+/** Marks the target and announces one badge, at the pointer or centered in a pane. */
 export function showExternalDrop(
   target: HTMLElement | null,
   verdict: ExternalDropVerdict,
   pointer: ExternalDropPointer,
+  centerIn?: HTMLElement | null,
 ) {
   const accepted = verdict.kind === "accept";
   const text = accepted ? verdict.label : verdict.reason;
@@ -30,6 +31,7 @@ export function showExternalDrop(
     pointer,
     text,
     accepted ? verdict.subject : undefined,
+    centerIn,
   );
   if (text !== announced) {
     announced = text;

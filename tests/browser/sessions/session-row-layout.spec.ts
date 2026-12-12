@@ -11,6 +11,107 @@ import {
 const evidence = path.resolve("temp/verification/2026-11-04-last-sessions-workspace");
 const titleEvidence = path.resolve("temp/verification/2026-11-04-session-titles");
 
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`unified session toolbar ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?session-toolbar&virtual-folders&wide-workspace&${theme}`,
+    );
+    const directory = path.resolve("temp/verification/wave6/sidebar-session-toolbar");
+    await mkdir(directory, { recursive: true });
+    const header = page.locator("[data-workspace-header]");
+    const view = header.getByRole("button", { name: "View", exact: true });
+    const capture = (surface: typeof header, state: string) =>
+      surface.screenshot({ path: path.join(directory, `${theme}-${width}-${state}.png`) });
+    await expect(
+      header.getByRole("button", { name: "Search sessions", exact: true }),
+    ).toBeVisible();
+    await expect(view).toBeVisible();
+    await capture(header, "idle");
+
+    await view.click();
+    const panel = page.getByRole("dialog", { name: "View", exact: true });
+    await expect(panel.getByRole("button", { name: "Organize sessions with AI" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Import history" })).toBeVisible();
+    const box = (await panel.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(520);
+    const hasScroll = await panel.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+    expect(hasScroll).toBe(false);
+    await capture(panel, "view");
+    const folder = page.locator('[data-session-folder="first"]');
+    await expect(folder).toBeVisible();
+    const grouping = panel.getByRole("radiogroup", { name: "Group by", exact: true });
+    await grouping.getByRole("radio", { name: "None", exact: true }).click();
+    await expect(folder).toHaveCount(0);
+    await expect(page.locator('[data-session-card="virtual-0"]')).toBeVisible();
+    await grouping.getByRole("radio", { name: "Folders", exact: true }).click();
+    await expect(folder).toBeVisible();
+    // Filter chips toggle in place, so several picks happen without reopening anything.
+    await panel.getByRole("button", { name: "Archived", exact: true }).click();
+    await panel.getByRole("button", { name: "Working", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "Archived", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(panel.getByText("2 active", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
+    await expect(view).toHaveAccessibleDescription("Filters active");
+    await expect(view.locator("[data-session-filter-indicator]")).toBeVisible();
+    await capture(header, "active-filter");
+  });
+}
+
+test("View panel stays compact in both views, themes and widths", async ({ page }) => {
+  const directory = path.resolve("temp/verification/wave6/sidebar-view-popover");
+  await mkdir(directory, { recursive: true });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const views = [
+    { name: "project", query: "session-toolbar&virtual-folders&wide-workspace" },
+    { name: "all-sessions", query: "global&wide-workspace" },
+  ];
+  for (const view of views)
+    for (const theme of ["dark", "light"])
+      for (const width of [1280, 800]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`/tests/browser/sessions/session-row-layout.html?${view.query}&${theme}`);
+        await page.getByRole("button", { name: "View", exact: true }).click();
+        const panel = page.getByRole("dialog", { name: "View", exact: true });
+        await expect(panel.getByRole("radiogroup", { name: "Group by" })).toBeVisible();
+        const shoot = async (state: string) => {
+          const metrics = await panel.evaluate((el) => {
+            const groupRows = [...el.querySelectorAll('[role="group"]')].map((group) => {
+              const tops = [...group.querySelectorAll("button")].map((b) =>
+                Math.round(b.getBoundingClientRect().top),
+              );
+              return {
+                label: group.getAttribute("aria-label"),
+                wrapped: tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 4,
+              };
+            });
+            return {
+              height: Math.round(el.getBoundingClientRect().height),
+              scrolls: el.scrollHeight > el.clientHeight + 1,
+              wrappedGroups: groupRows.filter((g) => g.wrapped).map((g) => g.label),
+            };
+          });
+          expect(metrics.scrolls).toBe(false);
+          expect(metrics.wrappedGroups).toEqual([]);
+          await panel.screenshot({
+            path: path.join(directory, `${view.name}-${theme}-${width}-${state}.png`),
+            animations: "disabled",
+          });
+        };
+        await shoot("idle");
+        await panel.getByRole("button", { name: "Working", exact: true }).click();
+        await panel.getByRole("button", { name: "Archived", exact: true }).click();
+        await expect(panel.getByRole("button", { name: "Clear filters" })).toBeVisible();
+        await shoot("active");
+        await panel.getByRole("button", { name: "Clear filters" }).click();
+      }
+});
+
 test("folder appearance changes and resets the card background and icon", async ({ page }) => {
   const directory = path.resolve("temp/verification/session-folder-appearance");
   await mkdir(directory, { recursive: true });
@@ -296,9 +397,9 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     });
 
     await more.click();
-    const menu = page.getByRole("menu", { name: "View", exact: true });
-    await expect(menu.getByRole("menuitem", { name: "Search sessions" })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: "Choose project" })).toHaveCount(0);
+    const menu = page.getByRole("dialog", { name: "View", exact: true });
+    await expect(menu.getByRole("button", { name: "Search sessions" })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Choose project" })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await choose.click();
     const dialog = page.getByRole("dialog", { name: "New session in" });
@@ -329,41 +430,36 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     expect(await header.evaluate((element) => element.getBoundingClientRect().height)).toBe(
       expectedHeight,
     );
-    await header.getByRole("button", { name: "More actions", exact: true }).click();
-    await expect(
-      page.getByRole("menuitem", { name: "Search sessions", exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("menuitemcheckbox", { name: "Select sessions", exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.getByRole("menuitem", { name: "Filter sessions", exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Layout", exact: true })).toBeVisible();
-    await page.getByRole("menu").screenshot({
+    const more = header.getByRole("button", { name: "More actions", exact: true });
+    const panel = page.getByRole("dialog", { name: "View", exact: true });
+    await more.click();
+    await expect(panel.getByRole("button", { name: "Search sessions", exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Select sessions", exact: true })).toBeVisible();
+    await expect(panel.getByRole("group", { name: "Status", exact: true })).toBeVisible();
+    await expect(panel.getByRole("radiogroup", { name: "Density" })).toBeVisible();
+    await panel.screenshot({
       path: path.join(directory, `${light ? "light" : "dark"}-${width}-menu.png`),
     });
-    await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
+    await panel.getByRole("button", { name: "Search sessions", exact: true }).click();
     await expect(
       header.getByRole("combobox", { name: "Search sessions", exact: true }),
     ).toBeFocused();
     await page.keyboard.press("Escape");
-    await header.getByRole("button", { name: "More actions", exact: true }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Select sessions", exact: true }).click();
+    await more.click();
+    await panel.getByRole("button", { name: "Select sessions", exact: true }).click();
     await expect(pane.getByRole("toolbar", { name: "Selected sessions" })).toBeVisible();
-    await header.getByRole("button", { name: "More actions", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Filter sessions", exact: true }).click();
-    await expect(page.getByRole("menu", { name: "Filter sessions", exact: true })).toBeVisible();
+    await more.click();
+    await expect(panel).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
     await header.getByRole("button", { name: "New session", exact: true }).click();
     await expect(page.getByLabel("Created sessions", { exact: true })).toHaveText("1");
     await pane.evaluate((element) => element.style.setProperty("width", "520px", "important"));
     await expect(header.getByRole("button", { name: "More actions", exact: true })).toBeHidden();
     await expect(
-      header.getByRole("button", { name: "Filter sessions", exact: true }),
+      header.getByRole("button", { name: "Search sessions", exact: true }),
     ).toBeVisible();
-    await expect(header.getByRole("button", { name: "Layout", exact: true })).toBeVisible();
+    await expect(header.getByRole("button", { name: "View", exact: true })).toBeVisible();
   });
 }
 for (const { theme, width } of themeByWidth([1280, 800])) {
@@ -697,7 +793,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     );
     const row = page.locator('[data-session-card="row-multi"]');
     const footer = row.locator("[data-session-row-worked]");
-    await expect(footer).toContainText("18m 39s worked");
+    await expect(footer).toContainText("18m 39s");
+    await expect(footer.locator('[aria-label="18m 39s worked"]')).toHaveCount(1);
     await expect(footer.locator("[data-session-provider]")).toHaveCount(6);
     await expect(footer.locator('[data-provider-active="true"]')).toHaveCount(1);
     await expect(footer.locator("button")).toHaveCount(0);
@@ -1155,24 +1252,21 @@ test("All sessions applies the time filter to pinned and settled conversations",
   // All sessions opens across all time by default, so older pinned and settled conversations appear immediately.
   await expect(panel.locator('[data-session-card="old-pin"]')).toBeVisible();
   await expect(panel.getByText("Settled", { exact: true })).toBeVisible();
-  const filter = {
-    click: async () => {
-      await page.getByRole("button", { name: "Filter sessions", exact: true }).click();
-    },
+  const view = page.getByRole("dialog", { name: "View", exact: true });
+  const time = view.getByRole("radiogroup", { name: "Time", exact: true });
+  const pickTime = async (label: string) => {
+    await time.getByRole("radio", { name: label, exact: true }).click();
   };
-  await filter.click();
-  const menu = page.getByRole("menu", { name: "Filter sessions", exact: true });
-  await expect(menu.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
-  await menu.getByRole("menuitemradio", { name: "Last 7 days" }).click();
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await expect(time.getByRole("radio", { name: "All time", exact: true })).toBeChecked();
+  await pickTime("Last 7 days");
+  await expect(view).toBeVisible();
   await expect(panel.getByText("Pinned", { exact: true })).toHaveCount(0);
   await expect(panel.getByText("Settled", { exact: true })).toHaveCount(0);
-  await filter.click();
-  await menu.getByRole("menuitemradio", { name: "All time" }).click();
-  await menu.getByRole("menuitemcheckbox", { name: "Settled", exact: true }).click();
+  await pickTime("All time");
+  await view.getByRole("button", { name: "Settled", exact: true }).click();
   await expect(panel.locator('[data-session-card="old-settled"]')).toBeVisible();
-  await menu.getByRole("menuitemradio", { name: "Last 7 days" }).click();
+  await pickTime("Last 7 days");
   await expect(panel.locator('[data-session-card="old-settled"]')).toHaveCount(0);
 });
 
@@ -1771,9 +1865,13 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     );
     const list = page.locator("[data-session-list]");
     const rows = list.locator("[data-session-card]");
-    const menu = page.getByRole("menu", { name: "Layout", exact: true });
-    const project = menu.getByRole("menuitemradio", { name: "Project", exact: true });
-    const state = menu.getByRole("menuitemradio", { name: "Status", exact: true });
+    const view = page.getByRole("button", { name: "View", exact: true });
+    const menu = page.getByRole("dialog", { name: "View", exact: true });
+    const grouping = menu.getByRole("radiogroup", { name: "Group by", exact: true });
+    const project = grouping.getByRole("radio", { name: "Project", exact: true });
+    const state = grouping.getByRole("radio", { name: "Status", exact: true });
+    const none = grouping.getByRole("radio", { name: "None", exact: true });
+    const sort = menu.getByRole("radiogroup", { name: "Sort", exact: true });
     const screenshot = (mode: string) =>
       page.screenshot({
         path: `temp/verification/all-sessions-refresh/${theme}-${width}-${mode}.png`,
@@ -1782,25 +1880,25 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
 
     // All sessions opens ungrouped and newest first.
     await expect(rows.first()).toHaveAttribute("data-session-card", "row-multi");
-    const openTool = async (name: string) => {
-      const direct = page.getByRole("button", { name, exact: true });
-      if (await direct.isVisible()) {
-        await direct.click();
-        return;
-      }
-      await page.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name, exact: true }).click();
+    const openView = async () => {
+      const trigger = (await view.isVisible())
+        ? view
+        : page.getByRole("button", { name: "More actions", exact: true });
+      await trigger.click();
     };
     const heading = page.getByRole("heading", { name: "All sessions", exact: true });
-    await openTool("Filter sessions");
-    const filters = page.getByRole("menu", { name: "Filter sessions", exact: true });
-    await expect(filters.getByText("Group by", { exact: true })).toHaveCount(0);
-    await expect(filters.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
+    await openView();
+    await expect(
+      menu.getByRole("radiogroup", { name: "Time", exact: true }).getByRole("radio", {
+        name: "All time",
+        exact: true,
+      }),
+    ).toBeChecked();
+    await expect(none).toBeChecked();
+    const hasScroll = await menu.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
+    expect(hasScroll).toBe(false);
     await screenshot("filters");
-    await heading.click();
-    await openTool("Layout");
     // Inbox (no grouping) is the default; switching to Project folds each project under its header.
-    await expect(menu.getByRole("menuitemradio", { name: "No grouping" })).toBeChecked();
     await project.click();
     await expect(project).toBeChecked();
     await expect(list.locator("[data-global-project-group]")).toHaveText([/demo-repo/, /bycoda/]);
@@ -1810,13 +1908,15 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await expect(project).not.toBeChecked();
     await expect(state).toBeChecked();
     await expect(list.getByRole("heading")).toHaveText(["Idle", "Working", "Interrupted"]);
-    await menu.getByRole("menuitem", { name: "Sort", exact: true }).click();
-    await expect(page.getByRole("menuitemradio", { name: "Newest first" })).toBeChecked();
+    await expect(sort.getByRole("radio", { name: "Newest first" })).toBeChecked();
     await screenshot("state-sort");
-    await page.getByRole("menuitemradio", { name: "Oldest first" }).click();
+    await sort.getByRole("radio", { name: "Oldest first" }).click();
     // The all-time list now ends with the nine-day-old conversation.
     await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
-    await menu.getByRole("menuitemradio", { name: "No grouping" }).click();
+    await menu.getByRole("button", { name: "Working", exact: true }).click();
+    await expect(menu.getByText("1 active", { exact: true })).toBeVisible();
+    await menu.getByRole("button", { name: "Clear filters", exact: true }).click();
+    await none.click();
     await expect(list.getByRole("heading")).toHaveCount(0);
     await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
     await expect(rows.last()).toHaveAttribute("data-session-card", "row-working");
@@ -1962,7 +2062,7 @@ for (const { theme, width } of PANE_MATRIX)
         gap: [
           {
             selector:
-              '[aria-label="More actions"], [aria-label="Choose project"], [aria-label="Search sessions"], [aria-label="Filter sessions"], [aria-label="Layout"], [aria-label="New session"]',
+              '[aria-label="More actions"], [aria-label="Choose project"], [aria-label="Search sessions"], [aria-label="View"], [aria-label="New session"]',
             reason: "The header's icon actions sit flush: each hit area carries its own padding.",
           },
         ],
@@ -2079,7 +2179,8 @@ test("All sessions rows lead with their project unless a project header names it
 
   await page.goto(`${fixture}&global&group=none&density=detailed`);
   const worked = page.locator('[data-session-card="row-multi"] [data-session-row-worked]');
-  await expect(worked).toHaveText("18m 39s worked");
+  await expect(worked).toHaveText("18m 39s");
+  await expect(worked).toHaveAttribute("aria-label", "18m 39s worked");
   await expect(worked.locator("xpath=..")).toContainText("main");
 
   await page.goto(`${fixture}&global&group=none&density=compact`);

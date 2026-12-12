@@ -44,10 +44,7 @@ export function supportsProviderAccounts(provider: HarnessId): provider is Provi
  * Providers whose CLI keeps one sign-in per machine. They get the same named
  * account card, but no profiles: the account is never selectable per session.
  */
-export const SHARED_CLI_ACCOUNT_PROVIDERS = [
-  "opencode",
-  "antigravity",
-] as const satisfies readonly HarnessId[];
+export const SHARED_CLI_ACCOUNT_PROVIDERS = ["opencode"] as const satisfies readonly HarnessId[];
 
 export type SharedCliAccountProvider = (typeof SHARED_CLI_ACCOUNT_PROVIDERS)[number];
 
@@ -211,8 +208,14 @@ export function providerAccounts(provider: ProviderAccountProvider): ProviderAcc
   const seen = new Set<string>();
   if (authoritative) stored[provider] = managed[provider];
   const accounts = Array.isArray(stored[provider]) ? stored[provider] : [];
-  let defaultLabel = DEFAULT_PROVIDER_ACCOUNT_LABEL;
-  let defaultKind: ProviderAccount["kind"];
+  const legacy =
+    provider === "antigravity"
+      ? readRecord<Record<string, Partial<ProviderAccount>>>(SHARED_CLI_ACCOUNTS_KEY)[provider]
+      : undefined;
+  let defaultLabel = cleanLabel(legacy?.label) || DEFAULT_PROVIDER_ACCOUNT_LABEL;
+  let defaultKind: ProviderAccount["kind"] = isProviderAccountKind(legacy?.kind)
+    ? legacy.kind
+    : undefined;
   let foundDefault = false;
   const profiles = accounts.flatMap((account) => {
     const id = validAccountId(account?.id) ? account.id : "";
@@ -258,6 +261,7 @@ export function providerAccounts(provider: ProviderAccountProvider): ProviderAcc
       id: DEFAULT_PROVIDER_ACCOUNT_ID,
       provider,
       label: defaultLabel,
+      ...(validAccountColor(legacy?.color) ? { color: legacy.color } : {}),
       ...(defaultKind ? { kind: defaultKind } : {}),
       isDefault: true,
     },

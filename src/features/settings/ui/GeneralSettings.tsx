@@ -4,7 +4,7 @@ import { openFeedbackDialog } from "../../account";
 import { Button } from "../../../shared/ui/Button";
 import { Code } from "../../../shared/ui/Code";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { SettingsFeedback } from "../../../shared/ui/settings";
 import {
   installPendingUpdate,
@@ -180,10 +180,10 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
         );
   return (
     <div className="general-settings settings-topics">
-      {/* Daily preferences first: language, app behavior, sleep. */}
+      {/* Daily preferences first: language, then app behavior (tray, sleep). */}
       <LanguageSettings />
-      {IS_WIN && (
-        <Group title={t("Application behavior")}>
+      <Group title={t("Application behavior")}>
+        {IS_WIN && (
           <Row
             id="minimize-to-tray"
             label={t("Minimize to tray")}
@@ -200,9 +200,7 @@ export function GeneralPage({ onOpenWhatsNew }: { onOpenWhatsNew: (version: stri
               disabled={powerPending("minimize-to-tray")}
             />
           </Row>
-        </Group>
-      )}
-      <Group title={t("Sleep")}>
+        )}
         <Row
           id="keep-awake"
           feedback={powerFeedback("keep-awake")}
@@ -285,6 +283,7 @@ export function HelpSettings() {
             {/* The tour request closes Settings and points at the workspace controls. */}
             <Button
               variant="ghost"
+              size="sm"
               startIcon={<Play aria-hidden />}
               onClick={() => startTour("first-run")}
             >
@@ -292,6 +291,7 @@ export function HelpSettings() {
             </Button>
             <Button
               variant="ghost"
+              size="sm"
               startIcon={<Settings aria-hidden />}
               onClick={() => window.dispatchEvent(new Event(OPEN_ONBOARDING_EVENT))}
             >
@@ -301,7 +301,12 @@ export function HelpSettings() {
         </Row>
         <Row id="usage-guide" label={t("Usage guide")}>
           {/* The guide request closes Settings and walks through the workspace. */}
-          <Button variant="ghost" startIcon={<BookOpen aria-hidden />} onClick={openUsageGuide}>
+          <Button
+            variant="ghost"
+            size="sm"
+            startIcon={<BookOpen aria-hidden />}
+            onClick={openUsageGuide}
+          >
             {t("Open guide…")}
           </Button>
         </Row>
@@ -314,6 +319,7 @@ export function HelpSettings() {
         >
           <Button
             variant="ghost"
+            size="sm"
             startIcon={<MessageSquare aria-hidden />}
             onClick={openFeedbackDialog}
           >
@@ -427,7 +433,7 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
           <span className="flex min-w-0 flex-wrap items-baseline gap-2">
             {t("Version")}
             {snapshot.currentVersion === "…" ? (
-              <LoadingText size="caption">{t("Loading…")}</LoadingText>
+              <Skeleton inline width="4rem" label={t("Loading…")} />
             ) : (
               <Code>{snapshot.currentVersion}</Code>
             )}
@@ -488,6 +494,7 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
         }
       >
         <Button
+          size="sm"
           className="shrink-0"
           startIcon={<Sparkles strokeWidth={1.5} aria-hidden />}
           onClick={() => onOpenWhatsNew(snapshot.currentVersion)}
@@ -498,6 +505,7 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
         </Button>
         {updatesEnabled === false ? null : (
           <Button
+            size="sm"
             className="shrink-0"
             stableWidth
             onClick={() => void onClick()}

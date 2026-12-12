@@ -329,7 +329,7 @@ function PdfPages({ doc }: { doc: PDFDocumentProxy }) {
           tooltip={t("Zoom out")}
           onClick={() => zoomBy(1 / ZOOM_STEP)}
         >
-          <Minus className="icon-xs" strokeWidth={1.5} />
+          <Minus className="icon-sm" strokeWidth={1.5} />
         </Button>
         <span ref={percentRef} className="w-10 text-center tabular-nums">
           {formatZoomPercent(scale)}
@@ -342,7 +342,7 @@ function PdfPages({ doc }: { doc: PDFDocumentProxy }) {
           tooltip={t("Zoom in")}
           onClick={() => zoomBy(ZOOM_STEP)}
         >
-          <Plus className="icon-xs" strokeWidth={1.5} />
+          <Plus className="icon-sm" strokeWidth={1.5} />
         </Button>
         <Button
           size="sm"

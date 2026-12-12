@@ -201,14 +201,15 @@ describe("sidebar folder retention under StrictMode with partial history", () =>
     expect(loadSessionFolders(CWD)[0].sessionIds).toEqual(["gone-1"]);
   });
 
-  it("creates an empty folder from Layout menu and lets Undo remove it", async () => {
+  it("creates an empty folder from the View panel and lets Undo remove it", async () => {
     const toastSpy = vi.spyOn(toast, "show");
     await renderStrict();
-    const layoutBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Layout"]')!;
-    await act(async () => layoutBtn.click());
-    const newFolderItem = [
-      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ].find((btn) => btn.textContent?.includes("New folder"))!;
+    const viewButton = container.querySelector<HTMLButtonElement>('button[aria-label="View"]')!;
+    await act(async () => viewButton.click());
+    const newFolderItem = document.querySelector<HTMLButtonElement>(
+      '[data-view-action="new-folder"]',
+    )!;
+    expect(newFolderItem.textContent).toContain("New folder");
     expect(newFolderItem).toBeDefined();
     await act(async () => newFolderItem.click());
     const created = loadSessionFolders(CWD);
@@ -226,13 +227,9 @@ describe("sidebar folder retention under StrictMode with partial history", () =>
     const toastSpy = vi.spyOn(toast, "show");
     seedFolders([{ id: "work", name: "Work", sessionIds: ["keep-1"], collapsed: true }]);
     await renderStrict();
-    const layoutBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Layout"]')!;
-    await act(async () => layoutBtn.click());
-    const selectItem = [
-      ...document.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitem"], [role="menuitemcheckbox"]',
-      ),
-    ].find((btn) => btn.textContent?.includes("Select sessions"))!;
+    const viewButton = container.querySelector<HTMLButtonElement>('button[aria-label="View"]')!;
+    await act(async () => viewButton.click());
+    const selectItem = document.querySelector<HTMLButtonElement>('[data-view-action="select"]')!;
     await act(async () => selectItem.click());
     const selectAllBtn = [
       ...container.querySelectorAll<HTMLButtonElement>("[data-session-bulk-bar] button"),

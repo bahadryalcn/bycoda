@@ -9,6 +9,7 @@ import {
   CloudUpload,
   ExternalLink,
   GitPullRequest,
+  PenLine,
   RefreshCw,
 } from "../../../shared/ui/icons";
 import { busyLabel } from "../model/gitBusyLabel";
@@ -153,13 +154,13 @@ export function GitCommitActions({
       >
         {behind > 0 ? (
           <span className="flex items-center" aria-label={countLabel(behind, true)}>
-            {twoWay ? <ArrowDown aria-hidden className="icon-xs" strokeWidth={2} /> : null}
+            {twoWay ? <ArrowDown aria-hidden className="icon-xs" strokeWidth={1.5} /> : null}
             {behind}
           </span>
         ) : null}
         {ahead > 0 ? (
           <span className="flex items-center" aria-label={countLabel(ahead, false)}>
-            {twoWay ? <ArrowUp aria-hidden className="icon-xs" strokeWidth={2} /> : null}
+            {twoWay ? <ArrowUp aria-hidden className="icon-xs" strokeWidth={1.5} /> : null}
             {ahead}
           </span>
         ) : null}
@@ -219,7 +220,7 @@ export function GitCommitActions({
               disabled: !canCommit,
               loading: committing,
               loadingLabel: pending ?? busyLabel(busy ?? ""),
-              icon: <Check className="icon-sm" strokeWidth={2} />,
+              icon: <Check className="icon-sm" strokeWidth={1.5} />,
               trailing: null,
               onClick: () => onCommit(false),
             };
@@ -231,6 +232,7 @@ export function GitCommitActions({
     actions.push({
       id: "commit",
       label: commitLabel,
+      icon: <Check className="icon-sm" strokeWidth={1.5} />,
       disabled: !canCommit,
       onSelect: () => onCommit(false),
     });
@@ -239,18 +241,21 @@ export function GitCommitActions({
     {
       id: "push",
       label: t("Commit & Push"),
+      icon: <CloudUpload className="icon-sm" strokeWidth={1.5} />,
       disabled: !canCommitPush,
       onSelect: () => onCommit(true),
     },
     {
       id: "push-pr",
       label: t("Commit, Push & Create PR"),
+      icon: <GitPullRequest className="icon-sm" strokeWidth={1.5} />,
       disabled: !canCommitPushPr,
       onSelect: () => onCommit(true, true),
     },
     {
       id: "amend",
       label: t("Amend Last Commit"),
+      icon: <PenLine className="icon-sm" strokeWidth={1.5} />,
       checked: amend,
       onSelect: onToggleAmend,
     },
@@ -260,6 +265,7 @@ export function GitCommitActions({
       id: "sync",
       label: syncLabel,
       description: syncDetail,
+      icon: syncIcon,
       disabled: syncDisabled,
       onSelect: onSync,
     });
@@ -269,6 +275,7 @@ export function GitCommitActions({
       id: "create-pr",
       label: t("Create PR"),
       description: createTitle,
+      icon: <GitPullRequest className="icon-sm" strokeWidth={1.5} />,
       disabled: createDisabled,
       onSelect: onCreatePr,
     });
@@ -278,6 +285,7 @@ export function GitCommitActions({
       id: "view-pr",
       label: viewLabel,
       description: viewTitle,
+      icon: <ExternalLink className="icon-sm" strokeWidth={1.5} />,
       disabled: viewDisabled,
       onSelect: onViewPr,
     });

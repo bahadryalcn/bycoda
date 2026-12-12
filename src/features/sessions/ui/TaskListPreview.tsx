@@ -26,7 +26,7 @@ export function TaskListPreview({ items, explanation }: Props) {
     >
       <div className="px-3.5 pt-2.5 pb-2">
         <div className="flex min-w-0 items-center gap-2.5 text-(--transcript-ink-emphasis)">
-          <ListEnd className="icon-md shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
+          <ListEnd className="icon-sm shrink-0 text-(--transcript-ink-chrome)" strokeWidth={1.5} />
           <Heading size="section" tone="inherit" className="min-w-0 flex-1">
             {t("Tasks")}
           </Heading>
@@ -85,7 +85,7 @@ function TaskState({ status }: { status: TaskListItemStatus }) {
   if (status === "cancelled") {
     return (
       <span role="img" aria-label={t("Cancelled")} className="inline-flex">
-        <Minus aria-hidden className="icon-xs text-(--transcript-ink-faint)" strokeWidth={2} />
+        <Minus aria-hidden className="icon-xs text-(--transcript-ink-faint)" />
       </span>
     );
   }

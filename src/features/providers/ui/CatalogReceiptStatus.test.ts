@@ -49,7 +49,7 @@ it("keeps usable unchanged catalogs quiet, retains real errors and exposes refre
       expect(node.textContent).toContain("Retry");
     }
     await act(async () => root.render(createElement(CatalogRefreshButton, { harness: "claude" })));
-    expect(node.querySelector("button")?.getAttribute("aria-label")).toBe("Refresh");
+    expect(node.querySelector("button")?.getAttribute("aria-label")).toBe("Refresh models");
   } finally {
     await act(async () => root.unmount());
     node.remove();

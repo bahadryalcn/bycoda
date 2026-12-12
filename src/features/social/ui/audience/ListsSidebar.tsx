@@ -4,7 +4,16 @@ import { ActionHost, InlineMoreAction } from "../../../../shared/ui/ActionHost";
 import { Button } from "../../../../shared/ui/Button";
 import { DropdownMenu, type DropdownMenuItem } from "../../../../shared/ui/DropdownMenu";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
-import { ListBullet, ListFilter, Plus, UserRound, Zap } from "../../../../shared/ui/icons";
+import {
+  ListBullet,
+  ListFilter,
+  Lock,
+  Pencil,
+  Plus,
+  Trash2,
+  UserRound,
+  Zap,
+} from "../../../../shared/ui/icons";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Text } from "../../../../shared/ui/Text";
 import type { SocialList } from "../../model/audience";
@@ -34,6 +43,7 @@ function menuItems(list: SocialList): DropdownMenuItem[] {
         id: "locked",
         label: t("Automatic list"),
         description: t("The Commenters rule fills this list, so it cannot be renamed or deleted."),
+        icon: <Lock className="icon-sm" aria-hidden="true" />,
         disabled: true,
       },
     ];
@@ -43,9 +53,16 @@ function menuItems(list: SocialList): DropdownMenuItem[] {
       kind: "item",
       id: "edit",
       label: kind === "segment" ? t("Edit segment…") : t("Rename list…"),
+      icon: <Pencil className="icon-sm" aria-hidden="true" />,
     },
     { kind: "sep" },
-    { kind: "item", id: "delete", label: t("Delete…"), danger: true },
+    {
+      kind: "item",
+      id: "delete",
+      label: t("Delete…"),
+      icon: <Trash2 className="icon-sm" aria-hidden="true" />,
+      danger: true,
+    },
   ];
 }
 

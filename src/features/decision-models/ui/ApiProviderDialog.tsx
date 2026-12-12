@@ -1,5 +1,6 @@
 import { useDecisionTarget } from "./DecisionTarget";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Text } from "../../../shared/ui/Text";
 import { useState } from "react";
 import { openExternal } from "../../../platform/tauri/openExternal";
@@ -127,7 +128,7 @@ export function ApiProviderDialog({
           <ErrorNotice error={catalogError} onRetry={onRetryCatalog} retrying={catalogRetrying} />
         ) : null}
         {catalog === null && catalogError === null ? (
-          <LoadingText delay={false}>{t("Loading providers…")}</LoadingText>
+          <Skeleton label={t("Loading providers…")} placeholder={<SkeletonList rows={2} />} />
         ) : null}
         {catalog !== null && entries.length === 0 ? (
           <InlineMessage tone="neutral">{t("No providers are listed yet.")}</InlineMessage>

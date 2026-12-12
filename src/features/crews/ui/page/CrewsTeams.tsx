@@ -5,7 +5,6 @@ import { InlineError } from "../../../../shared/ui/InlineError";
 import { LayoutGrid, ListBullet } from "../../../../shared/ui/icons";
 import { SearchInput } from "../../../../shared/ui/SearchInput";
 import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
-import { Select } from "../../../../shared/ui/Select";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import type { ProjectCrews, CrewRunView } from "../../model/crewClient";
 import { crewRunAttention } from "../../model/crewPresentation";
@@ -80,18 +79,16 @@ export function CrewsTeams({
           onChange={(event) => setQuery(event.target.value)}
         />
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Select
+          <SegmentedControl
             label={t("Status")}
             value={status}
+            onValueChange={setStatus}
             options={[
-              { value: "all", label: t("All statuses") },
-              { value: "attention", label: t("Needs attention") },
+              { value: "all", label: t("All") },
               { value: "active", label: t("Active") },
+              { value: "attention", label: t("Needs attention") },
               { value: "idle", label: t("Idle") },
             ]}
-            onValueChange={setStatus}
-            controlWidth="compact"
-            hideLabel
           />
           <SegmentedControl
             label={t("Crew layout")}

@@ -2,7 +2,7 @@ import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { useReloadOnReconnect } from "../../connections/public/useReloadOnReconnect";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Button } from "../../../shared/ui/Button";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
@@ -98,7 +98,7 @@ type DialogProps = {
 
 function Loading() {
   useLocale();
-  return <LoadingText inset="row">{t("Loading…")}</LoadingText>;
+  return <Skeleton label={t("Loading…")} lines={5} className="px-3 py-2" />;
 }
 
 function FileHistoryDialog({ request, onClose, onOpenCommit }: DialogProps) {

@@ -3,18 +3,36 @@ import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
-import { ListFilter, Plus } from "../../../shared/ui/icons";
+import {
+  FolderOpen,
+  FolderPlus,
+  LayoutGrid,
+  Plus,
+  SkillGroupIcon,
+  SkillIcon,
+  Sparkles,
+  Ungroup,
+} from "../../../shared/ui/icons";
 import type { SkillListFilter } from "../model/skillLibrary";
+import type { SkillGroup } from "../index";
+import styles from "./SkillsPage.module.css";
+
+/** "all", "ungrouped" or a group id. */
+export type SkillGroupFilter = string;
 
 /**
- * The skills library's one control row: view (All / Groups), a filter menu for the enabled
- * state, and a trailing "New" menu that holds every creation action and the skill folders.
+ * The skills library's control rows: view (All skills / Groups) with a trailing "New" menu, then
+ * in the All view the status filter as visible chips and, once groups exist, a group filter, so
+ * narrowing the list never needs the search box.
  */
 export function SkillsLibraryToolbar({
   view,
   onView,
   filter,
   onFilter,
+  groups,
+  groupFilter,
+  onGroupFilter,
   showMissing,
   busy,
   onNewSkill,
@@ -26,6 +44,9 @@ export function SkillsLibraryToolbar({
   onView: (view: string) => void;
   filter: SkillListFilter;
   onFilter: (filter: SkillListFilter) => void;
+  groups: readonly SkillGroup[];
+  groupFilter: SkillGroupFilter;
+  onGroupFilter: (filter: SkillGroupFilter) => void;
   showMissing: boolean;
   busy: boolean;
   onNewSkill: () => void;
@@ -33,65 +54,99 @@ export function SkillsLibraryToolbar({
   onNewGroup: () => void;
   onFolders: () => void;
 }) {
-  const [open, setOpen] = useState<"filter" | "new" | null>(null);
-  const filterTrigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState<"group" | "new" | null>(null);
+  const groupTrigger = useRef<HTMLButtonElement>(null);
   const newTrigger = useRef<HTMLButtonElement>(null);
-  const filters: { id: SkillListFilter; label: string }[] = [
-    { id: "all", label: t("All") },
-    { id: "enabled", label: t("Enabled") },
-    { id: "off", label: t("Off") },
-    ...(showMissing ? [{ id: "missing" as const, label: t("Missing") }] : []),
-  ];
+  const all = { value: "all", label: t("All") };
+  const enabled = { value: "enabled", label: t("Enabled") };
+  const off = { value: "off", label: t("Off") };
+  const filters = showMissing
+    ? [all, enabled, off, { value: "missing", label: t("Missing") }]
+    : [all, enabled, off];
+  const groupLabel =
+    groupFilter === "all"
+      ? t("All groups")
+      : groupFilter === "ungrouped"
+        ? t("Ungrouped")
+        : (groups.find((group) => group.id === groupFilter)?.name ?? t("All groups"));
   const close = () => setOpen(null);
   return (
-    <div className="flex items-center gap-1">
-      <SegmentedControl
-        label={t("Skill view")}
-        size="sm"
-        value={view}
-        onValueChange={onView}
-        options={[
-          { value: "all", label: t("All skills") },
-          { value: "groups", label: t("Groups") },
-        ]}
-      />
-      <span className="ms-auto" />
-      <Button
-        ref={filterTrigger}
-        variant="ghost"
-        size="sm"
-        iconOnly
-        label={t("Filter")}
-        pressed={filter !== "all"}
-        aria-haspopup="menu"
-        aria-expanded={open === "filter"}
-        onClick={() => setOpen(open === "filter" ? null : "filter")}
-      >
-        <ListFilter className="icon-sm" aria-hidden />
-      </Button>
-      <Button
-        ref={newTrigger}
-        size="sm"
-        startIcon={<Plus />}
-        aria-haspopup="menu"
-        aria-expanded={open === "new"}
-        onClick={() => setOpen(open === "new" ? null : "new")}
-      >
-        {t("New")}
-      </Button>
-      {open === "filter" ? (
+    <>
+      <div className="flex items-center gap-1">
+        <SegmentedControl
+          label={t("Skill view")}
+          size="sm"
+          value={view}
+          onValueChange={onView}
+          options={[
+            { value: "all", label: t("All skills") },
+            { value: "groups", label: t("Groups") },
+          ]}
+        />
+        <span className="ms-auto" />
+        <Button
+          ref={newTrigger}
+          size="sm"
+          startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
+          aria-haspopup="menu"
+          aria-expanded={open === "new"}
+          onClick={() => setOpen(open === "new" ? null : "new")}
+        >
+          {t("New")}
+        </Button>
+      </div>
+      {view === "all" ? (
+        <div className={styles.filterRow}>
+          <SegmentedControl
+            label={t("Show skills")}
+            size="sm"
+            value={filter}
+            onValueChange={(value) => onFilter(value as SkillListFilter)}
+            options={filters}
+          />
+          {groups.length ? (
+            <Button
+              ref={groupTrigger}
+              variant="ghost"
+              size="sm"
+              selected={groupFilter !== "all"}
+              aria-haspopup="menu"
+              expanded={open === "group"}
+              onClick={() => setOpen(open === "group" ? null : "group")}
+            >
+              {groupLabel}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {open === "group" ? (
         <DropdownMenu
-          anchor={filterTrigger}
-          label={t("Show skills")}
-          returnFocusRef={filterTrigger}
-          align="end"
+          anchor={groupTrigger}
+          label={t("Group")}
+          returnFocusRef={groupTrigger}
+          align="start"
           onClose={close}
-          onPick={(id) => onFilter(id as SkillListFilter)}
-          items={filters.map((item) => ({
+          onPick={onGroupFilter}
+          items={[
+            {
+              id: "all",
+              label: t("All groups"),
+              icon: <LayoutGrid className="icon-sm" strokeWidth={1.5} />,
+            },
+            {
+              id: "ungrouped",
+              label: t("Ungrouped"),
+              icon: <Ungroup className="icon-sm" strokeWidth={1.5} />,
+            },
+            ...groups.map((group) => ({
+              id: group.id,
+              label: group.name,
+              icon: <SkillGroupIcon className="icon-sm" strokeWidth={1.5} />,
+            })),
+          ].map((item) => ({
             kind: "item" as const,
-            id: item.id,
-            label: item.label,
-            checked: item.id === filter,
+            ...item,
+            checked: item.id === groupFilter,
             selectionRole: "radio" as const,
           }))}
         />
@@ -110,14 +165,35 @@ export function SkillsLibraryToolbar({
             else onDiscover();
           }}
           items={[
-            { kind: "item", id: "skill", label: t("New skill"), disabled: busy },
-            { kind: "item", id: "group", label: t("New group") },
-            { kind: "item", id: "discover", label: t("Discover skills") },
+            {
+              kind: "item",
+              id: "skill",
+              label: t("New skill"),
+              icon: <SkillIcon className="icon-sm" strokeWidth={1.5} />,
+              disabled: busy,
+            },
+            {
+              kind: "item",
+              id: "group",
+              label: t("New group"),
+              icon: <FolderPlus className="icon-sm" strokeWidth={1.5} />,
+            },
+            {
+              kind: "item",
+              id: "discover",
+              label: t("Discover skills"),
+              icon: <Sparkles className="icon-sm" strokeWidth={1.5} />,
+            },
             { kind: "sep" },
-            { kind: "item", id: "folders", label: t("Skill folders") },
+            {
+              kind: "item",
+              id: "folders",
+              label: t("Skill folders"),
+              icon: <FolderOpen className="icon-sm" strokeWidth={1.5} />,
+            },
           ]}
         />
       ) : null}
-    </div>
+    </>
   );
 }

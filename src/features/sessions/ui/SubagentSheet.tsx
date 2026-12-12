@@ -57,7 +57,8 @@ import { useRemoteBlockLoad } from "./useRemoteBlockLoad";
 import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Sheet } from "../../../shared/ui/Sheet";
 import styles from "./SubagentSheet.module.css";
 import { loadSubagentViewMode } from "../../settings/public/settings";
@@ -283,7 +284,7 @@ export function SubagentSheet({
                 tooltip={t("Open this subagent in a workspace tab")}
                 onClick={onOpenAsTab}
               >
-                <PanelRight className="icon-sm" aria-hidden />
+                <PanelRight className="icon-sm" strokeWidth={1.5} aria-hidden />
               </Button>
             ) : null}
             {!command ? (
@@ -295,15 +296,16 @@ export function SubagentSheet({
                 onClick={() => setExpanded((value) => !value)}
               >
                 {expanded ? (
-                  <Minimize2 className="icon-sm" aria-hidden />
+                  <Minimize2 className="icon-sm" strokeWidth={1.5} aria-hidden />
                 ) : (
-                  <Maximize2 className="icon-sm" aria-hidden />
+                  <Maximize2 className="icon-sm" strokeWidth={1.5} aria-hidden />
                 )}
               </Button>
             ) : null}
             {back ? (
               <Button
                 iconOnly
+                size="sm"
                 label={t("Back")}
                 variant="ghost"
                 type="button"
@@ -312,7 +314,7 @@ export function SubagentSheet({
                 data-subagent-back
                 onClick={back.open}
               >
-                <ArrowLeft className="icon-sm" aria-hidden />
+                <ArrowLeft className="icon-sm" strokeWidth={1.5} aria-hidden />
               </Button>
             ) : null}
             {quoteText ? (
@@ -326,18 +328,24 @@ export function SubagentSheet({
                 className="shrink-0"
                 onClick={() => requestAddToChat(quoteText, "quote")}
               >
-                <MessageSquarePlus className="icon-sm" aria-hidden />
+                <MessageSquarePlus className="icon-sm" strokeWidth={1.5} aria-hidden />
               </Button>
             ) : null}
-            <CopyTranscriptButton block={block} busy={busy} status={runLabelWith(block, busy, t)} />
+            <CopyTranscriptButton
+              block={block}
+              busy={busy}
+              status={runLabelWith(block, busy, t)}
+              size="sm"
+            />
             {onStop && running ? (
               <Button
                 className="shrink-0"
+                size="sm"
                 variant="ghost"
                 type="button"
                 loading={stopping}
                 loadingLabel={t("Stopping…")}
-                startIcon={<Square className="icon-sm" aria-hidden />}
+                startIcon={<Square className="icon-sm" strokeWidth={1.5} aria-hidden />}
                 tooltip={
                   stops.failed.has(stopKey)
                     ? t("Could not stop it. Try again.")
@@ -355,6 +363,7 @@ export function SubagentSheet({
             {onShowInTranscript ? (
               <Button
                 iconOnly
+                size="sm"
                 label={t("Show in transcript")}
                 variant="ghost"
                 type="button"
@@ -364,7 +373,7 @@ export function SubagentSheet({
                 tooltip={command ? undefined : t("Scroll to this agent in the transcript")}
                 className="shrink-0"
               >
-                <CornerDownRight className="icon-sm" aria-hidden />
+                <CornerDownRight className="icon-sm" strokeWidth={1.5} aria-hidden />
               </Button>
             ) : null}
           </>
@@ -571,6 +580,7 @@ function CommandDetails({
           {longCommand ? (
             <Button
               variant="ghost"
+              size="xs"
               type="button"
               aria-expanded={commandOpen}
               onClick={() => setCommandOpen((value) => !value)}
@@ -583,7 +593,7 @@ function CommandDetails({
           tabIndex={0}
           tone="inherit"
           density="comfortable"
-          frame="card"
+          frame="filled"
           scroll
           {...surfaceAttributes(
             { focusRing: "inset", variant: "card" },
@@ -615,8 +625,8 @@ function CommandDetails({
             ref={scroller}
             tabIndex={0}
             {...surfaceAttributes(
-              { frame: "card", edge: "all", variant: "card", focusRing: "inset" },
-              "min-h-0 flex-1 overflow-auto overscroll-none rounded-(--ui-radius-card) border-(--ui-card-border)",
+              { frame: "card", edge: "all", variant: "card", radius: "card", focusRing: "inset" },
+              "min-h-0 flex-1 overflow-auto overscroll-none",
             )}
           >
             <div className="flex min-w-0 flex-col gap-2 px-3 py-2">
@@ -638,12 +648,13 @@ function CommandDetails({
           </ScrollArea>
           {behind && output ? (
             <Button
-              className="absolute right-3 bottom-3"
+              className="absolute end-3 bottom-3"
               variant="secondary"
+              size="sm"
               type="button"
+              startIcon={<ArrowDown className="icon-sm" strokeWidth={1.5} aria-hidden />}
               onClick={jumpToLatest}
             >
-              <ArrowDown className="icon-sm" strokeWidth={1.5} />
               {t("Jump to latest")}
             </Button>
           ) : null}
@@ -656,7 +667,12 @@ function CommandDetails({
         {remote ? (
           <div className="flex shrink-0 flex-wrap items-center gap-2">
             {loadState === "pending" ? (
-              <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
+              <Skeleton
+                delay={false}
+                lines={3}
+                label={t("Loading full output…")}
+                className="w-full py-1"
+              />
             ) : loadState === "failed" ? (
               <InlineError
                 retry={
@@ -727,7 +743,13 @@ function PromptCard({ prompt }: { prompt: string }) {
   const text = delegatedBriefText(prompt) ?? prompt;
   return (
     <Surface as="section" variant="card" padding="sm" aria-label={t("Prompt")} className="mb-2">
-      <Text as="div" size="secondary" tone="inherit" leading="normal">
+      <Text
+        as="div"
+        size="secondary"
+        tone="inherit"
+        leading="normal"
+        className="flex min-w-0 flex-col gap-1"
+      >
         <SectionLabel>{t("Prompt")}</SectionLabel>
         <ClampText lines={6} moreLabel={t("Show more")}>
           <Text
@@ -903,7 +925,12 @@ export function SubagentTrail({
           {prompt ? <PromptCard prompt={prompt} /> : null}
           {remote ? (
             remoteStatus === "pending" ? (
-              <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
+              <Skeleton
+                delay={false}
+                label={t("Loading full output…")}
+                placeholder={<SkeletonList rows={3} lines={2} leading="icon" density="compact" />}
+                className="py-1"
+              />
             ) : remoteStatus === "failed" ? (
               <InlineError
                 retry={
@@ -991,6 +1018,7 @@ export function SubagentTrail({
           {hidden > 0 ? (
             <Button
               variant="ghost"
+              size="sm"
               type="button"
               onClick={() => {
                 setFollowing(following, false);

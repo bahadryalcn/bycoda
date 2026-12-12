@@ -28,28 +28,48 @@ const retirements = createProviderRetirementLedger("antigravity.catalog", killCh
 
 const PROBE_ID = "bycoda-antigravity-probe";
 const REQUEST_TIMEOUT_MS = 12_000;
-let inflight: Promise<void> | null = null;
+const inflight = new Map<string, Promise<void>>();
 
-export function refreshAntigravityCatalog(): Promise<void> {
-  if (inflight) return inflight;
-  inflight = discoverAntigravityModels()
-    // A failed or empty probe rejects; the last live catalog (or startup seeds) stays.
+export function refreshAntigravityCatalog(accountId = "default"): Promise<void> {
+  const current = inflight.get(accountId);
+  if (current) return current;
+  const pending = discoverAntigravityModels(undefined, accountId)
     .then((models) => applyProbedCatalog("antigravity", models))
     .finally(() => {
-      inflight = null;
+      inflight.delete(accountId);
     });
-  return inflight;
+  inflight.set(accountId, pending);
+  return pending;
 }
 
-export async function discoverAntigravityModels(workingDirectory?: string): Promise<AgentModel[]> {
-  // The window runs no provider; the Host lists the models with its own agy CLI.
-  if (providersRunOnHost() && workingDirectory === undefined)
-    return runProviderOperation<AgentModel[]>({ name: "catalog.discoverAntigravity" });
+export async function discoverAntigravityModels(
+  workingDirectory?: string,
+  accountId?: string,
+): Promise<AgentModel[]> {
+  if (providersRunOnHost() && workingDirectory === undefined) {
+    const { defaultHarnessAccount } = await import("../../core/auth");
+    return runProviderOperation<AgentModel[]>({
+      name: "catalog.discoverAntigravity",
+      accountId: accountId ?? defaultHarnessAccount("antigravity").id,
+    });
+  }
+  const account =
+    accountId && accountId !== "default"
+      ? { provider: "antigravity" as const, id: accountId }
+      : undefined;
   const { path, args, transport } = await resolveAntigravityBinary();
   if (transport === "stream-json") {
     // No ACP server on this machine: the CLI lists its own models.
     return parseAntigravityModels(
-      await execChild(path, ["models"], undefined, "antigravity", undefined, "management"),
+      await execChild(
+        path,
+        ["models"],
+        undefined,
+        "antigravity",
+        undefined,
+        "management",
+        account?.id,
+      ),
     );
   }
   const cwd = workingDirectory ?? (await homeDir());
@@ -82,7 +102,7 @@ export async function discoverAntigravityModels(workingDirectory?: string): Prom
         path,
         args,
         antigravitySpawnCwd(path, cwd),
-        undefined,
+        account,
         "antigravity",
       );
       await acp.request(

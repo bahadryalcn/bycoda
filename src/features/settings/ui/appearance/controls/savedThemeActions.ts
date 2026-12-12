@@ -4,6 +4,7 @@ import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import { ensureCurrentLibraryImage, listBackgroundLibrary } from "../../../model/backgroundLibrary";
 import { saveDecorativeMotionEnabled } from "../../../model/decorativeMotion";
 import { saveGlassBlur } from "../../../model/glassBlur";
+import { saveGlassOpacity } from "../../../model/glassOpacity";
 import { saveInteractionTint } from "../../../model/interactionTint";
 import { saveLiveBackground, saveLiveBackgroundIntensity } from "../../../model/liveBackground";
 import {
@@ -67,6 +68,7 @@ export function applyAppearanceSnapshot(appearance: AppearanceSettings, look: Ap
     appearance.onWindowGlass(glass.windowGlass);
   }
   if (look.panelBlur !== undefined) saveGlassBlur(look.panelBlur);
+  if (look.panelOpacity !== undefined) saveGlassOpacity(look.panelOpacity);
   if (look.live) {
     saveLiveBackground(look.live.scene);
     saveLiveBackgroundIntensity(look.live.intensity);

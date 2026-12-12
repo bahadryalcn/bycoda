@@ -8,7 +8,7 @@ import { CopyButton } from "../../../../../shared/ui/CopyButton";
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../../shared/ui/Skeleton";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Surface } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
@@ -136,7 +136,7 @@ export function FacebookLivePanel({
         </Text>
       ) : null}
       {broadcast === undefined && work.is("list") ? (
-        <LoadingText>{t("Loading…")}</LoadingText>
+        <Skeleton label={t("Loading…")} lines={3} />
       ) : null}
       {broadcast === null ? (
         <EmptyState size="inline" description={t("No live video yet.")} />

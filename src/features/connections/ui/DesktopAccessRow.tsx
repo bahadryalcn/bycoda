@@ -3,6 +3,7 @@ import { t } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { Row } from "../../../shared/ui/settings";
+import { Spinner } from "../../../shared/ui/Spinner";
 import { Switch } from "../../../shared/ui/Switch";
 import {
   desktopAccessApi,
@@ -113,6 +114,9 @@ export function DesktopAccessRow({ machine, active }: { machine: RemoteMachine; 
       )}
       feedback={feedback}
     >
+      <span className="connections-inline-status" aria-hidden={!pending || undefined}>
+        {pending ? <Spinner size="sm" /> : null}
+      </span>
       <Switch
         checked={on}
         disabled={!status || pending}

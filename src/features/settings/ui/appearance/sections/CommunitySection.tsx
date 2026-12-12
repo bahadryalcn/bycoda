@@ -17,7 +17,7 @@ import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { DropdownMenu, type DropdownMenuItem } from "../../../../../shared/ui/DropdownMenu";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
 import { SearchInput } from "../../../../../shared/ui/SearchInput";
 import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
 import { TextField } from "../../../../../shared/ui/TextField";
@@ -677,7 +677,12 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
 
               <div className={styles.gridBody}>
                 {galleryLoading && galleryItems.length === 0 ? (
-                  <LoadingText>{t("Loading community appearances…")}</LoadingText>
+                  <SkeletonList
+                    rows={3}
+                    lines={2}
+                    density="comfortable"
+                    label={t("Loading community appearances…")}
+                  />
                 ) : galleryFailure && galleryItems.length === 0 ? (
                   <SettingsFeedback
                     state="error"
@@ -836,7 +841,12 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
             >
               <div className={styles.gridBody}>
                 {mineLoading && publishedItems.length === 0 ? (
-                  <LoadingText>{t("Loading your shared appearances…")}</LoadingText>
+                  <SkeletonList
+                    rows={3}
+                    lines={2}
+                    density="comfortable"
+                    label={t("Loading your shared appearances…")}
+                  />
                 ) : mineFailure && publishedItems.length === 0 ? (
                   <SettingsFeedback
                     state="error"
@@ -1047,7 +1057,12 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
             <Group title={t("Saved to your account")}>
               <div className={styles.gridBody}>
                 {mineLoading && savedItems.length === 0 ? (
-                  <LoadingText>{t("Loading your saved appearances…")}</LoadingText>
+                  <SkeletonList
+                    rows={3}
+                    lines={2}
+                    density="comfortable"
+                    label={t("Loading your saved appearances…")}
+                  />
                 ) : mineFailure && savedItems.length === 0 ? (
                   <SettingsFeedback
                     state="error"

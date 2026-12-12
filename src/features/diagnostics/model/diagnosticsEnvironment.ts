@@ -69,6 +69,8 @@ export function performanceSection(result: unknown): string {
     };
     const facts: EnvironmentFacts = {
       hostRss: mb(proc?.rssBytes),
+      hostPeakRss: mb(proc?.peakRssBytes),
+      hostExternal: mb(proc?.externalBytes),
       hostHeapUsed: mb(proc?.heapUsedBytes),
       hostCpuPercent: num(proc?.cpuPercent) === null ? null : Math.round(num(proc?.cpuPercent)!),
       hostUptimeSeconds:
@@ -78,6 +80,22 @@ export function performanceSection(result: unknown): string {
       logicalCpus: num(host?.logicalCpus),
     };
     lines.push(environmentSection(facts));
+  }
+  const hub = (result as { mcpHub?: Record<string, unknown> }).mcpHub;
+  if (Array.isArray(hub?.children) && hub.children.length) {
+    const sizes = hub.children
+      .map((child) => num(child?.rssBytes))
+      .filter((size): size is number => size !== null && size >= 0);
+    const metric = hub.memoryMetric;
+    lines.push(
+      environmentSection({
+        mcpMeasured: `${sizes.length}/${hub.children.length}`,
+        mcpMeasuredMemory: sizes.length ? mb(sizes.reduce((sum, size) => sum + size, 0)) : null,
+        mcpMetric:
+          metric === "privateBytes" || metric === "pssOrRss" || metric === "rss" ? metric : null,
+        mcpSampledAtMs: num(hub.rssSampledAt),
+      }),
+    );
   }
   const metrics = (performance as { metrics?: unknown } | undefined)?.metrics;
   if (Array.isArray(metrics)) {

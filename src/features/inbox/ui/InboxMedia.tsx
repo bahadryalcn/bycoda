@@ -4,7 +4,7 @@ import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ImageLightbox } from "../../../shared/ui/ImageLightbox";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Alert } from "../../../shared/ui/Alert";
 import {
@@ -133,11 +133,11 @@ function InboxMediaContent({ src, alt }: Props) {
           }
         >
           {state.status === "loading" ? (
-            <LoadingText />
+            <SurfaceLoading label={t("Loading image preview…")} />
           ) : state.status === "error" ? (
             <Alert tone="danger">{t("Preview unavailable")}</Alert>
           ) : ready?.type.kind === "pdf" ? (
-            <Suspense fallback={<LoadingText />}>
+            <Suspense fallback={<SurfaceLoading label={t("Loading PDF…")} />}>
               <PdfViewer bytes={ready.bytes} />
             </Suspense>
           ) : (

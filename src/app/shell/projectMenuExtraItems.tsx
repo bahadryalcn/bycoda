@@ -3,6 +3,10 @@ import {
   AppWindow,
   Archive,
   BellOff,
+  Calendar,
+  CircleAlert,
+  Clock,
+  Folder,
   FolderOpen,
   FolderPlus,
   FolderTree,
@@ -74,6 +78,7 @@ export function projectMenuExtraItems(
   // A locked group is not offered as a destination.
   const lockedGroups = getGroupLockView().lock.lockedGroupIds;
   projectGroups = projectGroups.filter((group) => !lockedGroups.has(group.id));
+  const currentGroup = projectGroups.find((group) => group.id === currentProjectGroupId);
   const groupSubmenu: ContextMenuItem[] = [
     {
       kind: "item",
@@ -81,12 +86,14 @@ export function projectMenuExtraItems(
       get label() {
         return t("New group…");
       },
+      icon: <FolderPlus className="icon-sm" strokeWidth={1.5} />,
     },
     ...(projectGroups.length > 0 ? [{ kind: "sep" } as const] : []),
     ...projectGroupTree(projectGroups, loadProjectGroupAssignments()).map(({ group, label }) => ({
       kind: "item" as const,
       id: `project-group:${group.id}`,
       label,
+      icon: <Folder className="icon-sm" strokeWidth={1.5} />,
       checked: group.id === currentProjectGroupId,
     })),
   ];
@@ -96,6 +103,7 @@ export function projectMenuExtraItems(
       get label() {
         return t("Move to group");
       },
+      value: currentGroup?.name,
       icon: FolderTree,
       submenu: groupSubmenu,
     },
@@ -159,6 +167,7 @@ export function projectMenuExtraItems(
                     kind: "item" as const,
                     id: `external-editor:${editor.id}`,
                     label: editor.name,
+                    icon: <AppWindow className="icon-sm" strokeWidth={1.5} />,
                   }))
                 : [
                     {
@@ -167,6 +176,7 @@ export function projectMenuExtraItems(
                       get label() {
                         return t("No supported editors found");
                       },
+                      icon: <CircleAlert className="icon-sm" strokeWidth={1.5} />,
                       disabled: true,
                     },
                   ],
@@ -180,7 +190,17 @@ export function projectMenuExtraItems(
       icon: BellOff,
       sepBefore: true,
       disabled: !notificationReady,
-      submenu: notificationMuteActions(),
+      submenu: notificationMuteActions().map((entry) => ({
+        ...entry,
+        icon:
+          entry.id === "mute:custom" ? (
+            <Calendar className="icon-sm" strokeWidth={1.5} />
+          ) : entry.id === "mute:indefinite" ? (
+            <BellOff className="icon-sm" strokeWidth={1.5} />
+          ) : (
+            <Clock className="icon-sm" strokeWidth={1.5} />
+          ),
+      })),
     },
   ];
   if (canConfigureNotifications) {

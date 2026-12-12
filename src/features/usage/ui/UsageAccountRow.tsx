@@ -13,7 +13,7 @@ import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../shared/ui/Heading";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { MoreHorizontal } from "../../../shared/ui/icons";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Timestamp } from "../../../shared/ui/Timestamp";
@@ -88,6 +88,7 @@ function AccountColorMenu({ account }: { account: ProviderAccount }) {
     <>
       <Button
         ref={button}
+        size="sm"
         variant="ghost"
         iconOnly
         label={t("Account color")}
@@ -184,7 +185,7 @@ export function UsageAccountRow({
             <Text size="inherit" tone="secondary" className="usage-account-provider">
               <UsageProviderIdentity provider={provider} />
             </Text>
-            <span className="usage-account-name">{name}</span>
+            {name !== providerName && <span className="usage-account-name">{name}</span>}
           </Heading>
           {subtitle}
         </div>
@@ -213,7 +214,9 @@ export function UsageAccountRow({
       ) : null}
       {onSignIn ? (
         <div className="flex">
-          <Button onClick={onSignIn}>{t("Sign in to {p0}", { p0: providerName })}</Button>
+          <Button size="sm" onClick={onSignIn}>
+            {t("Sign in to {p0}", { p0: providerName })}
+          </Button>
         </div>
       ) : usageRenewalPending(limits) ? (
         <Text as="p" size="caption" tone="muted">
@@ -235,9 +238,7 @@ export function UsageAccountRow({
       {/* Stale windows stay visible while refreshing (aria-busy on the section says so). */}
       {!windows.length && !limits.error && !onSignIn ? (
         loading ? (
-          <LoadingText size="caption" tone="muted">
-            {t("Loading account limits…")}
-          </LoadingText>
+          <Skeleton label={t("Loading account limits…")} lines={2} />
         ) : (
           <Text as="p" size="caption" tone="muted">
             {t("Account limits unavailable.")}

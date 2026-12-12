@@ -7,6 +7,7 @@ import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { AndroidIcon, Apple, MoreHorizontal, Plus, RefreshCw } from "../../../shared/ui/icons";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { Group, Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
@@ -49,11 +50,13 @@ export function AgentDevicesRow({ description }: { description: string }) {
   const [enabled, setEnabled] = useState(() => lastAgentDevicesEnabled);
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string>();
+  const [reload, setReload] = useState(0);
+  const [error, setError] = useState<{ kind: "read" | "save"; detail: string }>();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the mounted switch with the local Host setting and discard late replies when it closes.
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
+    setError(undefined);
     loadHostAgentDevices().then(
       (value) => {
         if (active) {
@@ -67,13 +70,13 @@ export function AgentDevicesRow({ description }: { description: string }) {
         // A failed read must not keep showing the last value as if it were current.
         lastAgentDevicesEnabled = undefined;
         setEnabled(undefined);
-        setError(errorText(reason));
+        setError({ kind: "read", detail: errorText(reason) });
       },
     );
     return () => {
       active = false;
     };
-  }, []);
+  }, [reload]);
   const onChange = (next: boolean) => {
     setSaving(true);
     setError(undefined);
@@ -83,7 +86,7 @@ export function AgentDevicesRow({ description }: { description: string }) {
           lastAgentDevicesEnabled = value;
           setEnabled(value);
         },
-        (reason: unknown) => setError(errorText(reason)),
+        (reason: unknown) => setError({ kind: "save", detail: errorText(reason) }),
       )
       .finally(() => setSaving(false));
   };
@@ -92,15 +95,27 @@ export function AgentDevicesRow({ description }: { description: string }) {
       id="device-agent-access"
       label={t("Agents can use devices")}
       description={description}
-      descriptionVisible
       feedback={
         error ? (
-          <SettingsFeedback state="error" details={error}>
-            {t("Could not save changes")}
+          <SettingsFeedback
+            state="error"
+            details={error.detail}
+            action={
+              error.kind === "read"
+                ? { label: t("Retry"), onClick: () => setReload((value) => value + 1) }
+                : undefined
+            }
+          >
+            {error.kind === "read" ? t("Could not load devices") : t("Could not save changes")}
           </SettingsFeedback>
         ) : undefined
       }
     >
+      {saving ? (
+        <LoadingText as="span" size="caption" tone="secondary">
+          {t("Saving…")}
+        </LoadingText>
+      ) : null}
       <Toggle
         label={t("Agents can use devices")}
         on={enabled === true}
@@ -286,7 +301,7 @@ export function DeviceSourcesGroup() {
               loading={status.state === "loading" && statuses[source] !== undefined}
               onClick={() => void check(source, true)}
             >
-              <RefreshCw className="icon-md" strokeWidth={1.5} aria-hidden />
+              <RefreshCw className="icon-sm" strokeWidth={1.5} aria-hidden />
             </Button>
           ) : (
             <Button
@@ -374,6 +389,7 @@ export function DeviceSourcesGroup() {
       {addMenu ? (
         <DropdownMenu
           anchor={addMenu}
+          align="end"
           label={t("Add source")}
           items={[
             { kind: "item", id: "host", label: t("Computer running bycoda Host") },
@@ -399,6 +415,7 @@ export function DeviceSourcesGroup() {
       {menu ? (
         <DropdownMenu
           anchor={menu.anchor}
+          align="end"
           label={t("Source actions")}
           items={menuItems(menu.source)}
           onClose={() => setMenu(undefined)}

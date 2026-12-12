@@ -1,6 +1,7 @@
 import { errorText } from "../../../shared/lib/errors";
 import { bytesToBase64, decodeBase64 } from "../../../shared/lib/base64";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { SkeletonBar } from "../../../shared/ui/Skeleton";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
@@ -62,12 +63,21 @@ function AttachmentTextPreview({ readBytes }: { readBytes: () => Promise<Uint8Ar
       cancelled = true;
     };
   }, [readBytes, retry]);
-  if (!state) return <SurfaceLoading label={t("Loading…")} />;
+  if (!state)
+    return (
+      <SurfaceLoading label={t("Loading…")}>
+        {/* Text-shaped lines, like the preview that replaces them. */}
+        {["92%", "78%", "86%", "64%", "71%"].map((width, index) => (
+          <SkeletonBar key={index} width={width} />
+        ))}
+      </SurfaceLoading>
+    );
   if ("error" in state)
     return (
       <DocumentMessage title={t("Preview unavailable. Try again.")} error>
         <Button
           variant="ghost"
+          size="sm"
           onClick={() => {
             setState(null);
             setRetry((value) => value + 1);

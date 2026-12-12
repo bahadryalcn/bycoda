@@ -64,7 +64,8 @@ function setDragCursor(cursor: string) {
 }
 
 /**
- * Shared pointer feedback; the badge never intercepts hit testing. It is the only cursor badge:
+ * Shared drop feedback, either at the pointer or centered inside a positioned pane.
+ * The badge never intercepts hit testing.
  * `subject` names what is moving (kept short), `label` says what releasing will do. Targets draw
  * their own landing mark with {@link setDropIndicator} and never repeat the instruction.
  */
@@ -73,16 +74,19 @@ export function setDropFeedback(
   pointer: { clientX: number; clientY: number },
   label?: string,
   subject?: string,
+  centerIn?: HTMLElement | null,
 ) {
   setDragCursor(action === "blocked" ? "not-allowed" : action === "window" ? "alias" : "move");
   if (!dropHint) {
     dropHint = document.createElement("div");
     dropHint.className = "pointer-drop-hint";
     dropHint.setAttribute("aria-hidden", "true");
-    document.body.append(dropHint);
     armBackstops();
   }
+  const parent = centerIn ?? document.body;
+  if (dropHint.parentElement !== parent) parent.append(dropHint);
   dropHint.dataset.action = action;
+  dropHint.toggleAttribute("data-centered", !!centerIn);
   const text =
     label ??
     (action === "blocked"
@@ -100,6 +104,11 @@ export function setDropFeedback(
       name.textContent = subject;
       dropHint.replaceChildren(name, text);
     } else dropHint.textContent = text;
+  }
+  if (centerIn) {
+    dropHint.style.left = "50%";
+    dropHint.style.top = "50%";
+    return;
   }
   dropHint.style.left = `${Math.max(8, Math.min(pointer.clientX + 18, window.innerWidth - dropHint.offsetWidth - 8))}px`;
   dropHint.style.top = `${Math.max(8, Math.min(pointer.clientY + 22, window.innerHeight - dropHint.offsetHeight - 8))}px`;

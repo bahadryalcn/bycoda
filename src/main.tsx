@@ -21,6 +21,7 @@ import { initInteractionTint } from "./features/settings/model/interactionTint";
 import { initWorkingIndicator } from "./features/settings/model/workingIndicator";
 import { initScrollbarStyle } from "./features/settings/model/scrollbarStyle";
 import { initGlassBlur } from "./features/settings/model/glassBlur";
+import { initGlassOpacity } from "./features/settings/model/glassOpacity";
 import { initSounds, playCue } from "./features/settings/model/sounds";
 import { installSshDeviceSourceHandoff } from "./features/settings/model/sshDeviceSources";
 import { setToggleCue } from "./shared/ui/settings";
@@ -113,6 +114,7 @@ initInteractionTint();
 initWorkingIndicator();
 initScrollbarStyle();
 initGlassBlur();
+initGlassOpacity();
 initSounds();
 // A restarted local Host forgets SSH device source endpoints; resupply them on every reconnect.
 installSshDeviceSourceHandoff();

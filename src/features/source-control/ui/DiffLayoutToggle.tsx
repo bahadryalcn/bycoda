@@ -86,7 +86,7 @@ export function DiffLayoutToggle({ className = "" }: { className?: string }) {
         }}
         className={`min-w-0 shrink-0 ${className}`}
       >
-        <current.Icon className="icon-sm" />
+        <current.Icon className="icon-sm" strokeWidth={1.5} />
       </Button>
       {open ? (
         <DropdownMenu
@@ -97,7 +97,7 @@ export function DiffLayoutToggle({ className = "" }: { className?: string }) {
             kind: "item",
             id: value,
             label,
-            icon: <Icon className="icon-sm" />,
+            icon: <Icon className="icon-sm" strokeWidth={1.5} />,
             checked: preference === value,
             selectionRole: "radio",
           }))}

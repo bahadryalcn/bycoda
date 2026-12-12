@@ -1,11 +1,11 @@
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Text } from "../../../shared/ui/Text";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
+import { Modal } from "../../../shared/ui/Modal";
 import { Alert } from "../../../shared/ui/Alert";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { Heading } from "../../../shared/ui/Heading";
-import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
+import { Surface } from "../../../shared/ui/Surface";
 import {
   useEffect,
   useRef,
@@ -31,6 +31,8 @@ import {
 } from "../../projects/model/projectGroups";
 import { loadRecents } from "../../projects/model/recents";
 import { accountDisplayLabel, providerAccounts } from "../../providers/model/providerAccounts";
+import { PROVIDER_ACCOUNT_PROVIDERS } from "../../providers/model/providerAccountId";
+import type { ExtraQuota } from "./UsagePage";
 import { usageProviderLabel } from "./UsageProviderIdentity";
 import { formatUsageTokens } from "../../providers/model/providerUsage";
 import { formatResetCountdown } from "../../providers/model/rateLimits";
@@ -91,12 +93,13 @@ const subscribeNothing = () => () => {};
 const clientSnapshot = () => true;
 const serverSnapshot = () => false;
 
-export function UsageBudgets({ refresh = 0 }: { refresh?: number }) {
+type BudgetSources = { hidden?: readonly string[]; extra?: readonly ExtraQuota[] };
+export function UsageBudgets({ refresh = 0, ...sources }: { refresh?: number } & BudgetSources) {
   const mounted = useSyncExternalStore(subscribeNothing, clientSnapshot, serverSnapshot);
-  return mounted ? <UsageBudgetsContent refresh={refresh} /> : null;
+  return mounted ? <UsageBudgetsContent refresh={refresh} {...sources} /> : null;
 }
 
-function UsageBudgetsContent({ refresh }: { refresh: number }) {
+function UsageBudgetsContent({ refresh, hidden, extra }: { refresh: number } & BudgetSources) {
   const format = useFormat();
   const sessions = useShellSessions();
   const lock = useLockSnapshot();
@@ -246,21 +249,21 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
                   "Percentage rules compare the account's weekly or 5-hour usage with your threshold. They do not reserve provider capacity.",
                 )}
               </li>
-              <li>
-                {t(
-                  "If usage cannot be verified, a blocking rule warns and still sends the message.",
-                )}
-              </li>
               <li>{t("Running turns can exceed a budget.")}</li>
             </ul>
           </InfoPopover>
         </div>
         {/* Always the same real button, so the primary action never changes form or place. */}
-        <Button ref={addButton} className="ms-auto shrink-0" onClick={() => openEditor("new")}>
+        <Button
+          ref={addButton}
+          size="sm"
+          className="ms-auto shrink-0"
+          onClick={() => openEditor("new")}
+        >
           {t("Add budget")}
         </Button>
       </div>
-      {!pending && !visible.length && !editor && !problem ? (
+      {!pending && !visible.length && !problem ? (
         <EmptyState
           size="inline"
           kind="empty"
@@ -270,27 +273,37 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
       ) : null}
       {problem ? <Alert tone="danger">{problem}</Alert> : null}
       {editor && editorVisible ? (
-        <BudgetEditor
-          key={editor === "new" ? "new" : editor.id}
-          budget={editor === "new" ? undefined : editor}
-          sessions={sessions.filter((s) => !isProjectLockedIn(lock, s.cwd))}
-          projectPaths={[...new Set([...catalog.recents, ...sessions.map((s) => s.cwd)])].filter(
-            (p) => !isProjectLockedIn(lock, p),
-          )}
-          groups={catalog.groups.filter(({ group }) => !lock.lockedGroupIds.has(group.id))}
-          onCancel={() => {
-            setEditor(null);
-            addButton.current?.focus();
-          }}
-          onSave={() => {
-            // The saved card appearing in the list is the confirmation.
-            setEditor(null);
-            setProblem("");
-            addButton.current?.focus();
-          }}
-        />
+        <Modal
+          title={editor === "new" ? t("Add budget") : t("Edit")}
+          size="md"
+          onClose={() => setEditor(null)}
+        >
+          <BudgetEditor
+            hidden={hidden}
+            extra={extra}
+            key={editor === "new" ? "new" : editor.id}
+            budget={editor === "new" ? undefined : editor}
+            sessions={sessions.filter((s) => !isProjectLockedIn(lock, s.cwd))}
+            projectPaths={[...new Set([...catalog.recents, ...sessions.map((s) => s.cwd)])].filter(
+              (p) => !isProjectLockedIn(lock, p),
+            )}
+            groups={catalog.groups.filter(({ group }) => !lock.lockedGroupIds.has(group.id))}
+            onCancel={() => {
+              setEditor(null);
+              addButton.current?.focus();
+            }}
+            onSave={() => {
+              // The saved card appearing in the list is the confirmation.
+              setEditor(null);
+              setProblem("");
+              addButton.current?.focus();
+            }}
+          />
+        </Modal>
       ) : null}
-      {pending && !visible.length ? <LoadingText>{t("Checking budget usage…")}</LoadingText> : null}
+      {pending && !visible.length ? (
+        <Skeleton label={t("Checking budget usage…")} lines={3} />
+      ) : null}
       {visible.map((budget) => {
         const reading =
           budget.scope === "machine" &&
@@ -310,14 +323,14 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
           <Surface key={budget.id} variant="card" padding="md" className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
-                <SectionLabel as="h3" classNames={{ label: "usage-budget-title" }}>
+                <Heading size="item" level={3} className="[overflow-wrap:anywhere]">
                   {budget.label}
-                </SectionLabel>
-                <Text as="p" size="caption" tone="secondary">
+                </Heading>
+                <Text as="p" size="caption" tone="muted">
                   {scopeLabel(budget.scope)} · {periodLabel(budget.period)} ·{" "}
                   {budget.action === "block" ? t("Block new turns") : t("Monitor only")}
                 </Text>
-                <Text as="p" size="caption" tone="muted" className="break-all">
+                <Text as="p" size="caption" tone="muted" className="[overflow-wrap:anywhere]">
                   {budget.scope === "machine"
                     ? t("Supported local Codex and Claude usage")
                     : budget.scope === "workspace"
@@ -330,7 +343,7 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
                 </Text>
               </div>
               <div className="flex gap-1">
-                <Button variant="ghost" onClick={() => openEditor(budget)}>
+                <Button variant="ghost" size="sm" onClick={() => openEditor(budget)}>
                   {t("Edit")}
                 </Button>
                 <ConfirmMorph
@@ -349,6 +362,7 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
                   limit={reading.limit}
                   unit={budget.metric === "tokens" ? t("tokens") : "%"}
                   compact
+                  showLegend={false}
                   showRemaining={false}
                 />
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -362,11 +376,9 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
                         ? t("Approaching budget")
                         : t("Within budget")}
                   </Text>
-                  {!pending ? (
-                    <Text size="caption" tone="muted">
-                      <Timestamp value={now} format="relative" />
-                    </Text>
-                  ) : null}
+                  <Text size="caption" tone="muted">
+                    <Timestamp value={now} format="relative" />
+                  </Text>
                   {budget.metric === "accountPercent" && reading.resetsAt != null ? (
                     <Text size="caption" tone="muted" className="inline-flex flex-wrap gap-x-2">
                       {formatResetCountdown(reading.resetsAt - now)}
@@ -382,7 +394,8 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
             )}
             {budget.metric === "accountPercent" ? (
               <Text as="p" size="caption" tone="muted">
-                {usageProviderLabel(budget.provider)} · {budgetAccountName(budget)}
+                {usageProviderLabel(budget.provider.startsWith("pi-") ? "pi" : budget.provider)} ·{" "}
+                {budgetAccountName(budget)}
               </Text>
             ) : null}
           </Surface>
@@ -393,12 +406,17 @@ function UsageBudgetsContent({ refresh }: { refresh: number }) {
 }
 
 function budgetAccountName(budget: UsageBudget): string {
+  if (budget.provider === "opencode") return t("Default account");
+  if (budget.provider === "pi-anthropic") return "Anthropic";
+  if (budget.provider === "pi-openai-codex") return "OpenAI Codex";
   const list = providerAccounts(budget.provider);
   const found = list.find((a) => a.id === budget.accountId);
   return found ? accountDisplayLabel(found, list) : t("Account unavailable");
 }
 
 function BudgetEditor({
+  hidden = [],
+  extra = [],
   budget,
   sessions,
   projectPaths,
@@ -406,6 +424,8 @@ function BudgetEditor({
   onSave,
   onCancel,
 }: {
+  hidden?: BudgetSources["hidden"];
+  extra?: BudgetSources["extra"];
   budget?: UsageBudget;
   sessions: ReturnType<typeof getSessions>;
   projectPaths: string[];
@@ -439,7 +459,23 @@ function BudgetEditor({
     `${draftKey}:action`,
     budget?.action ?? "monitor",
   );
-  const accounts = (["codex", "claude"] as const).flatMap(providerAccounts);
+  const profiles = PROVIDER_ACCOUNT_PROVIDERS.filter(
+    (provider) => !hidden.includes(provider),
+  ).flatMap(providerAccounts);
+  const accounts: { provider: UsageBudget["provider"]; id: string; label: string }[] = [
+    ...profiles
+      .filter((a) => a.provider !== "grok" || a.id === "default")
+      .map((a) => ({
+        provider: a.provider,
+        id: a.id,
+        label: `${usageProviderLabel(a.provider)} · ${accountDisplayLabel(a, profiles)}`,
+      })),
+    ...extra.map((a) => ({
+      provider: a.source,
+      id: "default",
+      label: `${usageProviderLabel(a.provider)} · ${a.label}`,
+    })),
+  ];
   const [account, setAccount] = useRetainedState(
     `${draftKey}:account`,
     budget ? `${budget.provider}:${budget.accountId}` : "",
@@ -470,7 +506,7 @@ function BudgetEditor({
   };
   return (
     <form
-      {...surfaceAttributes({ frame: "card", radius: "card" }, "space-y-3 p-3")}
+      className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
         const next = normalizeBudget({
@@ -513,7 +549,7 @@ function BudgetEditor({
         }
       }}
     >
-      <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-x-3 gap-y-2 sm:grid-cols-2">
         <BudgetSelect
           label={t("Scope")}
           value={scope}
@@ -561,7 +597,7 @@ function BudgetEditor({
             onChange={setAccount}
             options={accounts.map((a) => ({
               value: `${a.provider}:${a.id}`,
-              label: `${usageProviderLabel(a.provider)} · ${accountDisplayLabel(a, accounts)}`,
+              label: a.label,
             }))}
           />
         )}
@@ -593,7 +629,7 @@ function BudgetEditor({
           ]}
           note={
             action === "block" ? (
-              <Text as="p" size="secondary">
+              <Text as="p" size="caption" tone="muted">
                 {t(
                   "If usage cannot be verified, the message is sent with a warning. Running turns can exceed the budget.",
                 )}
@@ -605,6 +641,7 @@ function BudgetEditor({
       {problem ? <Alert tone="danger">{problem}</Alert> : null}
       <div className="flex flex-wrap items-center justify-end gap-2">
         <Button
+          size="sm"
           variant="ghost"
           onClick={() => {
             clearDraft();
@@ -613,7 +650,7 @@ function BudgetEditor({
         >
           {t("Cancel")}
         </Button>
-        <Button type="submit" variant="primary">
+        <Button size="sm" type="submit" variant="primary">
           {t("Save budget")}
         </Button>
       </div>

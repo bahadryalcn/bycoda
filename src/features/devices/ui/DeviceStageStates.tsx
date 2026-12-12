@@ -5,7 +5,8 @@ import { t, useLocale } from "../../../shared/i18n/technical";
 import { Button } from "../../../shared/ui/Button";
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { StateIllustration } from "../../../shared/ui/StateIllustration";
 import type { DeviceSummary } from "../types";
 import { DevicePlatformIcon } from "./DevicePlatformIcon";
@@ -231,9 +232,9 @@ export function DeviceWaitingState({
   onSelect: (id: string, booted: boolean) => void;
 }) {
   useLocale();
-  // With no observed devices, or while the header Refresh action owns the spinner, avoid a second loader.
+  // While the header Refresh button owns the spinner, avoid a second loader; initial load shows a list skeleton.
   if (loadingDevices)
-    return devices.length && !refreshing ? (
+    return !refreshing ? (
       <Text
         as="div"
         size="caption"
@@ -241,7 +242,14 @@ export function DeviceWaitingState({
         leading="inherit"
         className="device-panel-waiting"
       >
-        <LoadingText>{t("Loading devices…")}</LoadingText>
+        <SkeletonList
+          rows={3}
+          leading="icon"
+          lines={2}
+          seed={2}
+          label={t("Loading devices…")}
+          className="device-panel-device-list"
+        />
       </Text>
     ) : null;
   if (device && !device.booted)
@@ -307,7 +315,16 @@ export function DeviceWaitingState({
         className="device-panel-waiting"
       >
         {live ? (
-          <LoadingText>{t("Loading device screen…")}</LoadingText>
+          <Skeleton
+            label={t("Loading device screen…")}
+            className="w-full max-w-52"
+            placeholder={
+              <div className="flex flex-col items-center gap-3" aria-hidden="true">
+                <SkeletonBar width="12rem" height="20rem" />
+                <SkeletonBar width="7rem" height="0.625rem" />
+              </div>
+            }
+          />
         ) : (
           <p className="device-panel-waiting-text">
             <LiveText text={t("Resume live view to follow the device screen.")} />

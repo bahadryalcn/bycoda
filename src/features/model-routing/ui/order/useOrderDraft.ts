@@ -1,5 +1,5 @@
 import { errorText } from "../../../../shared/lib/errors";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import { retainedTransactionValue, useRetainedTransaction } from "../../model/retainedTransaction";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -99,21 +99,22 @@ export function useOrderDraft(settings: Settings, initial: Baseline, machineId: 
     (baseline.limits !== undefined &&
       (latestLimits?.maxRunningTasks !== baseline.limits.maxRunningTasks ||
         latestLimits?.dailyAgentMinutes !== baseline.limits.dailyAgentMinutes));
+  // What the retained transaction must catch up with, decided from this render's values and applied
+  // after commit: writing the shared store during render updates other mounted editors mid-render.
+  let sync: { baseline: Baseline; draft: OrderDraft; clearSaved?: boolean } | undefined;
   // The first successful limits read fills only fields the editor could not previously edit.
   if (!pending && !baseline.limits && latestLimits) {
     const limits = orderDraft(baseline.routing, latestLimits).limits;
-    setBaseline({ ...baseline, limits: latestLimits });
-    setDraft({ ...draft, limits });
+    sync = { baseline: { ...baseline, limits: latestLimits }, draft: { ...draft, limits } };
   }
-  // Refresh clean forms during render; background reads must never replace unsaved edits.
+  // Refresh clean forms; background reads must never replace unsaved edits.
   else if (!pending && !dirty && changedElsewhere) {
-    setBaseline({ routing: latestRouting, limits: latestLimits });
-    setDraft(baselineDraft({ routing: latestRouting, limits: latestLimits }));
-    setSaved(false);
+    const next = { routing: latestRouting, limits: latestLimits };
+    sync = { baseline: next, draft: baselineDraft(next), clearSaved: true };
   }
   // Who uses what saves the same document from the same screen. When only its job choices
   // moved and this draft left them alone, carry the draft onto the new version.
-  if (
+  else if (
     !pending &&
     dirty &&
     !saveConflict &&
@@ -123,12 +124,21 @@ export function useOrderDraft(settings: Settings, initial: Baseline, machineId: 
     routingWithoutRoles(latestRouting) === routingWithoutRoles(baseline.routing) &&
     JSON.stringify(draft.routing.roles) === JSON.stringify(baseline.routing.roles)
   ) {
-    setBaseline({ routing: latestRouting, limits: baseline.limits });
-    setDraft({
-      ...draft,
-      routing: { ...draft.routing, roles: structuredClone(latestRouting.roles) },
-    });
+    sync = {
+      baseline: { routing: latestRouting, limits: baseline.limits },
+      draft: {
+        ...draft,
+        routing: { ...draft.routing, roles: structuredClone(latestRouting.roles) },
+      },
+    };
   }
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Catches the retained editing transaction up with the Host's latest acknowledgement after commit.
+  useEffect(() => {
+    if (!sync) return;
+    setBaseline(sync.baseline);
+    setDraft(sync.draft);
+    if (sync.clearSaved) setSaved(false);
+  }, [sync, setBaseline, setDraft, setSaved]);
   const conflict = saveConflict || (dirty && changedElsewhere && !pending);
   const unavailable = findUnavailableOrderEntry(
     draft.routing.entries,

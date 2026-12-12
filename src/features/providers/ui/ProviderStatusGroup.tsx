@@ -7,7 +7,9 @@ import { Button } from "../../../shared/ui/Button";
 import { Code } from "../../../shared/ui/Code";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Heading } from "../../../shared/ui/Heading";
-import { RefreshCw, Check, CircleX, CircleHelp } from "../../../shared/ui/icons";
+import { InfoTooltip } from "../../../shared/ui/InfoPopover";
+import { LoadingText } from "../../../shared/ui/LoadingText";
+import { RefreshCw, Check, X } from "../../../shared/ui/icons";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { errorText } from "../../../shared/lib/errors";
@@ -44,12 +46,12 @@ export function ProviderDetailHeader({
   const grokAuth = useGrokSignInState(harness === "grok" && available, signInCompleted);
   return (
     <header className="provider-detail-header">
-      <HarnessIcon harness={harness} className="icon-lg shrink-0" />
-      <Heading size="section" level={3} className="provider-detail-title">
+      <HarnessIcon harness={harness} className="provider-detail-icon icon-lg shrink-0" />
+      <Heading size="item" level={3} className="provider-detail-title">
         {HARNESS_TITLE[harness]}
       </Heading>
       {harness === "grok" || (harness === "cursor" && signInCompleted) ? (
-        <Text as="span" size="caption" tone="secondary">
+        <Text as="span" size="caption" tone="secondary" className="provider-detail-sign-in">
           {harness === "grok"
             ? t("Sign-in: {p0}", { p0: grokAuth.label })
             : t("CLI sign-in completed")}
@@ -156,40 +158,14 @@ export function ProviderStatusGroup({
   // A CLI no probe answered for has nothing to check yet; its version row waits for the answer.
   const busy = canCheck && !unknown && (checking || rowChecking);
   // An unknown version shows nothing rather than a placeholder.
-  const version = !notFound && check && check.status !== "unknown" ? check.installed : null;
+  const version = !notFound && !unknown && check?.status !== "unknown" ? check?.installed : null;
   const checkLabel = t("{p0}: {p1}", { p0: t("Check for updates"), p1: title });
-  const status =
-    run.status === "updating"
-      ? t("Updating…")
-      : run.status === "failed"
-        ? t("Update failed")
-        : unknown
-          ? unknown === "checking"
-            ? t("Checking CLI…")
-            : t("Not checked")
-          : busy
-            ? t("Checking…")
-            : check?.status === "current"
-              ? t("Up to date")
-              : !canCheck
-                ? t("Unavailable")
-                : t("Unknown");
-  const StatusIcon =
-    run.status === "failed"
-      ? CircleX
-      : busy || run.status === "updating"
-        ? RefreshCw
-        : check?.status === "current"
-          ? Check
-          : CircleHelp;
-  // The Update button already says an update is waiting, so the mark would say it twice.
-  const updateOffered = !notFound && check?.status === "behind";
-  const hint =
-    !canCheck && !notFound && !unknown
-      ? t("This CLI has no release feed. Update checks are not available.")
-      : lastChecked != null && lastChecked !== checkedAt && !notFound
-        ? t("Checked {p0}", { p0: formatRelativeTime(lastChecked) })
-        : undefined;
+  const updating = run.status === "updating";
+  const updateOffered = !notFound && !unknown && check?.status === "behind";
+  const checkedHint =
+    lastChecked != null && lastChecked !== checkedAt
+      ? t("Checked {p0}", { p0: formatRelativeTime(lastChecked) })
+      : t("Up to date");
   return (
     <div id={id} data-setting-id={`cli-path-${harness}`} className="provider-cli-status">
       <div className="provider-cli-status-line">
@@ -198,60 +174,63 @@ export function ProviderStatusGroup({
             {version}
           </Code>
         ) : null}
-        {/* While work runs, its own control shows the progress; the mark would say it twice. */}
-        {run.status === "updating" ||
-        busy ||
-        updateOffered ||
-        (notFound && run.status !== "failed") ? null : (
-          <Tooltip label={hint ?? status}>
+        {unknown === "checking" ? (
+          <LoadingText size="caption" tone="secondary" delay={false}>
+            {t("Checking CLI…")}
+          </LoadingText>
+        ) : unknown === "unchecked" ? (
+          <Text size="caption" tone="secondary">
+            {t("Not checked")}
+          </Text>
+        ) : !canCheck && !notFound ? (
+          <InfoTooltip label={t("Unavailable")}>
+            {t("This CLI has no release feed. Update checks are not available.")}
+          </InfoTooltip>
+        ) : version && check?.status === "current" && !updating && !notice ? (
+          <Tooltip label={checkedHint}>
             {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- passive status details must remain reachable by keyboard to open their tooltip */}
-            <span tabIndex={0} role="img" aria-label={status}>
-              <StatusIcon
-                className="icon-sm shrink-0"
-                tone={
-                  run.status === "failed"
-                    ? "danger"
-                    : check?.status === "current"
-                      ? "success"
-                      : "secondary"
-                }
-                aria-hidden
-              />
+            <span tabIndex={0} role="img" aria-label={t("Up to date")}>
+              <Check className="icon-sm shrink-0" tone="success" aria-hidden />
             </span>
           </Tooltip>
-        )}
+        ) : null}
         <div className="provider-inventory-actions">
-          {updateOffered && check ? (
+          {updateOffered ? (
             <Button
               size="sm"
-              variant="primary"
-              tone="accent"
+              variant="outline"
               onClick={() => void runHarnessUpdate(check)}
-              loading={run.status === "updating"}
+              disabled={busy}
+              loading={updating}
               loadingLabel={t("Updating…")}
               tooltip={t("Update {p0} to {p1}", { p0: title, p1: check.latest })}
             >
               {t("Update")}
             </Button>
+          ) : updating ? (
+            <LoadingText size="caption" tone="secondary" delay={false}>
+              {t("Updating…")}
+            </LoadingText>
           ) : null}
-          {run.status === "updating" ? (
+          {updating ? (
             <Button
               size="sm"
               variant="ghost"
+              iconOnly
+              label={t("Cancel")}
               onClick={() => void cancelHarnessUpdateRun(harness).catch(() => undefined)}
             >
-              {t("Cancel")}
+              <X className="icon-sm" aria-hidden />
             </Button>
-          ) : null}
-          {!notFound && !unknown && canCheck ? (
+          ) : !notFound && !unknown && canCheck ? (
             <Button
               size="sm"
               variant="ghost"
               iconOnly
               label={checkLabel}
+              tooltip={checkLabel}
               loading={busy}
-              disabled={busy || run.status === "updating"}
-              disabledReason={t("Wait for the update to finish.")}
+              disabled={busy}
               onClick={onCheck}
             >
               <RefreshCw className="icon-sm" aria-hidden />

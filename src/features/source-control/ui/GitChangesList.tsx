@@ -458,7 +458,12 @@ const ChangeDirRow = memo(function ChangeDirRow({
               weight="medium"
               className="flex min-w-0 flex-1"
             >
-              <MiddleTruncate mode="path" size="body" tone="primary" className="min-w-0 flex-1">
+              <MiddleTruncate
+                mode="path"
+                size="secondary"
+                tone="inherit"
+                className="min-w-0 flex-1"
+              >
                 {name}
               </MiddleTruncate>
             </Text>

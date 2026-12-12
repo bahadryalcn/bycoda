@@ -7,7 +7,6 @@ import { surfaceAttributes } from "../../shared/ui/Surface";
 import { Text } from "../../shared/ui/Text";
 import { LiveText } from "../../shared/ui/LiveText";
 import { EmptyState } from "../../shared/ui/EmptyState";
-import { DropdownMenu, type DropdownMenuItem } from "../../shared/ui/DropdownMenu";
 import { motionAttributes } from "../../shared/ui/Motion";
 import { ClampText } from "../../shared/ui/ClampText";
 import { useHoverCard } from "../../shared/ui/HoverCard";
@@ -127,28 +126,44 @@ import type { BackgroundSessionTarget } from "../../features/tasks/model/backgro
 import { openExternal } from "../../platform/tauri/openExternal";
 import {
   Archive,
+  ArrowUp,
+  BellOff,
+  Bot,
   Chatting,
+  CheckCheck,
   CheckList,
   CircleDot,
   Clock,
+  Copy,
+  Eye,
+  FileScript,
+  Folder,
+  FolderOpen,
   FolderPlus,
   FolderTree,
   GitBranch,
-  ListFilter,
+  Link2,
+  Download,
   MessageMultiple,
   NewSession,
   PanelLeft,
+  Pencil,
   Pin,
   PinOff,
   Plus,
+  RotateCcw,
   Search,
   Share,
   SlidersHorizontal,
   Sparkles,
+  SplitSquare,
   Laptop,
   Server,
   StandaloneChat,
   Trash2,
+  Undo2,
+  Ungroup,
+  X,
   Zap,
 } from "../../shared/ui/icons";
 import {
@@ -284,6 +299,11 @@ import {
   type SessionListVirtualProps,
 } from "./sessionListWindow";
 import { SessionFolderListHeader, SessionGroupListRow } from "./SessionFolderListRows";
+import {
+  SidebarViewPopover,
+  type SidebarViewAction,
+  type SidebarViewChoice,
+} from "./SidebarViewPopover";
 import { SessionListItem } from "./SessionListItem";
 import {
   SessionAppearanceMark,
@@ -295,7 +315,7 @@ import {
   globalSectionNavigationKeys,
   type GlobalSessionPaging,
 } from "./GlobalSessionListWindow";
-import { GlobalProjectScopeBar, type GlobalScopeProject } from "./GlobalProjectScopeBar";
+import type { GlobalScopeProject } from "./GlobalProjectScopeBar";
 import { useSessionJumpHints } from "./useSessionJumpHints";
 import {
   buildGlobalSessionSections,
@@ -1085,8 +1105,8 @@ function SidebarComponent({
             item?.kind === "pr"
               ? sessionForPullRequest(sessions, item, activeSessionId, links)
               : undefined;
-          if (item && sessionId) onOpenInboxItem(item, sessionId);
-          else void openExternal(url).catch(() => undefined);
+          if (!item || !sessionId) return false as const;
+          onOpenInboxItem(item, sessionId);
         }
       : null;
   const [initialWidth] = useState(loadSessionSidebarWidth);
@@ -1642,6 +1662,7 @@ function SidebarComponent({
       ((lastSessionsOpen ? globalSessionFilters.time : sessionFilters.time) !== "all" ||
         (lastSessionsOpen && reminders.length > 0)),
   );
+  const [showSessionFolders, setShowSessionFolders] = useState(true);
   const { listedSessions, visibleSessions, reminderIds, sessionRows, onCrewManagedChange } =
     useSidebarSessionList({
       cwd,
@@ -1651,7 +1672,7 @@ function SidebarComponent({
       copySessions: projectCopySessions.sessions,
       localCopyPath,
       holdsUnreadOwners: projectCopies.length > 0,
-      sessionFolders,
+      sessionFolders: showSessionFolders ? sessionFolders : [],
       sessionFilters,
       isSettled,
       settledState,
@@ -1668,7 +1689,7 @@ function SidebarComponent({
       pinnedSessionsCollapsed,
       pinnedOrder: sessionOrder.pinned,
     });
-  const filtersActive = hasActiveSessionFilters(
+  const sessionFiltersActive = hasActiveSessionFilters(
     lastSessionsOpen ? globalSessionFilters : sessionFilters,
     "all",
   );
@@ -1705,6 +1726,7 @@ function SidebarComponent({
   const activeScopedKeys = globalListPrefs.scopedProjects.filter(
     (key) => key === PROJECTLESS_GROUP_KEY || globalScopeEntries.has(key),
   );
+  const filtersActive = sessionFiltersActive || (lastSessionsOpen && activeScopedKeys.length > 0);
   const expandedGlobalScopeKeys = (() => {
     const keys = new Set<string>();
     for (const key of activeScopedKeys) {
@@ -2512,6 +2534,7 @@ function SidebarComponent({
                 kind: "item" as const,
                 id: "new-session",
                 label: t("New session"),
+                icon: <NewSession className="icon-sm" strokeWidth={1.5} />,
               },
             ]
           : []),
@@ -2519,6 +2542,7 @@ function SidebarComponent({
           kind: "item",
           id: "rename",
           label: t("Rename"),
+          icon: <Pencil className="icon-sm" strokeWidth={1.5} />,
           shortcut: "F2",
         },
         ...(menuFolder?.parentId
@@ -2527,6 +2551,7 @@ function SidebarComponent({
                 kind: "item" as const,
                 id: "move-out",
                 label: t("Move out of folder"),
+                icon: <ArrowUp className="icon-sm" strokeWidth={1.5} />,
               },
             ]
           : menuFolder
@@ -2535,6 +2560,11 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "pin-folder",
                   label: menuFolder.pinned ? t("Unpin") : t("Pin"),
+                  icon: menuFolder.pinned ? (
+                    <PinOff className="icon-sm" strokeWidth={1.5} />
+                  ) : (
+                    <Pin className="icon-sm" strokeWidth={1.5} />
+                  ),
                 },
               ]
             : []),
@@ -2543,9 +2573,18 @@ function SidebarComponent({
           kind: "item",
           id: "ungroup",
           label: t("Ungroup"),
+          icon: <Ungroup className="icon-sm" strokeWidth={1.5} />,
         },
       ];
   const reminderPresets = useSidebarReminderPresets(!!sessionMenu || globalActionMenu);
+  const singleSettleIcon = (label: string) =>
+    label === settleLabels.cancelSettle ? (
+      <X className="icon-sm" strokeWidth={1.5} />
+    ) : label === settleLabels.unsettle ? (
+      <Undo2 className="icon-sm" strokeWidth={1.5} />
+    ) : (
+      <CheckCheck className="icon-sm" strokeWidth={1.5} />
+    );
   const sessionMenuItems: ExplorerMenuItem[] =
     !sessionMenu && !globalActionMenu
       ? EMPTY_MENU_ITEMS
@@ -2553,7 +2592,14 @@ function SidebarComponent({
           ...(multipleMenuSessions
             ? [
                 ...(menuBatchSettle.settle
-                  ? [{ kind: "item" as const, id: "settle", label: menuBatchSettle.settle.label }]
+                  ? [
+                      {
+                        kind: "item" as const,
+                        id: "settle",
+                        label: menuBatchSettle.settle.label,
+                        icon: <CheckCheck className="icon-sm" strokeWidth={1.5} />,
+                      },
+                    ]
                   : []),
                 ...(menuBatchSettle.unsettle
                   ? [
@@ -2561,12 +2607,20 @@ function SidebarComponent({
                         kind: "item" as const,
                         id: "unsettle",
                         label: menuBatchSettle.unsettle.label,
+                        icon: <Undo2 className="icon-sm" strokeWidth={1.5} />,
                       },
                     ]
                   : []),
               ]
             : menuSingleSettleLabel
-              ? [{ kind: "item" as const, id: "settle", label: menuSingleSettleLabel }]
+              ? [
+                  {
+                    kind: "item" as const,
+                    id: "settle",
+                    label: menuSingleSettleLabel,
+                    icon: singleSettleIcon(menuSingleSettleLabel),
+                  },
+                ]
               : []),
           ...(onCancelReminders &&
           menuReminderTimes.length > 0 &&
@@ -2576,6 +2630,7 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "reminder:cancel",
                   label: t("Cancel reminder"),
+                  icon: <BellOff className="icon-sm" strokeWidth={1.5} />,
                   description:
                     menuReminderTimes.length === 1
                       ? formatReminderTimeWith(menuReminderTimes[0], format.formatDate)
@@ -2594,6 +2649,11 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "pin",
                   label: allMenuSessionsPinned ? t("Unpin") : t("Pin"),
+                  icon: allMenuSessionsPinned ? (
+                    <PinOff className="icon-sm" strokeWidth={1.5} />
+                  ) : (
+                    <Pin className="icon-sm" strokeWidth={1.5} />
+                  ),
                 },
               ]
             : []),
@@ -2610,6 +2670,7 @@ function SidebarComponent({
                         })
                       : undefined,
                   label: t("Open Side by Side"),
+                  icon: <SplitSquare className="icon-sm" strokeWidth={1.5} />,
                 },
               ]
             : []),
@@ -2623,6 +2684,7 @@ function SidebarComponent({
                   id: "rename",
                   disabled: menuTitlePending,
                   label: t("Rename"),
+                  icon: <Pencil className="icon-sm" strokeWidth={1.5} />,
                   shortcut: "F2",
                 },
               ]
@@ -2633,6 +2695,7 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "regenerate-title",
                   label: t("Regenerate title"),
+                  icon: <Sparkles className="icon-sm" strokeWidth={1.5} />,
                   disabled: menuTitlePending,
                 },
               ]
@@ -2643,17 +2706,20 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "copy",
                   label: t("Copy"),
+                  icon: <Copy className="icon-sm" strokeWidth={1.5} />,
                   submenu: [
                     {
                       kind: "item" as const,
                       id: "copy-harness-session-id",
                       label: t("Harness session ID"),
+                      icon: <Bot className="icon-sm" strokeWidth={1.5} />,
                       disabled: !menuSessions[0]?.providerSessionId,
                     },
                     {
                       kind: "item" as const,
                       id: "copy-bycoda-session-id",
                       label: t("{p0} session ID", { p0: PRODUCT_IDENTITY.displayName }),
+                      icon: <Copy className="icon-sm" strokeWidth={1.5} />,
                     },
                     ...(!(globalActionMenu ? remoteMenuSession : remoteProject)
                       ? [
@@ -2661,6 +2727,7 @@ function SidebarComponent({
                             kind: "item" as const,
                             id: "copy-session-link",
                             label: t("Copy session link"),
+                            icon: <Link2 className="icon-sm" strokeWidth={1.5} />,
                             disabled: !!referenceCopy?.pending,
                             description:
                               referenceCopy?.id === "copy-session-link"
@@ -2674,6 +2741,7 @@ function SidebarComponent({
                             kind: "item" as const,
                             id: "copy-session-markdown",
                             label: t("Copy Markdown reference"),
+                            icon: <FileScript className="icon-sm" strokeWidth={1.5} />,
                             disabled: !!referenceCopy?.pending,
                             description:
                               referenceCopy?.id === "copy-session-markdown"
@@ -2698,6 +2766,7 @@ function SidebarComponent({
                   label: menuSessions[0]?.linkedWorkItem
                     ? `${t("Edit GitHub link")}…`
                     : `${t("Link GitHub issue or PR")}…`,
+                  icon: <Link2 className="icon-sm" strokeWidth={1.5} />,
                 },
               ]
             : []),
@@ -2708,6 +2777,7 @@ function SidebarComponent({
                   id: "watch-pull-request",
                   label: t("Watch pull request #{p0}", { p0: watchablePullRequest.number }),
                   description: t("Wake this chat when the checks finish"),
+                  icon: <Eye className="icon-sm" strokeWidth={1.5} />,
                 },
               ]
             : []),
@@ -2715,6 +2785,7 @@ function SidebarComponent({
             kind: "item",
             id: "reminder",
             label: t("Remind me"),
+            icon: <Clock className="icon-sm" strokeWidth={1.5} />,
             disabled: !onSetReminders || (globalActionMenu && !canRemindGlobal),
             submenu: reminderPresets,
           },
@@ -2724,13 +2795,19 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "select",
                   label: t("Select"),
+                  icon: <CheckList className="icon-sm" strokeWidth={1.5} />,
                 },
               ]
             : []),
           ...(!globalActionMenu && organizable
             ? [
                 { kind: "sep" as const },
-                { kind: "item" as const, id: "folder-new", label: t("New folder") },
+                {
+                  kind: "item" as const,
+                  id: "folder-new",
+                  label: t("New folder"),
+                  icon: <FolderPlus className="icon-sm" strokeWidth={1.5} />,
+                },
               ]
             : []),
           ...(!globalActionMenu && organizable && sessionFolders.length > 0
@@ -2739,6 +2816,7 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "folder-add",
                   label: t("Add to"),
+                  icon: <FolderOpen className="icon-sm" strokeWidth={1.5} />,
                   submenuSearch: { placeholder: t("Search folders"), emptyLabel: t("No results") },
                   submenu: sessionFolders.map((folder) => {
                     const members = new Set(folder.sessionIds);
@@ -2746,6 +2824,7 @@ function SidebarComponent({
                       kind: "item" as const,
                       id: `folder-add:${folder.id}`,
                       label: folder.name,
+                      icon: <Folder className="icon-sm" strokeWidth={1.5} />,
                       checked:
                         menuIdSet.size > 0 &&
                         menuIdSet.size <= members.size &&
@@ -2761,6 +2840,7 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "folder-remove",
                   label: multipleMenuSessions ? t("Remove from folders") : t("Remove from folder"),
+                  icon: <Ungroup className="icon-sm" strokeWidth={1.5} />,
                 },
               ]
             : []),
@@ -2777,6 +2857,11 @@ function SidebarComponent({
                         kind: "item" as const,
                         id: "archive",
                         label: allMenuSessionsArchived ? t("Unarchive") : t("Archive"),
+                        icon: allMenuSessionsArchived ? (
+                          <RotateCcw className="icon-sm" strokeWidth={1.5} />
+                        ) : (
+                          <Archive className="icon-sm" strokeWidth={1.5} />
+                        ),
                         disabled: menuCrewManaged,
                         title: menuCrewManaged ? t("Managed from Crews") : undefined,
                       },
@@ -2788,6 +2873,7 @@ function SidebarComponent({
                         kind: "item" as const,
                         id: "delete",
                         label: t("Delete"),
+                        icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
                         shortcut: globalActionMenu ? undefined : "⌫",
                         danger: true,
                         disabled: menuCrewManaged,
@@ -3806,56 +3892,100 @@ function SidebarComponent({
       ? { view: globalListView, onChange: setGlobalListView }
       : undefined,
   });
-  const newFolderItem: DropdownMenuItem | null =
-    !lastSessionsOpen && organizable
-      ? {
-          kind: "item",
-          id: "new-folder",
-          label: t("New folder"),
-          icon: <FolderPlus className="icon-sm" />,
-        }
-      : null;
-  const selectSessionItem: DropdownMenuItem | null = !lastSessionsOpen
+  const [organizeDialogOpen, setOrganizeDialogOpen] = useState(false);
+  const canOrganizeWithAi =
+    Boolean(onOrganizeWithAi) && (lastSessionsOpen || (Boolean(cwd) && cwd !== "~"));
+  const organizeLabel = lastSessionsOpen
+    ? t("Organize workspace with AI")
+    : t("Organize sessions with AI");
+  const viewGrouping: SidebarViewChoice | undefined = lastSessionsOpen
     ? {
-        kind: "item",
-        id: "select",
-        label: selectionMode ? t("Stop selecting") : t("Select sessions"),
-        checked: selectionMode,
-        icon: <CheckList className="icon-sm" />,
+        label: t("Group by"),
+        value: globalListView.groupBy,
+        options: [
+          { value: "project", label: t("Project") },
+          { value: "state", label: t("Status") },
+          { value: "none", label: t("None") },
+        ],
+        onChange: (value) => void layoutOptions.pick(value),
       }
-    : null;
-  const topLayoutItems: DropdownMenuItem[] = [
-    ...(newFolderItem ? [newFolderItem] : []),
-    ...(selectSessionItem ? [selectSessionItem] : []),
+    : organizable
+      ? {
+          label: t("Group by"),
+          value: showSessionFolders ? "project" : "none",
+          options: [
+            { value: "project", label: t("Folders") },
+            { value: "none", label: t("None") },
+          ],
+          onChange: (value) => setShowSessionFolders(value === "project"),
+        }
+      : undefined;
+  const viewSort: SidebarViewChoice | undefined = lastSessionsOpen
+    ? {
+        label: t("Sort"),
+        value: globalListView.sort,
+        options: [
+          { value: "newest", label: t("Newest first") },
+          { value: "oldest", label: t("Oldest first") },
+        ],
+        onChange: (value) => void layoutOptions.pick(value),
+      }
+    : undefined;
+  const viewActions: SidebarViewAction[] = [
+    ...(canOrganizeWithAi
+      ? [
+          {
+            id: "organize",
+            label: organizeLabel,
+            icon: <Sparkles className="icon-sm" strokeWidth={1.5} />,
+          },
+        ]
+      : []),
+    ...(!lastSessionsOpen && organizable
+      ? [
+          {
+            id: "new-folder",
+            label: t("New folder"),
+            icon: <FolderPlus className="icon-sm" strokeWidth={1.5} />,
+          },
+        ]
+      : []),
+    ...(!lastSessionsOpen
+      ? [
+          {
+            id: "select",
+            label: selectionMode ? t("Stop selecting") : t("Select sessions"),
+            icon: <CheckList className="icon-sm" strokeWidth={1.5} />,
+            pressed: selectionMode,
+          },
+        ]
+      : []),
+    ...(!remoteProject || lastSessionsOpen
+      ? [
+          {
+            id: "import",
+            label: t("Import history"),
+            icon: <Download className="icon-sm" strokeWidth={1.5} />,
+          },
+        ]
+      : []),
   ];
-  const layoutMenuItems: DropdownMenuItem[] =
-    topLayoutItems.length > 0
-      ? [...topLayoutItems, { kind: "sep" }, ...layoutOptions.items]
-      : layoutOptions.items;
-  const viewItems: DropdownMenuItem[] = [
-    ...topLayoutItems,
-    {
-      kind: "item",
-      id: "filter",
-      label: t("Filter sessions"),
-      icon: <ListFilter className="icon-sm" />,
-      submenu: filterOptions.items,
-    },
-    {
-      kind: "item",
-      id: "view",
-      label: t("Layout"),
-      icon: <SlidersHorizontal className="icon-sm" />,
-      submenu: layoutOptions.items,
-    },
-  ];
-  const onLayoutPick = (id: string) => {
+  const onViewAction = (id: string) => {
+    if (id === "organize") {
+      setOrganizeDialogOpen(true);
+      return;
+    }
+    if (id === "import") {
+      layoutOptions.pick(id);
+      return;
+    }
     if (id === "new-folder") {
       if (!organizable) return;
       const before = sessionFolders;
       const { folders, id: createdId } = createEmptyFolder(before);
       const created = folders.find((entry) => entry.id === createdId);
       commitSessionFolders(folders);
+      setShowSessionFolders(true);
       setRenamingFolderId(createdId);
       if (created)
         showFolderUndoToast(t("Created “{p0}”", { p0: created.name }), { folders: before });
@@ -3867,12 +3997,37 @@ function SidebarComponent({
         setSessionMenu(null);
         selection.enterMode();
       }
-    } else layoutOptions.pick(id);
+    }
   };
-  const onViewPick = (id: string) => {
-    if (id === "select" || id === "new-folder") onLayoutPick(id);
-    else if (!filterOptions.pick(id)) layoutOptions.pick(id);
+  const viewPanel = {
+    filters: filterOptions,
+    layout: layoutOptions,
+    grouping: viewGrouping,
+    sort: viewSort,
+    projectScope: lastSessionsOpen
+      ? {
+          projects: globalScopeProjects,
+          hasProjectless: globalHasProjectless,
+          scopedProjects: activeScopedKeys,
+          hiddenActiveProject,
+          onChange: setGlobalScopedProjects,
+        }
+      : undefined,
   };
+  const renderViewPanel =
+    (leading: SidebarViewAction[] = []) =>
+    (anchor: HTMLButtonElement, close: () => void) => (
+      <SidebarViewPopover
+        anchor={anchor}
+        onClose={close}
+        {...viewPanel}
+        actions={[...leading, ...viewActions]}
+        onAction={(id) => {
+          if (id === "search") sessionSearchRef.current?.expand();
+          else onViewAction(id);
+        }}
+      />
+    );
   // A non-default filter or bulk selection keeps the View button marked, so a narrowed list never looks complete.
   const viewActive = selectionMode || filtersActive;
   const remoteWorkspaceStatus =
@@ -3883,12 +4038,6 @@ function SidebarComponent({
         connectionIssueHandled={remoteConnectionIssue}
       />
     ) : null;
-  const [organizeDialogOpen, setOrganizeDialogOpen] = useState(false);
-  const canOrganizeWithAi =
-    Boolean(onOrganizeWithAi) && (lastSessionsOpen || (Boolean(cwd) && cwd !== "~"));
-  const organizeLabel = lastSessionsOpen
-    ? t("Organize workspace with AI")
-    : t("Organize sessions with AI");
   const sessionToolbar = showSessionTools ? (
     <div
       data-session-selection-keep
@@ -3911,37 +4060,12 @@ function SidebarComponent({
           onQueryChange={setSearchQuery}
         />
       </div>
-      {!sessionSearchExpanded ? (
-        <>
-          {canOrganizeWithAi ? (
-            <Button
-              variant="ghost"
-              motion="none"
-              iconOnly
-              label={organizeLabel}
-              tooltip={organizeLabel}
-              onClick={() => setOrganizeDialogOpen(true)}
-              data-session-selection-keep
-              data-organize-with-ai=""
-            >
-              <Sparkles className="icon-sm" />
-            </Button>
-          ) : null}
-          <SessionToolMenu
-            label={t("Filter sessions")}
-            icon={<ListFilter className="icon-sm" />}
-            items={filterOptions.items}
-            active={filtersActive}
-            onPick={filterOptions.pick}
-          />
-          <SessionToolMenu
-            label={t("Layout")}
-            icon={<SlidersHorizontal className="icon-sm" />}
-            items={layoutMenuItems}
-            active={selectionMode}
-            onPick={onLayoutPick}
-          />
-        </>
+      {!sessionSearchExpanded && (lastSessionsOpen || cwd !== "~") ? (
+        <SessionOptions
+          active={viewActive}
+          filterLabel={filtersActive ? t("Filters active") : undefined}
+          panel={renderViewPanel()}
+        />
       ) : null}
     </div>
   ) : null;
@@ -3961,36 +4085,23 @@ function SidebarComponent({
     const switcher = !lastSessionsOpen && cwd && cwd !== "~";
     const createSession = lastSessionsOpen ? undefined : onNew;
     const projectless = !lastSessionsOpen && cwd === "~";
-    const toolbarItems: DropdownMenuItem[] = sessionToolbar
-      ? [
+    const toolbarPanel = sessionToolbar
+      ? renderViewPanel([
           {
-            kind: "item",
             id: "search",
             label: t("Search sessions"),
-            icon: <Search className="icon-sm" />,
+            icon: <Search className="icon-sm" strokeWidth={1.5} />,
           },
-          ...(canOrganizeWithAi
-            ? [
-                {
-                  kind: "item" as const,
-                  id: "organize",
-                  label: organizeLabel,
-                  icon: <Sparkles className="icon-sm" />,
-                },
-              ]
-            : []),
-          ...viewItems,
-        ]
-      : [];
-    const onToolbarPick = (id: string) => {
-      if (id === "search") sessionSearchRef.current?.expand();
-      else if (id === "organize") setOrganizeDialogOpen(true);
-      else onViewPick(id);
-    };
+        ])
+      : null;
     const activeTools = viewActive || searchQuery.trim().length > 0;
     const sessionOptions =
-      projectless && toolbarItems.length > 0 ? (
-        <SessionOptions items={toolbarItems} active={activeTools} onPick={onToolbarPick} />
+      projectless && sessionToolbar ? (
+        <SessionOptions
+          active={activeTools}
+          filterLabel={filtersActive ? t("Filters active") : undefined}
+          panel={toolbarPanel!}
+        />
       ) : undefined;
     return (
       <PaneHeader
@@ -4002,14 +4113,32 @@ function SidebarComponent({
         titleAs={switcher ? "div" : "h2"}
         title={
           switcher ? (
-            <SidebarWorkspaceSwitcher
-              cwd={cwd}
-              leading={remoteWorkspaceStatus}
-              tabStats={worktreeTabStats}
-              onSelect={onSelectWorkspace}
-              pending={workspaceSwitchPending}
-              switchError={workspaceSwitchError}
-            />
+            <div
+              className="flex min-w-0 items-center gap-1"
+              data-git-location={tab === "changes" && onSelectProject ? "" : undefined}
+            >
+              {remoteWorkspaceStatus}
+              {tab === "changes" && onSelectProject ? (
+                <SearchableProjectPickerWithMenu
+                  cwd={cwd}
+                  recents={visibleRecents}
+                  busy={projectPathBusy(busyProjectPaths, cwd)}
+                  onSelectProject={onSelectProject}
+                  onOpenProject={onOpenProject}
+                  onRemoveProject={onRemoveProject}
+                  onOpenNotificationSettings={onOpenNotificationSettings}
+                  className="min-w-0 flex-1"
+                />
+              ) : null}
+              <SidebarWorkspaceSwitcher
+                cwd={cwd}
+                showProjectIdentity={!(tab === "changes" && onSelectProject)}
+                tabStats={worktreeTabStats}
+                onSelect={onSelectWorkspace}
+                pending={workspaceSwitchPending}
+                switchError={workspaceSwitchError}
+              />
+            </div>
           ) : lastSessionsOpen ? (
             t("All sessions")
           ) : projectless ? (
@@ -4032,7 +4161,7 @@ function SidebarComponent({
         {projectless && sessionToolbar ? (
           <div className={styles.projectlessToolbar}>{sessionToolbar}</div>
         ) : sessionToolbar ? (
-          <WorkspaceToolbar active={activeTools} items={toolbarItems} onPick={onToolbarPick}>
+          <WorkspaceToolbar active={activeTools} menu={toolbarPanel}>
             {sessionToolbar}
           </WorkspaceToolbar>
         ) : null}
@@ -4265,15 +4394,6 @@ function SidebarComponent({
             />
           ) : null
         ) : null}
-        {lastSessionsOpen && tab === "sessions" ? (
-          <GlobalProjectScopeBar
-            projects={globalScopeProjects}
-            hasProjectless={globalHasProjectless}
-            scopedProjects={activeScopedKeys}
-            hiddenActiveProject={hiddenActiveProject}
-            onChange={setGlobalScopedProjects}
-          />
-        ) : null}
         <layoutMotion.div
           layoutScroll
           ref={(el) => {
@@ -4432,10 +4552,27 @@ function SidebarComponent({
                     <EmptyState
                       context="list"
                       size="inline"
+                      kind={narrowedByUser ? "filtered" : undefined}
                       description={
                         narrowedByUser || lastSessionsData?.rows.length
                           ? t("No matching sessions")
                           : t("No sessions")
+                      }
+                      extra={
+                        filtersActive ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            motion="none"
+                            type="button"
+                            onClick={() => {
+                              setGlobalSessionFilters(GLOBAL_SESSION_FILTERS);
+                              setGlobalScopedProjects([]);
+                            }}
+                          >
+                            {t("Clear filters")}
+                          </Button>
+                        ) : undefined
                       }
                     />
                   );
@@ -4661,25 +4798,40 @@ function SidebarComponent({
           items={
             globalActionMenu
               ? sessionMenuItems
-              : [
-                  {
-                    kind: "item",
-                    id: "settle",
-                    label: remoteMenuSession
-                      ? remoteMenuView?.state === "settling"
-                        ? t("Cancel settle")
-                        : remoteMenuUndo
-                          ? t("Un-settle")
-                          : t("Settle")
-                      : globalSettle.label,
-                  },
-                  {
-                    kind: "item",
-                    id: "archive",
-                    label: globalMenuSession.archived ? t("Unarchive") : t("Archive"),
-                  },
-                  { kind: "item", id: "delete", label: t("Delete"), danger: true },
-                ]
+              : (() => {
+                  const settleLabel = remoteMenuSession
+                    ? remoteMenuView?.state === "settling"
+                      ? t("Cancel settle")
+                      : remoteMenuUndo
+                        ? t("Un-settle")
+                        : t("Settle")
+                    : globalSettle.label;
+                  return [
+                    {
+                      kind: "item" as const,
+                      id: "settle",
+                      label: settleLabel,
+                      icon: singleSettleIcon(settleLabel),
+                    },
+                    {
+                      kind: "item" as const,
+                      id: "archive",
+                      label: globalMenuSession.archived ? t("Unarchive") : t("Archive"),
+                      icon: globalMenuSession.archived ? (
+                        <RotateCcw className="icon-sm" strokeWidth={1.5} />
+                      ) : (
+                        <Archive className="icon-sm" strokeWidth={1.5} />
+                      ),
+                    },
+                    {
+                      kind: "item" as const,
+                      id: "delete",
+                      label: t("Delete"),
+                      icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
+                      danger: true,
+                    },
+                  ];
+                })()
           }
           onClose={closeSessionMenu}
           onPick={globalActionMenu ? onSessionMenuPick : onPickCopySessionMenu}
@@ -5611,70 +5763,39 @@ function WorkspaceNewSessionButton({
   );
 }
 
-function SessionToolMenu({
-  label,
-  icon,
-  items,
+function SessionOptions({
   active,
-  onPick,
+  filterLabel,
+  panel,
 }: {
-  label: string;
-  icon: ReactNode;
-  items: DropdownMenuItem[];
   active: boolean;
-  onPick: (id: string) => void;
+  filterLabel?: string;
+  panel: (anchor: HTMLButtonElement, close: () => void) => ReactNode;
 }) {
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const t = useT();
+  const label = t("View");
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   return (
     <>
       <Button
-        ref={anchor}
         variant="ghost"
         motion="none"
         iconOnly
         label={label}
-        selected={open || active}
-        aria-haspopup="menu"
-        aria-expanded={open}
+        selected={anchor !== null || active}
+        badge={filterLabel ? <StatusDot data-session-filter-indicator="" /> : undefined}
+        aria-description={filterLabel}
+        aria-haspopup="dialog"
+        aria-expanded={anchor !== null}
         onPointerDown={(event) => event.stopPropagation()}
-        onClick={() => setOpen(!open)}
+        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
         data-session-selection-keep
+        data-session-view-trigger=""
       >
-        {icon}
+        <SlidersHorizontal className="icon-sm" strokeWidth={1.5} />
       </Button>
-      {open ? (
-        <DropdownMenu
-          anchor={anchor}
-          label={label}
-          closeOnSelect
-          items={items}
-          onClose={() => setOpen(false)}
-          onPick={onPick}
-        />
-      ) : null}
+      {anchor ? panel(anchor, () => setAnchor(null)) : null}
     </>
-  );
-}
-
-function SessionOptions({
-  items,
-  active,
-  onPick,
-}: {
-  items: DropdownMenuItem[];
-  active: boolean;
-  onPick: (id: string) => void;
-}) {
-  const t = useT();
-  return (
-    <SessionToolMenu
-      label={t("View")}
-      icon={<SlidersHorizontal className="icon-sm" />}
-      items={items}
-      active={active}
-      onPick={onPick}
-    />
   );
 }
 
@@ -5967,16 +6088,23 @@ const SessionCard = memo(function SessionCard({
     timeStyle: "short",
   });
   const worked = session.workedMs;
-  // Detailed "All sessions" rows carry the date beside the branch, which needs the room, so
-  // they show its short form. The row's details keep the full date.
-  const activityText =
-    worked !== undefined ? (
-      t("{p0} worked", { p0: format.formatDuration(worked) })
-    ) : projectNamed ? (
-      <SessionShortActivityDate at={activityAt} />
-    ) : (
-      lastActivity
-    );
+  const hasWorked = worked !== undefined && worked >= 1000;
+  const workedDuration = hasWorked ? format.formatDuration(worked) : null;
+  const workedAriaLabel = workedDuration ? t("{p0} worked", { p0: workedDuration }) : undefined;
+  // Detailed "All sessions" rows carry a compact icon+duration (hiding sub-second 0s noise),
+  // or fall back to the short date when workedMs is absent.
+  const activityText = hasWorked ? (
+    <span className="inline-flex min-w-0 items-center gap-1 tabular-nums">
+      <Clock className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
+      <Text as="span" truncate size="inherit" tone="inherit">
+        {workedDuration}
+      </Text>
+    </span>
+  ) : worked !== undefined ? null : projectNamed ? (
+    <SessionShortActivityDate at={activityAt} />
+  ) : (
+    lastActivity
+  );
   const worktree = !!session.worktreeCwd && !session.worktreeRemoved;
   // Standard rows name the branch only; detailed rows add the repository only when it
   // differs from the project already named above the title (owner 2026-11-04: the
@@ -6743,14 +6871,13 @@ const SessionCard = memo(function SessionCard({
   );
   const hasLeftMeta = Boolean(branchLabel || machineMark || appearance.value?.tag);
   const workedLabel =
-    projectLine && detailed ? (
+    projectLine && detailed && activityText ? (
       <Text
         data-session-row-worked
-        truncate
         size="caption"
-        tone="secondary"
-        // A date is short and stays whole; only a "worked" duration may truncate.
-        className={worked === undefined ? "shrink-0" : "min-w-0"}
+        tone="muted"
+        aria-label={workedAriaLabel}
+        className={worked === undefined ? "shrink-0 tabular-nums" : "min-w-0 shrink-0 tabular-nums"}
       >
         {activityText}
       </Text>
@@ -6913,7 +7040,7 @@ const SessionCard = memo(function SessionCard({
                     isSelected ||
                     (!idle && !working && statusKind !== "opening" && statusKind !== "draft")
                       ? "primary"
-                      : "muted"
+                      : "secondary"
                   }
                   // Only the active/selected row or a row needing attention earns bold weight;
                   // resting unselected rows stay calm so the list scans effortlessly.
@@ -6966,14 +7093,18 @@ const SessionCard = memo(function SessionCard({
                 </>,
               )
             : null}
-          {detailed && !projectLine ? (
+          {detailed && !projectLine && (activityText || providerMarks) ? (
             <span
               data-session-row-worked
               className="flex min-h-5 min-w-0 items-center justify-between gap-1.5"
             >
-              <Text truncate size="caption" tone="muted">
-                {activityText}
-              </Text>
+              {activityText ? (
+                <Text size="caption" tone="muted" aria-label={workedAriaLabel} className="min-w-0">
+                  {activityText}
+                </Text>
+              ) : (
+                <span />
+              )}
               {providerMarks}
             </span>
           ) : null}
@@ -7071,7 +7202,7 @@ const SessionCard = memo(function SessionCard({
               </DescriptionItem>
             ) : null}
           </DescriptionList>
-          {!detailed || worked === undefined ? (
+          {!detailed || !hasWorked ? (
             <SessionDetailTimes
               session={session}
               runningSince={statusKind === "working" ? startedAt : undefined}

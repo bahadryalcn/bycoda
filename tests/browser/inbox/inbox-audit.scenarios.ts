@@ -100,6 +100,63 @@ test.describe("Inbox audit", () => {
       });
     });
 
+  for (const theme of ["dark", "light"] as const)
+    test(`GitHub empty list keeps search and filter controls reachable in ${theme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&auditState=empty&theme=${theme}`,
+      );
+      await expect(page.getByText("All clear", { exact: true })).toBeVisible();
+      await expect(page.getByRole("textbox", { name: "Filter loaded items" })).toBeVisible();
+      const filterTriggers = page.getByRole("button", { name: "Filter inbox", exact: true });
+      await expect(filterTriggers).toHaveCount(2);
+      await filterTriggers.first().click();
+      const dialog = page.getByRole("dialog", { name: "Filter inbox", exact: true });
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByText("Local repositories", { exact: true })).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/inbox-github-empty-filters/empty-${theme}-1280.png`,
+        animations: "disabled",
+      });
+    });
+
+  for (const theme of ["dark", "light"] as const)
+    test(`GitHub PR summary and merge menu stay clean and structured in ${theme}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/inbox/jira-board.html?auditProvider=github&auditKind=pr&auditPrPolish&theme=${theme}`,
+      );
+      await expect(page.getByText("No checks reported", { exact: true })).toBeVisible();
+      await expect(page.getByText("No checks ran", { exact: true })).toHaveCount(0);
+      await expect(page.locator("[data-inbox-comment-editor] [data-variant='card']")).toBeVisible();
+      await expect(page.locator("[data-pr-review]")).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/inbox-pr-detail-polish/pr-summary-${theme}-1280.png`,
+        animations: "disabled",
+      });
+
+      await page.getByRole("button", { name: "Pull request actions", exact: true }).click();
+      const menu = page.getByRole("menu", { name: "Pull request actions", exact: true });
+      await expect(menu).toBeVisible();
+      await expect(menu.locator('[role="separator"]')).toHaveCount(2);
+      const items = menu.locator('[role^="menuitem"]');
+      const count = await items.count();
+      expect(count).toBeGreaterThanOrEqual(6);
+      for (let i = 0; i < count; i += 1) {
+        await expect(items.nth(i).locator("svg").first()).toBeVisible();
+      }
+      await page.screenshot({
+        path: `temp/verification/inbox-pr-detail-polish/pr-merge-menu-${theme}-1280.png`,
+        animations: "disabled",
+      });
+    });
+
   for (const { theme, width } of themeByWidth([800, 1280]))
     test(`GitHub split lists ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -430,7 +487,8 @@ test.describe("Inbox audit", () => {
       }
       if (state === "empty")
         await expect(page.getByText("No description", { exact: true })).toBeVisible();
-      if (state === "loading") await expect(page.getByRole("status")).toContainText("Loading");
+      if (state === "loading")
+        await expect(page.getByRole("status", { name: /Loading/ })).toBeVisible();
       await page.screenshot({
         path: `temp/verification/inbox-complete-audit/github-issue-${state}.png`,
         fullPage: true,

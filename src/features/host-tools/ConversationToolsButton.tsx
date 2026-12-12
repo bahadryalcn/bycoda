@@ -41,7 +41,7 @@ export function ConversationToolsButton({ tools }: { tools: ConversationTools })
         onFocus={() => void SessionHostTools.preload().catch(() => {})}
         onClick={() => setOpen((value) => !value)}
       >
-        <Wrench className="icon-sm" strokeWidth={1.5} aria-hidden />
+        <Wrench className="icon-md" strokeWidth={1.5} aria-hidden />
       </Button>
       {open ? (
         <Popover

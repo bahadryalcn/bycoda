@@ -10,7 +10,7 @@ import { InlineError } from "../../../shared/ui/InlineError";
 import { runDiffWorker } from "../model/diffWorker";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import {
   gitDiscardFile,
   gitFileDiff,
@@ -96,16 +96,14 @@ function buildModel(
     label: workingTreeDiffEntryLabel(entry),
     binary: loaded?.binary,
     tooLarge: loaded?.tooLarge,
-    emptyMessage:
-      loaded == null
-        ? t("Loading…")
-        : loaded.error
-          ? t("Couldn’t load diff: {p0}", { p0: loaded.error })
-          : unchanged
-            ? kind === "staged"
-              ? t("No staged changes")
-              : t("No unstaged changes")
-            : undefined,
+    loadingLabel: loaded == null ? t("Loading…") : undefined,
+    emptyMessage: loaded?.error
+      ? t("Couldn’t load diff: {p0}", { p0: loaded.error })
+      : unchanged
+        ? kind === "staged"
+          ? t("No staged changes")
+          : t("No unstaged changes")
+        : undefined,
     additions: unified?.additions ?? (canUseIndexCounts ? file.additions : 0),
     deletions: unified?.deletions ?? (canUseIndexCounts ? file.deletions : 0),
     blocks: unchanged ? [] : (unified?.blocks ?? []),
@@ -567,7 +565,7 @@ export function WorkingTreeDiff({ cwd, focusPath, focusKind, focusRequest }: Pro
     );
   }
   if (files == null) {
-    return <SurfaceLoading />;
+    return <Skeleton lines={5} className="px-3 py-2" />;
   }
 
   return (

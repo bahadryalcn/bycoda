@@ -2,7 +2,10 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
+import { FolderOpen } from "../../../shared/ui/icons";
 import { loadSessionFolder, saveSessionFolder, type SessionFolder } from "../model/sessionFolder";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { errorText } from "../../../shared/lib/errors";
@@ -143,29 +146,38 @@ export function SessionFolderGroup() {
             >
               {error.title}
             </SettingsFeedback>
-          ) : operation === "read" && !folder ? (
-            <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
-          ) : operation === "reset" ? (
-            <SettingsFeedback state="loading">{t("Saving…")}</SettingsFeedback>
           ) : undefined
         }
       >
-        <Button
-          variant="link"
-          className="min-w-0 max-w-full"
-          onClick={() => void choose()}
-          disabled={busy}
-          loading={operation === "choose"}
-          loadingLabel={t("Choosing folder…")}
-        >
-          {displayPath ? (
-            <MiddleTruncate size="secondary" tone="inherit">
-              {displayPath}
-            </MiddleTruncate>
-          ) : (
-            t("Choose folder…")
-          )}
-        </Button>
+        {operation === "read" && !folder ? (
+          <Skeleton inline width="12rem" label={t("Loading…")} />
+        ) : (
+          <span className="inline-flex min-w-0 max-w-full items-center gap-2">
+            {operation === "reset" ? (
+              <LoadingText as="span" size="caption" tone="secondary">
+                {t("Saving…")}
+              </LoadingText>
+            ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-w-0 max-w-full"
+              startIcon={<FolderOpen className="icon-xs shrink-0" aria-hidden />}
+              onClick={() => void choose()}
+              disabled={busy}
+              loading={operation === "choose"}
+              loadingLabel={t("Choosing folder…")}
+            >
+              {displayPath ? (
+                <MiddleTruncate size="secondary" tone="inherit">
+                  {displayPath}
+                </MiddleTruncate>
+              ) : (
+                t("Choose folder…")
+              )}
+            </Button>
+          </span>
+        )}
       </Row>
     </Group>
   );

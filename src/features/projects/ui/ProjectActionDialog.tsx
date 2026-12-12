@@ -153,14 +153,14 @@ export function ProjectActionDialog({
       onClose={onClose}
       footerStart={
         editing ? (
-          <Button type="button" variant="link" tone="danger" onClick={onDelete}>
+          <Button type="button" variant="ghost" tone="danger" onClick={onDelete}>
             {t("Delete action")}
           </Button>
         ) : undefined
       }
       footer={
         <ModalActions reason={footerReason || undefined}>
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="ghost" onClick={onClose}>
             {t("Cancel")}
           </Button>
           <Button type="submit" form={formId} disabled={Boolean(missing)} variant="primary">
@@ -209,6 +209,7 @@ export function ProjectActionDialog({
                   type="button"
                   key={preset.name}
                   variant="secondary"
+                  size="sm"
                   disabled={added.has(preset.command.trim())}
                   disabledReason={
                     added.has(preset.command.trim())
@@ -224,7 +225,7 @@ export function ProjectActionDialog({
                   onClick={() => applyPreset(preset)}
                 >
                   {added.has(preset.command.trim()) ? (
-                    <Check className="icon-sm" aria-hidden="true" />
+                    <Check className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
                   ) : null}
                   {presetName(preset.name)}
                 </Button>
@@ -262,7 +263,7 @@ export function ProjectActionDialog({
                     return {
                       value: icon,
                       label: iconLabels[icon],
-                      icon: <Choice className="size-4" aria-hidden="true" />,
+                      icon: <Choice className="icon-sm" strokeWidth={1.5} aria-hidden="true" />,
                     };
                   })}
                   onValueChange={(icon) =>

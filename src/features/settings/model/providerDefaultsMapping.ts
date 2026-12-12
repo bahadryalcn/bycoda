@@ -62,7 +62,25 @@ export function mapDefaultsToProviders(
   const skipped: DefaultsSkip[] = [];
   const hasHostDelegation =
     options && "hostDelegation" in options ? Boolean(options.hostDelegation) : true;
-  const providerEdit = draft.providers[source];
+  // One "Apply to" for the whole page: All providers sends the source's helper values to the
+  // shared helper layer (the Host then clears every provider's own copy of those keys). A reset
+  // (`null`) only drops the source's own value, so it stays a provider edit.
+  if (hasHostDelegation && draft.providerScope === "all") {
+    const sourceExtras = result.providers[source]?.extras;
+    const shared = Object.entries(sourceExtras ?? {}).filter(
+      ([field, value]) => isDelegationKey(field) && value !== null,
+    );
+    if (shared.length) {
+      result.delegation = { ...draft.delegation, ...Object.fromEntries(shared) };
+      const extras = { ...sourceExtras };
+      for (const [field] of shared) delete extras[field];
+      const next: ProviderDefaultsChange = { ...result.providers[source], extras };
+      if (!Object.keys(extras).length) delete next.extras;
+      if (Object.keys(next).length) result.providers[source] = next;
+      else delete result.providers[source];
+    }
+  }
+  const providerEdit = result.providers[source];
   const sourceAccountKey =
     draft.providerScope === "all"
       ? options?.sourceAccountId && draft.accounts[accountDraftKey(source, options.sourceAccountId)]

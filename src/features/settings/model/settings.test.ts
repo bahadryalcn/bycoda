@@ -981,6 +981,7 @@ describe("settings search", () => {
       "Blur radius",
       "Main pane opacity",
       "Panel and menu blur",
+      "Panel and menu opacity",
       "Reading look",
       "Sidebar opacity",
       "Your message opacity",

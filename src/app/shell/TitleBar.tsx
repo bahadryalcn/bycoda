@@ -11,12 +11,16 @@ import { ActionHost, InlineAction } from "../../shared/ui/ActionHost";
 import { WorkspaceFeatureGate } from "../../features/settings/ui/WorkspaceFeatureGate";
 import { t, useLocale, useT } from "../../shared/i18n";
 import {
+  ArrowLeft,
+  ArrowRight,
   CheckCircle,
   ChevronLeft,
   ChevronRight,
   Clock,
   Inbox,
+  Maximize2,
   Menu,
+  Minimize2,
   PanelLeft,
   Plus,
   Search,
@@ -324,6 +328,7 @@ function TabHarnesses({
             ) : status === "done" ? (
               <CheckCircle className="icon-sm shrink-0" tone="success" strokeWidth={2} />
             ) : (
+              // ui-drift-ignore: shell-chrome-icon-size -- stacked harness glyphs inside a tab, not a chrome action
               <HarnessIcon harness={harness} className="size-3.5 shrink-0" />
             )}
           </span>
@@ -361,6 +366,7 @@ function withTabMoveItems(
       get label() {
         return t("Move left");
       },
+      icon: <ArrowLeft className="icon-sm" strokeWidth={1.5} />,
       disabled: index === 0,
     },
     {
@@ -369,6 +375,7 @@ function withTabMoveItems(
       get label() {
         return t("Move right");
       },
+      icon: <ArrowRight className="icon-sm" strokeWidth={1.5} />,
       disabled: index === count - 1,
     },
   ];
@@ -527,6 +534,7 @@ function TitleTabItem({
                       : t("Moves to a new window when the response finishes")
                   }
                 >
+                  {/* ui-drift-ignore: shell-chrome-icon-size -- inline status glyph beside the tab label */}
                   <Clock className="icon-xs" strokeWidth={1.5} />
                 </Text>
               </Tooltip>
@@ -571,6 +579,7 @@ function TitleTabItem({
           }}
           className="absolute end-0 inset-bs-1/2 -translate-y-1/2"
         >
+          {/* ui-drift-ignore: shell-chrome-icon-size -- tab close glyph sized to the tab's inset action */}
           <X className="icon-xs" strokeWidth={1.5} />
         </InlineAction>
       ) : null}
@@ -595,7 +604,7 @@ function TabStripChevron({ side, onClick }: { side: "left" | "right"; onClick: (
       onClick={onClick}
       className="shrink-0"
     >
-      <Icon className="icon-sm" strokeWidth={1.5} />
+      <Icon className="icon-md" strokeWidth={1.5} />
     </Button>
   );
 }
@@ -685,7 +694,7 @@ function AppMenuButton() {
         data-tauri-drag-region="false"
         onClick={(event) => toggleAppMenuAt(event.currentTarget)}
       >
-        <Menu className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
+        <Menu className="icon-md" strokeWidth={1.5} aria-hidden="true" />
       </Button>
     </div>
   );
@@ -713,7 +722,7 @@ export function TabVisitNav({
   return (
     <div className="flex shrink-0 items-center">
       <IconButton label={t("Back")} command="Tab: Back" disabled={!canGoBack} onClick={onGoBack}>
-        <ChevronLeft className="icon-sm" strokeWidth={1.5} />
+        <ChevronLeft className="icon-md" strokeWidth={1.5} />
       </IconButton>
       <IconButton
         label={t("Forward")}
@@ -721,7 +730,7 @@ export function TabVisitNav({
         disabled={!canGoForward}
         onClick={onGoForward}
       >
-        <ChevronRight className="icon-sm" strokeWidth={1.5} />
+        <ChevronRight className="icon-md" strokeWidth={1.5} />
       </IconButton>
       {onTogglePanel ? (
         <IconButton
@@ -730,7 +739,7 @@ export function TabVisitNav({
           active={panelActive}
           onClick={onTogglePanel}
         >
-          <PanelLeft className="icon-sm" strokeWidth={1.5} />
+          <PanelLeft className="icon-md" strokeWidth={1.5} />
         </IconButton>
       ) : null}
     </div>
@@ -767,7 +776,7 @@ export function OverlayNav({
     <div className="flex shrink-0 items-center px-1.5">
       {onBack ? (
         <IconButton label={t("Back")} command="Tab: Back" onClick={onBack}>
-          <ChevronLeft className="icon-sm" strokeWidth={1.5} />
+          <ChevronLeft className="icon-md" strokeWidth={1.5} />
         </IconButton>
       ) : null}
       {onToggleSidebar ? (
@@ -777,7 +786,7 @@ export function OverlayNav({
           active={false}
           onClick={onToggleSidebar}
         >
-          <PanelLeft className="icon-sm" strokeWidth={1.5} />
+          <PanelLeft className="icon-md" strokeWidth={1.5} />
         </IconButton>
       ) : null}
     </div>
@@ -868,6 +877,11 @@ function TitleBarComponent({
                 kind: "item" as const,
                 id: "toggle-maximize",
                 label: layout.maximized ? t("Restore panel layout") : t("Maximize panel"),
+                icon: layout.maximized ? (
+                  <Minimize2 className="icon-sm" strokeWidth={1.5} />
+                ) : (
+                  <Maximize2 className="icon-sm" strokeWidth={1.5} />
+                ),
                 shortcut: maximizeShortcut ?? undefined,
               },
             ]
@@ -1201,7 +1215,7 @@ function TitleBarComponent({
           });
         }}
       >
-        <SplitSquare className="icon-sm" strokeWidth={1.5} aria-hidden="true" />
+        <SplitSquare className="icon-md" strokeWidth={1.5} aria-hidden="true" />
       </Button>
     </div>
   ) : null;
@@ -1219,28 +1233,28 @@ function TitleBarComponent({
             {projectless && railHidden && onOpenInbox ? (
               <WorkspaceFeatureGate id="inbox">
                 <IconButton label={t("Inbox")} command="App: Open Inbox" onClick={onOpenInbox}>
-                  <Inbox className="icon-sm" strokeWidth={1.5} />
+                  <Inbox className="icon-md" strokeWidth={1.5} />
                 </IconButton>
               </WorkspaceFeatureGate>
             ) : null}
             {projectless && railHidden && onOpenNotes ? (
               <IconButton label={t("Notes")} command="App: Open Notes" onClick={onOpenNotes}>
-                <StickyNote className="icon-sm" strokeWidth={1.5} />
+                <StickyNote className="icon-md" strokeWidth={1.5} />
               </IconButton>
             ) : null}
             {!sessionSidebarOpen && !projectless ? (
               <>
                 <IconButton label={t("Go to File")} command="App: Go to File" onClick={onGoToFile}>
-                  <Search className="icon-sm" strokeWidth={1.5} />
+                  <Search className="icon-md" strokeWidth={1.5} />
                 </IconButton>
                 <IconButton label={t("New session")} command="Tab: New" onClick={onNew}>
-                  <Plus className="icon-sm" strokeWidth={1.5} />
+                  <Plus className="icon-md" strokeWidth={1.5} />
                 </IconButton>
               </>
             ) : null}
             {railHidden && !showCurrentProject && onOpenSettings ? (
               <IconButton label={t("Settings")} command="App: Settings" onClick={onOpenSettings}>
-                <Settings className="icon-sm" strokeWidth={1.5} />
+                <Settings className="icon-md" strokeWidth={1.5} />
               </IconButton>
             ) : null}
           </div>
@@ -1278,7 +1292,7 @@ function TitleBarComponent({
           >
             <SidebarIcon
               data-icon={SidebarIcon.displayName}
-              className="icon-sm"
+              className="icon-md"
               strokeWidth={1.5}
             />
           </IconButton>

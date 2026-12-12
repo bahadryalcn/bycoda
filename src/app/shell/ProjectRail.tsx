@@ -31,6 +31,8 @@ import {
   AlertCircle,
   BellOff,
   Check,
+  CheckCheck,
+  CheckList,
   FolderPlus,
   FolderTree,
   GitBranch,
@@ -45,6 +47,8 @@ import {
   Clock,
   FileDiff,
   Server,
+  Trash2,
+  X,
 } from "../../shared/ui/icons";
 import {
   Fragment,
@@ -959,9 +963,10 @@ export function ProjectRail({
         ref={setNoProjectSectionRef}
         {...noProjectHeaderProps}
         selected={noProjectSelected}
-        tone={noProjectSelected ? "primary" : "muted"}
+        tone={noProjectSelected ? "primary" : "secondary"}
         interactionTone="primary"
         className={`${RAIL_SECTION_BLOCK} ${RAIL_DRAG_HANDLE}`}
+        data-collapsed=""
         data-rail-section-header=""
       >
         <Button
@@ -983,7 +988,6 @@ export function ProjectRail({
             size="secondary"
             tone="inherit"
             weight="medium"
-            leading="tight"
             truncate
             className="@max-[140px]/rail:hidden"
           >
@@ -1227,7 +1231,7 @@ export function ProjectRail({
                         <Divider
                           decorative
                           inset="sm"
-                          className="my-1.5 shrink-0 @max-[140px]/rail:hidden"
+                          className="my-1 shrink-0 @max-[140px]/rail:hidden"
                         />
                       ) : null}
                     </Fragment>
@@ -1538,14 +1542,31 @@ function RemoteProjectSuggestions({
           x={menu.x}
           y={menu.y}
           items={[
-            { kind: "item", id: "select", label: t("Select") },
-            { kind: "item", id: "all", label: t("Select all") },
-            { kind: "item", id: "clear", label: t("Clear selection"), disabled: !active },
+            {
+              kind: "item",
+              id: "select",
+              label: t("Select"),
+              icon: <CheckList className="icon-sm" strokeWidth={1.5} />,
+            },
+            {
+              kind: "item",
+              id: "all",
+              label: t("Select all"),
+              icon: <CheckCheck className="icon-sm" strokeWidth={1.5} />,
+            },
+            {
+              kind: "item",
+              id: "clear",
+              label: t("Clear selection"),
+              icon: <X className="icon-sm" strokeWidth={1.5} />,
+              disabled: !active,
+            },
             { kind: "sep" },
             {
               kind: "item",
               id: "remove",
               label: t("Remove"),
+              icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
               description: t("Remove from this desktop only"),
             },
           ]}
@@ -1941,12 +1962,7 @@ function ProjectGroupSection({
           restingIcon={
             <ProjectMascot
               project={group.name}
-              color={
-                workspaceSelected || showBody || headerWorking
-                  ? projectGroupExplicitColor(group)
-                  : undefined
-              }
-              tone={workspaceSelected || showBody || headerWorking ? undefined : "muted"}
+              color={projectGroupExplicitColor(group)}
               className="size-5"
               active={headerWorking}
             />

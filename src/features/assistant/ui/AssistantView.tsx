@@ -1,4 +1,4 @@
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -372,7 +372,16 @@ export function AssistantView(props: AssistantViewProps) {
               />
             ) : !snapshot ? (
               loading ? (
-                <LoadingText delay={false}>{t("Loading…")}</LoadingText>
+                <div className={shell.stageSkeleton}>
+                  <SkeletonList
+                    label={t("Loading…")}
+                    groups={2}
+                    rows={5}
+                    heading
+                    leading="icon"
+                    trailing="text"
+                  />
+                </div>
               ) : (
                 <FailureState
                   context="panel"

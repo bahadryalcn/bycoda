@@ -142,6 +142,11 @@ const toolMachines: RemoteMachine[] = [
     environmentId: "fixture-mac-env",
   },
 ];
+if (new URLSearchParams(location.search).has("agentWatching")) {
+  deviceStatus.running = true;
+  browser.open = true;
+  browser.url = "https://example.test/agent";
+}
 const machineBrowsers = new Map([
   ["fixture-local", browser],
   ["fixture-mac", { ...browser }],

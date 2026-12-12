@@ -184,7 +184,12 @@ export function UsageFooter({
   const codex = useRateLimitQuery("codex", codexAccountId, wantCodex);
   const opencode = useRateLimitQuery("opencode", "default", wantOpencode);
   const grok = useRateLimitQuery("grok", "default", wantGrok);
-  const antigravity = useRateLimitQuery("antigravity", "default", wantAntigravity);
+  const agyAccounts = useProviderAccounts("antigravity");
+  const agyAccountId =
+    session?.harness === "antigravity"
+      ? sessionProviderAccountIdIn(agyAccounts, session)
+      : defaultProviderAccountIdIn(agyAccounts);
+  const antigravity = useRateLimitQuery("antigravity", agyAccountId, wantAntigravity);
   const claude = claudeAccountAvailable
     ? cachedClaude
     : unavailableRateLimits("claude", "This conversation uses a removed account");
@@ -407,7 +412,8 @@ export function UsageFooter({
             iconOnly: single,
             now,
             refreshing,
-            onRefresh: () => refresh("antigravity"),
+            accountId: agyAccountId,
+            onRefresh: () => refresh("antigravity", agyAccountId),
           },
         }
       : null,
@@ -488,7 +494,7 @@ export function UsageFooter({
               tooltip={HARNESS_TITLE[entry.provider]}
               onClick={() => setOpenProvider(entry.provider)}
             >
-              <HarnessIcon harness={entry.provider} className="icon-xs shrink-0" />
+              <HarnessIcon harness={entry.provider} className="icon-sm shrink-0" />
               {disconnected ? (
                 <StatusDot tone="warning" appearance="solid" />
               ) : hasWindows ? (
@@ -748,7 +754,7 @@ export function TerminalControls({
           disabledReason={terminalUnavailableReason ?? undefined}
           onClick={onTerminalClick}
         >
-          <Terminal className="icon-sm" aria-hidden />
+          <Terminal className="icon-md" strokeWidth={1.5} aria-hidden />
         </Button>
       ) : null}
       {tools ? <ConversationToolsButton tools={tools} /> : null}
@@ -927,6 +933,7 @@ function RunningTerminalChip({
             id: terminal.id,
             label: terminal.process,
             description: terminal.label,
+            icon: <Terminal className="icon-sm" strokeWidth={1.5} />,
           }))}
           onPick={toggle}
           onClose={() => setMenuOpen(false)}

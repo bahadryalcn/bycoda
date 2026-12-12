@@ -72,11 +72,13 @@ export function GitCommitGenerationActions({
   onChange,
   canGenerate,
   generating,
+  previewing,
   generate,
   cancel,
 }: CommitGenerationSettings & {
   canGenerate: boolean;
   generating: boolean;
+  previewing?: boolean;
   generate: () => void;
   cancel: () => void;
 }) {
@@ -99,24 +101,30 @@ export function GitCommitGenerationActions({
   const label = t("Model and settings");
   return (
     <>
-      {generating ? <WorkingIndicator label={t("Generating message…")} /> : null}
+      {generating && !previewing ? <WorkingIndicator label={t("Generating message…")} /> : null}
       <ButtonGroup aria-label={t("Commit message")} surface="transparent">
-        <Button
-          variant="ghost"
-          size="xs"
-          motion="none"
-          iconOnly
-          label={generating ? t("Stop commit message generation") : t("Generate commit message")}
-          disabled={!generating && !canGenerate}
-          disabledReason={
-            !generating && !canGenerate
-              ? t("Change a file first, then generate a commit message.")
-              : undefined
-          }
-          onClick={generating ? cancel : generate}
-        >
-          {generating ? <X className="icon-sm" /> : <WandSparkles className="icon-sm" />}
-        </Button>
+        {!previewing ? (
+          <Button
+            variant="ghost"
+            size="xs"
+            motion="none"
+            iconOnly
+            label={generating ? t("Stop commit message generation") : t("Generate commit message")}
+            disabled={!generating && !canGenerate}
+            disabledReason={
+              !generating && !canGenerate
+                ? t("Change a file first, then generate a commit message.")
+                : undefined
+            }
+            onClick={generating ? cancel : generate}
+          >
+            {generating ? (
+              <X className="icon-sm" strokeWidth={1.5} />
+            ) : (
+              <WandSparkles className="icon-sm" strokeWidth={1.5} />
+            )}
+          </Button>
+        ) : null}
         <Button
           ref={anchor}
           variant="ghost"
@@ -124,7 +132,7 @@ export function GitCommitGenerationActions({
           motion="none"
           iconOnly
           label={label}
-          endIcon={<ChevronDown className="icon-xs" />}
+          endIcon={<ChevronDown className="icon-xs" strokeWidth={1.5} />}
           expanded={open}
           aria-haspopup="dialog"
           onClick={() => setOpen(!open)}

@@ -7,12 +7,22 @@ import { t, useLocale } from "../../../shared/i18n/git";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { useState, type FormEvent } from "react";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
-import { Check, GitBranch, MoreHorizontal, Plus, Trash2 } from "../../../shared/ui/icons";
+import {
+  ArrowLeftRight,
+  Check,
+  GitBranch,
+  GitMerge,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from "../../../shared/ui/icons";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal } from "../../../shared/ui/Modal";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import {
   gitCheckout,
@@ -49,7 +59,7 @@ type Editing = { kind: "create" } | { kind: "rename"; from: string };
 /** Switch to, merge, rebase, create, rename, and delete branches. Needs git.actions on a project on another machine. */
 export function BranchManagerDialog({ cwd, onClose }: Props) {
   useLocale();
-  const { branches } = useProjectBranchesState(cwd, true);
+  const { branches, settled } = useProjectBranchesState(cwd, true);
   const [localBusy, setBusy] = useState(false);
   const [checkoutBusy] = useGitPanelState(cwd, "busy");
   const busy = localBusy || !!checkoutBusy;
@@ -185,14 +195,14 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
     return (
       <li key={reference} className="flex min-h-(--ui-control-height) items-center gap-1 px-1">
         {isCurrent ? (
-          <Check className="icon-sm shrink-0" />
+          <Check className="icon-sm shrink-0" strokeWidth={1.5} />
         ) : (
           <GitBranch className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
         )}
         <OverflowTooltip label={reference}>
           <Text
             size="secondary"
-            tone="primary"
+            tone={isCurrent ? "primary" : "secondary"}
             weight={isCurrent ? "medium" : undefined}
             truncate
             className="min-w-0 flex-1"
@@ -225,7 +235,7 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
             disabled={busy}
             onClick={() => void removeRemote(branch)}
           >
-            <Trash2 className="icon-sm" />
+            <Trash2 className="icon-sm" strokeWidth={1.5} />
           </Button>
         ) : (
           <Button
@@ -259,22 +269,31 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
           kind: "item",
           id: "merge",
           label: t("Merge"),
+          icon: <GitMerge className="icon-sm" strokeWidth={1.5} />,
           title: t("Merge {p0} into {p1}", { p0: reference, p1: current }),
         },
         {
           kind: "item",
           id: "rebase",
           label: t("Rebase"),
+          icon: <ArrowLeftRight className="icon-sm" strokeWidth={1.5} />,
           title: t("Rebase {p0} onto {p1}", { p0: current, p1: reference }),
         },
       );
     }
-    if (!branch.remote) items.push({ kind: "item", id: "rename", label: t("Rename") });
+    if (!branch.remote)
+      items.push({
+        kind: "item",
+        id: "rename",
+        label: t("Rename"),
+        icon: <Pencil className="icon-sm" strokeWidth={1.5} />,
+      });
     if (items.length) items.push({ kind: "sep" });
     items.push({
       kind: "item",
       id: "delete",
       label: t("Delete"),
+      icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
       danger: true,
       disabled: isCurrent,
       title: branch.remote
@@ -349,7 +368,9 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
             {t("Couldn’t update branches")}
           </InlineError>
         ) : null}
-        {listed.length === 0 ? (
+        {!settled && !branches ? (
+          <Skeleton label={t("Loading branches…")} lines={5} className="px-1 py-2" />
+        ) : listed.length === 0 ? (
           <EmptyState
             size="inline"
             kind={needle ? "filtered" : "empty"}

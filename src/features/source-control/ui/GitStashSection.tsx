@@ -1,6 +1,6 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
-import { ActionHost, InlineMoreAction } from "../../../shared/ui/ActionHost";
+import { ActionHost, InlineAction, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
@@ -8,7 +8,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useCallback, useState } from "react";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
-import { Plus } from "../../../shared/ui/icons";
+import { Archive, Check, Download, Plus, Trash2 } from "../../../shared/ui/icons";
 import {
   gitStash,
   gitStashAction,
@@ -20,7 +20,7 @@ import {
 import { GIT_ACTIONS, useRemoteSupports } from "../../connections/public/remoteCapabilities";
 import { useGitResource } from "../hooks/useGitResource";
 import { shortSha } from "../../../shared/lib/shortSha";
-import { GitFeedback } from "./GitFeedback";
+import { GitFeedback, GitLoading } from "./GitFeedback";
 import {
   gitPanelRuntime,
   useGitPanelState,
@@ -153,7 +153,10 @@ export function GitStashSection({
           </Button>
         }
       >
-        {t("Stashes")}
+        <span className="inline-flex min-w-0 items-center gap-1.5">
+          <Archive className="icon-sm shrink-0" strokeWidth={1.5} />
+          <span>{t("Stashes")}</span>
+        </span>
       </SectionLabel>
       {error ? (
         <GitFeedback
@@ -164,7 +167,9 @@ export function GitStashSection({
         />
       ) : null}
       {isOpen ? (
-        entries.length === 0 && !loading && !error ? (
+        loading && data == null ? (
+          <GitLoading text={t("Loading…")} />
+        ) : entries.length === 0 && !error ? (
           <EmptyState size="inline" kind="empty" inset="row" description={t("No stashes")} />
         ) : (
           <ul className="max-h-[min(10rem,20vh)] overflow-y-auto pb-1">
@@ -185,6 +190,26 @@ export function GitStashSection({
                       {entry.message}
                     </Text>
                   </Button>
+                  <InlineAction
+                    label={t("Pop")}
+                    reveal="always"
+                    disabled={!!busy}
+                    onClick={() =>
+                      void run(`entry:${entry.sha}`, () =>
+                        gitStashAction(cwd, "pop", entry.index, entry.sha),
+                      )
+                    }
+                  >
+                    <Download className="icon-sm" />
+                  </InlineAction>
+                  <InlineAction
+                    label={t("Drop")}
+                    reveal="always"
+                    disabled={!!busy}
+                    onClick={() => void drop(entry)}
+                  >
+                    <Trash2 className="icon-sm" />
+                  </InlineAction>
                   <InlineMoreAction
                     label={t("Actions for {p0}", { p0: entry.message })}
                     disabled={!!busy && stashAction !== `entry:${entry.sha}`}
@@ -209,16 +234,25 @@ export function GitStashSection({
               kind: "item",
               id: "apply",
               label: t("Apply"),
+              icon: <Check className="icon-sm" strokeWidth={1.5} />,
               disabled: !!busy,
             },
             {
               kind: "item",
               id: "pop",
               label: t("Pop"),
+              icon: <Download className="icon-sm" strokeWidth={1.5} />,
               disabled: !!busy,
             },
             { kind: "sep" },
-            { kind: "item", id: "drop", label: t("Drop"), danger: true, disabled: !!busy },
+            {
+              kind: "item",
+              id: "drop",
+              label: t("Drop"),
+              icon: <Trash2 className="icon-sm" strokeWidth={1.5} />,
+              danger: true,
+              disabled: !!busy,
+            },
           ]}
           onPick={(id) => {
             const entry = menu.entry;

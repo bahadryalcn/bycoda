@@ -1,4 +1,5 @@
 import { Alert } from "../../../shared/ui/Alert";
+import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Divider } from "../../../shared/ui/Divider";
 import { t, useLocale } from "../../../shared/i18n";
@@ -30,6 +31,8 @@ import { SearchInput } from "../../../shared/ui/SearchInput";
 import { UpdateImpact } from "./UpdateImpact";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { RemoveMachineDialog } from "./RemoveMachineDialog";
+import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
+import { copyText } from "../../../platform/tauri/clipboard";
 import { errorText } from "../../../shared/lib/errors";
 import { sanitizeConnectionError } from "../model/remoteConnection";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -55,7 +58,6 @@ import type { RemoteMachine } from "../model/protocol";
 import { isSignedIn, useAccountState } from "../../account";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { StatusDot } from "../../../shared/ui/StatusDot";
-import { Text } from "../../../shared/ui/Text";
 import {
   ConnectSchemePairingError,
   createLocalConnectScheme,
@@ -128,6 +130,7 @@ export function ConnectionsSettings() {
   const [schemePending, setSchemePending] = useState(false);
   const [pairPending, setPairPending] = useState(false);
   const schemeOperation = useRef(false);
+  const connectCopy = useCopyFeedback();
   const [shareAction, setShareAction] = useState<{ id: string; kind: "start" | "stop" }>();
   const shareOperation = useRef(false);
   const cleanupOperation = useRef(false);
@@ -558,8 +561,8 @@ ${next.error}`
     setQuery("");
     setKind("all");
   };
-  const generateScheme = async () => {
-    if (!local || schemeOperation.current) return;
+  const createScheme = async () => {
+    if (!local || schemeOperation.current) return null;
     schemeOperation.current = true;
     setSchemePending(true);
     setSchemeError(undefined);
@@ -574,16 +577,38 @@ ${next.error}`
       }
       const created = await createLocalConnectScheme(local.machine, overview);
       setScheme({ ...created, environmentId: local.machine.environmentId });
+      return created;
     } catch (reason) {
       setSchemeError(
         reason instanceof ConnectSchemePairingError
           ? { title: reason.message }
           : connectionProblem(t("Could not create a connect link."), reason),
       );
+      throw reason;
     } finally {
       schemeOperation.current = false;
       setSchemePending(false);
     }
+  };
+  const generateScheme = () => createScheme().catch(() => undefined);
+  const copyConnectLink = () => {
+    if (!local) {
+      startAdd();
+      return;
+    }
+    if (schemeOperation.current || connectCopy.pending) return;
+    setError("");
+    setNotice("");
+    void connectCopy.copyAsync(async () => {
+      try {
+        const created = await createScheme();
+        if (!created) return;
+        await copyText(created.url);
+      } catch (reason) {
+        setActionError(reason);
+        throw reason;
+      }
+    });
   };
   const pairScheme = async (payload: ConnectSchemePayload) => {
     if (schemeOperation.current || busy) return;
@@ -743,6 +768,7 @@ ${next.error}`
       <LocalHostUpdateNotice />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SegmentedControl
+          size="sm"
           label={t("Network view")}
           value={view}
           onValueChange={setView}
@@ -753,14 +779,29 @@ ${next.error}`
         />
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            size="sm"
             variant="ghost"
+            stableWidth
+            loading={schemePending || connectCopy.pending}
+            success={connectCopy.copied}
+            successLabel={t("Copied")}
             disabled={busy || revoking}
             disabledReason={actionDisabledReason}
-            onClick={() => startAdd()}
+            onClick={copyConnectLink}
           >
             {t("Copy connect link")}
           </Button>
           <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy || revoking}
+            disabledReason={actionDisabledReason}
+            onClick={() => startAdd("share")}
+          >
+            {t("Share a link")}
+          </Button>
+          <Button
+            size="sm"
             variant="primary"
             disabled={busy || revoking}
             disabledReason={actionDisabledReason}
@@ -774,49 +815,41 @@ ${next.error}`
       </div>
       <div className="network-status-bar">
         <div className="network-status-items">
-          <span className="network-status-item">
-            <StatusDot
-              tone={mesh.localAccess.lan?.state === "ready" ? "success" : "muted"}
-              hollow={mesh.localAccess.lan?.state !== "ready"}
-            />
-            <Text size="caption" tone="muted">
-              {localLanHost && mesh.localAccess.lan?.state === "ready"
-                ? t("LAN {p0}", { p0: localLanHost })
-                : mesh.localAccess.lan
-                  ? t("LAN unavailable")
-                  : t("LAN")}
-            </Text>
-          </span>
-          <span className="network-status-item">
-            <StatusDot
-              tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "muted"}
-              hollow={mesh.localAccess.tailscale?.state !== "ready"}
-            />
-            <Text size="caption" tone="muted">
-              {mesh.localAccess.tailscale
-                ? mesh.localAccess.tailscale.state === "ready"
-                  ? t("Tailscale ready")
-                  : t("Tailscale unavailable")
-                : t("Tailscale")}
-            </Text>
-          </span>
-          <Text size="caption" tone="muted">
-            {[
-              t("Computers: {p0}", { p0: graph.summary.computerCount }),
-              t("Phones: {p0}", { p0: graph.summary.phoneCount }),
-              t("Active shares: {p0}", { p0: graph.summary.activeShareCount }),
-            ].join(" · ")}
-          </Text>
+          <Badge
+            size="sm"
+            appearance="subtle"
+            tone={mesh.localAccess.lan?.state === "ready" ? "success" : "neutral"}
+            icon={
+              <StatusDot
+                tone={mesh.localAccess.lan?.state === "ready" ? "success" : "muted"}
+                hollow={mesh.localAccess.lan?.state !== "ready"}
+              />
+            }
+          >
+            {localLanHost && mesh.localAccess.lan?.state === "ready"
+              ? t("LAN {p0}", { p0: localLanHost })
+              : mesh.localAccess.lan
+                ? t("LAN unavailable")
+                : t("LAN")}
+          </Badge>
+          <Badge
+            size="sm"
+            appearance="subtle"
+            tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "neutral"}
+            icon={
+              <StatusDot
+                tone={mesh.localAccess.tailscale?.state === "ready" ? "success" : "muted"}
+                hollow={mesh.localAccess.tailscale?.state !== "ready"}
+              />
+            }
+          >
+            {mesh.localAccess.tailscale
+              ? mesh.localAccess.tailscale.state === "ready"
+                ? t("Tailscale ready")
+                : t("Tailscale unavailable")
+              : t("Tailscale")}
+          </Badge>
         </div>
-        <Button
-          variant="ghost"
-          size="xs"
-          disabled={busy || revoking}
-          disabledReason={actionDisabledReason}
-          onClick={() => startAdd("share")}
-        >
-          {t("Share a link")}
-        </Button>
       </div>
       {firstPhoneWithDuplicates && graph.summary.duplicateCredentialCount > 0 ? (
         <Alert
@@ -952,7 +985,6 @@ ${next.error}`
               machines={machines}
               onClose={() => setSelected(null)}
               busy={busy || revoking}
-              localNetworkHint={mesh.localAccess.lan?.networkHint}
               localConnectScheme={currentScheme}
               localConnectSchemeLoading={schemePending}
               localConnectSchemeError={schemeError}

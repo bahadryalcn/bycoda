@@ -10,7 +10,8 @@ import { ExternalLink, Folder, Save } from "../../../shared/ui/icons";
 import { Button } from "../../../shared/ui/Button";
 import { Divider } from "../../../shared/ui/Divider";
 import { LiveText } from "../../../shared/ui/LiveText";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonBar } from "../../../shared/ui/Skeleton";
+import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { Alert } from "../../../shared/ui/Alert";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -1431,9 +1432,15 @@ export function FileEditor({
 
   if (loadState.status !== "ready" || diffPending) {
     return (
-      <LoadingText layout="fill" delay={false} className="min-w-0 break-words text-center">
-        {t("Opening {p0}…", { p0: basename(path) })}
-      </LoadingText>
+      <SurfaceLoading delay={false} title={t("Opening {p0}…", { p0: basename(path) })}>
+        <div className="flex w-full max-w-md flex-col gap-2">
+          <SkeletonBar width="42%" height="0.75rem" />
+          <SkeletonBar width="92%" height="0.625rem" />
+          <SkeletonBar width="78%" height="0.625rem" />
+          <SkeletonBar width="86%" height="0.625rem" />
+          <SkeletonBar width="60%" height="0.625rem" />
+        </div>
+      </SurfaceLoading>
     );
   }
 
@@ -1454,7 +1461,7 @@ export function FileEditor({
       onClick={() => void requestSave()}
       className="shrink-0"
     >
-      <Save className="icon-sm" />
+      <Save className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
   const revealAction = (
@@ -1473,7 +1480,7 @@ export function FileEditor({
         )
       }
     >
-      <Folder className="icon-sm" />
+      <Folder className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
   const chromeAction = (
@@ -1492,7 +1499,7 @@ export function FileEditor({
       loading={openingChrome}
       onClick={() => void goLive()}
     >
-      <ExternalLink className="icon-sm" />
+      <ExternalLink className="icon-sm" strokeWidth={1.5} />
     </Button>
   );
   const pathLabel = <FilePathLabel displayPath={relativePath} fullPath={path} />;
@@ -1780,7 +1787,7 @@ export function FileEditor({
             tone="muted"
             {...surfaceAttributes(
               { frame: "pane", edge: "bottom" },
-              `flex min-h-[var(--ui-control-height-compact)] shrink-0 items-center gap-1 px-2.5 ${saveState.status === "error" || mergeConflictMode ? "flex-wrap" : ""}`,
+              `flex min-h-(--ui-control-height-compact) shrink-0 items-center gap-1 px-2.5 ${saveState.status === "error" || mergeConflictMode ? "flex-wrap" : ""}`,
             )}
           >
             {showDiff && !mergeConflictMode ? (

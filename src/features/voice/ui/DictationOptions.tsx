@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
-import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
+import { Settings } from "../../../shared/ui/icons";
+import { PickerFooter, PickerList, PickerPopover } from "../../../shared/ui/picker";
 import { useT } from "../../../shared/i18n";
 import { openSettingsSection } from "../../settings/public/settingsLink";
 import { DICTATION_LANGUAGES } from "../model/dictationModels";
@@ -20,13 +21,6 @@ export function DictationOptions({
   const t = useT();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const radio = (code: string, label: string) => ({
-    kind: "item" as const,
-    id: code,
-    label,
-    checked: settings.dictationLanguage === code,
-    selectionRole: "radio" as const,
-  });
 
   return (
     <>
@@ -39,7 +33,7 @@ export function DictationOptions({
         touchTarget="control"
         className={styles.options}
         label={t("Dictation language")}
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         expanded={open}
         opens="up"
         disabled={disabled}
@@ -48,31 +42,51 @@ export function DictationOptions({
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen((value) => !value)}
       />
-      {open ? (
-        <DropdownMenu
-          anchor={trigger}
+      <PickerPopover
+        open={open}
+        anchor={trigger}
+        label={t("Dictation language")}
+        side="top"
+        align="end"
+        size="sm"
+        maxHeight={280}
+        onDismiss={() => setOpen(false)}
+        footer={
+          <PickerFooter layout="column" align="start">
+            <Button
+              variant="item"
+              size="sm"
+              motion="none"
+              align="start"
+              fullWidth
+              startIcon={<Settings className="icon-sm" strokeWidth={1.5} aria-hidden />}
+              onClick={() => {
+                setOpen(false);
+                openSettingsSection("dictation");
+              }}
+            >
+              {t("Dictation settings")}
+            </Button>
+          </PickerFooter>
+        }
+      >
+        <PickerList
           label={t("Dictation language")}
-          side="top"
-          size="sm"
-          onClose={() => setOpen(false)}
-          onPick={(id) => {
-            if (id === "settings") {
-              openSettingsSection("dictation");
-              return;
-            }
+          density="sm"
+          options={[
+            { value: "auto", title: t("Automatic") },
+            ...DICTATION_LANGUAGES.map(([code, label]) => ({ value: code, title: label })),
+          ]}
+          value={settings.dictationLanguage}
+          onChange={(code: string) => {
             saveVoiceSettings({
               ...loadVoiceSettings(),
-              dictationLanguage: id as VoiceSettings["dictationLanguage"],
+              dictationLanguage: code as VoiceSettings["dictationLanguage"],
             });
+            setOpen(false);
           }}
-          items={[
-            radio("auto", t("Automatic")),
-            ...DICTATION_LANGUAGES.map(([code, label]) => radio(code, label)),
-            { kind: "sep" },
-            { kind: "item", id: "settings", label: t("Dictation settings") },
-          ]}
         />
-      ) : null}
+      </PickerPopover>
     </>
   );
 }

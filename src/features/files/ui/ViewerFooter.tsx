@@ -46,7 +46,7 @@ export function OpenInDefaultAppButton({
       size="sm"
       variant="ghost"
       loading={loading}
-      startIcon={<ExternalLink className="icon-xs" strokeWidth={1.5} />}
+      startIcon={<ExternalLink className="icon-sm" strokeWidth={1.5} />}
       tooltip={
         localCopy
           ? t("Changes to this local copy are not saved to the connected machine.")

@@ -3,6 +3,7 @@ import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Eye } from "../../../shared/ui/icons";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { AgentMarkdown } from "../../sessions/public/AgentMarkdown";
 
 /** Keep the source mounted while previewing so editor history survives. */
@@ -23,9 +24,14 @@ export function InboxCommentPreview({
   const canPreview = previewing || value.trim().length > 0;
   const bar = previewing ? null : toolbar?.();
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-col">
       {bar || canPreview ? (
-        <div className="flex min-w-0 items-center justify-between gap-2">
+        <div
+          {...surfaceAttributes(
+            { frame: "pane", edge: "bottom" },
+            "flex min-w-0 items-center justify-between gap-2 px-2 py-1",
+          )}
+        >
           {bar ?? <span />}
           {canPreview ? (
             <Button
@@ -46,7 +52,7 @@ export function InboxCommentPreview({
         {children}
       </div>
       {previewing && value.trim() ? (
-        <section aria-label={t("Preview")} className="min-w-0 wrap-anywhere">
+        <section aria-label={t("Preview")} className="min-w-0 px-3 py-2 wrap-anywhere">
           <AgentMarkdown text={value} hardBreaks />
         </section>
       ) : null}

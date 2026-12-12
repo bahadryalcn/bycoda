@@ -9,11 +9,11 @@
 }
 .provider-cli-workspace {
   display: grid;
-  grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+  grid-template-columns: minmax(11rem, 13rem) minmax(0, 1fr);
   align-items: start;
-  gap: 20px;
+  gap: var(--ui-space-3);
   /* Separates the provider list from the all-provider groups above it. */
-  margin-block-start: var(--ui-space-4);
+  margin-block-start: var(--ui-space-3);
 }
 
 /* Tabs lead the page; each tab shows one concern. */
@@ -22,7 +22,7 @@
   flex-direction: column;
   gap: 16px;
   min-inline-size: 0;
-  padding-block-start: 12px;
+  --settings-group-gap: var(--ui-space-4);
 }
 .provider-cli-section[hidden],
 .provider-cli-container[hidden] {
@@ -117,9 +117,10 @@
 /* Detail column: header, Status, Accounts, then the selected provider's panel. Groups space
    themselves through the shared `settings-topics` rhythm. */
 .provider-cli-detail {
+  --settings-group-gap: var(--ui-space-3);
   align-self: stretch;
   min-inline-size: 0;
-  padding-inline-start: 20px;
+  padding-inline-start: var(--ui-space-3);
 }
 .provider-cli-panel[hidden] {
   display: none;
@@ -164,6 +165,9 @@
   gap: 8px;
 }
 .provider-models-search {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2, 0.5rem);
   position: sticky;
   inset-block-start: 0;
   z-index: 1;
@@ -195,9 +199,14 @@
 .provider-accounts-body {
   overflow: clip;
 }
+.provider-accounts-body > .settings-feedback {
+  padding: var(--ui-row-inset-block) var(--ui-row-inset-inline);
+  overflow-wrap: anywhere;
+}
 .provider-account-row,
 .provider-account-empty {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 12px;
   min-inline-size: 0;
@@ -212,17 +221,18 @@
 }
 .provider-account-identity {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
   min-inline-size: 0;
 }
 .provider-account-name {
+  min-inline-size: 0;
   overflow-wrap: anywhere;
 }
 .provider-account-meta {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   min-inline-size: 0;
@@ -231,17 +241,31 @@
 .provider-account-meta > * {
   max-inline-size: 100%;
 }
+.provider-account-meta > :not(:first-child) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
 .provider-account-note {
   margin: 4px 0 0;
   overflow-wrap: anywhere;
 }
+.provider-account-status {
+  flex-shrink: 0;
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+.provider-account-status:empty {
+  display: none;
+}
 .provider-account-actions {
   display: flex;
   flex-shrink: 0;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 4px;
 }
 .provider-antigravity-box {
+  margin-block-start: var(--ui-row-inset-block);
   overflow: hidden;
 }
 
@@ -264,20 +288,20 @@
   }
   .provider-cli-select {
     display: block;
+    flex: 1 1 12rem;
   }
   .provider-picker-narrow {
     display: block;
   }
-}
-@container (max-width: 430px) {
-  .provider-account-row {
-    flex-wrap: wrap;
+  .provider-detail-title,
+  .provider-detail-icon {
+    display: none;
   }
-  .provider-account-main {
-    flex-basis: calc(100% - 3rem);
+  .provider-detail-header:not(:has(.provider-detail-sign-in)) {
+    display: none;
   }
-  .provider-account-actions {
-    margin-inline-start: auto;
+  .provider-detail-head {
+    justify-content: flex-end;
   }
 }
 
@@ -310,29 +334,4 @@
 }
 .provider-cli-add .provider-cli-item {
   inline-size: 100%;
-}
-
-.provider-account-status {
-  min-inline-size: 0;
-  margin-inline-start: auto;
-}
-.provider-account-name {
-  min-inline-size: 0;
-}
-@container provider-page (max-width: 640px) {
-  .provider-account-row {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-  .provider-account-main {
-    grid-column: 2 / -1;
-  }
-  .provider-account-status {
-    grid-column: 2;
-    margin-inline-start: 0;
-  }
-  .provider-account-actions {
-    grid-column: 3;
-    margin-inline-start: 0;
-  }
 }

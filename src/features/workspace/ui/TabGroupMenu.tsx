@@ -11,8 +11,8 @@ import { t, useLocale } from "../../../shared/i18n";
 import {
   AppWindow,
   ImagePlus,
+  Palette,
   Pencil,
-  RefreshCw,
   SquarePlus,
   Trash2,
   Ungroup,
@@ -327,7 +327,7 @@ export function TabGroupMenu({
           type="button"
           onClick={() => cycleProjectMonogramVariant(name.trim() || mascotProject || label)}
         >
-          <RefreshCw className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
+          <Pencil className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
           {t("Change")}
         </Button>
       </div>
@@ -445,7 +445,7 @@ export function TabGroupMenu({
     ...(compactAppearance
       ? [
           action(
-            { id: "appearance", label: t("Appearance"), icon: ImagePlus },
+            { id: "appearance", label: t("Appearance"), icon: Palette },
             appearanceActions.length
               ? { submenu: [appearanceForm, ...appearanceActions], submenuWidth: APPEARANCE_WIDTH }
               : { panel: appearance(false), submenuWidth: APPEARANCE_WIDTH },

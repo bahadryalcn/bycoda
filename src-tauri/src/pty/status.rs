@@ -37,7 +37,7 @@ pub(super) fn windows_status(shell_pid: u32) -> PtyStatus {
 }
 
 #[cfg(windows)]
-fn snapshot() -> Result<Vec<(u32, u32, String)>, ()> {
+pub(crate) fn snapshot() -> Result<Vec<(u32, u32, String)>, ()> {
     // SAFETY: the snapshot handle is checked and closed below; the entry carries its size.
     unsafe {
         let handle = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);

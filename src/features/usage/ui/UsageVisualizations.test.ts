@@ -411,10 +411,10 @@ it("keeps unpriced and duration-only providers visible in By provider without re
   expect(buttons[0].textContent).toContain("Codex");
   expect(buttons[0].textContent).toContain("$20.00");
   expect(buttons[1].textContent).toContain("Antigravity");
-  expect(buttons[1].textContent).toContain("—");
+  expect(buttons[1].textContent).toContain("Unavailable");
   expect(buttons[1].textContent).not.toContain("$0.00");
   expect(buttons[2].textContent).toContain("OpenCode");
-  expect(buttons[2].textContent).toContain("—");
+  expect(buttons[2].textContent).toContain("Unavailable");
   expect(buttons[2].textContent).not.toContain("$0.00");
   await act(async () => (buttons[1] as HTMLButtonElement).click());
   expect(onSelect).toHaveBeenCalledWith("antigravity");

@@ -1,6 +1,7 @@
 import { errorText } from "../../../shared/lib/errors";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Disclosure } from "../../../shared/ui/Disclosure";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { useT } from "../../../shared/i18n";
@@ -138,9 +139,7 @@ export function GroupGitPopover({
                     {t("remote")}
                   </Text>
                 ) : !detail || detail.state === "loading" ? (
-                  <Text size="caption" tone="muted" className="shrink-0">
-                    …
-                  </Text>
+                  <Skeleton inline width="4rem" aria-hidden="true" className="shrink-0" />
                 ) : detail.state === "error" ? (
                   <Text size="caption" tone="danger" className="shrink-0">
                     {t("no git info")}

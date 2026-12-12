@@ -145,7 +145,7 @@ export function ContentCalendar({
                 </span>
                 <Button
                   variant="ghost"
-                  size="sm"
+                  size="xs"
                   iconOnly
                   className="content-day-add"
                   label={t("New post on {p0}", {

@@ -1,6 +1,22 @@
+import { createElement } from "react";
 import type { ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
 import type { useT } from "../../shared/i18n";
+import {
+  AppWindow,
+  Archive,
+  ArrowLeft,
+  ArrowRight,
+  Clock,
+  Pin,
+  Trash2,
+  Undo2,
+  X,
+} from "../../shared/ui/icons";
 import type { Tab } from "./TitleBar";
+
+function menuIcon(Icon: typeof X) {
+  return createElement(Icon, { className: "icon-sm", strokeWidth: 1.5 });
+}
 
 export function titleTabClosable(tab: Tab, tabCount: number): boolean {
   return tabCount > 1 || !tab.blank;
@@ -77,6 +93,7 @@ export function buildTitleTabContextMenuItems({
             kind: "item" as const,
             id: "keep-open",
             label: t("Keep open"),
+            icon: menuIcon(Pin),
           },
         ]
       : []),
@@ -86,6 +103,7 @@ export function buildTitleTabContextMenuItems({
             kind: "item" as const,
             id: "return-main",
             label: t("Return to main window"),
+            icon: menuIcon(Undo2),
             disabled: contextTab.hasTerminal || contextTab.dirty || contextTab.movingWindow,
           },
         ]
@@ -96,6 +114,7 @@ export function buildTitleTabContextMenuItems({
       get label() {
         return t("Close Tab");
       },
+      icon: menuIcon(X),
       shortcut: closeShortcut ?? undefined,
       disabled: !titleTabClosable(contextTab, tabs.length),
     },
@@ -108,6 +127,7 @@ export function buildTitleTabContextMenuItems({
                 get label() {
                   return t("Cancel move to new window");
                 },
+                icon: menuIcon(X),
                 get description() {
                   return t("Waiting for the running response to finish");
                 },
@@ -118,6 +138,7 @@ export function buildTitleTabContextMenuItems({
                 get label() {
                   return t("Move to new window");
                 },
+                icon: menuIcon(AppWindow),
                 disabled: !titleTabCanMoveToNewWindow(contextTab),
                 get description() {
                   return contextTab.movingWindow
@@ -138,6 +159,7 @@ export function buildTitleTabContextMenuItems({
       get label() {
         return t("Close Other Tabs");
       },
+      icon: menuIcon(X),
       disabled: contextCloseIds.others.length === 0,
     },
     {
@@ -146,6 +168,7 @@ export function buildTitleTabContextMenuItems({
       get label() {
         return t("Close tabs to the right");
       },
+      icon: menuIcon(ArrowRight),
       disabled: contextCloseIds.right.length === 0,
     },
     {
@@ -154,6 +177,7 @@ export function buildTitleTabContextMenuItems({
       get label() {
         return t("Close tabs to the left");
       },
+      icon: menuIcon(ArrowLeft),
       disabled: contextCloseIds.left.length === 0,
     },
     ...(hasCloseIdleTabs
@@ -164,6 +188,7 @@ export function buildTitleTabContextMenuItems({
             get label() {
               return t("Close Idle Tabs");
             },
+            icon: menuIcon(Clock),
             // Counted when the menu renders its items, not when the tab strip renders.
             get disabled() {
               return !countIdleTabs?.();
@@ -182,6 +207,7 @@ export function buildTitleTabContextMenuItems({
                   get label() {
                     return t("Archive");
                   },
+                  icon: menuIcon(Archive),
                   get description() {
                     return contextTab.sessionCount > 1
                       ? t("All {p0} conversations in this tab", { p0: contextTab.sessionCount })
@@ -198,6 +224,7 @@ export function buildTitleTabContextMenuItems({
                   get label() {
                     return t("Delete");
                   },
+                  icon: menuIcon(Trash2),
                   get description() {
                     return contextTab.sessionCount > 1
                       ? t("Permanently delete all {p0} conversations in this tab", {

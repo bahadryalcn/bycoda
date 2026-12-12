@@ -6,6 +6,7 @@ import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionE
 import { Button } from "../../../shared/ui/Button";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { RemoteSessionFrame, RemoteSessionContent } from "./RemoteSessionFrame";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { MachineUnavailable } from "./MachineUnavailable";
@@ -19,7 +20,9 @@ import { isLocalSyncMachine } from "../model/localSync";
 import { machineLabel } from "../model/machineIdentity";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
+  providerAccountsStorageRevision,
   sessionProviderAccountId,
+  subscribeProviderAccounts,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
 import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
@@ -427,8 +430,8 @@ export function RemoteSession({
   // A local folder's owner is this computer's Host; it is known once the Host answered.
   if (!project && (isLocalProjectCwd(shell.cwd) || shell.cwd === "~"))
     return (
-      <div className="grid h-full place-items-center">
-        <LoadingText>{t("Connecting to the machine…")}</LoadingText>
+      <div className="mx-auto w-full max-w-2xl px-6 py-8">
+        <Skeleton lines={3} avatar label={t("Connecting to the machine…")} />
       </div>
     );
   const localMachine = localHostMachine();
@@ -475,8 +478,8 @@ export function RemoteSession({
         />
       </div>
     ) : (
-      <div className="grid h-full place-items-center">
-        <LoadingText>{t("Connecting to the machine…")}</LoadingText>
+      <div className="mx-auto w-full max-w-2xl px-6 py-8">
+        <Skeleton lines={3} avatar label={t("Connecting to the machine…")} />
       </div>
     );
   return (
@@ -1745,32 +1748,39 @@ function ConnectedRemoteSession({
     mode: hostSession.runtimeMode,
     providerAccountId: hostSession.providerAccountId ?? null,
   };
-  const modelSource = useMemo<ModelSource>(
-    () =>
-      buildRemoteModelSource({
-        catalog,
-        environmentId: machine.environmentId,
-        hostLabel,
-        hostSession,
-        descriptor,
-        providers,
-        refreshCatalog,
-      }),
-    [
+  const localAccountsVersion = useSyncExternalStore(
+    subscribeProviderAccounts,
+    providerAccountsStorageRevision,
+    providerAccountsStorageRevision,
+  );
+  const modelSource = useMemo<ModelSource>(() => {
+    void localAccountsVersion;
+    return buildRemoteModelSource({
       catalog,
-      catalogError,
-      refreshCatalog,
+      environmentId: machine.environmentId,
+      hostLabel,
+      local: Boolean(machine.localHost),
+      hostSession,
       descriptor,
       providers,
-      machine.environmentId,
-      hostLabel,
-      hostSession?.harness,
-      hostSession?.model,
-      hostSession?.modelSettings,
-      hostSession?.providerAccountId,
-      hostSession?.providerSessionId,
-    ],
-  );
+      refreshCatalog,
+    });
+  }, [
+    catalog,
+    catalogError,
+    refreshCatalog,
+    descriptor,
+    providers,
+    machine.environmentId,
+    machine.localHost,
+    hostLabel,
+    localAccountsVersion,
+    hostSession?.harness,
+    hostSession?.model,
+    hostSession?.modelSettings,
+    hostSession?.providerAccountId,
+    hostSession?.providerSessionId,
+  ]);
   const modelSourceRef = useRef(modelSource);
   modelSourceRef.current = modelSource;
   const resolveCreateAccountId = (target: Configuration): string | undefined => {
@@ -1877,7 +1887,10 @@ function ConnectedRemoteSession({
     } else chooseDraft(update, accountChosen, repicked);
   };
 
-  const accountAvailable = (provider: "codex" | "claude" | "grok", accountId: string): boolean => {
+  const accountAvailable = (
+    provider: "codex" | "claude" | "grok" | "antigravity",
+    accountId: string,
+  ): boolean => {
     // A send that still waits for its account takes the one the owner picks.
     if (
       !canSelectProviderAccount ||
@@ -1898,7 +1911,10 @@ function ConnectedRemoteSession({
     }
     return true;
   };
-  const selectAccount = (provider: "codex" | "claude" | "grok", accountId: string): boolean => {
+  const selectAccount = (
+    provider: "codex" | "claude" | "grok" | "antigravity",
+    accountId: string,
+  ): boolean => {
     if (provider !== configuration.harness || !accountAvailable(provider, accountId)) return false;
     updateConfiguration(
       (current) => ({

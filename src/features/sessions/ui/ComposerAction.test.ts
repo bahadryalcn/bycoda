@@ -119,6 +119,27 @@ describe("ComposerAction", () => {
     expect(render(false)).toContain("Sending…");
   });
 
+  it.each([
+    ["steer", "Steer"],
+    ["queue", "Queue message"],
+  ] as const)("keeps the %s text in place while finalizing dictation", (followUpAction, label) => {
+    const html = renderToStaticMarkup(
+      createElement(ComposerAction, {
+        busy: true,
+        hasValue: true,
+        followUpAction,
+        submitting: "send",
+        finishing: true,
+        onSend: vi.fn(),
+        onStop: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('aria-label="Finishing…"');
+    expect(html).toContain(`>${label}</span>`);
+    expect(html).not.toContain(">Finishing…</span>");
+  });
+
   it("keeps Stop while busy when submitting follow-up text is disabled", () => {
     const typed = renderAction(true, true, false);
     expect(typed).toContain('aria-label="Stop"');

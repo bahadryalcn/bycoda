@@ -135,6 +135,7 @@ export function RefPill({ refInfo }: { refInfo: GraphRefChip }) {
     <Tooltip label={refTitle(refInfo)} asChild>
       <Text
         as="span"
+        size="caption"
         tone={refInfo.color ? "background-base" : "secondary"}
         weight={refInfo.current ? "medium" : undefined}
         leading="none"
@@ -157,9 +158,9 @@ export function RefPill({ refInfo }: { refInfo: GraphRefChip }) {
         {refInfo.kind === "tag" ? (
           <TagGlyph />
         ) : refInfo.kind === "remote" ? (
-          <Globe className="icon-xs shrink-0" strokeWidth={2} />
+          <Globe className="icon-xs shrink-0" strokeWidth={1.5} />
         ) : (
-          <GitBranch className="icon-xs shrink-0" strokeWidth={2} />
+          <GitBranch className="icon-xs shrink-0" strokeWidth={1.5} />
         )}
         <Text as="span" size="inherit" tone="inherit" truncate className="min-w-0">
           {refInfo.name}

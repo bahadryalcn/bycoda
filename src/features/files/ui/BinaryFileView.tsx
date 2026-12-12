@@ -306,9 +306,9 @@ function ImageView({ path, url, size }: { path: string; url: string; size: numbe
             loading={copyPending}
           >
             {copied ? (
-              <Check className="icon-xs" strokeWidth={2} />
+              <Check className="icon-sm" strokeWidth={1.5} />
             ) : (
-              <Copy className="icon-xs" strokeWidth={1.5} />
+              <Copy className="icon-sm" strokeWidth={1.5} />
             )}
           </Button>
         ) : null}
@@ -319,7 +319,7 @@ function ImageView({ path, url, size }: { path: string; url: string; size: numbe
           label={t("Zoom out")}
           onClick={() => imageZoom.zoom(1 / 1.5)}
         >
-          <Minus className="icon-xs" strokeWidth={1.5} />
+          <Minus className="icon-sm" strokeWidth={1.5} />
         </Button>
         <Button size="sm" variant="ghost" onClick={imageZoom.reset} className="tabular-nums">
           {zoom === 1
@@ -333,7 +333,7 @@ function ImageView({ path, url, size }: { path: string; url: string; size: numbe
           label={t("Zoom in")}
           onClick={() => imageZoom.zoom(1.5)}
         >
-          <Plus className="icon-xs" strokeWidth={1.5} />
+          <Plus className="icon-sm" strokeWidth={1.5} />
         </Button>
         <OpenInDefaultAppButton
           localCopy={localCopy}
@@ -349,6 +349,7 @@ function ImageView({ path, url, size }: { path: string; url: string; size: numbe
             {
               kind: "item",
               id: "copy-original",
+              icon: <Copy className="icon-sm" strokeWidth={1.5} />,
               get label() {
                 return t("Copy original file");
               },
@@ -386,7 +387,7 @@ function UnsupportedFile({ path, size }: { path: string; size: number }) {
             size="sm"
             variant="ghost"
             loading={revealing}
-            startIcon={<Folder className="icon-xs" strokeWidth={1.5} />}
+            startIcon={<Folder className="icon-sm" strokeWidth={1.5} />}
             onClick={() => void reveal()}
           >
             {t("Reveal")}

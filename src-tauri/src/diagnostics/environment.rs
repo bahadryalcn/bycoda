@@ -6,7 +6,9 @@ use std::time::Instant;
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
 pub(super) fn mark_start() {
-    let _ = STARTED.set(Instant::now());
+    if STARTED.set(Instant::now()).is_ok() {
+        super::memory::start();
+    }
 }
 
 fn identity_field(identity: &serde_json::Value, key: &str) -> Option<String> {
@@ -68,6 +70,7 @@ pub(super) fn render() -> String {
     }
     lines.push(("hostDataDir", host_data_kind().to_string()));
     lines.push(("logLevel", log::max_level().to_string()));
+    lines.extend(super::memory::report());
     lines
         .into_iter()
         .map(|(key, value)| format!("{key}: {value}"))

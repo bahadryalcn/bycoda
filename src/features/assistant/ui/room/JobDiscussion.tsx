@@ -7,7 +7,7 @@ import type { AssistantThread } from "../../../../shared/model/host-contracts/as
 import { Button } from "../../../../shared/ui/Button";
 import { Text } from "../../../../shared/ui/Text";
 import { InlineError } from "../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { CheckList, RefreshCw } from "../../../../shared/ui/icons";
 import { MessageTimeline } from "../../../../shared/ui/MessageTimeline";
 import { AssistantChatComposer, assistantChatItem } from "./AssistantChat";
@@ -73,7 +73,7 @@ function JobDiscussionSource() {
       </InlineError>
     );
   if (!thread || !room.snapshot || !room.canonicalSnapshot)
-    return <LoadingText>{t("Opening job discussion…")}</LoadingText>;
+    return <SkeletonList label={t("Opening job discussion…")} rows={3} leading="avatar" seed={7} />;
   return <JobDiscussionConversation thread={thread} />;
 }
 

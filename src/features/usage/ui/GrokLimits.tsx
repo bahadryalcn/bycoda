@@ -4,7 +4,6 @@ import {
   accountDisplayLabel,
   providerAccountColorValue,
   providerAccounts,
-  sharedCliAccount,
   type ProviderAccount,
 } from "../../providers/public/providerAccounts";
 import { UsageAccountRow, useUsageAccountQuota } from "./UsageAccountRow";
@@ -20,40 +19,9 @@ export function GrokLimits({ refresh }: { refresh: number }) {
   useLocale();
   // The history legend colours the same stored account, so the bar and its legend dot match.
   const account = providerAccounts("grok").find((a) => a.id === "default") ?? GROK_DEFAULT_ACCOUNT;
-  return (
-    <SingleLoginLimits
-      provider="grok"
-      name={accountDisplayLabel(account, [account])}
-      color={providerAccountColorValue(account)}
-      refresh={refresh}
-    />
-  );
-}
-
-export function AntigravityLimits({ refresh }: { refresh: number }) {
-  useLocale();
-  const account = sharedCliAccount("antigravity");
-  return (
-    <SingleLoginLimits
-      provider="antigravity"
-      name={account.label || t("Default account")}
-      color={providerAccountColorValue(account)}
-      refresh={refresh}
-    />
-  );
-}
-
-function SingleLoginLimits({
-  provider,
-  name,
-  color,
-  refresh,
-}: {
-  provider: "grok" | "antigravity";
-  name: string;
-  color: string;
-  refresh: number;
-}) {
+  const name = accountDisplayLabel(account, [account]);
+  const color = providerAccountColorValue(account);
+  const provider = "grok";
   const { limits, retry } = useUsageAccountQuota(provider, "default", refresh);
   const showRemaining = useShowRemainingUsage();
   return (

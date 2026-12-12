@@ -97,6 +97,7 @@ function WorkspaceTrigger({
   return (
     <Button
       {...props}
+      size="sm"
       variant="chip"
       motion="none"
       type="button"
@@ -104,7 +105,11 @@ function WorkspaceTrigger({
       aria-haspopup="dialog"
       className="flex min-w-0 max-w-48 items-center gap-1.5"
     >
-      {pending ? <Spinner size="sm" /> : <Icon aria-hidden className="icon-sm shrink-0" />}
+      {pending ? (
+        <Spinner size="sm" />
+      ) : (
+        <Icon aria-hidden className="icon-sm shrink-0" strokeWidth={1.5} />
+      )}
       <Text size="inherit" tone="inherit" truncate>
         {label}
       </Text>
@@ -276,12 +281,12 @@ export function WorkspaceIdentity({ worktree }: { worktree: boolean }) {
     <Tooltip label={label} when="overflow">
       <Text
         as="div"
-        size="caption"
+        size="secondary"
         tone="secondary"
         aria-label={t("Workspace {p0}", { p0: label })}
-        className="flex h-6 min-w-0 shrink-0 items-center gap-1.5"
+        className="flex min-h-(--ui-control-height-compact) min-w-0 max-w-48 items-center gap-1.5 px-2"
       >
-        <Icon className="icon-sm shrink-0" />
+        <Icon className="icon-sm shrink-0" strokeWidth={1.5} />
         <Text size="inherit" tone="inherit" truncate>
           {label}
         </Text>
@@ -415,13 +420,13 @@ function WorkspaceModePicker({
       description: t("Edit {p0} directly", {
         p0: basename(cwd) || prettyCwd(cwd),
       }),
-      icon: <Folder className="icon-md" />,
+      icon: <Folder className="icon-sm" strokeWidth={1.5} />,
     },
     {
       value: "worktree",
       title: t("New worktree"),
       description: t("Isolated copy, created on first send"),
-      icon: <FolderTree className="icon-md" />,
+      icon: <FolderTree className="icon-sm" strokeWidth={1.5} />,
     },
     ...(previous && previousWorktree
       ? [
@@ -431,9 +436,9 @@ function WorkspaceModePicker({
             description: previous.branch ?? t("Detached {p0}", { p0: shortSha(previous.head) }),
             icon:
               busyPath === previous.path ? (
-                <Spinner size="md" />
+                <Spinner size="sm" />
               ) : (
-                <FolderTree className="icon-md" />
+                <FolderTree className="icon-sm" strokeWidth={1.5} />
               ),
             onAction: () => void selectWorktree(previous, previousWorktree.onSelect),
           },
@@ -444,7 +449,7 @@ function WorkspaceModePicker({
           {
             value: "existing",
             title: t("Existing worktree…"),
-            icon: <FolderTree className="icon-md" />,
+            icon: <FolderTree className="icon-sm" strokeWidth={1.5} />,
             trailing: <ChevronRight aria-hidden className="icon-sm" strokeWidth={1.5} />,
             onAction: () => openWorktreeMenu(),
             popup: { listId: flyoutListId, expanded: worktreeMenu },
@@ -456,7 +461,12 @@ function WorkspaceModePicker({
     value: tree.path,
     title: tree.branch ?? t("Detached {p0}", { p0: shortSha(tree.head) }),
     description: prettyCwd(tree.path),
-    icon: busyPath === tree.path ? <Spinner size="md" /> : <FolderTree className="icon-md" />,
+    icon:
+      busyPath === tree.path ? (
+        <Spinner size="sm" />
+      ) : (
+        <FolderTree className="icon-sm" strokeWidth={1.5} />
+      ),
   }));
 
   const onListKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -503,7 +513,7 @@ function WorkspaceModePicker({
         anchor={anchor}
         side={popoverSide}
         size="lg"
-        maxHeight={400}
+        maxHeight={320}
         onDismiss={dismiss}
         ignore={WORKSPACE_SURFACES}
         label={t("Workspace")}
@@ -521,7 +531,7 @@ function WorkspaceModePicker({
               >
                 <PickerChoice
                   selected={false}
-                  icon={<Settings className="icon-md" />}
+                  icon={<Settings className="icon-sm" strokeWidth={1.5} />}
                   label={t("Worktree settings")}
                 />
               </ListRow>
@@ -545,6 +555,7 @@ function WorkspaceModePicker({
             id={listId}
             label={t("Workspace")}
             options={modeOptions}
+            density="sm"
             value={mode}
             onChange={(value: string) => {
               onChange(value as WorkspaceMode);
@@ -591,6 +602,7 @@ function WorkspaceModePicker({
             id={flyoutListId}
             label={t("Existing worktrees")}
             options={worktreeOptions}
+            density="sm"
             value={null}
             onChange={(path: string) => {
               const tree = worktrees.find((item) => item.path === path);
@@ -666,7 +678,7 @@ export function WorktreeBasePicker({
     return [...unique.keys()].map((ref) => ({
       value: ref,
       title: ref,
-      icon: <GitBranch className="icon-md" />,
+      icon: <GitBranch className="icon-sm" strokeWidth={1.5} />,
     }));
   }, [branches]);
   const rows = useMemo(() => filterPickerOptions(options, query), [options, query]);
@@ -709,9 +721,9 @@ export function WorktreeBasePicker({
         open={open}
         anchor={anchor}
         side={popoverSide}
-        size="md"
+        size="lg"
         minHeight={160}
-        maxHeight={280}
+        maxHeight={320}
         onDismiss={dismiss}
         label={t("Worktree base branch")}
         footer={
@@ -739,6 +751,7 @@ export function WorktreeBasePicker({
         <PickerList
           label={t("Base branches")}
           controller={picker}
+          density="sm"
           query={query}
           emptyLabel={t("No matching branches")}
         />

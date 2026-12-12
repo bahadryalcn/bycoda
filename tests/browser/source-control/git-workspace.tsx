@@ -13,9 +13,11 @@ import {
   useWorktreeFocus,
 } from "../../../src/features/source-control/model/worktreeFocus";
 import { GitChangesPanel } from "../../../src/features/source-control/ui/GitChangesPanel";
+import { PullRequestOpenContext } from "../../../src/features/source-control/ui/PullRequestOpenContext";
 import { BranchManagerDialog } from "../../../src/features/source-control/ui/BranchManagerDialog";
 import { GitConflictCompare } from "../../../src/features/source-control/ui/GitConflictCompare";
 import { AppConfirmHost } from "../../../src/app/shell/AppConfirmHost";
+import { SidebarAccountFooter } from "../../../src/app/shell/SidebarAccountFooter";
 import type { Worktree } from "../../../src/features/source-control/model/worktrees";
 import { answerPullRequestHost, fixturePullRequestDetail } from "../support/pullRequestHost";
 import "../../../src/styles/index.css";
@@ -33,6 +35,7 @@ const checkouts = new URLSearchParams(location.search).has("checkouts");
 const allRepositories = checkouts && new URLSearchParams(location.search).has("all-repositories");
 const diffUsability = new URLSearchParams(location.search).has("diff-usability");
 const actionFeedback = new URLSearchParams(location.search).has("action-feedback");
+const footer = new URLSearchParams(location.search).has("footer");
 const commitTransition = new URLSearchParams(location.search).has("commit-transition");
 const dirtySwitch = new URLSearchParams(location.search).has("dirty-switch");
 const blameLong = new URLSearchParams(location.search).has("blame-long");
@@ -241,6 +244,15 @@ Object.assign(window, {
     transformCallback: () => 1,
     invoke: async (command: string, args: Record<string, unknown> = {}) => {
       calls.push({ command, args });
+      if (command === "remote_request" && args.method === "git.generateText" && actionFeedback) {
+        await new Promise<void>((resolve) => pendingActions.set("summary", resolve));
+        if (new URLSearchParams(location.search).has("summary-error"))
+          throw new Error("Provider unavailable");
+        return {
+          message:
+            "Refresh product tour with Studio captures and navigation\n\n- Add tour controls and tabbed feature stories\n- Update product media, copy, and capture checks",
+        };
+      }
       if (commitTransition && command === "git_commit") {
         committed = true;
         files = [];
@@ -560,9 +572,21 @@ const renderFixture = () =>
     <QueryClientProvider client={queryClient}>
       {/* Git confirmations render in the shared in-app dialog; the platform fallback is not available here. */}
       <AppConfirmHost />
+      {footer ? (
+        <div
+          className="bycoda-rail-tools bycoda-rail-tools--footer @container/rail shrink-0"
+          style={{ position: "fixed", bottom: 0, left: 0, width: 240 }}
+        >
+          <SidebarAccountFooter onOpenSettings={() => {}} />
+        </div>
+      ) : null}
       <div
         // Browser fixtures are excluded from Tailwind scanning; constrain the viewport explicitly.
-        style={{ height: "100vh", ...(allRepositories ? { width: 570, maxWidth: "100vw" } : {}) }}
+        style={{
+          height: "100vh",
+          ...(allRepositories ? { width: 570, maxWidth: "100vw" } : {}),
+          ...(footer ? { marginLeft: 240, width: 520 } : {}),
+        }}
         className={
           new URLSearchParams(location.search).has("checkouts")
             ? "w-full max-w-[520px] border-r border-stroke"
@@ -608,13 +632,25 @@ const renderFixture = () =>
         ) : new URLSearchParams(location.search).has("detached-branches") ? (
           <BranchManagerDialog cwd="/fixture" onClose={() => {}} />
         ) : actionFeedback || commitTransition ? (
-          <GitChangesPanel
-            cwd="/fixture"
-            enabled
-            onOpenFile={() => {}}
-            onOpenAllChanges={(kind) => calls.push({ command: "fixture.open-all", args: { kind } })}
-            onOpenCommit={() => {}}
-          />
+          <PullRequestOpenContext.Provider
+            value={
+              footer
+                ? (url) => {
+                    calls.push({ command: "fixture.review", args: { url } });
+                  }
+                : null
+            }
+          >
+            <GitChangesPanel
+              cwd="/fixture"
+              enabled
+              onOpenFile={() => {}}
+              onOpenAllChanges={(kind) =>
+                calls.push({ command: "fixture.open-all", args: { kind } })
+              }
+              onOpenCommit={() => {}}
+            />
+          </PullRequestOpenContext.Provider>
         ) : diffUsability ? (
           <GitGraphWorkspace
             cwd={diffRepository}
@@ -638,7 +674,17 @@ const renderFixture = () =>
         ) : new URLSearchParams(location.search).has("repositories") ? (
           <WorkspaceSourceControl
             cwd="/fixture"
-            paths={Object.keys(checkoutTrees)}
+            paths={
+              new URLSearchParams(location.search).has("many")
+                ? [
+                    "/fixture",
+                    "/fixture/api/dto",
+                    "/fixture/web/dto",
+                    "/fixture/mobile",
+                    "/fixture/server",
+                  ]
+                : Object.keys(checkoutTrees)
+            }
             worktrees={checkoutTrees}
             enabled
             onOpen={() => {}}

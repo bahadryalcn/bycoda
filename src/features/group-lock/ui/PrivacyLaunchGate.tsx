@@ -49,6 +49,7 @@ export function PrivacyLaunchGate({ children }: { children: ReactNode }) {
             <PrivacyStorageError />
           ) : (
             <Button
+              variant="primary"
               className="shrink-0"
               onClick={() => (lock.hasPassword ? setDialog("password") : setConcealed(false))}
             >
@@ -56,7 +57,7 @@ export function PrivacyLaunchGate({ children }: { children: ReactNode }) {
             </Button>
           )}
           {lock.storageAvailable !== false && lock.hasPassword ? (
-            <Button type="button" variant="ghost" onClick={() => setDialog("recovery")}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setDialog("recovery")}>
               {t("Forgot the password?")}
             </Button>
           ) : null}

@@ -1,14 +1,14 @@
 import {
   isProviderAccountKind,
   PROVIDER_ACCOUNT_COLORS,
+  PROVIDER_ACCOUNT_PROVIDERS as PROFILE_STYLE_PROVIDERS,
+  SHARED_CLI_ACCOUNT_PROVIDERS as SHARED_CLI_STYLE_PROVIDERS,
   providerAccountColorValue,
   type ProviderAccountKind,
 } from "../../src/features/providers/model/providerAccounts";
 import { hostImplicitAccount } from "../../src/shared/model/helperSettings";
 import type { HostStore } from "../store";
 
-const PROFILE_STYLE_PROVIDERS = ["codex", "claude", "grok"] as const;
-const SHARED_CLI_STYLE_PROVIDERS = ["opencode", "antigravity"] as const;
 const STYLE_PROVIDERS = [...PROFILE_STYLE_PROVIDERS, ...SHARED_CLI_STYLE_PROVIDERS] as const;
 type Provider = (typeof STYLE_PROVIDERS)[number];
 /** What the owner named and coloured in the desktop; colour is a palette id. */
@@ -206,7 +206,7 @@ export function applyProviderAccountStyles<
 /** Explicit desktop default; legacy Hosts retain the fixed default profile. */
 export function providerDefaultAccounts(styles: ProviderAccountStyles) {
   return Object.fromEntries(
-    (["claude", "codex", "grok"] as const).map((provider) => [
+    PROFILE_STYLE_PROVIDERS.map((provider) => [
       provider,
       Object.entries(styles[provider] ?? {})
         .sort(([a], [b]) => a.localeCompare(b, "en"))
@@ -218,7 +218,7 @@ export function providerDefaultAccounts(styles: ProviderAccountStyles) {
 /** The account a helper saved without one means here; absent when the owner must choose one. */
 export function providerImplicitAccounts(styles: ProviderAccountStyles) {
   return Object.fromEntries(
-    (["claude", "codex", "grok"] as const).flatMap((provider) => {
+    PROFILE_STYLE_PROVIDERS.flatMap((provider) => {
       const saved = styles[provider] ?? {};
       const id = hostImplicitAccount([
         ...("default" in saved ? [] : [{ id: "default" }]),

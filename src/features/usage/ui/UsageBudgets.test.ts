@@ -64,8 +64,9 @@ it("retains empty numeric drafts and native token/percentage constraints in the 
       node.textContent?.includes("Add budget"),
     )!;
     await act(async () => add.click());
-    const [capacity, percent] =
-      container.querySelectorAll<HTMLInputElement>('input[type="number"]');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    const [capacity, percent] = dialog.querySelectorAll<HTMLInputElement>('input[type="number"]');
     expect(capacity.value).toBe("1000000");
     expect(capacity.min).toBe("1");
     expect(capacity.step).toBe("1");
@@ -88,7 +89,7 @@ it("retains empty numeric drafts and native token/percentage constraints in the 
     expect(percent.validity.rangeOverflow).toBe(true);
     expect(capacity.value).toBe("");
     // Cancel drops the retained draft, so the next test opens an empty form.
-    const cancel = [...container.querySelectorAll("button")].find(
+    const cancel = [...dialog.querySelectorAll("button")].find(
       (node) => node.textContent === "Cancel",
     )!;
     await act(async () => cancel.click());
@@ -106,7 +107,9 @@ it("shows a workspace under its group but saves only the workspace's own name", 
   document.body.append(container);
   const root = createRoot(container);
   const pick = async (label: string, text: string) => {
-    const trigger = container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!;
+    const trigger = document.querySelector<HTMLButtonElement>(
+      `[role="dialog"] button[aria-label^="${label}"]`,
+    )!;
     await act(async () => trigger.click());
     const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((node) =>
       node.textContent?.includes(text),
@@ -122,8 +125,8 @@ it("shows a workspace under its group but saves only the workspace's own name", 
     await pick("Scope", "Workspace");
     await pick("Budget target", "Team / Shop");
     await act(async () => {
-      container
-        .querySelector("form")!
+      document
+        .querySelector('[role="dialog"] form')!
         .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(readings.saved).toMatchObject([{ scope: "workspace", target: "shop", label: "Shop" }]);
@@ -234,9 +237,9 @@ it("lists blocking limits as short bullets in the budget help popover", async ()
     await act(async () => help.click());
     const bullets = Array.from(document.querySelectorAll("li"), (item) => item.textContent);
     expect(bullets).toContain("Running turns can exceed a budget.");
-    expect(bullets).toContain(
-      "If usage cannot be verified, a blocking rule warns and still sends the message.",
-    );
+    expect(
+      document.body.textContent?.match(/a blocking rule (?:then )?warns and still sends/g),
+    ).toHaveLength(1);
     expect(document.body.textContent).not.toContain("Token budgets include input");
   } finally {
     await act(async () => root.unmount());

@@ -88,22 +88,24 @@ export function BrowserProfileSignInDialog({
         </ModalActions>
       }
     >
-      {signInId ? (
-        <Text>
-          {t(
-            "Sign in to your sites in the browser window. Keep it open, then return here to save the profile.",
-          )}
-        </Text>
-      ) : (
-        <TextField
-          label={t("Profile name")}
-          value={profileName}
-          maxLength={60}
-          disabled={busy}
-          onChange={(event) => setProfileName(event.currentTarget.value)}
-        />
-      )}
-      {problem && <InlineError>{problem}</InlineError>}
+      <div className="grid gap-3">
+        {signInId ? (
+          <Text as="p" size="secondary" tone="secondary" leading="normal">
+            {t(
+              "Sign in to your sites in the browser window. Keep it open, then return here to save the profile.",
+            )}
+          </Text>
+        ) : (
+          <TextField
+            label={t("Profile name")}
+            value={profileName}
+            maxLength={60}
+            disabled={busy}
+            onChange={(event) => setProfileName(event.currentTarget.value)}
+          />
+        )}
+        {problem && <InlineError>{problem}</InlineError>}
+      </div>
     </Modal>
   );
 }

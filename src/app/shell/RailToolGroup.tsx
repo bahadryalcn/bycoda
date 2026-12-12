@@ -87,7 +87,7 @@ export function RailToolGroup({
           <span className="relative inline-flex">
             {tool.icon}
             {tool.dot ? (
-              <StatusDot label={tool.dot} aria-hidden className="absolute end-1 top-1" />
+              <StatusDot label={tool.dot} aria-hidden className="absolute -end-0.5 -top-0.5" />
             ) : null}
           </span>
         </Button>

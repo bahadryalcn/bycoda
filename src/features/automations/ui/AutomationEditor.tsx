@@ -2,7 +2,7 @@ import { useId, type FormEvent } from "react";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { ModalActions } from "../../../shared/ui/Modal";
+import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Select } from "../../../shared/ui/Select";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { TargetChips } from "../../../shared/ui/TargetChips";
@@ -10,8 +10,10 @@ import { TextField } from "../../../shared/ui/TextField";
 import { Play, Trash2 } from "../../../shared/ui/icons";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
+import { prettyParent } from "../../../shared/lib/paths";
 import { isProjectLockedIn } from "../../group-lock/public/lockState";
 import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
+import { useProjectOptionAppearance } from "../../projects/public/ProjectOptionIcon";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
 import { looksLikeProject, type RecentProject } from "../../projects/public/recents";
 import { AccessPicker } from "../../sessions/public/AccessPicker";
@@ -121,6 +123,7 @@ export function AutomationEditor({
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const lock = useLockSnapshot();
   const projectLabels = useProjectLabels();
+  const projectAppearance = useProjectOptionAppearance();
   const routingHost = useAutomationRoutingHost(draft.runInBackground ? machine?.id : undefined);
   const capabilities = useHostCapabilities(machine);
   const saved = Boolean(draft.id);
@@ -142,11 +145,16 @@ export function AutomationEditor({
           usableOn(entry.path, targetId) &&
           entries.findIndex((other) => other.path === entry.path) === index,
       )
-      .map((entry) => ({
-        value: entry.path,
-        label: projectDisplayNameFrom(entry.path, projectLabels),
-        keywords: entry.path,
-      })),
+      .map((entry) => {
+        const title = projectDisplayNameFrom(entry.path, projectLabels);
+        return {
+          value: entry.path,
+          label: title,
+          icon: projectAppearance.iconOf(entry.path, title),
+          meta: prettyParent(entry.path),
+          keywords: entry.path,
+        };
+      }),
   ];
   const projectLocked = saved && background;
   const update = <K extends keyof AutomationDraft>(key: K, value: AutomationDraft[K]) =>
@@ -186,7 +194,7 @@ export function AutomationEditor({
               : undefined;
   const canSubmit = valid && !saving && (!saved || dirty);
 
-  return (
+  const form = (
     <form
       id={formId}
       className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -494,18 +502,32 @@ export function AutomationEditor({
               {t("Run now")}
             </Button>
           ) : null}
-          <Button
-            type="submit"
-            form={formId}
-            variant="primary"
-            disabled={!canSubmit}
-            aria-describedby={!valid && reason ? reasonId : undefined}
-            loading={saving}
-          >
-            {saved ? t("Save") : t("Create")}
-          </Button>
+          {!saved || dirty || saving ? (
+            <Button
+              type="submit"
+              form={formId}
+              variant="primary"
+              disabled={!canSubmit}
+              aria-describedby={!valid && reason ? reasonId : undefined}
+              loading={saving}
+            >
+              {saved ? t("Save") : t("Create")}
+            </Button>
+          ) : null}
         </ModalActions>
       </div>
     </form>
+  );
+  if (saved) return form;
+  return (
+    <Modal
+      title={t("New automation")}
+      size="lg"
+      scroll="none"
+      closeDisabled={saving}
+      onClose={onClose}
+    >
+      {form}
+    </Modal>
   );
 }

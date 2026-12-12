@@ -78,6 +78,7 @@ import {
   antigravityUserInputQuestion,
   antigravityUserInputResponse,
   asRecord,
+  antigravityAutoCompactWindow,
   autoPermissionOption,
   eventsFromAcpUpdate,
   extractModelConfigId,
@@ -149,6 +150,7 @@ type Live = {
   acp: AcpClient;
   acpSessionId: string;
   cwd: string;
+  accountId: string;
   modelConfigId: string;
   configOptions: SessionConfigOption[];
   /** Mode ids the session offered; which permission modes exist differs by server build. */
@@ -157,6 +159,8 @@ type Live = {
   agyCli: boolean;
   /** Spawned with `--dangerously-skip-permissions`; a turn that wants otherwise recycles. */
   skipPermissions: boolean;
+  /** Auto-compact threshold the `agy acp` child was launched with; a turn that wants another recycles. */
+  autoCompactWindow?: number;
   /** True when the ACP server version (>= 1.5.0) steers a running turn via `session/prompt`. */
   steersWithPrompt: boolean;
   /** True when the ACP server accepted `_meta.antigravity.systemPrompt.append` at session setup. */
@@ -192,6 +196,7 @@ type Live = {
 type Resume = {
   acpSessionId: string;
   cwd: string;
+  accountId: string;
 };
 
 // Bound startup and control requests; a prompt may legitimately run much longer.
@@ -326,7 +331,13 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
         if (cancelled()) return;
         // `agy acp` sets full access at launch: a turn that changes it resumes on a new process.
         const current = liveByThread.get(input.sessionId);
-        if (current?.agyCli && current.skipPermissions !== agySkipsPermissions(input))
+        if (current && current.accountId !== (input.providerAccountId ?? "default"))
+          current.stale = true;
+        if (
+          current?.agyCli &&
+          (current.skipPermissions !== agySkipsPermissions(input) ||
+            current.autoCompactWindow !== antigravityAutoCompactWindow(input.modelSettings))
+        )
           current.stale = true;
         let live: Live;
         try {
@@ -598,10 +609,15 @@ export async function forgetAntigravitySession(
   retireProviderEpochs([cancelEpoch, sessionEpoch], turnsByThread, sessionId, lifecycleByThread);
 }
 
-export function bindAntigravitySession(threadId: string, acpSessionId: string, cwd: string): void {
+export function bindAntigravitySession(
+  threadId: string,
+  acpSessionId: string,
+  cwd: string,
+  accountId = "default",
+): void {
   const sessionId = acpSessionId.trim();
   if (!threadId || !sessionId || !cwd.trim()) return;
-  resumeByThread.set(threadId, { acpSessionId: sessionId, cwd });
+  resumeByThread.set(threadId, { acpSessionId: sessionId, cwd, accountId });
 }
 
 function cancelPendingQuestions(live: Live): void {
@@ -737,8 +753,11 @@ async function startLive(
   assertProviderOperation(input.operationContext);
 
   const resume = resumeByThread.get(input.sessionId);
-  const canLoad = resume != null && resume.cwd === input.cwd;
-  if (resume && resume.cwd !== input.cwd) {
+  const canLoad =
+    resume != null &&
+    resume.cwd === input.cwd &&
+    resume.accountId === (input.providerAccountId ?? "default");
+  if (resume && !canLoad) {
     resumeByThread.delete(input.sessionId);
   }
 
@@ -756,6 +775,9 @@ async function startLive(
     const { path, args } = await resolveAntigravityBinary();
     const agyCli = args[0] === "acp";
     const skipPermissions = agyCli && agySkipsPermissions(input);
+    const autoCompactWindow = agyCli
+      ? antigravityAutoCompactWindow(input.modelSettings)
+      : undefined;
     if (retired()) throw new Error("Antigravity session stopped during startup");
     const handlers: AcpHandlers = {};
     const acp = new AcpClient(handle, handlers, {
@@ -834,12 +856,17 @@ async function startLive(
       path,
       skipPermissions ? [...args, "--dangerously-skip-permissions"] : args,
       antigravitySpawnCwd(path, input.cwd),
-      undefined,
+      input.providerAccountId
+        ? { provider: "antigravity", id: input.providerAccountId }
+        : undefined,
       "antigravity",
       undefined,
       undefined,
       undefined,
       input.nativeOutputSessionId,
+      undefined,
+      undefined,
+      autoCompactWindow,
     );
     if (retired()) throw new Error("Antigravity session stopped during startup");
     const startupAcp = await acpTurnWriter(
@@ -944,11 +971,13 @@ async function startLive(
       acp,
       acpSessionId,
       cwd: input.cwd,
+      accountId: input.providerAccountId ?? "default",
       modelConfigId: extractModelConfigId(configOptions),
       configOptions,
       modeIds: offeredModeIds(setup),
       agyCli,
       skipPermissions,
+      autoCompactWindow,
       steersWithPrompt: antigravitySteersWithPrompt(initResult),
       nativeSystemPrompt: Boolean(supportsSystemPromptAppend && input.launchInstructions?.trim()),
       launchInstructions: input.launchInstructions,
@@ -973,6 +1002,7 @@ async function startLive(
     resumeByThread.set(input.sessionId, {
       acpSessionId,
       cwd: input.cwd,
+      accountId: input.providerAccountId ?? "default",
     });
     // Registration ends before the first listener callback: a cancel reentered
     // from onEvent must take the live path, never abortPendingSetup — closing

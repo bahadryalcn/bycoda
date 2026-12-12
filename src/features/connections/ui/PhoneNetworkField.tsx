@@ -1,6 +1,6 @@
 import { t } from "../../../shared/i18n";
-import { Field } from "../../../shared/ui/Field";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
+import { Text } from "../../../shared/ui/Text";
 import { publicPhoneEndpoint } from "../model/publicPhoneAccess";
 import type { PhonePairingMode } from "../model/phonePairingTypes";
 import type { RemoteMachine } from "../model/protocol";
@@ -26,36 +26,35 @@ export function PhoneNetworkField({
   const { overview } = useTunnelSession(machine, true);
   // The selected choice stays listed while its tunnel goes away, so the group never loses its value.
   const publicOption = publicPhoneEndpoint(overview) !== undefined || mode === "public";
+  const description = qr
+    ? undefined
+    : mode === "lan"
+      ? t("Your phone and this computer must be on the same Wi-Fi or local network.")
+      : mode === "tailscale"
+        ? t(
+            "Only devices signed in to the same Tailscale network can connect. This computer is never reachable from the public internet.",
+          )
+        : t(
+            "Your phone connects through this computer's public tunnel. Anyone on the internet can reach that address.",
+          );
   return (
-    <Field
-      label={t("Phone network")}
-      description={
-        qr
-          ? undefined
-          : mode === "lan"
-            ? t("Your phone and this computer must be on the same Wi-Fi or local network.")
-            : mode === "tailscale"
-              ? t(
-                  "Only devices signed in to the same Tailscale network can connect. This computer is never reachable from the public internet.",
-                )
-              : t(
-                  "Your phone connects through this computer's public tunnel. Anyone on the internet can reach that address.",
-                )
-      }
-    >
-      <div className="flex">
-        <RadioGroup
-          variant="inline"
-          label={t("Phone network")}
-          value={mode}
-          options={[
-            { value: "lan", label: t("Same Wi-Fi") },
-            { value: "tailscale", label: t("Tailscale (private)") },
-            ...(publicOption ? [{ value: "public", label: t("Public internet") }] : []),
-          ]}
-          onValueChange={(value) => onMode?.(value as PhonePairingMode)}
-        />
-      </div>
-    </Field>
+    <div className="phone-network-field">
+      <RadioGroup
+        compact
+        label={t("Phone network")}
+        value={mode}
+        options={[
+          { value: "lan", label: t("Same Wi-Fi") },
+          { value: "tailscale", label: t("Tailscale (private)") },
+          ...(publicOption ? [{ value: "public", label: t("Public internet") }] : []),
+        ]}
+        onValueChange={(value) => onMode?.(value as PhonePairingMode)}
+      />
+      {description ? (
+        <Text as="p" size="caption" tone="muted">
+          {description}
+        </Text>
+      ) : null}
+    </div>
   );
 }

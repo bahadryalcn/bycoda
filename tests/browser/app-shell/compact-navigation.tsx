@@ -9,6 +9,7 @@ import { TitleBar } from "../../../src/app/shell/TitleBar";
 import {
   setTitleBarOverflowMenu,
   useTitleBarActionsSlot,
+  useTitleBarNotificationsSlot,
 } from "../../../src/app/shell/TitleBarActionsSlot";
 import { ProjectQuickActions } from "../../../src/features/projects/public/ProjectQuickActions";
 import { BelowWindowChrome } from "../../../src/app/shell/WindowControls";
@@ -152,7 +153,7 @@ const notificationFixture = new URLSearchParams(location.search).has("notificati
 const notificationCount = Number(new URLSearchParams(location.search).get("notificationCount"));
 const lastSessionsHeader = new URLSearchParams(location.search).has("lastSessionsHeader");
 const projectHeader = new URLSearchParams(location.search).has("projectHeader");
-const titleBar = new URLSearchParams(location.search).has("titleBar");
+const titleBar = new URLSearchParams(location.search).has("titleBar") || notificationFixture;
 const chatActions = new URLSearchParams(location.search).has("chatActions");
 // ?statusBand mounts the workspace footer: its tenants land in the title bar and beside the
 // navigation. ?statusBand=limit puts one provider at a warning and one at its limit.
@@ -242,7 +243,7 @@ function WindowFrame({
         onCloseMany={() => onPick("Close tabs")}
         onReorder={() => onPick("Reorder tabs")}
         layout={
-          statusBand != null
+          statusBand != null || notificationFixture
             ? { current: null, canArrange: true, onArrange: onPick, onSplit: onPick }
             : undefined
         }
@@ -334,6 +335,7 @@ function Fixture() {
   );
   const [view, setView] = useState("workspace");
   const [notificationTarget, setNotificationTarget] = useState<HTMLSpanElement | null>(null);
+  const titleBarNotificationsSlot = useTitleBarNotificationsSlot();
   const [extraNotification, setExtraNotification] = useState(false);
   const openSearch = () => {
     setRequest(undefined);
@@ -389,6 +391,11 @@ function Fixture() {
               : undefined
           }
           onOpenFile={async () => {}}
+          onOpenRepository={
+            new URLSearchParams(location.search).has("gitCompact")
+              ? (request) => setSelected(`${request.type} ${request.cwd}`)
+              : undefined
+          }
           tab={tab}
           onTabChange={setTab}
           filesSearchOpen={false}
@@ -422,7 +429,7 @@ function Fixture() {
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-(--ui-surface)">
           {notificationFixture ? (
             <ApprovalToasts
-              triggerTarget={notificationTarget}
+              triggerTarget={titleBarNotificationsSlot ?? notificationTarget}
               notices={(extraNotification
                 ? [...history, { ...history[0], id: "extra-notification" }]
                 : notificationCount > 0

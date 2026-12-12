@@ -33,7 +33,7 @@ import {
 import type { HarnessId } from "../../sessions";
 import type { RepositoryReviewRequest } from "../model/workspaceRepositories";
 import { loadTabGroupLabels, resolveTabGroupLabel } from "../../workspace/model/tabGroups";
-import { isEqualOrInside, projectKey } from "../../../shared/lib/paths";
+import { displayPath, isEqualOrInside, projectKey } from "../../../shared/lib/paths";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { loadRepositorySelection, saveRepositorySelection } from "../model/repositorySelection";
 import { subscribeProjectPathsChanged } from "../../projects/public/recents";
@@ -298,18 +298,16 @@ export function WorkspaceSourceControl({
     ? allSections.map((path, index) => {
         const cachedIndex = peekDiffIndex(path);
         const stats = observedStats[index];
-        const changes = cachedIndex
-          ? cachedIndex.files.length + (cachedIndex.conflicts?.length ?? 0)
-          : stats
-            ? stats.files
-            : 0;
+        const changes =
+          stats?.files ??
+          (cachedIndex ? cachedIndex.files.length + (cachedIndex.conflicts?.length ?? 0) : 0);
         const ahead = cachedIndex?.upstream ? cachedIndex.ahead : 0;
         const behind = cachedIndex?.upstream ? cachedIndex.behind : 0;
         const isPrimaryRoot =
           (checkouts && same(path, activeCheckout)) || (singleRepository && same(path, cwd));
         return {
           path,
-          label: name(path),
+          label: isPrimaryRoot ? projectLabel : name(path),
           branch: cachedIndex?.branch ?? undefined,
           changes,
           ahead,
@@ -320,6 +318,16 @@ export function WorkspaceSourceControl({
       })
     : [];
 
+  // Two workspace folders can share a basename (e.g. api/dto and web/dto).
+  const labels = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { label } of repoItems) {
+    if (labels.has(label)) duplicates.add(label);
+    labels.add(label);
+  }
+  for (const item of repoItems) {
+    if (duplicates.has(item.label)) item.label = displayPath(item.path, cwd);
+  }
   const usePopoverPicker = repoItems.length > INLINE_REPOSITORY_LIMIT;
   const activeIndex = repoItems.findIndex((item) => same(item.path, activeRepo));
   const activeItem = activeIndex >= 0 ? repoItems[activeIndex] : undefined;

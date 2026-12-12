@@ -671,28 +671,25 @@ export async function queryUsageLedger(
             .prepare(`
       WITH selected AS (
         ${ATTRIBUTED_EVENTS} WHERE ${window}
-      ), ranked AS (
-        SELECT *, ROW_NUMBER() OVER (
-          PARTITION BY provider, account_id, session_id ORDER BY timestamp_ms DESC, event_key
-        ) AS latest FROM selected ${sessionFilter}
-      ), summarized AS (
+      ), grouped AS (
         SELECT provider, account_id, session_id,
-          MAX(CASE WHEN latest = 1 THEN parent_session_id END) AS parentSessionId,
-          MAX(CASE WHEN latest = 1 THEN subagent_label END) AS subagentLabel,
-          MAX(CASE WHEN latest = 1 THEN title END) AS title,
-          MAX(CASE WHEN latest = 1 THEN project END) AS project,
-          MAX(CASE WHEN latest = 1 THEN account_label END) AS account_label,
-          MAX(CASE WHEN latest = 1 THEN account_kind END) AS account_kind,
-          MAX(CASE WHEN latest = 1 THEN actor_kind END) AS actor_kind,
-          MAX(CASE WHEN latest = 1 THEN model END) AS model,
+          -- Newest event first, breaking timestamp ties by ascending event key.
+          -- Sorting the fixed-width inverted timestamp keeps only one key per group.
+          substr(MIN(printf('%019d', 9223372036854775807 - timestamp_ms) || event_key), 20) AS latest_key,
           MIN(timestamp_ms) AS startedAt, MAX(timestamp_ms) AS lastActivityAt,
           COUNT(CASE WHEN source = 'host_turn' AND duration_ms IS NOT NULL THEN 1 END) AS timedTurns,
           ${AGGREGATES}
-        FROM ranked GROUP BY provider, account_id, session_id
+        FROM selected ${sessionFilter} GROUP BY provider, account_id, session_id
+        ORDER BY lastActivityAt DESC, provider, account_id, session_id LIMIT ?
+      ), summarized AS (
+        SELECT grouped.*, latest.parent_session_id AS parentSessionId,
+          latest.subagent_label AS subagentLabel, latest.title, latest.project,
+          latest.account_label, latest.account_kind, latest.actor_kind, latest.model
+        FROM grouped JOIN (${ATTRIBUTED_EVENTS}) latest ON latest.event_key = grouped.latest_key
       )
       SELECT session_id AS sessionId, parentSessionId, subagentLabel, title,
         startedAt, lastActivityAt, timedTurns, ${METRICS}
-      FROM summarized ORDER BY lastActivityAt DESC, provider, accountId, sessionId LIMIT ?
+      FROM summarized ORDER BY lastActivityAt DESC, provider, accountId, sessionId
     `)
             .all(...bindings, USAGE_LEDGER_MAX_SESSIONS + 1)) as UsageLedgerSessionRow[]);
     const meta = await db

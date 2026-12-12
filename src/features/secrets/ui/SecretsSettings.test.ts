@@ -127,7 +127,9 @@ it("shows loading while the first local Host inventory is being discovered", asy
   await act(async () => {
     vi.advanceTimersByTime(LOADING_DELAY_MS);
   });
-  expect(container.textContent).toContain("Loading…");
+  expect(container.querySelector('[role="status"]')?.getAttribute("aria-label")).toContain(
+    "Loading…",
+  );
   expect(container.textContent).not.toContain("Could not load");
 });
 
@@ -374,6 +376,24 @@ it("shows a compact date, the purpose as one muted line and an icon-only Remove"
   const saved = container.querySelector(".sr-only")!;
   expect(saved.textContent).toMatch(/^Saved /);
   expect(saved.nextElementSibling?.textContent).not.toContain("Saved");
+});
+
+it("wraps a long purpose in full inside the label column instead of truncating it", async () => {
+  const purpose =
+    "Clinic production stack'lerini Dokploy'da kurmak için API anahtarı. http://100.106.53.9:3000 > Settings > Profile > API/CLI bölümünden oluşturup buraya yapıştır. Sohbete yazma.";
+  const api = client();
+  vi.mocked(api.list).mockResolvedValue({ secrets: [{ ...metadata, purpose }] });
+  mocks.client.mockReturnValue(api);
+  await render();
+  const note = [...container.querySelectorAll<HTMLElement>("span")].find(
+    (node) => node.children.length === 0 && node.textContent === purpose,
+  )!;
+  expect(note).toBeDefined();
+  // The note sits in the row label column, so it can never run under the date and Remove button.
+  expect(note.closest(".settings-row-label")).not.toBeNull();
+  expect(note.closest(".settings-row-control")).toBeNull();
+  // Truncation (`white-space: nowrap`) would clip the sentence; wrapping keeps all of it readable.
+  expect(note.hasAttribute("data-truncate")).toBe(false);
 });
 
 it("filters by project or secret, opens matches, and clears back to the full list", async () => {

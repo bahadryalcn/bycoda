@@ -192,7 +192,7 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
       />
       {previousSource ? (
         <Switch
-          compact
+          labelPosition="start"
           label={t("Change the open scene instead of starting a new one")}
           checked={revise}
           onCheckedChange={setRevise}
@@ -259,7 +259,7 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
               ) : null}
               {canAttachTextPromptImage(choice.harness) ? (
                 <Switch
-                  compact
+                  labelPosition="start"
                   label={t("Auto-verify visual")}
                   checked={autoRefine}
                   onCheckedChange={setAutoRefine}

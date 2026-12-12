@@ -8,7 +8,7 @@ import { formatDate, formatNumber, t, useLocale } from "../../../shared/i18n";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { Heading } from "../../../shared/ui/Heading";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Select } from "../../../shared/ui/Select";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
@@ -16,7 +16,6 @@ import { SortableDataTable } from "../../../shared/ui/SortableDataTable";
 import {
   accountDisplayLabel,
   providerAccountColorValue,
-  sharedCliAccount,
   type ProviderAccount,
 } from "../../providers/public/providerAccounts";
 import { useRateLimitHistory } from "../../providers/public/rateLimitHistory";
@@ -33,9 +32,7 @@ import { useUsageChartKind } from "../model/usageChartKinds";
 import { UsageProviderIdentity, usageProviderLabel } from "./UsageProviderIdentity";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 
-type HistoryAccount =
-  | ProviderAccount
-  | (Omit<ProviderAccount, "provider"> & { provider: "antigravity" });
+type HistoryAccount = ProviderAccount | import("./UsagePage").ExtraQuota;
 const accountKey = (account: HistoryAccount) => `${account.provider}:${account.id}`;
 const KINDS: readonly RateLimitWindowKind[] = ["session", "weekly", "monthly"];
 const THREE_DAYS = 3 * 86_400_000;
@@ -57,6 +54,7 @@ const exactPercent = (value: number) =>
   `${formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 
 export function QuotaHistory({
+  extra = [],
   window,
   filters,
   accounts,
@@ -64,6 +62,7 @@ export function QuotaHistory({
   window: UsageWindow;
   filters: UsageFilters;
   accounts: ProviderAccount[];
+  extra?: readonly import("./UsagePage").ExtraQuota[];
 }) {
   useLocale();
   const { samples: history, state: historyState } = useRateLimitHistory();
@@ -73,22 +72,14 @@ export function QuotaHistory({
   const [chartKind, setChartKind] = useUsageChartKind("quotaHistory");
   // The shared Disclosure keeps closed bodies mounted, so the table is only built while open.
   const [tableOpen, setTableOpen] = useState(false);
-  const antigravity = { ...sharedCliAccount("antigravity"), provider: "antigravity" as const };
-  const historyAccounts: HistoryAccount[] = history.some(
-    (sample) => sample.account === accountKey(antigravity),
-  )
-    ? [...accounts, antigravity]
-    : accounts;
-  const knownAccounts = historyAccounts.filter(
+  // Pi borrows external quotas and the Host deliberately does not record those a second time.
+  const knownAccounts = [...accounts, ...extra.filter((a) => a.source === "opencode")].filter(
     (a) =>
       (!filters.provider.length || filters.provider.includes(a.provider)) &&
       (!filters.account.length || filters.account.includes(`${a.provider}:${a.id}`)),
   );
   const accountLabel = (account: HistoryAccount) => {
-    const name =
-      account.provider === "antigravity"
-        ? account.label || t("Default account")
-        : accountDisplayLabel(account, accounts);
+    const name = "source" in account ? account.label : accountDisplayLabel(account, accounts);
     return `${usageProviderLabel(account.provider)} · ${name}`;
   };
   // Samples are used-based; the remaining toggle only changes what is shown.
@@ -138,7 +129,7 @@ export function QuotaHistory({
     >
       <div className="usage-section-heading">
         <div className="flex items-center gap-2">
-          <Heading size="item" level={2}>
+          <Heading size="section" level={2}>
             {t("Limit history")}
           </Heading>
           <InfoPopover label={t("About limit history")}>
@@ -158,30 +149,34 @@ export function QuotaHistory({
               { value: "line", label: t("Line") },
             ]}
           />
-          <SearchableSelect
-            hideLabel
-            label={t("Account")}
-            value={key}
-            onChange={setAccount}
-            options={[
-              { value: "", label: t("All accounts") },
-              ...knownAccounts.map((a) => ({
-                value: accountKey(a),
-                label: accountLabel(a),
-                icon: <HarnessIcon harness={a.provider} size="sm" />,
-              })),
-            ]}
-          />
-          <Select
-            hideLabel
-            label={t("Limit window")}
-            value={kind}
-            onValueChange={setKind}
-            options={kindOptions.map((k) => ({
-              value: k,
-              label: rateLimitWindowNameWith(k, t),
-            }))}
-          />
+          {knownAccounts.length > 1 ? (
+            <SearchableSelect
+              hideLabel
+              label={t("Account")}
+              value={key}
+              onChange={setAccount}
+              options={[
+                { value: "", label: t("All accounts") },
+                ...knownAccounts.map((a) => ({
+                  value: accountKey(a),
+                  label: accountLabel(a),
+                  icon: <HarnessIcon harness={a.provider} size="sm" />,
+                })),
+              ]}
+            />
+          ) : null}
+          {kindOptions.length > 1 ? (
+            <Select
+              hideLabel
+              label={t("Limit window")}
+              value={kind}
+              onValueChange={setKind}
+              options={kindOptions.map((k) => ({
+                value: k,
+                label: rateLimitWindowNameWith(k, t),
+              }))}
+            />
+          ) : null}
         </div>
       </div>
       <Text as="div" size="caption" tone="inherit" leading="inherit" className="usage-quota-legend">
@@ -353,9 +348,7 @@ export function QuotaHistory({
           </Disclosure>
         </>
       ) : historyState === "loading" ? (
-        <LoadingText size="caption" tone="muted">
-          {t("Loading…")}
-        </LoadingText>
+        <Skeleton label={t("Loading…")} lines={3} />
       ) : historyState === "unavailable" || historyState === "error" ? (
         <FailureState
           size="inline"

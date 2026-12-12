@@ -18,7 +18,9 @@ import { backgroundMachineFor } from "../../automations/public/hostMachines";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import type { RemoteMachine } from "../../connections/public/protocol";
+import { prettyParent } from "../../../shared/lib/paths";
 import { useModelRouting } from "../../model-routing/public/choice";
+import { useProjectOptionAppearance } from "../../projects/public/ProjectOptionIcon";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
 import { looksLikeProject, type RecentProject } from "../../projects/public/recents";
 import { AccessPicker } from "../../sessions/public/AccessPicker";
@@ -106,6 +108,7 @@ export function WorkComposer({
 }) {
   useLocale();
   const projectLabels = useProjectLabels();
+  const projectAppearance = useProjectOptionAppearance();
   const format = useFormat();
   const formId = useId();
   const reasonId = useId();
@@ -364,11 +367,16 @@ export function WorkComposer({
                       .map(projectLabel)
                       .join(" · ")
                   : undefined,
-                options: projectChoices(recents, { include: draft.cwd }).map((entry) => ({
-                  value: entry.path,
-                  label: projectDisplayNameFrom(entry.path, projectLabels),
-                  keywords: entry.path,
-                })),
+                options: projectChoices(recents, { include: draft.cwd }).map((entry) => {
+                  const title = projectLabel(entry.path);
+                  return {
+                    value: entry.path,
+                    label: title,
+                    icon: projectAppearance.iconOf(entry.path, title),
+                    meta: prettyParent(entry.path),
+                    keywords: entry.path,
+                  };
+                }),
                 onChange: isEdit
                   ? undefined
                   : (cwd) =>
@@ -462,11 +470,16 @@ export function WorkComposer({
                 <WorkComposerProjects
                   projects={planCwds}
                   options={projectChoices(recents, { exclude: [draft.cwd, ...planCwds] }).map(
-                    (entry) => ({
-                      value: entry.path,
-                      label: projectLabel(entry.path),
-                      keywords: entry.path,
-                    }),
+                    (entry) => {
+                      const title = projectLabel(entry.path);
+                      return {
+                        value: entry.path,
+                        label: title,
+                        icon: projectAppearance.iconOf(entry.path, title),
+                        meta: prettyParent(entry.path),
+                        keywords: entry.path,
+                      };
+                    },
                   )}
                   labelFor={projectLabel}
                   disabled={saving || !looksLikeProject(draft.cwd)}

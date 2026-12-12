@@ -5,7 +5,7 @@ import { isInboxProviderEnabled, useExperimentalFeatures } from "../../model/exp
 import { INBOX_PROVIDERS, inboxProviderMark } from "../InboxSettings";
 import { JiraSettings } from "../JiraSettings";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
-import { Group, RevealedSetting } from "../../../../shared/ui/settings";
+import { Group, LayerEditorHeadings, RevealedSetting } from "../../../../shared/ui/settings";
 import { DiscordSettings } from "./DiscordSettings";
 import { EmailAccountsSettings } from "./EmailAccountsSettings";
 import { ServiceRow } from "./ServiceRow";
@@ -85,7 +85,8 @@ const integrationFor = (integrations: readonly Integration[], id: string | null)
 /**
  * Every enabled service at once, each as one row with its connection state; a row opens its
  * settings in place, one at a time. Opened rows stay mounted so their drafts survive closing and
- * opening another row. A Settings search or link that names a service opens that row.
+ * opening another row. A Settings search or link that names a service opens that row; otherwise
+ * the topmost row starts open.
  */
 export function IntegrationsPage() {
   useLocale();
@@ -93,8 +94,13 @@ export function IntegrationsPage() {
   const integrations = enabledIntegrations();
   const revealed = useContext(RevealedSetting);
   const { summaries, refresh } = useServiceSummaries();
-  const [selection, setSelection] = useState(() => {
-    const initial = integrationFor(integrations, revealed) ?? null;
+  const [selection, setSelection] = useState<{
+    open: string | null;
+    revealed: string | null;
+    visited: Set<string>;
+  }>(() => {
+    const initial: string | null =
+      integrationFor(integrations, revealed) ?? integrations[0]?.id ?? null;
     return { open: initial, revealed, visited: new Set(initial ? [initial] : []) };
   });
   let open = selection.open;
@@ -151,9 +157,11 @@ export function IntegrationsPage() {
                     }}
                   >
                     {visited.has(item.id) ? (
-                      <Group layout="full" variant="open" id={item.id} title={null}>
-                        {item.render(open === item.id)}
-                      </Group>
+                      <LayerEditorHeadings.Provider value={true}>
+                        <Group layout="full" variant="open" id={item.id} title={null}>
+                          {item.render(open === item.id)}
+                        </Group>
+                      </LayerEditorHeadings.Provider>
                     ) : null}
                   </ServiceRow>
                 </li>

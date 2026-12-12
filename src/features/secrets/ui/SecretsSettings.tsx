@@ -9,7 +9,7 @@ import { RefreshCw, Trash2 } from "../../../shared/ui/icons";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
-import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
+import { Tooltip } from "../../../shared/ui/Tooltip";
 import {
   SettingsHostFailure,
   SettingsHostNotice,
@@ -89,6 +89,8 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
   }, [state, lock, machine, removedRefs]);
   const searching = query.trim() !== "";
   const shown = useMemo(() => filterSecretGroups(groups, query), [groups, query]);
+  const totalSecrets = groups.reduce((count, group) => count + group.secrets.length, 0);
+  const searchable = groups.length > 1 || totalSecrets >= 4 || searching;
   const many = shown.length > MANY_PROJECTS;
   // A search opens every match; otherwise a short list is open and a long one starts collapsed.
   const isOpen = (projectId: string) => openChoices.get(projectId) ?? (searching || !many);
@@ -162,18 +164,20 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
         )
       ) : (
         <>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <div className="min-w-0 flex-1 basis-56">
-              <SearchInput
-                appearance="field"
-                aria-label={t("Search secrets or projects")}
-                placeholder={t("Search secrets or projects")}
-                value={query}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(event) => changeQuery(event.target.value)}
-              />
-            </div>
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+            {searchable ? (
+              <div className="min-w-0 flex-1 basis-56">
+                <SearchInput
+                  appearance="field"
+                  aria-label={t("Search secrets or projects")}
+                  placeholder={t("Search secrets or projects")}
+                  value={query}
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => changeQuery(event.target.value)}
+                />
+              </div>
+            ) : null}
             {many ? (
               <Button
                 size="sm"
@@ -198,7 +202,13 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
             </Button>
           </div>
           {shown.length === 0 ? (
-            <EmptyState size="inline" kind="empty" description={t("No results")} />
+            <EmptyState
+              size="inline"
+              kind="filtered"
+              description={t("No results")}
+              resetLabel={t("Clear search")}
+              onReset={() => changeQuery("")}
+            />
           ) : null}
           {shown.map((group) => (
             <Disclosure
@@ -240,12 +250,11 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
                               <StatusText tone="needs-you">{t("Expired")}</StatusText>
                             ) : null}
                           </span>
+                          {/* Agent-written purposes can be long (URLs, sentences): wrap, never clip. */}
                           {note ? (
-                            <OverflowTooltip label={note} side="bottom" align="start">
-                              <Text as="span" size="caption" tone="muted" truncate>
-                                {note}
-                              </Text>
-                            </OverflowTooltip>
+                            <Text as="span" size="caption" tone="muted" leading="normal">
+                              {note}
+                            </Text>
                           ) : null}
                         </span>
                       }

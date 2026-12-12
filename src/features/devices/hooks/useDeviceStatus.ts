@@ -10,6 +10,7 @@ export function useDeviceStatus(
   visible: boolean,
   setStatus: (value: DeviceHostStatus | undefined) => void,
   listFailed = false,
+  requestId?: string,
 ) {
   const [reload, setReload] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -49,6 +50,6 @@ export function useDeviceStatus(
     return () => {
       current = false;
     };
-  }, [api, visible, setStatus, reload, attempt]);
+  }, [api, visible, setStatus, reload, attempt, requestId]);
   return { reload, visibleError, loading, clearFailure: () => setFailure(undefined) };
 }

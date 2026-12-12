@@ -1641,7 +1641,10 @@ for (const { theme, width } of themeByWidth([390, 1280])) {
     await recorder.click();
     await page.keyboard.press("Control+Alt+q");
     await expect(recorder).toContainText("Q");
-    await expect(page.getByText("Modified", { exact: true })).toBeVisible();
+    // The reset action marks a changed binding; the default sits in the row's info.
+    await expect(
+      page.getByRole("button", { name: "Reset App: Open Inbox shortcut", exact: true }),
+    ).toBeVisible();
     await expect(page.getByText(/^Default:/)).toBeVisible();
     const feedback = page
       .locator(".settings-row")
@@ -1686,11 +1689,8 @@ for (const { theme, width } of themeByWidth([390, 1280])) {
     await recorder.click();
     await page.keyboard.press("Delete");
     await expect(recorder).toContainText("Disabled");
-    await page.getByRole("button", { name: "Filters", exact: true }).click();
-    const filters = page.getByRole("dialog", { name: "Filters", exact: true });
-    await filters.getByRole("button", { name: "Status: All bindings", exact: true }).click();
-    await page.getByRole("option", { name: "Disabled", exact: true }).click();
-    await page.keyboard.press("Escape");
+    // Status filters are one click, with no popover to open first.
+    await page.getByRole("radio", { name: "Disabled", exact: true }).click();
     await expect(recorder).toBeVisible();
     await page.getByRole("button", { name: "Reset App: Open Inbox shortcut", exact: true }).click();
     await expect(page.getByText("No matching bindings")).toBeVisible();
@@ -1699,12 +1699,9 @@ for (const { theme, width } of themeByWidth([390, 1280])) {
     await expect(recorder).toContainText("I");
     // Filters reset independently of the search text, so clear it before searching by category.
     await search.clear();
-    await page.getByRole("button", { name: "Filters", exact: true }).click();
-    await filters.getByRole("button", { name: "Category: All categories", exact: true }).click();
+    await page.getByRole("button", { name: "Category: All categories", exact: true }).click();
     await page.getByRole("option", { name: "Pane", exact: true }).click();
-    await filters.getByRole("button", { name: "Status: All bindings", exact: true }).click();
-    await page.getByRole("option", { name: "Unassigned", exact: true }).click();
-    await page.keyboard.press("Escape");
+    await page.getByRole("radio", { name: "Unassigned", exact: true }).click();
     const layoutRecorder = page.getByRole("button", {
       name: "Change Pane: Arrange Grid shortcut",
       exact: true,
@@ -1717,9 +1714,7 @@ for (const { theme, width } of themeByWidth([390, 1280])) {
     await layoutRecorder.click();
     await page.keyboard.press("Control+Alt+g");
     await expect(layoutRecorder).toHaveCount(0);
-    await page.getByRole("button", { name: "Filters", exact: true }).click();
-    await filters.getByRole("button", { name: "Reset filters", exact: true }).click();
-    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Reset filters", exact: true }).click();
     await expect(layoutRecorder).toContainText("G");
     await page
       .getByRole("button", { name: "Reset Pane: Arrange Grid shortcut", exact: true })

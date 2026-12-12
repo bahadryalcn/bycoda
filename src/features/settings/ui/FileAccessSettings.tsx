@@ -12,10 +12,13 @@ import {
   type FileAccessRecovery,
 } from "../../../platform/tauri/fileAccess";
 import { Group, Row } from "../../../shared/ui/settings";
+import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { errorText } from "../../../shared/lib/errors";
+import { PermissionRowTrailing } from "../../permissions";
 
 let lastAccessMode: FileAccessMode | null = null;
 
@@ -121,18 +124,25 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
       : mode === "selected-folders"
         ? t("Selected folders only")
         : t("Not configured");
+  const statusTone: BadgeTone = statusUnavailable
+    ? "neutral"
+    : mode === "all-files"
+      ? "success"
+      : mode === "selected-folders"
+        ? "info"
+        : "neutral";
   const content = (
     <>
       <Row
         id="file-access"
         label={t("Current access")}
-        controlWidth="wide"
+        controlWidth="fill"
         info={t(
           "Selected folders may be read-only. Agent approval rules still apply. Remote hosts manage their own file access.",
         )}
         feedback={
           // A background re-read with a known mode renders no feedback, so it must not open the slot.
-          recoveries.length > 0 || error || (pending === "read" && mode === null) ? (
+          recoveries.length > 0 || error ? (
             <>
               {recoveries.map((recovery) => (
                 <SettingsFeedback
@@ -153,7 +163,9 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
                           "Saved folder permissions could not be read, so folders need approval again.",
                         )}
                   </p>
-                  {t("Unreadable copy kept at {p0}", { p0: recovery.quarantine })}
+                  <Text as="p" size="caption" tone="secondary" wrap="anywhere">
+                    {t("Unreadable copy kept at {p0}", { p0: recovery.quarantine })}
+                  </Text>
                 </SettingsFeedback>
               ))}
               {error ? (
@@ -177,41 +189,47 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
                           )}
                   </p>
                 </SettingsFeedback>
-              ) : pending === "read" && mode === null ? (
-                <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
               ) : null}
             </>
           ) : null
         }
       >
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {statusUnavailable || mode !== null ? (
-            <LiveText
-              size="caption"
-              tone="secondary"
-              leading="inherit"
-              text={statusUnavailable ? t("Status unavailable") : modeLabel}
-            />
-          ) : null}
-          {statusUnavailable && mode !== null ? (
-            <Text as="span" size="caption" tone="secondary" leading="inherit">
-              {t("Last known access: {p0}", { p0: modeLabel })}
-            </Text>
-          ) : null}
-          <Button
-            loading={pending === "configure"}
-            loadingLabel={t("Waiting for approval…")}
-            disabled={pending !== null || mode === null || statusUnavailable}
-            disabledReason={
-              statusUnavailable
-                ? t("File access status is unavailable.")
-                : t("Wait for the current operation to finish")
-            }
-            onClick={() => void review()}
-          >
-            {t("Change file access…")}
-          </Button>
-        </div>
+        <PermissionRowTrailing
+          status={
+            statusUnavailable || mode !== null ? (
+              <>
+                <Badge size="sm" tone={statusTone}>
+                  <LiveText text={statusUnavailable ? t("Status unavailable") : modeLabel} />
+                </Badge>
+                {statusUnavailable && mode !== null ? (
+                  <Text as="span" size="caption" tone="secondary" leading="inherit">
+                    {t("Last known access: {p0}", { p0: modeLabel })}
+                  </Text>
+                ) : null}
+              </>
+            ) : pending === "read" && !error ? (
+              <Skeleton inline width="7rem" label={t("Loading…")} />
+            ) : null
+          }
+          action={
+            <Button
+              size="sm"
+              fullWidth
+              stableWidth={false}
+              loading={pending === "configure"}
+              loadingLabel={pending === "configure" ? t("Waiting for approval…") : undefined}
+              disabled={pending !== null || mode === null || statusUnavailable}
+              disabledReason={
+                statusUnavailable
+                  ? t("File access status is unavailable.")
+                  : t("Wait for the current operation to finish")
+              }
+              onClick={() => void review()}
+            >
+              {t("Manage")}
+            </Button>
+          }
+        />
       </Row>
     </>
   );

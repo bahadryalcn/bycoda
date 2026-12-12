@@ -1,18 +1,22 @@
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { t } from "../../../shared/i18n";
-import { BadgeList } from "../../../shared/ui/BadgeList";
 import { Button } from "../../../shared/ui/Button";
-import { ActionHost, InlineAction, InlineMoreAction } from "../../../shared/ui/ActionHost";
-import { CollectionRow } from "../../../shared/ui/CollectionRow";
+import {
+  ActionHost,
+  InlineAction,
+  InlineMoreAction,
+  InlineTextAction,
+} from "../../../shared/ui/ActionHost";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { Surface } from "../../../shared/ui/Surface";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
-import { Star, Terminal } from "../../../shared/ui/icons";
+import { Folder, FolderPlus, Plus, Star, Terminal } from "../../../shared/ui/icons";
 import { ServerIdentity } from "./ServerIdentity";
 import type { ServerRecord } from "../model/serverInventory";
 import type { ServersLayout } from "./serversLayout";
 import { MachineStatus } from "./ServerStatus";
+import type { ServerOrganizeKind } from "./ServerQuickOrganize";
 
 /** Where a server menu opens: at pointer coordinates, or anchored to the focused control. */
 export type ServerMenuAt = HTMLElement | { x: number; y: number };
@@ -29,9 +33,16 @@ type ServerItemProps = {
   /** Resolved palette or custom color; undefined means the server has no color. */
   accent?: string;
   canConnect: boolean;
+  connecting?: boolean;
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
-  onConnect: () => void;
+  onConnect: (inspect?: boolean) => void;
   onMenu: (at: ServerMenuAt) => void;
+  /** One click flips the favorite flag in place; no menu or editor. */
+  onFavorite: () => void;
+  /** Opens the one-click group or tag picker anchored to the pressed chip. */
+  onOrganize: (kind: ServerOrganizeKind, anchor: HTMLButtonElement) => void;
+  /** The picker currently open for this server, for the trigger's expanded state. */
+  organizing?: ServerOrganizeKind;
 };
 
 /** One inventory entry with an explicit details target and shared inline actions. */
@@ -46,9 +57,13 @@ export function ServerItem({
   onCheck,
   accent,
   canConnect,
+  connecting = false,
   onSelect,
   onConnect,
   onMenu,
+  onFavorite,
+  onOrganize,
+  organizing,
 }: ServerItemProps) {
   const press = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const origin = useRef({ x: 0, y: 0 });
@@ -67,17 +82,10 @@ export function ServerItem({
   const cards = layout === "cards";
   const group = server.metadata.group ?? "";
   const tags = server.metadata.tags;
-  const groupTags = [group, ...tags].filter(Boolean).join(", ");
-  const badges = [
-    ...(group ? [{ id: `group:${group}`, label: group }] : []),
-    ...tags.map((tag, index) => ({ id: `tag:${index}:${tag}`, label: tag })),
-  ];
   // Kind (machine vs plain SSH endpoint) is identity: it rides on the glyph, never a text tag;
   // the status slot only ever carries live connection state.
   const status = server.machine ? <MachineStatus machine={server.machine} quiet /> : null;
-  const favorite = server.metadata.favorite ? (
-    <Star aria-label={t("Favorite")} className="icon-xs shrink-0" tone="muted" />
-  ) : null;
+  const favorite = server.metadata.favorite;
   // The user-chosen color identifies the server; it never implies connection health.
   const identityIcon = <ServerIdentity accent={accent} kind={server.machine ? "host" : "ssh"} />;
 
@@ -193,36 +201,129 @@ export function ServerItem({
       onOpen={onMenu}
     />
   );
+  // Favorite, group and tags are one click each, straight from the row. A set value stays
+  // visible; an unset one appears with the row's other actions (hover, focus, touch) and
+  // keeps its slot either way, so nothing shifts when it shows.
+  const favoriteAction = (
+    <InlineAction
+      reveal={favorite ? "always" : "interaction"}
+      disabled={busy}
+      aria-pressed={favorite}
+      data-server-favorite={favorite ? "on" : "off"}
+      label={
+        favorite
+          ? t("Remove {p1} from favorites", { p1: server.name })
+          : t("Add {p1} to favorites", { p1: server.name })
+      }
+      onClick={onFavorite}
+    >
+      <Star
+        aria-hidden
+        className="icon-sm"
+        strokeWidth={1.5}
+        tone={favorite ? "accent" : undefined}
+        fill={favorite ? "currentColor" : "none"}
+      />
+    </InlineAction>
+  );
+  const organizeProps = (kind: ServerOrganizeKind) => ({
+    disabled: busy,
+    "aria-haspopup": "dialog" as const,
+    "aria-expanded": organizing === kind,
+    "data-server-organize-trigger": kind,
+    onClick: (event: MouseEvent<HTMLButtonElement>) => onOrganize(kind, event.currentTarget),
+  });
+  const groupAction = group ? (
+    <InlineTextAction
+      {...organizeProps("group")}
+      aria-label={`${t("Move to group")}: ${group}`}
+      startIcon={<Folder aria-hidden className="icon-xs" strokeWidth={1.5} />}
+      truncate
+      className="min-w-0 max-w-40"
+    >
+      {group}
+    </InlineTextAction>
+  ) : (
+    <InlineAction {...organizeProps("group")} label={t("Move to group")}>
+      <FolderPlus aria-hidden className="icon-sm" strokeWidth={1.5} />
+    </InlineAction>
+  );
+  const tagAction = tags.length ? (
+    <InlineTextAction
+      {...organizeProps("tags")}
+      aria-label={`${t("Tags")}: ${tags.join(", ")}`}
+      truncate
+      className="min-w-0 max-w-40"
+    >
+      {tags.join(", ")}
+    </InlineTextAction>
+  ) : (
+    <InlineTextAction
+      {...organizeProps("tags")}
+      reveal="interaction"
+      aria-label={t("Add a tag")}
+      startIcon={<Plus aria-hidden className="icon-xs" strokeWidth={1.5} />}
+    >
+      {t("Tag")}
+    </InlineTextAction>
+  );
+  const connectAction = canConnect ? (
+    <InlineAction
+      reveal="always"
+      disabled={busy}
+      loading={connecting}
+      label={t("Connect to {p0}", { p0: server.name })}
+      onClick={() => onConnect(false)}
+    >
+      <Terminal aria-hidden className="icon-sm" strokeWidth={1.5} />
+    </InlineAction>
+  ) : null;
 
   if (!cards) {
-    // The more-menu already carries Connect, so it is the row's one action; Enter, double-click
-    // and long-press stay on the row button.
     return (
-      <CollectionRow
+      <ActionHost
         as="li"
         {...rootProps}
-        className="flex min-w-0 items-center"
+        variant="row"
+        controlHeight="compact"
+        className="flex min-w-0 items-center gap-1"
         selected={selectionMode ? checked : selected}
-        before={checkbox}
-        leading={identityIcon}
-        title={server.name}
-        secondary={groupTags ? `${address}, ${groupTags}` : address}
-        trailing={
-          <>
-            {favorite}
-            {status}
-          </>
-        }
-        action={moreAction}
-        primary={rowProps}
-        onOpen={onClick}
-      />
+        interactionOpen={Boolean(organizing)}
+      >
+        {checkbox}
+        <Button
+          {...rowProps}
+          data-action-primary=""
+          variant="item"
+          className="min-w-0 flex-1 items-center gap-2 text-start"
+          onClick={onClick}
+        >
+          <span aria-hidden="true" className="grid shrink-0 place-items-center">
+            {identityIcon}
+          </span>
+          <Text size="secondary" tone="primary" weight="medium" truncate className="min-w-0 shrink">
+            {server.name}
+          </Text>
+          <Text size="caption" tone="muted" truncate className="min-w-0 flex-1">
+            {address}
+          </Text>
+          {status ? <span className="flex shrink-0 items-center">{status}</span> : null}
+        </Button>
+        {/* Fixed slots keep status, group and tags in straight columns down the list. */}
+        <span className="server-organize flex shrink-0 items-center gap-1">
+          <span className="flex w-32 min-w-0">{groupAction}</span>
+          <span className="flex w-36 min-w-0">{tagAction}</span>
+        </span>
+        {favoriteAction}
+        {connectAction}
+        {moreAction}
+      </ActionHost>
     );
   }
 
-  // The badges hold their own "+N" button, which cannot sit inside the identity button: on a
-  // card they are a sibling laid over its bottom line (the status moves with them; clicks outside
-  // the badges fall through to the identity button) and the button keeps the line's height.
+  // Group and tag chips are buttons of their own, so they cannot sit inside the identity button:
+  // on a card they are a sibling laid over its bottom line (the status moves with them; clicks
+  // outside the chips fall through to the identity button) and the button keeps the line's height.
   const identityButton = (
     <Button
       data-action-primary=""
@@ -236,33 +337,26 @@ export function ServerItem({
       onClick={onClick}
     >
       <span className="flex min-w-0 flex-col gap-2 p-3">
-        <span className="flex min-w-0 items-center gap-2 pe-12">
+        <span className={`flex min-w-0 items-center gap-2 ${canConnect ? "pe-12" : "pe-6"}`}>
           {identityIcon}
           <OverflowTooltip label={server.name}>
-            <Text as="span" size="body" tone="inherit" weight="medium" truncate>
+            <Text as="span" size="secondary" tone="inherit" weight="medium" truncate>
               {server.name}
             </Text>
           </OverflowTooltip>
-          {favorite}
         </span>
         <OverflowTooltip label={address}>
           <Text
             as="span"
             size="caption"
-            tone="secondary"
+            tone="muted"
             truncate={!selected}
             className={selected ? "break-all whitespace-normal" : undefined}
           >
             {address}
           </Text>
         </OverflowTooltip>
-        {badges.length > 0 ? (
-          <span aria-hidden="true" className={`mbs-1 block ${status ? "h-5" : "h-4"}`} />
-        ) : status ? (
-          <span className="mbs-1 flex min-w-0 items-center justify-end">
-            <span className="flex shrink-0 items-center">{status}</span>
-          </span>
-        ) : null}
+        <span aria-hidden="true" className="mbs-1 block h-5" />
       </span>
     </Button>
   );
@@ -276,33 +370,28 @@ export function ServerItem({
     >
       <ActionHost
         selected={selectionMode ? checked : selected}
+        interactionOpen={Boolean(organizing)}
         className="w-full min-w-0 items-stretch self-stretch"
       >
         {checkbox}
         <div className="relative flex min-w-0 flex-1">
           {identityButton}
-          {badges.length > 0 ? (
-            <div className="pointer-events-none absolute inset-x-3 bottom-3 flex items-center justify-between gap-2">
-              <span className="pointer-events-auto min-w-0" onContextMenu={onContextMenu}>
-                {/* ui-drift-ignore: row-text-badge -- the owner's own tags are the card's content, not a status tag. */}
-                <BadgeList label={t("Tags")} size="xs" items={badges} />
-              </span>
-              {status ? <span className="flex shrink-0 items-center">{status}</span> : null}
-            </div>
-          ) : null}
+          <div className="pointer-events-none absolute inset-x-2 bottom-3 flex h-5 items-center justify-between gap-2">
+            <span
+              className="server-organize pointer-events-auto flex min-w-0 items-center gap-1"
+              onContextMenu={onContextMenu}
+            >
+              {groupAction}
+              {tagAction}
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              {status}
+              <span className="pointer-events-auto flex">{favoriteAction}</span>
+            </span>
+          </div>
         </div>
         <div className="absolute end-2 top-3 flex items-center gap-1 @max-[37.5rem]/server-catalog:gap-0">
-          {canConnect ? (
-            <InlineAction
-              reveal="always"
-              disabled={busy}
-              label={t("Connect to {p0}", { p0: server.name })}
-              tooltip={t("Connect")}
-              onClick={onConnect}
-            >
-              <Terminal aria-hidden className="icon-sm" />
-            </InlineAction>
-          ) : null}
+          {connectAction}
           {moreAction}
         </div>
       </ActionHost>

@@ -2,7 +2,15 @@ import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Text } from "../../../shared/ui/Text";
 import { useState } from "react";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
-import { FileDiff } from "../../../shared/ui/icons";
+import {
+  Check,
+  File,
+  FileDiff,
+  GitMerge,
+  PanelLeft,
+  PanelRight,
+  Trash2,
+} from "../../../shared/ui/icons";
 import { ActionHost, InlineAction, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { relativeDirname as dirname } from "../../../shared/lib/paths";
@@ -109,7 +117,7 @@ export function GitConflictRows({
                   disabled={!!busy}
                   onClick={() => onCompare(row)}
                 >
-                  <FileDiff className="icon-sm" aria-hidden />
+                  <FileDiff className="icon-sm" strokeWidth={1.5} aria-hidden />
                 </InlineAction>
               ) : null}
               <InlineMoreAction
@@ -141,12 +149,32 @@ export function GitConflictRows({
           label={t("Resolve {p0}", { p0: menu.row.relative })}
           items={[
             ...(conflictHasFile(menu.row.kind)
-              ? [{ kind: "item" as const, id: "open", label: t("Open") }]
+              ? [
+                  {
+                    kind: "item" as const,
+                    id: "open",
+                    label: t("Open"),
+                    icon: <File className="icon-sm" strokeWidth={1.5} />,
+                  },
+                ]
               : []),
             ...conflictChoices(menu.row.kind).map((choice): DropdownMenuItem => ({
               kind: "item",
               id: choice.id,
               label: choice.label,
+              icon:
+                choice.id === "current" ? (
+                  <PanelLeft className="icon-sm" strokeWidth={1.5} />
+                ) : choice.id === "incoming" ? (
+                  <PanelRight className="icon-sm" strokeWidth={1.5} />
+                ) : choice.id === "both" ? (
+                  <GitMerge className="icon-sm" strokeWidth={1.5} />
+                ) : choice.id === "delete" ? (
+                  <Trash2 className="icon-sm" strokeWidth={1.5} />
+                ) : (
+                  <Check className="icon-sm" strokeWidth={1.5} />
+                ),
+              danger: choice.id === "delete",
               title: choice.title,
               disabled: busy !== null,
             })),
@@ -157,6 +185,7 @@ export function GitConflictRows({
                     kind: "item" as const,
                     id: "resolved",
                     label: t("Mark Resolved"),
+                    icon: <Check className="icon-sm" strokeWidth={1.5} />,
                     title: t("Stage the file as it is now"),
                     disabled: busy !== null,
                   },

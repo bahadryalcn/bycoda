@@ -77,7 +77,8 @@ it.each(["rejection", "false-result"])(
         1,
       );
       expect(container.textContent).toContain("Token revocation failed. Refresh and try again.");
-      expect(container.textContent).toContain("Active");
+      expect(container.textContent).toContain("Synthetic grant");
+      expect(container.textContent).not.toContain("Revoked");
       const confirmation = container.querySelector('[data-state="done"]');
       expect(confirmation).toBeNull();
       expect(container.querySelector('[data-state="error"]')).not.toBeNull();
@@ -136,6 +137,8 @@ it("shows translated tool group labels, keeps unknown ids, and formats expiry wi
   try {
     await act(async () => root.render(createElement(ExternalMcpAccess, { cwd: "/fixture" })));
     const text = container.textContent ?? "";
+    expect(container.querySelector('button[aria-label="Copy address"]')).not.toBeNull();
+    expect(text).toContain("http://127.0.0.1:1/mcp");
     expect(text).toContain("Conversation: Read");
     expect(text).toContain("Runtime logs: Read");
     expect(text).toContain("legacy-group: Write");

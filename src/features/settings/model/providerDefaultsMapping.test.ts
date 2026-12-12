@@ -242,3 +242,18 @@ it("copies delegation extras across providers when no Host delegation profile is
   });
   expect(mapped.skipped).toEqual([]);
 });
+
+it("sends the source's helper values to All providers and keeps a reset on the source", () => {
+  const mapped = mapDefaultsToProviders(
+    {
+      providerScope: "all",
+      accounts: {},
+      providers: { claude: { extras: { crossSubagents: "[]", crossAdvisor: null } } },
+    },
+    "claude",
+    [codex],
+  );
+  expect(mapped.draft.delegation).toEqual({ crossSubagents: "[]" });
+  expect(mapped.draft.providers.claude).toEqual({ extras: { crossAdvisor: null } });
+  expect(mapped.draft.providers.codex).toBeUndefined();
+});

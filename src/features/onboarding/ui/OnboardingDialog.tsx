@@ -123,7 +123,6 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
   const [languageError, setLanguageError] = useState("");
   const languageAttempt = useRef(0);
   const body = useRef<HTMLDivElement>(null);
-  const previousStep = useRef(step);
   const goTo = (next: number) => {
     if (busy) return;
     if (current === "Account") markAccountStepSeen();
@@ -133,16 +132,6 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
     setVisited((seen) => new Set([...seen, steps[next]]));
     setCurrentId(steps[next]);
   };
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Moves DOM focus to the new step's heading after the step changes.
-  useEffect(() => {
-    if (previousStep.current === step) return;
-    previousStep.current = step;
-    const heading = body.current?.querySelector<HTMLElement>(".onboarding-stage:not([hidden]) h3");
-    if (heading) {
-      heading.tabIndex = -1;
-      heading.focus({ preventScroll: true });
-    }
-  }, [step]);
 
   return (
     <Modal
@@ -156,6 +145,7 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
       onClose={busy ? () => undefined : onFinish}
     >
       <div className="onboarding-layout" ref={body}>
+        <LiveText className="sr-only" text={stepLabels[current]} />
         <header {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "onboarding-header")}>
           <div className="onboarding-topline">
             <div className="onboarding-topline-actions">
@@ -252,6 +242,7 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
         {visited.has("Projects") ? (
           <div className="onboarding-stage" hidden={current !== "Projects"}>
             <Projects
+              active={current === "Projects"}
               onBusy={setBusy}
               onImported={onImported}
               onFinish={onFinish}
@@ -310,12 +301,14 @@ function projectsFailureTitle(action: ProjectsFailure["action"]): string {
 }
 
 function Projects({
+  active,
   onBusy,
   onImported,
   onFinish,
   onBack,
   onOpenRemote,
 }: {
+  active: boolean;
   onBusy: (busy: boolean) => void;
   onImported: () => void;
   onFinish: () => void;
@@ -607,7 +600,7 @@ function Projects({
             </Surface>
           ) : null}
           {summary ? (
-            <div>
+            <div className="mt-3 flex flex-col gap-2">
               <Text as="p" size="inherit" tone="muted" leading="normal">
                 <LiveText
                   text={`${t("{p0} conversations imported across {p1} projects.", {
@@ -641,7 +634,7 @@ function Projects({
             </div>
           ) : null}
           {addedFolders.length ? (
-            <div>
+            <div className="mt-3 flex flex-col gap-2">
               <Text as="p" size="inherit" tone="muted" leading="normal">
                 <LiveText text={t("{p0} project folders added.", { p0: addedFolders.length })} />
               </Text>
@@ -691,41 +684,45 @@ function Projects({
           ) : null}
         </div>
       </div>
-      <OnboardingFooter
-        start={
-          <Button disabled={busy} onClick={onBack} variant="secondary" type="button">
-            <ArrowLeft className="icon-sm" />
-            {t("Back")}
+      {active ? (
+        <OnboardingFooter
+          start={
+            <Button disabled={busy} onClick={onBack} variant="secondary" type="button">
+              <ArrowLeft className="icon-sm" />
+              {t("Back")}
+            </Button>
+          }
+        >
+          <Button
+            disabled={busy || !!summary}
+            disabledReason={
+              summary
+                ? t("The import is finished. Use Finish setup.")
+                : t("Wait for the current operation to finish")
+            }
+            onClick={onFinish}
+            variant="ghost"
+            type="button"
+          >
+            {t("Skip import")}
           </Button>
-        }
-      >
-        <Button
-          disabled={busy || !!summary}
-          disabledReason={
-            summary
-              ? t("The import is finished. Use Finish setup.")
-              : t("Wait for the current operation to finish")
-          }
-          onClick={onFinish}
-          variant="ghost"
-          type="button"
-        >
-          {t("Skip import")}
-        </Button>
-        <Button
-          disabled={busy || (!summary && !selected.size)}
-          disabledReason={
-            busy ? t("Wait for the current operation to finish") : t("Choose at least one project.")
-          }
-          loading={importing}
-          onClick={summary ? onFinish : () => void start()}
-          reserveLabels={[t("Finish setup"), t("Import {p0} projects", { p0: folders.length })]}
-          variant="primary"
-          type="button"
-        >
-          {summary ? t("Finish setup") : t("Import {p0} projects", { p0: selected.size })}
-        </Button>
-      </OnboardingFooter>
+          <Button
+            disabled={busy || (!summary && !selected.size)}
+            disabledReason={
+              busy
+                ? t("Wait for the current operation to finish")
+                : t("Choose at least one project.")
+            }
+            loading={importing}
+            onClick={summary ? onFinish : () => void start()}
+            reserveLabels={[t("Finish setup"), t("Import {p0} projects", { p0: folders.length })]}
+            variant="primary"
+            type="button"
+          >
+            {summary ? t("Finish setup") : t("Import {p0} projects", { p0: selected.size })}
+          </Button>
+        </OnboardingFooter>
+      ) : null}
     </>
   );
 }

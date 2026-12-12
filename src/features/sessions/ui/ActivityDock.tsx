@@ -65,24 +65,6 @@ import {
 } from "./subagentDrawerStore";
 import "./chat-controls.css";
 
-function mergeDockAgents(
-  current: readonly DockAgent[],
-  history: readonly DockAgent[] | undefined,
-): DockAgent[] {
-  if (!history?.length) return [...current];
-  const seen = new Set(
-    current.map((item) => (item.sessionId ? `s:${item.sessionId}` : `b:${item.blockId}`)),
-  );
-  const merged = [...current];
-  for (const item of history) {
-    const key = item.sessionId ? `s:${item.sessionId}` : `b:${item.blockId}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    merged.push(item);
-  }
-  return merged;
-}
-
 type Props = {
   sessionId: string;
   harness?: HarnessId;
@@ -414,27 +396,22 @@ function DockBody({
   const lockList = useLockOverscroll<HTMLDivElement>();
   // Children the transcript shows as cards are listed too, along with past session subagents:
   // the dock list is the one place that gathers every run, and the composer's trigger steps aside.
-  const listed = mergeDockAgents(dock.agents, sessionSubagents);
-  const stackAgents = listed.filter((item) => item.kind === "agent");
-  const hasRunningAgents = stackAgents.some((item) => item.status === "running");
+  const { listed, running, outcomes } = useDockFigures(dock, sessionSubagents);
+  const hasSubagents = listed.some((item) => item.kind === "agent");
+  // Waiting and settled runs already have their own figures in the header.
+  const stackAgents = listed.filter(
+    (item) => item.kind === "agent" && item.status === "running" && !item.needsInput,
+  );
   const advisorModel = useAdvisorModelName(useSession(sessionId)?.modelSettings);
   const hasAgents = listed.length > 0;
   const open = expanded && hasAgents;
   const listId = `activity-dock-agents-${sessionId}`;
-  const { running, outcomes } = useDockFigures(dock);
   const runningAgentsFigure = running.find((figure) => figure.key === "agents")?.count ?? 0;
-  const knownRunningAgents = stackAgents.filter(
-    (item) => item.status === "running" && !item.needsInput,
-  ).length;
-  const extraOpaqueAgents = Math.max(0, runningAgentsFigure - knownRunningAgents);
+  const extraOpaqueAgents = Math.max(0, runningAgentsFigure - stackAgents.length);
   const nonAgentRunning = stackAgents.length
     ? running.filter((figure) => figure.key !== "agents")
     : running;
   const counts = [...running, ...outcomes].map((figure) => figure.label).join(" · ");
-  const historySummary =
-    !counts && stackAgents.length > 0
-      ? t("Session subagents: {p0}", { p0: stackAgents.length })
-      : "";
   // The running figures already say what a waiting or background dock would spell out.
   const wordless = (dock.state === "waiting" || dock.state === "background") && running.length > 0;
   const clock = (dock.state === "working" || dock.state === "waiting") && !clockInTranscript;
@@ -461,7 +438,7 @@ function DockBody({
           {label}
         </Text>
       )}
-      {hasRunningAgents ? (
+      {stackAgents.length > 0 ? (
         <SubagentAvatarStack
           agents={stackAgents}
           fallbackHarness={harness}
@@ -492,17 +469,11 @@ function DockBody({
           ? t("Background work, {p0}. Hide list", { p0: counts })
           : t("Background work, {p0}. Show list", { p0: counts })
       }`
-    : historySummary
-      ? `${label}. ${historySummary}. ${open ? t("Hide background work") : t("Show background work")}`
-      : open
-        ? t("Hide background work")
-        : t("Show background work");
+    : open
+      ? t("Hide background work")
+      : t("Show background work");
   const hasRightCluster =
-    (!hasRunningAgents && stackAgents.length > 0) ||
-    outcomes.length > 0 ||
-    dock.state === "needs-input" ||
-    !!stopAll ||
-    !!goalControl;
+    outcomes.length > 0 || dock.state === "needs-input" || !!stopAll || !!goalControl;
 
   return (
     <Text
@@ -510,7 +481,7 @@ function DockBody({
       tone="inherit"
       aria-label={t("Turn activity")}
       data-activity-dock={dock.state}
-      data-dock-subagents={stackAgents.length > 0 ? "" : undefined}
+      data-dock-subagents={hasSubagents ? "" : undefined}
       {...surfaceAttributes(
         { radius: "card", variant: "floating", material: "glass" },
         `activity-dock overflow-hidden font-sans ${
@@ -547,9 +518,6 @@ function DockBody({
                 className="pointer-events-none relative col-start-2 row-start-1 me-1 flex shrink-0 items-center gap-x-2"
                 data-dock-controls
               >
-                {!hasRunningAgents && stackAgents.length > 0 ? (
-                  <SubagentAvatarStack agents={stackAgents} fallbackHarness={harness} />
-                ) : null}
                 {outcomes.length ? (
                   <span className="pointer-events-auto flex shrink-0 items-center">
                     <DockFigures group="outcomes" figures={outcomes} />
@@ -690,9 +658,7 @@ function DockMark({ state }: { state: ActivityDockModel["state"] }) {
   const t = useT();
   if (state === "background") return <WorkingIndicator size="xs" />;
   if (state === "done") {
-    return (
-      <Check className="icon-sm shrink-0 activity-dock-check" tone="success" strokeWidth={2} />
-    );
+    return <Check className="icon-sm shrink-0 activity-dock-check" tone="success" />;
   }
   if (state === "needs-input") {
     return <CircleHelp className="icon-sm shrink-0" tone="feature" strokeWidth={1.5} />;

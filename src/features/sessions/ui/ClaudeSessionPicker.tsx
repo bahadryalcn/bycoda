@@ -4,7 +4,7 @@ import { ClampText } from "../../../shared/ui/ClampText";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { formatDate, useT } from "../../../shared/i18n";
 import { useEffect, useState } from "react";
 import { ModalPanel } from "../../../shared/ui/Modal";
@@ -57,7 +57,7 @@ export function ClaudeSessionPicker({ cwd, providerAccountId, onPick, onClose }:
           {t("Could not read Claude Code conversations.")}
         </InlineError>
       ) : sessions === null ? (
-        <LoadingText inset="panel">{t("Reading…")}</LoadingText>
+        <SkeletonList rows={4} lines={2} trailing="text" label={t("Reading…")} />
       ) : sessions.length === 0 ? (
         <EmptyState
           size="inline"

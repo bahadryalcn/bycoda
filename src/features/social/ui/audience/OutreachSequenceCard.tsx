@@ -113,7 +113,11 @@ export function OutreachSequenceCard({
                 {index > 0 ? (
                   <Divider decorative className="mx-1 w-4 shrink-0 self-center" />
                 ) : null}
-                <Badge size="xs" tone="neutral" icon={<ChannelIcon channel={step.channel} />}>
+                <Badge
+                  size="xs"
+                  tone="neutral"
+                  icon={<ChannelIcon channel={step.channel} className="icon-xs" />}
+                >
                   {channelLabel(step.channel)}
                 </Badge>
               </li>

@@ -1,7 +1,41 @@
+import { createElement } from "react";
 import type { GitOperation } from "../../../platform/tauri/fs";
 import type { ExplorerMenuItem } from "../../files";
 import { t } from "../../../shared/i18n/git";
+import {
+  Archive,
+  ArrowDownCircle,
+  ArrowLeftRight,
+  Check,
+  CheckCheck,
+  CheckCircle,
+  CircleAlert,
+  CircleX,
+  Clock,
+  CloudUpload,
+  Download,
+  Eye,
+  FileDiff,
+  FolderGit2,
+  GitBranch,
+  GitCommitVertical,
+  GitMerge,
+  Globe,
+  Minus,
+  Pencil,
+  PenLine,
+  Pin,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Undo2,
+  type IconComponent,
+} from "../../../shared/ui/icons";
 import { operationLabel } from "./commitActions";
+
+const menuIcon = (Icon: IconComponent) =>
+  createElement(Icon, { className: "icon-sm", strokeWidth: 1.5 });
 
 /** What the Changes header menu needs to know to enable and label its items. */
 export type GitMenuState = {
@@ -75,8 +109,8 @@ function entry(id: string, label: string, enabled: boolean, extra: Partial<Entry
   return { kind: "item", id, label, disabled: !enabled, ...extra };
 }
 
-function group(id: string, label: string, items: SubEntry[]): Entry {
-  return { kind: "item", id, label, submenu: items };
+function group(id: string, label: string, items: SubEntry[], icon?: IconComponent): Entry {
+  return { kind: "item", id, label, ...(icon ? { icon: menuIcon(icon) } : {}), submenu: items };
 }
 
 /** Everything is off while another git action runs, except the Auto Fetch setting. */
@@ -102,7 +136,7 @@ export function gitActionsMenuItems(state: GitMenuState): ExplorerMenuItem[] {
   const hasStaged = state.stagedCount > 0;
   const hasStash = state.stashCount > 0;
 
-  const pull = entry("pull", "Pull", canPull);
+  const pull = entry("pull", "Pull", canPull, { icon: menuIcon(Download) });
   if (!state.actions) {
     const limited: ExplorerMenuItem[] = state.updateNotice
       ? [
@@ -110,6 +144,7 @@ export function gitActionsMenuItems(state: GitMenuState): ExplorerMenuItem[] {
           SEP,
           entry("host-update", "More actions need a newer bycoda Host", false, {
             description: state.updateNotice,
+            icon: menuIcon(CircleAlert),
           }),
         ]
       : [pull];
@@ -118,85 +153,153 @@ export function gitActionsMenuItems(state: GitMenuState): ExplorerMenuItem[] {
 
   const items: ExplorerMenuItem[] = [
     pull,
-    entry("push", "Push", canPush),
-    entry("checkout", "Checkout to…", true),
-    entry("fetch", "Fetch", canFetch),
+    entry("push", "Push", canPush, { icon: menuIcon(CloudUpload) }),
+    entry("checkout", "Checkout to…", true, { icon: menuIcon(GitBranch) }),
+    entry("fetch", "Fetch", canFetch, { icon: menuIcon(ArrowDownCircle) }),
     SEP,
-    group("commit-menu", "Commit", [
-      entry("commit", "Commit", hasChanges),
-      entry("commit-staged", "Commit Staged", hasStaged),
-      entry("commit-all", "Commit All", hasChanges),
-      entry("undo-commit", "Undo Last Commit", state.hasCommits),
-      entry(
-        "abort-operation",
-        state.operation
-          ? t("Abort {p0}", { p0: operationLabel(state.operation) })
-          : "Abort Operation",
-        state.operation !== null,
-      ),
-      SEP,
-      entry("amend", "Commit (Amend)", state.hasCommits),
-      entry("amend-staged", "Commit Staged (Amend)", state.hasCommits),
-      entry("amend-all", "Commit All (Amend)", state.hasCommits),
-      SEP,
-      entry("signoff", "Commit (Signed Off)", hasChanges),
-      entry("signoff-staged", "Commit Staged (Signed Off)", hasStaged),
-      entry("signoff-all", "Commit All (Signed Off)", hasChanges),
-    ]),
-    group("changes-menu", "Changes", [
-      entry("stage-all", "Stage all changes", state.unstagedCount > 0),
-      entry("unstage-all", "Unstage All Changes", hasStaged),
-      entry("discard-all", "Discard All Changes", state.unstagedCount > 0, {
-        danger: true,
-      }),
-    ]),
-    group("sync-menu", "Pull, Push", [
-      entry("sync", "Sync", state.hasRemote && hasBranch),
-      entry("pull", "Pull", canPull),
-      entry("pull-rebase", "Pull (Rebase)", canPull),
-      entry("push", "Push", canPush),
-      SEP,
-      entry("fetch", "Fetch", canFetch),
-      entry("fetch-prune", "Fetch (Prune)", canFetch),
-    ]),
-    group("branch-menu", "Branch", [
-      entry("branch-merge", "Merge Branch…", hasBranch && state.otherBranchCount > 0),
-      entry("branch-rebase", "Rebase Branch…", hasBranch && state.otherBranchCount > 0),
-      SEP,
-      entry("branch-create", "Create branch…", true),
-      entry("branch-create-from", "Create branch from…", state.hasCommits),
-      SEP,
-      entry("branch-rename", "Rename branch…", hasBranch),
-      entry("branch-delete", "Delete Branch…", state.otherLocalBranchCount > 0),
-      SEP,
-      entry("branch-publish", "Publish Branch", state.hasRemote && hasBranch && !state.hasUpstream),
-    ]),
-    group("remote-menu", "Remote", [
-      entry("remote-add", "Add Remote…", true),
-      entry("remote-remove", "Remove Remote…", state.remoteCount > 0),
-    ]),
-    group("stash-menu", "Stash", [
-      entry("stash", "Stash", hasChanges),
-      entry("stash-untracked", "Stash (Include Untracked)", hasChanges),
-      entry("stash-staged", "Stash Staged", hasStaged),
-      SEP,
-      entry("stash-apply-latest", "Apply Latest Stash", hasStash),
-      entry("stash-apply", "Apply Stash…", hasStash),
-      SEP,
-      entry("stash-pop-latest", "Pop Latest Stash", hasStash),
-      entry("stash-pop", "Pop Stash…", hasStash),
-      SEP,
-      entry("stash-drop", "Drop Stash…", hasStash),
-      entry("stash-drop-all", "Drop All Stashes…", hasStash, { danger: true }),
-      SEP,
-      entry("stash-view", "View Stash…", hasStash),
-    ]),
-    group("tags-menu", "Tags", [
-      entry("tag-create", "Create Tag…", state.hasCommits),
-      entry("tag-delete", "Delete Tag…", state.tagCount > 0),
-    ]),
+    group(
+      "commit-menu",
+      "Commit",
+      [
+        entry("commit", "Commit", hasChanges, { icon: menuIcon(Check) }),
+        entry("commit-staged", "Commit Staged", hasStaged, { icon: menuIcon(CheckCircle) }),
+        entry("commit-all", "Commit All", hasChanges, { icon: menuIcon(CheckCheck) }),
+        entry("undo-commit", "Undo Last Commit", state.hasCommits, { icon: menuIcon(Undo2) }),
+        entry(
+          "abort-operation",
+          state.operation
+            ? t("Abort {p0}", { p0: operationLabel(state.operation) })
+            : "Abort Operation",
+          state.operation !== null,
+          { icon: menuIcon(CircleX) },
+        ),
+        SEP,
+        entry("amend", "Commit (Amend)", state.hasCommits, { icon: menuIcon(PenLine) }),
+        entry("amend-staged", "Commit Staged (Amend)", state.hasCommits, {
+          icon: menuIcon(PenLine),
+        }),
+        entry("amend-all", "Commit All (Amend)", state.hasCommits, { icon: menuIcon(PenLine) }),
+        SEP,
+        entry("signoff", "Commit (Signed Off)", hasChanges, { icon: menuIcon(ShieldCheck) }),
+        entry("signoff-staged", "Commit Staged (Signed Off)", hasStaged, {
+          icon: menuIcon(ShieldCheck),
+        }),
+        entry("signoff-all", "Commit All (Signed Off)", hasChanges, {
+          icon: menuIcon(ShieldCheck),
+        }),
+      ],
+      GitCommitVertical,
+    ),
+    group(
+      "changes-menu",
+      "Changes",
+      [
+        entry("stage-all", "Stage all changes", state.unstagedCount > 0, { icon: menuIcon(Plus) }),
+        entry("unstage-all", "Unstage All Changes", hasStaged, { icon: menuIcon(Minus) }),
+        entry("discard-all", "Discard All Changes", state.unstagedCount > 0, {
+          danger: true,
+          icon: menuIcon(Undo2),
+        }),
+      ],
+      FileDiff,
+    ),
+    group(
+      "sync-menu",
+      "Pull, Push",
+      [
+        entry("sync", "Sync", state.hasRemote && hasBranch, { icon: menuIcon(RefreshCw) }),
+        entry("pull", "Pull", canPull, { icon: menuIcon(Download) }),
+        entry("pull-rebase", "Pull (Rebase)", canPull, { icon: menuIcon(GitMerge) }),
+        entry("push", "Push", canPush, { icon: menuIcon(CloudUpload) }),
+        SEP,
+        entry("fetch", "Fetch", canFetch, { icon: menuIcon(ArrowDownCircle) }),
+        entry("fetch-prune", "Fetch (Prune)", canFetch, { icon: menuIcon(ArrowDownCircle) }),
+      ],
+      RefreshCw,
+    ),
+    group(
+      "branch-menu",
+      "Branch",
+      [
+        entry("branch-merge", "Merge Branch…", hasBranch && state.otherBranchCount > 0, {
+          icon: menuIcon(GitMerge),
+        }),
+        entry("branch-rebase", "Rebase Branch…", hasBranch && state.otherBranchCount > 0, {
+          icon: menuIcon(ArrowLeftRight),
+        }),
+        SEP,
+        entry("branch-create", "Create branch…", true, { icon: menuIcon(Plus) }),
+        entry("branch-create-from", "Create branch from…", state.hasCommits, {
+          icon: menuIcon(GitBranch),
+        }),
+        SEP,
+        entry("branch-rename", "Rename branch…", hasBranch, { icon: menuIcon(Pencil) }),
+        entry("branch-delete", "Delete Branch…", state.otherLocalBranchCount > 0, {
+          icon: menuIcon(Trash2),
+        }),
+        SEP,
+        entry(
+          "branch-publish",
+          "Publish Branch",
+          state.hasRemote && hasBranch && !state.hasUpstream,
+          {
+            icon: menuIcon(CloudUpload),
+          },
+        ),
+      ],
+      GitBranch,
+    ),
+    group(
+      "remote-menu",
+      "Remote",
+      [
+        entry("remote-add", "Add Remote…", true, { icon: menuIcon(Plus) }),
+        entry("remote-remove", "Remove Remote…", state.remoteCount > 0, {
+          icon: menuIcon(Trash2),
+        }),
+      ],
+      Globe,
+    ),
+    group(
+      "stash-menu",
+      "Stash",
+      [
+        entry("stash", "Stash", hasChanges, { icon: menuIcon(Archive) }),
+        entry("stash-untracked", "Stash (Include Untracked)", hasChanges, {
+          icon: menuIcon(Archive),
+        }),
+        entry("stash-staged", "Stash Staged", hasStaged, { icon: menuIcon(Archive) }),
+        SEP,
+        entry("stash-apply-latest", "Apply Latest Stash", hasStash, { icon: menuIcon(Download) }),
+        entry("stash-apply", "Apply Stash…", hasStash, { icon: menuIcon(Download) }),
+        SEP,
+        entry("stash-pop-latest", "Pop Latest Stash", hasStash, { icon: menuIcon(Undo2) }),
+        entry("stash-pop", "Pop Stash…", hasStash, { icon: menuIcon(Undo2) }),
+        SEP,
+        entry("stash-drop", "Drop Stash…", hasStash, { icon: menuIcon(Trash2) }),
+        entry("stash-drop-all", "Drop All Stashes…", hasStash, {
+          danger: true,
+          icon: menuIcon(Trash2),
+        }),
+        SEP,
+        entry("stash-view", "View Stash…", hasStash, { icon: menuIcon(Eye) }),
+      ],
+      Archive,
+    ),
+    group(
+      "tags-menu",
+      "Tags",
+      [
+        entry("tag-create", "Create Tag…", state.hasCommits, { icon: menuIcon(Plus) }),
+        entry("tag-delete", "Delete Tag…", state.tagCount > 0, { icon: menuIcon(Trash2) }),
+      ],
+      Pin,
+    ),
     SEP,
-    entry("auto-fetch", "Auto Fetch", canFetch, { checked: state.autoFetch }),
+    entry("auto-fetch", "Auto Fetch", canFetch, {
+      checked: state.autoFetch,
+      icon: menuIcon(Clock),
+    }),
     ...(state.repositoryScope
       ? [
           SEP,
@@ -204,6 +307,7 @@ export function gitActionsMenuItems(state: GitMenuState): ExplorerMenuItem[] {
             "repository-scope",
             state.repositoryScope.only ? "Show all repositories" : "Show only this repository",
             true,
+            { icon: menuIcon(FolderGit2) },
           ),
         ]
       : []),

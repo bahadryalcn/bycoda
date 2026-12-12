@@ -28,11 +28,13 @@ export function MailComposeAction({
           type="button"
           variant="secondary"
           size="sm"
-          iconOnly
+          collapseLabel="container"
           label={t("New message")}
+          startIcon={<Pencil className="icon-sm" strokeWidth={1.5} />}
+          className="shrink-0"
           onClick={() => setOpen(true)}
         >
-          <Pencil className="icon-sm" />
+          {t("New message")}
         </Button>
       ) : null}
       {open ? (

@@ -146,7 +146,7 @@ for (const theme of ["light", "dark"])
       // A waiting dock is wordless: the avatar stack and figures say what runs.
       await expect(dock).toHaveAttribute("data-activity-dock", "waiting");
       await expect(dock.locator('[data-avatar-stack-item="active"]')).toHaveCount(1);
-      await expect(dock.locator("[data-avatar-stack-overflow]")).toHaveText("+17");
+      await expect(dock.locator("[data-avatar-stack-overflow]")).toHaveText("+15");
       // Multi-digit overflow counts expand into a pill instead of clipping inside a fixed circle.
       expect(
         await dock.locator("[data-avatar-stack-overflow]").evaluate((badge) => {
@@ -177,8 +177,8 @@ for (const theme of ["light", "dark"])
       dock = await open(`figures&asks&theme=${theme}`);
       // A subagent that waits on the user is counted apart, in the tone of its list row.
       await expect(dock).toHaveAttribute("data-activity-dock", "needs-input");
-      await expect(dock.locator('[data-avatar-stack-item="active"]')).toHaveCount(2);
-      await expect(dock.locator("[data-avatar-stack-overflow]")).toHaveText("+18");
+      await expect(dock.locator('[data-avatar-stack-item="active"]')).toHaveCount(1);
+      await expect(dock.locator("[data-avatar-stack-overflow]")).toHaveText("+15");
       await expect(figure("waiting")).toHaveText("1");
       await expect(figure("waiting")).toHaveAttribute("data-tone", "feature");
       const tones = await dock.evaluate((node) => {
@@ -205,28 +205,18 @@ for (const theme of ["light", "dark"])
         path: `temp/verification/activity-dock/figures-asks-${theme}-${width}.png`,
       });
 
-      dock = await open(`silent-overflow&theme=${theme}`);
-      // Finished-only subagents sit on the right controls cluster; +35 expands as a pill without clipping.
-      const rightOverflow = dock.locator("[data-dock-controls] [data-avatar-stack-overflow]");
-      await expect(rightOverflow).toHaveText("+35");
-      expect(
-        await rightOverflow.evaluate((badge) => {
-          const face = badge.firstElementChild as HTMLElement | null;
-          const label = face?.firstElementChild as HTMLElement | null;
-          if (!face || !label) return false;
-          const faceRect = face.getBoundingClientRect();
-          const labelRect = label.getBoundingClientRect();
-          return (
-            face.scrollWidth <= face.clientWidth &&
-            labelRect.left >= faceRect.left &&
-            labelRect.right <= faceRect.right
-          );
-        }),
-      ).toBe(true);
+      dock = await open(`completed-history&theme=${theme}`);
+      await expect(figure("done")).toHaveText("5");
+      await expect(dock.locator("[data-avatar-stack]")).toHaveCount(0);
+      const toggle = dock.locator("[data-dock-toggle]");
+      await expect(toggle).toHaveAccessibleName(/5 done/);
+      await toggle.click();
+      await expect(dock.locator('[data-dock-agent-state="done"]')).toHaveCount(5);
+      await expect(figure("done")).toHaveText("5");
       await page.mouse.move(0, 0);
       await dock.screenshot({
         animations: "disabled",
-        path: `temp/verification/activity-dock/silent-overflow-${theme}-${width}.png`,
+        path: `temp/verification/activity-dock/completed-history-${theme}-${width}.png`,
       });
     });
 
@@ -258,8 +248,8 @@ for (const theme of ["light", "dark"])
         await expect(figure).toHaveAttribute("data-tone", tone);
       }
       await expect(header.locator('[data-avatar-stack-item="active"]')).toHaveCount(1);
-      await expect(header.locator('[data-avatar-stack-item="silent"]')).toHaveCount(2);
-      await expect(header.locator("[data-avatar-stack-overflow]")).toHaveText("+2");
+      await expect(header.locator('[data-avatar-stack-item="silent"]')).toHaveCount(0);
+      await expect(header.locator("[data-avatar-stack-overflow]")).toHaveCount(0);
       // Active avatars sit with the state on the left; how the rest ended sits by the controls, on
       // one row at every width, ending at the chevron edge.
       expect(

@@ -14,6 +14,7 @@ export type InlineReferenceKind =
   | "quote"
   | "file-comment"
   | "terminal"
+  | "tool"
   | "mcp"
   | ScopedMentionKind;
 export type InlineReference = {

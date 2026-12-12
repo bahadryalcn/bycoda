@@ -14,12 +14,13 @@ import {
   projectDisplayNameFrom,
   useProjectLabels,
 } from "../../features/projects/model/projectNames";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useLocale, useT } from "../../shared/i18n";
 import { Modal } from "../../shared/ui/Modal";
 import { DropdownMenu, type DropdownMenuItem } from "../../shared/ui/DropdownMenu";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { InlineError } from "../../shared/ui/InlineError";
+import { Skeleton } from "../../shared/ui/Skeleton";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import {
   sessionDisplayTitle,
@@ -169,12 +170,14 @@ export function SessionRecoveryPanel({
           (lastTurn?.startedAt !== undefined
             ? lastTurn.startedAt + (lastTurn.durationMs ?? 0)
             : undefined);
+        const verifying = !remote && !local && saved === undefined;
         return {
           stub,
           title: sessionDisplayTitle(local?.title || stub.title, stub.harness),
           status,
           machine,
           activityAt,
+          verifying,
           verification: remote
             ? host?.fresh
               ? ""
@@ -185,7 +188,7 @@ export function SessionRecoveryPanel({
                 ? t("Could not verify this session.")
                 : saved === null
                   ? t("Session unavailable")
-                  : t("Checking saved session…"),
+                  : "",
           readError:
             saved === "error"
               ? readErrors.get(stub.id) || t("Could not verify this session.")
@@ -434,107 +437,129 @@ export function SessionRecoveryPanel({
             {...surfaceAttributes({ dividers: "pane" }, "recovery-list")}
             aria-label={t("Recovered sessions")}
           >
-            {shown.map(({ stub, title, status, machine, activityAt, verification, readError }) => (
-              <li key={stub.id}>
-                <ActionHost
-                  selected={selected.has(stub.id)}
-                  padding={{ block: "md" }}
-                  className="recovery-row flex flex-wrap items-start gap-2"
-                >
-                  <Checkbox
-                    checked={selected.has(stub.id)}
-                    disabled={pending}
-                    aria-label={
-                      pending
-                        ? t("Select {p0}. A recovery operation is in progress", { p0: title })
-                        : t("Select {p0}", { p0: title })
-                    }
-                    onChange={() => toggle(stub.id)}
-                  />
-                  <HarnessIcon harness={stub.harness} className="size-4 shrink-0" />
-                  <div className="min-w-0 basis-48 flex-1">
-                    <Text
-                      as="div"
-                      size="secondary"
-                      tone="inherit"
-                      weight="medium"
-                      className="break-words"
-                    >
-                      {title}
-                    </Text>
-                    <Text as="div" size="caption" tone="muted" className="break-words">
-                      <p>{`${projectDisplayNameFrom(stub.cwd, projectLabels)} · ${machine}`}</p>
-                      <p>
-                        {HARNESS_TITLE[stub.harness]} · {modelDisplayName(stub.model, stub.harness)}
-                      </p>
-                    </Text>
-                    <Text
-                      as="div"
-                      size="caption"
-                      tone="secondary"
-                      className="flex flex-wrap items-center gap-x-1"
-                    >
-                      <RecoveryStatusBadge key={status} status={status} />
-                      <span>
-                        <span aria-hidden="true">· </span>
-                        {activityAt
-                          ? t("Last activity: {p0}", { p0: formatRelative(activityAt, Date.now()) })
-                          : t("Recovered {p0}", {
-                              p0: formatRelative(recovery.capturedAt, Date.now()),
-                            })}
-                      </span>
-                    </Text>
-                    {verification ? (
-                      <RecoveryVerification
-                        verification={verification}
-                        readError={readError}
-                        pending={pending}
-                        onRetry={() => retryRead(stub.id)}
-                      />
-                    ) : null}
-                    {openOutcome?.failed.includes(stub.id) ? (
-                      <InlineError>{t("Could not open this session.")}</InlineError>
-                    ) : null}
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    motion="none"
-                    disabled={pending}
-                    disabledReason={t("A recovery operation is in progress")}
-                    loading={pendingAction === `open:${stub.id}`}
-                    onClick={() => void open([stub.id], false, `open:${stub.id}`)}
+            {shown.map(
+              ({
+                stub,
+                title,
+                status,
+                machine,
+                activityAt,
+                verifying,
+                verification,
+                readError,
+              }) => (
+                <li key={stub.id}>
+                  <ActionHost
+                    selected={selected.has(stub.id)}
+                    padding={{ block: "md" }}
+                    className="recovery-row flex flex-wrap items-start gap-2"
                   >
-                    {t("Open")}
-                  </Button>
-                  <InlineAction
-                    reveal="always"
-                    label={
-                      pending
-                        ? t("Remove {p0} from recovery list. A recovery operation is in progress", {
-                            p0: title,
-                          })
-                        : t("Remove {p0} from recovery list", { p0: title })
-                    }
-                    motion="none"
-                    className="recovery-remove"
-                    disabled={pending}
-                    loading={pendingAction === `remove:${stub.id}`}
-                    aria-label={
-                      pending
-                        ? t("Remove {p0} from recovery list. A recovery operation is in progress", {
-                            p0: title,
-                          })
-                        : t("Remove {p0} from recovery list", { p0: title })
-                    }
-                    title=""
-                    onClick={() => void remove([stub.id], `remove:${stub.id}`)}
-                  >
-                    <X className="icon-md" aria-hidden="true" />
-                  </InlineAction>
-                </ActionHost>
-              </li>
-            ))}
+                    <Checkbox
+                      checked={selected.has(stub.id)}
+                      disabled={pending}
+                      aria-label={
+                        pending
+                          ? t("Select {p0}. A recovery operation is in progress", { p0: title })
+                          : t("Select {p0}", { p0: title })
+                      }
+                      onChange={() => toggle(stub.id)}
+                    />
+                    <HarnessIcon harness={stub.harness} className="size-4 shrink-0" />
+                    <div className="min-w-0 basis-48 flex-1">
+                      <Text
+                        as="div"
+                        size="secondary"
+                        tone="primary"
+                        weight="medium"
+                        className="break-words"
+                      >
+                        {title}
+                      </Text>
+                      <Text as="div" size="caption" tone="muted" className="break-words">
+                        <p>{`${projectDisplayNameFrom(stub.cwd, projectLabels)} · ${machine}`}</p>
+                        <p>
+                          {HARNESS_TITLE[stub.harness]} ·{" "}
+                          {modelDisplayName(stub.model, stub.harness)}
+                        </p>
+                      </Text>
+                      <Text
+                        as="div"
+                        size="caption"
+                        tone="secondary"
+                        className="flex flex-wrap items-center gap-x-1"
+                      >
+                        <RecoveryStatusBadge key={status} status={status} />
+                        <Text as="span" size="caption" tone="muted">
+                          <span aria-hidden="true">· </span>
+                          {activityAt
+                            ? t("Last activity: {p0}", {
+                                p0: formatRelative(activityAt, Date.now()),
+                              })
+                            : t("Recovered {p0}", {
+                                p0: formatRelative(recovery.capturedAt, Date.now()),
+                              })}
+                        </Text>
+                      </Text>
+                      {verifying ? (
+                        <Skeleton inline width="9rem" label={t("Checking saved session…")} />
+                      ) : verification ? (
+                        <RecoveryVerification
+                          verification={verification}
+                          readError={readError}
+                          pending={pending}
+                          onRetry={() => retryRead(stub.id)}
+                        />
+                      ) : null}
+                      {openOutcome?.failed.includes(stub.id) ? (
+                        <InlineError>{t("Could not open this session.")}</InlineError>
+                      ) : null}
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      motion="none"
+                      disabled={pending}
+                      disabledReason={t("A recovery operation is in progress")}
+                      loading={pendingAction === `open:${stub.id}`}
+                      onClick={() => void open([stub.id], false, `open:${stub.id}`)}
+                    >
+                      {t("Open")}
+                    </Button>
+                    <InlineAction
+                      reveal="always"
+                      label={
+                        pending
+                          ? t(
+                              "Remove {p0} from recovery list. A recovery operation is in progress",
+                              {
+                                p0: title,
+                              },
+                            )
+                          : t("Remove {p0} from recovery list", { p0: title })
+                      }
+                      motion="none"
+                      className="recovery-remove"
+                      disabled={pending}
+                      loading={pendingAction === `remove:${stub.id}`}
+                      aria-label={
+                        pending
+                          ? t(
+                              "Remove {p0} from recovery list. A recovery operation is in progress",
+                              {
+                                p0: title,
+                              },
+                            )
+                          : t("Remove {p0} from recovery list", { p0: title })
+                      }
+                      title=""
+                      onClick={() => void remove([stub.id], `remove:${stub.id}`)}
+                    >
+                      <X className="icon-md" aria-hidden="true" />
+                    </InlineAction>
+                  </ActionHost>
+                </li>
+              ),
+            )}
           </ul>
         ) : rows.length === 0 ? (
           <EmptyState
@@ -616,11 +641,14 @@ export function SessionRecoveryPanel({
               motion="none"
               label={t("Open sessions")}
               trailing={
-                <Badge size="xs" variant="count">
+                <Badge
+                  size="xs"
+                  variant="count"
+                  style={{ "--ui-quiet-chrome-ink": "currentColor" } as CSSProperties}
+                >
                   {primaryIds.length}
                 </Badge>
               }
-              tooltip={primaryOpensSelected ? t("Open selected") : t("Open shown")}
               menuLabel={t("More ways to open")}
               disabled={pending || !primaryIds.length}
               loading={

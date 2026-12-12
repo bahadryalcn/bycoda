@@ -54,7 +54,7 @@ it("offers plan selection actions, quotes only the selection and saves its sourc
   try {
     await render();
     await select();
-    expect(action("Add to notes")).toBeDefined();
+    expect(action("Note")).toBeDefined();
     expect(onAdd).not.toHaveBeenCalled();
     await act(async () => action("Add to chat").click());
     expect((onAdd.mock.calls[0][0] as CustomEvent).detail).toEqual({
@@ -63,7 +63,7 @@ it("offers plan selection actions, quotes only the selection and saves its sourc
     });
     expect(document.querySelector('[role="toolbar"]')).toBeNull();
     await select();
-    await act(async () => action("Add to notes").click());
+    await act(async () => action("Note").click());
     expect(createNote).toHaveBeenCalledWith({
       title: "Selected plan detail",
       body: "Selected plan detail",

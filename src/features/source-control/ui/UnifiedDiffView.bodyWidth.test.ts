@@ -62,7 +62,7 @@ it("defers decoration and selection listeners on distant working-tree summaries 
     id: String(index),
     label: `src/feature-${index}/index.ts`,
     path: String(index),
-    emptyMessage: "Loading…",
+    loadingLabel: "Loading…",
     additions: 4,
     deletions: 2,
     blocks: [],
@@ -83,7 +83,10 @@ it("defers decoration and selection listeners on distant working-tree summaries 
   const last = container.querySelector<HTMLElement>('[data-diff-file="149"]')!;
   const toggle = last.querySelector<HTMLButtonElement>("button[aria-expanded=true]")!;
   expect(toggle.textContent).toContain(files[149].label);
-  expect(last.textContent).toContain("Loading…");
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(last.querySelector('[aria-label="Loading…"]')).not.toBeNull();
+  });
   expect(last.querySelector("button svg")).toBeNull();
   expect(last.querySelector("[data-selectable-agent-response]")).toBeNull();
   expect(observed.size).toBe(files.length);

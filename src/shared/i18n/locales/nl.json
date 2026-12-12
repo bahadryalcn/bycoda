@@ -1609,6 +1609,7 @@
   "Release notes": "Release-opmerkingen",
   "Release notes for this version are not available in this build.": "Release-opmerkingen voor deze versie zijn niet beschikbaar in deze build.",
   "Refresh": "Vernieuwen",
+  "Refresh models": "Modellen vernieuwen",
   "Saving…": "Opslaan…",
   "Filter automations": "Automatiseringen filteren",
   "New automation": "Nieuwe automatisering",
@@ -15784,6 +15785,8 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Geanimeerde chat- en live achtergronden pauzeren terwijl een andere app op de voorgrond staat.",
   "Decorative animations are off.": "Decoratieve animaties staan uit.",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Matglasvervaging achter menu's, pop-overs, dialogen en zwevende panelen. 0 toont ze dekkend.",
+  "Panel and menu opacity": "Dekking van panelen en menu's",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "Hoeveel het themagekleurde oppervlak van menu's, popovers, dialogen en zwevende panelen bedekt wat erachter ligt. 100% toont ze dekkend zonder vervaging, wat lichter is voor de prestaties; net als 0 px vervaging.",
   "The workspace is switching. Send again in a moment.": "De werkruimte wordt gewisseld. Probeer over een moment opnieuw.",
   "Refresh this note before linking it.": "Vernieuw deze notitie voordat je haar koppelt.",
   "Steers when ready": "Stuurt bij zodra gereed",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "Top {p0}",
   "Back to all days": "Terug naar alle dagen",
   "Search secrets or projects": "Geheimen of projecten zoeken",
-  "{p0} secrets": "{p0} geheimen"
+  "{p0} secrets": "{p0} geheimen",
+  "Cite": "Citeren",
+  "Translate": "Vertalen"
 }

@@ -132,14 +132,14 @@ export function SourceRow({
   };
   const details = [
     source.local?.modelPath
-      ? t("Model file")
+      ? undefined
       : source.kind === "local"
         ? t("Running service")
         : sourceKindLabel(source.kind),
     source.local?.modelPath ??
       source.endpoint ??
       (source.model ? modelDisplayName(source.model) : undefined),
-  ].filter(Boolean);
+  ] as const;
   const tested = testResult;
   const status = removing
     ? removing === "local"
@@ -176,7 +176,7 @@ export function SourceRow({
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <Text
                 as="span"
-                size="body"
+                size="secondary"
                 tone="inherit"
                 weight="medium"
                 truncate
@@ -184,21 +184,23 @@ export function SourceRow({
               >
                 {source.name}
               </Text>
-              <Badge
-                className="shrink-0"
-                tone={
-                  busy
-                    ? "neutral"
-                    : tested
-                      ? tested.ok
-                        ? "success"
-                        : "danger"
-                      : sourceStatusTone(source.status)
-                }
-                size="xs"
-              >
-                {status}
-              </Badge>
+              {busy || tested || source.status !== "unknown" ? (
+                <Badge
+                  className="shrink-0"
+                  tone={
+                    busy
+                      ? "neutral"
+                      : tested
+                        ? tested.ok
+                          ? "success"
+                          : "danger"
+                        : sourceStatusTone(source.status)
+                  }
+                  size="xs"
+                >
+                  {status}
+                </Badge>
+              ) : null}
               {usedFirst ? (
                 <Badge className="shrink-0" size="xs" icon={<ArrowUp />}>
                   {t("Used first")}
@@ -216,17 +218,14 @@ export function SourceRow({
                 </Badge>
               ) : null}
             </div>
-            <Text
-              as="div"
-              size="caption"
-              tone="secondary"
-              className="flex min-w-0 items-center gap-1"
-            >
-              <Tooltip label={details[1] ? String(details[1]) : undefined}>
-                <Text size="caption" tone="secondary" tabIndex={details[1] ? 0 : undefined}>
-                  {details[0]}
-                </Text>
-              </Tooltip>
+            <Text as="div" size="caption" tone="muted" className="flex min-w-0 items-center gap-1">
+              {details[0] ? (
+                <Tooltip label={details[1] ? String(details[1]) : undefined}>
+                  <Text size="inherit" tone="inherit" tabIndex={details[1] ? 0 : undefined}>
+                    {details[0]}
+                  </Text>
+                </Tooltip>
+              ) : null}
               {latency ? (
                 <span className="shrink-0">
                   {tested ? t("Test: {p1}", { p1: latency }) : t("Average {p1}", { p1: latency })}

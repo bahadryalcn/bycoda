@@ -11,7 +11,7 @@ import { Alert } from "../../../shared/ui/Alert";
 import { Badge } from "../../../shared/ui/Badge";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Text } from "../../../shared/ui/Text";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { Tooltip } from "../../../shared/ui/Tooltip";
@@ -203,7 +203,14 @@ export function PrCodeTab({ cwd, pullRequest, detail, fullContext, renderDiff }:
           {t("Could not load the code changes.")}
         </InlineError>
       ) : (
-        <LoadingText inset="panel" className="justify-center" />
+        <SkeletonList
+          rows={5}
+          lines={1}
+          leading="icon"
+          trailing="text"
+          seed={3}
+          label={t("Loading diff…")}
+        />
       )}
     </div>
   );

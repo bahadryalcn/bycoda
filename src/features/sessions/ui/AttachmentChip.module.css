@@ -34,6 +34,14 @@
   align-items: center;
   justify-content: center;
 }
+.draftFile {
+  min-height: var(--ui-control-height);
+  gap: 0;
+}
+.draftFile .thumbnail {
+  flex: 1;
+  min-inline-size: 0;
+}
 .fileBody {
   display: grid;
   width: 100%;
@@ -79,7 +87,7 @@
   inline-size: 1.5rem;
   block-size: 1.5rem;
 }
-.pastedAction {
+.inlineActions {
   flex-shrink: 0;
   margin-inline-end: 0.25rem;
 }

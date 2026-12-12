@@ -41,7 +41,14 @@ type DeviceImageContext = Omit<DeviceImageDraft, "frame"> & {
 type StoredScreenshot = { path: string; size: number; digest: string };
 type DeviceImageTransferDraft = DeviceImageContext & { file: StoredScreenshot };
 
-type Receiver = (file: Attachment, context: string) => boolean;
+export type DeviceImageMeta = {
+  label: string;
+  detail: string;
+  contextLine: string;
+  comment: string;
+};
+
+type Receiver = (file: Attachment, context: string, meta?: DeviceImageMeta) => boolean;
 type DraftRequest = {
   operation: DeviceImageTransferOperation;
   attemptId: string;
@@ -223,8 +230,28 @@ function inlineAttachment(
   };
 }
 
-/**
- * One readable line of draft text for the agent: which device, where, and when. Device and
+function deviceImageMeta(context: DeviceImageContext): DeviceImageMeta {
+  const inline = (value: string) => value.replace(/\p{Cc}+/gu, " ").trim();
+  const platform = context.device.platform === "ios" ? "iOS" : "Android";
+  const kind = context.device.physical
+    ? "device"
+    : context.device.platform === "ios"
+      ? "simulator"
+      : "emulator";
+  return {
+    label: inline(context.device.name),
+    detail: [
+      [platform, inline(context.device.version), kind].filter(Boolean).join(" "),
+      inline(context.computer.label),
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    contextLine: deviceImageContextLine(context),
+    comment: context.comment.trim(),
+  };
+}
+
+/** One readable line of draft text for the agent: which device, where, and when. Device and
  * computer names are owner-visible evidence, so the line labels itself untrusted and keeps
  * every value on that line.
  */
@@ -334,7 +361,7 @@ async function applyStoredImage(
   let handed = false;
   const result = receipts.apply(operation, () => {
     handed = true;
-    return receive(file, deviceImageText(context));
+    return receive(file, deviceImageText(context), deviceImageMeta(context));
   });
   // A receiver that threw may already hold the attachment; only a definite refusal frees it.
   if (!handed || result === "rejected") URL.revokeObjectURL(previewUrl);
@@ -404,7 +431,7 @@ export function attachDeviceImage(cwd: string, sessionId: string, image: DeviceI
   const { file, text } = inlineAttachment(context, image.frame, inlineScreenshotSize(image.frame));
   const receiver = receivers.get(key(cwd, sessionId));
   if (!receiver) throw new Error("Open the originating conversation before adding the screenshot.");
-  if (!receiver(file, text))
+  if (!receiver(file, text, deviceImageMeta(context)))
     throw new Error("The conversation cannot accept this screenshot right now.");
 }
 
@@ -488,7 +515,7 @@ export async function attachDeviceImageAcrossWindows(
   const local = receivers.get(key(cwd, sessionId));
   if (destinationWindow === sourceWindow && local) {
     const { file, text } = inlineAttachment(context, frame, size);
-    entry.result = receipts.apply(operation, () => local(file, text));
+    entry.result = receipts.apply(operation, () => local(file, text, deviceImageMeta(context)));
     return acceptResult(operation, entry.result);
   }
   if (!native) {

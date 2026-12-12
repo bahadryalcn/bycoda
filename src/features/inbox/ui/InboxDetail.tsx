@@ -10,7 +10,7 @@ import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { InboxCodeSkeleton, InboxDetailSkeleton } from "./InboxLoadingSkeletons";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
@@ -476,12 +476,11 @@ export function InboxDetail({
   ) : undefined;
   const codeBody =
     diffLoading && !prDiff ? (
-      <LoadingText inset="panel" className="justify-center" />
+      <InboxCodeSkeleton label={t("Loading diff…")} />
     ) : diffError && !prDiff ? (
       <ErrorNotice title={t("Could not load the code changes.")} detail={diffError} />
     ) : prDiff ? (
       <>
-        {diffLoading ? <LoadingText /> : null}
         {diffError ? (
           <ErrorNotice title={t("Could not load the code changes.")} detail={diffError} />
         ) : null}
@@ -700,7 +699,7 @@ export function InboxDetail({
                   />
                 </PrTimelineTab>
               ) : loading && !details ? (
-                <LoadingText inset="panel" className="justify-center" />
+                <InboxDetailSkeleton />
               ) : error && !details ? (
                 <ErrorNotice
                   title={t("Could not load this item.")}
@@ -1017,7 +1016,7 @@ export function InboxDetail({
               ) : isPr && tab === "checks" ? (
                 checksBody
               ) : loading && !details ? (
-                <LoadingText inset="panel" className="justify-center" />
+                <InboxDetailSkeleton />
               ) : error && !details ? (
                 <ErrorNotice
                   title={t("Could not load this item.")}

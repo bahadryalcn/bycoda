@@ -31,9 +31,11 @@ import type { DeviceHostStatus, DevicePanelApi } from "../devices/types";
 import { attachDeviceToComposer } from "../devices/deviceComposer";
 import { attachDeviceImageAcrossWindows } from "../devices/deviceImageComposer";
 import {
+  ExternalLink,
   Gauge,
   Globe,
   AppWindow,
+  Maximize2,
   Terminal,
   Server,
   Laptop,
@@ -107,7 +109,7 @@ export type ConversationTools = {
   initialMachine?: string;
   initialTab?: ToolsTab;
   /** Immutable presentation request; `url` navigates the project Host Browser once. */
-  viewRequest?: { id: string; tab?: ToolsTab; machine?: string; url?: string };
+  viewRequest?: { id: string; tab?: ToolsTab; machine?: string; url?: string; deviceId?: string };
   onViewChange?: (view: { tab: ToolsTab; machine: string }) => void;
   initialUrl?: string;
   onPresented?: () => void;
@@ -559,7 +561,7 @@ function ConversationHostTools({
               <Tooltip label={`${ownerLabel}\n${cwd}`} asChild>
                 <span className="host-tools-host">
                   <Server className="icon-sm" aria-hidden />
-                  <Text size="inherit" tone="primary" truncate className="host-tools-host-name">
+                  <Text size="inherit" tone="inherit" truncate className="host-tools-host-name">
                     {ownerLabel}
                   </Text>
                 </span>
@@ -569,7 +571,7 @@ function ConversationHostTools({
               <Tooltip label={`${title}\n${cwd}`} asChild>
                 <span className="host-tools-context">
                   <Folder className="icon-sm" aria-hidden />
-                  <Text size="inherit" tone="primary" truncate className="host-tools-context-name">
+                  <Text size="inherit" tone="inherit" truncate className="host-tools-context-name">
                     {title}
                   </Text>
                 </span>
@@ -613,26 +615,39 @@ function ConversationHostTools({
                         kind: "item" as const,
                         id: "expand",
                         label: t("Expand / restore"),
+                        icon: <Maximize2 className="icon-sm" strokeWidth={1.5} aria-hidden />,
                       },
                     ]
                   : []),
-                { kind: "item", id: "layout", label: t("Move to layout") },
+                {
+                  kind: "item",
+                  id: "layout",
+                  label: t("Move to layout"),
+                  icon: <PanelRight className="icon-sm" strokeWidth={1.5} aria-hidden />,
+                },
                 ...(tab === "logs" && !onlyTab
                   ? [
                       {
                         kind: "item" as const,
                         id: "layout-logs",
                         label: t("Move Logs to layout"),
+                        icon: <PanelRight className="icon-sm" strokeWidth={1.5} aria-hidden />,
                       },
                     ]
                   : []),
-                { kind: "item", id: "window", label: t("Open in new window") },
+                {
+                  kind: "item",
+                  id: "window",
+                  label: t("Open in new window"),
+                  icon: <ExternalLink className="icon-sm" strokeWidth={1.5} aria-hidden />,
+                },
                 ...(tab === "logs" && !onlyTab
                   ? [
                       {
                         kind: "item" as const,
                         id: "window-logs",
                         label: t("Open Logs in new window"),
+                        icon: <ExternalLink className="icon-sm" strokeWidth={1.5} aria-hidden />,
                       },
                     ]
                   : []),
@@ -662,6 +677,11 @@ function ConversationHostTools({
           {devicesEnabled && visited.includes("devices") ? (
             <div className={tab === "devices" ? "contents" : "hidden"}>
               <DevicePanel
+                deviceRequest={
+                  viewRequest?.deviceId && viewRequest.machine === targetValue
+                    ? { id: viewRequest.id, deviceId: viewRequest.deviceId }
+                    : undefined
+                }
                 transferScope={transferScope}
                 onMounted={() => onMounted?.({ tab: "devices", machine: targetValue })}
                 active={active && tab === "devices"}
@@ -699,6 +719,13 @@ function ConversationHostTools({
           {visited.includes("browser") ? (
             <div className={tab === "browser" ? "contents" : "hidden"}>
               <BrowserPanel
+                previewRequestId={
+                  viewRequest?.tab === "browser" &&
+                  viewRequest.machine === targetValue &&
+                  !viewRequest.url
+                    ? viewRequest.id
+                    : undefined
+                }
                 onMounted={() => onMounted?.({ tab: "browser", machine: targetValue })}
                 active={active && tab === "browser"}
                 cwd={cwd}

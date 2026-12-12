@@ -1,6 +1,7 @@
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { InlineError } from "../../../../shared/ui/InlineError";
-import { LoadingText } from "../../../../shared/ui/LoadingText";
+import { Skeleton } from "../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "../../../../shared/i18n";
@@ -90,9 +91,11 @@ export function BrowserSettings({
             {t("The browser settings could not be read. Try again.")}
           </InlineError>
         ) : (
-          <LoadingText delay={false} className="social-muted">
-            {t("Loading…")}
-          </LoadingText>
+          <Skeleton
+            delay={false}
+            label={t("Loading…")}
+            placeholder={<SkeletonList lines={2} rows={3} trailing="control" seed={4} />}
+          />
         )}
       </section>
     );

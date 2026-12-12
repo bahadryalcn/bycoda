@@ -29,6 +29,7 @@
 /* The name and account share the width the badge leaves; each truncates alone. */
 .service-row-text {
   display: grid;
+  gap: var(--ui-space-1, 0.25rem);
   flex: 1 1 8rem;
   min-inline-size: 0;
 }

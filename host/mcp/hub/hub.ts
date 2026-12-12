@@ -713,6 +713,12 @@ export class McpHub {
         };
       }),
       rssSampledAt: this.memory.sampledAt || null,
+      memoryMetric:
+        process.platform === "win32"
+          ? "privateBytes"
+          : process.platform === "linux"
+            ? "pssOrRss"
+            : "rss",
       ...this.memoryReport(),
       inventory: {
         servers: definitions.length,

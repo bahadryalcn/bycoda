@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import type { MessageTimelineItem } from "../../../shared/ui/MessageTimeline";
 import type { ThreadMessage } from "../model/messagingTypes";
 import {
   createThreadMessageProjection,
+  MailReader,
   MAX_CONVERSATION_CONTROLS,
   MAX_MESSAGE_CONTROLS,
 } from "./threadMessageItems";
@@ -36,6 +37,20 @@ function content(node: ReactNode): HTMLElement {
 
 const linkCount = (item: MessageTimelineItem) =>
   content(item.body).querySelectorAll("button").length;
+
+it("shows equivalent HTML and plain mail only once while keeping formatting", () => {
+  const email = {
+    ...message("demo", "Google OAuth demo.\r\nSent & received in Bycoda."),
+    emailContent: {
+      html: "<div><strong>Google OAuth demo.</strong><br>Sent &amp; received in Bycoda.</div>",
+      inlineImages: [],
+    },
+  };
+  const [item] = createThreadMessageProjection()([email], open, "en", "document");
+  const element = content(item.body);
+  expect(element.querySelector("strong")?.textContent).toBe("Google OAuth demo.");
+  expect(element.querySelector("details")).toBeNull();
+});
 
 it("renders newsletter structure and removes sender-controlled resource URLs", () => {
   const email: ThreadMessage = {
@@ -139,4 +154,50 @@ it("keeps an ordinary message's item when its limit changes", () => {
   const [before] = project([ordinary], open, "en");
   const crowd = Array.from({ length: 10 }, (_, index) => message(`m${index}`, links(490)));
   expect(project([ordinary, ...crowd], open, "en")[0]).toBe(before);
+});
+
+it("lists an email's files with their sizes and names the rest in one line", () => {
+  const files = MAX_MESSAGE_CONTROLS + 3;
+  const email = { ...message("a", "Hello", files), authorAddress: "shop@example.com" };
+  email.attachments[0] = { name: "invoice.pdf", size: 2048 };
+  const [item] = createThreadMessageProjection()([email], open, "en", "document");
+  expect(item.address).toBe("shop@example.com");
+  const element = content(item.attachments);
+  expect(element.querySelector("section")?.getAttribute("aria-label")).toBe("Attachments");
+  expect(element.querySelectorAll("li")).toHaveLength(MAX_MESSAGE_CONTROLS);
+  expect(element.querySelector("li")?.textContent).toContain("invoice.pdf");
+  expect(element.querySelector("li")?.textContent).toMatch(/2/);
+  expect(element.lastElementChild?.textContent?.split(", ")).toHaveLength(3);
+  // A message without files renders no attachment area in either layout.
+  const [plain] = createThreadMessageProjection()([message("b", "Hi")], open, "en", "document");
+  expect(plain.attachments).toBeUndefined();
+});
+
+it("rebuilds items when the layout changes", () => {
+  const project = createThreadMessageProjection();
+  const [timeline] = project([message("a", "Hi", 1)], open, "en");
+  const [document] = project([message("a", "Hi", 1)], open, "en", "document");
+  expect(document).not.toBe(timeline);
+  expect(Array.isArray(timeline.attachments)).toBe(true);
+  expect(Array.isArray(document.attachments)).toBe(false);
+});
+
+it("reads an email thread as sender cards with address, time and body", () => {
+  const own = { ...message("b", "Thanks"), outbound: true, author: "Ada" };
+  const items = createThreadMessageProjection()(
+    [{ ...message("a", "Order shipped"), authorAddress: "shop@example.com" }, own],
+    open,
+    "en",
+    "document",
+  );
+  const element = content(createElement(MailReader, { label: "Messages", items }));
+  const list = element.querySelector("ol");
+  expect(list?.getAttribute("aria-label")).toBe("Messages");
+  const articles = element.querySelectorAll("article");
+  expect(articles).toHaveLength(2);
+  expect(articles[0].getAttribute("aria-label")).toBe("Shop");
+  expect(articles[0].querySelector("header")?.textContent).toContain("shop@example.com");
+  expect(articles[0].querySelector("time")).not.toBeNull();
+  expect(articles[0].textContent).toContain("Order shipped");
+  expect(articles[1].getAttribute("aria-label")).toBe("You");
 });

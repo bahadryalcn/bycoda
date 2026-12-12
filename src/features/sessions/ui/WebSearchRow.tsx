@@ -28,7 +28,7 @@ const FAN = [
   "group-hover/web-search:translate-x-1.5",
 ];
 const CARD_GRID =
-  "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-2 p-0 px-2 pb-2 pt-1";
+  "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-2 px-2 pt-1 pb-2";
 /** One card shape for a source and for the "more sources" summary. */
 const CARD_BUTTON = {
   variant: "secondary",
@@ -119,7 +119,7 @@ function SourceCard({
           <Text size="caption" tone="muted" truncate className="min-w-0 flex-1">
             {source.domain}
           </Text>
-          <Text size="caption" tone="muted" className="shrink-0">
+          <Text size="caption" tone="muted" className="shrink-0 tabular-nums">
             {format.formatNumber(index)}
           </Text>
         </span>
@@ -260,7 +260,7 @@ export function WebSearchRow({ block, working }: { block: Block; working: boolea
                   key={index}
                   {...surfaceAttributes(
                     { variant: "inset", radius: "control" },
-                    "flex min-h-14 min-w-0 flex-col justify-between gap-1 p-2",
+                    "flex min-h-16 min-w-0 flex-col justify-between gap-1.5 p-3",
                   )}
                 >
                   <SkeletonBar width="88%" />

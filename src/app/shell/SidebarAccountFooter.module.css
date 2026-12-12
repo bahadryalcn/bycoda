@@ -4,16 +4,16 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-1);
+  gap: var(--ui-space-2);
   min-inline-size: 0;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--ui-space-2);
 }
 .actions,
 .personal {
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--ui-space-2);
 }
 .actions {
   min-inline-size: 0;
@@ -50,6 +50,7 @@
 .footer[data-sidebar-account-footer="compact"] .actions,
 .footer[data-sidebar-account-footer="compact"] .personal {
   flex-direction: column;
+  gap: var(--ui-space-1);
 }
 .footer[data-sidebar-account-footer="compact"] .actions {
   margin-inline-start: 0;
@@ -59,6 +60,6 @@
   justify-content: center;
 }
 .footer[data-sidebar-account-footer="compact"] .personal {
-  padding-block-start: var(--space-3);
+  padding-block-start: var(--ui-space-2);
   margin-block-start: var(--space-1);
 }

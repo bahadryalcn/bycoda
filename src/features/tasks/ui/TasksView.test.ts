@@ -340,11 +340,12 @@ async function chooseOption(scope: ParentNode, label: string, option: string) {
   await act(async () =>
     scope.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!.click(),
   );
-  await act(async () =>
-    Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'))
-      .find((entry) => entry.textContent?.trim() === option)!
-      .click(),
-  );
+  // Project rows carry a monogram and the folder path next to the name, so match on the name.
+  const entries = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]'));
+  const chosen =
+    entries.find((entry) => entry.textContent?.trim() === option) ??
+    entries.find((entry) => entry.textContent?.includes(option));
+  await act(async () => chosen!.click());
 }
 
 function taskSwitch(scope: ParentNode, label: string) {
@@ -1347,11 +1348,9 @@ it.each(["local", "remote"])(
       await act(async () =>
         form.querySelector<HTMLButtonElement>('[aria-label="Project: Choose project"]')!.click(),
       );
-      expect(
-        Array.from(document.querySelectorAll('[role="option"]')).map((entry) =>
-          entry.textContent?.trim(),
-        ),
-      ).toEqual(["mac-project"]);
+      const projectOptions = Array.from(document.querySelectorAll('[role="option"]'));
+      expect(projectOptions).toHaveLength(1);
+      expect(projectOptions[0]!.textContent).toContain("mac-project");
       await act(async () => document.querySelector<HTMLButtonElement>('[role="option"]')!.click());
       expect(form.textContent).not.toContain("Runs on MacBook");
     }

@@ -6,6 +6,15 @@ export function threadKey(thread: Pick<MessageThread, "accountId" | "id">): stri
   return JSON.stringify([thread.accountId, thread.id]);
 }
 
+/** Mail snippets can end halfway through an Outlook conditional comment. */
+export function threadPreview(thread: MessageThread): string {
+  const text =
+    thread.provider === "email"
+      ? thread.preview.replace(/<!--[\s\S]*?(?:-->|$)/g, " ")
+      : thread.preview;
+  return text.replace(/\s+/g, " ").trim();
+}
+
 /** Last-good threads of one account plus the error of its newest load, if it failed. */
 export type AccountThreads = { threads: MessageThread[]; error: string | null; loaded: boolean };
 
@@ -104,7 +113,7 @@ export function filterThreads(
   return threads.filter((thread) => {
     if (hiddenAccounts.has(thread.accountId)) return false;
     if (terms.length === 0) return true;
-    const haystack = [thread.title, thread.preview, ...thread.participants]
+    const haystack = [thread.title, threadPreview(thread), ...thread.participants]
       .join("\n")
       .toLocaleLowerCase();
     return terms.every((term) => haystack.includes(term));

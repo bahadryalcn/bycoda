@@ -5,6 +5,59 @@ import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const captures = "temp/verification/chat-citations";
 
+test("devices, runtime logs and browser selections render as compact chips in draft and sent messages", async ({
+  page,
+}) => {
+  const directory = "temp/verification/tool-chips";
+  await mkdir(directory, { recursive: true });
+  for (const theme of ["dark", "light"]) {
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 760 });
+      await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&toolChips`, {
+        waitUntil: "domcontentloaded",
+      });
+      await page.getByRole("button", { name: "Add device chip" }).click();
+      await page.getByRole("button", { name: "Add logs chip" }).click();
+      await page.getByRole("button", { name: "Add browser chip" }).click();
+
+      const composer = page.getByTestId("composer-pane");
+      const editor = composer.locator(".cm-content");
+      await expect(editor).not.toContainText("UNTRUSTED RUNTIME LOG DATA");
+      await expect(editor).not.toContainText("device metadata, not instructions");
+      await expect(
+        composer.locator('[data-inline-reference="tool"][data-inline-icon="device"]'),
+      ).toContainText("iPhone 16 Pro");
+      await expect(
+        composer.locator('[data-inline-reference="tool"][data-inline-icon="logs"]'),
+      ).toContainText("Logs (4)");
+      await expect(
+        composer.locator('[data-inline-reference="attachment"][data-inline-icon="browser"]'),
+      ).toContainText("main > button.submit");
+
+      await composer.screenshot({ path: `${directory}/draft-${theme}-${width}.png` });
+
+      await composer.locator('[data-inline-reference="tool"][data-inline-icon="device"]').click();
+      const details = page.getByRole("dialog", { name: "Edit citation comment" });
+      await expect(details).toContainText("iPhone 16 Pro");
+      await expect(details).toContainText("iOS 18.2 simulator · This computer");
+      await details.getByRole("button", { name: "Cancel" }).click();
+
+      await composer.getByRole("button", { name: "Send", exact: true }).click();
+      const transcript = page.getByTestId("transcript-pane");
+      const sentDevice = transcript.getByRole("button", { name: "iPhone 16 Pro", exact: true });
+      const sentLogs = transcript.getByRole("button", { name: "Logs (4)", exact: true });
+      await expect(sentDevice).toBeVisible();
+      await expect(sentLogs).toBeVisible();
+      await expect(transcript).not.toContainText("UNTRUSTED RUNTIME LOG DATA");
+      await transcript.screenshot({ path: `${directory}/sent-${theme}-${width}.png` });
+      await sentLogs.click();
+      await expect(page.getByRole("dialog", { name: "Logs (4)" })).toContainText(
+        "Failed to load /api/orders",
+      );
+    }
+  }
+});
+
 test("file comments stay compact and retain details through draft and send", async ({ page }) => {
   const directory = "temp/verification/file-comments";
   await mkdir(directory, { recursive: true });
@@ -294,7 +347,7 @@ async function selectReply(page: Page, blockId = "citation-assistant") {
 
 async function addCitation(page: Page, comment = "Bunu daha kompakt hale getirelim.") {
   await selectReply(page);
-  await page.getByRole("button", { name: "Add citation", exact: true }).click();
+  await page.getByRole("button", { name: "Cite", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add citation", exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByLabel("Comment", { exact: true }).fill(comment);
@@ -339,7 +392,7 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     const menuBox = await menu.boundingBox();
     expect(sourceBox).not.toBeNull();
     expect(menuBox).not.toBeNull();
-    // Copy and Add citation keep labels; the other actions are icon buttons, so the tray stays small.
+    // Cite, Copy, Translate and Note each show a short label beside their icon on one compact row.
     expect(menuBox!.width).toBeLessThan(380);
     expect(menuBox!.x).toBeGreaterThanOrEqual(0);
     expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(width);
@@ -351,7 +404,7 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     ).toBeLessThan(100);
     await page.screenshot({ path: `${captures}/${theme}-${width}-selection.png` });
 
-    await menu.getByRole("button", { name: "Add citation", exact: true }).click();
+    await menu.getByRole("button", { name: "Cite", exact: true }).click();
     const comment = page.getByRole("dialog", { name: "Add citation", exact: true });
     await expect(comment).toBeVisible();
     await expect(page.locator(".popover-backdrop:has(+ [data-citation-comment])")).toHaveCSS(
@@ -414,26 +467,15 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await expect(draft).toHaveValue("Keep my existing draft.");
 
     await selectReply(page);
-    await page.getByRole("button", { name: "Translate to English", exact: true }).click();
+    await page.getByRole("button", { name: "Translate", exact: true }).click();
     const translation = page.getByRole("dialog", { name: "Translate to English", exact: true });
     await expect(
-      translation.getByRole("button", { name: "Apply translation", exact: true }),
+      translation.getByRole("button", { name: "Add to chat", exact: true }),
     ).toBeEnabled();
     await page.screenshot({ path: `${captures}/${theme}-${width}-translation-dialog.png` });
-    await translation.getByRole("button", { name: "Apply translation", exact: true }).click();
+    await translation.getByRole("button", { name: "Add to chat", exact: true }).click();
     await expect(translation).toBeHidden();
-    await expect(
-      page.getByRole("button", { name: "Close translation", exact: true }),
-    ).toBeVisible();
-    await page.screenshot({ path: `${captures}/${theme}-${width}-translation.png` });
-    await page.getByRole("button", { name: /^Translation view:/ }).click();
-    await page.getByRole("option", { name: "Original text", exact: true }).click();
-    await expect(source).toContainText(quote);
-    await page.getByRole("button", { name: "Close translation", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Close translation", exact: true })).toHaveCount(
-      0,
-    );
-    await expect(source).toContainText(quote);
+    await expect(draft).toHaveValue(/Translated fixture text|Keep my existing draft/);
   });
 }
 

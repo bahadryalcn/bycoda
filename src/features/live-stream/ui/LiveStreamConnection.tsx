@@ -119,7 +119,7 @@ export function LiveStreamConnection({
           <Button
             type="submit"
             variant="primary"
-            startIcon={<CircleDot />}
+            startIcon={<CircleDot className="icon-sm" strokeWidth={1.5} />}
             disabled={feedback.busy || !channel.trim()}
             loading={feedback.pending("connect")}
           >
@@ -128,7 +128,7 @@ export function LiveStreamConnection({
         )}
         <Button
           variant="ghost"
-          startIcon={<Play />}
+          startIcon={<Play className="icon-sm" strokeWidth={1.5} />}
           disabled={connected || feedback.busy}
           disabledReason={
             connected

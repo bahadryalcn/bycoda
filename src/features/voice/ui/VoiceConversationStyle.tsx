@@ -1,5 +1,5 @@
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { t, useFormat } from "../../../shared/i18n";
 import { saveVoiceTurnEndChoice, voiceTurnChoiceFailedText } from "../model/voiceTurnPolicy";
@@ -10,15 +10,18 @@ import { VOICE_SETTINGS_DEFAULTS, type VoiceSettings as Preferences } from "../m
 const MANUAL_TURN_END = "manual";
 const DEFAULT_TURN_END_SILENCE = 1.2;
 
-/** How a spoken conversation takes turns, what it remembers, and when it sleeps or calls back. */
+/** How a spoken conversation takes turns, what it remembers, and when it sleeps, wakes or calls back. */
 export function VoiceConversationStyle({
   settings,
   change,
   assistantMemoryCount,
+  children,
 }: {
   settings: Preferences;
   change: (patch: Partial<Preferences>) => void;
   assistantMemoryCount?: number;
+  /** Activation rows (wake and sleep phrases) that close the group. */
+  children?: ReactNode;
 }) {
   const [turnChoiceError, setTurnChoiceError] = useState(false);
   const { formatNumber } = useFormat();
@@ -181,6 +184,7 @@ export function VoiceConversationStyle({
           />
         </Row>
       )}
+      {children}
     </Group>
   );
 }

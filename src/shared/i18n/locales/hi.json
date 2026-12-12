@@ -35,6 +35,7 @@
   "Error": "त्रुटि",
   "Try again": "फिर से कोशिश करें",
   "Refresh": "ताज़ा करें",
+  "Refresh models": "मॉडल रीफ़्रेश करें",
   "Copy message": "संदेश कॉपी करें",
   "Show more": "और दिखाएं",
   "Show less": "कम दिखाएं",
@@ -2612,6 +2613,8 @@
   "Colorblind-safe": "रंग-अंधता सुरक्षित",
   "Readability": "पठनीयता",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "मेनू, पॉपओवर, डायलॉग और फ्लोटिंग पैनल के पीछे हल्का धुंधलापन। 0 उन्हें ठोस दिखाता है।",
+  "Panel and menu opacity": "पैनल और मेनू की अपारदर्शिता",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "मेनू, पॉपओवर, डायलॉग और फ़्लोटिंग पैनल की थीम-रंगी सतह पीछे की चीज़ों को कितना ढकती है। 100% उन्हें बिना ब्लर के ठोस दिखाता है, जो प्रदर्शन पर हल्का है; 0 px ब्लर भी ऐसा ही है।",
   "Choose how added (+) and removed (−) lines are highlighted.": "चुनें कि जोड़ी गई (+) और हटाई गई (−) पंक्तियाँ कैसे उभरी दिखें।",
   "Size and density": "आकार और सघनता",
   "You can also use Ctrl+=, Ctrl+-, and Ctrl+0 (Cmd on macOS).": "आप Ctrl+=, Ctrl+- और Ctrl+0 (macOS पर Cmd) का भी उपयोग कर सकते हैं।",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "शीर्ष {p0}",
   "Back to all days": "सभी दिनों पर वापस जाएँ",
   "Search secrets or projects": "गोपनीय कुंजियाँ या प्रोजेक्ट खोजें",
-  "{p0} secrets": "{p0} गोपनीय कुंजियाँ"
+  "{p0} secrets": "{p0} गोपनीय कुंजियाँ",
+  "Cite": "उद्धृत",
+  "Translate": "अनुवाद"
 }

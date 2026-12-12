@@ -1596,6 +1596,7 @@
   "Release notes": "Примечания к выпуску",
   "Release notes for this version are not available in this build.": "Примечания к выпуску для этой версии недоступны в этой сборке.",
   "Refresh": "Обновить",
+  "Refresh models": "Обновить модели",
   "Saving…": "Сохранение…",
   "Filter automations": "Фильтр автоматизаций",
   "New automation": "Новая автоматизация",
@@ -15784,6 +15785,8 @@
   "Animated chat and live backgrounds hold still while another app is in front.": "Анимированные фоны чата и живые фоны замирают, пока перед ними другое приложение.",
   "Decorative animations are off.": "Декоративные анимации выключены.",
   "Frosted blur behind menus, popovers, dialogs and floating panels. 0 shows them solid.": "Матовое размытие за меню, всплывающими окнами, диалогами и плавающими панелями. 0 — сплошной фон.",
+  "Panel and menu opacity": "Непрозрачность панелей и меню",
+  "How much the theme-tinted surface of menus, popovers, dialogs and floating panels covers what is behind them. 100% shows them solid without blur, which is lighter on performance; so is 0 px blur.": "Насколько окрашенная в цвет темы поверхность меню, всплывающих окон, диалогов и плавающих панелей закрывает то, что под ней. 100% делает их сплошными без размытия, что легче для производительности; как и размытие 0 px.",
   "The workspace is switching. Send again in a moment.": "Рабочее пространство переключается. Отправьте ещё раз через мгновение.",
   "Refresh this note before linking it.": "Обновите эту заметку перед связыванием.",
   "Steers when ready": "Направляет, когда готово",
@@ -16759,5 +16762,7 @@
   "Top {p0}": "Топ {p0}",
   "Back to all days": "Вернуться ко всем дням",
   "Search secrets or projects": "Поиск секретов или проектов",
-  "{p0} secrets": "Секретов: {p0}"
+  "{p0} secrets": "Секретов: {p0}",
+  "Cite": "Цитировать",
+  "Translate": "Перевести"
 }

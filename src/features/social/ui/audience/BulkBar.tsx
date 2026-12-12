@@ -47,10 +47,10 @@ export function BulkBar({ count, items, onClear, onPick, disabled }: BulkBarProp
         ref={button}
         variant="secondary"
         size="sm"
+        expanded={open}
         disabled={disabled}
         disabledReason={disabled ? t("Wait for the current action to finish.") : undefined}
         aria-haspopup="menu"
-        aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
         {t("Actions")}

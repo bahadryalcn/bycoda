@@ -147,7 +147,7 @@ export function ApprovalQueueActions({
   const t = useT();
   return (
     <>
-      <Text as="span" size="secondary" tone="muted" className="tabular-nums">
+      <Text as="span" size="caption" tone="muted" className="tabular-nums">
         {t("{p0} approved, {p1} denied", { p0: queue.approved, p1: queue.denied })}
       </Text>
       {cancel ? (

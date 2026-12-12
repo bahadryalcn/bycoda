@@ -3,7 +3,7 @@ import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
@@ -53,7 +53,19 @@ export function AutomationRuns({
       <SectionLabel as="h2" className="px-1">
         {t("Recent runs")}
       </SectionLabel>
-      {loading ? <LoadingText inset="row" /> : null}
+      {loading && !runs.length ? (
+        <Skeleton
+          className="mt-2 px-3"
+          placeholder={
+            <div className="grid gap-2">
+              <span className="sr-only">{t("Loading…")}</span>
+              <SkeletonBar width="70%" />
+              <SkeletonBar width="55%" />
+              <SkeletonBar width="65%" />
+            </div>
+          }
+        />
+      ) : null}
       {error ? (
         <InlineError
           inset="row"

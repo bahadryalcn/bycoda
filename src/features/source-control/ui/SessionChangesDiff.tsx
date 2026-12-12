@@ -6,7 +6,7 @@ import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionE
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 import {
   sessionCheckpointFileDiff,
   sessionCheckpointStatus,
@@ -225,20 +225,19 @@ export function SessionChangesDiff({ cwd, sessionId, focusPath }: Props) {
         label: file.relative,
         binary: mixed ? false : loaded?.binary,
         tooLarge: mixed ? false : loaded?.tooLarge,
+        loadingLabel: !mixed && loaded == null ? t("Loading…") : undefined,
         emptyMessage: mixed
           ? t(
               "This file was also edited outside this session. Review all changes in Source Control.",
             )
-          : loaded == null
-            ? t("Loading…")
-            : loaded.error
-              ? loaded.error
-              : unified != null &&
-                  unified.additions === 0 &&
-                  unified.deletions === 0 &&
-                  !loaded.binary
-                ? t("No textual diff")
-                : undefined,
+          : loaded?.error
+            ? loaded.error
+            : unified != null &&
+                unified.additions === 0 &&
+                unified.deletions === 0 &&
+                !loaded?.binary
+              ? t("No textual diff")
+              : undefined,
         additions: unified?.additions ?? file.additions,
         deletions: unified?.deletions ?? file.deletions,
         blocks: unified?.blocks ?? [],
@@ -293,7 +292,7 @@ export function SessionChangesDiff({ cwd, sessionId, focusPath }: Props) {
     );
   }
   if (files == null) {
-    return <SurfaceLoading />;
+    return <Skeleton lines={5} className="px-3 py-2" />;
   }
 
   return (

@@ -173,7 +173,7 @@ describe("fetchAntigravityLimits", () => {
         async () => ({ path: join(root, "antigravity-acp") }),
         run,
       );
-      expect(run).toHaveBeenCalledWith(path);
+      expect(run).toHaveBeenCalledWith(path, undefined);
       expect(result.status).toBe("ok");
     } finally {
       await rm(root, { recursive: true, force: true });

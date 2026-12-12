@@ -81,7 +81,7 @@ export function SessionMachinePicker({
   const local: MachineChoice = {
     value: "",
     label: t("This computer"),
-    icon: <Laptop className="icon-xs" aria-hidden="true" />,
+    icon: <Laptop className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />,
   };
   const remoteChoice = (id: string, name: string, status: MachineStatus): MachineChoice => {
     const unavailable = status === "disabled" || status === "missing" || blocksSending(status);
@@ -96,7 +96,7 @@ export function SessionMachinePicker({
     return {
       value: id,
       label: statusLabel ? `${name} · ${statusLabel}` : name,
-      icon: <Server className="icon-xs" aria-hidden="true" />,
+      icon: <Server className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />,
       disabled: unavailable,
     };
   };
@@ -114,7 +114,7 @@ export function SessionMachinePicker({
     const add = (choice: MachineChoice): MachineChoice => ({
       ...choice,
       label: t("Add to {p0}", { p0: choice.value ? choice.label : t("this computer") }),
-      icon: <Plus className="icon-xs" aria-hidden="true" />,
+      icon: <Plus className="icon-sm" strokeWidth={1.5} aria-hidden="true" />,
     });
     return [...all.filter(holds), ...all.filter((choice) => !holds(choice)).map(add)];
   })();
@@ -130,12 +130,19 @@ export function SessionMachinePicker({
 
   if (disabled || !onSelect) {
     return (
-      <span className="inline-flex min-w-0 items-center gap-1.5">
+      <Text
+        as="div"
+        size="secondary"
+        tone="secondary"
+        className="flex min-h-(--ui-control-height-compact) min-w-0 max-w-52 items-center gap-1.5 px-2"
+      >
         {selected.icon}
         <OverflowTooltip label={selected.label}>
-          <Text truncate>{selected.label}</Text>
+          <Text size="inherit" tone="inherit" truncate>
+            {selected.label}
+          </Text>
         </OverflowTooltip>
-      </span>
+      </Text>
     );
   }
 
@@ -148,18 +155,20 @@ export function SessionMachinePicker({
           setAnchor(node);
         }}
         type="button"
+        size="sm"
         variant="chip"
+        motion="none"
         data-composer-chip="machine"
         aria-label={`${menuLabel}: ${selected.label}`}
         aria-haspopup="menu"
-        aria-expanded={open}
+        expanded={open}
         startIcon={selected.icon}
         // Pointer presses must not move focus to the chip: no lingering focus frame (keyboard focus still shows the cue).
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => setOpen((current) => !current)}
         className="min-w-0 max-w-52"
       >
-        <Text truncate tone="inherit">
+        <Text size="inherit" tone="inherit" truncate>
           {selected.label}
         </Text>
       </Button>
@@ -169,7 +178,9 @@ export function SessionMachinePicker({
           label={menuLabel}
           side="top"
           align="start"
-          size="sm"
+          size="lg"
+          gap={4}
+          maxHeight={320}
           returnFocusRef={returnFocusRef}
           items={options.map((option) => ({
             kind: "item" as const,

@@ -1,12 +1,12 @@
 import { ownerPromptLabel } from "../model/ownerPromptLabels";
 import { Text } from "../../../shared/ui/Text";
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useFormat, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { KeyRound } from "../../../shared/ui/icons";
-import { Modal } from "../../../shared/ui/Modal";
+import { Modal, ModalActions, ModalFooter } from "../../../shared/ui/Modal";
 import { PasswordField } from "../../../shared/ui/PasswordField";
 import {
   cancelOwnerSecretInput,
@@ -56,6 +56,7 @@ export function OwnerSecretHeader({ request }: { request: OwnerSecretInput }) {
 /** The typed text lives in this component only until submit, which clears it before settling. */
 export function OwnerSecretForm({ request }: { request: OwnerSecretInput }) {
   const t = useT();
+  const formId = useId();
   const { formatNumber } = useFormat();
   const [value, setValue] = useState("");
   const { purpose } = parseOwnerSecretMessage(request.message);
@@ -68,7 +69,7 @@ export function OwnerSecretForm({ request }: { request: OwnerSecretInput }) {
     submitOwnerSecretInput(request.id, entered);
   };
   return (
-    <form className="flex flex-col gap-3" autoComplete="off" onSubmit={submit}>
+    <form id={formId} className="flex flex-col gap-3" autoComplete="off" onSubmit={submit}>
       {purpose ? (
         <Text as="p" size="body" tone="primary" className="max-h-32 overflow-auto break-words">
           {purpose}
@@ -93,24 +94,28 @@ export function OwnerSecretForm({ request }: { request: OwnerSecretInput }) {
         autoCorrect="off"
         spellCheck={false}
       />
-      <div className="flex justify-end gap-2">
-        <Button
-          variant="ghost"
-          size="sm"
-          type="button"
-          onClick={() => cancelOwnerSecretInput(request.id)}
-        >
-          {ownerPromptLabel(t, request.cancelLabel)}
-        </Button>
-        <Button
-          size="sm"
-          type="submit"
-          disabled={!value || tooLong}
-          disabledReason={tooLong ? t("The secret is too long.") : t("Enter the secret first.")}
-        >
-          {ownerPromptLabel(t, request.confirmLabel)}
-        </Button>
-      </div>
+      <ModalFooter>
+        <ModalActions>
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            onClick={() => cancelOwnerSecretInput(request.id)}
+          >
+            {ownerPromptLabel(t, request.cancelLabel)}
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            type="submit"
+            form={formId}
+            disabled={!value || tooLong}
+            disabledReason={tooLong ? t("The secret is too long.") : t("Enter the secret first.")}
+          >
+            {ownerPromptLabel(t, request.confirmLabel)}
+          </Button>
+        </ModalActions>
+      </ModalFooter>
     </form>
   );
 }

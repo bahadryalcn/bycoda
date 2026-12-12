@@ -7,6 +7,7 @@ import { useConnectionErrorShownCentrally } from "../../shared/ui/connectionErro
 import { Button } from "../../shared/ui/Button";
 import { InfoPopover } from "../../shared/ui/InfoPopover";
 import { Meter } from "../../shared/ui/Meter";
+import { Skeleton, SkeletonBar } from "../../shared/ui/Skeleton";
 import { Surface } from "../../shared/ui/Surface";
 import { SectionLabel } from "../../shared/ui/SectionLabel";
 import { RefreshCw } from "../../shared/ui/icons";
@@ -289,6 +290,32 @@ function ProjectDiagnosticsPanel({
       </header>
       {error && !shownCentrally ? (
         <ErrorNotice title={t("Could not measure resource usage.")} detail={error} />
+      ) : null}
+      {!sample && busy && !error ? (
+        <Skeleton
+          label={t("Measuring…")}
+          placeholder={
+            <div className="flex flex-col gap-4" aria-hidden="true">
+              <div className="resource-cards">
+                <div className="resource-card">
+                  <SkeletonBar width="8rem" height="0.625rem" />
+                  <SkeletonBar width="5rem" height="1.5rem" />
+                  <SkeletonBar width="100%" height="7rem" />
+                </div>
+                <div className="resource-card">
+                  <SkeletonBar width="9rem" height="0.625rem" />
+                  <SkeletonBar width="6rem" height="1.5rem" />
+                  <SkeletonBar width="100%" height="7rem" />
+                </div>
+              </div>
+              <div className="resource-card">
+                <SkeletonBar width="10rem" height="0.625rem" />
+                <SkeletonBar width="100%" height="0.5rem" />
+                <SkeletonBar width="12rem" height="0.625rem" />
+              </div>
+            </div>
+          }
+        />
       ) : null}
       {!sample && !busy && !error ? (
         <EmptyState

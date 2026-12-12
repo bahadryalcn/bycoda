@@ -40,7 +40,7 @@ export function AdvisorStatus({
           {t("Needs input")}
         </Badge>
       ) : status === "done" ? (
-        <Check className="icon-xs shrink-0" tone="success" strokeWidth={2} aria-label={t("Done")} />
+        <Check className="icon-xs shrink-0" tone="success" aria-label={t("Done")} />
       ) : status === "failed" ? (
         <Badge size="xs" appearance="subtle" tone="danger">
           {t("Failed")}

@@ -7,6 +7,7 @@ import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
+import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -349,7 +350,14 @@ export function ChatFolderBrowser({
             {t("Couldn’t open this folder")}
           </InlineError>
         ) : !entries ? (
-          <LoadingText inset="row">{t("Loading folder…")}</LoadingText>
+          <SkeletonList
+            className="p-2"
+            rows={6}
+            density="compact"
+            leading="icon"
+            lines={1}
+            label={t("Loading folder…")}
+          />
         ) : entries.length === 0 ? (
           <EmptyState size="inline" inset="row" description={t("This folder is empty.")} />
         ) : (

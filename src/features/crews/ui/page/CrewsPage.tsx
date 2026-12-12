@@ -112,7 +112,6 @@ export function CrewsPage({
     <>
       <Button
         variant="secondary"
-        size={embedded ? "sm" : undefined}
         startIcon={<ListBullet className="icon-sm" />}
         onClick={() => openWorkBoardAt({ source: "crew" })}
       >
@@ -120,7 +119,6 @@ export function CrewsPage({
       </Button>
       <Button
         variant="primary"
-        size={embedded ? "sm" : undefined}
         startIcon={<Plus className="icon-sm" />}
         disabled={header.disabled}
         disabledReason={header.disabled ? header.reason : undefined}
