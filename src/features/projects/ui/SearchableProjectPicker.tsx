@@ -10,6 +10,7 @@ import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { PopoverSearchHeader } from "../../../shared/ui/PopoverSearchHeader";
 import { useT } from "../../../shared/i18n";
+import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTabGroupLogos } from "../hooks/useTabGroupLogos";
 import { basename } from "../../../platform/tauri/fs";
@@ -224,6 +225,19 @@ export function SearchableProjectPicker({
     if (!sameProjectPath(path, cwd)) onSelectProject(path);
   };
 
+  const openContextMenu = useStableCallback(
+    (path: string, event: React.MouseEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      onProjectContextMenu?.(
+        path,
+        event.clientX,
+        event.clientY,
+        searchRef.current ?? event.currentTarget,
+      );
+    },
+  );
+
   const choices = paths.map((path) => {
     const itemKey = projectKey(path);
     const seed = projectName(path);
@@ -250,11 +264,7 @@ export function SearchableProjectPicker({
         />
       ),
       onContextMenu: onProjectContextMenu
-        ? (event: React.MouseEvent<HTMLButtonElement>) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onProjectContextMenu(path, event.clientX, event.clientY, event.currentTarget);
-          }
+        ? (event: React.MouseEvent<HTMLButtonElement>) => openContextMenu(path, event)
         : undefined,
     };
   });

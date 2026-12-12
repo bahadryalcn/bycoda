@@ -288,7 +288,7 @@ export function assignProjectMonograms(
   }
 
   const usedCodes = new Set<string>();
-  const paletteUse = new Array<number>(SOLID_PALETTE.length).fill(0);
+  const paletteUse = Array.from(SOLID_PALETTE, () => 0);
   const out = new Map<string, ProjectMonogram>();
   let previous: number | null = null;
   let beforePrevious: number | null = null;
