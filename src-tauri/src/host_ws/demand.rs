@@ -405,6 +405,21 @@ impl DemandUnion {
             self.demands.get_mut(&operation.key).unwrap().wire_sent = true;
         }
     }
+    /// Prepares a fresh wire request identity after Host proved `delivery: "not-sent"` overload.
+    /// Keeps the demand's current serial and resets `wire_sent` on a never-admitted open.
+    pub fn retry_not_sent(&mut self, operation: &Operation) -> Option<Operation> {
+        if !self.operation_current(operation) {
+            return None;
+        }
+        let demand = self.demands.get_mut(&operation.key)?;
+        if operation.kind == OperationKind::Open {
+            demand.wire_sent = false;
+        }
+        let mut retried = operation.clone();
+        retried.id = uuid::Uuid::new_v4().to_string();
+        demand.current = Some(retried.clone());
+        Some(retried)
+    }
     pub(super) fn shape(params: &Value) -> Value {
         let mut shape = params.as_object().cloned().unwrap_or_default();
         shape.remove("subscriptionId");

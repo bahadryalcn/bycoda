@@ -1684,6 +1684,7 @@ function SidebarComponent({
       waitingIds: new Set(sessionWaits?.keys()),
       deferredSearchQuery,
       activeListedSessionId,
+      draftAliasOf: remoteBindings.shellFor,
       reminders,
       reminderSessionsCollapsed,
       pinnedSessionsCollapsed,
@@ -1816,10 +1817,21 @@ function SidebarComponent({
   const retainSessionsScroll = useRetainedScroll<HTMLDivElement>(sessionListKey, {
     ready: tab === "sessions",
   });
+  const isGlobalSessionActive = (session: SessionSummary) =>
+    sameProjectPath(session.cwd, cwd) &&
+    (session.id === activeSessionId ||
+      (isRemoteProjectPath(session.cwd) && session.id === activeRemoteId));
+  const activeGlobalRow = lastSessionsOpen
+    ? (lastSessionsData?.rows ?? []).find(isGlobalSessionActive)
+    : undefined;
+  const activeGlobalSessionId = lastSessionsOpen
+    ? (activeGlobalRow?.id ?? activeRemoteId ?? activeSessionId ?? null)
+    : null;
   const globalRank = useSessionRankSignals(
     lastSessionsOpen ? (lastSessionsData?.rows ?? []) : [],
     unseenFinishedIds,
-    null,
+    activeGlobalSessionId,
+    remoteBindings.shellFor,
   );
   // Each row with its owner: keyboard stepping crosses computers, selection stays on this copy.
   const sessionNavigationItems = navigationItemsOf(sessionRows);
@@ -1870,14 +1882,9 @@ function SidebarComponent({
     : EMPTY_SESSIONS;
   const globalHasProjectless =
     lastSessionsOpen && (lastSessionsData?.rows ?? []).some((row) => isProjectlessCwd(row.cwd));
-  const isGlobalSessionActive = (session: SessionSummary) =>
-    sameProjectPath(session.cwd, cwd) &&
-    (session.id === activeSessionId ||
-      (isRemoteProjectPath(session.cwd) && session.id === activeRemoteId));
   const hiddenActiveProject = (() => {
     if (!lastSessionsOpen || !activeScopedKeys.length || !activeSessionId) return null;
-    const activeRow = (lastSessionsData?.rows ?? []).find(isGlobalSessionActive);
-    const activeCwd = activeRow?.cwd ?? cwd;
+    const activeCwd = activeGlobalRow?.cwd ?? cwd;
     if (!activeCwd) return null;
     if (isProjectlessCwd(activeCwd)) {
       return activeScopedKeys.includes(PROJECTLESS_GROUP_KEY)
@@ -1889,21 +1896,20 @@ function SidebarComponent({
     const entry = globalScopeEntries.get(rowKey);
     return entry ? { key: entry.project.key, label: entry.project.label } : null;
   })();
-  const globalStateOf = (session: SessionSummary) =>
-    sessionRowStatusKind({
+  const globalStateOf = (session: SessionSummary) => {
+    const hasLocalDraft = !!session.draft || globalRank.draftIds.has(session.id);
+    return sessionRowStatusKind({
       issue: session.issue,
       interrupted: session.interrupted,
       needsApproval: approvalSessionIds.has(session.id),
       busy: busySessionIds.has(session.id),
       wait: sessionWaits?.get(session.id),
       opening: false,
-      done: unseenFinishedIds.has(session.id),
-      draft:
-        !!session.draft ||
-        (!isGlobalSessionActive(session) &&
-          ((isRemoteProjectPath(session.cwd) && !!session.unsentDraft) ||
-            globalRank.draftIds.has(session.id))),
+      done: globalRank.doneIds.has(session.id),
+      draft: hasLocalDraft,
+      remoteDraft: !hasLocalDraft && isRemoteProjectPath(session.cwd) && !!session.unsentDraft,
     });
+  };
   const activeSnoozedIds = new Set(
     reminders
       .filter((reminder) => reminder.firedAt === null && reminder.dueAt > now)
@@ -1924,7 +1930,7 @@ function SidebarComponent({
     session.issue !== "usage-limited" &&
     !session.interrupted;
   const compareGlobalActive = sessionStatusOrder(approvalSessionIds, busySessionIds, {
-    doneIds: unseenFinishedIds,
+    doneIds: globalRank.doneIds,
     draftIds: globalRank.draftIds,
     waitingIds: new Set(sessionWaits?.keys()),
     now,
@@ -6065,20 +6071,29 @@ const SessionCard = memo(function SessionCard({
     "aria-label": t("Subagents"),
   });
   const orchestration = session.orchestration;
-  // A saved draft, or text typed into this session's composer (here or, for another machine's
-  // row, on that machine) and left unsent. The session being typed in already shows its
-  // composer, so only other rows are marked.
-  const unsentComposerDraft = useUnsentComposerDraft(session.id, !isActive);
+  // Links name Host sessions; a remote tab's row reads the session it is bound to.
+  const remoteBindings = useRemoteSessionBindings();
+  const linkSessionId = remoteBindings.sessionFor(session.id) ?? session.id;
+  const boundShellId = isRemoteProjectPath(session.cwd)
+    ? remoteBindings.shellFor(session.id)
+    : undefined;
+  const remoteUnsentDraft = isRemoteProjectPath(session.cwd) && !!session.unsentDraft;
+  // A saved draft, or text typed into this computer's composer and left unsent. Keep checking
+  // local presence while selected on a remote row that also reports an unsent draft so a
+  // remote-only draft stays distinguished from text being typed here.
+  const localComposerDraft = useUnsentComposerDraft(
+    session.id,
+    !isActive || remoteUnsentDraft,
+    boundShellId,
+  );
   // The Host stamps a pull request `linkedWorkItem` on every session with links, so only projects
   // with links read them; all rows of a project share one project-wide read.
   const projectPullRequests = useProjectPullRequestSummaries(
     session.cwd,
     session.linkedWorkItem?.kind === "pr",
   );
-  // Links name Host sessions; a remote tab's row reads the session it is bound to.
-  const linkSessionId = useRemoteSessionBindings().sessionFor(session.id) ?? session.id;
-  const remoteUnsentDraft = isRemoteProjectPath(session.cwd) && !!session.unsentDraft;
-  const draft = !!session.draft || unsentComposerDraft || (!isActive && remoteUnsentDraft);
+  const draft = !!session.draft || (!isActive && localComposerDraft);
+  const remoteDraft = remoteUnsentDraft && !session.draft && !localComposerDraft;
   const orchestrationExpanded = !!orchestration && (isActive || isSelected || busy);
   const orchestrationDone =
     orchestration?.tasks.filter((task) => task.status === "completed").length ?? 0;
@@ -6128,6 +6143,7 @@ const SessionCard = memo(function SessionCard({
     opening,
     done,
     draft,
+    remoteDraft,
   });
   const working = statusKind === "working" || statusKind === "waiting";
   const idle = statusKind === "idle";

@@ -206,7 +206,13 @@ export class StoreReadPool {
     slot.busy = false;
     for (;;) {
       const waiter = this.waiters.shift();
-      if (!waiter) return;
+      if (!waiter) {
+        if (!this.slots.some((candidate) => candidate.busy)) {
+          clearTimeout(this.watchdog);
+          this.watchdog = undefined;
+        }
+        return;
+      }
       this.detach(waiter);
       if (waiter.signal?.aborted) continue;
       if (slot.dead) {

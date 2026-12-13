@@ -279,6 +279,18 @@ it("does not mark the focused session or one that left the list", () => {
   expect([...next.unseenIds]).toEqual([]);
 });
 
+it("does not mark an owner-stopped remote session as unseen finished", () => {
+  const next = nextRemoteUnseenFinished({
+    listed: [
+      fresh({ id: "stopped", status: "idle", widgetContext: { failureCategory: "stopped" } }),
+    ],
+    previousRunningIds: new Set(["stopped"]),
+    previousUnseenIds: new Set(),
+    loadedHostIds: new Set(),
+  });
+  expect([...next.unseenIds]).toEqual([]);
+});
+
 it("shows a finished host session as done on the working card", () => {
   const agents = remoteLiveAgents([listed({ id: "a" }), listed({ id: "b" })], new Set(["a"]));
   expect(agents).toMatchObject([{ id: "a", done: true, activity: "Done" }]);

@@ -70,3 +70,22 @@ it("publishes draft and done changes while preserving the opened done rank", asy
   await act(async () => root.render(createElement(Probe)));
   expect(result.doneIds.size).toBe(0);
 });
+
+it("resolves local composer drafts stored under a bound remote tab alias", async () => {
+  const rows = [
+    { id: "first", cwd: "/repo" },
+    { id: "second", cwd: "remote://mac/repo" },
+  ];
+  function BoundProbe() {
+    result = useSessionRankSignals(rows, unseen, activeId, (id) => `shell-${id}`);
+    return null;
+  }
+  await act(async () => root.render(createElement(BoundProbe)));
+  expect([...result.draftIds]).toEqual([]);
+  await act(async () => {
+    drafts.ids.add("shell-first");
+    drafts.ids.add("shell-second");
+    for (const listener of drafts.listeners) listener();
+  });
+  expect([...result.draftIds]).toEqual(["second"]);
+});

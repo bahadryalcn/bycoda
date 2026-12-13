@@ -1002,18 +1002,25 @@ export type AttachmentScanResume = {
 };
 /** Work per slice before the database queue is released. */
 const SCAN_SLICE_MS = 40;
+/** Start each table small so tiny metadata tables never carry a 25-row page into `sessions`. */
+const SCAN_INITIAL_ROWS = 4;
 const SCAN_ROWS_PER_QUERY = 25;
 /**
  * One paged query runs in the worker without a yield. 25 `sessions` rows carry 25 full
- * snapshots: that one query took up to 1 s on a 700 MB database and held the writer queue
- * for 1.3 s. A query slower than this halves the page, a much faster one doubles it again.
+ * snapshots: that one query took up to 1 s on a 700 MB database (and ~3 s on a 1.8 GB
+ * database). A query slower than this halves the page, a much faster one doubles it again.
  */
 const SCAN_QUERY_BUDGET_MS = 20;
 /**
  * Search indexes derived only from tables this scan reads anyway. Their copies of the text
  * add nothing but time: the session search index alone was 650 of the sweep's queries.
  */
-const DERIVED_TABLES = new Set(["session_search_fts", "session_search_rows"]);
+const DERIVED_TABLES = new Set([
+  "session_search_fts",
+  "session_search_rows",
+  "session_search_docs",
+  "assistant_messages_search",
+]);
 /** A pass that takes longer is discarded: references written since its start may be missed. */
 const SCAN_PASS_MAX_MS = 15 * 60 * 1000;
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi;
@@ -1047,35 +1054,39 @@ export async function collectAttachmentGarbage(
     }
     return [];
   };
-  return store.db
-    .scope(async () => {
-      if (resume) resume.pending = false;
-      if (eligible?.size === 0) return abandon();
-      if (!Number.isFinite(graceMs) || graceMs < 24 * 60 * 60 * 1000)
-        throw new Error("Attachment grace period must be at least one day");
-      const entries = eligible
-        ? Array.from(eligible).slice(0, 200)
-        : await readdir(store.attachmentDir).catch((error: NodeJS.ErrnoException) => {
-            if (error.code === "ENOENT") return [];
-            throw error;
-          });
-      if (attachmentTouchOverflowUntil > now) return abandon();
-      if (entries.length > 10000) return abandon();
-      if (resume?.scan && Date.now() - resume.scan.startedAt > SCAN_PASS_MAX_MS) return abandon();
-      const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
-      const stamp = async () =>
-        `${store.changeVersion}:${store.db.admissionVersion}:${(await store.db.prepare("SELECT total_changes() AS changes").get())?.changes}:${(await store.db.prepare("PRAGMA data_version").get())?.data_version}`;
-      let startedStamp = "";
-      let scan = resume?.scan;
-      if (!scan) {
-        const external = await externalReferences();
-        if (!external) return abandon();
-        // Flush may fail: never delete if the authoritative durable scan cannot run.
-        await store.flushAll();
-        scan = {
-          candidates: new Set(entries.map((id) => id.toLowerCase())),
-          referenced: new Set(Array.from(external, (id) => id.toLowerCase())),
-          tables: (await store.db.prepare("PRAGMA main.table_list").all())
+  const run = async (): Promise<string[]> => {
+    if (resume) resume.pending = false;
+    if (eligible?.size === 0) return abandon();
+    if (!Number.isFinite(graceMs) || graceMs < 24 * 60 * 60 * 1000)
+      throw new Error("Attachment grace period must be at least one day");
+    const entries = eligible
+      ? Array.from(eligible).slice(0, 200)
+      : await readdir(store.attachmentDir).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") return [];
+          throw error;
+        });
+    if (attachmentTouchOverflowUntil > now) return abandon();
+    if (entries.length > 10000) return abandon();
+    if (resume?.scan && Date.now() - resume.scan.startedAt > SCAN_PASS_MAX_MS) return abandon();
+    const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+    const stamp = async () =>
+      `${store.changeVersion}:${store.db.admissionVersion}:${(await store.db.prepare("SELECT total_changes() AS changes").get())?.changes}:${(await store.db.prepare("PRAGMA data_version").get())?.data_version}`;
+    const readQuery = <T>(work: () => Promise<T>): Promise<T> =>
+      resume ? store.db.readScope(work) : work();
+    let startedStamp = "";
+    let scan = resume?.scan;
+    if (!scan) {
+      // Flush may fail: never delete if the authoritative durable scan cannot run.
+      await store.flushAll();
+      // Sample the writer before any reader takes its snapshot. A concurrent commit
+      // after table discovery must invalidate the pass even if it added a new table.
+      const dataVersion = resume
+        ? await store.db.dataVersion()
+        : (await store.db.prepare("PRAGMA data_version").get())?.data_version;
+      const [external, tables] = await Promise.all([
+        readQuery(async () => await externalReferences()),
+        readQuery(async () =>
+          (await store.db.prepare("PRAGMA main.table_list").all())
             // SQLite's FTS shadow blobs are derived index storage. Scan the
             // virtual table's readable rows and canonical source tables instead;
             // unrelated opaque application values must still stop collection.
@@ -1094,105 +1105,138 @@ export async function collectAttachmentGarbage(
                   ["attachment_ownership_files", "attachment_ownership_claims"].includes(name)
                 ),
             ),
-          table: 0,
-          rowid: 0,
-          startedAt: Date.now(),
-          dataVersion: (await store.db.prepare("PRAGMA data_version").get())?.data_version,
-        };
-        if (resume) resume.scan = scan;
-      }
-      // In slices this guards only the slice that completes the pass and deletes.
-      startedStamp = await stamp();
-      const { candidates, referenced } = scan;
-      // Candidates no reference has been seen for yet. When none is left nothing can be deleted, so the
-      // pass ends there instead of reading the rest of the database to confirm it (every sweep used to
-      // read every table while all its candidates were still in use).
-      let unresolved = 0;
-      for (const id of candidates) if (!referenced.has(id)) unresolved++;
-      const scanStarted = performance.now();
-      let sliceStarted = scanStarted;
-      let sliceCharacters = 0;
-      /** False when the pass must stop: shutdown, or (one-shot mode) a write or timeout. */
-      const yielded = async (): Promise<boolean> => {
-        await new Promise<void>((done) => setImmediate(done));
-        sliceStarted = performance.now();
-        sliceCharacters = 0;
-        if (!(await shouldContinue())) return false;
-        if (resume) return true;
-        return (await stamp()) === startedStamp && performance.now() - scanStarted <= 120000;
+        ),
+      ]);
+      if (!external) return abandon();
+      scan = {
+        candidates: new Set(entries.map((id) => id.toLowerCase())),
+        referenced: new Set(Array.from(external, (id) => id.toLowerCase())),
+        tables,
+        table: 0,
+        rowid: 0,
+        startedAt: Date.now(),
+        dataVersion,
+        rowsPerQuery: SCAN_INITIAL_ROWS,
       };
-      /** Collects candidate ids from one row. False: an opaque value or a stop, so nothing may be deleted. */
-      const inspect = async (row: Record<string, unknown>): Promise<boolean> => {
-        for (const value of Object.values(row)) {
-          if (value instanceof Uint8Array) return false;
-          if (typeof value !== "string") continue;
-          for (let at = 0; at < value.length; at += 256 * 1024) {
-            // A UUID split at a chunk boundary must still be seen exactly once or
-            // conservatively twice. Only candidate IDs are retained in memory.
-            const chunk = value.slice(Math.max(0, at - 35), at + 256 * 1024);
-            for (const match of chunk.matchAll(UUID_PATTERN)) {
-              const id = match[0].toLowerCase();
-              if (candidates.has(id) && !referenced.has(id)) {
-                referenced.add(id);
-                unresolved--;
-              }
+      if (resume) resume.scan = scan;
+    }
+    if (!resume) startedStamp = await stamp();
+    const { candidates, referenced } = scan;
+    // Candidates no reference has been seen for yet. When none is left nothing can be deleted, so the
+    // pass ends there instead of reading the rest of the database to confirm it (every sweep used to
+    // read every table while all its candidates were still in use).
+    let unresolved = 0;
+    for (const id of candidates) if (!referenced.has(id)) unresolved++;
+    const scanStarted = performance.now();
+    let sliceStarted = scanStarted;
+    let sliceCharacters = 0;
+    /** False when the pass must stop: shutdown, or (one-shot mode) a write or timeout. */
+    const yielded = async (): Promise<boolean> => {
+      await new Promise<void>((done) => setImmediate(done));
+      sliceStarted = performance.now();
+      sliceCharacters = 0;
+      if (!(await shouldContinue())) return false;
+      if (resume) return true;
+      return (await stamp()) === startedStamp && performance.now() - scanStarted <= 120000;
+    };
+    /** Collects candidate ids from one row. False: an opaque value or a stop, so nothing may be deleted. */
+    const inspect = async (row: Record<string, unknown>): Promise<boolean> => {
+      for (const value of Object.values(row)) {
+        if (value instanceof Uint8Array) return false;
+        if (typeof value !== "string" || value.length < 36 || !value.includes("-")) continue;
+        for (let at = 0; at < value.length; at += 256 * 1024) {
+          // A UUID split at a chunk boundary must still be seen exactly once or
+          // conservatively twice. Only candidate IDs are retained in memory.
+          const chunk = value.slice(Math.max(0, at - 35), at + 256 * 1024);
+          for (const match of chunk.matchAll(UUID_PATTERN)) {
+            const id = match[0].toLowerCase();
+            if (candidates.has(id) && !referenced.has(id)) {
+              referenced.add(id);
+              unresolved--;
             }
-            sliceCharacters += chunk.length;
-            if (sliceCharacters >= 256 * 1024 || performance.now() - sliceStarted >= 8)
-              if (!(await yielded())) return false;
           }
+          sliceCharacters += chunk.length;
+          if (sliceCharacters >= 256 * 1024 || performance.now() - sliceStarted >= 8)
+            if (!(await yielded())) return false;
         }
-        return true;
-      };
-      while (scan.table < scan.tables.length) {
-        if (unresolved === 0) {
-          pruneAttachmentTouches(now, graceMs);
-          return abandon();
-        }
-        const name = scan.tables[scan.table]!;
-        let rows: Record<string, unknown>[] | undefined;
-        const limit = scan.rowsPerQuery ?? SCAN_ROWS_PER_QUERY;
-        if (resume) {
-          const queryStarted = performance.now();
+      }
+      return true;
+    };
+    while (scan.table < scan.tables.length) {
+      if (unresolved === 0) {
+        pruneAttachmentTouches(now, graceMs);
+        return abandon();
+      }
+      const name = scan.tables[scan.table]!;
+      let rows: Record<string, unknown>[] | undefined;
+      const limit = scan.rowsPerQuery ?? SCAN_INITIAL_ROWS;
+      if (resume) {
+        const queryStarted = performance.now();
+        rows = await store.db.readScope(async () => {
           try {
-            rows = (await store.db
+            return (await store.db
               .prepare(
                 `SELECT rowid AS "__attachment_scan_rowid", * FROM ${quote(name)} WHERE rowid>? ORDER BY rowid LIMIT ${limit}`,
               )
               .all(scan.rowid)) as Record<string, unknown>[];
           } catch {
             // A WITHOUT ROWID table cannot be paged by rowid: read it whole in this slice.
-            rows = undefined;
+            return undefined;
           }
-          const queryMs = performance.now() - queryStarted;
-          if (queryMs > SCAN_QUERY_BUDGET_MS) scan.rowsPerQuery = Math.max(1, limit >> 1);
-          else if (queryMs < SCAN_QUERY_BUDGET_MS / 4)
-            scan.rowsPerQuery = Math.min(SCAN_ROWS_PER_QUERY, limit * 2);
+        });
+        const queryMs = performance.now() - queryStarted;
+        if (queryMs > SCAN_QUERY_BUDGET_MS) scan.rowsPerQuery = Math.max(1, limit >> 1);
+        else if (queryMs < SCAN_QUERY_BUDGET_MS / 4)
+          scan.rowsPerQuery = Math.min(SCAN_ROWS_PER_QUERY, limit * 2);
+      }
+      if (rows) {
+        for (const row of rows) {
+          const { __attachment_scan_rowid: rowid, ...values } = row;
+          if (!(await inspect(values))) return abandon();
+          scan.rowid = Number(rowid);
         }
-        if (rows) {
-          for (const row of rows) {
-            const { __attachment_scan_rowid: rowid, ...values } = row;
-            if (!(await inspect(values))) return abandon();
-            scan.rowid = Number(rowid);
-          }
-          if (rows.length < limit) {
-            scan.table++;
-            scan.rowid = 0;
-          }
-          if (performance.now() - scanStarted >= SCAN_SLICE_MS && scan.table < scan.tables.length) {
-            if (!(await shouldContinue())) return abandon();
-            resume!.pending = true;
-            return [];
-          }
-          continue;
+        if (rows.length < limit) {
+          scan.table++;
+          scan.rowid = 0;
+          scan.rowsPerQuery = SCAN_INITIAL_ROWS;
         }
-        for await (const row of store.db.prepare(`SELECT * FROM ${quote(name)}`).iterate()) {
+        if (performance.now() - scanStarted >= SCAN_SLICE_MS && scan.table < scan.tables.length) {
+          if (!(await shouldContinue())) return abandon();
+          resume!.pending = true;
+          return [];
+        }
+        continue;
+      }
+      if (resume) {
+        const wholeRows = (await store.db.readScope(() =>
+          store.db.prepare(`SELECT * FROM ${quote(name)}`).all(),
+        )) as Record<string, unknown>[];
+        for (const row of wholeRows) {
           if (!(await inspect(row))) return abandon();
           if (performance.now() - sliceStarted >= 8 && !(await yielded())) return abandon();
         }
         scan.table++;
         scan.rowid = 0;
+        scan.rowsPerQuery = SCAN_INITIAL_ROWS;
+        if (performance.now() - scanStarted >= SCAN_SLICE_MS && scan.table < scan.tables.length) {
+          if (!(await shouldContinue())) return abandon();
+          resume.pending = true;
+          return [];
+        }
+        continue;
       }
+      for await (const row of store.db.prepare(`SELECT * FROM ${quote(name)}`).iterate()) {
+        if (!(await inspect(row))) return abandon();
+        if (performance.now() - sliceStarted >= 8 && !(await yielded())) return abandon();
+      }
+      scan.table++;
+      scan.rowid = 0;
+    }
+    if (unresolved === 0) {
+      pruneAttachmentTouches(now, graceMs);
+      return abandon();
+    }
+    const finalize = async (): Promise<string[]> => {
       // Flush newly pending session state before the final revision check. Refresh
       // external ownership after all yields; nothing below this point awaits.
       if (!(await shouldContinue())) return [];
@@ -1204,7 +1248,7 @@ export async function collectAttachmentGarbage(
         if (resume) resume.scan = undefined;
         // A snapshot cut is still copying files its database backup references.
         if (attachmentDeletionHeld(store.attachmentDir)) return [];
-        if ((await stamp()) !== startedStamp) return [];
+        if (!resume && (await stamp()) !== startedStamp) return [];
         // A write by another connection at any point in a sliced pass.
         if (
           resume &&
@@ -1232,7 +1276,7 @@ export async function collectAttachmentGarbage(
             continue;
           const info = lstatSync(path, { throwIfNoEntry: false });
           if (!info) {
-            if (eligible) onRemoved?.(id.toLowerCase());
+            if (eligible) await onRemoved?.(id.toLowerCase());
             continue;
           }
           if (!info.isFile() || Math.max(info.mtimeMs, info.ctimeMs) > now - graceMs) continue;
@@ -1245,9 +1289,11 @@ export async function collectAttachmentGarbage(
         pruneAttachmentTouches(now, graceMs);
         return removed;
       });
-    })
-    .catch((error: unknown) => {
-      abandon();
-      throw error;
-    });
+    };
+    return resume ? store.db.scope(finalize) : finalize();
+  };
+  return (resume ? run() : store.db.scope(run)).catch((error: unknown) => {
+    abandon();
+    throw error;
+  });
 }

@@ -103,6 +103,12 @@ it("does not report a held poll as slow for the wait its caller asked for", asyn
 it("gives external provider quota and limits reads a higher slow-call threshold", () => {
   expect(slowRpcThresholdMs("usage.quota.read", {})).toBe(10_000);
   expect(slowRpcThresholdMs("usage.limits.read", {})).toBe(10_000);
+  expect(
+    slowRpcThresholdMs("harness.command", { command: "provider.poll", args: { waitMs: 15_000 } }),
+  ).toBe(17_000);
+  expect(slowRpcThresholdMs("harness.command", { command: "binary.inspect", args: {} })).toBe(
+    2_000,
+  );
   expect(slowRpcThresholdMs("sessions.list", {})).toBe(2_000);
   expect(slowRpcThresholdMs("workspace.run", {})).toBe(Infinity);
 });

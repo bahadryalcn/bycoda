@@ -2,7 +2,9 @@
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { rememberRemoteSession } from "../../features/connections/model/connections";
 import { clearComposerDraft, setComposerDraft } from "../../features/sessions/model/draftCache";
+import { globalSessionListPrefs } from "../../features/sessions/model/globalSessionSections";
 import { formatSessionTitle, HARNESS_TITLE } from "../../features/sessions/model/session";
 import * as reactiveReads from "../../features/sessions/model/reactiveReads";
 import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
@@ -289,4 +291,155 @@ it("keeps unpinned rows in recency order when one is dropped between them", () =
   emit(window, "pointerup", 104);
   expect(order()).toEqual(["a", "b", "c"]);
   expect(loadSessionFolders(CWD)).toEqual([]);
+});
+
+it("distinguishes remote-only drafts even when selected without promoting them above recent rows", () => {
+  const now = Date.now();
+  const MAC = "remote://mac/repo";
+  const remoteOnly = {
+    ...session("mac-draft", now - 20_000),
+    cwd: MAC,
+    unsentDraft: true,
+  };
+  const recentLocal = session("recent-local", now - 1_000);
+  props = {
+    ...props,
+    lastSessionsOpen: true,
+    activeSessionId: "recent-local",
+    lastSessionsData: {
+      rows: [recentLocal, remoteOnly],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    },
+  };
+  render();
+  expect(order()).toEqual(["recent-local", "mac-draft"]);
+  const statusText = (id: string) =>
+    container.querySelector<HTMLElement>(`[data-session-card="${id}"] .session-row-status-label`)
+      ?.textContent;
+  expect(statusText("mac-draft")).toBe("Remote draft");
+
+  // Selecting the remote-only draft keeps its Remote draft label and does not reorder rows.
+  rememberRemoteSession("shell-mac", "mac-draft");
+  props = { ...props, cwd: MAC, activeSessionId: "shell-mac" };
+  render();
+  expect(order()).toEqual(["recent-local", "mac-draft"]);
+  expect(statusText("mac-draft")).toBe("Remote draft");
+
+  // Once this computer holds a local draft in that bound tab, it lifts and uses the local Draft rule.
+  act(() => setComposerDraft("shell-mac", "Local reply in progress"));
+  expect(order()).toEqual(["mac-draft", "recent-local"]);
+  expect(statusText("mac-draft")).toBeUndefined();
+  props = { ...props, cwd: CWD, activeSessionId: "recent-local" };
+  render();
+  expect(order()).toEqual(["mac-draft", "recent-local"]);
+  expect(statusText("mac-draft")).toBe("Draft");
+
+  act(() => clearComposerDraft("shell-mac"));
+  rememberRemoteSession("shell-mac", undefined);
+});
+
+it("keeps stopped rows in recency order and avoids selection-induced reorder or regrouping in All sessions", () => {
+  const now = Date.now();
+  const pinned = { ...session("pinned", now - 90_000), pinned: true };
+  const newlyWritten = session("new-idle", now - 1_000);
+  const stopped = { ...session("stopped", now - 10_000), issue: "stopped" as const };
+  const done = session("done", now - 20_000);
+  const working = session("working", now - 30_000);
+  const localDraft = session("local-draft", now - 40_000);
+  const remoteDraft = {
+    ...session("remote-draft", now - 50_000),
+    cwd: "remote://mac/repo",
+    unsentDraft: true,
+  };
+  act(() => setComposerDraft("local-draft", "Draft text"));
+  props = {
+    ...props,
+    lastSessionsOpen: true,
+    activeSessionId: "new-idle",
+    busySessionIds: new Set(["working"]),
+    // Even if a stopped row was transiently present in unseenFinishedIds, it must not outrank newer idle.
+    unseenFinishedIds: new Set(["done", "stopped"]),
+    lastSessionsData: {
+      rows: [pinned, newlyWritten, stopped, done, working, localDraft, remoteDraft],
+      loading: false,
+      error: null,
+      refresh: vi.fn(),
+    },
+  };
+  render();
+  // Inbox mode: Pinned, then active (Done, local Draft, recency for new-idle/stopped/remote-draft), then Working shelf.
+  expect(order()).toEqual([
+    "pinned",
+    "done",
+    "local-draft",
+    "new-idle",
+    "stopped",
+    "remote-draft",
+    "working",
+  ]);
+
+  // Clicking Stopped keeps exact order; clicking Done keeps it in place while selected.
+  props = { ...props, activeSessionId: "stopped", unseenFinishedIds: new Set(["done"]) };
+  render();
+  expect(order()).toEqual([
+    "pinned",
+    "done",
+    "local-draft",
+    "new-idle",
+    "stopped",
+    "remote-draft",
+    "working",
+  ]);
+  props = { ...props, activeSessionId: "done", unseenFinishedIds: new Set() };
+  render();
+  expect(order()).toEqual([
+    "pinned",
+    "done",
+    "local-draft",
+    "new-idle",
+    "stopped",
+    "remote-draft",
+    "working",
+  ]);
+  // Leaving Done lets it settle back to recency order.
+  props = { ...props, activeSessionId: "new-idle", unseenFinishedIds: new Set() };
+  render();
+  expect(order()).toEqual([
+    "pinned",
+    "local-draft",
+    "new-idle",
+    "stopped",
+    "done",
+    "remote-draft",
+    "working",
+  ]);
+
+  // Status grouping: selecting Stopped, Draft, Remote draft or Done never regroups the row.
+  globalSessionListPrefs.save({
+    view: { groupBy: "state", sort: "newest" },
+    collapsed: [],
+    scopedProjects: [],
+  });
+  act(() => root.unmount());
+  root = createRoot(container);
+  props = {
+    ...props,
+    activeSessionId: "new-idle",
+    unseenFinishedIds: new Set(["done"]),
+  };
+  render();
+  const initialStateOrder = order();
+  props = { ...props, activeSessionId: "stopped", unseenFinishedIds: new Set(["done"]) };
+  render();
+  expect(order()).toEqual(initialStateOrder);
+  props = { ...props, activeSessionId: "local-draft", unseenFinishedIds: new Set(["done"]) };
+  render();
+  expect(order()).toEqual(initialStateOrder);
+  props = { ...props, activeSessionId: "done", unseenFinishedIds: new Set() };
+  render();
+  expect(order()).toEqual(initialStateOrder);
+
+  act(() => clearComposerDraft("local-draft"));
 });

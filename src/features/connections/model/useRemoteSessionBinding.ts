@@ -10,6 +10,8 @@ import {
 export type RemoteSessionBindings = {
   /** The host session a tab shows; none for a new session. Same answer as `remoteSessionFor`. */
   sessionFor: (shellId: string) => string | undefined;
+  /** The local tab bound to a host session, if any. Same answer as `remoteShellBoundTo`. */
+  shellFor: (sessionId: string) => string | undefined;
   /** The worktree a new remote tab will use. Same answer as `remotePendingWorktree`. */
   pendingWorktree: (shellId: string) => string | undefined;
 };
@@ -39,8 +41,13 @@ function bindingsSnapshot(): RemoteSessionBindings {
   if (cached && cached.tabs === tabs && cached.worktrees === worktrees) return cached.bindings;
   const tabRecord = parseRecord(tabs);
   const worktreeRecord = parseRecord(worktrees);
+  const shellBySession = new Map<string, string>();
+  for (const [shellId, value] of Object.entries(tabRecord)) {
+    if (typeof value === "string" && !shellBySession.has(value)) shellBySession.set(value, shellId);
+  }
   const bindings: RemoteSessionBindings = {
     sessionFor: (shellId) => stringAt(tabRecord, shellId),
+    shellFor: (sessionId) => shellBySession.get(sessionId),
     pendingWorktree: (shellId) => stringAt(worktreeRecord, shellId),
   };
   cached = { tabs, worktrees, bindings };
@@ -49,6 +56,7 @@ function bindingsSnapshot(): RemoteSessionBindings {
 
 const EMPTY: RemoteSessionBindings = {
   sessionFor: () => undefined,
+  shellFor: () => undefined,
   pendingWorktree: () => undefined,
 };
 

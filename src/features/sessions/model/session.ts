@@ -488,6 +488,8 @@ export type Block = {
   startedAt?: number;
   /** Mid-turn user messages retain the original execution turn's timing owner. */
   continuationOf?: string;
+  /** Host submission time of a mid-turn owner message, separate from provider runtime. */
+  ownerSubmittedAt?: number;
   /** How long the agent worked on this user turn, in ms. */
   durationMs?: number;
   /** Stable model label for this turn. Present on newly created user blocks. */

@@ -200,6 +200,7 @@ function run({ id, file, args, options, deadline, cancelled }) {
     const launch = {
       cwd, windowsHide,
       env: replaceEnv ? env : childEnv(env),
+      stdio: input === undefined && !streaming ? ["ignore", "pipe", "pipe"] : "pipe",
       // A POSIX process group lets cancellation reach grandchildren.
       detached: process.platform !== "win32",
     };
@@ -232,7 +233,7 @@ function run({ id, file, args, options, deadline, cancelled }) {
       killTree(child, "SIGTERM", sync);
       killTimer = setTimeout(() => killTree(child, "SIGKILL", false), 250);
     } else killTree(child, "SIGKILL", sync);
-    child.stdin.destroy();
+    child.stdin?.destroy();
     child.stdout.destroy();
     child.stderr.destroy();
   };
@@ -259,7 +260,7 @@ function run({ id, file, args, options, deadline, cancelled }) {
     report(id, failure, stdout, stderr);
     if (closing && !active.size) parentPort.close();
   });
-  child.stdin.on("error", (error) => { inputError = error; });
+  child.stdin?.on("error", (error) => { inputError = error; });
   // A total deadline includes process creation. Native timeouts start after spawn.
   const delay = remaining();
   const cancelledDuringLaunch = cancellation();

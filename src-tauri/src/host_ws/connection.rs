@@ -667,9 +667,26 @@ fn complete_result(
     Ok(())
 }
 
+const MAX_SUBSCRIPTION_OVERLOAD_RETRIES: u8 = 3;
+const SUBSCRIPTION_OVERLOAD_RETRY_BASE: Duration = Duration::from_millis(100);
+
+fn retryable_not_sent_overload(value: &Value) -> bool {
+    let data = &value["error"]["data"];
+    data["category"].as_str() == Some("overload")
+        && data["retryable"].as_bool() == Some(true)
+        && data["delivery"].as_str() == Some("not-sent")
+}
+
 struct InternalOperation {
     operation: Operation,
     deadline: Instant,
+    overload_retries: u8,
+}
+struct DelayedOperation {
+    operation: Operation,
+    deadline: Instant,
+    retry_at: Instant,
+    overload_retries: u8,
 }
 type SubscriptionBinding = (
     String,
@@ -682,6 +699,7 @@ struct SubscriptionWork {
     waiters: HashMap<MemberId, Request>,
     pending: HashMap<String, InternalOperation>,
     queued: VecDeque<Operation>,
+    delayed: Vec<DelayedOperation>,
     retired_opens: HashMap<String, String>,
     cohort_witnesses: HashMap<MemberId, super::ResumeProof>,
     bindings: HashMap<MemberId, SubscriptionBinding>,
@@ -700,10 +718,25 @@ impl SubscriptionWork {
             waiters: HashMap::new(),
             pending: HashMap::new(),
             queued: VecDeque::new(),
+            delayed: Vec::new(),
             retired_opens: HashMap::new(),
             cohort_witnesses: HashMap::new(),
             bindings: HashMap::new(),
         }
+    }
+    fn next_wake(&self, contracts: &Contracts) -> Option<Instant> {
+        let has_slot = self.pending.len() < contracts.limit("maxSubscriptionControlsPerSocket");
+        self.pending
+            .values()
+            .map(|operation| operation.deadline)
+            .chain(self.delayed.iter().map(|entry| {
+                if has_slot {
+                    entry.retry_at.min(entry.deadline)
+                } else {
+                    entry.deadline
+                }
+            }))
+            .min()
     }
     fn effects(
         &mut self,
@@ -735,6 +768,8 @@ impl SubscriptionWork {
             }
             self.queued
                 .retain(|operation| self.union.operation_current(operation));
+            self.delayed
+                .retain(|entry| self.union.operation_current(&entry.operation));
             self.queued.extend(effects.operations);
             if self.queued.len() > contracts.limit("maxSubscriptionsPerSocket") {
                 return Err(("schema", true));
@@ -1158,10 +1193,11 @@ impl SubscriptionWork {
             .retain(|member, _| shared.active(&member.owner));
         self.effects(shared, contracts, generation, detached)
             .map_err(|failure| (failure, "subscription detach".into()))?;
+        let now = Instant::now();
         if let Some(id) = self
             .pending
             .iter()
-            .find(|(_, operation)| Instant::now() >= operation.deadline)
+            .find(|(_, operation)| now >= operation.deadline)
             .map(|(id, _)| id.clone())
         {
             let operation = self.pending.remove(&id).unwrap();
@@ -1177,6 +1213,17 @@ impl SubscriptionWork {
                 format!("subscription {method} deadline"),
             ));
         }
+        if let Some(index) = self.delayed.iter().position(|entry| now >= entry.deadline) {
+            let entry = self.delayed.swap_remove(index);
+            let method = entry.operation.method;
+            let effects = self.union.failed(&entry.operation);
+            self.effects(shared, contracts, generation, effects)
+                .map_err(|failure| (failure, format!("subscription {method} deadline effects")))?;
+            return Err((
+                ("unavailable", false),
+                format!("subscription {method} deadline"),
+            ));
+        }
         Ok(())
     }
     async fn flush(
@@ -1185,12 +1232,24 @@ impl SubscriptionWork {
         contracts: &Contracts,
         generation: u64,
         connection: &mut Connected,
-        ordinary_controls: usize,
     ) -> Result<(), (&'static str, bool)> {
-        while self.pending.len() + ordinary_controls < contracts.limit("maxControlJobsPerDevice") {
-            let Some(operation) = self.queued.pop_front() else {
-                break;
-            };
+        let limit = contracts.limit("maxSubscriptionControlsPerSocket");
+        while self.pending.len() < limit {
+            let now = Instant::now();
+            let next =
+                if let Some(index) = self.delayed.iter().position(|entry| now >= entry.retry_at) {
+                    let entry = self.delayed.swap_remove(index);
+                    (
+                        entry.operation,
+                        Some(entry.deadline),
+                        entry.overload_retries,
+                    )
+                } else if let Some(operation) = self.queued.pop_front() {
+                    (operation, None, 0)
+                } else {
+                    break;
+                };
+            let (operation, existing_deadline, overload_retries) = next;
             if !self.union.operation_current(&operation) {
                 continue;
             }
@@ -1206,8 +1265,17 @@ impl SubscriptionWork {
                 return Err(("schema", true));
             }
             let timeout = contracts.methods[operation.method].timeout;
+            let deadline = existing_deadline.unwrap_or_else(|| Instant::now() + timeout);
+            let Some(send_budget) = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|budget| !budget.is_zero())
+            else {
+                let effects = self.union.failed(&operation);
+                self.effects(shared, contracts, generation, effects)?;
+                return Err(("unavailable", false));
+            };
             let value = json!({"jsonrpc":"2.0","id":operation.id,"method":operation.method,"params":operation.params});
-            if !time::timeout(timeout, send(&mut connection.socket, contracts, value))
+            if !time::timeout(send_budget, send(&mut connection.socket, contracts, value))
                 .await
                 .unwrap_or(false)
             {
@@ -1218,7 +1286,8 @@ impl SubscriptionWork {
                 operation.id.clone(),
                 InternalOperation {
                     operation,
-                    deadline: Instant::now() + timeout,
+                    deadline,
+                    overload_retries,
                 },
             );
         }
@@ -1241,6 +1310,23 @@ impl SubscriptionWork {
             return Ok(true);
         }
         if value.get("error").is_some() {
+            if retryable_not_sent_overload(value)
+                && pending.overload_retries < MAX_SUBSCRIPTION_OVERLOAD_RETRIES
+            {
+                let retry_at = Instant::now()
+                    + SUBSCRIPTION_OVERLOAD_RETRY_BASE * (1u32 << pending.overload_retries);
+                if retry_at < pending.deadline {
+                    if let Some(operation) = self.union.retry_not_sent(&pending.operation) {
+                        self.delayed.push(DelayedOperation {
+                            operation,
+                            deadline: pending.deadline,
+                            retry_at,
+                            overload_retries: pending.overload_retries + 1,
+                        });
+                        return Ok(true);
+                    }
+                }
+            }
             let effects = self.union.failed(&pending.operation);
             self.effects(shared, contracts, generation, effects)?;
             return Err(remote_error_class(value));
@@ -1381,8 +1467,8 @@ async fn serve(
                 parked_controls.push_back(request);
             }
         }
-        while ordinary_control_count(contracts, &pending) + subscriptions.pending.len()
-            < contracts.limit("maxControlJobsPerDevice")
+        while ordinary_control_count(contracts, &pending)
+            < contracts.limit("maxControlRequestsPerSocket")
         {
             let Some(mut request) = parked_controls.pop_front() else {
                 break;
@@ -1426,13 +1512,7 @@ async fn serve(
             pending.insert(request.wire_id.clone(), request);
         }
         if let Err(failure) = subscriptions
-            .flush(
-                shared,
-                contracts,
-                generation,
-                &mut connection,
-                ordinary_control_count(contracts, &pending),
-            )
+            .flush(shared, contracts, generation, &mut connection)
             .await
         {
             break failure;
@@ -1479,12 +1559,7 @@ async fn serve(
                     .values()
                     .map(|request| request.deadline),
             )
-            .chain(
-                subscriptions
-                    .pending
-                    .values()
-                    .map(|operation| operation.deadline),
-            )
+            .chain(subscriptions.next_wake(contracts))
             .chain(
                 parked_controls
                     .iter()
@@ -1548,7 +1623,9 @@ async fn serve(
                     Ok(Some(request)) => request, Ok(None) => continue, Err(failure) => break failure,
                 };
                 if contracts.methods[&request.method].control(&request.params)
-                    && ordinary_control_count(contracts, &pending) + subscriptions.pending.len() >= contracts.limit("maxControlJobsPerDevice") {
+                    && ordinary_control_count(contracts, &pending)
+                        >= contracts.limit("maxControlRequestsPerSocket")
+                {
                     parked_controls.push_back(request); continue;
                 }
                 request.deadline = (Instant::now() + request.timeout).min(request.deadline);
@@ -1786,8 +1863,10 @@ mod maintenance_deadline_tests {
             stop: AtomicBool::new(false),
             pending: Arc::new(AtomicUsize::new(0)),
             control_pending: Arc::new(AtomicUsize::new(0)),
+            subscription_pending: Arc::new(AtomicUsize::new(0)),
             bytes: Arc::new(AtomicUsize::new(0)),
             control_bytes: Arc::new(AtomicUsize::new(0)),
+            subscription_bytes: Arc::new(AtomicUsize::new(0)),
             next_generation: Arc::new(AtomicU64::new(1)),
             last_state: Mutex::new(None),
             retry_streak: AtomicU32::new(0),
@@ -1821,6 +1900,7 @@ mod maintenance_deadline_tests {
                         params: json!({"subscriptionId": "sub-1"}),
                     },
                     deadline: Instant::now() - Duration::from_millis(1),
+                    overload_retries: 0,
                 },
             );
             let err = work

@@ -10,6 +10,7 @@ import {
   WS_WIRE_VERSION,
   type RpcResponse,
 } from "../../../src/shared/model/host-contracts";
+import { PeerMessageBudget } from "./message-budget";
 import { attachHostWebSocketTransport, type HostWebSocketOptions } from "./server";
 import type { HostSubscriptionHub } from "./subscriptions";
 
@@ -104,7 +105,7 @@ async function fixture(
       clientId: "fixture-client",
       clientKind: "desktop",
     });
-    return { request };
+    return { request, socket };
   };
   return { effects, hub, connect };
 }
@@ -177,5 +178,62 @@ describe("subscription control lane", () => {
         error: { data: { retryable: true } },
       });
     expect(host.effects).toEqual([]);
+  });
+
+  it("answers a rate-limited subscription ack with a typed not-sent overload instead of silently stalling", async () => {
+    const host = await fixture({});
+    const client = await host.connect();
+    let droppedOnce = false;
+    const admit = vi.spyOn(PeerMessageBudget.prototype, "admit").mockImplementation(() => {
+      if (!droppedOnce) {
+        droppedOnce = true;
+        return "drop";
+      }
+      return "accept";
+    });
+    try {
+      const overloaded = await client.request(
+        "ack-rate-limited",
+        "subscriptions.ack",
+        ack("stream-a", 1),
+      );
+      expect(overloaded).toMatchObject({
+        id: "ack-rate-limited",
+        error: {
+          code: RPC_ERROR_CODES.overloaded,
+          data: { category: "overload", retryable: true, delivery: "not-sent" },
+        },
+      });
+      expect(host.effects).toEqual([]);
+      const retried = await client.request("ack-retry", "subscriptions.ack", ack("stream-a", 1));
+      expect(retried).toMatchObject({ id: "ack-retry", result: { accepted: true } });
+      expect(host.effects).toEqual(["ack:stream-a:1"]);
+    } finally {
+      admit.mockRestore();
+    }
+  });
+
+  it("drops invalid rate-limited frames silently and closes on sustained abuse", async () => {
+    const host = await fixture({});
+    const client = await host.connect();
+    const replies: string[] = [];
+    client.socket.on("message", (data) => replies.push(data.toString()));
+    const closed = new Promise<number>((resolve) => {
+      client.socket.once("close", (code) => resolve(code));
+    });
+    let calls = 0;
+    const admit = vi.spyOn(PeerMessageBudget.prototype, "admit").mockImplementation(() => {
+      calls += 1;
+      return calls >= 3 ? "close" : "drop";
+    });
+    try {
+      client.socket.send("{not-json");
+      client.socket.send("{still-not-json");
+      client.socket.send("{close-now");
+      expect(await closed).toBe(1008);
+      expect(replies).toEqual([]);
+    } finally {
+      admit.mockRestore();
+    }
   });
 });

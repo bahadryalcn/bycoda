@@ -149,15 +149,55 @@ it("ranks waiting rows right after working and before drafts", () => {
   ]);
 });
 
-it("lifts unsentDraft only for remote rows, not local rows", () => {
-  const compare = sessionStatusOrder(new Set(), new Set());
-  const localIdle = row("local-idle");
-  const localCrossDevice = { ...row("local-other-device"), unsentDraft: true };
-  const remoteDraft = {
-    ...row("remote-draft"),
+it("does not lift remote-only or cross-device unsentDraft above recent idle rows", () => {
+  const now = 10 * 24 * 60 * 60 * 1000;
+  const compare = sessionStatusOrder(new Set(), new Set(), {
+    draftIds: new Set(["local-typed"]),
+    now,
+  });
+  const localIdle = { ...row("local-idle"), updatedAt: now };
+  const localCrossDevice = { ...row("local-other-device"), unsentDraft: true, updatedAt: now - 10 };
+  const remoteOnlyDraft = {
+    ...row("remote-only-draft"),
     cwd: "remote://mac/repo",
     unsentDraft: true,
+    updatedAt: now - 20,
+  };
+  const localTyped = { ...row("local-typed"), cwd: "remote://mac/repo", updatedAt: now - 30 };
+  const savedDraft = {
+    ...row("saved-draft"),
+    cwd: "remote://mac/repo",
+    draft: true,
+    updatedAt: now - 40,
   };
   expect(compare(localCrossDevice, localIdle)).toBe(0);
-  expect(compare(remoteDraft, localIdle)).toBeLessThan(0);
+  expect(compare(remoteOnlyDraft, localIdle)).toBe(0);
+  expect(compare(localTyped, localIdle)).toBeLessThan(0);
+  expect(compare(savedDraft, localIdle)).toBeLessThan(0);
+});
+
+it("keeps stopped rows in recency order with ordinary idle even if doneIds or interrupted is set", () => {
+  const now = 10 * 24 * 60 * 60 * 1000;
+  const compare = sessionStatusOrder(new Set(["input"]), new Set(["working"]), {
+    doneIds: new Set(["stopped-unseen", "done"]),
+    now,
+  });
+  const rows = [
+    { ...row("newest-idle"), updatedAt: now },
+    { ...row("stopped-unseen", "stopped"), updatedAt: now - 10 },
+    { ...row("stopped-interrupted", "stopped"), interrupted: true, updatedAt: now - 20 },
+    { ...row("older-idle"), updatedAt: now - 30 },
+    { ...row("working"), updatedAt: now - 40 },
+    { ...row("done"), updatedAt: now - 50 },
+    { ...row("input"), updatedAt: now - 60 },
+  ];
+  expect(rows.sort(compare).map((session) => session.id)).toEqual([
+    "input",
+    "done",
+    "working",
+    "newest-idle",
+    "stopped-unseen",
+    "stopped-interrupted",
+    "older-idle",
+  ]);
 });

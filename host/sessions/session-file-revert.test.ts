@@ -16,24 +16,34 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { HostCheckpoints } from "../checkpoints/checkpoints";
 import { hostGitExec } from "../git/git-exec-pool";
-import { reverseProviderUpdate, SessionFileRevert } from "./session-file-revert";
+import {
+  MAX_NON_GIT_SCAN_FILES,
+  reverseProviderUpdate,
+  SessionFileRevert,
+  TOO_MANY_FILES_FOR_TURN_HISTORY,
+} from "./session-file-revert";
 import { acquireRevertFileGuard, createRevertGuardSession } from "./session-file-revert-guard";
 
-const hardLinks = vi.hoisted(() => ({ supported: true }));
+const fsSpy = vi.hoisted(() => ({ hardLinksSupported: true, readdirPaths: [] as string[] }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
   return {
     ...actual,
     link: async (...args: Parameters<typeof actual.link>) => {
-      if (!hardLinks.supported) throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" });
+      if (!fsSpy.hardLinksSupported) throw Object.assign(new Error("ENOTSUP"), { code: "ENOTSUP" });
       return actual.link(...args);
     },
+    readdir: (async (...args: Parameters<typeof actual.readdir>) => {
+      fsSpy.readdirPaths.push(String(args[0]));
+      return (actual.readdir as (...a: Parameters<typeof actual.readdir>) => unknown)(...args);
+    }) as typeof actual.readdir,
   };
 });
 
 const roots: string[] = [];
 afterEach(async () => {
-  hardLinks.supported = true;
+  fsSpy.hardLinksSupported = true;
+  fsSpy.readdirPaths.length = 0;
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true, maxRetries: 5 });
 });
@@ -564,7 +574,7 @@ describe("session message file revert", () => {
   it("restores a file on a volume without hard links instead of leaving it under a rescue name", async () => {
     const f = await fixture();
     await f.turn("one", () => f.write("a.txt", "edited\n"));
-    hardLinks.supported = false;
+    fsSpy.hardLinksSupported = false;
     const result = await f.checkpoints.filesRevert("s", f.cwd, "one");
     expect(result.reverted).toEqual(["a.txt"]);
     expect(result.skipped).toEqual([]);
@@ -829,4 +839,221 @@ describe("session message file revert", () => {
     expect(result.skipped).toHaveLength(1);
     expect(await readFile(join(outside, "a.txt"), "utf8")).toBe("mine\n");
   });
+
+  it("avoids repeated non-git scans after hitting the 20k limit while keeping incomplete turns honest", async () => {
+    expect(MAX_NON_GIT_SCAN_FILES).toBe(20_000);
+    const f = await fixture(false);
+    for (let index = 0; index < 6; index++) await f.write(`f${index}.txt`, `v${index}\n`);
+    let clock = 1_000;
+    const checkpoints = new HostCheckpoints(
+      join(f.root, "cp-limit"),
+      undefined,
+      async () => {},
+      [],
+      {
+        maxNonGitFiles: 5,
+        overLimitCooldownMs: 60_000,
+        now: () => clock,
+      },
+    );
+    const workspaceScans = () =>
+      fsSpy.readdirPaths.filter(
+        (entry) =>
+          entry === f.cwd || entry.startsWith(`${f.cwd}\\`) || entry.startsWith(`${f.cwd}/`),
+      );
+
+    // Turn 1: begin scans once and hits the limit; finish reuses that failure without rescanning.
+    fsSpy.readdirPaths.length = 0;
+    await checkpoints.beginFilesTurn("s1", f.cwd, "run-one", "one");
+    const afterBegin = workspaceScans().length;
+    expect(afterBegin).toBeGreaterThan(0);
+    await f.write("a.txt", "edited-turn-one\n");
+    await expect(checkpoints.finishFilesTurn("s1", f.cwd, "run-one")).rejects.toThrow(
+      TOO_MANY_FILES_FOR_TURN_HISTORY,
+    );
+    expect(workspaceScans().length).toBe(afterBegin);
+    await expect(checkpoints.status("s1", f.cwd)).rejects.toThrow(
+      `Workspace checkpoint failed: ${TOO_MANY_FILES_FOR_TURN_HISTORY} [CHECKPOINT_FAILED]`,
+    );
+    expect(await checkpoints.cleanupSafe("s1", f.cwd)).toBe(false);
+    expect((await checkpoints.filesRevertPlan("s1", f.cwd, "one")).unavailable).toContain(
+      TOO_MANY_FILES_FOR_TURN_HISTORY,
+    );
+
+    // Turn 2 and another session in the same folder during cooldown: zero workspace walks or git ls-files spawns.
+    fsSpy.readdirPaths.length = 0;
+    const gitSpy = vi.spyOn(hostGitExec, "exec");
+    try {
+      await checkpoints.beginFilesTurn("s1", f.cwd, "run-two", "two");
+      await f.write("a.txt", "edited-turn-two\n");
+      await expect(checkpoints.finishFilesTurn("s1", f.cwd, "run-two")).rejects.toThrow(
+        TOO_MANY_FILES_FOR_TURN_HISTORY,
+      );
+      await checkpoints.beginFilesTurn("s2", f.cwd, "run-s2", "s2-one");
+      await expect(checkpoints.finishFilesTurn("s2", f.cwd, "run-s2")).rejects.toThrow(
+        TOO_MANY_FILES_FOR_TURN_HISTORY,
+      );
+      expect(workspaceScans()).toEqual([]);
+      expect(gitSpy).not.toHaveBeenCalled();
+    } finally {
+      gitSpy.mockRestore();
+    }
+    await expect(checkpoints.status("s1", f.cwd)).rejects.toThrow("[CHECKPOINT_FAILED]");
+    await expect(checkpoints.status("s2", f.cwd)).rejects.toThrow("[CHECKPOINT_FAILED]");
+    expect(await checkpoints.cleanupSafe("s1", f.cwd)).toBe(false);
+
+    // Explicit retry while still over limit rescans, still enforces the safety limit, and stays failed.
+    fsSpy.readdirPaths.length = 0;
+    await checkpoints.beginFilesTurn("s1", f.cwd, "run-retry-over", "retry-over", undefined, {
+      retryScan: true,
+    });
+    expect(workspaceScans().length).toBeGreaterThan(0);
+    await expect(checkpoints.finishFilesTurn("s1", f.cwd, "run-retry-over")).rejects.toThrow(
+      TOO_MANY_FILES_FOR_TURN_HISTORY,
+    );
+    await expect(checkpoints.status("s1", f.cwd)).rejects.toThrow("[CHECKPOINT_FAILED]");
+
+    // Explicit retry after reducing file count recovers immediately without waiting for cooldown.
+    for (let index = 0; index < 4; index++) await rm(join(f.cwd, `f${index}.txt`));
+    await checkpoints.clearNonGitScanLimit(f.cwd);
+    await checkpoints.beginFilesTurn("s1", f.cwd, "run-recovered", "recovered");
+    await f.write("a.txt", "recovered-edit\n");
+    await checkpoints.finishFilesTurn("s1", f.cwd, "run-recovered");
+    const status = await checkpoints.status("s1", f.cwd);
+    expect(status.files.map((file) => file.relative)).toEqual(["a.txt"]);
+    const plan = await checkpoints.filesRevertPlan("s1", f.cwd, "recovered");
+    expect(plan.unavailable).toBeUndefined();
+    expect(plan.files.map((file) => file.path)).toEqual(["a.txt"]);
+  }, 60_000);
+
+  it("recovers automatically from a cached non-git scan limit after cooldown expiry or git init", async () => {
+    const f = await fixture(false);
+    for (let index = 0; index < 6; index++) await f.write(`f${index}.txt`, `v${index}\n`);
+    let clock = 5_000;
+    const checkpoints = new HostCheckpoints(
+      join(f.root, "cp-recover"),
+      undefined,
+      async () => {},
+      [],
+      {
+        maxNonGitFiles: 5,
+        overLimitCooldownMs: 30_000,
+        now: () => clock,
+      },
+    );
+
+    await checkpoints.beginFilesTurn("s", f.cwd, "run-one", "one");
+    await expect(checkpoints.finishFilesTurn("s", f.cwd, "run-one")).rejects.toThrow(
+      TOO_MANY_FILES_FOR_TURN_HISTORY,
+    );
+
+    // Cooldown expiry recovers automatically once files are back within the limit.
+    for (let index = 0; index < 4; index++) await rm(join(f.cwd, `f${index}.txt`));
+    clock += 30_000;
+    await checkpoints.beginFilesTurn("s", f.cwd, "run-two", "two");
+    await f.write("a.txt", "after-cooldown\n");
+    await checkpoints.finishFilesTurn("s", f.cwd, "run-two");
+    expect((await checkpoints.status("s", f.cwd)).files.map((file) => file.relative)).toEqual([
+      "a.txt",
+    ]);
+
+    // Cross the limit again, then initialize Git: recovery is immediate without advancing clock.
+    for (let index = 0; index < 6; index++) await f.write(`g${index}.txt`, `g${index}\n`);
+    await checkpoints.beginFilesTurn("s", f.cwd, "run-three", "three");
+    await expect(checkpoints.finishFilesTurn("s", f.cwd, "run-three")).rejects.toThrow(
+      TOO_MANY_FILES_FOR_TURN_HISTORY,
+    );
+    await f.git("init", "-q");
+    await f.git("config", "user.name", "Test");
+    await f.git("config", "user.email", "test@example.invalid");
+    await f.git("add", ".");
+    await f.git("commit", "-qm", "init");
+
+    await checkpoints.beginFilesTurn("s", f.cwd, "run-four", "four");
+    await f.write("a.txt", "after-git-init\n");
+    await checkpoints.finishFilesTurn("s", f.cwd, "run-four");
+    expect((await checkpoints.status("s", f.cwd)).files.map((file) => file.relative)).toEqual([
+      "a.txt",
+    ]);
+  }, 60_000);
+
+  it("settles exact-mode finish and recover cleanly when a non-git folder exceeds the scan limit", async () => {
+    const f = await fixture(false);
+    for (let index = 0; index < 6; index++) await f.write(`f${index}.txt`, `v${index}\n`);
+    const checkpoints = new HostCheckpoints(
+      join(f.root, "cp-exact"),
+      undefined,
+      async () => {},
+      [],
+      {
+        maxNonGitFiles: 5,
+        overLimitCooldownMs: 60_000,
+      },
+    );
+    const workspaceScans = () =>
+      fsSpy.readdirPaths.filter(
+        (entry) =>
+          entry === f.cwd || entry.startsWith(`${f.cwd}\\`) || entry.startsWith(`${f.cwd}/`),
+      );
+
+    fsSpy.readdirPaths.length = 0;
+    await checkpoints.begin("s1", f.cwd, "exact-one", "exact-one");
+    const scansAfterBegin = workspaceScans().length;
+    expect(scansAfterBegin).toBeGreaterThan(0);
+    await expect(checkpoints.finish("s1", f.cwd, "exact-one")).rejects.toThrow(
+      TOO_MANY_FILES_FOR_TURN_HISTORY,
+    );
+    expect(workspaceScans().length).toBe(scansAfterBegin);
+    // Settled with CHECKPOINT_FAILED rather than stuck in CHECKPOINT_RECORDING.
+    await expect(checkpoints.status("s1", f.cwd)).rejects.toThrow("[CHECKPOINT_FAILED]");
+    expect(await checkpoints.cleanupSafe("s1", f.cwd)).toBe(false);
+
+    // Recovery settles an active over-limit turn and releases its lease without rescanning.
+    fsSpy.readdirPaths.length = 0;
+    await checkpoints.begin("s2", f.cwd, "exact-two", "exact-two");
+    await expect(checkpoints.recover("s2", f.cwd, "exact-two")).rejects.toThrow(
+      TOO_MANY_FILES_FOR_TURN_HISTORY,
+    );
+    expect(workspaceScans()).toEqual([]);
+    await expect(checkpoints.status("s2", f.cwd)).rejects.toThrow("[CHECKPOINT_FAILED]");
+  }, 60_000);
+
+  it("stops an abandoned non-git walk early without caching the folder as over-limit", async () => {
+    const f = await fixture(false);
+    await mkdir(join(f.cwd, "sub-a"));
+    await mkdir(join(f.cwd, "sub-b"));
+    for (let index = 0; index < 4; index++) await f.write(`sub-a/f${index}.txt`, `${index}\n`);
+    for (let index = 0; index < 4; index++) await f.write(`sub-b/g${index}.txt`, `${index}\n`);
+    const checkpoints = new HostCheckpoints(
+      join(f.root, "cp-abort"),
+      undefined,
+      async () => {},
+      [],
+      {
+        maxNonGitFiles: 100,
+        overLimitCooldownMs: 60_000,
+      },
+    );
+    let checks = 0;
+    await checkpoints.beginFilesTurn("s", f.cwd, "run-aborted", "aborted", () => ++checks > 2);
+    expect(checks).toBe(3);
+
+    fsSpy.readdirPaths.length = 0;
+    await checkpoints.finishFilesTurn("s", f.cwd, "run-aborted", true);
+    expect(
+      fsSpy.readdirPaths.filter(
+        (entry) =>
+          entry === f.cwd || entry.startsWith(`${f.cwd}\\`) || entry.startsWith(`${f.cwd}/`),
+      ),
+    ).toEqual([]);
+    expect((await checkpoints.filesRevertPlan("s", f.cwd, "aborted")).unavailable).toBeTruthy();
+
+    // Next normal turn captures cleanly because the abandoned walk was not cached as over-limit.
+    await checkpoints.beginFilesTurn("s", f.cwd, "run-clean", "clean");
+    await f.write("a.txt", "clean-edit\n");
+    await checkpoints.finishFilesTurn("s", f.cwd, "run-clean");
+    expect((await checkpoints.status("s", f.cwd)).files.map((file) => file.relative)).toEqual([
+      "a.txt",
+    ]);
+  }, 60_000);
 });

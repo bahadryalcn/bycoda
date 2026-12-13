@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { HARNESS_COMMAND_METHOD } from "../../src/shared/model/host-contracts/harness-command";
 import { DESKTOP_TAKE_WAIT_MS } from "../../src/shared/model/host-contracts/native-services";
+import { PROVIDER_OPERATION_POLL_MAX_MS } from "../../src/shared/model/host-contracts/provider-operation";
 import { perfMetrics } from "./perf-metrics";
 
 /** `RemoteChanges.read` and `RevisionWaits.wait` end a poll after this long, whatever wait was asked. */
@@ -13,12 +15,21 @@ const heldPollMs = (params: Record<string, unknown>): number => {
 /** An idle desktop take is held for the wait it asked for, up to the relay's bound. */
 const heldTakeMs = (params: Record<string, unknown>): number =>
   Math.min(DESKTOP_TAKE_WAIT_MS, Math.max(0, Number(params.waitMs) || 0));
+/** `harness.command` `provider.poll` is a long poll held up to `PROVIDER_OPERATION_POLL_MAX_MS`. */
+const heldHarnessPollMs = (params: Record<string, unknown>): number => {
+  if (params.command !== "provider.poll") return 0;
+  const args = params.args;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return 0;
+  const wait = Number((args as Record<string, unknown>).waitMs);
+  return wait > 0 ? Math.min(PROVIDER_OPERATION_POLL_MAX_MS, wait) : 0;
+};
 const HELD_POLLS: Record<string, (params: Record<string, unknown>) => number> = {
   "machine.changes": heldPollMs,
   "sessions.sync": heldPollMs,
   "sessions.sideThreads.read": heldPollMs,
   "conversation.desktop.take": heldTakeMs,
   "native.services.conversation.desktop.take": heldTakeMs,
+  [HARNESS_COMMAND_METHOD]: heldHarnessPollMs,
 };
 
 /** The wait the Host will really hold this call for, after its own cap. */

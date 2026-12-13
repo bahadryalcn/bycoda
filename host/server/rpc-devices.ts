@@ -453,9 +453,9 @@ export async function handleDevicesRpc(
           demandChanged: request.params.demandChanged === true,
         },
         async (sessionId) => {
-          if (!(await dependencies.engine.store.sessionStateMetadata(sessionId))) return undefined;
+          if (!(await dependencies.engine.store.sessionReadMetadata(sessionId))) return undefined;
           const epoch = await dependencies.sessionSourceEpoch(sessionId);
-          const host = await dependencies.engine.store.sessionStateMetadata(sessionId);
+          const host = await dependencies.engine.store.sessionReadMetadata(sessionId);
           if (!host) return undefined;
           if (epoch !== (await dependencies.sessionSourceEpoch(sessionId)))
             throw new Error("Session read owner changed; retry");
@@ -481,7 +481,7 @@ export async function handleDevicesRpc(
         },
         request.result as Awaited<ReturnType<RemoteChanges["read"]>>,
         async (id, revision) => {
-          const metadata = await dependencies.engine.store.sessionStateMetadata(id);
+          const metadata = await dependencies.engine.store.sessionReadMetadata(id);
           if (!metadata) return undefined;
           const sourceEpoch = await dependencies.sessionSourceEpoch(id);
           const sync = await dependencies.engine.store.sync(id, revision);

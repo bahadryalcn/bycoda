@@ -31,6 +31,15 @@ it("uses the Host's capped wait instead of the requested long-poll wait", () => 
   expect(heldPollWaitMs("native.services.conversation.desktop.take", { waitMs: 12_000 })).toBe(
     12_000,
   );
+  expect(
+    heldPollWaitMs("harness.command", { command: "provider.poll", args: { waitMs: 30_000 } }),
+  ).toBe(15_000);
+  expect(
+    heldPollWaitMs("harness.command", { command: "provider.poll", args: { waitMs: 4_000 } }),
+  ).toBe(4_000);
+  expect(
+    heldPollWaitMs("harness.command", { command: "binary.inspect", args: { waitMs: 15_000 } }),
+  ).toBe(0);
   expect(heldPollWaitMs("projects.list", { waitMs: 30_000 })).toBe(0);
   expect(heldPollWaitMs("constructor", { waitMs: 30_000 })).toBe(0);
 });

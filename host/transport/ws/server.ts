@@ -165,11 +165,19 @@ type Peer = {
   lastInboundAt: number;
   /** Charged for every inbound message before it is parsed. */
   messageBudget: PeerMessageBudget;
+  /** Logs the start of a message-budget drop run once so silent drops never hide disconnects. */
+  dropWarned: boolean;
+  /** Bounded overload-reply attempts per drop run; prevents silent RPC black-holing without letting floods spin JSON.parse. */
+  dropReplies: number;
   closeTimer?: ReturnType<typeof setTimeout>;
   heartbeatCheck?: AbortController;
 };
 
 class RequestExpired extends Error {}
+
+/** Small-frame and per-run caps for typed overload replies when `PeerMessageBudget` refuses frames. */
+const BUDGET_OVERLOAD_PARSE_BYTES = 16_384;
+const MAX_BUDGET_OVERLOAD_REPLIES = 16;
 
 /** A queue that stays over its cap this long is a dead or hopeless link, not one lagging stream. */
 const SLOW_CONSUMER_GRACE_MS = 30_000;
@@ -913,6 +921,8 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       pongDrainExtensions: 0,
       lastInboundAt: Date.now(),
       messageBudget: new PeerMessageBudget(WS_MESSAGE_BUDGET, monotonicNow()),
+      dropWarned: false,
+      dropReplies: 0,
       controls: new Set(),
       subscriptionLane: new ControlLane(
         limits.maxSubscriptionControlsPerSocket,
@@ -946,8 +956,48 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       const verdict = peer.messageBudget.admit(size, monotonicNow());
       if (verdict !== "accept") {
         if (verdict === "close") closePeer(peer, 1008, "Message rate limit exceeded.");
+        else {
+          if (!peer.dropWarned) {
+            peer.dropWarned = true;
+            resultLog.warn("message rate budget exceeded; dropping frame", {
+              peer: peer.id.slice(0, 8),
+              bytes: size,
+              ready: peer.ready,
+              pending: peer.inflight.size,
+            });
+          }
+          // Reply with a bounded typed not-sent overload to small authenticated requests
+          // instead of silently black-holing them until client deadlines tear down the socket.
+          if (
+            peer.ready &&
+            !binary &&
+            size <= BUDGET_OVERLOAD_PARSE_BYTES &&
+            peer.dropReplies < MAX_BUDGET_OVERLOAD_REPLIES
+          ) {
+            peer.dropReplies += 1;
+            try {
+              const parsed: unknown = JSON.parse(data.toString());
+              const candidate =
+                parsed && typeof parsed === "object" && !Array.isArray(parsed)
+                  ? IdentifierSchema.safeParse((parsed as Record<string, unknown>).id)
+                  : undefined;
+              if (candidate?.success)
+                failure(
+                  peer,
+                  candidate.data,
+                  RPC_ERROR_CODES.overloaded,
+                  "Connection message rate limit exceeded; retry later.",
+                  { category: "overload", retryable: true, delivery: "not-sent" },
+                );
+            } catch {
+              /* invalid floods get no error replies */
+            }
+          }
+        }
         return;
       }
+      peer.dropWarned = false;
+      peer.dropReplies = 0;
       if (binary) {
         closePeer(peer, 1003, "Only JSON text messages are supported.");
         return;

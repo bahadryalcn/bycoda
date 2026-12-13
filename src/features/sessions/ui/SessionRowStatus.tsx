@@ -17,6 +17,7 @@ export type SessionRowStatusKind =
   | "opening"
   | "done"
   | "draft"
+  | "remote-draft"
   | "idle";
 
 export type SessionRowStatusInput = {
@@ -28,11 +29,13 @@ export type SessionRowStatusInput = {
   opening: boolean;
   done: boolean;
   draft: boolean;
+  /** Unsent composer text exists only on the remote Host, with no local copy here. */
+  remoteDraft?: boolean;
 };
 
 /**
  * One status per row: failed/retrying > interrupted > needs input > working (busy, no
- * wait, or the turn's own background work) > waiting > opening > done > draft > idle.
+ * wait, or the turn's own background work) > waiting > opening > done > draft > remote-draft > idle.
  */
 export function sessionRowStatusKind(input: SessionRowStatusInput): SessionRowStatusKind {
   if (
@@ -50,6 +53,7 @@ export function sessionRowStatusKind(input: SessionRowStatusInput): SessionRowSt
   if (input.opening) return "opening";
   if (input.done) return "done";
   if (input.draft) return "draft";
+  if (input.remoteDraft) return "remote-draft";
   return "idle";
 }
 
@@ -65,6 +69,7 @@ const TONES: Record<SessionRowStatusKind, TextTone> = {
   opening: "neutral",
   done: "success",
   draft: "warning",
+  "remote-draft": "neutral",
   idle: "neutral",
 };
 
@@ -116,6 +121,7 @@ export function SessionRowStatus({
     opening: t("Opening…"),
     done: t("Done"),
     draft: t("Draft"),
+    "remote-draft": t("Remote draft"),
   };
   return (
     <Text tone={TONES[kind]} className={layout}>
@@ -125,7 +131,7 @@ export function SessionRowStatus({
         <Spinner size="xs" className="shrink-0" />
       ) : kind === "done" ? (
         <Check className="icon-xs" />
-      ) : kind === "draft" ? (
+      ) : kind === "draft" || kind === "remote-draft" ? (
         <PenLine className="icon-xs" strokeWidth={1.5} />
       ) : (
         <CircleAlert className="icon-xs" strokeWidth={1.5} />

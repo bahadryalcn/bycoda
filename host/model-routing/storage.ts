@@ -24,9 +24,14 @@ async function read(store: ModelRoutingStore): Promise<ModelRoutingState> {
 }
 export async function readModelRouting(store: ModelRoutingStore): Promise<ModelRoutingState> {
   await store.ready;
-  return store.db.scope(async () => {
-    await prepare(store);
-    return read(store);
+  return store.db.readScope(async () => {
+    try {
+      return await read(store);
+    } catch (error) {
+      if (error instanceof Error && /no such table/i.test(error.message))
+        return { ...structuredClone(EMPTY_MODEL_ROUTING), version: 0, updatedAt: 0 };
+      throw error;
+    }
   });
 }
 export async function saveModelRouting(

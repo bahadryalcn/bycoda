@@ -17,6 +17,7 @@ import { safeGitPath } from "../workspaces/workspace";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { createRevertGuardSession, type RevertFileGuard } from "./session-file-revert-guard";
 import { pathKey } from "../../src/shared/lib/paths";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { IdentifierSchema } from "../../src/shared/model/host-contracts/schemas";
 import type { HarnessFileChange } from "../../src/integrations/harness/core/types";
 
@@ -42,6 +43,7 @@ type Active = {
   turn: Turn;
   baseline: Map<string, Image>;
   complete: boolean;
+  scanError?: unknown;
   claimed: Map<string, Image>;
   prepared: Map<string, Image>;
   excluded: Map<string, string>;
@@ -105,6 +107,38 @@ const revertToken = (
     .digest("hex");
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_HISTORY = 64 * 1024 * 1024;
+export const MAX_NON_GIT_SCAN_FILES = 20_000;
+export const TOO_MANY_FILES_FOR_TURN_HISTORY = "Too many files for turn history";
+/** Cooldown after a non-git folder exceeds the 20k safety limit before rescanning automatically. */
+const NON_GIT_OVER_LIMIT_COOLDOWN_MS = 5 * 60_000;
+const MAX_OVER_LIMIT_CACHE = 1024;
+export type FileRevertScanPolicy = {
+  maxNonGitFiles?: number;
+  overLimitCooldownMs?: number;
+  now?: () => number;
+};
+type NonGitOverLimitEntry = {
+  at: number;
+  rootIdentity?: string;
+};
+async function hasGitMarker(cwd: string): Promise<boolean> {
+  if (process.env.GIT_DIR) return true;
+  for (let path = cwd; ; path = dirname(path)) {
+    const marker = await lstat(join(path, ".git")).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined;
+      if (error.code === "EACCES" || error.code === "EPERM") return false;
+      throw error;
+    });
+    if (marker === false) return false;
+    if (marker) return true;
+    if (dirname(path) === path) return false;
+  }
+}
+async function folderIdentity(cwd: string): Promise<string | undefined> {
+  const meta = await lstat(cwd).catch(() => undefined);
+  if (!meta?.isDirectory()) return undefined;
+  return meta.ino ? `${meta.dev}:${meta.ino}` : "dir";
+}
 const validId = (value: string) => {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) throw new Error("Invalid file history ID");
   return value;
@@ -326,13 +360,68 @@ async function image(cwd: string, path: string, scan?: ScanFolders): Promise<Ima
  * The bounded live baseline is discarded on completion; crashes are unavailable. */
 export class SessionFileRevert {
   private active = new Map<string, Active>();
+  private nonGitOverLimit = new Map<string, NonGitOverLimitEntry>();
   constructor(
     private root: string,
     private budget = MAX_HISTORY,
     private readonly authority?: FileRevertAuthority,
     /** Host storage (database files and folders) that a workspace may contain; never captured. */
     private readonly hostOwned: readonly string[] = [],
+    private readonly scanPolicy: FileRevertScanPolicy = {},
   ) {}
+  /** Clears cached non-git over-limit state so an explicit retry scans the folder immediately. */
+  async clearNonGitScanLimit(cwd?: string): Promise<void> {
+    if (cwd === undefined) {
+      this.nonGitOverLimit.clear();
+      return;
+    }
+    this.nonGitOverLimit.delete(pathKey(resolve(cwd)));
+    const canonical = await realpath(cwd).catch(() => undefined);
+    if (canonical) this.nonGitOverLimit.delete(pathKey(canonical));
+  }
+  private async cachedNonGitOverLimit(cwd: string, retryScan = false): Promise<boolean> {
+    const key = pathKey(cwd);
+    if (retryScan) {
+      this.nonGitOverLimit.delete(key);
+      return false;
+    }
+    const entry = this.nonGitOverLimit.get(key);
+    if (!entry) return false;
+    const cooldownMs = this.scanPolicy.overLimitCooldownMs ?? NON_GIT_OVER_LIMIT_COOLDOWN_MS;
+    const now = this.scanPolicy.now ?? monotonicNow;
+    if (elapsedSince(entry.at, now()) >= cooldownMs) {
+      this.nonGitOverLimit.delete(key);
+      return false;
+    }
+    if (await hasGitMarker(cwd)) {
+      this.nonGitOverLimit.delete(key);
+      return false;
+    }
+    const currentIdentity = await folderIdentity(cwd);
+    if (!currentIdentity || currentIdentity !== entry.rootIdentity) {
+      this.nonGitOverLimit.delete(key);
+      return false;
+    }
+    return true;
+  }
+  private async rememberNonGitOverLimit(cwd: string): Promise<void> {
+    const key = pathKey(cwd);
+    const cooldownMs = this.scanPolicy.overLimitCooldownMs ?? NON_GIT_OVER_LIMIT_COOLDOWN_MS;
+    const now = this.scanPolicy.now ?? monotonicNow;
+    const current = now();
+    for (const [cachedKey, entry] of this.nonGitOverLimit)
+      if (elapsedSince(entry.at, current) >= cooldownMs) this.nonGitOverLimit.delete(cachedKey);
+    this.nonGitOverLimit.delete(key);
+    this.nonGitOverLimit.set(key, {
+      at: current,
+      rootIdentity: await folderIdentity(cwd),
+    });
+    while (this.nonGitOverLimit.size > MAX_OVER_LIMIT_CACHE) {
+      const oldest = this.nonGitOverLimit.keys().next().value;
+      if (oldest === undefined) break;
+      this.nonGitOverLimit.delete(oldest);
+    }
+  }
   private hostOwnedCanonical?: Promise<string[]>;
   /** Canonical Host-owned paths; a sidecar that does not exist yet resolves by its folder. */
   private ownedPaths(): Promise<string[]> {
@@ -662,9 +751,15 @@ export class SessionFileRevert {
     for (const turn of history.turns) entries.push(await this.storeTurn(session, turn));
     await this.writeIndex(session, history.cwd, entries, previous);
   }
-  private async paths(cwd: string): Promise<string[]> {
+  private async paths(
+    cwd: string,
+    abandoned?: () => boolean,
+    retryScan = false,
+  ): Promise<string[] | undefined> {
     // A workspace inside the Host's own storage has nothing to capture.
     if (await this.isHostOwned(cwd, "")) return [];
+    if (await this.cachedNonGitOverLimit(cwd, retryScan))
+      throw new Error(TOO_MANY_FILES_FOR_TURN_HISTORY);
     try {
       const result = await hostGitExec.exec(
         "git",
@@ -677,14 +772,29 @@ export class SessionFileRevert {
           timeout: 15_000,
         },
       );
+      this.nonGitOverLimit.delete(pathKey(cwd));
       return this.withoutHostOwned(cwd, [...new Set(result.stdout.split("\0").filter(Boolean))]);
     } catch (error) {
       if (!String((error as { stderr?: string }).stderr).includes("not a git repository"))
         throw error;
+      const requested = this.scanPolicy.maxNonGitFiles;
+      const limit =
+        requested !== undefined && Number.isSafeInteger(requested) && requested >= 0
+          ? Math.min(requested, MAX_NON_GIT_SCAN_FILES)
+          : MAX_NON_GIT_SCAN_FILES;
       const paths: string[] = [];
       const owned = new Set((await this.ownedPaths()).map(pathKey));
+      let stopped = false;
       const walk = async (dir: string) => {
+        if (stopped || abandoned?.()) {
+          stopped = true;
+          return;
+        }
         for (const entry of await readdir(dir, { withFileTypes: true })) {
+          if (stopped || abandoned?.()) {
+            stopped = true;
+            return;
+          }
           if ([".git", "node_modules", "temp", "target"].includes(entry.name)) continue;
           const path = join(dir, entry.name);
           if (entry.isDirectory() && owned.has(pathKey(path))) continue;
@@ -699,10 +809,16 @@ export class SessionFileRevert {
               continue;
             await walk(path);
           }
-          if (paths.length > 20_000) throw new Error("Too many files for turn history");
+          if (stopped) return;
+          if (paths.length > limit) {
+            await this.rememberNonGitOverLimit(cwd);
+            throw new Error(TOO_MANY_FILES_FOR_TURN_HISTORY);
+          }
         }
       };
       await walk(cwd);
+      if (stopped) return undefined;
+      this.nonGitOverLimit.delete(pathKey(cwd));
       return this.withoutHostOwned(cwd, paths);
     }
   }
@@ -717,6 +833,7 @@ export class SessionFileRevert {
     turnId: string,
     userBlockId = turnId,
     abandoned?: () => boolean,
+    options?: { retryScan?: boolean },
   ) {
     validId(turnId);
     // Transcript block IDs are opaque RPC identifiers, never path components.
@@ -750,10 +867,21 @@ export class SessionFileRevert {
       proofBytes: 0,
     };
     this.active.set(session, active);
+    let paths: string[] | undefined;
+    try {
+      paths = await this.paths(cwd, abandoned, options?.retryScan);
+    } catch (error) {
+      active.complete = false;
+      active.scanError = error;
+      return;
+    }
+    if (!paths) {
+      active.complete = false;
+      return;
+    }
     let size = 0;
     const scan: ScanFolders = new Map();
     try {
-      const paths = await this.paths(cwd);
       for (let start = 0; start < paths.length; start += SCAN_BATCH) {
         if (abandoned?.()) {
           active.complete = false;
@@ -959,7 +1087,27 @@ export class SessionFileRevert {
         await this.writeIndex(session, active.cwd, entries, index.turns);
         return { files: turn.files, shared };
       }
-      const discovered = shared ? new Set<string>() : new Set(await this.paths(active.cwd));
+      if (!shared && active.scanError !== undefined) {
+        turn.unavailable = message(active.scanError);
+        const entries = [...index.turns];
+        entries[position] = await this.storeTurn(session, turn);
+        await this.writeIndex(session, active.cwd, entries, index.turns);
+        throw active.scanError;
+      }
+      let discovered: Set<string>;
+      if (shared || !active.complete) {
+        discovered = new Set<string>();
+      } else {
+        try {
+          discovered = new Set((await this.paths(active.cwd)) ?? []);
+        } catch (error) {
+          turn.unavailable = message(error);
+          const entries = [...index.turns];
+          entries[position] = await this.storeTurn(session, turn);
+          await this.writeIndex(session, active.cwd, entries, index.turns);
+          throw error;
+        }
+      }
       const candidates = shared
         ? [...new Set([...active.claimed.keys(), ...active.proofs.keys()])]
         : [
@@ -1022,7 +1170,11 @@ export class SessionFileRevert {
         }
       }
       if (active.complete) delete turn.unavailable;
-      else turn.unavailable = "The turn exceeded file capture limits or contains unsupported files";
+      else
+        turn.unavailable =
+          active.scanError !== undefined
+            ? message(active.scanError)
+            : "The turn exceeded file capture limits or contains unsupported files";
       const entries = [...index.turns];
       entries[position] = await this.storeTurn(session, turn);
       await this.writeIndex(session, active.cwd, entries, index.turns);

@@ -236,14 +236,16 @@ export class OAuthConsents {
 
   async list(): Promise<PendingConsent[]> {
     await this.ready;
-    const rows = await this.store.db
-      .prepare(
-        `SELECT s.*, c.name AS client_name FROM mcp_oauth_consents s
+    const rows = await this.store.db.readScope(() =>
+      this.store.db
+        .prepare(
+          `SELECT s.*, c.name AS client_name FROM mcp_oauth_consents s
           LEFT JOIN mcp_oauth_clients c ON c.id=s.client_id
           WHERE s.status='pending' AND s.shown_at IS NOT NULL AND s.expires_at>?
           ORDER BY s.created_at ASC`,
-      )
-      .all(this.now());
+        )
+        .all(this.now()),
+    );
     return rows.flatMap((row) => {
       const scopes = storedJson(row.scopes, validScopes);
       if (!scopes) return [];

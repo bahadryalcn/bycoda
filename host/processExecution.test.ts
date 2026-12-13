@@ -52,6 +52,24 @@ it("routes supported Host calls until disposal and falls back for unsupported op
       execFileAsync(process.execPath, args, { ...options, killSignal: "SIGKILL" }),
     ).resolves.toEqual({ stdout: options.input, stderr: Buffer.alloc(0) });
     expect(exec).toHaveBeenCalledTimes(1);
+    await expect(
+      execFileAsync(process.execPath, ["-e", "process.stdout.write('ok')"]),
+    ).resolves.toEqual({ stdout: "ok", stderr: "" });
+    expect(exec).toHaveBeenLastCalledWith(
+      process.execPath,
+      ["-e", "process.stdout.write('ok')"],
+      expect.objectContaining({ windowsHide: true }),
+    );
+    await expect(
+      execFileAsync(process.execPath, ["-e", "process.stdout.write('ok')"], {
+        windowsHide: false,
+      }),
+    ).resolves.toEqual({ stdout: "ok", stderr: "" });
+    expect(exec).toHaveBeenLastCalledWith(
+      process.execPath,
+      ["-e", "process.stdout.write('ok')"],
+      expect.objectContaining({ windowsHide: false }),
+    );
   } finally {
     unregister();
     await pool.close();
@@ -60,7 +78,7 @@ it("routes supported Host calls until disposal and falls back for unsupported op
     stdout: options.input,
     stderr: Buffer.alloc(0),
   });
-  expect(exec).toHaveBeenCalledTimes(1);
+  expect(exec).toHaveBeenCalledTimes(3);
 });
 
 it.each([

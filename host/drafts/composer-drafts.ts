@@ -32,9 +32,11 @@ export class ComposerDrafts {
   /** Newest first. A row that no longer parses is skipped rather than failing the list. */
   async list(): Promise<ComposerDraftsListResult> {
     await this.ready;
-    const rows = await this.store.db
-      .prepare("SELECT session_id, draft_json FROM composer_drafts ORDER BY updated_at DESC")
-      .all();
+    const rows = await this.store.db.readScope(() =>
+      this.store.db
+        .prepare("SELECT session_id, draft_json FROM composer_drafts ORDER BY updated_at DESC")
+        .all(),
+    );
     const drafts: ComposerDraftEntry[] = [];
     for (const row of rows) {
       try {

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.69]
+
+### Fixed
+
+- Session lists distinguish remote drafts, keep stopped chats in recency order and avoid moving rows when opened.
+- The live session timer counts from your last message across automatic follow-ups and agent notifications.
+- Host reads and attachment maintenance spend less time blocking other requests. Subscription controls can retry safely during bursts without restarting the connection.
+- Large folders outside Git avoid repeated history scans after reaching the file limit. Windows background probes now close unused input and hide console windows.
+
 ## [0.7.68]
 
 ### Fixed

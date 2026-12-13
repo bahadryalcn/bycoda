@@ -5201,7 +5201,7 @@ export class HostEngine {
           role: "user",
           ...(owner ? { continuationOf: owner.id } : {}),
           ...(row.author ? { author: row.author } : {}),
-          ...(ownerText ? {} : { agentText: true as const }),
+          ...(ownerText ? { ownerSubmittedAt: Date.now() } : { agentText: true as const }),
           text: row.text,
           attachments,
           draft: true,

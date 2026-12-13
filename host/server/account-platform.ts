@@ -103,12 +103,12 @@ export async function createAccountPlatformRuntime(dependencies: Dependencies) {
     now: Date.now,
   };
   const lifecycle = createSessionLifecycleService(store, ports);
-  const drafts = new DraftPresenceRegistry(
-    join(dependencies.featureDirectory, "drafts"),
-    async () =>
+  const drafts = new DraftPresenceRegistry(join(dependencies.featureDirectory, "drafts"), () =>
+    dependencies.engine.store.db.readScope(async () =>
       (await dependencies.engine.store.db.prepare("SELECT id FROM devices").all()).map((row) =>
         String(row.id),
       ),
+    ),
   );
   const defaultsAutoArchive = createDefaultsAutoArchive({
     engine: dependencies.engine,

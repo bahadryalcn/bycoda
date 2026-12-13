@@ -31,6 +31,8 @@ impl PreparedQueue {
             bytes: Arc::new(AtomicUsize::new(0)),
             control_pending: Arc::new(AtomicUsize::new(0)),
             control_bytes: Arc::new(AtomicUsize::new(0)),
+            subscription_pending: Arc::new(AtomicUsize::new(0)),
+            subscription_bytes: Arc::new(AtomicUsize::new(0)),
             next_generation: broker.next_generation.clone(),
             last_state: Mutex::new(None),
             retry_streak: std::sync::atomic::AtomicU32::new(0),
@@ -311,11 +313,15 @@ fn rejected_prepared_ack_keeps_slot_cleanup_outside_resource_gates() {
         }
         assert!(shared.ids.lock().unwrap().is_empty());
         assert_eq!(
-            shared.pending.load(Ordering::Acquire) + shared.control_pending.load(Ordering::Acquire),
+            shared.pending.load(Ordering::Acquire)
+                + shared.control_pending.load(Ordering::Acquire)
+                + shared.subscription_pending.load(Ordering::Acquire),
             0
         );
         assert_eq!(
-            shared.bytes.load(Ordering::Acquire) + shared.control_bytes.load(Ordering::Acquire),
+            shared.bytes.load(Ordering::Acquire)
+                + shared.control_bytes.load(Ordering::Acquire)
+                + shared.subscription_bytes.load(Ordering::Acquire),
             0
         );
     }

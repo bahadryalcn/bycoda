@@ -359,6 +359,32 @@ describe("idle session detachment", () => {
     expect(workspace.ids()).not.toContain("ordinary");
   });
 
+  it("does not mark an owner-stopped background chat as unseen finished", async () => {
+    const stopped = chat("stopped", { busy: true });
+    const workspace = mountWorkspace({
+      sessions: [stopped, chat("other")],
+      tabs: [newTab("other")],
+      orchestrationRuns: [],
+      busySessionIds: new Set(["stopped"]),
+    });
+    workspace.update({
+      sessions: [
+        {
+          ...stopped,
+          busy: false,
+          blocks: [
+            { id: "u1", role: "user", text: "go", turnOutcome: "stopped" },
+            { id: "s1", role: "system", notice: "interrupt", text: "Stopped by you." },
+          ],
+        },
+        chat("other"),
+      ],
+      busySessionIds: new Set(),
+    });
+    await advance();
+    expect(workspace.snapshot().unseenFinishedIds.size).toBe(0);
+  });
+
   it("does not retain unseen finished chats when Live Agents is disabled", async () => {
     const workspace = mountWorkspace({
       sessions: [chat("ordinary", { busy: true }), chat("other")],

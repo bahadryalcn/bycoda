@@ -804,6 +804,8 @@ it("pages large rows in small queries and skips the derived search index", async
       .prepare("INSERT INTO big_rows VALUES (?)")
       .runMany(Array.from({ length: 30 }, () => ["x".repeat(2 * 1024 * 1024)]));
   });
+  const dataVersion = vi.spyOn(store.db, "dataVersion");
+  const readScope = vi.spyOn(store.db, "readScope");
   const prepare = vi.spyOn(store.db, "prepare");
   const future = Date.now() + 8 * 24 * 60 * 60 * 1000;
   const resume: Parameters<typeof collectAttachmentGarbage>[7] = {};
@@ -823,7 +825,11 @@ it("pages large rows in small queries and skips the derived search index", async
   const limits = paged
     .filter((sql) => sql.includes('FROM "big_rows"'))
     .map((sql) => Number(/LIMIT (\d+)/.exec(sql)?.[1]));
+  expect(dataVersion).toHaveBeenCalledBefore(readScope);
+  expect(limits[0]).toBeLessThanOrEqual(4);
   expect(Math.min(...limits)).toBeLessThan(25);
   expect(paged.some((sql) => sql.includes("session_search_fts"))).toBe(false);
+  expect(paged.some((sql) => sql.includes("session_search_docs"))).toBe(false);
+  expect(paged.some((sql) => sql.includes("assistant_messages_search"))).toBe(false);
   // 60 MB of rows: under a second locally, but a loaded Windows CI runner needed more than 30 s.
 }, 120_000);

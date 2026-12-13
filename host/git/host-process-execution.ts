@@ -28,7 +28,8 @@ export function registerHostProcessExecution(pool: GitExecPool = hostGitExec): (
     )
       return undefined;
 
-    const { cwd, env, timeout = 0, maxBuffer, windowsHide = false, input, signal, lane } = options;
+    // Host probes and Git commands must hide Windows consoles unless a caller opts out explicitly.
+    const { cwd, env, timeout = 0, maxBuffer, windowsHide = true, input, signal, lane } = options;
     const encoding = options.encoding === undefined ? "utf8" : options.encoding;
     return pool.exec(file, args, {
       cwd: cwd === undefined || typeof cwd === "string" ? cwd : fileURLToPath(cwd),

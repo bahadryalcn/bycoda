@@ -57,6 +57,7 @@ type SessionListOptions = Pick<ReturnType<typeof useSettledShelf>, "isSettled" |
   waitingIds: ReadonlySet<string>;
   deferredSearchQuery: string;
   activeListedSessionId: Parameters<typeof useSessionRankSignals>[2];
+  draftAliasOf?: (sessionId: string) => string | undefined;
   reminders: readonly SessionReminder[];
   reminderSessionsCollapsed: boolean;
   pinnedSessionsCollapsed: boolean;
@@ -83,6 +84,7 @@ export function useSidebarSessionList({
   waitingIds,
   deferredSearchQuery,
   activeListedSessionId,
+  draftAliasOf,
   reminders,
   reminderSessionsCollapsed,
   pinnedSessionsCollapsed,
@@ -172,7 +174,12 @@ export function useSidebarSessionList({
     );
   })();
 
-  const rank = useSessionRankSignals(visibleSessions, unseenFinishedIds, activeListedSessionId);
+  const rank = useSessionRankSignals(
+    visibleSessions,
+    unseenFinishedIds,
+    activeListedSessionId,
+    draftAliasOf,
+  );
   // Keep the complete loaded collection in the model; the shared window bounds the mounted rows.
   const { reminderIds, reminderGroup, ungrouped, compareStatus } = (() => {
     const reminderIds = new Set(reminders.map((reminder) => reminder.sessionId));

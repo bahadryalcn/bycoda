@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -162,20 +162,54 @@ export async function fetchCodexLimits(
     });
     let buffer = "";
     let done = false;
-    const finish = (value: LimitsFetch) => {
+    let exited = false;
+    const stopChild = (immediate: boolean) => {
+      if (exited) return;
+      // Closing stdin lets `codex app-server` exit cleanly instead of aborting on a broken pipe.
+      child.stdin.end();
+      const terminateTree = () => {
+        if (exited) return;
+        if (process.platform === "win32" && child.pid !== undefined) {
+          execFile(
+            "taskkill",
+            ["/PID", String(child.pid), "/T", "/F"],
+            { windowsHide: true, timeout: 5_000 },
+            () => {
+              if (!exited) child.kill();
+            },
+          );
+          return;
+        }
+        child.kill();
+      };
+      if (immediate || process.platform !== "win32") {
+        terminateTree();
+        return;
+      }
+      const grace = setTimeout(terminateTree, 500);
+      grace.unref?.();
+      child.once("exit", () => clearTimeout(grace));
+    };
+    const finish = (value: LimitsFetch, immediate = false) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      child.kill();
+      stopChild(immediate);
       resolve(value);
     };
     const timer = setTimeout(
-      () => finish({ status: "error", error: "Codex usage probe timed out" }),
+      () => finish({ status: "error", error: "Codex usage probe timed out" }, true),
       CODEX_MS,
     );
     const send = (message: object) => child.stdin.write(`${JSON.stringify(message)}\n`);
-    child.on("error", () => finish({ status: "unavailable", error: "Codex CLI not found" }));
-    child.on("exit", () => finish({ status: "error", error: "Codex usage probe exited" }));
+    child.on("error", () => {
+      exited = true;
+      finish({ status: "unavailable", error: "Codex CLI not found" }, true);
+    });
+    child.on("exit", () => {
+      exited = true;
+      finish({ status: "error", error: "Codex usage probe exited" }, true);
+    });
     child.stdin.on("error", () => undefined);
     child.stdout.on("data", (chunk: Buffer) => {
       buffer += chunk.toString("utf8");

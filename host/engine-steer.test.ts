@@ -105,7 +105,11 @@ describe("steering a turn that cannot take it yet", () => {
     t.accept();
     await vi.waitFor(() => expect(t.provider.steer).toHaveBeenCalledOnce());
     await vi.waitFor(async () => expect(await t.rows()).toEqual([]));
-    expect(await t.block("s1")).toMatchObject({ text: "second", continuationOf: "start" });
+    expect(await t.block("s1")).toMatchObject({
+      text: "second",
+      continuationOf: "start",
+      ownerSubmittedAt: expect.any(Number),
+    });
     expect((await t.block("s1"))?.draft).toBeUndefined();
     expect(await t.steer("s1", "second")).toEqual(receipt);
     expect(t.provider.steer).toHaveBeenCalledOnce();

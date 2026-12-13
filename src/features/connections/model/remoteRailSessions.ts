@@ -316,16 +316,19 @@ export function nextRemoteUnseenFinished({
 }): { runningIds: Set<string>; unseenIds: Set<string> } {
   const listedIds = new Set<string>();
   const runningIds = new Set<string>();
+  const stoppedIds = new Set<string>();
   for (const { session, fresh } of listed) {
     if (session.archived || session.draft) continue;
     listedIds.add(session.id);
     if (fresh ? session.status === "running" : previousRunningIds.has(session.id))
       runningIds.add(session.id);
+    else if (fresh && listedSessionTurnStatus(session) === "stopped") stoppedIds.add(session.id);
   }
   const unseenIds = new Set<string>();
   for (const id of previousUnseenIds) if (listedIds.has(id)) unseenIds.add(id);
   for (const id of previousRunningIds)
-    if (listedIds.has(id) && !runningIds.has(id)) unseenIds.add(id);
+    if (listedIds.has(id) && !runningIds.has(id) && !stoppedIds.has(id)) unseenIds.add(id);
+  for (const id of stoppedIds) unseenIds.delete(id);
   for (const id of runningIds) unseenIds.delete(id);
   for (const id of loadedHostIds) unseenIds.delete(id);
   if (focusedHostId) unseenIds.delete(focusedHostId);

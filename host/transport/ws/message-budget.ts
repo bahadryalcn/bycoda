@@ -4,8 +4,10 @@
  * Pong, close and ping frames never reach the message handler and are not charged.
  */
 export const WS_MESSAGE_BUDGET = Object.freeze({
+  // Reconnects and sidebar refreshes on Hosts with 150+ projects burst hundreds of
+  // `subscriptions.open`, `subscriptions.ack` and `sessions.list` frames together.
   messagesPerSecond: 100,
-  messageBurst: 300,
+  messageBurst: 600,
   bytesPerSecond: 4_194_304,
   // A 16 MiB native upload takes over 21 MiB once split into base64 JSON frames.
   // Allow one full upload burst while keeping the sustained byte rate bounded.

@@ -62,12 +62,16 @@ function settingsTable(store: SettingsStore) {
 /** The owner's Settings switch; on until the desktop publishes a choice. */
 export async function readBykitEnabled(store: SettingsStore): Promise<boolean> {
   await store.ready;
-  return store.db.scope(async () => {
-    await settingsTable(store);
-    const row = await store.db
-      .prepare("SELECT value FROM host_settings WHERE key=?")
-      .get(SETTING_KEY);
-    return row?.value !== "false";
+  return store.db.readScope(async () => {
+    try {
+      const row = await store.db
+        .prepare("SELECT value FROM host_settings WHERE key=?")
+        .get(SETTING_KEY);
+      return row?.value !== "false";
+    } catch (error) {
+      if (error instanceof Error && /no such table/i.test(error.message)) return true;
+      throw error;
+    }
   });
 }
 
@@ -88,12 +92,16 @@ export async function saveBykitEnabled(store: SettingsStore, raw: unknown): Prom
 /** Whether the Host installs verified bykit updates automatically; on by default. */
 export async function readBykitAutoUpdate(store: SettingsStore): Promise<boolean> {
   await store.ready;
-  return store.db.scope(async () => {
-    await settingsTable(store);
-    const row = await store.db
-      .prepare("SELECT value FROM host_settings WHERE key=?")
-      .get(AUTO_UPDATE_SETTING_KEY);
-    return row?.value !== "false";
+  return store.db.readScope(async () => {
+    try {
+      const row = await store.db
+        .prepare("SELECT value FROM host_settings WHERE key=?")
+        .get(AUTO_UPDATE_SETTING_KEY);
+      return row?.value !== "false";
+    } catch (error) {
+      if (error instanceof Error && /no such table/i.test(error.message)) return true;
+      throw error;
+    }
   });
 }
 

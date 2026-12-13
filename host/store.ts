@@ -1,6 +1,8 @@
 import { isEqualOrInside } from "../src/shared/lib/paths";
 import { isProjectlessScope, PROJECTLESS_SCOPE } from "./sessions/projectless-scope";
 import { sessionWidgetContext } from "./sessions/session-widget-context";
+import { writtenByAgent } from "../src/features/sessions/model/agentText";
+import { resumePromptKind } from "../src/features/sessions/model/userPromptText";
 import { sessionMetadataUpdate, type SessionMetadataPatch } from "./sessions/session-metadata";
 import {
   hasNewNeedsInput,
@@ -179,6 +181,7 @@ interface SummaryBlocks {
   right?: SummaryBlocks;
   user?: Block;
   executionPrompt?: Block;
+  lastOwnerMessageAt?: number;
   error?: Block;
   reply?: Block;
   notice?: Block;
@@ -201,6 +204,7 @@ function aggregate(left: SummaryBlocks, right: SummaryBlocks): SummaryBlocks {
     right,
     user: right.user ?? left.user,
     executionPrompt: right.executionPrompt ?? left.executionPrompt,
+    lastOwnerMessageAt: right.lastOwnerMessageAt ?? left.lastOwnerMessageAt,
     error: right.error ?? left.error,
     reply: right.reply ?? left.reply,
     notice: right.notice ?? left.notice,
@@ -213,6 +217,19 @@ function aggregate(left: SummaryBlocks, right: SummaryBlocks): SummaryBlocks {
 function blockSummary(block?: Block): SummaryBlocks {
   return {
     user: block?.role === "user" && !block.draft ? block : undefined,
+    lastOwnerMessageAt:
+      block?.role === "user" &&
+      !block.draft &&
+      !block.internal &&
+      !writtenByAgent(block) &&
+      !block.ciContext &&
+      !block.secondOpinion &&
+      !resumePromptKind(block.text) &&
+      !block.questionAnswers &&
+      !block.steerWaiting &&
+      !block.followUpDelivery
+        ? (block.ownerSubmittedAt ?? block.startedAt)
+        : undefined,
     executionPrompt:
       block?.role === "user" && !block.draft && !block.continuationOf ? block : undefined,
     error: block && isSessionErrorBlock(block) ? block : undefined,
@@ -4128,7 +4145,10 @@ export function summary(value: HostSession): HostSessionSummary {
   const { root } = index;
   const representatives = representativeBlocks(index);
   return {
-    ...summaryFromBlocks({ ...value, session: { ...value.session, blocks: representatives } }),
+    ...summaryFromBlocks(
+      { ...value, session: { ...value.session, blocks: representatives } },
+      root,
+    ),
     lastActivityAt: sessionLastActivity(value),
     ...cachedSessionListMetrics(value.session),
     delegationParent:
@@ -4161,7 +4181,7 @@ function summaryInput(
     ? { needsInput: true, inputKind: "approval" }
     : { needsInput: false };
 }
-function summaryFromBlocks(value: HostSession): HostSessionSummary {
+function summaryFromBlocks(value: HostSession, root: SummaryBlocks): HostSessionSummary {
   const status = sessionTurnStatus({ ...value.session, busy: value.status === "running" });
   const issue = status === "failed" || status === "retrying" ? status : undefined;
   const turn = value.session.blocks.findLast((block) => block.role === "user" && !block.draft);
@@ -4183,7 +4203,13 @@ function summaryFromBlocks(value: HostSession): HostSessionSummary {
           ).slice(0, 500),
         }
       : {}),
-    widgetContext: sessionWidgetContext(value, turn?.startedAt, turn?.durationMs, status),
+    // The live clock spans automatic follow-ups. Completion still measures one execution.
+    widgetContext: sessionWidgetContext(
+      value,
+      value.status === "running" ? root.lastOwnerMessageAt : root.executionPrompt?.startedAt,
+      root.executionPrompt?.durationMs,
+      status,
+    ),
     projectId: value.projectId,
     revision: value.revision,
     runId: value.runId,

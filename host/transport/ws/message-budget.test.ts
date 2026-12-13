@@ -75,6 +75,14 @@ describe("PeerMessageBudget", () => {
     expect(budget.admit(1, 1_000)).toBe("drop");
   });
 
+  it("admits a 150-project reconnect burst without dropping frames", () => {
+    const budget = new PeerMessageBudget(WS_MESSAGE_BUDGET, 0);
+    // 151 projects × (subscriptions.open + subscriptions.ack + sessions.list) plus initial RPCs.
+    for (let index = 0; index < 600; index += 1) {
+      expect(budget.admit(512, 0)).toBe("accept");
+    }
+  });
+
   it("treats a clock that moves backwards as no elapsed time", () => {
     const budget = new PeerMessageBudget(WS_MESSAGE_BUDGET, 5_000);
     for (let index = 0; index < WS_MESSAGE_BUDGET.messageBurst; index += 1) budget.admit(1, 5_000);

@@ -355,50 +355,50 @@ export class AttachmentOwnership {
     }
   }
   private async collectScoped(): Promise<string[]> {
-    return this.store.db.scope(async () => {
-      await this.ready;
-      if (this.closed) return Promise.resolve([]);
-      const now = this.now();
-      const current = this.pass ?? (await this.startPass(now));
-      this.pass = current;
-      const { eligible, resume } = current;
-      const operation = await this.slice(now, eligible, resume);
-      if (!resume.pending) this.pass = undefined;
-      return operation;
-    });
+    await this.ready;
+    if (this.closed) return [];
+    const now = this.now();
+    const current = this.pass ?? (await this.startPass(now));
+    this.pass = current;
+    const { eligible, resume } = current;
+    const operation = await this.slice(now, eligible, resume);
+    if (!resume.pending) this.pass = undefined;
+    return operation;
   }
   /** The next page of candidate files, and the cursor to continue from. */
   private async startPass(
     now: number,
   ): Promise<{ eligible: Set<string>; resume: AttachmentScanResume }> {
-    const page = async (after: string) =>
-      await this.store.db
-        .prepare("SELECT id FROM attachment_ownership_files WHERE id>? ORDER BY id LIMIT 1000")
-        .all(after);
-    let after = this.cursor;
-    let rows = await page(after);
-    if (!rows.length && after) {
-      after = "";
-      rows = await page(after);
-    }
-    const end = rows.length ? String(rows.at(-1)!.id) : after;
-    // Bound eligibility work as well as deletion: an archive of non-expiring
-    // offline claims must not force a synchronous full-ledger query per hour.
-    const eligible = new Set(
-      (
+    return this.store.db.readScope(async () => {
+      const page = async (after: string) =>
         await this.store.db
-          .prepare(`
+          .prepare("SELECT id FROM attachment_ownership_files WHERE id>? ORDER BY id LIMIT 1000")
+          .all(after);
+      let after = this.cursor;
+      let rows = await page(after);
+      if (!rows.length && after) {
+        after = "";
+        rows = await page(after);
+      }
+      const end = rows.length ? String(rows.at(-1)!.id) : after;
+      // Bound eligibility work as well as deletion: an archive of non-expiring
+      // offline claims must not force a synchronous full-ledger query per hour.
+      const eligible = new Set(
+        (
+          await this.store.db
+            .prepare(`
     SELECT file.id FROM attachment_ownership_files file
     WHERE file.id>? AND file.id<=? AND file.legacy=0 AND file.updated_at<=? AND NOT EXISTS (
       SELECT 1 FROM attachment_ownership_claims claim WHERE claim.id=file.id
         AND (file.complete=1 OR claim.updated_at>?)
     ) ORDER BY file.id LIMIT 200
     `)
-          .all(after, end, now - ATTACHMENT_GRACE_MS, now - ATTACHMENT_GRACE_MS)
-      ).map((row) => String(row.id)),
-    );
-    this.cursor = eligible.size === 200 ? Array.from(eligible).at(-1)! : end;
-    return { eligible, resume: {} };
+            .all(after, end, now - ATTACHMENT_GRACE_MS, now - ATTACHMENT_GRACE_MS)
+        ).map((row) => String(row.id)),
+      );
+      this.cursor = eligible.size === 200 ? Array.from(eligible).at(-1)! : end;
+      return { eligible, resume: {} };
+    });
   }
   private slice(
     now: number,

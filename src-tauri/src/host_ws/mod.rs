@@ -44,6 +44,13 @@ fn private_native_method(method: &str) -> bool {
     method.starts_with("native.") || method.starts_with("devServers.bridge")
 }
 
+fn subscription_control_method(method: &str) -> bool {
+    matches!(
+        method,
+        "subscriptions.open" | "subscriptions.ack" | "subscriptions.close"
+    )
+}
+
 fn native_gateway_method(method: &str) -> bool {
     matches!(
         method,
@@ -575,8 +582,10 @@ struct Shared {
     stop: AtomicBool,
     pending: Arc<AtomicUsize>,
     control_pending: Arc<AtomicUsize>,
+    subscription_pending: Arc<AtomicUsize>,
     bytes: Arc<AtomicUsize>,
     control_bytes: Arc<AtomicUsize>,
+    subscription_bytes: Arc<AtomicUsize>,
     next_generation: Arc<AtomicU64>,
     last_state: Mutex<Option<NativeEvent>>,
     /// Connection failures since the lane was last stably ready, as of the current
@@ -1064,8 +1073,12 @@ impl HostWsBroker {
                 "Native Host connection limit reached",
             ));
         }
+        let subscription_control_limit = contracts.limit("maxSubscriptionControlsPerSocket")
+            + contracts.limit("maxQueuedSubscriptionControlsPerSocket");
         let (tx, rx) = channel::channel(
-            contracts.limit("maxPendingRpc") + contracts.limit("maxControlJobsPerDevice"),
+            contracts.limit("maxPendingRpc")
+                + contracts.limit("maxControlJobsPerDevice")
+                + subscription_control_limit,
         );
         let shared = Arc::new(Shared {
             route: route.clone(),
@@ -1080,6 +1093,8 @@ impl HostWsBroker {
             bytes: Arc::new(AtomicUsize::new(0)),
             control_pending: Arc::new(AtomicUsize::new(0)),
             control_bytes: Arc::new(AtomicUsize::new(0)),
+            subscription_pending: Arc::new(AtomicUsize::new(0)),
+            subscription_bytes: Arc::new(AtomicUsize::new(0)),
             next_generation: self.next_generation.clone(),
             last_state: Mutex::new(None),
             retry_streak: AtomicU32::new(0),
@@ -1376,8 +1391,14 @@ impl HostWsBroker {
                 handle.shared.permits.revoke_member(consumer, logical);
             }
         }
-        let priority = descriptor.control(&params);
-        let (counter, bytes, limit) = if priority {
+        let (counter, bytes, limit) = if subscription_control_method(method) {
+            (
+                &handle.shared.subscription_pending,
+                &handle.shared.subscription_bytes,
+                contracts.limit("maxSubscriptionControlsPerSocket")
+                    + contracts.limit("maxQueuedSubscriptionControlsPerSocket"),
+            )
+        } else if descriptor.control(&params) {
             (
                 &handle.shared.control_pending,
                 &handle.shared.control_bytes,

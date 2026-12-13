@@ -20,22 +20,20 @@ export function useUnseenFinishedSessions(
     focusedForDoneRef.current !== activeSessionId ||
     sessionsForDoneRef.current !== sessions
   ) {
-    const failedIds = new Set(
-      sessions
-        .filter((session) => {
-          const status = sessionTurnStatus(session);
-          return status === "failed" || status === "usage-limited";
-        })
-        .map((session) => session.id),
-    );
+    const failedIds = new Set<string>();
+    const untrackedIds = new Set<string>();
+    for (const session of sessions) {
+      const status = sessionTurnStatus(session);
+      if (status === "failed" || status === "usage-limited") failedIds.add(session.id);
+      // Owner-stopped turns are neither unseen-done nor lifted above recent idle rows.
+      if (!isLiveAgentSession(session) || status === "stopped") untrackedIds.add(session.id);
+    }
     const nextUnseen = nextUnseenFinishedSessions({
       previousBusyIds: busyForDoneRef.current,
       busyIds: busySessionIds,
       previousUnseenIds: unseenFinishedRef.current,
       focusedSessionId: activeSessionId,
-      untrackedIds: new Set(
-        sessions.filter((session) => !isLiveAgentSession(session)).map((session) => session.id),
-      ),
+      untrackedIds,
       previousFailedIds: failedForDoneRef.current,
       failedIds,
     });

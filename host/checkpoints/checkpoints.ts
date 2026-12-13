@@ -29,6 +29,7 @@ import {
   fileRevertGeneration,
   isUnrevertablePathError,
   type FileRevertAuthority,
+  type FileRevertScanPolicy,
 } from "../sessions/session-file-revert";
 
 type Blob = { oid: string; mode: string } | null;
@@ -154,11 +155,13 @@ const repositoryPrefix = (cwd: string) =>
   git(cwd, ["rev-parse", "--show-prefix"]).then((value) => value.toString().trimEnd());
 /** Files whose stats are computed at once; each one runs several git processes. */
 const STATUS_CONCURRENCY = 4;
-const head = (cwd: string) =>
-  git(cwd, ["rev-parse", "--verify", "HEAD"]).then(
-    (v) => v.toString().trim(),
-    () => null,
-  );
+const head = async (cwd: string) =>
+  (await hasGit(cwd))
+    ? git(cwd, ["rev-parse", "--verify", "HEAD"]).then(
+        (v) => v.toString().trim(),
+        () => null,
+      )
+    : null;
 /**
  * Paths (of `paths`) whose entry in `tree` differs from `base`: those were
  * already modified or untracked when the turn began. Literal pathspecs come
@@ -291,9 +294,14 @@ export class HostCheckpoints {
     leaseRoot = join(root, ".active-leases"),
     private readonly authority?: FileRevertAuthority,
     hostOwned: readonly string[] = [],
+    scanPolicy?: FileRevertScanPolicy,
   ) {
     this.leases = new CheckpointLeases(leaseRoot);
-    this.fileHistory = new SessionFileRevert(root, undefined, authority, hostOwned);
+    this.fileHistory = new SessionFileRevert(root, undefined, authority, hostOwned, scanPolicy);
+  }
+  /** Clears cached non-git over-limit state so an explicit retry scans the folder immediately. */
+  clearNonGitScanLimit(cwd?: string): Promise<void> {
+    return this.fileHistory.clearNonGitScanLimit(cwd);
   }
   /** Run after the session's provider and desktop writers are retired. */
   retireDeletedSessionHistory(session: string, cwd: string) {
@@ -358,15 +366,17 @@ export class HostCheckpoints {
     userBlockId = turn,
     /** The turn was stopped: end the baseline scan instead of reading every remaining file. */
     abandoned?: () => boolean,
+    options?: { retryScan?: boolean },
   ) {
     return this.queue(session, [cwd], async () => {
       cwd = await realpath(cwd);
       await this.leases.publish(session, turn, cwd);
       try {
-        await this.fileHistory.begin(session, cwd, turn, userBlockId, abandoned);
+        await this.fileHistory.begin(session, cwd, turn, userBlockId, abandoned, options);
         const previous = await this.load(session);
         if (previous?.cwd === cwd && !previous.active) await this.retireResolved(session, previous);
-        const currentHead = await head(cwd);
+        const isGit = await hasGit(cwd);
+        const currentHead = isGit ? await head(cwd) : null;
         const files = previous?.cwd === cwd ? previous.files : Object.create(null);
         // A new clean turn can review its own files without authorizing older
         // ambiguous aggregate entries. Preserve their restriction per file.
@@ -380,7 +390,7 @@ export class HostCheckpoints {
           head: currentHead,
           files,
           shared: false,
-          noGit: !(await hasGit(cwd)),
+          noGit: !isGit,
           active: { id: turn, tree: "", dirty: Object.create(null), modes: Object.create(null) },
         });
       } catch (error) {
@@ -743,7 +753,13 @@ export class HostCheckpoints {
       throw e;
     }
   }
-  begin(session: string, cwd: string, turn: string, userBlockId = turn) {
+  begin(
+    session: string,
+    cwd: string,
+    turn: string,
+    userBlockId = turn,
+    options?: { retryScan?: boolean },
+  ) {
     id(session);
     id(turn);
     return this.queue(
@@ -761,7 +777,7 @@ export class HostCheckpoints {
         const shared = await this.leases.publish(session, turn, cwd).catch((e) => {
           throw new Error(`checkpoint-coordination: ${errorText(e)}`);
         });
-        await this.fileHistory.begin(session, cwd, turn, userBlockId);
+        await this.fileHistory.begin(session, cwd, turn, userBlockId, undefined, options);
         const previous = await this.load(session);
         if (previous?.cwd === cwd) await this.retireResolved(session, previous);
         const isGit = await hasGit(cwd);
@@ -881,10 +897,10 @@ export class HostCheckpoints {
       return;
     }
     const ambiguous = await this.leases.shared(session, turn);
-    await this.fileHistory.finish(session, cwd, turn, ambiguous);
     record.shared ||= ambiguous;
     record.shared ||= interrupted;
     try {
+      await this.fileHistory.finish(session, cwd, turn, ambiguous);
       if (record.noGit) {
         record.shared ||= await this.leases.shared(session, turn);
         record.settledTurnId = turn;
