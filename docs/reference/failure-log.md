@@ -7,6 +7,11 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## CLI discovery failed on Unix
+
+The home helper returns a string. Convert it to a path before joining install
+directories. Windows checks skip the macOS and Linux discovery branches.
+
 ## Optional Git preview blocked the full index
 
 The file preview could throw before returning a promise on a bridge without

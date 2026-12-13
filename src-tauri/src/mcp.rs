@@ -39,7 +39,7 @@ pub(crate) fn mcp_byshoot_cli(window: tauri::WebviewWindow) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     let mut candidates = [
         Some(PathBuf::from("/Applications")),
-        dirs_home().map(|home| home.join("Applications")),
+        dirs_home().map(|home| PathBuf::from(home).join("Applications")),
     ]
     .into_iter()
     .flatten()
@@ -48,7 +48,7 @@ pub(crate) fn mcp_byshoot_cli(window: tauri::WebviewWindow) -> Option<PathBuf> {
     let mut candidates = [
         Some(PathBuf::from("/usr/bin/byshoot-cli")),
         Some(PathBuf::from("/usr/local/bin/byshoot-cli")),
-        dirs_home().map(|home| home.join(".local/bin/byshoot-cli")),
+        dirs_home().map(|home| PathBuf::from(home).join(".local/bin/byshoot-cli")),
     ]
     .into_iter()
     .flatten();
