@@ -101,5 +101,6 @@ it("keeps Codex inside the model's context window", () => {
   expect(autoCompactWindowRange(setting, "1000000", model.contextWindow)).toMatchObject({
     max: 400_000,
     value: 400_000,
+    tokens: 400_000,
   });
 });

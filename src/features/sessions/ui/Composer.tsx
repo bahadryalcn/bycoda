@@ -5077,6 +5077,7 @@ export const Composer = memo(function Composer({
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
                 {!hideIdentityControls ? (
                   <MemoModelPicker
+                    contextWindow={context?.window}
                     harness={harness}
                     model={model}
                     values={modelSettings}

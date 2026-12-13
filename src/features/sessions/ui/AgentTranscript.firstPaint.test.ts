@@ -55,6 +55,23 @@ afterEach(() => {
 });
 
 describe("transcript first paint", () => {
+  it("folds peer messages but keeps kickoff prompts visible", () => {
+    const author = { kind: "conversation", id: "peer", name: "Studio", reason: "message" } as const;
+    const blocks: Block[] = [
+      { id: "start", role: "user", text: "Start work", author: { ...author, reason: "kickoff" } },
+      { id: "msg", role: "user", text: "Status report", author },
+    ];
+    flushSync(() => root.render(createElement(AgentTranscript, { blocks, visible: true })));
+    expect(container.textContent).toContain("Studio");
+    expect(
+      container.querySelector('[data-prompt-anchor="start"] [data-agent-message]'),
+    ).toBeTruthy();
+    const fold = container.querySelector<HTMLDetailsElement>('[data-prompt-anchor="msg"] details');
+    expect(fold?.open).toBe(false);
+    flushSync(() => fold!.querySelector("summary")!.click());
+    expect(fold?.open).toBe(true);
+    expect(container.querySelector('[data-prompt-anchor="msg"] [data-agent-message]')).toBeTruthy();
+  });
   it("paints the latest turns first and builds the window after", async () => {
     flushSync(() =>
       root.render(

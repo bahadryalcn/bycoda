@@ -1,5 +1,23 @@
 import { expect, it } from "vitest";
-import { defaultAutoCompactWindow, withAutoCompactSettings } from "./autoCompact";
+import {
+  defaultAutoCompactWindow,
+  sessionCompactSettings,
+  withAutoCompactSettings,
+} from "./autoCompact";
+
+it("limits a saved threshold to the active Codex window without changing the preference", () => {
+  const session = {
+    harness: "codex",
+    context: { window: 258400 },
+    modelSettings: { autoCompactWindow: "500000" },
+  };
+  expect(sessionCompactSettings(session).autoCompactWindow).toBe("250000");
+  expect(sessionCompactSettings({ ...session, context: { window: 828400 } })).toBe(
+    session.modelSettings,
+  );
+  expect(sessionCompactSettings({ ...session, harness: "claude" })).toBe(session.modelSettings);
+  expect(session.modelSettings.autoCompactWindow).toBe("500000");
+});
 import type { AgentModel } from "./models";
 import { CLAUDE_COMPACT_SETTINGS } from "./claudeCompact";
 

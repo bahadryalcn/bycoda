@@ -126,6 +126,7 @@ import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
 import { UserDraftFooter } from "./UserDraftFooter";
 import { Disclosure } from "../../../shared/ui/Disclosure";
+import { legacyPeerNotice } from "../model/delegationNotice";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { TurnOutputActions } from "./TranscriptMessageActions";
 import { TurnChangedFiles } from "./TurnChangedFiles";
@@ -2262,6 +2263,8 @@ const TranscriptBlock = memo(function TranscriptBlock({
   if (block.role === "user") {
     if (block.author?.kind === "delegation")
       return <DelegationNoticeRow block={block} embedded={embedded} />;
+    const peer = legacyPeerNotice(block);
+    if (peer) return <DelegationNoticeRow block={{ ...block, author: peer }} embedded={embedded} />;
     if (block.author?.kind === "subagent")
       return <SubagentMessageRow block={block} embedded={embedded} />;
     if (isPrWatchAuthor(block.author))
@@ -2280,8 +2283,11 @@ const TranscriptBlock = memo(function TranscriptBlock({
         />
       );
     }
-    return (
+    const folded =
+      block.author?.kind === "conversation" && block.author.reason !== "kickoff" && !block.draft;
+    const message = (
       <UserMessageBlock
+        folded={folded}
         block={block}
         revealSearchText={revealSearchText}
         layout={layout}
@@ -2297,6 +2303,25 @@ const TranscriptBlock = memo(function TranscriptBlock({
         onEditDraft={onEditDraft}
         onRemoveDraft={onRemoveDraft}
       />
+    );
+    if (!folded || block.author?.kind !== "conversation") return message;
+    return (
+      <div data-prompt-anchor={block.id} className="flex min-w-0 items-start gap-2 px-4 py-1">
+        <SessionMessageAuthor author={block.author} />
+        <Disclosure
+          key={block.id}
+          variant="step"
+          className="min-w-0 flex-1"
+          summary={
+            <Text truncate size="caption" tone="secondary">
+              {visibleUserPrompt(block.text).slice(0, 120) || block.author.name}
+            </Text>
+          }
+          {...(revealSearchText ? { open: true } : {})}
+        >
+          {message}
+        </Disclosure>
+      </div>
     );
   }
 
@@ -2504,6 +2529,7 @@ function ShellRunCard({ run, embedded }: { run: ShellRun; embedded?: boolean }) 
 
 function UserMessageBlock({
   block,
+  folded,
   revealSearchText = false,
   layout,
   onEdit,
@@ -2534,6 +2560,7 @@ function UserMessageBlock({
   onRemoveDraft?: (block: Block) => boolean | void;
   busy?: boolean;
   questionAnswer?: boolean;
+  folded?: boolean;
 }) {
   const t = useT();
   const [manuallyExpanded, setExpanded] = useRetainedDisclosure<boolean>(
@@ -2686,12 +2713,12 @@ function UserMessageBlock({
 
   return (
     <div
-      data-prompt-anchor={block.id}
+      data-prompt-anchor={folded ? undefined : block.id}
       data-editing-last-turn={editing ? "true" : undefined}
       className={`user-message-row flex min-w-0 flex-col items-end overflow-visible ${questionAnswer ? "" : "py-1 pe-4 ps-8"}`}
     >
       <SessionMessageAuthor
-        author={block.author}
+        author={folded ? undefined : block.author}
         onOpen={
           block.author?.kind === "assistant" ||
           block.author?.kind === "assistant-manual" ||

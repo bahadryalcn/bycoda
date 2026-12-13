@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { delegationNoticeSections, delegationResultFor } from "./delegationNotice";
+import {
+  delegationNoticeSections,
+  delegationResultFor,
+  legacyPeerNotice,
+} from "./delegationNotice";
+
+it("recovers an unstamped Host steer without relabeling pasted owner text", () => {
+  const block = {
+    role: "user",
+    id: "agent_message_1",
+    text: "Collaboration message from Studio (one). Internal\n\nReady",
+  } as const;
+  expect(legacyPeerNotice(block)).toBeUndefined();
+  const author = legacyPeerNotice({ ...block, agentText: true });
+  expect(author?.title).toBe("Studio");
+  expect(delegationNoticeSections(block.text, author!)[0].body).toBe("Ready");
+});
 import type { Block } from "./session";
 
 const author = {

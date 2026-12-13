@@ -22,6 +22,7 @@ import {
 } from "../providers/provider-account-styles";
 import type { HostStore } from "../store";
 import { discoverCodexModels } from "../../src/integrations/harness/providers/codex/codexCatalog";
+import { codexWindowDefaults } from "../providers/codex-catalog-store";
 import { createLogger } from "../diagnostics/logger";
 import { discoverCursorModels } from "../../src/integrations/harness/providers/cursor/cursorCatalog";
 import { discoverFxModels } from "../../src/integrations/harness/providers/fx/fxCatalog";
@@ -79,7 +80,8 @@ export const discoverModels: Record<
   RemoteProvider,
   (cwd: string, accountId?: string) => Promise<DiscoveredModels>
 > = {
-  codex: (cwd, accountId) => discoverCodexModels(cwd, accountId),
+  codex: async (cwd, accountId) =>
+    codexWindowDefaults(await discoverCodexModels(cwd, accountId), accountId),
   // The static list that stands in for a timed-out `list_models` is retried, not kept as final.
   claude: async (cwd, accountId) => {
     const { models, live } = await discoverClaudeCatalog(cwd, accountId);

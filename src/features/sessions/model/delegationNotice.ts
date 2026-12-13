@@ -18,6 +18,13 @@ const SECTION_SEPARATOR = "\n\n---\n\n";
 const COMPLETION = /^(?:Subagent|Advisor) completion: (.+) \(([^()\s]+)\), status (\w+)\./;
 const MESSAGE = /^Collaboration message from (.+) \(([^()\s]+)\)\./;
 
+/** Display-only recovery for old Host steers. Never infer authorship from owner text. */
+export function legacyPeerNotice(block: Block): DelegationAuthor | undefined {
+  if (block.author || !block.agentText || !block.id.startsWith("agent_message_")) return;
+  const hit = MESSAGE.exec(block.text);
+  if (hit) return { kind: "delegation", runId: hit[2], title: hit[1], reason: "message" };
+}
+
 /** Splits a delegation-authored text into one section per child; an unreadable section keeps the author's identity. */
 export function delegationNoticeSections(
   text: string,

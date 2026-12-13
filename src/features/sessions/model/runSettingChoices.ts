@@ -116,7 +116,7 @@ export function autoCompactWindowRange(
     max,
     step: WINDOW_STEP,
     value: clamp(tokens ?? defaultWindow ?? max),
-    tokens,
+    tokens: tokens === undefined ? undefined : Math.min(tokens, max),
     inherited: above !== undefined && clamp(above) === above ? above : undefined,
   };
 }

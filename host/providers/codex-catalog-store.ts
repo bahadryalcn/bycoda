@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { providerAccountDir } from "./provider-accounts";
+import { withCodexWindow } from "../../src/features/sessions/model/autoCompact";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
@@ -9,6 +11,40 @@ import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 
 const MAX_BYTES = 1024 * 1024;
 const MAX_PROJECTS = 32;
+
+/** model/list can omit the window. Use only matching rows from the same account's CLI cache. */
+export async function codexWindowDefaults(models: AgentModel[], accountId?: string) {
+  if (!models.some((model) => !model.contextWindow)) return models;
+  try {
+    const home =
+      accountId && accountId !== "default"
+        ? await providerAccountDir("codex", accountId)
+        : process.env.CODEX_HOME || join(homedir(), ".codex");
+    if (!home) return models;
+    const path = join(home, "models_cache.json");
+    const file = await stat(path);
+    if (!file.isFile() || file.size > 8 * MAX_BYTES) return models;
+    const { models: rows } = JSON.parse(await readFile(path, "utf8"));
+    if (!Array.isArray(rows)) return models;
+    return models.map((model) => {
+      if (model.contextWindow || !model.nativeId) return model;
+      const row = rows.find((item) => item?.slug === model.nativeId);
+      const raw = row?.context_window;
+      const percent = row?.effective_context_window_percent ?? 100;
+      if (
+        !Number.isSafeInteger(raw) ||
+        raw <= 0 ||
+        !Number.isInteger(percent) ||
+        percent <= 0 ||
+        percent > 100
+      )
+        return model;
+      return withCodexWindow(model, Math.floor((raw * percent) / 100));
+    });
+  } catch {
+    return models;
+  }
+}
 const snapshotSchema = z.array(
   z.tuple([z.string(), z.array(CatalogModelSchema.extend({ harness: z.literal("codex") }))]),
 );

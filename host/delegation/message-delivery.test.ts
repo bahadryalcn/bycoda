@@ -32,8 +32,9 @@ function fixture() {
     runId: "turn-a",
     session: { blocks: [] },
   }));
+  const withMessageAuthor = vi.fn((_author: unknown, run: () => Promise<unknown>) => run());
   const deps = {
-    engine: { store: { session }, command, commandDelivery },
+    engine: { store: { session }, command, commandDelivery, withMessageAuthor },
     enqueueParent,
   } as unknown as DelegationDependencies;
   const message = {
@@ -44,6 +45,7 @@ function fixture() {
     mode: "auto",
   } as AgentDelivery;
   return {
+    withMessageAuthor,
     command,
     commandDelivery,
     enqueueParent,
@@ -195,6 +197,14 @@ async function noticeQueues() {
 }
 const notice = (runId: string, reason: "completion" | "message" = "completion") =>
   ({ kind: "delegation", runId, title: runId, reason }) as const;
+
+it("keeps the child author when steering a running parent", async () => {
+  const { deliver, message, withMessageAuthor, command } = fixture();
+  const author = notice("child", "message");
+  expect(await deliver({ ...message, target: undefined, notice: author })).toBe("steered");
+  expect(withMessageAuthor).toHaveBeenCalledWith(author, expect.any(Function));
+  expect(command).toHaveBeenCalledWith(expect.objectContaining({ text: message.text }));
+});
 
 it("queues a completion as a system-authored row and batches later ones into it", async () => {
   const queues = await noticeQueues();

@@ -3,6 +3,30 @@ import type { AgentModel, ModelSetting } from "./models";
 /** 200K through 1M in 50K steps; smaller windows compact too often to be useful. */
 export const AUTO_COMPACT_WINDOWS = Array.from({ length: 17 }, (_, index) => (index + 4) * 50_000);
 
+/** A threshold does not buy a larger provider window. Preserve the preference for other sessions. */
+export function sessionCompactSettings(session: {
+  harness: string;
+  context?: { window?: number };
+  modelSettings: Record<string, string>;
+}) {
+  const { modelSettings, context } = session;
+  const limit = context?.window;
+  if (session.harness !== "codex" || !limit || !(Number(modelSettings.autoCompactWindow) > limit))
+    return modelSettings;
+  const ceiling = AUTO_COMPACT_WINDOWS.filter((tokens) => tokens <= limit).pop();
+  return { ...modelSettings, autoCompactWindow: ceiling ? String(ceiling) : "default" };
+}
+
+export function withCodexWindow(model: AgentModel, contextWindow?: number): AgentModel {
+  if (model.harness !== "codex" || !contextWindow || contextWindow === model.contextWindow)
+    return model;
+  return withAutoCompactSettings({
+    ...model,
+    contextWindow,
+    settings: model.settings?.filter((setting) => setting.id !== "autoCompactWindow"),
+  });
+}
+
 /**
  * The window the provider compacts at when the session leaves it at Default: the model's
  * context window, following the Claude Context choice when the model has one.

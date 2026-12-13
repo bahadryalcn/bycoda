@@ -2,6 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { humanizeModelId } from "../../../shared/model/modelNameFromId";
 import { runSetting, runSettingValue } from "../model/runSettingChoices";
+import { withCodexWindow } from "../model/autoCompact";
 import { TogglePill } from "./ModelExtras";
 import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
@@ -114,6 +115,7 @@ export const preloadModelPicker = () => ModelFlyout.preload();
 type Props = {
   harness: HarnessId;
   model: string;
+  contextWindow?: number;
   values: Record<string, string>;
   /** Project whose disabled providers are hidden from the picker. */
   project?: string;
@@ -211,6 +213,7 @@ function accountForTab(
 export function ModelPicker({
   harness,
   model,
+  contextWindow,
   values,
   project,
   hideSettings = false,
@@ -296,7 +299,8 @@ export function ModelPicker({
   const currentRef = useRef<AgentModel | null>(null);
   const lastHotkey = useRef(-Infinity);
 
-  const current = source.resolve(harness, model);
+  const resolved = source.resolve(harness, model);
+  const current = resolved && withCodexWindow(resolved, contextWindow);
   const field = presentation === "field";
   const inherit = hideSettings ? undefined : inheritChoice;
   const inheritSelected = inherit?.selected === true;

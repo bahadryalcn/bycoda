@@ -56,16 +56,20 @@ export function agentMessageDelivery(
     if (target?.status === "running") {
       if (message.mode === "queue") return "waiting";
       // This sender admitted no new turn, so the steer never runs from a queue.
-      const outcome = await steerRunningTurn(
-        deps.engine,
-        {
-          sessionId: message.targetSessionId,
-          runId: target.runId!,
-          commandId: message.commandId,
-          text: message.text,
-        },
-        message.mode === "auto",
-      );
+      const steer = () =>
+        steerRunningTurn(
+          deps.engine,
+          {
+            sessionId: message.targetSessionId,
+            runId: target.runId!,
+            commandId: message.commandId,
+            text: message.text,
+          },
+          message.mode === "auto",
+        );
+      const outcome = await (message.notice && deps.engine.withMessageAuthor
+        ? deps.engine.withMessageAuthor(message.notice, steer)
+        : steer());
       if (outcome === "steered") return "steered";
       if (message.mode === "steer")
         throw Object.assign(

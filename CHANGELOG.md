@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.67]
+
+### Fixed
+
+- Replies from subagents stay with the sending agent while the main conversation is running.
+- Codex auto-compact thresholds respect the usable context window reported for the session.
+
 ## [0.7.66]
 
 ### Added

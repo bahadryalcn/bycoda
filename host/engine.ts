@@ -1,4 +1,5 @@
 import { resolveCanonicalProject } from "./domains/projects/work-visibility";
+import { sessionCompactSettings } from "../src/features/sessions/model/autoCompact";
 import { composeCommandAdmission } from "./execution/command-admission";
 import { EngineOperations } from "./engine-operations";
 import { hostCompactionEvents } from "./sessions/compaction-events";
@@ -6125,7 +6126,7 @@ export class HostEngine {
               sessionId: session.id,
               cwd: session.cwd,
               model: session.model,
-              modelSettings: session.modelSettings,
+              modelSettings: sessionCompactSettings(session),
               delegateHistoryDirectory: await privateDelegateDirectory(
                 session,
                 dirname(this.store.attachmentDir),
