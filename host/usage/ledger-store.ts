@@ -448,6 +448,8 @@ export async function upsertUsageEvents(
   const retained = events.filter((event) => event.timestampMs >= nowMs - RETENTION_MS);
   if (!retained.length) return 0;
   return withLedgerTransaction(db, async () => {
+    // Keep the small changed-session set on the outside of both joins. Otherwise SQLite
+    // can walk every historical slot in UNION order twice for a single new event.
     const affected = db.prepare(`
       WITH changed AS (
         SELECT slot, source, provider, account_id, provider_session_id FROM usage_events
@@ -462,7 +464,7 @@ export async function upsertUsageEvents(
       UNION
       SELECT related.slot
       FROM sessions
-      JOIN usage_events related
+      CROSS JOIN usage_events related
         ON related.provider = sessions.provider
         AND related.account_id = sessions.account_id
         AND related.provider_session_id = sessions.provider_session_id
@@ -472,7 +474,7 @@ export async function upsertUsageEvents(
       UNION
       SELECT related.slot
       FROM sessions
-      JOIN usage_events related
+      CROSS JOIN usage_events related
         ON related.provider = sessions.provider
         AND related.account_id = sessions.account_id
         AND related.provider_session_id = sessions.provider_session_id

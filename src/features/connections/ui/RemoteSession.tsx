@@ -4849,8 +4849,14 @@ function ConnectedRemoteSession({
     }
     // The Host says it has no receipt. Its own state then tells whether an answer, approval or
     // Stop can still do anything; a state that cannot be read proves nothing.
+    const reviewSend =
+      pending.type === "send" &&
+      !pending.queued &&
+      !isAppRequestId(pending.commandId) &&
+      (!automatic || stopped) &&
+      pending.sessionId === hostSession?.id;
     const current =
-      recovered === null && hostSession && risky && pending.type !== "shell"
+      recovered === null && hostSession && ((risky && pending.type !== "shell") || reviewSend)
         ? await remoteRequest<HostSession>(
             machine.id,
             "sessions.get",
@@ -4888,8 +4894,40 @@ function ConnectedRemoteSession({
     if (version !== bindingGen.version) return "retry";
     // Its row was saved as refused, but its request was not settled yet, for example before a
     // restart. Try again saves a new id first, so a newer request never has the id of this row.
+    // A missing receipt alone proves nothing. A matching transcript row proves delivery.
+    // Otherwise keep the text and files for manual review before releasing an idle chat.
+    const reviewing =
+      reviewSend &&
+      current &&
+      current.session.id === pending.sessionId &&
+      remoteIntentAuthorityMatches(pending, current);
+    const delivered =
+      reviewing &&
+      current.session.blocks.some(
+        (block) => block.role === "user" && block.id === messageId && !block.draft,
+      );
+    if (
+      reviewing &&
+      !delivered &&
+      current.status === "idle" &&
+      !current.runId &&
+      !current.session.blocks.some((block) => block.id === messageId) &&
+      !row &&
+      commandFailureKind(pending.commandId) !== "not-sent"
+    ) {
+      const turn = refusedCommandTurn(
+        pending,
+        undefined,
+        machine.environmentId,
+        selectedTurnModel(),
+      );
+      if (turn) {
+        await unsent.saveRefused(current.session.id, turn, remoteOutcomeUnknownMessage());
+        row = "refused";
+      }
+    }
     const refusedBefore = row === "refused";
-    if (savedState === "over" || refusedBefore) {
+    if (savedState === "over" || refusedBefore || delivered) {
       await settleDurableRemoteCommand(project.key, machine.environmentId, pending);
       const next = await readDurableRemoteCommand(
         project.key,
@@ -4898,7 +4936,7 @@ function ConnectedRemoteSession({
         shell.id,
       );
       if (version !== bindingGen.version) return "settled";
-      if (refusedBefore) {
+      if (refusedBefore || delivered) {
         setStarting((current) => (current?.commandId === messageId ? undefined : current));
         setUnseenSend((current) => (current?.commandId === messageId ? undefined : current));
       }
@@ -5333,6 +5371,20 @@ function ConnectedRemoteSession({
       if (!stopHolds.current.has(inFlight.commandId))
         stopHolds.current.set(inFlight.commandId, holdRemoteStopping(shell.id));
       await markDurableRemoteCommandStopped(project.key, machine.environmentId, inFlight.commandId);
+      if (
+        inFlight.type === "send" &&
+        pending?.commandId === inFlight.commandId &&
+        !sendingRef.current &&
+        !pageCacheOnly &&
+        snapshot?.status === "idle"
+      ) {
+        try {
+          await retryPending();
+        } finally {
+          stopHolds.current.get(inFlight.commandId)?.();
+          stopHolds.current.delete(inFlight.commandId);
+        }
+      }
     }
     const target =
       unseenActive && unseenSend?.runId

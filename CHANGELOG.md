@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Replies from subagents stay with the sending agent while the main conversation is running.
 - Codex auto-compact thresholds respect the usable context window reported for the session.
+- Background usage updates no longer scan the entire usage history for each new turn.
+- Stop and Retry can release an idle conversation while preserving an unconfirmed message for review.
 
 ## [0.7.66]
 

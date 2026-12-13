@@ -1773,6 +1773,30 @@ it("keeps admitted evidence when Stop arrives before the original dispatch", asy
   expect(outboxFixture.settlements.size).toBe(0);
 });
 
+it.each(["stop", "retry"])(
+  "recovers an idle chat on %s without replaying the uncertain send",
+  async (action) => {
+    commandStatusSupported = true;
+    openExistingChat({ status: "idle", runId: undefined });
+    const command = {
+      type: "send",
+      commandId: "unknown-send",
+      sessionId: "host-session",
+      text: "Publish once",
+    } as const;
+    await admitDurableRemoteCommand(projectKey, "env", command, "shell");
+    await renderRemoteProbe();
+    await vi.waitFor(() => expect(retryButton()).toBeTruthy());
+    await act(async () => {
+      if (action === "stop") transportProbe.current!.onStop!("shell");
+      else retryButton()!.click();
+    });
+    await vi.waitFor(async () => expect(await savedRequest()).toBeUndefined());
+    expect(commands.filter((entry) => entry.type === "send")).toHaveLength(0);
+    expect(document.body.textContent).toContain("Publish once");
+  },
+);
+
 it("keeps a restored unknown command when stopped without readmitting it", async () => {
   openExistingChat();
   const original: HostCommand = {
