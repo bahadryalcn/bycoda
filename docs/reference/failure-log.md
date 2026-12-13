@@ -421,11 +421,13 @@ The copy button forced italic and bold and its contents had no horizontal paddin
 Code inside a link used a fixed caption size. Use the shared code chip with inherited
 size and weight and an upright face. Check user and assistant Markdown in both themes.
 
-### A popover alignment check measured during its entrance
+### A layout check measured during a transition
 
 The heading and refresh button were measured on different animation frames.
 Wait for the control to become stable with Playwright's trial click before
-comparing bounding boxes.
+comparing bounding boxes. Transcript scroll adjustments also moved a summary
+between measuring its arrow and clicking it. Hit-test in one frame and use
+locator-relative clicks so the target follows the row.
 
 ### A model-credit refusal fell through to generic failure
 

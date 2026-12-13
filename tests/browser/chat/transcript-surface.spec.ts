@@ -777,43 +777,34 @@ test.describe("trigger", () => {
       await page.mouse.move(0, 0);
       // The arrow is always visible at rest.
       await expect(summary.locator("svg").last()).toHaveCSS("opacity", "1");
-      const pointsFor = async () => {
-        const box = (await summary.boundingBox())!;
-        const arrow = (await summary.locator("svg").last().boundingBox())!;
-        const middleY = box.y + box.height / 2;
-        return {
-          left: { x: box.x + 8, y: middleY },
-          middle: { x: box.x + box.width / 2, y: middleY },
-          // 8px in: the hover wash overhangs the gutter by 6px and the transcript clips that overhang.
-          right: { x: box.x + box.width - 8, y: middleY },
-          arrow: { x: arrow.x + arrow.width / 2, y: arrow.y + arrow.height / 2 },
-        };
-      };
       let expected = await details.evaluate((node: HTMLDetailsElement) => node.open);
       for (const name of ["left", "middle", "right", "arrow"] as const) {
-        // Toggling a row re-measures the virtual list, so the point is taken fresh each time.
         await scrollToAsReader(page, summary, true);
-        await expect
-          .poll(async () => {
-            const before = JSON.stringify(await summary.boundingBox());
-            await page.waitForTimeout(100);
-            return before === JSON.stringify(await summary.boundingBox());
-          })
-          .toBe(true);
-        const point = (await pointsFor())[name];
-        const hitsSummary = await summary.evaluate(
-          (node, { x, y }) => node.contains(document.elementFromPoint(x, y)),
-          point,
-        );
-        expect(hitsSummary, `${name} point of row ${index}`).toBe(true);
+        // A late tail adjustment can move the row even after two identical bounds.
+        // Hit-test in one frame and let Playwright follow the row through the click.
+        const point = await summary.evaluate((node, part) => {
+          const box = node.getBoundingClientRect();
+          const arrows = node.querySelectorAll("svg");
+          const arrow = arrows[arrows.length - 1].getBoundingClientRect();
+          // The hover wash overhangs the clipped gutter by 6px.
+          const x = {
+            left: box.left + 8,
+            middle: box.left + box.width / 2,
+            right: box.right - 8,
+            arrow: arrow.left + arrow.width / 2,
+          }[part];
+          const y = part === "arrow" ? arrow.top + arrow.height / 2 : box.top + box.height / 2;
+          const hit = document.elementFromPoint(x, y);
+          if (!hit || !node.contains(hit)) return null;
+          return {
+            position: { x: x - box.left - node.clientLeft, y: y - box.top - node.clientTop },
+            onAction: !!hit.closest("button, a, [role=button]"),
+          };
+        }, name);
+        expect(point, `${name} point of row ${index}`).not.toBeNull();
         // A file chip or action inside the row owns its own click; only bare row points toggle.
-        const onAction = await summary.evaluate(
-          (node, { x, y }) =>
-            !!document.elementFromPoint(x, y)?.closest("button, a, [role=button]"),
-          point,
-        );
-        if (onAction) continue;
-        await page.mouse.click(point.x, point.y);
+        if (point!.onAction) continue;
+        await summary.click({ position: point!.position });
         expected = !expected;
         await expect(details, `${name} click on row ${index}`).toHaveJSProperty("open", expected);
       }
