@@ -7,6 +7,13 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Optional Git preview blocked the full index
+
+The file preview could throw before returning a promise on a bridge without
+that method. Handle both synchronous and asynchronous failures inside the
+optional read. Start the full index independently and test conflict controls
+with a bridge that only exposes the full index.
+
 ## Work attachments and older clients
 
 New attachment fields changed the result schemas of several work methods.

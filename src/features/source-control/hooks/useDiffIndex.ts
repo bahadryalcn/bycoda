@@ -167,8 +167,9 @@ export function useDiffIndex(
         if (previewFiles && !fresh && (recent ? !recent.full : !indexRef.current)) {
           // Start the full read immediately. A slow badge must not delay branch actions
           // or replace a newer full result when it eventually answers.
-          void fetchGitIndex(cwd, { since }).then(
-            (local) => {
+          const preview = async () => {
+            try {
+              const local = await fetchGitIndex(cwd, { since });
               if (
                 previewOpen &&
                 !cancelled &&
@@ -177,11 +178,11 @@ export function useDiffIndex(
                 peekGitIndex(cwd)?.value === local
               )
                 setPreview(local);
-            },
-            () => {
-              /* Older hosts may only support the full read, which owns recovery. */
-            },
-          );
+            } catch {
+              // Older hosts may only support the full read, which owns recovery.
+            }
+          };
+          void preview();
         }
         // Reopening may reuse a recent full index; explicit refresh and known
         // changes always read beyond the shared cache.
