@@ -77,27 +77,6 @@
   max-block-size: clamp(2.75rem, 28cqb, var(--composer-draft-max-height));
 }
 
-/* Keep the live draft and transcript mounted while the editor occupies the pane. */
-[data-session-body]:has([data-composer-expanded]) {
-  overflow: clip;
-}
-
-[data-session-body] > [data-session-composer]:has([data-composer-expanded]) {
-  max-block-size: 100%;
-  max-inline-size: 100%;
-}
-
-[data-composer-expanded] [data-composer-editor] {
-  --expanded-draft-height: clamp(7rem, 65cqb, calc(100cqb - 13rem));
-}
-
-[data-composer-expanded]
-  [data-composer-editor]
-  :is(.composer-field, .composer-highlight, .cm-scroller) {
-  min-block-size: var(--expanded-draft-height);
-  max-block-size: var(--expanded-draft-height);
-}
-
 /* Narrow split or side-by-side panes tighten hero spacing so the heading,
    path and composer stay balanced without cramped margins or clipping. */
 @container session-pane (inline-size < 30rem) {

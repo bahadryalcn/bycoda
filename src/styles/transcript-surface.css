@@ -176,15 +176,30 @@ html[data-performance-no-blur] [data-transcript-preview] {
 }
 
 .transcript-content[data-transcript-content] {
-  padding-block-end: calc(
-    var(--ui-space-8) + var(--transcript-dock-clearance, 0px) +
-      var(--transcript-jump-clearance, 0px)
-  );
+  padding-block-end: calc(var(--ui-space-8) + var(--transcript-dock-clearance, 0px));
 }
 
 /* The jump button sits above the dock. Replacing the dock space can toggle overflow on resize. */
-[data-jump-pill] > .transcript-content {
-  --transcript-jump-clearance: var(--ui-space-8);
+[data-jump-pill] > .transcript-content[data-transcript-content] {
+  padding-block-end: calc(2 * var(--ui-space-8) + var(--transcript-dock-clearance, 0px));
+}
+
+/* Keep the live draft and transcript mounted while the editor occupies the pane. */
+[data-session-body]:has([data-composer-expanded]) {
+  overflow: clip;
+}
+
+[data-session-body] > [data-session-composer]:has([data-composer-expanded]) {
+  max-block-size: 100%;
+  max-inline-size: 100%;
+}
+
+[data-composer-expanded]
+  [data-composer-editor]
+  :is(.composer-field, .composer-highlight, .cm-scroller) {
+  /* Override the compact field's inline autosize while keeping its native undo stack. */
+  block-size: clamp(7rem, 65cqb, calc(100cqb - 13rem)) !important;
+  max-block-size: none;
 }
 
 [data-session-streaming="true"] .transcript-content[data-transcript-content] {
