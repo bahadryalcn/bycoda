@@ -168,12 +168,17 @@ test("the composer primary action resumes an owner-stopped turn", async ({ page 
 
 async function expectWorkspaceAlignment(page: Page) {
   const row = page.locator("[data-composer-workspace-controls]");
-  const metrics = [];
+  const labels = [];
   for (const label of ["This computer", "Current checkout", "main", "Also work in"]) {
     const text = row.getByText(label, { exact: true });
     await expect(text).toBeVisible();
-    metrics.push(
-      await text.evaluate((node) => {
+    labels.push(await text.elementHandle());
+  }
+  // The empty chat can settle into its centered position between browser calls.
+  // Compare all four controls in the same layout frame.
+  const metrics = await page.evaluate(
+    (nodes) =>
+      nodes.map((node) => {
         const control = node.closest("button") ?? node.parentElement!;
         const glyph = control.querySelector("svg")!;
         const icon = glyph.getBoundingClientRect();
@@ -194,8 +199,8 @@ async function expectWorkspaceAlignment(page: Page) {
           inset: icon.left - control.getBoundingClientRect().left,
         };
       }),
-    );
-  }
+    labels,
+  );
   for (const item of metrics) {
     expect(item.appearance, item.label ?? "").toEqual(metrics[0].appearance);
     expect.soft(Math.abs(item.center - metrics[0].center)).toBeLessThanOrEqual(1);

@@ -5623,7 +5623,7 @@ export const Composer = memo(function Composer({
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
+                size="xs"
                 iconOnly
                 label={toggleLabel}
                 tooltip={toggleLabel}
