@@ -224,7 +224,7 @@ function blockSummary(block?: Block): SummaryBlocks {
       !writtenByAgent(block) &&
       !block.ciContext &&
       !block.secondOpinion &&
-      !resumePromptKind(block.text) &&
+      !resumePromptKind(block.text ?? "") &&
       !block.questionAnswers &&
       !block.steerWaiting &&
       !block.followUpDelivery
