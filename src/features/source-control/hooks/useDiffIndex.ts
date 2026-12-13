@@ -157,6 +157,7 @@ export function useDiffIndex(
         return;
       inFlight = true;
       setLoading(!indexRef.current);
+      let previewOpen = true;
       try {
         const since = fresh ? Date.now() : Date.now() - maxAgeMs + 1;
         // On first entry share the badge's local read. Only the full read can
@@ -164,14 +165,23 @@ export function useDiffIndex(
         const cachedFiles = peekGitIndex(cwd);
         const recent = cachedFiles && cachedFiles.at >= since ? cachedFiles : null;
         if (previewFiles && !fresh && (recent ? !recent.full : !indexRef.current)) {
-          try {
-            const local = await fetchGitIndex(cwd, { since });
-            if (!cancelled && !holdRef.current && !pending && peekGitIndex(cwd)?.value === local)
-              setPreview(local);
-          } catch {
-            // Older hosts may only support the full read, which owns error recovery.
-          }
-          if (cancelled || holdRef.current) return;
+          // Start the full read immediately. A slow badge must not delay branch actions
+          // or replace a newer full result when it eventually answers.
+          void fetchGitIndex(cwd, { since }).then(
+            (local) => {
+              if (
+                previewOpen &&
+                !cancelled &&
+                !holdRef.current &&
+                !pending &&
+                peekGitIndex(cwd)?.value === local
+              )
+                setPreview(local);
+            },
+            () => {
+              /* Older hosts may only support the full read, which owns recovery. */
+            },
+          );
         }
         // Reopening may reuse a recent full index; explicit refresh and known
         // changes always read beyond the shared cache.
@@ -215,6 +225,7 @@ export function useDiffIndex(
         setFailure({ cwd, cause: error });
         if (remote) reportRemoteLoad(cwd, "changes", error);
       } finally {
+        previewOpen = false;
         if (!cancelled) setLoading(false);
         inFlight = false;
         if (pending && !cancelled) {
