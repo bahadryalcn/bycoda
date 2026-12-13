@@ -18,6 +18,8 @@ it("checks sessions only on request and clears old measurements after a failed r
       sampledAt: Date.now(),
       partial: true,
       matched: 2,
+      transcriptFull: 1,
+      transcriptPartial: 1,
       batches: 7,
       turns: 1,
       measured: 3,
@@ -26,6 +28,7 @@ it("checks sessions only on request and clears old measurements after a failed r
     });
     await act(async () => node.querySelector("button")!.click());
     expect(node.textContent).toContain("2 / 7");
+    expect(node.textContent).toContain("1 / 1 / 0");
     expect(node.textContent).toContain("700");
     read.mockRejectedValueOnce(new Error("offline"));
     await act(async () => node.querySelector("button")!.click());

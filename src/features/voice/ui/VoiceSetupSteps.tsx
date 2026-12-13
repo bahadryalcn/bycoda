@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { Select } from "../../../shared/ui/settings";
 import { t } from "../../../shared/i18n";
-import { voiceProviderLabel, voiceProviderOptions } from "../model/voiceProviders";
+import { useVoiceProviders } from "../model/voiceProviders";
 import { errorText } from "../../../shared/lib/errors";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import {
@@ -35,20 +35,23 @@ export function VoiceSetupSteps({
   name?: string;
 }) {
   const settings = useVoiceSettings();
+  const providers = useVoiceProviders(settings.mode, step === "provider");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [needsInstall, setNeedsInstall] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const playback = useRef<AbortController | null>(null);
   const epoch = useRef(0);
   const callback = useRef(onValidChange);
   callback.current = onValidChange;
-  const config = JSON.stringify({ step, settings, language });
+  const config = JSON.stringify({ step, settings, language, provider: providers.select.value });
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Release playback and discard stale check results when configuration changes.
   useEffect(() => {
     epoch.current++;
     callback.current(false);
     setConfirmed(false);
     setError("");
+    setNeedsInstall(false);
     setBusy(false);
     return () => {
       epoch.current++;
@@ -66,6 +69,7 @@ export function VoiceSetupSteps({
     callback.current(false);
     setBusy(true);
     setError("");
+    setNeedsInstall(false);
     try {
       if (settings.mode === "local") {
         const status = await withTimeout(
@@ -73,8 +77,10 @@ export function VoiceSetupSteps({
           20_000,
           t("Check connection"),
         );
-        if (!status.ready)
-          throw new Error(status.missing.join(", ") || "Local voice is not ready.");
+        if (!status.ready) {
+          if (epoch.current === attempt) setNeedsInstall(true);
+          return;
+        }
       } else {
         await withTimeout(
           realtimeSecret(settings.mode === "grok" ? "xai" : "openai"),
@@ -119,17 +125,18 @@ export function VoiceSetupSteps({
         <>
           <Select
             hideLabel
-            value={settings.mode}
+            {...providers.select}
             onChange={(mode) =>
               saveVoiceSettings({ ...loadVoiceSettings(), mode: mode as typeof settings.mode })
             }
-            options={voiceProviderOptions()}
             label={t("Voice provider")}
           />
           <div className={styles.actions}>
-            <Button onClick={() => void check()} loading={busy}>
-              {t("Check {p0}", { p0: voiceProviderLabel(settings.mode) })}
-            </Button>
+            {providers.selected && (
+              <Button onClick={() => void check()} loading={busy}>
+                {t("Check {p0}", { p0: providers.selected.label })}
+              </Button>
+            )}
             <LiveText
               size="caption"
               tone="success"
@@ -137,7 +144,8 @@ export function VoiceSetupSteps({
               text={confirmed ? t("Ready") : ""}
             />
           </div>
-          {error && (
+          {needsInstall && <LiveText size="caption" text={t("Voice setup is needed")} />}
+          {(needsInstall || error) && (
             <Button variant="ghost" onClick={() => openSettingsSection("voice")}>
               {t("Voice settings")}
             </Button>

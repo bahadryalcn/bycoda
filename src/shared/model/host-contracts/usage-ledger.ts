@@ -111,6 +111,8 @@ export type UsageLedgerSessionRow = {
 };
 
 export type BykitUsageAudit = {
+  transcriptFull?: number;
+  transcriptPartial?: number;
   version: string;
   sampledAt: number;
   partial: boolean;

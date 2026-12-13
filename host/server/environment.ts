@@ -472,6 +472,7 @@ export function createEnvironmentRuntime(
         "voice.realtime.v2",
         "voice.realtime.relay.v1",
         "voice.realtime.relay.v2",
+        "voice.call.default.v1",
         "voice.realtime.typed-receipts.v1",
         "voice.tools.v1",
         "voice.local.v1",

@@ -364,6 +364,7 @@ describe("explicit host tool targets", () => {
     machineCapabilities.mockResolvedValue([
       "voice.realtime.v2",
       "voice.cloud.v1",
+      "voice.call.default.v1",
       "voice.local.setup.v1",
     ]);
     await hostToolRequest(
@@ -374,6 +375,16 @@ describe("explicit host tool targets", () => {
       { kind: "local" },
     );
     await hostToolRequest("G:/repo", "voice.cloud.v1", "voice.cloud.status", {}, { kind: "local" });
+    await hostToolRequest(
+      "",
+      "voice.call.default.v1",
+      "voice.call.desktopDefault",
+      { mode: "openai" },
+      { kind: "local" },
+    );
+    expect(remoteRequest).toHaveBeenCalledWith("local", "voice.call.desktopDefault", {
+      mode: "openai",
+    });
     expect(remoteRequest).toHaveBeenCalledWith("local", "voice.realtime.secret", {
       provider: "openai",
     });

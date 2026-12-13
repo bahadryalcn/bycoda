@@ -176,7 +176,15 @@ html[data-performance-no-blur] [data-transcript-preview] {
 }
 
 .transcript-content[data-transcript-content] {
-  padding-block-end: calc(var(--ui-space-8) + var(--transcript-dock-clearance, 0px));
+  padding-block-end: calc(
+    var(--ui-space-8) + var(--transcript-dock-clearance, 0px) +
+      var(--transcript-jump-clearance, 0px)
+  );
+}
+
+/* The jump button sits above the dock. Replacing the dock space can toggle overflow on resize. */
+[data-jump-pill] > .transcript-content {
+  --transcript-jump-clearance: var(--ui-space-8);
 }
 
 [data-session-streaming="true"] .transcript-content[data-transcript-content] {
@@ -409,7 +417,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
     opacity: 1;
     pointer-events: auto;
   }
-  /* Keep actions in flow beside or below the prompt, inert until revealed. */
+  /* Keep actions in flow below the prompt, inert until revealed. */
   .user-message-actions {
     opacity: 0;
     pointer-events: none;

@@ -16,6 +16,8 @@ import {
 import { SessionSubagentsMenu } from "./SessionSubagentsMenu";
 import type { DockAgent } from "../model/activityDock";
 import { ComposerAction } from "./ComposerAction";
+import { ComposerFormatting } from "./ComposerFormatting";
+import { MOD } from "../../../platform/tauri/platform";
 import { Text } from "../../../shared/ui/Text";
 export { ComposerAction } from "./ComposerAction";
 import { MessageQueue } from "./MessageQueue";
@@ -98,6 +100,8 @@ import {
   Check,
   CircleDashed,
   CursorMagicSelection,
+  Maximize2,
+  Minimize2,
   Pencil,
   Share,
   Square,
@@ -677,7 +681,7 @@ export const Composer = memo(function Composer({
   hotkeys = false,
   shell = false,
   compact = false,
-  reading = false,
+  reading: readingMode = false,
   placeholder,
   subagents,
   onOpenSubagent,
@@ -1377,6 +1381,12 @@ export const Composer = memo(function Composer({
     onInteraction: onQuestionInteraction,
   });
   const liveQuestionActive = liveQuestion.active;
+  const [expandedDraft, setExpandedDraft] = useState(false);
+  const expandable = !hideTopBar && !hideBranchPicker && !liveQuestionActive;
+  const expanded = expandable && expandedDraft;
+  const reading = readingMode && !expanded;
+  const sendShortcut = expanded ? `${MOD}Enter` : "Enter";
+  const toggleLabel = expanded ? t("Collapse") : t("Expand");
   const liveQuestionRef = useRef(liveQuestion);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps live question controller refs aligned for stable mention, draft and dictation callbacks.
   useLayoutEffect(() => {
@@ -1445,7 +1455,7 @@ export const Composer = memo(function Composer({
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", onResize);
     };
-  }, [reading]);
+  }, [reading, expanded]);
   const {
     mentionIndex,
     rankedFiles,
@@ -3360,6 +3370,12 @@ export const Composer = memo(function Composer({
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (disabled) return;
     if (isImeComposition(e.nativeEvent)) return;
+    if (expanded && isDefaultStopChord(e) && !(slash || mentionOpen || pickerOpen)) {
+      e.preventDefault();
+      e.stopPropagation();
+      setExpandedDraft(false);
+      return;
+    }
     if (!canMutateDraft()) {
       if (
         busy &&
@@ -3433,6 +3449,7 @@ export const Composer = memo(function Composer({
     if (
       !editingQueuedMessage &&
       e.key === "Enter" &&
+      (!expanded || e.ctrlKey || e.metaKey) &&
       !e.shiftKey &&
       consumeBtwCommand(e.currentTarget.value).matched
     ) {
@@ -3520,6 +3537,7 @@ export const Composer = memo(function Composer({
     if (
       e.key === "Enter" &&
       !e.shiftKey &&
+      (!expanded || e.ctrlKey || e.metaKey) &&
       (isNewSessionCommand(e.currentTarget.value) ||
         isClearSessionCommand(e.currentTarget.value) ||
         isCompactCommand(e.currentTarget.value) ||
@@ -3664,12 +3682,18 @@ export const Composer = memo(function Composer({
     }
 
     if (e.key === "Enter" && !e.shiftKey) {
+      if (expanded && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       if (liveQuestionActive) {
         if (!e.repeat) liveQuestion.continueCurrent();
       } else if (editingQueuedMessage) {
         if (!e.repeat) saveQueuedEdit();
-      } else if (showResume && !e.ctrlKey && !e.metaKey && !e.altKey && !pasteFlightRef.current) {
+      } else if (
+        showResume &&
+        (expanded || (!e.ctrlKey && !e.metaKey)) &&
+        !e.altKey &&
+        !pasteFlightRef.current
+      ) {
         if (!e.repeat) resumeTurn();
       } else {
         submit(e.currentTarget.value);
@@ -4333,6 +4357,7 @@ export const Composer = memo(function Composer({
       data-usage-guide="composer"
       data-usage-guide-active={hotkeys ? "true" : undefined}
       data-composer-reading={reading ? "true" : undefined}
+      data-composer-expanded={expanded || undefined}
       style={{ "--composer-draft-max-height": `${COMPOSER_MAX_HEIGHT}px` } as CSSProperties}
       // In the docked pane the chain down to the draft is a shrinking column, so the action row
       // stays in view and only what sits above it gives way.
@@ -4384,6 +4409,7 @@ export const Composer = memo(function Composer({
         </div>
       ) : null}
       <TranscriptSelectionMenu
+        side={expanded ? "bottom" : "top"}
         allowReprompt
         selection={translationSelection.selection}
         onDismiss={translationSelection.dismissSelection}
@@ -4895,6 +4921,14 @@ export const Composer = memo(function Composer({
               />
             ) : null}
 
+            {expanded && (
+              <ComposerFormatting
+                field={ref}
+                busy={busy}
+                disabled={disabled || parentClosed}
+                canEdit={canMutateDraft}
+              />
+            )}
             <div
               data-composer-editor=""
               className={
@@ -5219,7 +5253,7 @@ export const Composer = memo(function Composer({
               <Button
                 variant="ghost"
                 type="button"
-                shortcut="Esc"
+                shortcut={expanded ? undefined : "Esc"}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={exitEditMode}
                 className="shrink-0"
@@ -5239,7 +5273,7 @@ export const Composer = memo(function Composer({
                 motion="none"
                 iconOnly
                 label={t("Rewind and edit")}
-                shortcut="Esc Esc"
+                shortcut={expanded ? undefined : "Esc Esc"}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={recallLastTurn}
                 disabled={disabled || worktreeRemoved}
@@ -5380,7 +5414,7 @@ export const Composer = memo(function Composer({
                     variant="ghost"
                     size="sm"
                     type="button"
-                    shortcut="Esc"
+                    shortcut={expanded ? undefined : "Esc"}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={cancelQueuedEdit}
                   >
@@ -5391,7 +5425,7 @@ export const Composer = memo(function Composer({
                     tone="accent"
                     size="sm"
                     type="button"
-                    shortcut="Enter"
+                    shortcut={sendShortcut}
                     disabled={!hasValue || worktreeRemoved || disabled || parentClosed}
                     disabledReason={actionBlockedReason ?? t("Action unavailable.")}
                     startIcon={<Check className="icon-sm" strokeWidth={1.5} />}
@@ -5403,6 +5437,7 @@ export const Composer = memo(function Composer({
                 </div>
               ) : (
                 <ComposerAction
+                  sendShortcut={sendShortcut}
                   busy={busy}
                   submitting={submittingAction}
                   finishing={finishing !== null}
@@ -5437,7 +5472,7 @@ export const Composer = memo(function Composer({
                   onResume={showResume ? resumeTurn : undefined}
                   onQueue={queueable ? () => submit(ref.current?.value ?? "", true) : undefined}
                   queueShortcut={queueShortcut}
-                  stopShortcut={stopShortcut ? `${stopShortcut} / Ctrl+C` : "Ctrl+C"}
+                  stopShortcut={!expanded && stopShortcut ? `${stopShortcut} / Ctrl+C` : "Ctrl+C"}
                   stopping={stopping}
                   onStop={stopPendingSend}
                 />
@@ -5584,6 +5619,26 @@ export const Composer = memo(function Composer({
                 </div>
               ) : null}
             </div>
+            {expandable && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                iconOnly
+                label={toggleLabel}
+                tooltip={toggleLabel}
+                shortcut={expanded ? "Esc" : undefined}
+                aria-expanded={expanded}
+                className="shrink-0 self-end"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  setExpandedDraft(!expanded);
+                  ref.current?.focus();
+                }}
+              >
+                {expanded ? <Minimize2 className="icon-sm" /> : <Maximize2 className="icon-sm" />}
+              </Button>
+            )}
             {hasProject && draftWorkspace ? (
               <div className="basis-full pb-1 empty:hidden">
                 <WorkspaceCreationStatus

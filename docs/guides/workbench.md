@@ -552,6 +552,11 @@ Failures, skipped conversations and incomplete cleanup remain visible for review
 
 While a queued message is being delivered, its queue header shows a compact progress indicator. A brief check means the provider accepted it; follow the conversation for execution and completion. Unconfirmed or rejected deliveries retain their explanation and recovery actions.
 
+Choose **Expand** in the lower-right corner of the chat workspace to format a
+draft with the Markdown toolbar, even during a running turn. Enter inserts a
+line break. Ctrl+Enter (⌘Enter on Mac) uses the primary send or save action.
+Escape collapses the editor without discarding the draft or stopping the turn.
+
 Shift+Tab adds the message to the active queue; it does not switch the composer
 into a queue mode. The queue sends it when the conversation is free, including
 when the previous turn finishes during submission or a provider handoff completes.

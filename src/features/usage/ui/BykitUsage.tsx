@@ -64,6 +64,19 @@ export function BykitUsage() {
             tone="muted"
             text={[
               "Bykit " + report.version,
+              report.transcriptFull !== undefined && report.transcriptPartial !== undefined
+                ? [
+                    t("{p0}: {p1}", { p0: "Codex", p1: t("Transcript") }),
+                    [t("Full"), t("Partial"), t("Unverified")].join(" / "),
+                    [
+                      report.transcriptFull,
+                      report.transcriptPartial,
+                      report.matched - report.transcriptFull - report.transcriptPartial,
+                    ]
+                      .map((n) => formatNumber(n))
+                      .join(" / "),
+                  ].join(" · ")
+                : null,
               formatDate(report.sampledAt, { hour: "2-digit", minute: "2-digit" }),
               report.partial ? t("Partial") : null,
               report.raw > 0

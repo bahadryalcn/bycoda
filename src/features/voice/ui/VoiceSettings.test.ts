@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
+import { chooseSelect, openSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -38,7 +38,7 @@ beforeEach(() => {
     missing: ["faster-whisper", "Whisper model", "voxcpm"],
   });
   backend.setupStatus.mockResolvedValue({ state: "idle" });
-  backend.cloudStatus.mockResolvedValue({ elevenlabs: false });
+  backend.cloudStatus.mockResolvedValue({ elevenlabs: false, xai: true, openai: true });
   backend.transcriptionModels.mockResolvedValue([
     { id: "openai/gpt-4o-mini-transcribe", label: "OpenAI GPT-4o mini Transcribe" },
   ]);
@@ -543,6 +543,39 @@ it("keeps a failed manual-turn save visible on its row", async () => {
   } finally {
     refusal.mockRestore();
   }
+});
+
+it.each([
+  [{ xai: true }, ["Local", "Grok Voice"]],
+  [{ openai: true }, ["Local", "OpenAI Realtime"]],
+  [{}, ["Local"]],
+] as const)("limits voice providers to usable sign-ins %j", async (status, expected) => {
+  backend.cloudStatus.mockResolvedValue(status);
+  await setup();
+  const options = await openSelect(selectTrigger(container, "Voice provider"));
+  expect(options.map((option) => option.textContent)).toEqual(expected);
+});
+
+it("refreshes sign-ins when reopening the provider list", async () => {
+  await setup();
+  backend.cloudStatus.mockResolvedValue({ xai: false, openai: true });
+  const options = await openSelect(selectTrigger(container, "Voice provider"));
+  expect(options.map((option) => option.textContent)).toEqual(["Local", "OpenAI Realtime"]);
+});
+
+it("lets the owner replace an unavailable provider with Local and install it explicitly", async () => {
+  backend.cloudStatus.mockRejectedValue(new Error("offline"));
+  saveVoiceSettings({ ...loadVoiceSettings(), mode: "grok" });
+  await setup();
+  expect(container.textContent).not.toContain("Grok Voice");
+  expect(loadVoiceSettings().mode).toBe("grok");
+  await chooseSelect(selectTrigger(container, "Voice provider"), "Local");
+  await advance();
+  expect(loadVoiceSettings().mode).toBe("local");
+  expect(container.querySelector('[data-setting-id="voice-setup"]')?.textContent).toContain(
+    "Install",
+  );
+  expect(backend.setup).not.toHaveBeenCalled();
 });
 
 it("chooses the conversation mode; cloud modes hide the local reply voice and processing", async () => {

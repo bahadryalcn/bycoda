@@ -244,6 +244,16 @@ async function openVoice(
     .filter({ has: page.locator('[data-setting-id="voice-companion"]') });
 }
 
+test("voice provider offers only Local and Install without sign-ins or local files", async ({
+  page,
+}) => {
+  const region = await openVoice(page, "missing");
+  await expect(region.getByRole("button", { name: "Install", exact: true })).toBeVisible();
+  await region.getByRole("button", { name: "Voice provider: Local" }).click();
+  await expect(page.getByRole("option")).toHaveText(["Local"]);
+  await page.screenshot({ path: "temp/verification/voice-settings/local-only.png" });
+});
+
 test("dictation opens its own settings page and keeps the assistant enabled", async ({ page }) => {
   await openVoice(page, "ready");
   await expect(page.locator('[data-setting-id="dictation-enabled"]')).toHaveCount(0);

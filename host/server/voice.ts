@@ -4,6 +4,7 @@ import { VoiceCloudCredentials } from "../voice/voice-cloud-credentials";
 import { LocalVoiceService } from "../voice/voice-local";
 import { VoiceSetupService } from "../voice/voice-setup";
 import { VoiceCallSettingsStore } from "../voice/voice-call-settings";
+import { inspectVoiceRuntime } from "../voice/voice-runtime";
 import { VoiceRealtimeRelays } from "../voice/voice-realtime-relay";
 import { createRealtimeSecret } from "../voice/voice";
 import { assistantDomain } from "../domains/assistant/service";
@@ -30,6 +31,7 @@ export function createVoiceRuntime(
       const { openai, xai } = await realtimeSignIns();
       return { grok: xai, openai };
     },
+    async () => (await inspectVoiceRuntime({ natural: true }, { readinessOnly: true })).ready,
   );
   // The phone call's Grok Voice / OpenAI Realtime runs here; the phone is microphone and speaker.
   // Assistant and projects are composed later, so they are read when a call needs them.

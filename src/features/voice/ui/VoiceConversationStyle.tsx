@@ -13,10 +13,12 @@ const DEFAULT_TURN_END_SILENCE = 1.2;
 /** How a spoken conversation takes turns, what it remembers, and when it sleeps, wakes or calls back. */
 export function VoiceConversationStyle({
   settings,
+  openAIAvailable = settings.mode === "openai",
   change,
   assistantMemoryCount,
   children,
 }: {
+  openAIAvailable?: boolean;
   settings: Preferences;
   change: (patch: Partial<Preferences>) => void;
   assistantMemoryCount?: number;
@@ -164,7 +166,7 @@ export function VoiceConversationStyle({
           onChange={(returnCall) => change({ returnCall })}
         />
       </Row>
-      {settings.mode === "openai" && (
+      {openAIAvailable && (
         <Row
           id="voice-semantic-vad"
           label={t("Experimental OpenAI turn detection")}

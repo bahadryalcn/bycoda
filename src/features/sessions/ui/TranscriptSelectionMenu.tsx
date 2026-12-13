@@ -30,6 +30,7 @@ import { sameRect } from "../model/selectionGeometry";
 import { loadLastTranslationLanguage, type TextActionTarget } from "../model/translation";
 
 type Props = {
+  side?: "top" | "bottom";
   selection: TranscriptSelection | null;
   onCopy?: () => Promise<void>;
   onAddToChat?: (text: string) => void | Promise<void>;
@@ -134,6 +135,7 @@ function useSelectionOperationRunner(
 }
 
 export function TranscriptSelectionMenu({
+  side = "top",
   selection: liveSelection,
   onCopy,
   onAddToChat,
@@ -432,7 +434,7 @@ export function TranscriptSelectionMenu({
   return (
     <Popover
       anchor={anchor}
-      side="top"
+      side={side}
       align="center"
       width={menuWidth}
       onDismiss={(reason) => {

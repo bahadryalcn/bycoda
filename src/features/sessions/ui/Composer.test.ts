@@ -2047,7 +2047,7 @@ describe("Composer question focus", () => {
           runtimeMode: "supervised",
           executionCwd: "/repo",
           hideProjectPicker: true,
-          hideBranchPicker: true,
+          hideBranchPicker: false,
           editLastTurnSupported: true,
           lastTurnRecall: { text: "Original prompt", attachments: [] },
           onRecallLastTurnReady: (recall) => {
@@ -2064,6 +2064,19 @@ describe("Composer question focus", () => {
 
     await act(async () => recallLastTurn?.());
     const textarea = document.querySelector("textarea")!;
+    expect(textarea.value).toBe("Original prompt");
+
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>('[data-composer-workspace] [aria-label="Expand"]')!
+        .click(),
+    );
+    expect(container.querySelector("[data-composer-expanded]")).not.toBeNull();
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(container.querySelector("[data-composer-expanded]")).toBeNull();
+    expect(container.querySelector("[data-composer-editing]")).not.toBeNull();
     expect(textarea.value).toBe("Original prompt");
 
     await act(async () =>

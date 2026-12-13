@@ -8,6 +8,7 @@ import { assistantRequest, useAssistantSnapshot } from "../../assistant/model/as
 import { migrateVoiceOwnerMemory } from "../model/voiceHostMemory";
 import { AssistantSetup } from "../../assistant/ui/AssistantSetup";
 import { useVoiceSettings } from "../model/voiceSettings";
+import { syncDesktopCallDefault } from "../model/desktopCallDefault";
 import { useVoiceWake } from "./useVoiceWake";
 import type { VoiceCompanionProps } from "./VoiceCompanion";
 import { VoiceLauncherFrame } from "./companion/VoiceLauncher";
@@ -36,6 +37,11 @@ export function VoiceCompanionGate(props: VoiceCompanionProps) {
     };
   }, [settings.dictationEnabled]);
   const { snapshot, error, loading, refresh } = useAssistantSnapshot();
+  const hostReady = !!snapshot;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the local Host's phone call default in sync with the desktop provider.
+  useEffect(() => {
+    if (hostReady && isTauri()) void syncDesktopCallDefault(settings.mode);
+  }, [hostReady, settings.mode]);
   const [setup, setSetup] = useState(false);
   const slot = useVoiceLauncherSlot();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Migrate persisted owner memory when assistant setup completes.

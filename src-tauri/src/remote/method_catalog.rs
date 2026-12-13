@@ -66,6 +66,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "voice.local.speechNext"
             | "voice.local.speechCancel"
             | "voice.realtime.secret"
+            | "voice.call.desktopDefault"
             | "voice.tools.list"
             | "voice.tools.call"
             | "voice.cloud.status"

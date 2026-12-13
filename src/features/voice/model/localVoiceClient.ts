@@ -129,7 +129,8 @@ export const localVoiceBackend = {
       ...(languageLock ? { languageLock } : {}),
     }),
   /** Whether a cloud voice key is stored on this computer's Host; never the key itself. */
-  cloudStatus: () => cloudRequest<VoiceCloudStatus>("voice.cloud.status"),
+  cloudStatus: () =>
+    cloudRequest<VoiceCloudStatus & { xai?: boolean; openai?: boolean }>("voice.cloud.status"),
   transcriptionModels: () => cloudRequest<{ id: string; label: string }[]>("voice.cloud.models"),
   /** Verifies and stores a key in the Host's encrypted vault; `null` removes it. */
   setCloudKey: (provider: VoiceCloudProvider, key: string | null) =>

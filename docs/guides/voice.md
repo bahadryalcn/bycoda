@@ -664,7 +664,10 @@ session** to follow the session you are viewing. The microphone button pauses an
 resumes listening. The provider, reply voice and speaker are chosen in Settings, and
 changing them ends a live connection; select **Start voice** to continue.
 
-**Voice provider** chooses who runs the conversation:
+**Voice provider** always offers Local. Select **Install** under Setup if local
+voice files are missing. Cloud options appear only when this computer has a
+usable sign-in or API key. If a saved provider becomes unavailable, choose
+another provider or reconnect and reopen the list.
 
 - **Local** (default): speech is recognized on this computer and the session's
   provider writes the reply, spoken by the **Reply voice** below.
@@ -675,6 +678,14 @@ changing them ends a live connection; select **Start voice** to continue.
   your existing Grok Build or Codex sign-in on this computer (or `XAI_API_KEY` /
   `OPENAI_API_KEY` on bycoda Host); no separate key is entered in bycoda. Grok
   sign-ins expire after a few hours: open Grok Build once to refresh it.
+
+On a paired phone, **Voice and microphone > Call mode > Computer default** follows
+the voice provider last synced by the desktop. If that provider is unavailable
+or the desktop has not synced yet, the computer prefers a signed-in OpenAI
+Realtime account, then Grok Voice, then local speech. Cloud calls send audio to
+the selected provider. Choose **Through the computer** to keep using local speech
+even when a cloud account is available. A manual call mode stays selected until
+you choose **Computer default** again. Dictation has its own setting.
 
 **Reply voice** (Local only) offers four choices:
 

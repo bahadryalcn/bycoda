@@ -1094,7 +1094,10 @@ test.describe("user message spacing and hidden action hit targets", () => {
         page.locator(`[data-prompt-anchor="${id}"] .user-message-bubble`);
       const brief = (await bubble("brief").boundingBox())!;
       const next = (await bubble("next").boundingBox())!;
-      const gap = next.y - brief.y - brief.height;
+      const footer = (await page
+        .locator('[data-prompt-anchor="brief"] .user-message-actions')
+        .boundingBox())!;
+      const gap = next.y - brief.y - brief.height - footer.height;
       expect(gap).toBeGreaterThanOrEqual(4);
       if (width >= 800) expect(gap).toBeLessThanOrEqual(22);
       const long = bubble("long");
@@ -1115,7 +1118,8 @@ test.describe("user message spacing and hidden action hit targets", () => {
       for (const row of await page.locator(".user-message-row").all()) {
         const actions = (await row.locator(".user-message-actions").boundingBox())!;
         const box = (await row.locator(".user-message-bubble").boundingBox())!;
-        expect(actions.x + actions.width <= box.x || actions.y >= box.y + box.height).toBe(true);
+        expect(actions.y).toBeGreaterThanOrEqual(box.y + box.height);
+        expect(actions.x + actions.width).toBeCloseTo(box.x + box.width, 0);
         expect(await row.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
       }
       await long.getByRole("button", { name: "Show less", exact: true }).press("Enter");
@@ -1189,13 +1193,13 @@ test.describe("user message spacing and hidden action hit targets", () => {
       const replyTopBefore = (await nextReply.boundingBox())!.y;
       expect(restMetrics.buttonCount).toBeGreaterThan(0);
       expect(restMetrics.hitActionAtRest).toBe(false);
-      expect(restMetrics.rowHeight - restMetrics.bubbleHeight).toBeLessThanOrEqual(10);
       const actionBox = (await actions.boundingBox())!;
       const bubbleBox = (await bubble.boundingBox())!;
-      expect(actionBox.x + actionBox.width).toBeLessThanOrEqual(bubbleBox.x - 4);
       expect(
-        Math.abs(actionBox.y + actionBox.height / 2 - bubbleBox.y - bubbleBox.height / 2),
-      ).toBeLessThanOrEqual(1);
+        restMetrics.rowHeight - restMetrics.bubbleHeight - actionBox.height,
+      ).toBeLessThanOrEqual(10);
+      expect(actionBox.y).toBeGreaterThanOrEqual(bubbleBox.y + bubbleBox.height);
+      expect(actionBox.x + actionBox.width).toBeCloseTo(bubbleBox.x + bubbleBox.width, 0);
 
       // Hover reveals actions with pointer-events enabled and zero vertical shift.
       await bubble.hover();

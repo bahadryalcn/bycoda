@@ -181,6 +181,7 @@ const HOST_SCOPED_TOOL_METHODS = new Set([
   "voice.local.keepAlive",
   "voice.local.release",
   "voice.realtime.secret",
+  "voice.call.desktopDefault",
   "voice.cloud.status",
   "voice.cloud.setKey",
   "voice.cloud.transcribe",

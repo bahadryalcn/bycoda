@@ -11,6 +11,10 @@ import { inspectVoiceRuntime } from "../voice/voice-runtime";
 import { cloudDictationCredential, transcribeCloudDictation } from "../voice/voice-cloud-dictation";
 import { openRouterTranscriptionModels } from "../voice/voice-transcription-catalog";
 import { voiceSocketOperations } from "../voice/voice-ws-operations";
+import {
+  VoiceCallSettingsSchema,
+  VOICE_RPC_SCHEMAS,
+} from "../../src/shared/model/host-contracts/voice";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 const dictationCleanupRuns = new DictationCleanupRuns();
@@ -23,6 +27,31 @@ export async function handleVoiceRpc(
 ): Promise<void> {
   const voiceModels = dependencies.voiceSetup.models;
   switch (request.input.method) {
+    case "voice.call.desktopDefault":
+      if (!request.thisComputer || request.request.headers.origin)
+        throw new Error("Only the local desktop can supply the voice call default.");
+      await dependencies.voiceCallSettings.syncDesktopMode(
+        VoiceCallSettingsSchema.shape.mode.parse(request.params.mode),
+      );
+      request.result = { ok: true };
+      break;
+    case "voice.call.preferences.get":
+    case "voice.call.preferences.set": {
+      if (request.request.headers.origin || !(await request.domainContext.authorized()))
+        throw new Error("Voice preferences require a paired owner device.");
+      if (request.input.method === "voice.call.preferences.get") {
+        request.result = await dependencies.voiceCallSettings.preferences();
+      } else {
+        const reset =
+          request.params.followDesktop === true && Object.keys(request.params).length === 1;
+        await dependencies.voiceCallSettings.save(
+          reset ? {} : VOICE_RPC_SCHEMAS["voice.call.settings.set"].params.parse(request.params),
+          reset,
+        );
+        request.result = { ok: true };
+      }
+      break;
+    }
     case "voice.clientSecret":
       await dependencies.engine.store.project(String(request.params.projectId ?? ""));
       request.result = await createVoiceClientSecret();

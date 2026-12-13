@@ -18,6 +18,8 @@ const report = z.object({
       totals: z.object({
         batches: count,
         matched: count,
+        transcriptFull: count.optional(),
+        transcriptPartial: count.optional(),
         measured: count,
         raw: count,
         printed: count,
@@ -30,8 +32,23 @@ const report = z.object({
 export function summarizeBykitAudit(input: unknown): BykitUsageAudit {
   const data = report.parse(input);
   const totals = { batches: 0, matched: 0, measured: 0, raw: 0, printed: 0 };
+  let transcriptFull = 0;
+  let transcriptPartial = 0;
+  let hasCoverage = false;
   for (const { totals: row } of data.projects) {
     if (row.matched > row.batches) throw new Error("Invalid Bykit count");
+    if (row.transcriptFull !== undefined || row.transcriptPartial !== undefined) {
+      if (
+        row.transcriptFull === undefined ||
+        row.transcriptPartial === undefined ||
+        row.transcriptFull + row.transcriptPartial > row.matched
+      ) {
+        throw new Error("Invalid Bykit transcript counts");
+      }
+      hasCoverage = true;
+      transcriptFull += row.transcriptFull;
+      transcriptPartial += row.transcriptPartial;
+    }
     for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
       totals[key] += row[key];
       if (!Number.isSafeInteger(totals[key])) throw new Error("Invalid Bykit total");
@@ -39,6 +56,7 @@ export function summarizeBykitAudit(input: unknown): BykitUsageAudit {
   }
   return {
     ...totals,
+    ...(hasCoverage ? { transcriptFull, transcriptPartial } : {}),
     turns: data.turns.length,
     version: data.version,
     sampledAt: data.generatedAt * 1000,

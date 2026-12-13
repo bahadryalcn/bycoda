@@ -2657,9 +2657,6 @@ function UserMessageBlock({
     if (overflows) setExpanded((value) => !value);
   };
 
-  // Let the whole action group wrap below a wide prompt without shrinking its text.
-  const inlineActions =
-    hasActions && hasBubble && !questionAnswer && !block.draft && !attachmentFiles.length;
   // Time leads the hover actions (the labelled menu variant keeps it last).
   const renderMessageActions = (dismiss?: () => void, showLabels = false) => (
     <>
@@ -2745,7 +2742,7 @@ function UserMessageBlock({
       {/* Give actions the pane width while the bubble keeps its content width. */}
       <div
         data-steer-waiting={waitingSteer ? "true" : undefined}
-        className={`user-message-hover-zone flex w-full min-w-0 max-w-full overflow-visible ${inlineActions ? "flex-row-reverse flex-wrap items-center gap-x-2 gap-y-1" : "flex-col items-end gap-1.5"} ${waitingSteer ? "opacity-60" : ""}`}
+        className={`user-message-hover-zone flex w-full min-w-0 max-w-full flex-col items-end gap-1.5 overflow-visible ${waitingSteer ? "opacity-60" : ""}`}
       >
         {mediaAttachments.length ? (
           <div className="flex w-[30rem] min-w-0 max-w-full flex-col items-end gap-1.5 font-sans">
@@ -2909,7 +2906,7 @@ function UserMessageBlock({
           />
         ) : null}
         {hasActions ? (
-          <div className="user-message-actions flex max-w-full flex-wrap items-center justify-end gap-1">
+          <div className="user-message-actions -mt-1 flex max-w-full flex-wrap items-center justify-end gap-1">
             {renderMessageActions()}
           </div>
         ) : null}

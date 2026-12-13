@@ -2311,11 +2311,6 @@ html.chat-background-layer-off .gradient-blur-background-strong {
   display: block;
 }
 
-/* The Jump to latest pill must not cover the last row. */
-[data-jump-pill] .transcript-content {
-  padding-block-end: 4rem;
-}
-
 /*
  * A freshly sent /operator turn lights up once: the bubble blooms with a warm
  * halo, a golden sheen sweeps across it, and sparkles drift up from a glow at

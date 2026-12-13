@@ -817,6 +817,7 @@ mockIPC(
             environmentId: machine.environmentId,
             capabilities: [
               "voice.local.v1",
+              "voice.cloud.v1",
               "voice.local.setup.v1",
               "assistant.v1",
               "desktop.control.v1",
@@ -831,6 +832,13 @@ mockIPC(
             hostToolRequest("", "assistant.v1", args.method as string, args.params),
           );
         }
+        if (args.method === "voice.cloud.status")
+          return {
+            elevenlabs: false,
+            openrouter: false,
+            xai: voiceFixture === "ready",
+            openai: voiceFixture === "ready",
+          };
         if (args.method === "voice.local.inspect" && voiceFixture === "stalled")
           return new Promise(() => {});
         if (args.method === "voice.local.inspect")

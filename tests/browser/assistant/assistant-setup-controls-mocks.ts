@@ -49,6 +49,7 @@ export const setupVoice = {
 };
 (window as any).setupVoice = setupVoice;
 export const localVoiceBackend = {
+  cloudStatus: async () => ({ xai: true, openai: true }),
   inspect: async () => {
     setupVoice.inspections++;
     return { ready: true, missing: [] };

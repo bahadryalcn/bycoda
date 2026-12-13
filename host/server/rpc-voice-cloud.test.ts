@@ -17,7 +17,9 @@ vi.mock("../voice/voice-dictation-process", () => ({
 }));
 
 const status = vi.fn(async () => ({ openrouter: true }));
+const calls = { syncDesktopMode: vi.fn(), preferences: vi.fn(), save: vi.fn() };
 const dependencies = {
+  voiceCallSettings: calls,
   voiceSetup: { models: { status: () => ({ state: "ready" }) } },
   voiceCloud: { status, setKey: vi.fn(), get: vi.fn() },
   localVoice: {},
@@ -39,6 +41,41 @@ const call = (
     },
     thisComputer: options.thisComputer === true && !options.origin,
   }) as unknown as Parameters<typeof handleVoiceRpc>[1];
+
+it("accepts a desktop default only from this computer and a validated choice from a paired owner", async () => {
+  const desktop = call("voice.call.desktopDefault", { thisComputer: true });
+  desktop.params = { mode: "openai" };
+  await handleVoiceRpc(dependencies, desktop);
+  expect(calls.syncDesktopMode).toHaveBeenCalledWith("openai");
+  await expect(handleVoiceRpc(dependencies, { ...desktop, thisComputer: false })).rejects.toThrow(
+    "local desktop",
+  );
+  await expect(
+    handleVoiceRpc(dependencies, { ...desktop, params: { mode: "invalid" } }),
+  ).rejects.toThrow();
+  expect(calls.syncDesktopMode).toHaveBeenCalledOnce();
+  const reset = call("voice.call.preferences.set", { owner: true });
+  reset.params = { followDesktop: true };
+  await handleVoiceRpc(dependencies, reset);
+  expect(calls.save).toHaveBeenCalledWith({}, true);
+  await handleVoiceRpc(dependencies, { ...reset, params: { mode: "grok" } });
+  expect(calls.save).toHaveBeenLastCalledWith({ mode: "grok" }, false);
+  await expect(
+    handleVoiceRpc(dependencies, { ...reset, params: { followDesktop: true, mode: "local" } }),
+  ).rejects.toThrow();
+  await expect(
+    handleVoiceRpc(dependencies, call("voice.call.preferences.set", {})),
+  ).rejects.toThrow();
+  expect(calls.save).toHaveBeenCalledTimes(2);
+  await expect(
+    handleVoiceRpc(
+      dependencies,
+      call("voice.call.preferences.get", { owner: true, origin: "https://x" }),
+    ),
+  ).rejects.toThrow();
+  await handleVoiceRpc(dependencies, call("voice.call.preferences.get", { owner: true }));
+  expect(calls.preferences).toHaveBeenCalledOnce();
+});
 
 it("serves cloud status to a paired owner device but refuses guests and browser origins", async () => {
   const owner = call("voice.cloud.status", { owner: true });

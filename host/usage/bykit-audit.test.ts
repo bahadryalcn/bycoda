@@ -49,4 +49,16 @@ it("shares only measured totals and coverage without folder or turn details", ()
   expect(() =>
     summarizeBykitAudit({ ...sample, projects: [{ totals: { ...totals, matched: 5 } }] }),
   ).toThrow();
+  const current = { ...totals, transcriptFull: 1, transcriptPartial: 1 };
+  const withCoverage = { ...sample, projects: [{ totals: current }, { totals: current }] };
+  expect(summarizeBykitAudit(withCoverage)).toMatchObject({
+    transcriptFull: 2,
+    transcriptPartial: 2,
+  });
+  expect(() =>
+    summarizeBykitAudit({
+      ...sample,
+      projects: [{ totals: { ...current, transcriptPartial: 2 } }],
+    }),
+  ).toThrow();
 });

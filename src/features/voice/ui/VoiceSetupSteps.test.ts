@@ -6,7 +6,9 @@ const runtime = vi.hoisted(() => ({
   inspect: vi.fn(),
   secret: vi.fn(),
 }));
-vi.mock("../model/localVoiceClient", () => ({ localVoiceBackend: { inspect: runtime.inspect } }));
+vi.mock("../model/localVoiceClient", () => ({
+  localVoiceBackend: { inspect: runtime.inspect, cloudStatus: async () => ({ openai: true }) },
+}));
 vi.mock("../model/realtimeVoiceClient", () => ({ realtimeSecret: runtime.secret }));
 vi.mock("./MicrophoneInputSettings", () => ({
   MicrophoneInputSettings: () => "Local microphone test",
@@ -72,6 +74,14 @@ it("shows an actual successful check and invalidates it when the chosen provider
   expect(container.querySelector('[role="status"]')?.textContent).toBe("");
   expect(valid).toHaveBeenLastCalledWith(false);
 });
+it("points to voice setup when Local needs installation", async () => {
+  runtime.inspect.mockResolvedValue({ ready: false, missing: ["Whisper"] });
+  const valid = await render("provider");
+  await click("Check Local");
+  expect(container.textContent).toContain("Voice setup is needed");
+  expect(valid).not.toHaveBeenCalledWith(true);
+});
+
 it("keeps a failed provider check retryable without opening the microphone", async () => {
   runtime.inspect
     .mockRejectedValueOnce(new Error("Fixture connection unavailable"))

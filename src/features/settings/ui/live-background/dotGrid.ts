@@ -8,12 +8,18 @@ import type { LiveBackgroundPalette, LiveBackgroundScene } from "./types";
  * per-dot term is precomputed on resize; a frame only evaluates the ripple. */
 const MAX_DOTS = 1800;
 const MIN_SPACING = 22;
+const COMPACT_MIN_DIM = 200;
+const COMPACT_MAX_DIM = 320;
+const COMPACT_MIN_SPACING = 8;
+const COMPACT_TARGET_CELLS = 11;
 /** x, y, rest alpha, rest size, ripple weight, distance, unit dx, unit dy. */
 const STRIDE = 8;
 const RIPPLE_SPEED = 120; // px per second
 const RIPPLE_WAVELENGTH = 230; // px between rings
 const RIPPLE_DECAY = 2.6; // how fast the trail behind a ring's edge fades
 const RIPPLE_RAMP = 0.07; // softened leading edge, as a fraction of a wavelength
+const RIPPLE_SIZE_BOOST = 2.8;
+const RIPPLE_PUSH = 7;
 /** Ring dots between these crest levels carry the accent; the edge itself uses content. */
 const GLOW_FROM = 0.14;
 const EDGE_FROM = 0.62;
@@ -66,6 +72,9 @@ export function createDotGridScene(palette: LiveBackgroundPalette): LiveBackgrou
   let height = 0;
   let dots = new Float32Array(0);
   let count = 0;
+  let inverseWavelength = 1 / RIPPLE_WAVELENGTH;
+  let rippleSizeBoost = RIPPLE_SIZE_BOOST;
+  let ripplePush = RIPPLE_PUSH;
   const ink = accentInk(palette);
   return {
     resize(w, h) {
@@ -76,45 +85,85 @@ export function createDotGridScene(palette: LiveBackgroundPalette): LiveBackgrou
         count = 0;
         return;
       }
-      const spacing = Math.max(MIN_SPACING, Math.sqrt((width * height) / MAX_DOTS));
-      const cols = Math.min(MAX_DOTS, Math.max(1, Math.floor(width / spacing)));
-      const rows = Math.max(1, Math.min(Math.floor(MAX_DOTS / cols), Math.floor(height / spacing)));
-      const stepX = width / cols;
-      const stepY = height / rows;
+      const minDim = Math.min(width, height);
+      const maxDim = Math.max(width, height);
+      const isCompact = minDim <= COMPACT_MIN_DIM && maxDim <= COMPACT_MAX_DIM;
+      const minSpacing = isCompact
+        ? Math.max(COMPACT_MIN_SPACING, Math.min(MIN_SPACING, minDim / COMPACT_TARGET_CELLS))
+        : MIN_SPACING;
+      let step = Math.max(minSpacing, Math.sqrt((width * height) / MAX_DOTS));
+      let cols = Math.max(1, Math.floor(width / step + 1e-9));
+      let rows = Math.max(1, Math.floor(height / step + 1e-9));
+      while (cols * rows > MAX_DOTS) {
+        if (rows === 1) {
+          cols = MAX_DOTS;
+          step = width / cols;
+          break;
+        }
+        if (cols === 1) {
+          rows = MAX_DOTS;
+          step = height / rows;
+          break;
+        }
+        step *= Math.max(1.01, Math.sqrt((cols * rows) / MAX_DOTS));
+        cols = Math.max(1, Math.floor(width / step + 1e-9));
+        rows = Math.max(1, Math.floor(height / step + 1e-9));
+      }
+      const startX = (width - (cols - 1) * step) / 2;
+      const startY = (height - (rows - 1) * step) / 2;
       count = cols * rows;
       dots = new Float32Array(count * STRIDE);
+
+      const dotScale = Math.min(1.35, Math.max(0.75, step / MIN_SPACING));
+      const rippleScale = Math.min(1, Math.max(0.42, minDim / 280));
+      inverseWavelength = 1 / (RIPPLE_WAVELENGTH * rippleScale);
+      rippleSizeBoost = RIPPLE_SIZE_BOOST * rippleScale * Math.min(1.2, dotScale);
+      ripplePush = RIPPLE_PUSH * rippleScale;
+
       const centerX = width / 2;
-      // The reading column is at most ~56rem; narrow panes are almost all column.
-      const column = Math.min(width * 0.3, 440);
-      const originY = height * 1.04;
-      const reach = Math.max(1, Math.hypot(centerX, originY));
-      const glow = Math.max(1, Math.max(width, height) * 0.62);
+      // The reading column sits centered; flanks stay lush on both sides.
+      const column = Math.min(width * 0.28, 380);
+      const rippleOriginY = height * 1.04;
+      const reach = Math.max(1, Math.hypot(centerX, rippleOriginY));
+      // Isotropic radius keeps lower corner pools circular at every aspect ratio.
+      const poolRadius = Math.max(1, minDim * 0.78);
       for (let row = 0; row < rows; row++) {
+        const y = startY + row * step;
+        const depth = y / height; // 0 far (top) .. 1 near (bottom)
+        const horizon = smoothstep(0, 0.32, depth);
+        const dy = y - rippleOriginY;
         for (let col = 0; col < cols; col++) {
           const i = (row * cols + col) * STRIDE;
-          const x = Math.round((col + 0.5) * stepX);
-          const y = Math.round((row + 0.5) * stepY);
-          const depth = y / height; // 0 far (top) .. 1 near (bottom)
-          const side = smoothstep(column * 0.55, column * 1.3, Math.abs(x - centerX));
-          // Two soft pools of tone in the lower corners give the field a focal shape.
-          const left = Math.hypot(x, height - y) / glow;
-          const right = Math.hypot(width - x, height - y) / glow;
-          const pool = Math.exp(-left * left * 1.6) + Math.exp(-right * right * 1.6);
-          // The top edge recedes; the bottom stays grounded.
-          const horizon = smoothstep(0, 0.35, depth);
-          const tone = clamp01(
-            (0.05 + side * (0.22 + 0.38 * depth) + 0.55 * clamp01(pool)) * (0.4 + 0.6 * horizon),
-          );
+          const x = startX + col * step;
+          // Two isotropic pools of tone in the lower corners give the field a focal shape.
+          const left = Math.hypot(x, height - y) / poolRadius;
+          const right = Math.hypot(width - x, height - y) / poolRadius;
+          const pool = Math.exp(-left * left * 1.9) + Math.exp(-right * right * 1.9);
+          let tone: number;
+          let rippleWeight: number;
+          if (isCompact) {
+            // Compact thumbnails span the whole tile cleanly from top to bottom.
+            const edgeX = smoothstep(0.15, 0.95, Math.abs(x - centerX) / Math.max(1, centerX));
+            tone = clamp01(0.14 + 0.26 * depth + 0.32 * edgeX + 0.35 * clamp01(pool));
+            rippleWeight = 0.68 + 0.32 * edgeX;
+          } else {
+            const side = smoothstep(column * 0.45, column * 1.15, Math.abs(x - centerX));
+            const centerFloor = (0.07 + 0.05 * depth) * (0.55 + 0.45 * horizon);
+            const flankLift = side * (0.48 + 0.32 * depth) * (0.78 + 0.22 * horizon);
+            const cornerPool = 0.48 * clamp01(pool) * (0.75 + 0.25 * horizon);
+            tone = clamp01(centerFloor + flankLift + cornerPool);
+            rippleWeight = 0.45 + 0.55 * side;
+          }
           const dx = x - centerX;
-          const dy = y - originY;
           const distance = Math.hypot(dx, dy);
           dots[i] = x;
           dots[i + 1] = y;
-          dots[i + 2] = 0.14 + 0.52 * tone;
+          dots[i + 2] = (isCompact ? 0.18 : 0.15) + 0.55 * tone;
           // Halftone: tone is carried mostly by dot size, like a printed screen.
-          dots[i + 3] = 0.7 + 2.7 * Math.pow(tone, 1.25);
+          const restSize = (0.85 + 2.85 * Math.pow(tone, 1.15)) * dotScale;
+          dots[i + 3] = isCompact ? Math.max(1.05, restSize) : restSize;
           // Ripples stay quieter over the text and fade as they travel outward.
-          dots[i + 4] = (0.45 + 0.55 * side) * (1 - 0.35 * (distance / reach));
+          dots[i + 4] = rippleWeight * (1 - (isCompact ? 0.22 : 0.35) * (distance / reach));
           dots[i + 5] = distance;
           dots[i + 6] = dx / (distance || 1);
           dots[i + 7] = dy / (distance || 1);
@@ -128,7 +177,6 @@ export function createDotGridScene(palette: LiveBackgroundPalette): LiveBackgrou
       const energy = clamp01(signal.energy ?? 0);
       const amplitude = presence * (0.8 + 0.35 * energy);
       const travel = (time * RIPPLE_SPEED) / RIPPLE_WAVELENGTH;
-      const inverseWavelength = 1 / RIPPLE_WAVELENGTH;
       let glowing = false;
       ctx.fillStyle = palette.content;
       for (let i = 0; i < dots.length; i += STRIDE) {
@@ -146,9 +194,9 @@ export function createDotGridScene(palette: LiveBackgroundPalette): LiveBackgrou
           crest = Math.exp(-RIPPLE_DECAY * phase) * lead * weight;
           // The field recedes a little so each ring's bright edge reads clearly.
           alpha = alpha * (1 - 0.45 * weight) + crest * 1.1;
-          size += crest * 2.8;
-          x += dots[i + 6]! * crest * 7;
-          y += dots[i + 7]! * crest * 7;
+          size += crest * rippleSizeBoost;
+          x += dots[i + 6]! * crest * ripplePush;
+          y += dots[i + 7]! * crest * ripplePush;
         }
         // Trailing ring dots glow in the accent; rest dots and the edge use content.
         const glow = crest > GLOW_FROM && crest <= EDGE_FROM;

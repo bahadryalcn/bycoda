@@ -69,12 +69,9 @@ describe("user turn layout", () => {
     expect(markup.indexOf("<time")).toBeLessThan(markup.indexOf('aria-label="Copy message"'));
   });
 
-  it("lets the action group wrap beside a prompt without reserving a second row", () => {
-    const withActions = render([{ id: "u", role: "user", text: "Hello" }]);
+  it("omits message actions while a steer is waiting", () => {
     const waitingSteer = render([{ id: "u", role: "user", text: "Steer me", steerWaiting: true }]);
 
-    expect(withActions).toMatch(/class="user-message-hover-zone [^"]*flex-row-reverse flex-wrap/);
-    expect(waitingSteer).toMatch(/class="user-message-hover-zone [^"]*flex-col/);
     expect(waitingSteer).not.toContain("user-message-actions");
   });
 

@@ -18,6 +18,7 @@ export function ComposerAction({
   onResume,
   onQueue,
   queueShortcut,
+  sendShortcut = "Enter",
   stopShortcut = "Esc",
   stopping = false,
   onStop,
@@ -45,6 +46,7 @@ export function ComposerAction({
   /** Queue the message behind the running turn; only offered while one runs. */
   onQueue?: () => void;
   queueShortcut?: string | null;
+  sendShortcut?: string;
   stopShortcut?: string | null;
   /** Stop was requested and the provider has not confirmed yet. */
   stopping?: boolean;
@@ -71,7 +73,7 @@ export function ComposerAction({
         motion="none"
         iconOnly
         label={idleLabel}
-        shortcut={blockedReason ? null : "Enter"}
+        shortcut={blockedReason ? null : sendShortcut}
         disabled
         disabledReason={blockedReason}
       >
@@ -115,7 +117,9 @@ export function ComposerAction({
               // The name is the visible text: "Steer" never announces itself as "Send".
               label={busyLabel ?? label}
               shortcut={
-                queueIsPrimary && onQueue && queueShortcut ? `Enter / ${queueShortcut}` : "Enter"
+                queueIsPrimary && onQueue && queueShortcut
+                  ? `${sendShortcut} / ${queueShortcut}`
+                  : sendShortcut
               }
               data-usage-guide={queueIsPrimary ? "queue-button" : undefined}
               // A typed message can still be queued while the previous one is sent.
@@ -203,7 +207,7 @@ export function ComposerAction({
         iconOnly
         label={idleLabel}
         tooltip={idleDisabled ? undefined : blockedReason}
-        shortcut={blockedReason ? null : "Enter"}
+        shortcut={blockedReason ? null : sendShortcut}
         disabled={idleDisabled}
         disabledReason={idleDisabled ? blockedReason : undefined}
         loading={submitting === "send" || sending}

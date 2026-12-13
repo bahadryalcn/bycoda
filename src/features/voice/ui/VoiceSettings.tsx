@@ -15,7 +15,7 @@ import { VoiceWakeRows } from "./VoiceWakeSettings";
 import { useVoiceSetup, type VoiceSetup } from "./useVoiceSetup";
 import { useLocalPreviewReady } from "./useLocalPreviewReady";
 import { speakerEngine, speakerOptions } from "../model/voiceSpeakers";
-import { voiceProviderLabel, voiceProviderOptions } from "../model/voiceProviders";
+import { useVoiceProviders } from "../model/voiceProviders";
 import {
   VOICE_SETTINGS_DEFAULTS as DEFAULTS,
   dictationRuntimeSettings,
@@ -35,10 +35,12 @@ export function VoiceSettings() {
   const change: Change = saveVoiceSettingsPatch;
   const setup = useVoiceSetup(settings, change);
   const companion = settings.enabled;
+  const providers = useVoiceProviders(settings.mode, companion);
   const revealed = useContext(RevealedSetting);
   return (
     <div className="settings-topics">
       <VoiceAssistantGroup
+        providers={providers}
         settings={settings}
         change={change}
         setup={setup}
@@ -50,6 +52,7 @@ export function VoiceSettings() {
       </Group>
       {companion ? (
         <VoiceConversationStyle
+          openAIAvailable={providers.selected?.value === "openai"}
           settings={settings}
           change={change}
           assistantMemoryCount={assistant?.memory.length}
@@ -78,11 +81,13 @@ export function VoiceSettings() {
 }
 
 function VoiceAssistantGroup({
+  providers,
   settings,
   change,
   setup,
   companion,
 }: {
+  providers: ReturnType<typeof useVoiceProviders>;
   settings: Preferences;
   change: Change;
   setup: VoiceSetup;
@@ -96,9 +101,9 @@ function VoiceAssistantGroup({
     settings.experimentalSemanticVad === true;
   const livePreview = useLocalPreviewReady(
     dictationRuntimeSettings(settings),
-    settings.enabled && !local && !semantic,
+    settings.enabled && !!providers.selected && !local && !semantic,
   );
-  const engine = speakerEngine(settings);
+  const engine = providers.selected && speakerEngine(settings);
   const elevenLabs = local && settings.natural && settings.engine === "elevenlabs";
   return (
     <Group title={t("Assistant")} layout="full">
@@ -125,24 +130,26 @@ function VoiceAssistantGroup({
           label={t("Voice provider")}
           // Only a cloud provider changes where audio goes, and the owner must see that.
           description={
-            local
-              ? t("Your words appear while you speak, about once a second.")
-              : `${t("Voice runs on {p1}. Audio is sent to the provider while voice is on.", {
-                  p1: voiceProviderLabel(settings.mode),
-                })} ${
-                  livePreview
-                    ? t(
-                        "While you speak, this computer shows faded words about once a second. {p1} replaces them after you finish.",
-                        { p1: voiceProviderLabel(settings.mode) },
-                      )
-                    : livePreview === undefined && !semantic
-                      ? ""
-                      : `${
-                          settings.mode === "openai"
-                            ? t("Your words usually appear after you finish speaking.")
-                            : t("Your words appear once they are final.")
-                        } ${t("To see them while you speak, choose Local.")}`
-                }`.trim()
+            !providers.selected
+              ? undefined
+              : local
+                ? t("Your words appear while you speak, about once a second.")
+                : `${t("Voice runs on {p1}. Audio is sent to the provider while voice is on.", {
+                    p1: providers.selected.label,
+                  })} ${
+                    livePreview
+                      ? t(
+                          "While you speak, this computer shows faded words about once a second. {p1} replaces them after you finish.",
+                          { p1: providers.selected.label },
+                        )
+                      : livePreview === undefined && !semantic
+                        ? ""
+                        : `${
+                            settings.mode === "openai"
+                              ? t("Your words usually appear after you finish speaking.")
+                              : t("Your words appear once they are final.")
+                          } ${t("To see them while you speak, choose Local.")}`
+                  }`.trim()
           }
           descriptionVisible={!local}
           disabled={installing}
@@ -152,8 +159,7 @@ function VoiceAssistantGroup({
           <Select
             hideLabel
             label={t("Voice provider")}
-            value={settings.mode}
-            options={voiceProviderOptions()}
+            {...providers.select}
             onChange={(mode) => change({ mode: mode as VoiceMode })}
           />
         </Row>

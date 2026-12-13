@@ -3,6 +3,12 @@ import { act, createElement, Fragment, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ stop: vi.fn(), start: vi.fn() }));
+const request = vi.hoisted(() => vi.fn(async () => ({ ok: true })));
+vi.mock("../../connections/public/hostFeatureClient", () => ({ hostToolRequest: request }));
+vi.mock("@tauri-apps/api/core", async (original) => ({
+  ...(await original<typeof import("@tauri-apps/api/core")>()),
+  isTauri: () => true,
+}));
 const host = vi.hoisted(() => ({
   profile: { name: "Emir", setupComplete: true, voiceSetupComplete: true },
   request: vi.fn(async () => ({ ok: true })),
@@ -40,6 +46,40 @@ afterEach(async () => {
   vi.clearAllMocks();
   host.profile.setupComplete = true;
   host.profile.voiceSetupComplete = true;
+});
+it("mirrors the saved mode and subsequent choices to this computer without starting voice", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  saveVoiceSettings({ ...loadVoiceSettings(), enabled: false, mode: "openai" });
+  element = document.createElement("div");
+  root = createRoot(element);
+  await act(async () =>
+    root!.render(
+      createElement(VoiceCompanionGate, {
+        sessions: [],
+        onSubmit: () => true,
+        onStop: vi.fn(),
+        projectPath: "/alpha",
+      }),
+    ),
+  );
+  expect(request).toHaveBeenCalledWith(
+    "",
+    "voice.call.default.v1",
+    "voice.call.desktopDefault",
+    { mode: "openai" },
+    { kind: "local" },
+  );
+  await act(async () => {
+    saveVoiceSettings({ ...loadVoiceSettings(), mode: "grok" });
+  });
+  expect(request).toHaveBeenLastCalledWith(
+    "",
+    "voice.call.default.v1",
+    "voice.call.desktopDefault",
+    { mode: "grok" },
+    { kind: "local" },
+  );
+  expect(state.start).not.toHaveBeenCalled();
 });
 it("keeps the same audio owner mounted while workspace/project props change", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

@@ -27,9 +27,16 @@ test("keeps the latest visible until the reader scrolls up", async ({ page }) =>
   await expect.poll(distanceFromBottom).toBeLessThanOrEqual(1);
   await expect(paused).toHaveCount(0);
 
+  // A floating composer already reserves more space than the jump button.
+  // Losing that space can remove the scrollbar and toggle the button every frame.
+  const heightAtEnd = await scroller.evaluate((el) => {
+    el.style.setProperty("--transcript-dock-clearance", "168px");
+    return el.scrollHeight;
+  });
   await scroller.hover();
   await page.mouse.wheel(0, -240);
   await expect(paused).toHaveCount(1);
+  expect(await scroller.evaluate((el) => el.scrollHeight)).toBeGreaterThan(heightAtEnd);
   await expect.poll(distanceFromBottom).toBeGreaterThan(100);
 });
 

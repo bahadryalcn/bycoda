@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.71]
+
+### Added
+
+- Expand the chat composer to edit long drafts with Markdown formatting, undo and redo while a turn is running or idle. Escape restores the compact composer without stopping the turn.
+
+### Changed
+
+- Keep the desktop voice provider preference in sync with the local Host for phone calls.
+- Refine live backgrounds and the layout of sent messages and attachments.
+- Show coverage alongside measured Bykit usage totals.
+
 ## [0.7.70]
 
 ### Added

@@ -2,23 +2,31 @@ import type { LiveBackgroundPalette, LiveBackgroundScene } from "./types";
 import { themePalette } from "../../../../shared/theme/palette";
 
 /**
- * Woven ribbons drift through the lower pane. Each ribbon is made of fine
- * warp threads with weft crossing them, and it turns slowly over its length
- * so the cloth shows depth and a satin sheen. The resting artwork is painted
- * once into an offscreen layer. While the AI replies, a small light shuttle
- * travels along the front ribbon and stitches a glowing weft through it. The
- * clock is integrated from presence, so pausing never makes the shuttle jump.
+ * Woven satin ribbons drift across the pane. Each ribbon is made of fine warp
+ * threads with weft crossing them, turning smoothly along an aspect-invariant
+ * coordinate so waves, twist pitch and ribbon thickness keep 1:1 proportions
+ * from square tiles to ultrawide chat panes. On wide panes the cloth opens
+ * richly along the left and right flanks while settling calmly behind the
+ * central reading column. Resting artwork is painted once into an offscreen
+ * layer; while the AI replies, glowing light shuttles glide along the ribbons
+ * and stitch luminous weft through them. The clock is integrated from
+ * presence, so pausing never makes the shuttles jump.
  */
 
 type Rgb = readonly [number, number, number];
 
 type Ribbon = {
-  /** Vertical centre and two gentle waves, as fractions of the pane height. */
+  /** Vertical baseline as a fraction of pane height (compact/square framing). */
   y: number;
+  /** Wide-pane vertical shift in the central reading column (fraction of height). */
+  wideCenterDip: number;
+  /** Wide-pane vertical lift on the left/right flanks (fraction of height). */
+  wideFlankLift: number;
+  /** Gentle waves in isotropic unit space: [amplitude in unit, cycles per unit, phase]. */
   waves: readonly (readonly [amplitude: number, frequency: number, offset: number])[];
-  /** Half-width relative to the pane height. */
+  /** Half-width as a fraction of the isotropic unit min(width, height). */
   width: number;
-  /** Twist angle at the left edge and its change across the pane. */
+  /** Twist angle at horizontal center (u = 0) and radians of twist per unit u. */
   twist: number;
   turn: number;
   alpha: number;
@@ -26,48 +34,69 @@ type Ribbon = {
 };
 
 const RIBBONS: readonly Ribbon[] = [
-  // A far ribbon crosses behind the front one, so the pair reads as woven.
+  // Upper-back veil ribbon: arches across the upper third and lifts into the flanks.
   {
-    y: 0.71,
+    y: 0.34,
+    wideCenterDip: 0.05,
+    wideFlankLift: -0.06,
     waves: [
-      [-0.085, 0.62, 2.6],
-      [0.02, 1.7, 0.4],
+      [0.085, 0.52, 2.3],
+      [0.022, 1.18, 0.9],
     ],
-    width: 0.07,
-    twist: 2.2,
-    turn: -4.1,
-    alpha: 0.5,
-    accentEvery: 0,
+    width: 0.068,
+    twist: 1.9,
+    turn: -3.2,
+    alpha: 0.58,
+    accentEvery: 14,
   },
+  // Lower-counter ribbon: weaves in counter-phase through the lower half.
   {
-    y: 0.73,
+    y: 0.66,
+    wideCenterDip: 0.08,
+    wideFlankLift: -0.05,
     waves: [
-      [0.095, 0.75, 0.9],
-      [0.022, 1.6, 2.0],
+      [-0.092, 0.58, 0.9],
+      [0.024, 1.25, 2.1],
     ],
-    width: 0.12,
-    twist: 0.62,
-    turn: 5.3,
+    width: 0.082,
+    twist: 2.35,
+    turn: -3.8,
+    alpha: 0.72,
+    accentEvery: 11,
+  },
+  // Front hero satin ribbon: braids across the middle with woven accent stripes.
+  {
+    y: 0.51,
+    wideCenterDip: 0.09,
+    wideFlankLift: -0.06,
+    waves: [
+      [0.105, 0.62, 0.2],
+      [0.024, 1.32, 2.25],
+    ],
+    width: 0.112,
+    twist: 0.55,
+    turn: 4.2,
     alpha: 1,
-    accentEvery: 9,
+    accentEvery: 7,
   },
 ];
 const FRONT = RIBBONS.length - 1;
 
 type Shuttle = { ribbon: number; start: number; rate: number; sway: number; level: number };
 
-/** The front shuttle rests left of the reading column; a quieter one rests at the right. */
+/** Shuttles rest in balanced left and right flank positions with trails inside the frame. */
 const SHUTTLES: readonly Shuttle[] = [
-  { ribbon: 0, start: 0.86, rate: -0.03, sway: 2.1, level: 0.6 },
-  { ribbon: FRONT, start: 0.17, rate: 0.042, sway: 2.6, level: 1 },
+  { ribbon: 0, start: 0.73, rate: -0.048, sway: 2.2, level: 0.8 },
+  { ribbon: 1, start: 0.81, rate: 0.042, sway: 2.0, level: 0.7 },
+  { ribbon: FRONT, start: 0.27, rate: 0.055, sway: 2.5, level: 1 },
 ];
 
-/** Thread counts: detailed when cached, lighter when drawn directly every frame. */
-const RICH = { warp: 30, samples: 360, weftStep: 2 };
-const DIRECT = { warp: 10, samples: 56, weftStep: 1 };
+/** Fixed thread counts when drawn directly every frame (strictly bounded work). */
+const DIRECT = { warp: 8, samples: 48, weftStep: 1 };
 const BINS = 8;
 const TRAIL = 48;
 const MAX_CACHE_PIXELS = 4_200_000;
+const CENTER_BELL_SPREAD = 0.28;
 
 function readRgb(color: string): Rgb | null {
   if (typeof document === "undefined") return null;
@@ -124,6 +153,9 @@ function createGlow(rgb: Rgb): HTMLCanvasElement | null {
 export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBackgroundScene {
   let width = 0;
   let height = 0;
+  let unit = 0;
+  let wideFactor = 0;
+  let spanRatio = 1;
   let phase = 0;
   let cache: HTMLCanvasElement | null = null;
   let cacheKey = "";
@@ -139,33 +171,46 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
   let ftheta = 0;
   let fcos = 1;
   let fsin = 0;
+  let fBell = 0;
   let px = 0;
   let py = 0;
 
   /** Centre, normal and twist of a ribbon at s ∈ [0, 1] across the pane. */
   const frame = (ribbon: Ribbon, s: number) => {
-    let y = ribbon.y;
-    let slope = 0;
-    for (const [amplitude, frequency, offset] of ribbon.waves) {
-      const angle = Math.PI * 2 * frequency * s + offset;
-      y += amplitude * Math.sin(angle);
-      slope += amplitude * Math.PI * 2 * frequency * Math.cos(angle);
-    }
-    const dx = width * 1.16;
-    const dy = height * slope;
-    const length = Math.hypot(dx, dy) || 1;
+    const spanX = width * 1.16;
     fx = width * (-0.08 + 1.16 * s);
-    fy = height * y;
+    const u = (fx - width * 0.5) / unit;
+    const h = -1.16 + 2.32 * s;
+    fBell = Math.exp(-(h * h) / CENTER_BELL_SPREAD);
+    const dBellDs = fBell * ((-2 * h) / CENTER_BELL_SPREAD) * 2.32;
+
+    let waveY = 0;
+    let dWaveDu = 0;
+    for (const [amplitude, frequency, offset] of ribbon.waves) {
+      const k = Math.PI * 2 * frequency;
+      const angle = k * u + offset;
+      waveY += amplitude * Math.sin(angle);
+      dWaveDu += amplitude * k * Math.cos(angle);
+    }
+
+    const deltaShift = ribbon.wideCenterDip - ribbon.wideFlankLift;
+    const shift = wideFactor * (ribbon.wideFlankLift + deltaShift * fBell);
+    const dShiftDs = wideFactor * deltaShift * dBellDs;
+
+    fy = height * (ribbon.y + shift) + unit * waveY;
+    const dy = height * dShiftDs + spanX * dWaveDu;
+    const length = Math.hypot(spanX, dy) || 1;
     fnx = -dy / length;
-    fny = dx / length;
-    ftheta = ribbon.twist + ribbon.turn * s;
+    fny = spanX / length;
+    ftheta = ribbon.twist + ribbon.turn * u;
     fcos = Math.cos(ftheta);
     fsin = Math.sin(ftheta);
   };
 
   /** Position of thread offset k ∈ [-1, 1] across the ribbon at the current frame. */
   const across = (ribbon: Ribbon, k: number) => {
-    const half = height * ribbon.width;
+    const widthMod = 1 + wideFactor * (0.12 - 0.24 * fBell);
+    const half = unit * ribbon.width * widthMod;
     px = fx + fnx * half * k * fcos;
     py = fy + fny * half * k * fcos - half * k * fsin * 0.42;
   };
@@ -178,13 +223,24 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
   };
 
   const paintRibbon = (ctx: CanvasRenderingContext2D, ribbon: Ribbon, rich: boolean) => {
-    const { warp, samples, weftStep } = rich ? RICH : DIRECT;
+    let warp = DIRECT.warp;
+    let samples = DIRECT.samples;
+    let weftStep = DIRECT.weftStep;
+    if (rich) {
+      warp = Math.max(14, Math.min(32, Math.round(unit / 18)));
+      samples = Math.max(140, Math.min(440, Math.round(240 * spanRatio)));
+      const targetWefts = Math.max(
+        34,
+        Math.min(220, Math.round((width * 1.16) / Math.max(3.4, unit / 95))),
+      );
+      weftStep = Math.max(1, Math.round(samples / targetWefts));
+    }
     const edgeFade = (s: number) => Math.min(1, s / 0.06, (1 - s) / 0.06);
 
     // Warp threads run along the ribbon; segments are grouped into alpha bins.
     ctx.strokeStyle = palette.content;
-    ctx.lineWidth = rich ? 0.7 : 0.8;
-    const peak = 0.6 * ribbon.alpha;
+    ctx.lineWidth = rich ? Math.max(0.45, Math.min(1.05, (unit / 900) * 0.85)) : 0.8;
+    const peak = 0.62 * ribbon.alpha;
     for (let bin = 1; bin <= BINS; bin++) {
       ctx.beginPath();
       let any = false;
@@ -195,7 +251,8 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
         for (let step = 0; step < samples; step++) {
           const s = (step + 0.5) / samples;
           frame(ribbon, s);
-          const alpha = Math.min(1, facing(k) * selvedge * edgeFade(s));
+          const flankMod = 1 + wideFactor * (0.12 - 0.46 * fBell);
+          const alpha = Math.min(1, facing(k) * selvedge * edgeFade(s) * flankMod);
           if (Math.max(1, Math.round(alpha * BINS)) !== bin || alpha < 0.02) {
             open = false;
             continue;
@@ -218,10 +275,11 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
     }
 
     // Weft threads cross the ribbon; a few carry the accent as a woven stripe.
-    for (const accent of [false, true]) {
+    for (let pass = 0; pass < 2; pass++) {
+      const accent = pass === 1;
       if (accent && !ribbon.accentEvery) continue;
       ctx.strokeStyle = accent ? palette.accent : palette.content;
-      const weftPeak = (accent ? 0.7 : 0.3) * ribbon.alpha;
+      const weftPeak = (accent ? 0.74 : 0.32) * ribbon.alpha;
       for (let bin = 1; bin <= BINS; bin++) {
         ctx.beginPath();
         let any = false;
@@ -231,7 +289,8 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
           const s = step / samples;
           frame(ribbon, s);
           const alternate = index % 2 === 0 ? 1 : 0.6;
-          const alpha = Math.min(1, facing(0) * alternate * edgeFade(s));
+          const flankMod = 1 + wideFactor * (0.12 - 0.46 * fBell);
+          const alpha = Math.min(1, facing(0) * alternate * edgeFade(s) * flankMod);
           if (Math.max(1, Math.round(alpha * BINS)) !== bin || alpha < 0.02) continue;
           across(ribbon, -1);
           ctx.moveTo(px, py);
@@ -251,19 +310,31 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     if (rich && accentRgb) {
-      // Low accent light pools beneath the cloth.
-      const front = RIBBONS[FRONT]!;
-      ctx.save();
-      ctx.translate(width / 2, height * front.y);
-      ctx.scale(Math.max(1.4, (width / Math.max(1, height)) * 1.05), 0.42);
-      const radius = height * 0.8;
-      const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
-      halo.addColorStop(0, rgba(accentRgb, 0.13));
-      halo.addColorStop(0.45, rgba(accentRgb, 0.05));
-      halo.addColorStop(1, rgba(accentRgb, 0));
-      ctx.fillStyle = halo;
-      ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
-      ctx.restore();
+      const dark = contentRgb != null && relativeLuminance(contentRgb) > 0.4;
+      const haloPeak = dark ? 0.15 : 0.1;
+      const drawHalo = (cx: number, cy: number, rx: number, ry: number, strength: number) => {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.scale(rx, ry);
+        const halo = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+        halo.addColorStop(0, rgba(accentRgb!, haloPeak * strength));
+        halo.addColorStop(0.45, rgba(accentRgb!, haloPeak * 0.38 * strength));
+        halo.addColorStop(1, rgba(accentRgb!, 0));
+        ctx.fillStyle = halo;
+        ctx.fillRect(-1, -1, 2, 2);
+        ctx.restore();
+      };
+      if (wideFactor > 0.05) {
+        // Soft accent pools frame the left and right flanks in wide chat panes.
+        const flankR = unit * 0.56;
+        const flankLevel = 0.85 + 0.15 * wideFactor;
+        drawHalo(width * 0.14, height * 0.48, flankR * 1.1, flankR * 0.85, flankLevel);
+        drawHalo(width * 0.86, height * 0.5, flankR * 1.1, flankR * 0.85, flankLevel);
+        drawHalo(width * 0.5, height * 0.62, width * 0.34, unit * 0.32, 0.3);
+      } else {
+        // Balanced central pool behind the braided ribbons in tiles and narrow panes.
+        drawHalo(width * 0.5, height * 0.52, unit * 0.62, unit * 0.54, 0.95);
+      }
     }
     for (const ribbon of RIBBONS) paintRibbon(ctx, ribbon, rich);
   };
@@ -296,14 +367,15 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
 
   /**
    * Where a shuttle is at a given clock value: along its ribbon and across its
-   * weave. Both shuttles wrap beyond the pane's edges, never inside it.
+   * weave. Shuttles wrap beyond the pane's edges, never inside it, and travel
+   * at a constant 1:1 speed in isotropic units so stitches never stretch.
    */
   const shuttleAt = (shuttle: Shuttle, clock: number) => {
-    const travel = (((shuttle.start + clock * shuttle.rate) % 1) + 1) % 1;
-    const s = 0.02 + travel * 0.98;
+    const effRate = shuttle.rate / spanRatio;
+    const s = (((shuttle.start + clock * effRate) % 1) + 1) % 1;
     const ribbon = RIBBONS[shuttle.ribbon]!;
     frame(ribbon, s);
-    across(ribbon, Math.sin(clock * shuttle.sway + shuttle.start * 9) * 0.92);
+    across(ribbon, Math.sin(clock * shuttle.sway + shuttle.start * 9) * 0.9);
     return s;
   };
 
@@ -314,6 +386,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
     level: number,
     scale: number,
     glow: HTMLCanvasElement | null,
+    additive: boolean,
   ) => {
     const groups = 6;
     const per = TRAIL / groups;
@@ -324,7 +397,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
     let lastY = py;
     for (let group = 0; group < groups; group++) {
       ctx.globalAlpha = level * (1 - group / groups) ** 1.4;
-      ctx.lineWidth = (2 - group * 0.22) * scale;
+      ctx.lineWidth = Math.max(0.55, (2 - group * 0.22) * scale);
       ctx.beginPath();
       ctx.moveTo(lastX, lastY);
       for (let point = 1; point <= per; point++) {
@@ -337,14 +410,14 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
       lastY = py;
       ctx.stroke();
     }
-    const size = 110 * scale;
+    const size = 104 * scale;
     if (glow) {
-      ctx.globalAlpha = level * 0.85;
+      ctx.globalAlpha = level * (additive ? 0.85 : 0.62);
       ctx.drawImage(glow, headX - size / 2, headY - size / 2, size, size);
     }
     ctx.globalAlpha = Math.min(1, level * 1.15);
     ctx.beginPath();
-    ctx.arc(headX, headY, 2.6 * scale, 0, Math.PI * 2);
+    ctx.arc(headX, headY, Math.max(1.3, 2.7 * scale), 0, Math.PI * 2);
     ctx.fill();
   };
 
@@ -352,12 +425,16 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
     resize(nextWidth, nextHeight) {
       width = Math.max(0, nextWidth);
       height = Math.max(0, nextHeight);
+      unit = Math.min(width, height);
+      const aspect = height > 0 ? width / height : 1;
+      wideFactor = Math.max(0, Math.min(1, (aspect - 1.1) / 0.55));
+      spanRatio = unit > 0 ? Math.max(1, width / unit) : 1;
       cacheKey = "";
     },
 
     draw(ctx, _time, delta, signal) {
       ctx.clearRect(0, 0, width, height);
-      if (width <= 0 || height <= 0) return;
+      if (width <= 0 || height <= 0 || unit <= 0) return;
 
       const presence = Math.max(0, Math.min(1, signal.presence));
       const energy = Math.max(0, Math.min(1, signal.energy ?? 0));
@@ -368,7 +445,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
       if (layer) ctx.drawImage(layer, 0, 0, width, height);
       else paintStatic(ctx, false);
       const glow = layer ? accentGlow : null;
-      const scale = Math.max(0.6, Math.min(width, height * 1.6) / 1000);
+      const scale = Math.max(0.32, Math.min(1.45, unit / 650));
       const additive = layer !== null && contentRgb != null && relativeLuminance(contentRgb) > 0.4;
       const ink = accentReadable ? palette.accent : palette.content;
 
@@ -378,7 +455,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
       ctx.strokeStyle = ink;
       ctx.fillStyle = ink;
       for (const shuttle of SHUTTLES) {
-        paintShuttle(ctx, shuttle, (0.3 + presence * 0.62) * shuttle.level, scale, glow);
+        paintShuttle(ctx, shuttle, (0.3 + presence * 0.62) * shuttle.level, scale, glow, additive);
       }
       if (additive) ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = 1;

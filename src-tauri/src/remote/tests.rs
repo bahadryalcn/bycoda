@@ -1370,6 +1370,7 @@ fn voice_rpc_methods_are_bounded_and_model_loading_has_time_to_finish() {
         "voice.local.speechNext",
         "voice.local.speechCancel",
         "voice.realtime.secret",
+        "voice.call.desktopDefault",
         "voice.tools.list",
         "voice.tools.call",
         "voice.cloud.status",

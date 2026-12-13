@@ -19,6 +19,7 @@ const lease = z.strictObject({ lease: id });
 
 /** Host capability: the phone call's Grok Voice / OpenAI Realtime runs on this computer. */
 export const VOICE_REALTIME_RELAY_CAPABILITY = "voice.realtime.relay.v1";
+export const VOICE_CALL_DEFAULT_CAPABILITY = "voice.call.default.v1";
 /**
  * Host capability: the relay takes spoken barge-in (`duplex`, `playedMs`), typed turns
  * (`voice.realtime.text`) and renews the provider session transparently near its time cap.

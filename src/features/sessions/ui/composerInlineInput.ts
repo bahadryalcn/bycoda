@@ -1,4 +1,11 @@
-import { defaultKeymap, history, historyKeymap, isolateHistory, redo } from "@codemirror/commands";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  isolateHistory,
+  redo,
+  undo,
+} from "@codemirror/commands";
 import {
   Annotation,
   Compartment,
@@ -47,6 +54,29 @@ export function markComposerInlinePreview(
 
 export function composerInputFocused(field: HTMLTextAreaElement) {
   return field.ownerDocument.activeElement === field || editors.get(field)?.hasFocus === true;
+}
+
+export function editComposerInline(
+  field: HTMLTextAreaElement,
+  edit:
+    | "undo"
+    | "redo"
+    | { from: number; to: number; insert: string; anchor: number; head: number },
+) {
+  const view = editors.get(field);
+  if (!view) return false;
+  if (edit === "undo") undo(view);
+  else if (edit === "redo") redo(view);
+  else {
+    view.dispatch({
+      changes: { from: edit.from, to: edit.to, insert: edit.insert },
+      selection: EditorSelection.single(edit.anchor, edit.head),
+      annotations: isolateHistory.of("full"),
+      scrollIntoView: true,
+      userEvent: "input.format",
+    });
+  }
+  return true;
 }
 
 type FieldSettings = {

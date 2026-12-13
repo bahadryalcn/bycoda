@@ -48,6 +48,70 @@ const scroller = (page: Page) => page.locator(".agent-transcript");
 const reading = (page: Page) => page.locator("[data-composer][data-composer-reading]");
 const field = (page: Page) => page.locator("[data-composer] textarea");
 
+for (const width of [1280, 800, 320]) {
+  test(`expanded composer formats the same draft and Escape never stops a running turn at ${width}px`, async ({
+    page,
+  }) => {
+    for (const light of [false, true]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(url({ draft: "short" }, light));
+      const draft = field(page);
+      const workspace = page.locator("[data-composer-workspace]");
+      const expand = workspace.getByRole("button", { name: "Expand", exact: true });
+      const id = `${width}-${light ? "light" : "dark"}`;
+      await expect(draft).toHaveValue("Summarise the failing tests");
+      await capture(page, `compact-${id}`);
+      await expand.click();
+      await draft.selectText();
+      await expect.poll(() => draft.evaluate((el) => el.clientHeight)).toBeGreaterThan(300);
+      await page.getByRole("button", { name: "Bold", exact: true }).click();
+      await expect(draft).toHaveValue("**Summarise the failing tests**");
+      const toolbar = page.getByRole("group", { name: "Markdown formatting" });
+      await toolbar.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect(draft).toHaveValue("Summarise the failing tests");
+      await toolbar.getByRole("button", { name: "Redo", exact: true }).click();
+      await expect(draft).toHaveValue("**Summarise the failing tests**");
+      await draft.press("Control+End");
+      await draft.press("Enter");
+      await page.keyboard.insertText("Include the command and relevant logs.");
+      await stream(page, 1);
+      await expect(workspace.getByRole("button", { name: "Collapse", exact: true })).toBeVisible();
+      await capture(page, `expanded-${id}`);
+      await expect(page.locator("[data-composer-box]")).toBeInViewport({ ratio: 0.99 });
+      await draft.press("Escape");
+      await expect(expand).toBeVisible();
+      await expect(draft).toHaveValue(
+        "**Summarise the failing tests**\nInclude the command and relevant logs.",
+      );
+      expect(await fixtureEvents(page)).toMatchObject({ sends: 0, stops: 0 });
+      await expand.click();
+      await finish(page);
+      await draft.press("Control+Enter");
+      await expect.poll(async () => (await fixtureEvents(page)).sends).toBe(1);
+    }
+  });
+}
+
+test("expanded composer keeps inline attachments through formatting and collapse", async ({
+  page,
+}) => {
+  await page.goto(url({ clipboardRoundTrip: "" }));
+  const input = page.locator("[data-composer-inline-input]");
+  await expect(input).toBeVisible();
+  const original = await field(page).inputValue();
+  await page
+    .locator("[data-composer-workspace]")
+    .getByRole("button", { name: "Expand", exact: true })
+    .click();
+  await input.press("Control+Home");
+  await page.getByRole("button", { name: "Heading", exact: true }).click();
+  await expect(field(page)).toHaveValue(`# ${original}`);
+  await input.press("Escape");
+  await expect(page.locator("[data-composer-expanded]")).toHaveCount(0);
+  await expect(input).toBeVisible();
+  await expect(field(page)).toHaveValue(`# ${original}`);
+});
+
 test("the composer primary action resumes an owner-stopped turn", async ({ page }) => {
   const composer = page.locator("[data-composer]");
   const resume = composer.getByRole("button", { name: "Resume", exact: true });

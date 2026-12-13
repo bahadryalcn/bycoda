@@ -8,9 +8,17 @@ const CELL_HEIGHT = 1.3;
 /** Same cap the host canvas uses for its backing store. */
 const MAX_PIXEL_RATIO = 1.5;
 /** The figure fills this share of the pane height, but glyphs never shrink below the minimum:
- * a very narrow pane crops the figure instead of making it unreadable. */
+ * a very narrow pane crops the figure instead of making it unreadable. Compact square/card
+ * thumbnails (where both dimensions are small) fit the full figure cleanly instead of cropping. */
 const MASK_HEIGHT_SHARE = 0.78;
 const MIN_MASK_FONT = 6;
+const COMPACT_MAX_DIM = 240;
+const COMPACT_FIT_SHARE = 0.92;
+const COMPACT_MIN_FONT = 1.6;
+const COMPACT_LAYER_RATIO = 2;
+/** Isotropic outer telemetry arcs placed across wide chat pane flanks. */
+const FLANK_ARC_START = 1.26;
+const FLANK_ARC_STEP = 0.44;
 /** The scene sits behind the conversation, so its layers are blitted well below full strength. */
 const BACKGROUND_ALPHA = 0.6;
 const MASK_ALPHA = 0.9;
@@ -72,6 +80,7 @@ type Layers = {
 };
 type Layout = {
   fontSize: number;
+  compact: boolean;
   /** Figure rectangle and the pulsing lens patch inside it, in CSS pixels. */
   maskX: number;
   maskY: number;
@@ -302,7 +311,8 @@ function paintBatches(
   palette: LiveBackgroundPalette,
   accent = palette.accent,
 ) {
-  ctx.font = `${fontSize}px ${palette.monoFont}`;
+  ctx.font =
+    fontSize < 3.5 ? `700 ${fontSize}px ${palette.monoFont}` : `${fontSize}px ${palette.monoFont}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   batches.forEach((batch, index) => {
@@ -340,9 +350,13 @@ function addFigureGlyph(
 
 function createLayout(width: number, height: number): Layout | null {
   if (width < 2 || height < 2) return null;
+  const compact = Math.max(width, height) <= COMPACT_MAX_DIM;
+  const minFont = compact ? COMPACT_MIN_FONT : MIN_MASK_FONT;
+  const heightShare = compact ? COMPACT_FIT_SHARE : MASK_HEIGHT_SHARE;
+  const widthShare = compact ? COMPACT_FIT_SHARE : 1;
   const fontSize = Math.max(
-    MIN_MASK_FONT,
-    Math.min((height * MASK_HEIGHT_SHARE) / GRID_HEIGHT, width / GRID_WIDTH),
+    minFont,
+    Math.min((height * heightShare) / GRID_HEIGHT, (width * widthShare) / GRID_WIDTH),
   );
   const maskWidth = GRID_WIDTH * fontSize;
   const maskHeight = GRID_HEIGHT * fontSize;
@@ -351,6 +365,7 @@ function createLayout(width: number, height: number): Layout | null {
   const box = MOUTH_BOX;
   return {
     fontSize,
+    compact,
     maskX,
     maskY,
     maskWidth,
@@ -417,11 +432,18 @@ export function createAsciiMaskScene(
       const lastCol = Math.ceil((width - maskX) / cellWidth);
       const firstRow = Math.floor(-maskY / cellHeight);
       const lastRow = Math.ceil((height - maskY) / cellHeight);
+      const halfU = (width / (2 * fontSize)) * EM;
+      const halfV = (height / (2 * fontSize)) * EM;
+      const wideFlanks = !layout.compact && width > layout.maskWidth * 1.15;
+      const flankReach = Math.max(0.35, halfU - 0.92);
+      const marginRailU = halfU - 0.16;
       for (let row = firstRow; row < lastRow; row++) {
         const v = worldY(row);
+        const av = Math.abs(v);
         const y = maskY + (row + 0.5) * cellHeight;
         for (let col = firstCol; col < lastCol; col++) {
           const u = worldX(col);
+          const au = Math.abs(u);
           const x = maskX + (col + 0.5) * cellWidth;
           const inGrid = col >= 0 && col < COLS && row >= 0 && row < ROWS;
           const index = row * COLS + col;
@@ -436,11 +458,90 @@ export function createAsciiMaskScene(
             behind = 1 - cover;
             halo = figure.halo[index]!;
           }
-          // The room around the core: its light blooms outward and fades long before the pane
-          // edges. The room only uses the faintest marks, so every denser glyph is the machine.
+          // On wide chat panes, extend calm isotropic ASCII telemetry across both flanks outside
+          // the reading column so the left and right margins carry clear visual structure.
+          if (wideFlanks && au > 0.96) {
+            const flankNorm = clamp01((au - 0.92) / flankReach);
+            const outerSoft = 1 - 0.32 * smoothstep(0.86, 1, flankNorm);
+            // Equatorial horizon telemetry rail connecting the core to both sides of the pane.
+            if (v >= 0 && v < ROW_H && au < halfU * 0.95) {
+              const symCol = Math.abs(col * 2 - (COLS - 1)) >> 1;
+              const major = symCol % 8 === 0;
+              const char = major ? "+" : symCol % 2 === 0 ? "-" : ".";
+              const isAccent = major && symCol % 16 === 0;
+              addGlyph(batches, isAccent, (major ? 0.5 : 0.34) * outerSoft * behind, char, x, y);
+              continue;
+            }
+            // Outer-margin vertical calibration ticks framing the left and right pane edges.
+            if (halfU > 1.38 && Math.abs(au - marginRailU) < COL_W * 0.55 && av < halfV * 0.84) {
+              const symRow = Math.abs(row * 2 - (ROWS - 1)) >> 1;
+              const vertFade = smoothstep(halfV * 0.84, halfV * 0.32, av);
+              if (symRow % 2 === 0) {
+                const major = symRow % 4 === 0;
+                const isAccent = major && symRow % 8 === 0;
+                addGlyph(
+                  batches,
+                  isAccent,
+                  (major ? 0.48 : 0.34) * vertFade * behind,
+                  major ? "-" : ":",
+                  x,
+                  y,
+                );
+                continue;
+              }
+            }
+            // Concentric isotropic orbital calibration arcs in the left and right flank sectors.
+            const r = Math.hypot(u, v);
+            if (r > 1.08 && av < au * 0.72) {
+              const band = Math.round((r - FLANK_ARC_START) / FLANK_ARC_STEP);
+              const arcR = FLANK_ARC_START + band * FLANK_ARC_STEP;
+              if (band >= 0 && arcR < halfU * 0.95) {
+                const arcDist = Math.abs(r - arcR) / Math.hypot((u / r) * COL_W, (v / r) * ROW_H);
+                if (arcDist < 0.52) {
+                  const theta = Math.atan2(v, u) / (2 * Math.PI) + 1;
+                  const dashes = 32 + band * 12;
+                  const dashPhase = (theta * dashes) % 1;
+                  if (dashPhase < 0.52) {
+                    const sectorFade = smoothstep(au * 0.72, au * 0.36, av);
+                    const distFade = Math.exp(-band * 0.22);
+                    const isData = noise(col, row) < 0.1;
+                    const ch = isData
+                      ? HEX[Math.floor(noise(row, col) * 16)]!
+                      : dashPhase < 0.16
+                        ? ":"
+                        : ".";
+                    addGlyph(
+                      batches,
+                      isData,
+                      (isData ? 0.56 : 0.42) * sectorFade * distFade * behind,
+                      ch,
+                      x,
+                      y,
+                    );
+                    continue;
+                  }
+                }
+              }
+            }
+          }
+          // The room around the core: its light blooms outward and, on wide panes, carries a soft
+          // atmospheric flank field out to the left and right edges using only the faintest marks.
           const spread = (u / 1.3) ** 2 + (v / 1.05) ** 2;
-          const light =
-            (0.2 * Math.exp(-1.4 * spread) + 0.22 * halo + (noise(col, row) - 0.5) * 0.06) * behind;
+          const jitter = (noise(col, row) - 0.5) * 0.06;
+          let light = (0.2 * Math.exp(-1.4 * spread) + 0.22 * halo + jitter) * behind;
+          if (wideFlanks && au > 0.84) {
+            const flankNorm = clamp01((au - 0.92) / flankReach);
+            const flankIn = smoothstep(0.84, 1.24, au);
+            const outerSoft = 1 - 0.32 * smoothstep(0.86, 1, flankNorm);
+            const vertical = Math.exp(-((v / Math.max(0.8, halfV * 0.95)) ** 2) * 0.85);
+            const horizon = Math.exp(-((v / 0.56) ** 2));
+            const strata = 0.5 + 0.5 * Math.cos(v * 9.5 + Math.sin(au * 2.1) * 0.45);
+            const flankLight =
+              (flankIn * outerSoft * (0.145 * horizon + 0.115 * vertical * (0.5 + 0.5 * strata)) +
+                jitter * 0.9) *
+              behind;
+            light = Math.max(light, flankLight);
+          }
           const level = Math.min(BACKGROUND_TOP, rampIndex(light, 0));
           if (level === 0) continue;
           addGlyph(batches, false, 0.1 + 0.9 * light, RAMP[level]!, x, y);
@@ -452,6 +553,7 @@ export function createAsciiMaskScene(
     // Alpha-only veil, removed from the backlight beneath the figure; carries no color of its own.
     const veil = surfaceLayer(width, height, ratio);
     if (veil.ctx) {
+      const pad = Math.min(0.5, cellWidth * 0.2);
       veil.ctx.fillStyle = palette.content;
       for (let row = 0; row < ROWS; row++) {
         for (let col = 0; col < COLS; col++) {
@@ -463,8 +565,8 @@ export function createAsciiMaskScene(
           veil.ctx.fillRect(
             maskX + col * cellWidth,
             maskY + row * cellHeight,
-            cellWidth + 0.5,
-            cellHeight + 0.5,
+            cellWidth + pad,
+            cellHeight + pad,
           );
         }
       }
@@ -533,12 +635,14 @@ export function createAsciiMaskScene(
       const key = steps * MOUTH_NAMES.length + MOUTH_NAMES.indexOf(mouth);
       if (key === painted && layers) return;
 
-      // The host's transform carries its (capped) pixel ratio: render layers at the same one.
+      // The host's transform carries its (capped) pixel ratio: render layers at the same one,
+      // supersampling compact thumbnails so miniature ASCII glyphs stay crisp at 1x DPR.
       const scale = ctx.getTransform?.().a;
-      const ratio = Math.min(
+      const baseRatio = Math.min(
         scale && Number.isFinite(scale) && scale > 0 ? scale : 1,
         MAX_PIXEL_RATIO,
       );
+      const ratio = layout.compact ? Math.max(baseRatio, COMPACT_LAYER_RATIO) : baseRatio;
       if (!layers || layers.ratio !== ratio) build(ratio);
       if (!layers) return;
 
