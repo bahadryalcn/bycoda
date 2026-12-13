@@ -12,6 +12,7 @@ import type { ModelSetting } from "../model/models";
 import type { HarnessId } from "../model/session";
 import { HarnessIcon } from "./HarnessIcon";
 import { ModelAccountLabel, ModelAccountNumber } from "./ModelAccountIdentity";
+import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import { HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
 import { CROSS_ADVISOR_KEY, decodeAdvisor } from "../../../shared/model/host-contracts/delegation";
 import {
@@ -66,13 +67,32 @@ export function delegationPickerOption(
     ? IMAGE_MODEL_INFO[option.value as ImageModelId]?.harness
     : delegationOptionHarness(setting, option.value);
   const provider = harness ? HARNESS_TITLE[harness] : undefined;
+  const name = option.modelLabel ?? delegationShortLabel(setting, option.value, t(option.label));
+  if (setting.id === CROSS_ADVISOR_KEY && option.modelLabel && option.accountNumber && provider) {
+    const accountId = option.followsChat
+      ? option.chatAccountId
+      : decodeAdvisor(option.exactValue ?? option.value)?.providerAccountId;
+    const account =
+      option.accountLabel ||
+      (accountId === DEFAULT_PROVIDER_ACCOUNT_ID ? t("Default account") : t("Account"));
+    const identity = `${option.accountNumber} · ${account}`;
+    return {
+      value: option.value,
+      label: `${name} · ${identity}`,
+      menuLabel: name,
+      group: `${provider} · ${identity}`,
+      icon: providerIcon(harness),
+      meta: <ModelAccountNumber account={option} />,
+      description: option.disabled ? t("Loading accounts…") : option.detail,
+      disabled: option.disabled === true,
+    };
+  }
   // An advisor model several accounts offer names its account, so the closed field tells them
   // apart. An unavailable choice keeps its full "Unavailable: …" label.
   const advisorLabel =
     setting.id === CROSS_ADVISOR_KEY && option.modelLabel
       ? delegationSelectChoice(setting, option, t).label
       : undefined;
-  const name = option.modelLabel ?? delegationShortLabel(setting, option.value, t(option.label));
   const label = advisorLabel ?? name;
   return {
     value: option.value,

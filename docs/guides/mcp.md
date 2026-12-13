@@ -6,6 +6,12 @@ server to import it into bycoda in one click; HTTP servers that require OAuth st
 away. Search filters both lists and stays intact during refresh. Refresh failures appear after the
 last loaded row and keep that result available with Retry.
 
+On the desktop, choose **Global** and **This computer**, then **Add ByShoot** to register
+the local `byshoot-cli mcp` command. If ByShoot is already listed, **Open ByShoot** shows
+its details. For a custom installation, use **Add server** with the JSON from ByShoot.
+The **Bycoda MCP Hub** button in ByShoot opens these settings. Capture permissions stay
+under your control in ByShoot.
+
 Choose **Add server** to register an HTTP (**URL**), local (**Command**) or **JSON** server directly
 in bycoda without editing individual agent files. For HTTP servers that do not support RFC 7591
 dynamic client registration, switch **OAuth client** to **Manual** to enter a pre-registered

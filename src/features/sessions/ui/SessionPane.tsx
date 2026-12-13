@@ -80,7 +80,11 @@ import { LinkedWorkItemUpdateNotice } from "../../inbox/ui/LinkedWorkItemUpdateN
 import { addLinkedActivity } from "./addLinkedActivity";
 import { orchestrationLocksUndo, useSessionReviewEligibility } from "./SessionReview";
 import { LatestTurnAccessory } from "./LatestTurnAccessory";
-import { latestTrailingChoices, sameLatestInlineChoices } from "../model/inlineChoiceOptions";
+import {
+  latestTrailingChoices,
+  sameLatestInlineChoices,
+  withoutQuestionEcho,
+} from "../model/inlineChoiceOptions";
 import { isProjectlessCwd } from "../model/recentSessions";
 import {
   modelCreditFailureId,
@@ -2047,7 +2051,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
       inboxCard={session.inboxCard}
       noteCard={session.noteCard}
       handoffCard={session.handoffCard}
-      inlineChoices={activeInlineChoices ?? undefined}
+      inlineChoices={
+        activeInlineChoices?.questions ? undefined : (activeInlineChoices ?? undefined)
+      }
       onInlineChoicesDismiss={dismissInlineChoices}
       question={session.pendingQuestion}
       questionOpen={!!session.pendingQuestion}
@@ -2540,16 +2546,19 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       approvalContext={approvalContext}
                       sessionId={session.id}
                       delegatedRunOwner={session.id}
-                      blocks={withWaitingSteers(
-                        projectedDraft || recoveryErrorId || interruptedBlockId
-                          ? liveBlocks.filter(
-                              (block) =>
-                                block.id !== recoveryErrorId &&
-                                block.id !== interruptedBlockId &&
-                                (!projectedDraft || block.id !== draftBlock?.id),
-                            )
-                          : liveBlocks,
-                        waitingSteers,
+                      blocks={withoutQuestionEcho(
+                        withWaitingSteers(
+                          projectedDraft || recoveryErrorId || interruptedBlockId
+                            ? liveBlocks.filter(
+                                (block) =>
+                                  block.id !== recoveryErrorId &&
+                                  block.id !== interruptedBlockId &&
+                                  (!projectedDraft || block.id !== draftBlock?.id),
+                              )
+                            : liveBlocks,
+                          waitingSteers,
+                        ),
+                        session.pendingQuestion,
                       )}
                       performanceTraceId={performanceTraceId}
                       historyLoading={session.historyLoading}

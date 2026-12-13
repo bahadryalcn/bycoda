@@ -54,6 +54,8 @@ import {
 export type SearchableSelectOption = {
   value: string;
   label: string;
+  /** Short row name when the group heading already gives the rest of the label. */
+  menuLabel?: string;
   keywords?: string;
   description?: string;
   disabled?: boolean;
@@ -310,6 +312,7 @@ const OptionRow = memo(function OptionRow({
       id={`${listId}-option-${index}`}
       type="button"
       role="option"
+      aria-label={option.menuLabel ? option.label : undefined}
       tabIndex={-1}
       aria-selected={selected}
       aria-disabled={option.disabled || undefined}
@@ -332,8 +335,8 @@ const OptionRow = memo(function OptionRow({
         label={
           <span style={option.labelStyle}>
             <MatchText
-              text={option.label}
-              positions={matchPositions(option.label, query)}
+              text={option.menuLabel ?? option.label}
+              positions={matchPositions(option.menuLabel ?? option.label, query)}
               active={query.trim().length > 0}
             />
           </span>

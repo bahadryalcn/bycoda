@@ -19,6 +19,42 @@ use config::write_json_config;
 #[cfg(test)]
 use config::{publish_config, publish_new_config, write_json_config_inner};
 
+/// Resolve only the standard local install. The handoff cannot supply executable paths.
+#[tauri::command]
+pub(crate) fn mcp_byshoot_cli(window: tauri::WebviewWindow) -> Option<PathBuf> {
+    if !crate::window::is_workspace_window(window.label()) {
+        return None;
+    }
+    #[cfg(target_os = "windows")]
+    let mut candidates = {
+        use tauri::Manager;
+        [
+            window.path().local_data_dir().ok(),
+            std::env::var_os("ProgramFiles").map(PathBuf::from),
+        ]
+        .into_iter()
+        .flatten()
+        .map(|base| base.join("ByShoot/byshoot-cli.exe"))
+    };
+    #[cfg(target_os = "macos")]
+    let mut candidates = [
+        Some(PathBuf::from("/Applications")),
+        dirs_home().map(|home| home.join("Applications")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|base| base.join("ByShoot.app/Contents/MacOS/byshoot-cli"));
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut candidates = [
+        Some(PathBuf::from("/usr/bin/byshoot-cli")),
+        Some(PathBuf::from("/usr/local/bin/byshoot-cli")),
+        dirs_home().map(|home| home.join(".local/bin/byshoot-cli")),
+    ]
+    .into_iter()
+    .flatten();
+    candidates.find(|path| path.is_absolute() && path.is_file())
+}
+
 fn claude_desktop_config(home: &Path) -> PathBuf {
     #[cfg(target_os = "macos")]
     {

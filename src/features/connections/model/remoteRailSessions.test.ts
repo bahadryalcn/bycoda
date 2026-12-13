@@ -143,16 +143,18 @@ it("labels an unopened session's question and approval apart", () => {
   expect(kinds).toEqual(["question", "approval"]);
 });
 
-it("leaves out sessions an open tab has loaded, archived ones and drafts", () => {
+it("leaves out open, archived and inactive draft sessions but keeps live drafts", () => {
   const sessions = [
     listed({ id: "open" }),
     listed({ id: "archived", archived: true }),
     listed({ id: "draft", draft: true }),
+    listed({ id: "working-draft", draft: true, status: "running" }),
+    listed({ id: "input-draft", draft: true, needsInput: true }),
     listed({ id: "unopened" }),
   ];
   expect(
     unopenedRemoteSessions(sessions, new Set(["open"])).map(({ session }) => session.id),
-  ).toEqual(["unopened"]);
+  ).toEqual(["working-draft", "input-draft", "unopened"]);
 });
 
 it("shows only running host sessions and ones waiting for input as working", () => {

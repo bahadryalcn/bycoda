@@ -4031,6 +4031,8 @@
   "Commit and pull request generation": "Commit and pull request generation",
   "Main model": "Main model",
   "Advisor": "Advisor",
+  "Using Fable as an advisor may cost extra credits.": "Using Fable as an advisor may cost extra credits.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.",
   "The advisor model is unavailable.": "The advisor model is unavailable.",
   "The advisor reached its rate limit.": "The advisor reached its rate limit.",
   "The advisor provider is busy.": "The advisor provider is busy.",

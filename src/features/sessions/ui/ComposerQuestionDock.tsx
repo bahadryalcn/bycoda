@@ -87,10 +87,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
           "bycoda-arc px-3 pt-2.5 pb-2.5",
         )}
       >
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <Text as="span" size="caption" tone="secondary" weight="medium">
-            {t("Choose an option")}
-          </Text>
+        <div className="flex justify-end">
           {onDismiss ? (
             <Button
               variant="ghost"
@@ -104,7 +101,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
             </Button>
           ) : null}
         </div>
-        <div className="max-h-[min(40vh,18rem)] overflow-y-auto" data-inline-prompt="">
+        <div className="max-h-[min(40vh,18rem)] overflow-y-auto">
           <QuestionFields
             key={inlineQuestion.id}
             question={inlineQuestion}
@@ -194,18 +191,17 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
             >
               {title}
             </Text>
-          ) : (
+          ) : question.options.length === 0 ? (
             <Text
               size="body"
               tone="neutral"
               weight="medium"
               leading="normal"
               className="[overflow-wrap:anywhere]"
-              aria-hidden={question.options.length > 0 ? true : undefined}
             >
               {question.prompt}
             </Text>
-          )}
+          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {total > 1 ? (
@@ -260,10 +256,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
 
       {question.options.length > 0 ? (
         <FieldGroup variant="bare" disabled={sending}>
-          <div
-            className="max-h-[min(40vh,18rem)] overflow-y-auto py-0.5"
-            data-inline-prompt={title ? undefined : ""}
-          >
+          <div className="max-h-[min(40vh,18rem)] overflow-y-auto py-0.5">
             <QuestionFields
               key={question.id}
               question={question}

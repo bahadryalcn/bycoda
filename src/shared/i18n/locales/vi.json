@@ -624,6 +624,8 @@
   "Failed": "Thất bại",
   "Automatic": "Tự động",
   "Advisor": "Cố vấn",
+  "Using Fable as an advisor may cost extra credits.": "Dùng Fable làm cố vấn có thể tốn thêm tín dụng.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "Fable yêu cầu tín dụng sử dụng trên tài khoản này. Hãy tắt cố vấn, chọn mô hình khác hoặc kiểm tra cài đặt bằng /model fable trong Claude Code.",
   "Claude default": "Mặc định của Claude",
   "Subagent model": "Mô hình subagent",
   "Subagent model policy": "Chính sách mô hình subagent",

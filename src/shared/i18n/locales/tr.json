@@ -3819,6 +3819,8 @@
   "Commit and pull request generation": "Commit ve pull request üretimi",
   "Main model": "Ana model",
   "Advisor": "Danışman",
+  "Using Fable as an advisor may cost extra credits.": "Fable’ı danışman olarak kullanmak ek kredi harcayabilir.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "Fable bu hesapta kullanım kredisi gerektiriyor. Danışmanı kapatın, başka bir model seçin veya Claude Code’da /model fable ile ayarları inceleyin.",
   "The advisor model is unavailable.": "Danışman modeli kullanılamıyor.",
   "The advisor reached its rate limit.": "Danışman istek sınırına ulaştı.",
   "The advisor provider is busy.": "Danışman sağlayıcısı yoğun.",

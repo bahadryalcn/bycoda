@@ -1,4 +1,6 @@
 import type { Block } from "./session";
+import { CUSTOM_OPTION_ID, type UserQuestion } from "../../../shared/model/userQuestion";
+export { CUSTOM_OPTION_ID };
 
 export type InlineChoiceOption = {
   /** Short badge label such as "1", "2", or "A". */
@@ -139,7 +141,100 @@ export type LatestInlineChoices = {
   blockId: string;
   sourceText: string;
   options: readonly InlineChoiceOption[];
+  questions?: InlineQuestionSet;
 };
+
+export type InlineQuestionSet = {
+  body: string;
+  groups: { prompt: string; options: InlineChoiceOption[] }[];
+};
+
+// Some providers finish ask_question by printing several independent lists.
+// Only consume complete question/list pairs at the end of a settled reply.
+export function inlineQuestionSet(last: ExtractedInlineChoices): InlineQuestionSet | undefined {
+  const groups: InlineQuestionSet["groups"] = [];
+  let current: ExtractedInlineChoices | null = last;
+  let body = last.body;
+  while (current && groups.length < 12) {
+    const start = current.body.lastIndexOf("\n") + 1;
+    const prompt = stripOuterEmphasis(current.body.slice(start));
+    if (!/[?？]$/.test(prompt)) break;
+    groups.unshift({ prompt, options: current.options });
+    body = current.body.slice(0, start).trimEnd();
+    const previous = body.lastIndexOf("\n") + 1;
+    if (stripOuterEmphasis(body.slice(previous)) === prompt)
+      body = body.slice(0, previous).trimEnd();
+    current = extractTrailingChoiceOptions(body);
+  }
+  return groups.length ? { body, groups } : undefined;
+}
+
+/** Repeated option numbers need their question number. Keep qualifying details in the draft. */
+export function inlineAnswerText(
+  { groups }: InlineQuestionSet,
+  picks: readonly (string | undefined)[],
+  custom: readonly string[] = [],
+): string {
+  const answers: string[] = [];
+  for (const [i, group] of groups.entries()) {
+    if (picks[i] === CUSTOM_OPTION_ID || !group.options.length) {
+      const value = custom[i]?.trim();
+      if (!value) return "";
+      answers.push(`${i + 1}) ${value}`);
+      continue;
+    }
+    const option = group.options.find((item) => item.index === picks[i]);
+    if (!option) return "";
+    const detail = option.description ? ` — ${option.description}` : "";
+    answers.push(`${i + 1}) [${option.index}] ${option.title}${detail}`);
+  }
+  return answers.join("\n");
+}
+
+// Display only. Keep the stored transcript intact and never cross a turn boundary.
+export function withoutQuestionEcho(
+  blocks: Block[],
+  pending?: { questions: readonly Pick<UserQuestion, "prompt" | "options">[] } | null,
+): Block[] {
+  if (!pending?.questions.length) return blocks;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]!;
+    if (block.role === "user" || block.role === "system" || block.role === "handoff") break;
+    if (block.role !== "assistant") continue;
+    if (
+      block.streaming ||
+      block.remoteContent ||
+      !block.text ||
+      /^(?:\s*)(?:```|~~~)/m.test(block.text)
+    )
+      break;
+    let body = block.text.trimEnd();
+    for (let j = pending.questions.length - 1; j >= 0; j--) {
+      const question = pending.questions[j]!;
+      const list = extractTrailingChoiceOptions(body);
+      const prefix = list?.body ?? body;
+      const start = prefix.lastIndexOf("\n") + 1;
+      if (stripOuterEmphasis(prefix.slice(start)) !== question.prompt.trim()) return blocks;
+      if (
+        list &&
+        (list.options.length !== question.options.length ||
+          list.options.some((item, k) => {
+            const option = question.options[k]!;
+            return (
+              item.title !== option.label.trim() ||
+              (item.description ?? "") !== (option.description?.trim() ?? "")
+            );
+          }))
+      )
+        return blocks;
+      body = prefix.slice(0, start).trimEnd();
+    }
+    const visible = blocks.slice();
+    visible[i] = { ...block, text: body };
+    return visible;
+  }
+  return blocks;
+}
 
 /**
  * Finds trailing bracketed choice options on the latest completed assistant block when no user
@@ -159,6 +254,7 @@ export function latestTrailingChoices(blocks: readonly Block[]): LatestInlineCho
       blockId: block.id,
       sourceText: block.text,
       options: choices.options,
+      questions: inlineQuestionSet(choices),
     };
   }
   return null;

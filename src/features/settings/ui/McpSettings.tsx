@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { t, useLocale } from "../../../shared/i18n";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { pathKey } from "../../../shared/lib/paths";
@@ -132,13 +133,27 @@ function discoveredLeadingIcon(entry: McpCatalogEntry): ReactNode {
   return <Server className="icon-sm" strokeWidth={1.5} />;
 }
 
-export function McpSettings({ cwd, recents = [] }: { cwd: string; recents?: RecentProject[] }) {
+export function McpSettings({
+  cwd,
+  recents = [],
+  byShootRequest,
+}: {
+  cwd: string;
+  recents?: RecentProject[];
+  byShootRequest?: number;
+}) {
   useLocale();
   const [view, setView] = useRetainedState<"global" | "project">("mcp:view", "global");
   const globalOnly = view === "global";
   const [selection, setSelection] = useState({ initialCwd: cwd, project: cwd });
   const project = selection.initialCwd === cwd ? selection.project : cwd;
   const [globalMachineId, setGlobalMachineId] = useRetainedState("mcp:machine", "");
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the retained target with an explicit local app handoff.
+  useEffect(() => {
+    if (byShootRequest === undefined) return;
+    setGlobalMachineId("");
+    setView("global");
+  }, [byShootRequest, setGlobalMachineId, setView]);
   const inventory = useRemoteMachines();
   const machines = inventory.machines.filter((machine) => !isLocalSyncMachine(machine));
   const source = parseRemotePath(project);
@@ -374,6 +389,41 @@ function McpConnections({
     );
 
   const managedAvailable = Boolean(hub.loading?.managedServers);
+  const byShoot = catalog.find((entry) =>
+    [
+      entry.name,
+      entry.hub?.name,
+      entry.hub?.managed?.name,
+      ...entry.configs.map((row) => row.name),
+    ].some((name) => name?.toLowerCase() === "byshoot"),
+  );
+  const localHub = globalOnly && !remote && isTauri();
+  const byShootBusy =
+    loading || hub.pending || hub.saving || !!hub.busy || !!busy || !!importingName;
+  const byShootUnavailable =
+    !byShoot &&
+    (!managedAvailable || !hub.manageServer || !!hub.error || !!error || hub.loading?.corrupt);
+
+  function openByShoot() {
+    if (!localHub || byShootBusy || byShootUnavailable) return;
+    if (byShoot) {
+      setAdded(null);
+      setSelected(byShoot);
+      return;
+    }
+    const manage = hub.manageServer;
+    if (!manage) return;
+    void run("byshoot", "add", async () => {
+      const command = await invoke<string | null>("mcp_byshoot_cli");
+      if (!command) throw new Error(`ByShoot · ${t("Not installed")}`);
+      await manage("user", { action: "add", name: "byshoot", config: { command, args: ["mcp"] } });
+      resetSearch();
+      selectServerTab("managed");
+      setSelected(null);
+      setAdded({ name: "byshoot", provider: "hub", scope: "user" });
+      await refresh(true, true);
+    });
+  }
   const managedCatalog = catalog.filter((entry) => isBycodaManagedEntry(entry, managedAvailable));
   const discoveredCatalog = catalog.filter(
     (entry) => !isBycodaManagedEntry(entry, managedAvailable),
@@ -638,6 +688,25 @@ function McpConnections({
           />
         </div>
         <div className={styles.filters}>
+          {localHub ? (
+            <Button
+              id="setting-mcp-byshoot"
+              data-setting-id="mcp-byshoot"
+              className={styles.byShoot}
+              variant="ghost"
+              size="sm"
+              loading={busy === "byshoot:add"}
+              disabled={byShootBusy || byShootUnavailable}
+              disabledReason={
+                byShootBusy
+                  ? t("Wait for the current operation to finish")
+                  : t("Server settings are unavailable on this computer.")
+              }
+              onClick={openByShoot}
+            >
+              {byShoot ? t("Open {p0}", { p0: "ByShoot" }) : t("Add {p0}", { p0: "ByShoot" })}
+            </Button>
+          ) : null}
           {warningItems.length > 0 ? (
             <WarningBadgeTooltip
               label={t("{p0} warnings", { p0: warningItems.length })}

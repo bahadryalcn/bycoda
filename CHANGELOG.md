@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.70]
+
+### Added
+
+- Usage now shows local Bykit activity and savings.
+
+### Fixed
+
+- Multiple questions in a reply can be answered together with choices or custom text. Repeated prompts are hidden while the matching form is open.
+- Active remote sessions remain visible when a draft exists. Advisor settings distinguish accounts and explain usage credit requirements.
+
 ## [0.7.69]
 
 ### Fixed

@@ -6,10 +6,15 @@ const HTTP_SUFFIX = /\s*\(HTTP(?:\/\d(?:\.\d)?)?\s+[45]\d{2}\)\s*$/i;
 const USAGE_LIMIT =
   /^(?:you['’]ve hit your (?:(?:weekly|usage) )?limit|(?:you(?:['’]ve| have) )?reached (?:your )?(?:usage|request|spend) limit|(?:weekly )?(?:usage|request|spend) limit (?:reached|exceeded))\b[\s.·:,-]*/i;
 const WEEKLY_LIMIT = /^(?:you['’]ve hit your )?weekly\b/i;
+const FABLE_ADVISOR_CREDITS =
+  /^(?:Claude Code exited unexpectedly(?: \(exit code \d+\))?:\s*)?(Fable(?: \d+(?:\.\d+)*)?) as the advisor bills to usage credits\b/i;
 const MODEL_USAGE_CREDITS = /^[\w][\w .+()/–-]{0,100} requires (?:extra )?usage credits(?:[.!]|$)/i;
 
 function readableMessage(summary: string, raw: string) {
   const clean = summary.replace(HTTP_SUFFIX, "").trim();
+  const advisor = FABLE_ADVISOR_CREDITS.exec(clean);
+  // Account setup, not an exhausted quota. Never schedule a reset or switch accounts.
+  if (advisor) return { advisorCredits: advisor[1], detail: raw };
   if (MODEL_USAGE_CREDITS.test(clean)) {
     return { usageLimit: true, modelCredits: true, summary: clean, detail: raw };
   }
@@ -30,6 +35,7 @@ export function sessionErrorPresentation(text: string): {
   detail?: string;
   usageLimit?: boolean;
   modelCredits?: boolean;
+  advisorCredits?: string;
   /** The provider named its weekly limit. */
   weekly?: boolean;
 } {

@@ -12,6 +12,10 @@ import { rememberRemoteProject } from "../../connections/public/remoteProjects";
 // External owner-token lifecycle has its own isolated browser coverage. Keep
 // these discovery/cache assertions scoped to provider MCP connections.
 vi.mock("./ExternalMcpAccess", () => ({ ExternalMcpAccess: () => null }));
+vi.mock("../../../platform/tauri/windowState", async (original) => ({
+  ...(await original<typeof import("../../../platform/tauri/windowState")>()),
+  subscribeWindowState: () => () => {},
+}));
 // The Host hub hook has its own tests (useMcpHub.test.ts); here it is a controllable stub.
 const hubMock = vi.hoisted(() => ({ hub: undefined as unknown as McpHub }));
 vi.mock("../hooks/useMcpHub", () => ({ useMcpHub: () => hubMock.hub }));
@@ -44,7 +48,7 @@ vi.mock("../model/mcpConfigTarget", async (importOriginal) => {
   };
 });
 vi.mock("@tauri-apps/api/core", () => ({
-  isTauri: () => false,
+  isTauri: () => desktop,
   convertFileSrc: (path: string) => path,
   invoke: (...args: unknown[]) => invoke(...args),
 }));
@@ -74,6 +78,7 @@ function makeHub(over: Partial<McpHub> = {}): McpHub {
 }
 
 let container: HTMLDivElement;
+let desktop = false;
 const addServerButton = () =>
   [...container.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === "Add server",
@@ -81,6 +86,7 @@ const addServerButton = () =>
 let root: Root;
 
 beforeEach(async () => {
+  desktop = false;
   resetRetainedState();
   clearMcpSettingsCache();
   hubMock.hub = makeHub();
@@ -302,6 +308,7 @@ it("keeps an unavailable remote project selected and permits choosing a local pr
 });
 
 it("uses the owning Host and project ID for Project, then discovers this computer in Global", async () => {
+  desktop = true;
   const cwd = "remote://fixture-host/work/remote-project";
   rememberRemoteProject("fixture-host", {
     id: "registered-project",
@@ -333,12 +340,15 @@ it("uses the owning Host and project ID for Project, then discovers this compute
   )!;
   await act(async () => global.click());
   expect(invoke).toHaveBeenCalledWith("mcp_discover", { cwd: "~", globalOnly: true });
+  const shortcut = () => container.querySelector('[data-setting-id="mcp-byshoot"]');
+  expect(shortcut()).not.toBeNull();
   const chooser = container.querySelector<HTMLButtonElement>('[aria-label^="Computer"]')!;
   await act(async () => chooser.click());
   const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
     (item) => item.textContent === "Office PC",
   )!;
   await act(async () => option.click());
+  expect(shortcut()).toBeNull();
   expect(machinesMock.request).toHaveBeenLastCalledWith(
     "saved-host",
     "mcp.config.call",
@@ -351,6 +361,9 @@ it("uses the owning Host and project ID for Project, then discovers this compute
     false,
     "fixture-host",
   );
+  await act(async () => root.render(createElement(McpSettings, { cwd, byShootRequest: 2 })));
+  expect(shortcut()).not.toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith("mcp_byshoot_cli");
 });
 
 async function selectProject(path: string) {
@@ -439,6 +452,73 @@ it("lists agent-discovered servers under Found in your agents and imports with o
   expect(importServer).toHaveBeenCalledWith("project", "linear");
   expect(signIn).toHaveBeenCalledWith("linear");
 });
+
+it.each(["new", "existing", "missing"] as const)(
+  "handles a %s local ByShoot integration",
+  async (state) => {
+    desktop = true;
+    const command = "C:\\Program Files\\ByShoot\\byshoot-cli.exe";
+    const manageServer = vi.fn(async () => ({
+      name: "byshoot",
+      revision: "r1",
+      config: { command },
+    }));
+    hubMock.hub = makeHub({
+      manageServer,
+      loading: {
+        policy: { version: 1, mode: "onDemand", direct: [] },
+        corrupt: false,
+        managedServers: true,
+        servers: state === "existing" ? ["ByShoot"] : [],
+        inventory:
+          state === "existing"
+            ? [
+                {
+                  name: "ByShoot",
+                  kind: "stdio",
+                  source: "claude",
+                  sources: ["claude"],
+                  aliases: [],
+                  signedIn: false,
+                },
+              ]
+            : [],
+      },
+    });
+    invoke.mockImplementation(async (name) =>
+      name === "mcp_byshoot_cli" ? (state === "missing" ? null : command) : [],
+    );
+    const button = () =>
+      container.querySelector<HTMLButtonElement>('[data-setting-id="mcp-byshoot"]');
+    await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
+    expect(button()).toBeNull();
+    await act(async () =>
+      root.render(createElement(McpSettings, { cwd: "/repo", byShootRequest: 1 })),
+    );
+    expect(button()?.textContent).toBe(state === "existing" ? "Open ByShoot" : "Add ByShoot");
+    expect(button()?.id).toBe("setting-mcp-byshoot");
+    expect(manageServer).not.toHaveBeenCalled();
+    await act(async () => {
+      button()!.click();
+      button()!.click();
+    });
+    if (state === "new") {
+      expect(manageServer).toHaveBeenCalledExactlyOnceWith("user", {
+        action: "add",
+        name: "byshoot",
+        config: { command, args: ["mcp"] },
+      });
+    } else {
+      expect(manageServer).not.toHaveBeenCalled();
+      if (state === "existing") {
+        expect(invoke).not.toHaveBeenCalledWith("mcp_byshoot_cli");
+        expect(document.querySelector('[role="dialog"]')?.textContent).toContain("ByShoot");
+      } else {
+        expect(container.textContent).toContain("ByShoot · Not installed");
+      }
+    }
+  },
+);
 
 it("searches by name, provider and config path", async () => {
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));

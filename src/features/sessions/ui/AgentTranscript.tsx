@@ -89,7 +89,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { extractTrailingChoiceOptions } from "../model/inlineChoiceOptions";
+import { extractTrailingChoiceOptions, inlineQuestionSet } from "../model/inlineChoiceOptions";
+import { InlineQuestions } from "./InlineQuestions";
 import { TranscriptChoiceContext } from "./TranscriptChoiceContext";
 import { TranscriptRetentionContext } from "./TranscriptPool";
 import { AttachmentChip, UserAttachmentItems } from "./AttachmentChip";
@@ -2448,7 +2449,8 @@ const TranscriptBlock = memo(function TranscriptBlock({
     : block.text;
   const parsedChoices =
     stripTrailingChoices && !block.streaming ? extractTrailingChoiceOptions(replyText) : null;
-  const markdownText = parsedChoices ? parsedChoices.body : replyText;
+  const grouped = parsedChoices && inlineQuestionSet(parsedChoices);
+  const markdownText = grouped?.body ?? parsedChoices?.body ?? replyText;
 
   return (
     <div
@@ -2467,6 +2469,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
           onOpenFile={onOpenFile}
         />
       ) : null}
+      {grouped ? <InlineQuestions key={block.id} questions={grouped} /> : null}
     </div>
   );
 });

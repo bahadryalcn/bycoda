@@ -40,6 +40,18 @@ export function readRecordedTurns(sinceMs: number, untilMs: number): Promise<Usa
   return localHostRequest<UsageTurnReport>("usage.turns.read", { sinceMs, untilMs });
 }
 
+/** Only requested by the local desktop button. Never merged into provider spend. */
+export async function checkBykitUsage() {
+  const untilMs = Date.now();
+  const result = await localHostRequest<UsageLedgerQueryResult>(HOST_USAGE_LEDGER_QUERY_METHOD, {
+    sinceMs: untilMs - 86400000,
+    untilMs,
+    includeSessions: false,
+    bykitAudit: true,
+  });
+  return result.bykit?.report;
+}
+
 /**
  * Usage ledger of this computer across all providers, accounts, and agent roles, read from its Host.
  * Returns null when the Host does not support `usage.ledger.query` yet or the read fails.

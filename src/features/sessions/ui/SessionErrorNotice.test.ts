@@ -30,6 +30,20 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it("explains Fable advisor credit setup without presenting a crash or quota reset", async () => {
+  const raw =
+    "Claude Code exited unexpectedly (exit code 1):\nFable 5.2 as the advisor bills to usage credits, which need to be set up for your account.";
+  await act(async () => root.render(createElement(SessionErrorNotice, { text: raw })));
+  expect(host.textContent).toContain("Fable 5.2");
+  expect(host.textContent).toContain("/model fable");
+  expect(host.textContent).not.toContain("exited unexpectedly");
+  expect(
+    usageLimitFailureId([{ id: "error", role: "system", notice: "error", text: raw }]),
+  ).toBeUndefined();
+  await act(async () => host.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+  expect(host.textContent).toContain("exit code 1");
+});
+
 it("expands protocol output inline under an accessible native details button", async () => {
   const raw =
     'HTTP 503 {"error":{"message":"Provider temporarily unavailable"},"request_id":"request_42"}';

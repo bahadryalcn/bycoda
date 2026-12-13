@@ -4005,6 +4005,8 @@
   "Commit and pull request generation": "Генерация коммитов и pull request",
   "Main model": "Основная модель",
   "Advisor": "Советник",
+  "Using Fable as an advisor may cost extra credits.": "Использование Fable в качестве советника может потребовать дополнительных кредитов.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "Для Fable на этом аккаунте нужны кредиты. Отключите советника, выберите другую модель или проверьте настройки командой /model fable в Claude Code.",
   "The advisor model is unavailable.": "Модель-советник недоступна.",
   "The advisor reached its rate limit.": "Советник достиг лимита запросов.",
   "The advisor provider is busy.": "Провайдер советника занят.",

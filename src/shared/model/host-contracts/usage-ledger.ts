@@ -30,6 +30,8 @@ export const USAGE_ACTOR_KINDS = [
 export type UsageActorKind = (typeof USAGE_ACTOR_KINDS)[number];
 
 export const UsageLedgerQueryParamsSchema = z.strictObject({
+  /** Explicit request by this computer's desktop only. */
+  bykitAudit: z.literal(true).optional(),
   /** Inclusive window start, Unix milliseconds. Clamped to retention window. */
   sinceMs: z.number().int().nonnegative(),
   /** Exclusive window end, Unix milliseconds. Defaults to now + slack on the Host. */
@@ -108,7 +110,20 @@ export type UsageLedgerSessionRow = {
   lastActivityAt: number;
 };
 
+export type BykitUsageAudit = {
+  version: string;
+  sampledAt: number;
+  partial: boolean;
+  batches: number;
+  matched: number;
+  turns: number;
+  measured: number;
+  raw: number;
+  printed: number;
+};
+
 export type UsageLedgerQueryResult = {
+  bykit?: { enabled: true; report?: BykitUsageAudit; unavailable?: true };
   environmentId: string;
   sampledAt: number;
   /** Effective start after retention clamping (Unix ms). */

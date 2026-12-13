@@ -92,7 +92,15 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
   return (
     <ErrorNotice
       variant="card"
-      message={reason}
+      tone={message.advisorCredits ? "warning" : "danger"}
+      title={message.advisorCredits ? `${message.advisorCredits} · ${t("Advisor")}` : undefined}
+      message={
+        message.advisorCredits
+          ? t(
+              "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.",
+            )
+          : reason
+      }
       detail={text}
       retry={
         recovery?.retry

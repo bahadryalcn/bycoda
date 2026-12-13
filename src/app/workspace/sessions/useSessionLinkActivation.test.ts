@@ -48,6 +48,22 @@ afterEach(async () => {
 });
 
 describe("OS session link activation", () => {
+  it("only navigates to the local Hub for the exact ByShoot link", async () => {
+    const settings = vi.fn();
+    window.addEventListener("bycoda:open-settings", settings);
+    try {
+      const link = "bycoda://settings/mcp/byshoot";
+      mocks.invoke.mockResolvedValueOnce([link, link + "?install=true"]);
+      await act(async () => root.render(createElement(Harness)));
+      expect(settings).toHaveBeenCalledTimes(1);
+      expect(settings.mock.calls[0][0].detail).toEqual({ section: "mcp", anchor: "mcp-byshoot" });
+      expect(open).not.toHaveBeenCalled();
+      expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("session_links_take_pending");
+    } finally {
+      window.removeEventListener("bycoda:open-settings", settings);
+    }
+  });
+
   it("subscribes before draining cold links and routes later warm handoffs", async () => {
     mocks.invoke.mockResolvedValueOnce([buildLocalSessionLink(reference), "https://evil.test"]);
     await act(async () => root.render(createElement(Harness)));

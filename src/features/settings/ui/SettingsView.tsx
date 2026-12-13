@@ -664,7 +664,13 @@ export function SettingsView({
                         {section === "terminal" ? <TerminalPage /> : null}
                         {section === "mcp" ? (
                           <div className="settings-topics">
-                            <McpSettings cwd={cwd} recents={recents} />
+                            <McpSettings
+                              cwd={cwd}
+                              recents={recents}
+                              byShootRequest={
+                                revealed === "mcp-byshoot" ? notificationSettingsRequest : undefined
+                              }
+                            />
                             <ExternalMcpAccess cwd={cwd} />
                           </div>
                         ) : null}

@@ -168,6 +168,14 @@ function typeInComposer(text: string) {
 }
 
 describe("Composer unified question dock — inline choices", () => {
+  it("renders a headerless prompt once as the option group's accessible name", async () => {
+    const question = makePrompt();
+    delete question.questions[0]!.header;
+    await renderComposer({ question });
+    expect(container.textContent?.split("Nasıl ilerleyeyim?")).toHaveLength(2);
+    expect(container.querySelector("legend")?.textContent).toContain("Nasıl ilerleyeyim?");
+  });
+
   it("submits a selected choice directly even when the composer textarea is empty", async () => {
     const onSubmit = vi.fn<SubmitSpy>(() => true);
     await renderComposer({ onSubmit, inlineChoices: CHOICES });

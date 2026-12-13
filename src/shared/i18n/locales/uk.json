@@ -4031,6 +4031,8 @@
   "Commit and pull request generation": "Генерація комітів і pull request",
   "Main model": "Основна модель",
   "Advisor": "Радник",
+  "Using Fable as an advisor may cost extra credits.": "Використання Fable як радника може потребувати додаткових кредитів.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "Для Fable у цьому обліковому записі потрібні кредити. Вимкніть радника, виберіть іншу модель або перевірте налаштування командою /model fable у Claude Code.",
   "The advisor model is unavailable.": "Модель радника недоступна.",
   "The advisor reached its rate limit.": "Радник досяг ліміту запитів.",
   "The advisor provider is busy.": "Провайдер радника зайнятий.",

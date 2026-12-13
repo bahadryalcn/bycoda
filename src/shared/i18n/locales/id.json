@@ -978,6 +978,8 @@
   "Add to": "Tambahkan ke",
   "Additional folders…": "Folder tambahan…",
   "Advisor": "Penasihat",
+  "Using Fable as an advisor may cost extra credits.": "Menggunakan Fable sebagai penasihat dapat menghabiskan kredit tambahan.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "Fable memerlukan kredit penggunaan di akun ini. Nonaktifkan penasihat, pilih model lain, atau tinjau pengaturan dengan /model fable di Claude Code.",
   "All copies": "Semua salinan",
   "All projects": "Semua proyek",
   "All sessions": "Semua sesi",

@@ -808,6 +808,8 @@
   "Open session": "세션 열기",
   "Subagent": "서브에이전트",
   "Advisor": "어드바이저",
+  "Using Fable as an advisor may cost extra credits.": "Fable을 조언자로 사용하면 추가 크레딧이 소모될 수 있습니다.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "이 계정에서 Fable을 사용하려면 사용 크레딧이 필요합니다. 조언자를 끄거나 다른 모델을 선택하거나 Claude Code에서 /model fable로 설정을 확인하세요.",
   "Agent": "에이전트",
   "Local Host": "로컬 호스트",
   "Local Native": "로컬 네이티브",

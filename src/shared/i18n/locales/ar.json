@@ -493,6 +493,8 @@
   "File history": "سجل الملف",
   "Load more": "تحميل المزيد",
   "Advisor": "المستشار",
+  "Using Fable as an advisor may cost extra credits.": "قد يستهلك استخدام Fable كمستشار أرصدة إضافية.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "يتطلب Fable أرصدة استخدام لهذا الحساب. أوقف المستشار أو اختر نموذجًا آخر أو راجع الإعدادات عبر ‎/model fable في Claude Code.",
   "Allow subagents": "السماح بالوكلاء الفرعيين",
   "Balanced": "متوازن",
   "Close find": "إغلاق البحث",

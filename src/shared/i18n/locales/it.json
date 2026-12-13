@@ -487,6 +487,8 @@
   "File history": "Cronologia del file",
   "Load more": "Carica altro",
   "Advisor": "Consulente",
+  "Using Fable as an advisor may cost extra credits.": "Usare Fable come consulente può consumare crediti extra.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "Fable richiede crediti di utilizzo per questo account. Disattiva il consulente, scegli un altro modello o controlla le impostazioni con /model fable in Claude Code.",
   "Allow subagents": "Consenti subagenti",
   "Balanced": "Bilanciato",
   "Close find": "Chiudi ricerca",

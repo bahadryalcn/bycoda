@@ -1,3 +1,4 @@
+import { BykitUsage } from "./BykitUsage";
 import { Text } from "../../../shared/ui/Text";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -1132,6 +1133,11 @@ export function UsageOverview({
         </div>
       </div>
       {view === "overview" && activeTime}
+      {view === "overview" &&
+        localReady &&
+        ledger?.bykit?.enabled &&
+        !lock.lockedGroupIds.size &&
+        !activeFilters.length && <BykitUsage />}
       {showActiveBar && (
         <div role="region" aria-label={t("Filters")} className="usage-filter-chips">
           {preset === "custom" && (

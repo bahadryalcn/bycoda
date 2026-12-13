@@ -1,6 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { localBykitUsage } from "../usage/bykit-audit";
 import { costParams } from "../usage/cost-report";
 import { readUsageCost } from "../usage/cost-read";
 import {
@@ -352,6 +353,10 @@ export async function handleUsageRpc(
         state.accountLabels,
       );
       if (state.inFlight) result.coverage.refreshing = true;
+      if (request.thisComputer && !params.sessionId && params.includeSessions === false) {
+        const bykit = await localBykitUsage(request.thisComputer, params.bykitAudit === true);
+        if (bykit) result.bykit = bykit;
+      }
       request.result = result;
       break;
     }

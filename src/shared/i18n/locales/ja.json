@@ -3638,6 +3638,8 @@
   "Commit and pull request generation": "コミットとプルリクエストの生成",
   "Main model": "メインモデル",
   "Advisor": "アドバイザー",
+  "Using Fable as an advisor may cost extra credits.": "Fable をアドバイザーにすると追加のクレジットを消費する場合があります。",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "このアカウントで Fable を使うには利用クレジットが必要です。アドバイザーをオフにするか、別のモデルを選ぶか、Claude Code で /model fable を実行して設定を確認してください。",
   "The advisor model is unavailable.": "アドバイザーのモデルを利用できません。",
   "The advisor reached its rate limit.": "アドバイザーがリクエストの上限に達しました。",
   "The advisor provider is busy.": "アドバイザーのプロバイダーが混雑しています。",

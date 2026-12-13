@@ -986,6 +986,7 @@ pub fn run() {
             search::replace::replace_project,
             search::cancel_project_search,
             mcp::mcp_discover,
+            mcp::mcp_byshoot_cli,
             mcp::oauth_callback::mcp_oauth_callback_bind,
             mcp::oauth_callback::mcp_oauth_callback_wait,
             mcp::oauth_callback::mcp_oauth_callback_cancel,

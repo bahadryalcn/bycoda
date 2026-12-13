@@ -988,6 +988,8 @@
   "Subagent": "सबएजेंट",
   "advisor": "सलाहकार",
   "Advisor": "सलाहकार",
+  "Using Fable as an advisor may cost extra credits.": "Fable को सलाहकार बनाने पर अतिरिक्त क्रेडिट लग सकते हैं।",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "इस खाते में Fable के लिए उपयोग क्रेडिट चाहिए। सलाहकार बंद करें, दूसरा मॉडल चुनें या Claude Code में /model fable से सेटिंग देखें।",
   "Local Host": "स्थानीय Host",
   "Local Native": "स्थानीय नेटिव",
   "Running": "चल रहा है",

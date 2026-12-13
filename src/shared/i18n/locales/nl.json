@@ -4031,6 +4031,8 @@
   "Commit and pull request generation": "Generatie van commits en pull requests",
   "Main model": "Hoofdmodel",
   "Advisor": "Adviseur",
+  "Using Fable as an advisor may cost extra credits.": "Fable als adviseur kan extra tegoed kosten.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "Fable vereist gebruikstegoed voor dit account. Schakel de adviseur uit, kies een ander model of controleer de instellingen met /model fable in Claude Code.",
   "The advisor model is unavailable.": "Het adviseurmodel is niet beschikbaar.",
   "The advisor reached its rate limit.": "De adviseur heeft zijn snelheidslimiet bereikt.",
   "The advisor provider is busy.": "De adviseurprovider is bezet.",

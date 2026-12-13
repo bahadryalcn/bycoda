@@ -10,6 +10,9 @@ const LIMIT: usize = 32;
 struct PendingLinks(Mutex<VecDeque<String>>);
 
 pub(crate) fn is_session_link(value: &str) -> bool {
+    if value == "bycoda://settings/mcp/byshoot" {
+        return true;
+    }
     value.len() <= 4096
         && !value.chars().any(char::is_control)
         && (value.starts_with("bycoda://session/v1/")
@@ -101,7 +104,8 @@ mod tests {
     use super::is_session_link;
 
     #[test]
-    fn only_bounded_session_handoffs_enter_the_queue() {
+    fn only_bounded_session_handoffs_and_exact_byshoot_settings_enter_the_queue() {
+        assert!(is_session_link("bycoda://settings/mcp/byshoot"));
         assert!(is_session_link(
             "bycoda://session/v1/native/store/profile/session"
         ));
@@ -109,6 +113,8 @@ mod tests {
             "https://link.bycoda.codes/session/v1/host/env/session"
         ));
         for invalid in [
+            "bycoda://settings/mcp/byshoot?command=anything",
+            "bycoda://settings/mcp/byshoot/install",
             "bycoda://pair/token",
             "https://link.bycoda.codes.evil/session/v1/host/e/s",
             "bycoda://session/v1/host/e/s\n",

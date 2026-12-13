@@ -3638,6 +3638,8 @@
   "Commit and pull request generation": "提交和拉取请求生成",
   "Main model": "主模型",
   "Advisor": "顾问",
+  "Using Fable as an advisor may cost extra credits.": "使用 Fable 作为顾问可能会消耗额外额度。",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "此账户使用 Fable 需要使用额度。请关闭顾问、选择其他模型，或在 Claude Code 中用 /model fable 查看设置。",
   "The advisor model is unavailable.": "顾问模型不可用。",
   "The advisor reached its rate limit.": "顾问已达到请求频率限制。",
   "The advisor provider is busy.": "顾问的服务提供商正忙。",

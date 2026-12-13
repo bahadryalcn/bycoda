@@ -86,6 +86,11 @@ export function createRailSessionsProjector(): (
   };
 }
 
+// A saved draft can coexist with a live turn or a pending question.
+function inactiveDraft(session: HostSessionSummary) {
+  return session.draft && session.status !== "running" && !session.needsInput;
+}
+
 /** Host sessions no open tab has loaded; a loaded one is already in the app's session state.
  * While a tab creates its host session (`creating`), the host lists that session
  * before the tab is bound to it: any session of that project the create did not
@@ -98,7 +103,7 @@ export function unopenedRemoteSessions(
   return listed.filter(
     ({ project, session }) =>
       !session.archived &&
-      !session.draft &&
+      !inactiveDraft(session) &&
       !loadedHostIds.has(session.id) &&
       !creating.some(
         (intent) =>
@@ -239,7 +244,7 @@ export function localWaitingAgents(
         fresh &&
         (session.needsInput || session.waiting || session.wakeSources?.length) &&
         !session.archived &&
-        !session.draft &&
+        !inactiveDraft(session) &&
         !session.orchestrationLeadId &&
         !openIds.has(session.id),
     ),
@@ -318,7 +323,7 @@ export function nextRemoteUnseenFinished({
   const runningIds = new Set<string>();
   const stoppedIds = new Set<string>();
   for (const { session, fresh } of listed) {
-    if (session.archived || session.draft) continue;
+    if (session.archived || inactiveDraft(session)) continue;
     listedIds.add(session.id);
     if (fresh ? session.status === "running" : previousRunningIds.has(session.id))
       runningIds.add(session.id);

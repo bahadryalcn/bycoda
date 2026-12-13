@@ -3,8 +3,40 @@ import {
   composeChoiceMessage,
   extractTrailingChoiceOptions,
   latestTrailingChoices,
+  withoutQuestionEcho,
 } from "./inlineChoiceOptions";
 import type { Block } from "./session";
+
+it("only suppresses exact pending question echoes in the current reply", () => {
+  const pending = {
+    questions: [
+      {
+        prompt: "Which?",
+        options: [
+          { id: "a", label: "A" },
+          { id: "b", label: "B" },
+        ],
+      },
+    ],
+  };
+  const blocks = [assistantBlock("a", "Context\n\n**Which?**\n- [1] A\n- [2] B")];
+  expect(withoutQuestionEcho(blocks, pending)[0]).toMatchObject({ text: "Context" });
+  expect(withoutQuestionEcho(blocks)).toBe(blocks);
+  expect(blocks[0]).toMatchObject({ text: expect.stringContaining("Which?") });
+  const different = [assistantBlock("b", "Which?\n- [1] A\n- [2] C")];
+  expect(withoutQuestionEcho(different, pending)).toBe(different);
+  const older = [...blocks, userBlock("c", "A")];
+  expect(withoutQuestionEcho(older, pending)).toBe(older);
+  expect(
+    withoutQuestionEcho([assistantBlock("d", "Explain?")], {
+      questions: [{ prompt: "Explain?", options: [] }],
+    })[0],
+  ).toMatchObject({ text: "" });
+  expect(
+    latestTrailingChoices([assistantBlock("e", "Intro\nWhich?\n\nWhich?\n[1] A\n[2] B")])?.questions
+      ?.body,
+  ).toBe("Intro");
+});
 
 function assistantBlock(id: string, text: string, streaming = false): Block {
   return { id, role: "assistant", text, streaming };

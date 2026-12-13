@@ -6,13 +6,16 @@ import { parseLocalSessionLink } from "../../../features/sessions/model/localSes
 import type { LocalSessionReferenceNavigation } from "../../../features/sessions/ui/LocalSessionReferenceContext";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { t } from "../../../shared/i18n";
+import { openSettingsSection } from "../../../features/settings/public/settingsLink";
 
 /** Subscribe before draining so cold and warm OS handoffs cannot miss readiness. */
 export function useSessionLinkActivation(navigation: LocalSessionReferenceNavigation) {
   const current = useRef(navigation);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- The native listener must route through the latest committed workspace navigation.
   useLayoutEffect(() => {
     current.current = navigation;
   }, [navigation]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribe to native handoffs before draining the OS queue and release on unmount.
   useEffect(() => {
     if (!("__TAURI_INTERNALS__" in window)) return;
     let active = true;
@@ -21,6 +24,10 @@ export function useSessionLinkActivation(navigation: LocalSessionReferenceNaviga
     let release: (() => void) | undefined;
     const open = async (href: string) => {
       if (!active) return;
+      if (href === "bycoda://settings/mcp/byshoot") {
+        openSettingsSection("mcp", "mcp-byshoot");
+        return;
+      }
       const reference = parseLocalSessionLink(href);
       if (!reference) return;
       try {

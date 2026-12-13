@@ -23,6 +23,9 @@
 .search {
   min-inline-size: 0;
 }
+.byShoot {
+  scroll-margin-block-start: calc(var(--settings-page-bar-height) + var(--ui-space-2));
+}
 .rowActions {
   display: inline-flex;
   align-items: center;

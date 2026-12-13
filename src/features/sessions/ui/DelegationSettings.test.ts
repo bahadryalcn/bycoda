@@ -245,6 +245,35 @@ it("names the account on an advisor model that more than one account offers", ()
   ]);
 });
 
+it("groups advisor models by account and keeps account identity in the closed picker", () => {
+  const option = (id: string, number: number, model: string, accountLabel?: string) => ({
+    value: encodeAdvisor({ harness: "claude", model, providerAccountId: id })!,
+    label: model,
+    modelLabel: model,
+    accountNumber: number,
+    accountLabel,
+  });
+  const options = [
+    option("default", 1, "Fable"),
+    option("other", 2, "Fable", "Work"),
+    option("default", 1, "Opus"),
+  ];
+  const row = {
+    id: CROSS_ADVISOR_KEY,
+    label: "Advisor",
+    value: "",
+    kind: "select",
+    options,
+  } as ModelSetting;
+  const choices = delegationPickerOptions(row, (text) => text);
+  expect(choices.map((item) => item.menuLabel)).toEqual(["Fable", "Opus", "Fable"]);
+  expect(choices[0]?.group).toContain("Default account");
+  expect(choices[0]?.group).toBe(choices[1]?.group);
+  expect(choices[2]?.group).toContain("Work");
+  expect(choices[2]?.label).toBe("Fable · 2 · Work");
+  expect(choices[2]?.value).toBe(options[1]?.value);
+});
+
 it("names a provider once when its account has the same name", () => {
   const value = encodeSubagents([ref(codex)])!;
   const models = setting(CROSS_SUBAGENTS_KEY, { [CROSS_SUBAGENTS_KEY]: value });
@@ -397,6 +426,10 @@ it("advisor: asks for a model when no account is clear, and keeps one chosen a l
   onChange.mockClear();
   turnOn(chosen);
   expect(onChange).toHaveBeenLastCalledWith(chosen);
+  act(() =>
+    root.render(createElement(AdvisorControl, { setting: advisor, value: chosen, onChange })),
+  );
+  expect(container.textContent).toContain("Using Fable as an advisor may cost extra credits.");
 });
 
 it("advisor: saves a real pick of the row that is already selected", () => {
@@ -421,7 +454,9 @@ it("advisor: saves a real pick of the row that is already selected", () => {
   );
   act(() => container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!.click());
   const row = document.querySelector<HTMLElement>('[role="option"][aria-selected="true"]')!;
-  expect(row.textContent).toContain("Work");
+  expect(row.getAttribute("aria-label")).toContain("Work");
+  expect(container.textContent).toContain("Work");
+  expect(row.textContent).not.toContain("Work");
   expect(onChange).not.toHaveBeenCalled();
   act(() => row.click());
   expect(onChange).toHaveBeenCalledExactlyOnceWith(

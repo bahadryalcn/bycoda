@@ -2,6 +2,7 @@ import { useT } from "../../../shared/i18n";
 import { decodeAdvisor } from "../../../shared/model/host-contracts/delegation";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Switch } from "../../../shared/ui/Switch";
+import { Text } from "../../../shared/ui/Text";
 import { catalogText } from "../model/catalogText";
 import { advisorPick, advisorStart } from "../model/crossDelegation";
 import { helperAccountProblems } from "../model/helperAccountFix";
@@ -35,7 +36,9 @@ export function AdvisorControl({
   const t = useT();
   const name = label ?? catalogText(t, setting.label);
   const options = delegationPickerOptions(setting, t);
-  const on = !!value && !!decodeAdvisor(value);
+  const selected = decodeAdvisor(value);
+  const on = !!value && !!selected;
+  const warnCredits = selected?.harness === "claude" && /\bfable\b/i.test(selected.model);
   const start = advisorStart(setting, fallback);
   const mustPick = !on && !start && options.length > 0;
   const unclear = on && helperAccountProblems(setting, { [setting.id]: value }).length > 0;
@@ -67,10 +70,16 @@ export function AdvisorControl({
       />
     </div>
   );
-  return unclear ? (
+  return unclear || warnCredits ? (
     <div className="flex w-160 max-w-full min-w-0 flex-col items-end gap-1">
       {control}
-      <HelperAccountFix setting={setting} value={value} disabled={disabled} onChange={onChange} />
+      {unclear ? (
+        <HelperAccountFix setting={setting} value={value} disabled={disabled} onChange={onChange} />
+      ) : (
+        <Text size="caption" tone="secondary">
+          {t("Using Fable as an advisor may cost extra credits.")}
+        </Text>
+      )}
     </div>
   ) : (
     control

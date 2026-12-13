@@ -3638,6 +3638,8 @@
   "Commit and pull request generation": "Génération de commits et de pull requests",
   "Main model": "Modèle principal",
   "Advisor": "Conseiller",
+  "Using Fable as an advisor may cost extra credits.": "Utiliser Fable comme conseiller peut consommer des crédits supplémentaires.",
+  "Fable requires usage credits on this account. Turn off the advisor, choose another model or review /model fable in Claude Code.": "Fable nécessite des crédits sur ce compte. Désactivez le conseiller, choisissez un autre modèle ou vérifiez les réglages avec /model fable dans Claude Code.",
   "The advisor model is unavailable.": "Le modèle du conseiller est indisponible.",
   "The advisor reached its rate limit.": "Le conseiller a atteint sa limite de requêtes.",
   "The advisor provider is busy.": "Le fournisseur du conseiller est occupé.",
