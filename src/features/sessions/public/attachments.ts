@@ -22,6 +22,7 @@ export {
   stripAttachmentTokens,
 } from "../model/attachmentTokens";
 export { editDraftText } from "../model/attachmentDraftEdit";
+export { localPathReferences } from "../model/attachmentPrompt";
 export type { Attachment } from "../model/session";
 export { beginAttachmentRead, type AttachmentReadCapacity } from "../model/attachmentReadCapacity";
 export {

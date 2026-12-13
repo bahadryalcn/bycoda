@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { UserQuestionPrompt } from "../../../shared/model/userQuestion";
 import type { HostCommand, HostSession } from "./protocol";
-import { questionReplyText, savedRunRequest } from "./savedRunRequest";
+import { questionReplyText, savedRunRequest, savedSendState } from "./savedRunRequest";
 
 const answer = {
   type: "answer",
@@ -37,6 +37,32 @@ function host(
     },
   } as HostSession;
 }
+
+it("requires a committed user block in the same chat and authority to confirm a saved send", () => {
+  const send = {
+    type: "send",
+    commandId: "msg",
+    sessionId: "s",
+    text: "same",
+    authorityGeneration: 2,
+  } as const;
+  const snapshot = { ...host({ status: "idle" }), authorityGeneration: 2 };
+  const block = { id: "msg", role: "user", text: "same" } as const;
+  snapshot.session.blocks = [{ ...block, id: "other" }];
+  expect(savedSendState(send, snapshot)).toBe("idle");
+  snapshot.session.blocks = [{ ...block, draft: true }];
+  expect(savedSendState(send, snapshot)).toBeUndefined();
+  snapshot.session.blocks = [{ ...block, role: "assistant" }];
+  expect(savedSendState(send, snapshot)).toBeUndefined();
+  snapshot.session.blocks = [block];
+  expect(savedSendState(send, snapshot)).toBe("delivered");
+  expect(savedSendState({ ...send, sessionId: "other" }, snapshot)).toBeUndefined();
+  expect(savedSendState(send, { ...snapshot, authorityGeneration: 3 })).toBeUndefined();
+  expect(savedSendState(send, undefined)).toBeUndefined();
+  expect(
+    savedSendState({ ...send, commandId: "request-" + "a".repeat(64) }, snapshot),
+  ).toBeUndefined();
+});
 
 it.each([answer, approve, cancel])("is over once its run ended or was replaced: $type", (saved) => {
   expect(savedRunRequest(saved, host({ status: "idle" }, {}))).toBe("over");

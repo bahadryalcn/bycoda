@@ -3,9 +3,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { showErrorDetails } from "./errorDetails.test-support";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BinaryFileView } from "./BinaryFileView";
+import { BinaryFileView, UnsupportedFile } from "./BinaryFileView";
 
 const actions = vi.hoisted(() => ({
+  open: vi.fn(async (_path: string) => {}),
   reveal: vi.fn(async () => {}),
   copyText: vi.fn(async () => {}),
   copyFileToClipboard: vi.fn(async () => {}),
@@ -17,6 +18,7 @@ const actions = vi.hoisted(() => ({
 vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
   copyFileToClipboard: actions.copyFileToClipboard,
+  openPathWithDefaultApp: actions.open,
   readBinaryFile: actions.readBinaryFile,
   revealPath: actions.reveal,
 }));
@@ -62,6 +64,22 @@ async function renderViewer() {
     await Promise.resolve();
   });
 }
+
+it.each(["archive.7z", "slides.pptx", "scan.tiff", "signed.eyp"])(
+  "offers the authorized local copy action for %s without reading binary data on mount",
+  async (name) => {
+    const path = "remote://host/work/" + name;
+    await act(async () => root.render(createElement(UnsupportedFile, { path })));
+    expect(actions.readBinaryFile).not.toHaveBeenCalled();
+    expect(actions.open).not.toHaveBeenCalled();
+    const open = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Open local copy",
+    );
+    expect(open).toBeTruthy();
+    await act(async () => open!.click());
+    expect(actions.open).toHaveBeenCalledWith(path);
+  },
+);
 
 describe("BinaryFileView image copy", () => {
   it("shows pending and recoverable failure instead of silently losing image-copy errors", async () => {

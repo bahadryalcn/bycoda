@@ -156,6 +156,7 @@ export function useDiffIndex(
       )
         return;
       inFlight = true;
+      if (fresh) setPreview(null);
       setLoading(!indexRef.current);
       let previewOpen = true;
       try {
@@ -307,7 +308,7 @@ export function useDiffIndex(
     recheck,
     showOptimistic,
     error: visibleError ?? null,
-    loading: loading || (pending && !index),
+    loading: !preview && (loading || (pending && !index)),
     checking: enabled && checking,
   };
 }

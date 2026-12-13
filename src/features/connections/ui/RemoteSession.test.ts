@@ -1777,7 +1777,7 @@ it.each(["stop", "retry"])(
   "recovers an idle chat on %s without replaying the uncertain send",
   async (action) => {
     commandStatusSupported = true;
-    openExistingChat({ status: "idle", runId: undefined });
+    openExistingChat({ status: "idle", runId: "previous-completed-run" });
     const command = {
       type: "send",
       commandId: "unknown-send",
@@ -1796,6 +1796,100 @@ it.each(["stop", "retry"])(
     expect(document.body.textContent).toContain("Publish once");
   },
 );
+
+it.each(["idle", "running"] as const)(
+  "checks the actual %s state when restoring a stopped send with a retained run id",
+  async (status) => {
+    commandStatusSupported = true;
+    openExistingChat({ status, runId: "retained-run" });
+    const command = {
+      type: "send",
+      commandId: "stopped-before-restart",
+      sessionId: "host-session",
+      text: "Recover this message",
+    } as const;
+    await admitDurableRemoteCommand(projectKey, "env", command, "shell");
+    await markDurableRemoteCommandStopped(projectKey, "env", command.commandId);
+    await renderRemoteProbe();
+    await vi.waitFor(() => expect(statusRequests).toContain(command.commandId));
+    if (status === "idle") {
+      await vi.waitFor(async () => expect(await savedRequest()).toBeUndefined());
+      expect(document.body.textContent).toContain(command.text);
+    } else {
+      await vi.waitFor(() => expect(retryButton()).toBeTruthy());
+      expect(await savedRequest()).toMatchObject({ commandId: command.commandId });
+    }
+    expect(commands).toEqual([]);
+  },
+);
+
+it.each(["idle", "delivered"] as const)(
+  "rechecks a held send once when the Host later reports it %s, without resending",
+  async (change) => {
+    commandStatusSupported = true;
+    openExistingChat({ status: "running", runId: "retained-run" });
+    const command = {
+      type: "send",
+      commandId: "held-send",
+      sessionId: "host-session",
+      text: "Publish once",
+    } as const;
+    await admitDurableRemoteCommand(projectKey, "env", command, "shell");
+    await markDurableRemoteCommandStopped(projectKey, "env", command.commandId);
+    await renderRemoteProbe();
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("Saved requests need review"),
+    );
+    expect(statusRequests).toEqual([command.commandId]);
+    host = {
+      ...host!,
+      revision: host!.revision + 1,
+      status: change === "idle" ? "idle" : "running",
+      session: {
+        ...host!.session,
+        blocks: [
+          ...host!.session.blocks,
+          {
+            role: "user",
+            id: change === "delivered" ? command.commandId : "other",
+            text: command.text,
+          },
+        ],
+      },
+    };
+    await act(async () => notifyRemoteRecovered("env"));
+    await vi.waitFor(async () => expect(await savedRequest()).toBeUndefined());
+    expect(statusRequests).toEqual([command.commandId, command.commandId]);
+    expect(document.body.textContent).not.toContain("Saved requests need review");
+    expect(remoteOverrides.session?.busy).toBe(change !== "idle");
+    expect(document.body.textContent).not.toContain("older than 29 days");
+    if (change === "idle") expect(document.body.textContent).toContain(command.text);
+    else expect(document.body.textContent).not.toContain(command.text);
+    expect(commands).toEqual([]);
+  },
+);
+
+it("releases an idle chat with a legacy unconfirmed send but keeps its text for review", async () => {
+  commandStatusSupported = true;
+  openExistingChat({ status: "idle", runId: "last-run" });
+  const command = {
+    type: "send",
+    commandId: "saved-before-timestamps",
+    sessionId: "host-session",
+    text: "Keep the original message",
+  };
+  localStorage.setItem(
+    `bycoda.remote-command.v1:${JSON.stringify([projectKey, "env"])}:${command.commandId}`,
+    JSON.stringify(command),
+  );
+  await renderRemoteProbe();
+  await vi.waitFor(() => expect(statusRequests).toContain(command.commandId));
+  await vi.waitFor(async () => expect(await savedRequest()).toBeUndefined());
+  expect(document.body.textContent).toContain(command.text);
+  expect(document.body.textContent).not.toContain("older than 29 days");
+  expect(remoteOverrides.session?.busy).toBe(false);
+  expect(commands).toEqual([]);
+});
 
 it("keeps a restored unknown command when stopped without readmitting it", async () => {
   openExistingChat();
@@ -7079,6 +7173,47 @@ describe("the saved draft a message sends", () => {
       .mock.calls.filter(([command]) => command === "read_attachment_chunk")
       .map(([, input]) => (input as { path: string }).path);
   const local = file("22222222-2222-4222-8222-222222222222", { path: "C:/fictional/new.txt" });
+
+  it.each([
+    { sameMachine: true, directory: true },
+    { sameMachine: false, directory: true },
+    { sameMachine: true, directory: false },
+  ])(
+    "keeps paths local (local=$sameMachine, directory=$directory)",
+    async ({ sameMachine, directory }) => {
+      const original = { name: machine.name, endpoint: machine.endpoint };
+      try {
+        if (sameMachine)
+          Object.assign(machine, {
+            name: "This computer (local sync)",
+            endpoint: "http://127.0.0.1:3776",
+          });
+        openExistingChat();
+        await renderRemoteProbe();
+        const path = directory ? "/Users/me/poems" : "/Users/me/poems.docx";
+        const reference = directory
+          ? file("folder", { path, mimeType: "inode/directory" })
+          : file("document", {
+              path,
+              name: "poems.docx",
+              mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              size: 21 * 1024 * 1024,
+            });
+        await act(async () => {
+          expect(remoteOverrides.onSubmit!("shell", "Read this", [reference])).toBe(sameMachine);
+        });
+        if (sameMachine) {
+          await vi.waitFor(() =>
+            expect(sends()).toMatchObject([{ text: expect.stringContaining(path) }]),
+          );
+          expect(sentFiles() ?? []).toEqual([]);
+        } else expect(sends()).toEqual([]);
+        expect(uploads()).toEqual([]);
+      } finally {
+        Object.assign(machine, original);
+      }
+    },
+  );
 
   it.each(["kept", "added", "removed", "replaced"] as const)(
     "goes out with the files of the message box: %s",

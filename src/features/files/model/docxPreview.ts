@@ -3,6 +3,8 @@ import { DocumentProblemError } from "./documentViewer";
 /** Expanded preview limits are independent of the compressed document read limit. */
 export const MAX_DOCX_EXPANDED_BYTES = 64 * 1024 * 1024;
 export const MAX_DOCX_HTML_CHARACTERS = 4 * 1024 * 1024;
+// 12 MiB of inline images after base64 encoding. Keep text and DOM limits separate.
+export const MAX_DOCX_IMAGE_CHARACTERS = 16 * 1024 * 1024;
 export const MAX_DOCX_ELEMENTS = 20_000;
 const MAX_DOCX_ENTRIES = 10_000;
 
@@ -44,8 +46,18 @@ export function checkDocxExpansion(bytes: Uint8Array) {
 }
 
 /** Bound sanitizer/DOM work even for a small archive containing highly repetitive text. */
-export function checkDocxHtml(html: string) {
-  if (html.length > MAX_DOCX_HTML_CHARACTERS) throw tooLarge();
+export function checkDocxHtml(html: string, allowEmbeddedImages = false) {
+  if (html.length > MAX_DOCX_HTML_CHARACTERS + MAX_DOCX_IMAGE_CHARACTERS) throw tooLarge();
+  let images = 0;
+  if (allowEmbeddedImages && html.length > MAX_DOCX_HTML_CHARACTERS) {
+    const embedded = /<img\b[^<>]*?\ssrc="data:image\/[\w.+-]+;base64,([a-z0-9+/=]+)"/gi;
+    for (const match of html.matchAll(embedded)) {
+      images += match[1]!.length;
+      if (images > MAX_DOCX_IMAGE_CHARACTERS)
+        throw new DocumentProblemError({ reason: "imagesTooLarge" });
+    }
+  }
+  if (html.length - images > MAX_DOCX_HTML_CHARACTERS) throw tooLarge();
   const tags = /<[a-z][a-z0-9:-]*(?=[\s/>])/gi;
   let count = 0;
   while (tags.exec(html)) if (++count > MAX_DOCX_ELEMENTS) throw tooLarge();

@@ -41,7 +41,7 @@ export function loadDocx(
     worker.onmessage = (event: MessageEvent<Reply>) => {
       try {
         if (!event.data.ok) return finish(new DocumentProblemError(event.data.problem));
-        checkDocxHtml(event.data.html);
+        checkDocxHtml(event.data.html, true);
         finish(undefined, event.data.html);
       } catch (cause) {
         finish(cause);

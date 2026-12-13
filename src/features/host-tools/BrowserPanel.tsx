@@ -320,6 +320,9 @@ function ProjectBrowserPanel({
   const liveReading = useRef(false);
   const pointer = useRef({ x: 640, y: 360 });
   const hoverVersion = useRef(0);
+  const captureChanged = (message: string) =>
+    message.includes("Browser document changed during capture.");
+  const clearCaptureError = () => setError((message) => (captureChanged(message) ? "" : message));
   const displayFrame = async (next: Frame) => {
     const sequence = ++frameSequence.current;
     const version = generation.current;
@@ -329,6 +332,7 @@ function ProjectBrowserPanel({
     if (alive.current && version === generation.current && sequence === frameSequence.current) {
       if (previewCanvas.current) previewCanvas.current.hidden = true;
       setFrame(next);
+      clearCaptureError();
     }
   };
   useEffect(
@@ -488,16 +492,29 @@ function ProjectBrowserPanel({
           : annotationMethod || hostTarget.kind === "project"
             ? hostFeatureRequest<BrowserState>(cwd, capability, action, input)
             : hostToolRequest<BrowserState>(cwd, capability, action, input, hostTarget);
-      const first = send(method).catch((cause) => {
-        if (
-          method === "browser.frame" &&
-          revision === readRevision.current &&
-          alive.current &&
-          version === generation.current &&
-          errorText(cause).includes("Browser document changed during capture.")
-        )
-          return send(method);
-        throw cause;
+      // Redirect chains may replace several documents before the first stable paint.
+      // Retry only the read, never the navigation or input that triggered it.
+      const first = send(method).catch(async (cause) => {
+        if (method !== "browser.frame") throw cause;
+        let last = cause;
+        for (const delay of [0, 150, 400]) {
+          if (!captureChanged(errorText(last))) break;
+          if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+          if (
+            !alive.current ||
+            !activeRef.current ||
+            version !== generation.current ||
+            revision !== readRevision.current ||
+            (roomSubject && !roomSubject.valid())
+          )
+            return undefined;
+          try {
+            return await send(method);
+          } catch (error) {
+            last = error;
+          }
+        }
+        throw last;
       });
       const result = await first.catch(async (cause) => {
         if (method !== "browser.frame" || !errorText(cause).endsWith("Open a shared browser first"))
@@ -511,6 +528,7 @@ function ProjectBrowserPanel({
         return status;
       });
       // Page/control changes invalidate live reads; same-page input keeps streaming.
+      if (!result) return;
       if (beside && revision !== readRevision.current) return;
       if (
         serialChange ||
@@ -819,6 +837,7 @@ function ProjectBrowserPanel({
     },
     current: matchesStreamFrame,
     painted: (identity) => {
+      clearCaptureError();
       const previous = latestFrame.current;
       if (
         previous &&

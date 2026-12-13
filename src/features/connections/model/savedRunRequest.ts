@@ -1,6 +1,27 @@
 import type { UserQuestionReply } from "../../../shared/model/userQuestion";
+import { isAppRequestId } from "../../../shared/lib/id/appRequestId";
 import type { HostCommand, HostSession } from "./protocol";
+import { remoteIntentAuthorityMatches } from "./remoteOutbox";
 import { stopRunEnded } from "./remoteTurnStop";
+
+/** Only the ordinary send path owns these messages. Queues and app requests
+ * have their own recovery rules. A visible snapshot can prompt a check, but
+ * settling without a receipt requires a fresh Host read under the same authority. */
+export function savedSendState(command: HostCommand | undefined, host: HostSession | undefined) {
+  if (
+    command?.type !== "send" ||
+    command.queued ||
+    isAppRequestId(command.commandId) ||
+    !host ||
+    host.session.id !== command.sessionId ||
+    !remoteIntentAuthorityMatches(command, host)
+  )
+    return undefined;
+  const block = host.session.blocks.find((item) => item.id === command.commandId);
+  if (block) return block.role === "user" && !block.draft ? "delivered" : undefined;
+  // The Host keeps the last run ID after completion, including across restarts.
+  return host.status === "idle" ? "idle" : undefined;
+}
 
 /**
  * - `over`: it can no longer do anything, so only its saved copy is left to clear.

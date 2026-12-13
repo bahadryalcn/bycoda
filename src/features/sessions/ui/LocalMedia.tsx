@@ -13,7 +13,11 @@ import {
   type ReactNode,
 } from "react";
 import { MediaVisibilityContext } from "../../files/public/mediaVisibility";
-import { prepareLocalFile } from "../../../platform/tauri/fs";
+import {
+  prepareLocalFile,
+  remoteMediaStreamUrl,
+  releaseRemoteMediaLease,
+} from "../../../platform/tauri/fs";
 import { chatPathInfo } from "../../files/public/chatPathChecks";
 import { isForeignOsLocalPath } from "../../files/public/crossMachinePath";
 import { FileReferenceStatus } from "../../files/public/FileReference";
@@ -31,7 +35,10 @@ import { TranscriptSessionId } from "./TranscriptSessionId";
 
 export function isLocalMediaPath(path: string): boolean {
   if (path.startsWith(REMOTE_PATH_PREFIX)) {
-    return Boolean(parseRemotePath(path)?.environmentId) && isImagePath(path);
+    return (
+      Boolean(parseRemotePath(path)?.environmentId) &&
+      (isImagePath(path) || mediaKind(path) !== null)
+    );
   }
   return (
     !/^[a-z][a-z0-9+.-]*:\/\//i.test(path) &&
@@ -149,7 +156,7 @@ export function LocalMedia({
     if (!near || failed || !isLocalMediaPath(path)) return;
     const controller = new AbortController();
     const maxBytes = kind ? undefined : LOCAL_IMAGE_MAX_BYTES;
-    let releaseImage: (() => void) | undefined;
+    let releaseMedia: (() => void) | undefined;
     // Kept outside the try block: the React Compiler cannot compile value blocks inside one.
     const fail = async (resolved: string | undefined) => {
       if (controller.signal.aborted) return;
@@ -170,6 +177,25 @@ export function LocalMedia({
           return;
         }
         if (resolved.startsWith(REMOTE_PATH_PREFIX)) {
+          if (kind) {
+            const owner = cwd && parseRemotePath(cwd);
+            if (
+              !owner ||
+              owner.environmentId !== parseRemotePath(resolved)?.environmentId ||
+              mediaKind(resolved) !== kind
+            ) {
+              setFailure({ path });
+              return;
+            }
+            const stream = await remoteMediaStreamUrl(resolved);
+            const release = () => {
+              void releaseRemoteMediaLease(stream.lease).catch(() => {});
+            };
+            if (controller.signal.aborted) return release();
+            releaseMedia = release;
+            setSource({ path, localPath: resolved, url: stream.url });
+            return;
+          }
           const image = await openTranscriptImage(resolved, cwd, sessionId, controller.signal);
           if (controller.signal.aborted) {
             if (image) image.release();
@@ -179,7 +205,7 @@ export function LocalMedia({
             setFailure({ path });
             return;
           }
-          releaseImage = image.release;
+          releaseMedia = image.release;
           setSource({ path, localPath: resolved, url: image.url });
           return;
         }
@@ -197,11 +223,11 @@ export function LocalMedia({
     })();
     return () => {
       controller.abort();
-      releaseImage?.();
+      releaseMedia?.();
       // A released or hidden image drops its source so the browser frees the decoded
       // bitmap; the measured box keeps the layout until it loads again. A video or
       // audio player keeps its element, which pauses on its own when hidden.
-      if (!kind) setSource(undefined);
+      if (!kind || releaseMedia) setSource(undefined);
     };
   }, [near, failed, path, kind, resolvePath, cwd, sessionId]);
 

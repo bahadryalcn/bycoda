@@ -6,6 +6,7 @@ import {
   MAX_DOCX_ELEMENTS,
   MAX_DOCX_EXPANDED_BYTES,
   MAX_DOCX_HTML_CHARACTERS,
+  MAX_DOCX_IMAGE_CHARACTERS,
 } from "./docxPreview";
 
 const worker = () =>
@@ -16,6 +17,16 @@ const worker = () =>
     onerror: null,
   }) as unknown as Worker;
 afterEach(() => vi.useRealTimers());
+
+it("bounds embedded Word images separately without relaxing the text or other document limits", () => {
+  const image = (length: number) =>
+    '<img src="data:image/png;base64,' + "A".repeat(length) + '" />';
+  const html = "<p>First</p>" + image(MAX_DOCX_HTML_CHARACTERS) + "<p>Last</p>";
+  expect(() => checkDocxHtml(html, true)).not.toThrow();
+  expect(() => checkDocxHtml(html)).toThrow();
+  expect(() => checkDocxHtml(image(MAX_DOCX_IMAGE_CHARACTERS) + image(4), true)).toThrow();
+  expect(() => checkDocxHtml(image(4) + "a".repeat(MAX_DOCX_HTML_CHARACTERS), true)).toThrow();
+});
 
 it("terminates replaced document conversion without detaching shared bytes or accepting a stale result", async () => {
   const instance = worker();

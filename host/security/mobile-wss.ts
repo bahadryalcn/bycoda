@@ -20,7 +20,7 @@ import {
   TRANSCRIPT_IMAGE_PATH_PATTERN,
 } from "../attachments/transcript-image-http";
 import { ATTACHMENT_UPLOAD_PATH_PATTERN } from "../attachments/attachment-upload-http";
-import { MAX_REMOTE_ATTACHMENT_BYTES } from "../attachments/attachments";
+import { MAX_REMOTE_ATTACHMENT_BYTES, MAX_REMOTE_PREVIEW_BYTES } from "../attachments/attachments";
 import { TUNNEL_ERROR_HEADER, TUNNEL_SUBPROTOCOL } from "../dev-servers/dev-server-tunnel";
 import type { MobileTlsMaterial } from "./mobile-tls";
 import { GATEWAY_ADMISSION, OVER_CAPACITY_RETRY_AFTER_SECONDS } from "./gateway-admission";
@@ -452,7 +452,11 @@ export function createMobileWssGateway(options: MobileWssOptions) {
           (TRANSCRIPT_IMAGE_MIME_TYPES.has(contentType) ||
             SESSION_ATTACHMENT_STREAM_MIME_TYPES.has(contentType))
         : contentType === "application/octet-stream";
-      const maxLength = imageMatch ? MAX_REMOTE_ATTACHMENT_BYTES : BULK_HTTP_SPAN_BYTES;
+      const maxLength = imageMatch
+        ? contentType === "image/gif" || contentType === "application/octet-stream"
+          ? MAX_REMOTE_ATTACHMENT_BYTES
+          : MAX_REMOTE_PREVIEW_BYTES
+        : BULK_HTTP_SPAN_BYTES;
       if (!validType || !Number.isSafeInteger(length) || length < 1 || length > maxLength) {
         reply.destroy();
         response.writeHead(502).end();

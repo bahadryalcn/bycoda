@@ -2,7 +2,7 @@ import { mkdir, writeFile, unlink } from "node:fs/promises";
 import { join, resolve, dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 
-import { MAX_REMOTE_ATTACHMENT_BYTES as MAX_BYTES } from "../attachments/attachments";
+import { MAX_REMOTE_PREVIEW_BYTES as MAX_BYTES } from "../attachments/attachments";
 const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 export async function saveHostGeneratedImage(

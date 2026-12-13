@@ -489,6 +489,23 @@ describe("save a copy of an attachment", () => {
 });
 
 describe("media attachment integration", () => {
+  it.each(["readme.mdx", "main.tsx", "data.sql", "page.html", "settings.toml", "run.ps1"])(
+    "opens %s with generic metadata as inert text",
+    async (name) => {
+      const loadPreview = vi.fn(async () => btoa("test code"));
+      act(() =>
+        root.render(
+          createElement(AttachmentChip, {
+            attachment: file({ name, mimeType: "application/octet-stream", loadPreview }),
+          }),
+        ),
+      );
+      await clickPreview();
+      expect(loadPreview).toHaveBeenCalledOnce();
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain("test code");
+    },
+  );
+
   it("uses session bytes for remote video and releases its object URL on close", async () => {
     const loadPreview = vi.fn(async () => btoa("video"));
     act(() =>

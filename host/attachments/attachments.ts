@@ -17,6 +17,7 @@ import type { Readable } from "node:stream";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { parseBrowserAnnotation } from "../../src/shared/lib/browserAnnotation";
 import { HOST_ATTACHMENT_ID as UUID } from "../../src/shared/model/hostAttachmentId";
+import { MAX_ATTACHMENT_UPLOAD_BYTES } from "../../src/shared/model/attachmentLimits";
 import { HostDomainRefusalError } from "../domains/context";
 import { attachmentDeletionHeld } from "../storage/snapshots";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
@@ -147,7 +148,8 @@ export async function attachmentUploadStatus(
     }
   });
 }
-export const MAX_REMOTE_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+export const MAX_REMOTE_ATTACHMENT_BYTES = MAX_ATTACHMENT_UPLOAD_BYTES;
+export const MAX_REMOTE_PREVIEW_BYTES = 20 * 1024 * 1024;
 const MAX_CHUNK_BYTES = 512 * 1024;
 export function attachmentPath(store: HostStore, id: string): string {
   if (!UUID.test(id)) throw new Error("Invalid attachment ID");
@@ -313,7 +315,7 @@ export async function resolveSessionAttachmentForStream(
   if (
     !Number.isSafeInteger(attachment.size) ||
     attachment.size < 0 ||
-    attachment.size > MAX_REMOTE_ATTACHMENT_BYTES
+    attachment.size > (generated ? MAX_REMOTE_PREVIEW_BYTES : MAX_REMOTE_ATTACHMENT_BYTES)
   ) {
     throw new Error("Invalid attachment size");
   }
@@ -806,7 +808,11 @@ async function readReferencedFile(
       }
       const info = await handle.stat();
       if (!info.isFile()) throw new Error("Not a file");
-      if (info.size > MAX_REMOTE_ATTACHMENT_BYTES)
+      // Mobile saves these media chunks directly to its private file cache.
+      const limit = /\.(?:gif|mp4|m4v|mov|webm|mkv|avi|mpg|mpeg)$/i.test(servedPath)
+        ? MAX_REMOTE_ATTACHMENT_BYTES
+        : MAX_REMOTE_PREVIEW_BYTES;
+      if (info.size > limit)
         throw new HostDomainRefusalError(
           "COMMAND_INVALID",
           "validation",
@@ -844,7 +850,8 @@ async function readReferencedImage(
   issueImageStream?: IssueTranscriptImageStream,
 ) {
   const info = await handle.stat({ bigint: true });
-  if (info.size > BigInt(MAX_REMOTE_ATTACHMENT_BYTES))
+  const limit = /\.gif$/i.test(path) ? MAX_REMOTE_ATTACHMENT_BYTES : MAX_REMOTE_PREVIEW_BYTES;
+  if (info.size > BigInt(limit))
     throw new HostDomainRefusalError(
       "COMMAND_INVALID",
       "validation",
@@ -906,7 +913,7 @@ export async function readAttachmentChunk(
   if (
     !Number.isSafeInteger(attachment.size) ||
     attachment.size < 0 ||
-    attachment.size > MAX_REMOTE_ATTACHMENT_BYTES
+    attachment.size > (generated ? MAX_REMOTE_PREVIEW_BYTES : MAX_REMOTE_ATTACHMENT_BYTES)
   )
     throw new Error("Invalid attachment size");
   const offset = input.offset;

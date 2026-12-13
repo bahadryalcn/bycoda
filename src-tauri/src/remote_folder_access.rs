@@ -575,7 +575,14 @@ pub async fn remote_transcript_image_url(
         }))?;
         let size = info["size"]
             .as_u64()
-            .filter(|size| (1..=20 * 1024 * 1024).contains(size))
+            .filter(|size| {
+                let limit = if info["mimeType"] == "image/gif" {
+                    100
+                } else {
+                    20
+                };
+                (1..=limit * 1024 * 1024).contains(size)
+            })
             .ok_or("Invalid transcript image size")?;
         let version = info["version"]
             .as_str()

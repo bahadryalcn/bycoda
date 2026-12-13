@@ -4,6 +4,13 @@ import { basename } from "../../../platform/tauri/fs";
 import { documentKind } from "./documentViewer";
 import { mediaKind } from "./mediaPreview";
 
+/** Binary formats without a built-in renderer must not enter the text editor. */
+export function needsExternalViewer(path: string): boolean {
+  return /\.(?:heic|heif|tiff?|pptx?|pptm|ppsx?|odp|ods|odt|zip|rar|7z|tar|tgz|gz|bz2|xz|zst|eyp|epub)$/i.test(
+    basename(path),
+  );
+}
+
 /** Only formats with a rendered viewer in FilePane/FileEditor. */
 export function canPreviewFile(path: string): boolean {
   return (

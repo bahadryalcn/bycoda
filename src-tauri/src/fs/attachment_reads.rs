@@ -5,8 +5,8 @@ use std::path::Path;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use super::MAX_ATTACHMENT_EMBED_BYTES;
-
+// Matches MAX_ATTACHMENT_UPLOAD_BYTES. Only chunked reads can exceed the inline limit.
+const MAX_ATTACHMENT_UPLOAD_BYTES: u64 = 100 * 1024 * 1024;
 const MAX_CHUNK_BYTES: u64 = 512 * 1024;
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
 
@@ -19,7 +19,7 @@ pub struct AttachmentChunk {
 }
 
 fn open_attachment(path: &Path, size: u64, offset: u64) -> Result<File, String> {
-    if size > MAX_ATTACHMENT_EMBED_BYTES || offset > size {
+    if size > MAX_ATTACHMENT_UPLOAD_BYTES || offset > size {
         return Err("Invalid attachment size or offset".into());
     }
     let file = File::open(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -140,7 +140,7 @@ mod tests {
         assert!(read_chunk(&fixture.path(), 7, 0, 6).is_err());
         assert!(read_chunk(&fixture.path(), 6, 7, 6).is_err());
         assert!(hash_prefix(&fixture.path(), 6, 7).is_err());
-        assert!(hash_prefix(&fixture.path(), MAX_ATTACHMENT_EMBED_BYTES + 1, 0).is_err());
+        assert!(hash_prefix(&fixture.path(), MAX_ATTACHMENT_UPLOAD_BYTES + 1, 0).is_err());
         assert!(read_chunk(&fixture.0, 0, 0, 0).is_err());
         assert!(read_chunk(&fixture.0.join("unknown"), 0, 0, 0).is_err());
         assert!(hash_prefix(&fixture.0.join("unknown"), 0, 0).is_err());
@@ -170,5 +170,23 @@ mod tests {
             hash_prefix(&fixture.path(), 0, 0).unwrap(),
             format!("{:x}", Sha256::digest([]))
         );
+    }
+
+    #[test]
+    fn attachment_upload_accepts_the_last_byte_at_100_mib_and_no_more() {
+        let fixture = Fixture::new(b"");
+        let file = File::options().write(true).open(fixture.path()).unwrap();
+        let size = 100 * 1024 * 1024;
+        file.set_len(size).unwrap();
+        assert_eq!(
+            read_chunk(&fixture.path(), size, size - 1, 1)
+                .unwrap()
+                .offset,
+            size
+        );
+        assert!(hash_prefix(&fixture.path(), size, 1).is_ok());
+        file.set_len(size + 1).unwrap();
+        assert!(read_chunk(&fixture.path(), size + 1, 0, 1).is_err());
+        assert!(hash_prefix(&fixture.path(), size + 1, 1).is_err());
     }
 }

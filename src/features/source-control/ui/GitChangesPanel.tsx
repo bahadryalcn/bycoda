@@ -760,7 +760,7 @@ export function GitChangesPanel({
             textHarness={textHarness}
             index={index}
             loadError={loadError}
-            loading={loading}
+            localPreview={!!fileIndex && !index && fileIndex.repository !== false}
             checking={checking}
             files={files}
             submodules={submodules}
@@ -819,6 +819,7 @@ function ChangedFiles({
   textHarness,
   index,
   loadError,
+  localPreview,
   checking,
   files,
   submodules,
@@ -844,7 +845,7 @@ function ChangedFiles({
   textHarness?: HarnessId;
   index: GitDiffIndex | null;
   loadError: string | null;
-  loading: boolean;
+  localPreview: boolean;
   /** The entry read is still running; an empty cached list may not be final. */
   checking: boolean;
   files: GitChangedFile[];
@@ -1736,13 +1737,14 @@ function ChangedFiles({
         index?.repository !== false &&
         !failure &&
         !loadError &&
+        !localPreview &&
         (!index || checking) ? (
           // A cached empty list may be stale until the entry read answers.
           <LoadingText delay={!index} inset="row">
             {t("Loading changes…")}
           </LoadingText>
         ) : files.length === 0 && conflicts.length === 0 ? (
-          index && index.repository !== false ? (
+          localPreview || (index && index.repository !== false) ? (
             <div className="flex items-center gap-1.5 px-2.5 py-2">
               {divergedUpstream ? (
                 <GitBranch aria-hidden className="icon-xs shrink-0" tone="warning" />
@@ -1754,7 +1756,7 @@ function ChangedFiles({
                   ? t("Diverged from {p0}", { p0: divergedUpstream })
                   : t("No uncommitted changes")}
               </Text>
-              {index.head && !amend ? (
+              {index?.head && !amend ? (
                 <Button
                   size="xs"
                   variant="ghost"

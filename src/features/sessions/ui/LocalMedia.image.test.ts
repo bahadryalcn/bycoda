@@ -19,15 +19,22 @@ const fs = vi.hoisted(() => ({
   prepareLocalFile: vi.fn<(path: string, options?: unknown) => Promise<string>>(),
   readBinaryFile: vi.fn(),
   remoteTranscriptImageStreamUrl: vi.fn(),
+  remoteMediaStreamUrl: vi.fn(),
+  releaseRemoteMediaLease: vi.fn(async () => {}),
   statFiles: vi.fn<(paths: string[]) => Promise<{ path: string; mtimeMs: number | null }[]>>(),
 }));
 
-vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
+vi.mock("@tauri-apps/api/core", () => ({
+  isTauri: () => false,
+  convertFileSrc: (path: string) => `asset:${path}`,
+}));
 vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split(/[\\/]/).pop() ?? "",
   prepareLocalFile: fs.prepareLocalFile,
   readBinaryFile: fs.readBinaryFile,
   remoteTranscriptImageStreamUrl: fs.remoteTranscriptImageStreamUrl,
+  remoteMediaStreamUrl: fs.remoteMediaStreamUrl,
+  releaseRemoteMediaLease: fs.releaseRemoteMediaLease,
   statFiles: fs.statFiles,
   statFilesSettled: fs.statFiles,
 }));
@@ -80,6 +87,8 @@ beforeEach(() => {
   fs.prepareLocalFile.mockReset();
   fs.readBinaryFile.mockReset();
   fs.remoteTranscriptImageStreamUrl.mockReset();
+  fs.remoteMediaStreamUrl.mockReset();
+  fs.releaseRemoteMediaLease.mockClear();
   fs.statFiles
     .mockReset()
     .mockImplementation(async (paths) => paths.map((path) => ({ path, mtimeMs: 1 })));
@@ -92,6 +101,26 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+});
+
+it("streams a remote video from its own project and releases the lease", async () => {
+  const path = "remote://mac-env/project/demo.mp4";
+  fs.remoteMediaStreamUrl.mockResolvedValue({
+    url: "http://127.0.0.1:9999/demo.mp4",
+    lease: "video",
+  });
+  await mount(path, { cwd: "remote://mac-env/project" });
+  await act(async () => report("400px", true));
+  expect(fs.remoteMediaStreamUrl).toHaveBeenCalledWith(path);
+  expect(fs.remoteTranscriptImageStreamUrl).not.toHaveBeenCalled();
+  await act(async () => root.render(null));
+  expect(fs.releaseRemoteMediaLease).toHaveBeenCalledWith("video");
+});
+
+it("does not stream media from another environment", async () => {
+  await mount("remote://other/project/demo.mp4", { cwd: "remote://mac-env/project" });
+  await act(async () => report("400px", true));
+  expect(fs.remoteMediaStreamUrl).not.toHaveBeenCalled();
 });
 
 it("loads a near image through the size-gated native grant and never reads its bytes", async () => {

@@ -5,6 +5,7 @@ import {
   rmdirSync,
   rmSync,
   readFileSync,
+  truncateSync,
   realpathSync,
   writeFileSync,
   symlinkSync,
@@ -22,6 +23,8 @@ import {
   FILE_GONE_MESSAGE,
   transcriptNamesPath,
   MAX_REMOTE_ATTACHMENT_BYTES,
+  MAX_REMOTE_PREVIEW_BYTES,
+  parseRemoteAttachments,
   collectAttachmentGarbage,
   resolveAttachments,
 } from "./attachments";
@@ -206,7 +209,7 @@ it("reads a generated image from the path its session recorded, within metadata 
   await expect(
     readAttachmentChunk(store, { sessionId: "owner", id: "generated", offset: 0 }),
   ).rejects.toThrow("incomplete");
-  image.size = MAX_REMOTE_ATTACHMENT_BYTES + 1;
+  image.size = MAX_REMOTE_PREVIEW_BYTES + 1;
   await expect(
     readAttachmentChunk(store, { sessionId: "owner", id: "generated", offset: 0 }),
   ).rejects.toThrow("size");
@@ -240,6 +243,25 @@ it("reads a desktop attachment from its recorded path when the store holds no co
     readAttachmentChunk(store, { sessionId: "owner", id: relative.id, offset: 0 }),
   ).rejects.toThrow(ATTACHMENT_MISSING_MESSAGE);
 });
+it.each(["demo.gif", "demo.mp4"])("reads large named media in bounded chunks: %s", async (name) => {
+  const { store, directory } = fixture();
+  const path = join(directory, name);
+  writeFileSync(path, "GIF89a");
+  const size = 32 * 1024 * 1024;
+  truncateSync(path, size);
+  vi.spyOn(store, "session").mockReturnValue({
+    session: { blocks: [{ id: "a", role: "assistant", text: path }] },
+  } as unknown as ReturnType<HostStore["session"]>);
+  const input = { sessionId: "owner", path, offset: 0 };
+  await expect(readAttachmentChunk(store, input)).resolves.toMatchObject({ size, offset: 524286 });
+  if (name.endsWith(".gif"))
+    await expect(
+      readAttachmentChunk(store, { ...input, imagePreview: true }),
+    ).resolves.toMatchObject({ size, mimeType: "image/gif" });
+  truncateSync(path, MAX_REMOTE_ATTACHMENT_BYTES + 1);
+  await expect(readAttachmentChunk(store, input)).rejects.toThrow("too large");
+});
+
 it("reads a file outside every project only when the conversation names it", async () => {
   const { store, directory } = fixture();
   const path = join(directory, "report.html");
@@ -629,6 +651,29 @@ it("accepts an empty attachment and rejects declared-size, path and chunk limit 
     writeAttachmentChunk(store, { id, offset: 0, size: 5, data: "YWJj" }),
   ).rejects.toThrow("size mismatch");
 });
+it("finishes and resolves a 100 MiB Word upload but refuses one extra byte", async () => {
+  const { store } = fixture();
+  const id = randomUUID();
+  const size = 100 * 1024 * 1024;
+  const ref = {
+    id,
+    size,
+    name: "report.docx",
+    kind: "file",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  };
+  await writeAttachmentChunk(store, { id, size, offset: 0, data: "UA==" });
+  truncateSync(attachmentPath(store, id), size - 1);
+  await expect(
+    writeAttachmentChunk(store, { id, size, offset: size - 1, data: "Sw==" }),
+  ).resolves.toMatchObject({ offset: size });
+  await expect(resolveAttachments(store, parseRemoteAttachments([ref]))).resolves.toMatchObject([
+    ref,
+  ]);
+  expect(() => parseRemoteAttachments([{ ...ref, size: size + 1 }])).toThrow("Invalid attachment");
+  await expect(attachmentUploadStatus(store, { id, size: size + 1 })).rejects.toThrow("size");
+});
+
 it("collects old orphans only with complete references and preserves queue, other consumers and current uploads", async () => {
   const directory = mkdtempSync(join(tmpdir(), "attachment-gc-"));
   const store = new HostStore(join(directory, "host.db"));

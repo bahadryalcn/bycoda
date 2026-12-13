@@ -16,6 +16,11 @@ import {
 } from "../../../shared/model/sessionApprovalGrant";
 import { SessionApprovalGrantsDialog } from "./SessionApprovalGrantsDialog";
 import { isLocalSyncMachine } from "../model/localSync";
+import {
+  isAttachmentFolder,
+  localPathReferences,
+  MAX_EMBED_BYTES,
+} from "../../sessions/public/attachments";
 import { machineLabel } from "../model/machineIdentity";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
@@ -121,7 +126,7 @@ import {
   requestRemoteStop,
   subscribeRemoteStopping,
 } from "../model/remoteTurnStop";
-import { questionReplyText, savedRunRequest } from "../model/savedRunRequest";
+import { questionReplyText, savedRunRequest, savedSendState } from "../model/savedRunRequest";
 import { RemoteOutboxNotice } from "./RemoteOutboxNotice";
 import { RemoteDataStatus } from "./RemoteDataStatus";
 import type { RemoteDataState } from "../model/remoteDataState";
@@ -957,6 +962,7 @@ function ConnectedRemoteSession({
         backoff: CommandRetryBackoff;
         running: boolean;
         stopped: boolean;
+        reviewed?: "idle" | "delivered";
       }
     | undefined
   >(undefined);
@@ -4092,6 +4098,14 @@ function ConnectedRemoteSession({
         ? undefined
         : parseShellCommand(text);
     if (shellCommand) return runShell(shellCommand, options);
+    // Resolve references after command detection, including on retry of an old unsent turn.
+    if (attachments.length && isLocalSyncMachine(machine)) {
+      ({ text, attachments } = localPathReferences(text, attachments, MAX_EMBED_BYTES));
+    }
+    if (attachments.some(isAttachmentFolder))
+      return refuse(
+        t("This file belongs to another machine. Remove it or switch back before sending."),
+      );
     // A choice made during the turn (`changes`) waits for the next one. A steer joins the running
     // turn on that turn's own settings, so a waiting choice never turns Steer off.
     if (
@@ -4763,8 +4777,12 @@ function ConnectedRemoteSession({
     scope: JSON.stringify([questionDraftScope, configuration.harness]),
     backgroundRead: true,
   });
+  const sendEvidence = savedSendState(pending, hostSession ? snapshot : undefined);
+  type PendingCheck = "manual" | "automatic" | "verify";
   /** Reconciles a pending command. Automatic dispatch requires proof it never left the client. */
-  const retryPending = async (automatic = false): Promise<"settled" | "retry" | "stop"> => {
+  const retryPending = async (
+    check: PendingCheck = "manual",
+  ): Promise<"settled" | "retry" | "stop"> => {
     if (!pending || sendingRef.current) return "retry";
     const request = pending;
     // The Host has already refused this one. It only has to be saved, never sent again.
@@ -4791,7 +4809,7 @@ function ConnectedRemoteSession({
         return "retry";
       }
     }
-    if (!sendsMessage(request)) return reconcilePending(request, automatic);
+    if (!sendsMessage(request)) return reconcilePending(request, check);
     // Another window may be between saving this message in the outbox and handing it over.
     const version = bindingGen.version;
     const { entry } = await readDurableRemoteEntry(
@@ -4806,8 +4824,8 @@ function ConnectedRemoteSession({
     try {
       const owned = !!attempt && (await attempt.owned);
       if (version !== bindingGen.version) return "retry";
-      if (owned) return await reconcilePending(request, automatic);
-      if (!automatic)
+      if (owned) return await reconcilePending(request, check);
+      if (check === "manual")
         setError(t("This message is already being sent. Wait until that is finished."));
       return "retry";
     } finally {
@@ -4817,9 +4835,10 @@ function ConnectedRemoteSession({
   /** Only `retryPending` calls this: it holds the lock of the request's message. */
   const reconcilePending = async (
     pending: HostCommand,
-    automatic: boolean,
+    check: PendingCheck,
   ): Promise<"settled" | "retry" | "stop"> => {
     if (sendingRef.current) return "retry";
+    const automatic = check !== "manual";
     const risky =
       pending.type === "shell" ||
       pending.type === "cancel" ||
@@ -4853,7 +4872,8 @@ function ConnectedRemoteSession({
       pending.type === "send" &&
       !pending.queued &&
       !isAppRequestId(pending.commandId) &&
-      (!automatic || stopped) &&
+      !!stored.entry &&
+      (check !== "automatic" || stopped || needsVerification) &&
       pending.sessionId === hostSession?.id;
     const current =
       recovered === null && hostSession && ((risky && pending.type !== "shell") || reviewSend)
@@ -4896,22 +4916,12 @@ function ConnectedRemoteSession({
     // restart. Try again saves a new id first, so a newer request never has the id of this row.
     // A missing receipt alone proves nothing. A matching transcript row proves delivery.
     // Otherwise keep the text and files for manual review before releasing an idle chat.
-    const reviewing =
-      reviewSend &&
-      current &&
-      current.session.id === pending.sessionId &&
-      remoteIntentAuthorityMatches(pending, current);
-    const delivered =
-      reviewing &&
-      current.session.blocks.some(
-        (block) => block.role === "user" && block.id === messageId && !block.draft,
-      );
+    const verified = reviewSend ? savedSendState(pending, current) : undefined;
+    const delivered = verified === "delivered";
     if (
-      reviewing &&
-      !delivered &&
-      current.status === "idle" &&
-      !current.runId &&
-      !current.session.blocks.some((block) => block.id === messageId) &&
+      current &&
+      verified === "idle" &&
+      sendEvidence !== "delivered" &&
       !row &&
       commandFailureKind(pending.commandId) !== "not-sent"
     ) {
@@ -4922,7 +4932,10 @@ function ConnectedRemoteSession({
         selectedTurnModel(),
       );
       if (turn) {
-        await unsent.saveRefused(current.session.id, turn, remoteOutcomeUnknownMessage());
+        const reason = remoteRequestPastRetryLimit(pending.commandId)
+          ? remoteOutcomeUnknownMessage()
+          : t("Remote outcome is unknown. Check the target before another run.");
+        await unsent.saveRefused(current.session.id, turn, reason);
         row = "refused";
       }
     }
@@ -4968,7 +4981,7 @@ function ConnectedRemoteSession({
     if (
       (recovered === null || recovered === undefined) &&
       !sendAgain &&
-      (risky || needsVerification || stopped)
+      (risky || needsVerification || stopped || check === "verify")
     ) {
       setError(
         t(
@@ -5075,15 +5088,21 @@ function ConnectedRemoteSession({
       };
       commandRetry.current = state;
     }
-    if (state.running || state.stopped) return;
+    if (state.running) return;
+    // A stopped check must not strand a chat when the run subsequently ends
+    // or its message arrives. Check each new signal once, even across renders.
+    const newEvidence =
+      sendEvidence && state.reviewed !== "delivered" && state.reviewed !== sendEvidence;
+    if (state.stopped && !newEvidence) return;
     const wait = state.backoff.remainingMs();
-    if (wait > 0) {
+    if (wait > 0 && !newEvidence) {
       const timer = setTimeout(() => setRetryTick((value) => value + 1), wait);
       return () => clearTimeout(timer);
     }
     const current = state;
+    if (newEvidence) current.reviewed = sendEvidence;
     current.running = true;
-    void retryPending(true)
+    void retryPending(state.stopped || sendEvidence === "delivered" ? "verify" : "automatic")
       .then(
         (outcome) => {
           if (outcome === "settled") current.backoff.reset();
@@ -5107,6 +5126,7 @@ function ConnectedRemoteSession({
   }, [
     pendingId,
     pendingHostBlock,
+    sendEvidence,
     sending,
     online,
     pageCacheOnly,

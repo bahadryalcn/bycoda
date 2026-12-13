@@ -34,6 +34,10 @@ export async function uploadRemoteAttachments(
       ? requestHost<T>(id, method, params, false, false, options.environmentId)
       : requestHost<T>(id, method, params);
   if (attachments.length > 20) throw new Error("Too many attachments");
+  // Question replies and task attachments also reach this uploader. Reject
+  // directories before acquiring ownership or uploading any part of the batch.
+  if (attachments.some((file) => file.mimeType === "inode/directory"))
+    throw new Error("Folders cannot be uploaded. Select individual files instead.");
   if (options.ownership) {
     if (!options.ownershipSource) throw new Error("Missing attachment ownership source");
     options.ownership.beginJob(options.ownershipSource);
@@ -82,7 +86,9 @@ export async function uploadRemoteAttachments(
       if (!Number.isSafeInteger(file.size) || file.size < 0)
         throw new Error("Invalid attachment size");
       if (file.size > MAX_ATTACHMENT_BYTES)
-        throw new Error(`${file.name} is too large to send to a remote machine (20 MB maximum)`);
+        throw new Error(
+          `${file.name} is too large to send to a remote machine (${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB maximum)`,
+        );
       if (file.data === undefined && !file.path)
         throw new Error(`Cannot read ${file.name} for remote upload`);
       if (file.data !== undefined && base64ByteLength(file.data) !== file.size)

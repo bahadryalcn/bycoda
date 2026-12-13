@@ -1,5 +1,11 @@
 import type { Attachment } from "./session";
-import { attachmentLegend, stripAttachmentTokens } from "./attachmentTokens";
+import {
+  attachmentLegend,
+  attachmentTokens,
+  findTokens,
+  rewriteTokenMatches,
+  stripAttachmentTokens,
+} from "./attachmentTokens";
 import { browserAnnotationPrompt } from "../../../shared/lib/browserAnnotation";
 
 export type PromptContentBlock =
@@ -49,6 +55,35 @@ ${attachmentLegend(attachments)}${attachments
 
 /** A copied folder. No harness can open one, so it travels as its path. */
 export const FOLDER_MIME = "inode/directory";
+
+/** Only for the same-machine Host. Never reinterpret owned or inline data as disk paths. */
+export function localPathReferences(text: string, files: Attachment[], uploadLimit: number) {
+  const paths = new Set(
+    files.filter(
+      (file) =>
+        !file.hostEnvironmentId &&
+        file.data === undefined &&
+        !!file.path?.trim() &&
+        (isAttachmentFolder(file) ||
+          (file.size > uploadLimit && Number.isSafeInteger(file.size) && !file.browserAnnotation)),
+    ),
+  );
+  if (!paths.size) return { text, attachments: files };
+  const attachments = files.filter((file) => !paths.has(file));
+  const tokens = attachmentTokens(attachments);
+  const referenced = new Set<Attachment>();
+  const rewritten = rewriteTokenMatches(text, findTokens(text, files), ({ index }) => {
+    const file = files[index]!;
+    if (!paths.has(file)) return tokens[attachments.indexOf(file)]!;
+    referenced.add(file);
+    return JSON.stringify(attachmentPath(file));
+  });
+  const extra = [...paths].filter((file) => !referenced.has(file));
+  return {
+    text: [rewritten, ...extra.map(attachmentPathText)].filter(Boolean).join("\n\n"),
+    attachments,
+  };
+}
 
 /** MIME types providers typically send as vision input. */
 const VISION_MIME = new Set(["image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp"]);

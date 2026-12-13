@@ -84,6 +84,8 @@ const MIME_BY_EXT: Record<string, string> = {
   txt: "text/plain",
   md: "text/markdown",
   markdown: "text/markdown",
+  mdx: "text/markdown",
+  mdown: "text/markdown",
   csv: "text/csv",
   tsv: "text/tab-separated-values",
   html: "text/html",
@@ -101,6 +103,10 @@ const MIME_BY_EXT: Record<string, string> = {
   ppt: "application/vnd.ms-powerpoint",
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   zip: "application/zip",
+  rar: "application/vnd.rar",
+  "7z": "application/x-7z-compressed",
+  udf: "application/zip",
+  eyp: "application/zip",
   gz: "application/gzip",
   tar: "application/x-tar",
   ts: "text/plain",
@@ -480,7 +486,7 @@ function mimeFromFile(file: File): string {
   return fromName;
 }
 
-function mimeFromName(name: string): string {
+export function mimeFromName(name: string): string {
   const ext = extension(name);
   if (!ext) return "application/octet-stream";
   return MIME_BY_EXT[ext] ?? (isTextExt(ext) ? "text/plain" : "application/octet-stream");
@@ -489,6 +495,12 @@ function mimeFromName(name: string): string {
 function isTextExt(ext: string): boolean {
   return [
     "txt",
+    "mts",
+    "cts",
+    "jsonc",
+    "jsonl",
+    "ps1",
+    "graphql",
     "md",
     "rst",
     "log",

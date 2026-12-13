@@ -11,6 +11,24 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("./attachmentPrefix", () => ({ hashBase64Prefix: vi.fn() }));
 afterEach(() => vi.clearAllMocks());
 
+it("rejects a directory before starting any file in a mixed batch", async () => {
+  const file = {
+    id: "file",
+    name: "a",
+    mimeType: "text/plain",
+    kind: "file" as const,
+    size: 1,
+    data: "eA==",
+  };
+  await expect(
+    uploadRemoteAttachments("machine", [
+      file,
+      { ...file, id: "folder", mimeType: "inode/directory" },
+    ]),
+  ).rejects.toThrow("Folders cannot be uploaded");
+  expect(invoke).not.toHaveBeenCalled();
+});
+
 it("pins attachment byte uploads to the session owner at the Native transport boundary", async () => {
   vi.mocked(invoke).mockResolvedValue({ offset: 1 });
   await uploadRemoteAttachments(
@@ -248,7 +266,23 @@ it("keeps two uploads in flight while preserving the attachment order", async ()
   expect(refs.map((file) => file.id)).toEqual(files.map((file) => file.id));
 });
 
-it.each([5 * 1024 * 1024, 20 * 1024 * 1024])(
+it("rejects a remote file above 100 MiB before reading it", async () => {
+  await expect(
+    uploadRemoteAttachments("machine", [
+      {
+        id: "big",
+        name: "document.docx",
+        path: "/tmp/document.docx",
+        mimeType: "application/octet-stream",
+        kind: "file",
+        size: 100 * 1024 * 1024 + 1,
+      },
+    ]),
+  ).rejects.toThrow("100 MB maximum");
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it.each([5 * 1024 * 1024, 20 * 1024 * 1024, 100 * 1024 * 1024])(
   "resumes a %i byte native file with bounded reads and no renderer prefix decode",
   async (size) => {
     const prefix = 5 * 1024 * 1024 - 1;

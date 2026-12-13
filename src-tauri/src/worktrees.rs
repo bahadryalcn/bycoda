@@ -62,19 +62,25 @@ pub struct Worktrees {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    git_with_output(root, args, crate::fs::git_cmd_output)
+}
+
+fn git_with_output(
+    root: &Path,
+    args: &[&str],
+    run: fn(&mut Command) -> std::io::Result<std::process::Output>,
+) -> Result<String, String> {
     let mut command = Command::new("git");
     command.env("PATH", crate::harness::cached_gui_search_path());
     crate::hide_window_console(&mut command);
-    let output = crate::fs::git_cmd_output(
-        command
-            .arg("-C")
-            .arg(path_to_js(root))
-            .args(args)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            // Extra-project worktree preparation recognizes Git's English non-repository diagnostic.
-            .env("LC_ALL", "C"),
-    )
+    let output = run(command
+        .arg("-C")
+        .arg(path_to_js(root))
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        // Extra-project worktree preparation recognizes Git's English non-repository diagnostic.
+        .env("LC_ALL", "C"))
     .map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_string());
@@ -271,7 +277,7 @@ fn probe_worktree(path: &Path) -> WorktreeProbe {
     }
     WorktreeProbe {
         missing: false,
-        dirty: git(
+        dirty: git_with_output(
             path,
             &[
                 "status",
@@ -279,12 +285,17 @@ fn probe_worktree(path: &Path) -> WorktreeProbe {
                 "--untracked-files=normal",
                 "--no-renames",
             ],
+            crate::fs::git_probe_output,
         )
         .ok()
         .map(|status| !status.is_empty()),
-        unpushed: git(path, &["rev-list", "--count", "HEAD", "--not", "--remotes"])
-            .ok()
-            .and_then(|count| count.trim().parse().ok()),
+        unpushed: git_with_output(
+            path,
+            &["rev-list", "--count", "HEAD", "--not", "--remotes"],
+            crate::fs::git_probe_output,
+        )
+        .ok()
+        .and_then(|count| count.trim().parse().ok()),
     }
 }
 

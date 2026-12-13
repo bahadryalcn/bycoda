@@ -1,6 +1,6 @@
 // Non-final chunks align with base64 triplets while staying below 512 KiB.
 export const ATTACHMENT_CHUNK_BYTES = 3 * Math.floor((512 * 1024) / 3);
-export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+export { MAX_ATTACHMENT_UPLOAD_BYTES as MAX_ATTACHMENT_BYTES } from "../../../shared/model/attachmentLimits";
 
 export function base64ByteLength(data: string): number {
   if (data.length % 4 !== 0) throw new Error("Invalid attachment data");

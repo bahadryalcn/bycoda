@@ -3,9 +3,23 @@ import {
   canPreviewFile,
   formatFileSize,
   isImagePath,
+  needsExternalViewer,
   sniffImageMime,
   sniffDocumentImageMime,
 } from "./filePreview";
+
+it.each(["HEIC", "heif", "TIF", "tiff", "ppt", "pptx", "zip", "rar", "7z", "eyp", "odp", "tar.gz"])(
+  "offers an external viewer for remote .%s files",
+  (ext) => {
+    expect(needsExternalViewer("remote://host/work/report." + ext)).toBe(true);
+  },
+);
+it.each(["avif", "svg", "udf", "csv", "tsv", "md", "html", "tsx", "pdf", "xlsx"])(
+  "preserves the existing .%s reader",
+  (ext) => {
+    expect(needsExternalViewer("/archive.zip/report." + ext)).toBe(false);
+  },
+);
 
 it("validates document image bytes instead of trusting file extensions", () => {
   const bytes = (text: string) => new TextEncoder().encode(text);

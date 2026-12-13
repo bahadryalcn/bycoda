@@ -25,7 +25,7 @@ import {
   type PaneTabDropPosition,
 } from "../../workspace/model/layout";
 import { documentKind } from "../model/documentViewer";
-import { isImagePath } from "../model/filePreview";
+import { isImagePath, needsExternalViewer } from "../model/filePreview";
 import { mediaKind } from "../model/mediaPreview";
 import type { TerminalMetaPatch } from "../../terminal/model/terminalTab";
 import type { EditorNavigationTarget, OpenFileFn } from "../../search/model/search";
@@ -38,7 +38,7 @@ import { AgentTabView } from "../../sessions/public/AgentTabView";
 import { SubagentTabView } from "../../sessions/public/SubagentTabView";
 import { usePaneSession } from "../../sessions/public/sessionsStore";
 import { MarkdownPreview } from "../../sessions/public/AgentMarkdown";
-import { BinaryFileView } from "./BinaryFileView";
+import { BinaryFileView, UnsupportedFile } from "./BinaryFileView";
 import { DocumentView } from "./DocumentView";
 import { ReleaseNotesSurface } from "../../../app/ui/ReleaseNotesSurface";
 import { isRemoteProjectPath } from "../../projects/public/recents";
@@ -283,6 +283,8 @@ function FilePaneComponent({
                   active={focused && file.id === pane.activeFileId}
                   onMetaChange={(patch) => onTerminalMetaChange?.(file.id, patch)}
                 />
+              ) : !file.recoveredEditorDraft && !file.review && needsExternalViewer(file.path) ? (
+                <UnsupportedFile path={file.path} />
               ) : isImagePath(file.path) && !file.recoveredEditorDraft ? (
                 <BinaryFileView path={file.path} cwd={file.cwd} />
               ) : mediaKind(file.path) && !file.recoveredEditorDraft ? (

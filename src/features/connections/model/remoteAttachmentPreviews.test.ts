@@ -66,6 +66,20 @@ it.each(["report.pdf", "report.xlsx", "report.csv", "demo.mp4"])(
   },
 );
 
+it.each(["demo.mp4", "demo.GIF"])("requests large %s only on explicit open", async (name) => {
+  const value = snapshot();
+  const file = value.session.blocks[0].attachments![0];
+  const size = 32 * 1024 * 1024;
+  Object.assign(file, { name, size });
+  const read = vi.fn().mockRejectedValue(new Error("test reader reached"));
+  const bound = bindRemoteAttachmentReaders(name, value, read);
+  expect(read).not.toHaveBeenCalled();
+  await expect(bound.session.blocks[0].attachments![0].loadPreview!()).rejects.toThrow(
+    "test reader reached",
+  );
+  expect(read).toHaveBeenCalledOnce();
+});
+
 it("rejects oversized document metadata without invoking the host reader", async () => {
   const value = snapshot();
   value.session.blocks[0].attachments![0] = {

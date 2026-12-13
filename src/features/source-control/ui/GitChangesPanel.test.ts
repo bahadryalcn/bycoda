@@ -2263,6 +2263,30 @@ describe("GitChangesPanel loading and publication recovery", () => {
     expect(container.textContent).toContain("current.ts");
   });
 
+  it("shows a clean local checkout while branch information is still pending", async () => {
+    vi.mocked(gitDiffFiles).mockResolvedValueOnce(index({ head: "abc" }));
+    let finish!: (value: GitDiffIndex) => void;
+    vi.mocked(gitDiffIndex).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await renderPanel("/repo-clean-local-first");
+    expect(container.textContent).toContain("No uncommitted changes");
+    expect(container.textContent).not.toContain("Loading changes…");
+    expect(container.textContent).not.toContain("Publish Branch");
+    expect(container.textContent).not.toContain("Amend");
+    expect(
+      container
+        .querySelector('button[aria-label="Refresh source control"]')
+        ?.hasAttribute("disabled"),
+    ).toBe(false);
+    await act(async () => finish(index({ files: [changedFile("new.ts")] })));
+    expect(container.textContent).toContain("new.ts");
+    expect(container.textContent).not.toContain("No uncommitted changes");
+  });
+
   it("shows local files before sync information without offering a premature publish", async () => {
     const files = [changedFile("local-first.ts")];
     vi.mocked(gitDiffFiles).mockResolvedValueOnce(index({ files }));

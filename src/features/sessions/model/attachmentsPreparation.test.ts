@@ -11,10 +11,13 @@ import {
   MAX_EMBED_BYTES,
   MAX_TOTAL_EMBED_BYTES,
   mergeAttachments,
+  pickAttachments,
   persistableAttachment,
   prepareAttachments,
 } from "./attachments";
 import type { Attachment } from "./session";
+import { localPathReferences } from "./attachmentPrompt";
+import { attachmentTokens, attachmentDraftTokens } from "./attachmentTokens";
 
 beforeEach(() => {
   invoke.mockReset();
@@ -23,6 +26,80 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("file attachment preparation", () => {
+  it.each(["/Users/me/Şiir arşivi.docx", "C:\\Users\\me\\Şiir arşivi.docx"])(
+    "keeps a large Word reference through selection, draft recovery and send: %s",
+    async (path) => {
+      const name = "Şiir arşivi.docx";
+      const size = 32 * 1024 * 1024;
+      const info = { path, name, size, isDir: false };
+      invoke.mockResolvedValue([info]);
+      const native = Object.assign(new File([], name), { path });
+      Object.defineProperty(native, "size", { value: size });
+      const selected = await pickAttachments({ read: async () => [path] });
+      const dropped = await attachmentsFromFiles([native]);
+      for (const incoming of [selected, dropped]) {
+        const saved = mergeAttachments([], incoming).map(persistableAttachment);
+        const files = await prepareAttachments(saved);
+        expect(files).toMatchObject([{ path, name, size }]);
+        const [token] = attachmentTokens(files);
+        expect(localPathReferences(`Read ${token}`, files, MAX_EMBED_BYTES)).toEqual({
+          text: "Read " + JSON.stringify(path),
+          attachments: [],
+        });
+      }
+      expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+        "inspect_paths",
+        "inspect_paths",
+      ]);
+    },
+  );
+
+  it.each(["/Users/me/şiir arşivi", "G:\\Projects\\şiir arşivi"])(
+    "keeps %s as a local reference alongside uploads",
+    async (path) => {
+      invoke.mockResolvedValueOnce([
+        { path, name: "şiir arşivi", isDir: true, size: 2048 },
+        { path: "/tmp/a.pdf", name: "a.pdf", isDir: false, size: 42 },
+      ]);
+      const files = await attachmentsFromPaths([path, "/tmp/a.pdf"]);
+      const [folder, pdf] = files;
+      for (const tokens of [attachmentTokens(files), attachmentDraftTokens(files)]) {
+        expect(localPathReferences(tokens.join(" compare "), files, MAX_EMBED_BYTES)).toEqual({
+          text: JSON.stringify(path) + " compare " + attachmentTokens([pdf!])[0],
+          attachments: [pdf],
+        });
+      }
+      const only = localPathReferences("", [folder!], MAX_EMBED_BYTES);
+      expect(only.text).toContain(JSON.stringify(path));
+      expect(only.attachments).toEqual([]);
+      expect(invoke).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(["docx", "pdf", "xlsx"])(
+    "references oversized local %s files without exposing Host paths",
+    async (ext) => {
+      const path = "/Users/me/report." + ext;
+      invoke.mockResolvedValueOnce([
+        { path, name: "report." + ext, isDir: false, size: MAX_EMBED_BYTES + 1 },
+      ]);
+      const [file] = await attachmentsFromPaths([path]);
+      const kept = [
+        { ...file!, size: MAX_EMBED_BYTES },
+        { ...file!, hostEnvironmentId: "other" },
+        { ...file!, data: "abc" },
+      ];
+      expect(localPathReferences("Read", [file!], MAX_EMBED_BYTES)).toEqual({
+        text: expect.stringContaining(path),
+        attachments: [],
+      });
+      expect(localPathReferences("Read", kept, MAX_EMBED_BYTES)).toEqual({
+        text: "Read",
+        attachments: kept,
+      });
+    },
+  );
+
   it("preserves a pasted image on disk before transient preview bytes are discarded", async () => {
     invoke.mockResolvedValue("/owned/pasted.png");
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pasted-image");

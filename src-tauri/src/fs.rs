@@ -6703,20 +6703,32 @@ const GIT_STARTUP_WINDOW: Duration = Duration::from_millis(200);
 /// once, so their processes are started one after another instead. A claim
 /// lapses after `GIT_STARTUP_WINDOW`: a push or a long diff holds nobody up.
 struct GitSpawnGate {
-    holder: Mutex<Option<(u64, Instant)>>,
+    state: Mutex<GitSpawnState>,
     freed: std::sync::Condvar,
-    next: std::sync::atomic::AtomicU64,
 }
 
-static GIT_SPAWN_GATE: GitSpawnGate = GitSpawnGate {
-    holder: Mutex::new(None),
-    freed: std::sync::Condvar::new(),
-    next: std::sync::atomic::AtomicU64::new(0),
-};
+struct GitSpawnState {
+    holder: Option<(u64, Instant)>,
+    next: u64,
+    foreground_waiters: usize,
+}
+
+static GIT_SPAWN_GATE: GitSpawnGate = GitSpawnGate::new();
 
 struct GitSpawnTurn(Option<(&'static GitSpawnGate, u64)>);
 
 impl GitSpawnGate {
+    const fn new() -> Self {
+        Self {
+            state: Mutex::new(GitSpawnState {
+                holder: None,
+                next: 0,
+                foreground_waiters: 0,
+            }),
+            freed: std::sync::Condvar::new(),
+        }
+    }
+
     /// A turn at the shared gate; free of charge where creation does not stall.
     fn enter(&'static self) -> GitSpawnTurn {
         if cfg!(windows) {
@@ -6751,16 +6763,36 @@ impl GitSpawnGate {
         cancel: Option<&AtomicBool>,
         deadline: Option<Instant>,
     ) -> Option<GitSpawnTurn> {
-        let Ok(mut holder) = self.holder.lock() else {
+        self.acquire(cancel, deadline, false)
+    }
+
+    fn acquire(
+        &'static self,
+        cancel: Option<&AtomicBool>,
+        deadline: Option<Instant>,
+        background: bool,
+    ) -> Option<GitSpawnTurn> {
+        let started = Instant::now();
+        let Ok(mut state) = self.state.lock() else {
             return Some(GitSpawnTurn(None));
         };
-        while let Some((_, since)) = *holder {
+        loop {
             if deadline.is_some_and(|deadline| Instant::now() >= deadline)
                 || cancel.is_some_and(|token| token.load(Ordering::Acquire))
             {
                 return None;
             }
-            let Some(left) = GIT_STARTUP_WINDOW.checked_sub(since.elapsed()) else {
+            // A worktree sweep can enqueue dozens of processes. Let queued
+            // interactive reads go first, but age probes into the normal lane.
+            let held = state
+                .holder
+                .and_then(|(_, since)| GIT_STARTUP_WINDOW.checked_sub(since.elapsed()));
+            let grace = if background && state.foreground_waiters > 0 {
+                GIT_STARTUP_WINDOW.checked_sub(started.elapsed())
+            } else {
+                None
+            };
+            let Some(left) = held.or(grace) else {
                 break;
             };
             // A busy gate must not hide cancellation behind other Git callers.
@@ -6772,18 +6804,23 @@ impl GitSpawnGate {
             } else {
                 wait
             };
-            holder = match self.freed.wait_timeout(holder, wait) {
-                Ok((holder, _)) => holder,
+            if !background {
+                state.foreground_waiters += 1;
+            }
+            state = match self.freed.wait_timeout(state, wait) {
+                Ok((state, _)) => state,
                 Err(_) => return Some(GitSpawnTurn(None)),
             };
+            if !background {
+                state.foreground_waiters -= 1;
+                if state.foreground_waiters == 0 && state.holder.is_none() {
+                    self.freed.notify_all();
+                }
+            }
         }
-        if deadline.is_some_and(|deadline| Instant::now() >= deadline)
-            || cancel.is_some_and(|token| token.load(Ordering::Acquire))
-        {
-            return None;
-        }
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        *holder = Some((id, Instant::now()));
+        let id = state.next;
+        state.next = state.next.wrapping_add(1);
+        state.holder = Some((id, Instant::now()));
         Some(GitSpawnTurn(Some((self, id))))
     }
 }
@@ -6791,11 +6828,11 @@ impl GitSpawnGate {
 impl Drop for GitSpawnTurn {
     fn drop(&mut self) {
         let Some((gate, id)) = self.0 else { return };
-        if let Ok(mut holder) = gate.holder.lock() {
+        if let Ok(mut state) = gate.state.lock() {
             // A lapsed claim may already belong to the next process.
-            if matches!(*holder, Some((held, _)) if held == id) {
-                *holder = None;
-                gate.freed.notify_one();
+            if matches!(state.holder, Some((held, _)) if held == id) {
+                state.holder = None;
+                gate.freed.notify_all();
             }
         }
     }
@@ -6804,6 +6841,15 @@ impl Drop for GitSpawnTurn {
 /// `Command::output` for git, taking a turn at the spawn gate.
 pub(crate) fn git_cmd_output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
     let _turn = GIT_SPAWN_GATE.enter();
+    git_output_in_turn(cmd)
+}
+
+pub(crate) fn git_probe_output(cmd: &mut Command) -> std::io::Result<std::process::Output> {
+    let _turn = cfg!(windows).then(|| GIT_SPAWN_GATE.acquire(None, None, true));
+    git_output_in_turn(cmd)
+}
+
+fn git_output_in_turn(cmd: &mut Command) -> std::io::Result<std::process::Output> {
     cmd.env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0");
     output_with_timeout(cmd, GIT_LOCAL_TIMEOUT)
@@ -14328,11 +14374,7 @@ mod tests {
 
     #[test]
     fn queued_git_spawn_observes_cancellation_before_starting_a_process() {
-        static GATE: GitSpawnGate = GitSpawnGate {
-            holder: Mutex::new(None),
-            freed: std::sync::Condvar::new(),
-            next: std::sync::atomic::AtomicU64::new(0),
-        };
+        static GATE: GitSpawnGate = GitSpawnGate::new();
         let _held = GATE.wait_turn();
         let cancel = Arc::new(AtomicBool::new(false));
         let setter = cancel.clone();
@@ -14343,21 +14385,17 @@ mod tests {
         assert!(GATE.wait_turn_cancellable(Some(&cancel), None).is_none());
         worker.join().unwrap();
         // Cancellation must not replace the claim of the running process.
-        assert_eq!(GATE.holder.lock().unwrap().as_ref().unwrap().0, 0);
+        assert_eq!(GATE.state.lock().unwrap().holder.unwrap().0, 0);
     }
 
     #[test]
     fn queued_git_spawn_respects_original_deadline_without_replacing_owner() {
-        static GATE: GitSpawnGate = GitSpawnGate {
-            holder: Mutex::new(None),
-            freed: std::sync::Condvar::new(),
-            next: std::sync::atomic::AtomicU64::new(0),
-        };
+        static GATE: GitSpawnGate = GitSpawnGate::new();
         let _held = GATE.wait_turn();
         assert!(GATE
             .wait_turn_cancellable(None, Some(Instant::now()))
             .is_none());
-        assert_eq!(GATE.holder.lock().unwrap().as_ref().unwrap().0, 0);
+        assert_eq!(GATE.state.lock().unwrap().holder.unwrap().0, 0);
     }
 
     #[test]
@@ -15311,13 +15349,25 @@ mod spawn_gate_tests {
     use super::*;
 
     #[test]
+    fn spawn_gate_prioritizes_waiting_reads_over_worktree_probes() {
+        static GATE: GitSpawnGate = GitSpawnGate::new();
+        let held = GATE.wait_turn();
+        let reader = thread::spawn(|| GATE.wait_turn().0.unwrap().1);
+        let start = Instant::now();
+        while GATE.state.lock().unwrap().foreground_waiters == 0 {
+            assert!(start.elapsed() < GIT_STARTUP_WINDOW);
+            thread::yield_now();
+        }
+        let probe = thread::spawn(|| GATE.acquire(None, None, true).unwrap().0.unwrap().1);
+        drop(held);
+        assert_eq!(reader.join().unwrap(), 1);
+        assert_eq!(probe.join().unwrap(), 2);
+    }
+
+    #[test]
     fn spawn_gate_hands_over_when_a_turn_ends_or_lapses() {
         // A gate of its own: the shared one is busy with the other tests.
-        let gate: &'static GitSpawnGate = Box::leak(Box::new(GitSpawnGate {
-            holder: Mutex::new(None),
-            freed: std::sync::Condvar::new(),
-            next: std::sync::atomic::AtomicU64::new(0),
-        }));
+        let gate: &'static GitSpawnGate = Box::leak(Box::new(GitSpawnGate::new()));
         let first = gate.wait_turn();
         let started = Instant::now();
         let waiter = thread::spawn(move || {

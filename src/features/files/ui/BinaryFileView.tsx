@@ -367,7 +367,7 @@ function ImageView({ path, url, size }: { path: string; url: string; size: numbe
 }
 
 /** A file the viewer cannot show: says what it is and offers the ways to reach it on disk. */
-function UnsupportedFile({ path, size }: { path: string; size: number }) {
+export function UnsupportedFile({ path, size }: { path: string; size?: number }) {
   useLocale();
   const openOwner = useMemo(() => ({ path }), [path]);
   const openAction = useDefaultAppOpen(openOwner, path);
@@ -402,9 +402,11 @@ function UnsupportedFile({ path, size }: { path: string; size: number }) {
         </>
       }
     >
-      <Text as="span" size="secondary" tone="secondary" className="break-words">
-        {`${formatFileSize(size)} · ${t("Not an image")}`}
-      </Text>
+      {size !== undefined ? (
+        <Text as="span" size="secondary" tone="secondary" className="break-words">
+          {`${formatFileSize(size)} · ${t("Not an image")}`}
+        </Text>
+      ) : null}
       {revealFailure ? (
         <InlineError className="mt-2 justify-center break-words" details={revealFailure}>
           {t("Couldn’t open the file location")}

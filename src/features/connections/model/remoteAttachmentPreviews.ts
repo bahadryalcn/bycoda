@@ -1,10 +1,14 @@
 import type { HostSession } from "./protocol";
 import type { Attachment } from "../../sessions";
 import { HOST_ATTACHMENT_ID } from "../../../shared/model/hostAttachmentId";
+import { MAX_ATTACHMENT_UPLOAD_BYTES } from "../../../shared/model/attachmentLimits";
 
 type Chunk = { data: string; offset: number; size: number };
 type PreviewRead = (params: { sessionId: string; id: string; offset: number }) => Promise<Chunk>;
-type AttachmentSource = Pick<Attachment, "id" | "size" | "path"> & { storageId?: string | null };
+type AttachmentSource = Pick<Attachment, "id" | "size" | "path"> & {
+  storageId?: string | null;
+  name?: string;
+};
 const downloads = new Map<string, Promise<string>>();
 export const PREVIEW_BUDGET_BYTES = 40 * 1024 * 1024;
 const MAX_PREVIEWS = 32;
@@ -72,8 +76,13 @@ export async function downloadPreview(
   read: PreviewRead,
   manual = false,
 ): Promise<string> {
-  if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > MAX_ATTACHMENT_PREVIEW_BYTES)
-    throw new Error("File is too large to preview (maximum 25 MB).");
+  // Large media is loaded only on request, never while hydrating the transcript.
+  const limit =
+    manual && /\.(?:gif|mp4|m4v|mov|webm|mkv|ogv)$/i.test(file.name ?? "")
+      ? MAX_ATTACHMENT_UPLOAD_BYTES
+      : MAX_ATTACHMENT_PREVIEW_BYTES;
+  if (!Number.isSafeInteger(file.size) || file.size < 0 || file.size > limit)
+    throw new Error(`File is too large to preview (maximum ${limit / 1024 / 1024} MB).`);
   if (!hostMayHaveBytes(file)) throw new Error(MISSING_ON_HOST);
   const key = downloadKey(machineId, sessionId, file);
   if (missingOnHost.has(key)) throw new Error(MISSING_ON_HOST);

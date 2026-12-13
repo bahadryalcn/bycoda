@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.68]
+
+### Fixed
+
+- Changes shows local results while branch details load. On Windows, worktree scans give priority to interactive Git reads.
+- Local chats can reference folders and large files by path. Remote file uploads support up to 100 MB per file.
+- Remote video, GIF and document previews handle more files. Unsupported desktop formats can be opened with a local app.
+- The Host browser retries interrupted captures during redirects and clears the warning when a fresh frame arrives.
+- A saved send can be confirmed from its matching message in the same conversation without sending it again.
+
 ## [0.7.67]
 
 ### Fixed

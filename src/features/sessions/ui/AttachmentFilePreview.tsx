@@ -9,10 +9,11 @@ import { Button } from "../../../shared/ui/Button";
 import { useT } from "../../../shared/i18n";
 import { DocumentMessage } from "../../files/public/DocumentMessage";
 import type { Attachment } from "../model/session";
-import { isAttachmentFolder, MAX_EMBED_BYTES } from "../model/attachments";
+import { isAttachmentFolder, MAX_EMBED_BYTES, mimeFromName } from "../model/attachments";
 import { readBinaryFile, saveFileCopy } from "../../../platform/tauri/fs";
 import { canPreviewFile } from "../../files/public/filePreviewMetadata";
 import { mediaKind } from "../../files/public/mediaPreview";
+import { MAX_ATTACHMENT_UPLOAD_BYTES } from "../../../shared/model/attachmentLimits";
 import { documentKind, MAX_DOCUMENT_BYTES } from "../../files/public/documentViewer";
 import { DocumentView } from "../../files/public/DocumentView";
 import { Modal } from "../../../shared/ui/Modal";
@@ -26,9 +27,14 @@ const MediaView = lazySurface(async () => ({
 }));
 
 function isTextAttachment(attachment: Attachment): boolean {
+  const supplied = attachment.mimeType.split(";", 1)[0].trim().toLowerCase();
+  const mime =
+    !supplied || supplied === "application/octet-stream" ? mimeFromName(attachment.name) : supplied;
   return (
-    attachment.mimeType.startsWith("text/") ||
-    /^application\/(?:json|[^;]+\+json|xml|[^;]+\+xml|javascript)(?:;|$)/i.test(attachment.mimeType)
+    mime.startsWith("text/") ||
+    /^application\/(?:json|[^;]+\+json|xml|[^;]+\+xml|javascript|sql|toml|x-yaml|typescript)$/.test(
+      mime,
+    )
   );
 }
 
@@ -246,14 +252,18 @@ export function AttachmentFilePreview({
   const contextMenu = usePointContextMenu(contextActions);
   const path = ownedAttachmentPath(attachment);
   const { size, loadPreview, data } = attachment;
+  const previewLimit =
+    loadPreview && mediaKind(attachment.name) === "video"
+      ? MAX_ATTACHMENT_UPLOAD_BYTES
+      : MAX_DOCUMENT_BYTES;
   const readBytes = useCallback(
     () =>
       readAttachmentBytes(
         { size, loadPreview, data, path },
-        MAX_DOCUMENT_BYTES,
-        "File is too large to preview (maximum 25 MB).",
+        previewLimit,
+        `File is too large to preview (maximum ${previewLimit / 1024 / 1024} MB).`,
       ),
-    [size, loadPreview, data, path],
+    [size, loadPreview, data, path, previewLimit],
   );
   // Session-only remote attachments use their authorized reader; never send their raw host path to an OS opener.
   const externalPath = attachment.loadPreview ? null : (path ?? null);

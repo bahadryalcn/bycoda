@@ -4,7 +4,12 @@ import { open, type FileHandle } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { HostSession } from "../../src/features/connections/model/protocol";
 import { DEVICE_PROOF_REFUSAL_HEADERS, type DeviceProofGate } from "../security/device-proof";
-import { imageFileVersion, MAX_REMOTE_ATTACHMENT_BYTES, transcriptNamesPath } from "./attachments";
+import {
+  imageFileVersion,
+  MAX_REMOTE_ATTACHMENT_BYTES,
+  MAX_REMOTE_PREVIEW_BYTES,
+  transcriptNamesPath,
+} from "./attachments";
 
 /** Strict MIME allowlist for streamed transcript images. */
 export const TRANSCRIPT_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
@@ -130,7 +135,10 @@ export class TranscriptImageGrants {
       !input.version ||
       !Number.isSafeInteger(input.size) ||
       input.size <= 0 ||
-      input.size > MAX_REMOTE_ATTACHMENT_BYTES ||
+      input.size >
+        (kind === "attachment" || input.mimeType === "image/gif"
+          ? MAX_REMOTE_ATTACHMENT_BYTES
+          : MAX_REMOTE_PREVIEW_BYTES) ||
       !allowedMime
     ) {
       return undefined;

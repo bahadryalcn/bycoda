@@ -1016,6 +1016,29 @@ it("retries a frame once when navigation changes the document during capture", a
   expect(container.textContent).not.toContain("Browser document changed during capture");
 });
 
+it("waits for a redirect chain without repeating the browser action", async () => {
+  vi.useFakeTimers();
+  let reads = 0;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.frame" && ++reads < 4)
+      throw new Error(
+        "Host rejected request: Browser document changed during capture. Refresh the frame.",
+      );
+    return {
+      open: true,
+      documentId: "final",
+      navigationId: "final",
+      ...(method === "browser.frame" ? { data: "YWJj", mimeType: "image/jpeg" } : {}),
+    };
+  });
+  await act(async () => root.render(createElement(BrowserPanel, { cwd: "/project" })));
+  expect(reads).toBe(2);
+  await act(async () => vi.advanceTimersByTimeAsync(550));
+  expect(reads).toBe(4);
+  expect(container.querySelector("img")).toBeTruthy();
+  expect(container.textContent).not.toContain("Browser document changed during capture");
+});
+
 it("reconciles the page and clears its old frame when the Host has lost the browser", async () => {
   let open = true;
   vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
