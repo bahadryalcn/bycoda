@@ -578,7 +578,7 @@ function DockBody({
               aria-label={toggleLabel}
               onClick={() => setExpanded(!open)}
               padding={{ inline: "none", block: "none" }}
-              className="activity-dock-toggle col-start-1 row-start-1 min-w-0 w-full"
+              className="activity-dock-toggle static! col-start-1 row-start-1 w-full min-w-0 before:absolute before:inset-0"
             >
               <span className="relative flex w-full min-w-0 items-center gap-x-2 py-1 ps-3 pe-2 [@container_activity-dock_(inline-size<18rem)]:ps-1.5">
                 {summary}
