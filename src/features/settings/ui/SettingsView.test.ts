@@ -1846,6 +1846,12 @@ describe("settings pages", () => {
       });
     }
     await render(section);
+    if (section === "voice") {
+      const toggle = container.querySelector<HTMLButtonElement>(
+        '[data-setting-id="voice-companion"] [role="switch"]',
+      )!;
+      if (toggle.getAttribute("aria-checked") !== "true") await act(async () => toggle.click());
+    }
     if (section === "skills") {
       await act(async () =>
         [...container.querySelectorAll<HTMLButtonElement>("button")]

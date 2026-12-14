@@ -1668,6 +1668,9 @@ export async function listHostToolMachines(): Promise<never[]> {
 export async function hostToolSupports(): Promise<boolean> {
   return false;
 }
+export async function deviceViewerAvailable(): Promise<boolean> {
+  return false;
+}
 export async function deviceTouchAvailable(): Promise<boolean> {
   return false;
 }

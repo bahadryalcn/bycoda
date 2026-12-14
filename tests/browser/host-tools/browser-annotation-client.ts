@@ -24,6 +24,10 @@ export async function hostToolSupports(): Promise<boolean> {
   return false;
 }
 
+export async function deviceViewerAvailable() {
+  return false;
+}
+
 export async function deviceTouchAvailable() {
   return false;
 }

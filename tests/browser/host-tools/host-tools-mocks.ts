@@ -185,6 +185,10 @@ export async function hostToolSupports(
   return false;
 }
 
+export async function deviceViewerAvailable() {
+  return new URLSearchParams(location.search).has("liveDeviceViewer");
+}
+
 export async function deviceTouchAvailable() {
   return new URLSearchParams(location.search).has("liveDeviceTouch");
 }

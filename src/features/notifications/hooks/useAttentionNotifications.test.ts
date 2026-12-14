@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { saveNotificationEvent } from "../model/notificationEvents";
+import * as activityDock from "../../sessions/model/activityDock";
 import {
   probeNotificationPermission,
   saveNotificationsEnabled,
@@ -293,19 +294,23 @@ it("hides unseen finishes from the taskbar when the taskbar setting is off, but 
 it("rescans only the session whose transcript changed on a sessions update", async () => {
   const quiet = session({ id: "quiet", busy: true });
   const streaming = session({ id: "streaming", busy: true });
-  const quietScan = vi.spyOn(quiet.blocks, "filter");
+  const scans = vi.spyOn(activityDock, "deriveActivityDock");
+  onTestFinished(() => {
+    scans.mockRestore();
+  });
+  const scansFor = (blocks: typeof quiet.blocks) =>
+    scans.mock.calls.filter(([input]) => input.blocks === blocks);
   await render([quiet, streaming], "other");
-  expect(quietScan).toHaveBeenCalledTimes(1);
+  expect(scansFor(quiet.blocks)).toHaveLength(1);
 
   // A streaming flush replaces only the streaming session's blocks.
   const flushed = {
     ...streaming,
     blocks: [...streaming.blocks, { id: "a2", role: "assistant" as const, text: "more" }],
   };
-  const streamingScan = vi.spyOn(flushed.blocks, "filter");
   await render([quiet, flushed], "other");
-  expect(streamingScan).toHaveBeenCalledTimes(1);
-  expect(quietScan).toHaveBeenCalledTimes(1);
+  expect(scansFor(flushed.blocks)).toHaveLength(1);
+  expect(scansFor(quiet.blocks)).toHaveLength(1);
 
   // The cache never hides a phase change: the quiet session now waits for approval.
   const asking = {

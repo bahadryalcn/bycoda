@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import * as activityDock from "../../sessions/model/activityDock";
 import {
   coalesceNotifications,
   createNotificationBatcher,
@@ -202,7 +203,10 @@ describe("state transitions", () => {
 
   it("does not rescan an unchanged transcript, and recomputes when a dock input changes", () => {
     const blocks: Block[] = [{ id: "u1", role: "user", text: "go" }, reply("x")];
-    const scans = vi.spyOn(blocks, "filter");
+    const scans = vi.spyOn(activityDock, "deriveActivityDock");
+    onTestFinished(() => {
+      scans.mockRestore();
+    });
     const working = chat([], { busy: true, backgroundTasks: ["dev"], backgroundAgents: 0 });
     working.blocks = blocks;
 
