@@ -144,9 +144,11 @@ connection whether you are at that computer or connected remotely. It can displa
 while the still capture is pending. On a Host that supports live touch, Android
 tracks your pointer while you drag. Other Hosts send a swipe when you release.
 Older Hosts can use the previous video transport. Foldable iOS simulators and devices without
-working video request up to three stills per second, one capture at a time. During a transient
-video interruption, the panel shows the last available picture as **Last frame · Not live** until
-a fresh picture arrives. Pausing keeps the current picture.
+working video request one preview at a time, about three times per second when idle.
+Current Hosts can send a smaller preview while accepting taps and typing. The panel discards
+previews that started before your latest input. Use **Capture** for a full-resolution still.
+During a transient video interruption, the panel shows the last available picture as
+**Last frame · Not live** until a fresh picture arrives. Pausing keeps the current picture.
 
 On a Mac with Xcode 27.1 or later, an available iPhone Duo simulator also exposes
 **Fold device**, **Half-open device** and **Unfold device** in **Device options**.
@@ -174,6 +176,11 @@ is open. If another controller holds the device, the panel waits until it become
 available. Input requires a valid Host lease.
 Closing the panel or switching targets releases its lease after pending input finishes.
 App and text drafts remain with their device.
+
+Click a field in the preview and type directly while the preview has focus.
+Tab moves focus out of the preview. On Windows, Android accepts printable ASCII,
+Backspace and Enter. Arrow keys still swipe. When you reach the preview by Tab,
+Enter or Space presses the center until you click or start typing.
 
 After the control connection drops, Live view checks it with a fresh screen
 capture even while video is playing. A successful capture restores available

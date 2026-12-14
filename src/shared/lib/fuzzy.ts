@@ -54,6 +54,7 @@ export function fuzzyMatch(query: string | PreparedFuzzyQuery, text: string): Fu
 
 /** Largest needle × text area (in folded characters) that gets the best-alignment search. */
 const MAX_ALIGNMENT_CELLS = 16_384;
+const BOUNDARY_BONUS = 14;
 
 // Scratch tables reused across calls (matching is synchronous, never re-entrant).
 const bestScore = new Int32Array(MAX_ALIGNMENT_CELLS);
@@ -70,6 +71,23 @@ function matchToken(needle: string, text: string): FuzzyHit | null {
   // Lowercasing can expand a character (İ becomes i + combining dot). Keep
   // matching the folded text, but return offsets into the original UTF-16 text.
   const originalIndices = hay.length === text.length ? null : lowercaseIndices(text);
+
+  // A single character has no run to align. Keep the earliest best boundary
+  // and preserve the leftmost fallback for oversized inputs.
+  if (needle.length === 1 && hay.length <= MAX_ALIGNMENT_CELLS) {
+    let best = -1;
+    let bonus = -1;
+    for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
+      const index = originalIndices?.[at] ?? at;
+      const value = charBonus(text, index);
+      if (value > bonus) {
+        best = index;
+        bonus = value;
+        if (bonus === BOUNDARY_BONUS) break;
+      }
+    }
+    return best < 0 ? null : { score: 5 + bonus - (hay.length - 1), positions: [best] };
+  }
 
   // The cheap leftmost scan decides whether the text matches at all, and is the
   // result for inputs too large to search for a better alignment.
@@ -187,7 +205,7 @@ function matchBest(
 }
 
 function charBonus(text: string, originalIndex: number): number {
-  if (originalIndex === 0 || isBreak(text[originalIndex - 1])) return 14;
+  if (originalIndex === 0 || isBreak(text[originalIndex - 1])) return BOUNDARY_BONUS;
   if (isUpper(text[originalIndex]) && !isUpper(text[originalIndex - 1])) return 10;
   return 0;
 }

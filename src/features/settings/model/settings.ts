@@ -1667,6 +1667,7 @@ export const SETTINGS_SEARCH_LIMIT = 50;
 export function searchSettings(
   query: string,
   limit = SETTINGS_SEARCH_LIMIT,
+  voiceEnabled = true,
 ): SettingsSearchResult[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
@@ -1695,15 +1696,20 @@ export function searchSettings(
           },
         ]
       : []),
-    ...currentKeybindings().map((row) => ({
-      id: keybindingSettingId(row.command),
-      section: "keybindings" as const,
-      label: keybindingCommandLabel(row.command),
-      keywords: `${row.command} ${row.keys ?? ""} ${keybindingWhenLabel(row.when)} ${row.when}`,
-    })),
+    ...currentKeybindings()
+      .filter((row) => voiceEnabled || !isCompanionShortcut(row.command))
+      .map((row) => ({
+        id: keybindingSettingId(row.command),
+        section: "keybindings" as const,
+        label: keybindingCommandLabel(row.command),
+        keywords: `${row.command} ${row.keys ?? ""} ${keybindingWhenLabel(row.when)} ${row.when}`,
+      })),
   ];
   const controlLabels = settingsControlLabels();
   for (const entry of entries) {
+    if (!voiceEnabled && entry.id === "voice-wake") continue;
+    const section =
+      !voiceEnabled && entry.id === "voice-microphone-input" ? "dictation" : entry.section;
     const controls = entry.id.startsWith("cli-path-")
       ? [t("CLI path and installation"), t("Executable path"), t("Installation help")]
       : (controlLabels[entry.id] ?? []);
@@ -1716,8 +1722,8 @@ export function searchSettings(
     scored.push({
       score,
       result: {
-        section: entry.section,
-        sectionLabel: settingsSectionLabel(entry.section),
+        section,
+        sectionLabel: settingsSectionLabel(section),
         settingId: entry.id,
         label: entry.label,
       },
@@ -2959,6 +2965,10 @@ export function subscribeKeybindings(onStoreChange: () => void) {
     window.removeEventListener(KEYBINDINGS_CHANGE_EVENT, onStoreChange);
     window.removeEventListener("storage", onStorage);
   };
+}
+
+export function isCompanionShortcut(command: string) {
+  return command.startsWith("Voice: ") && command !== "Voice: Dictate";
 }
 
 export function currentKeybindings(): KeybindingRow[] {

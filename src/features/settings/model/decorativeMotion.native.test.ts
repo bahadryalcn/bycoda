@@ -50,7 +50,8 @@ const flush = async () => {
   for (let tick = 0; tick < 20; tick++) await Promise.resolve();
 };
 
-it("keeps visible motion running through native and DOM blur", async () => {
+it("keeps visible motion running through native and DOM blur when explicitly allowed", async () => {
+  savePauseBackgroundsUnfocused(false);
   const listener = vi.fn();
   stop = subscribeDecorativeMotion(listener);
   await flush();
@@ -65,11 +66,11 @@ it("keeps visible motion running through native and DOM blur", async () => {
   expect(decorativeMotionEnabled()).toBe(true);
   expect(document.documentElement.dataset.windowVisible).toBe("on");
   expect(document.documentElement.dataset.decorativeMotion).toBe("on");
+  expect(document.documentElement.dataset.backgroundMotion).toBe("on");
   expect(listener).not.toHaveBeenCalled();
 });
 
-it("pauses only backgrounds on blur when the owner chose that", async () => {
-  savePauseBackgroundsUnfocused(true);
+it("pauses backgrounds and working effects on native blur by default and resumes on focus", async () => {
   const listener = vi.fn();
   stop = subscribeDecorativeMotion(listener);
   await flush();
@@ -79,12 +80,17 @@ it("pauses only backgrounds on blur when the owner chose that", async () => {
   focus({ payload: false });
   await flush();
   expect(backgroundMotionVisible()).toBe(false);
+  expect(document.documentElement.dataset.backgroundMotion).toBe("off");
+  expect(document.documentElement.dataset.workingRowMotion).toBe("off");
+  expect(motionWindowVisible()).toBe(true);
   expect(decorativeMotionEnabled()).toBe(true);
   expect(listener).toHaveBeenCalled();
   native.isFocused.mockResolvedValue(true);
   focus({ payload: true });
   await flush();
   expect(backgroundMotionVisible()).toBe(true);
+  expect(document.documentElement.dataset.backgroundMotion).toBe("on");
+  expect(document.documentElement.dataset.workingRowMotion).toBe("on");
   savePauseBackgroundsUnfocused(false);
   native.isFocused.mockResolvedValue(false);
   focus({ payload: false });

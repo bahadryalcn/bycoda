@@ -1,16 +1,17 @@
 import type { Block } from "./session";
 
 /** Follow explicit continuation ownership; an untimed imported user is a boundary. */
-export function executionUserIndex(blocks: readonly Block[]): number {
-  let index = blocks.length - 1;
-  while (index >= 0 && blocks[index].role !== "user") index--;
-  while (index >= 0) {
-    const owner = blocks[index].continuationOf;
+export function executionUserIndex(
+  blocks: readonly Block[],
+  includeUser?: (block: Block) => boolean,
+): number {
+  let owner: string | undefined;
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const block = blocks[index];
+    if (block.role !== "user" || (owner && block.id !== owner)) continue;
+    if (includeUser && !includeUser(block)) continue;
+    owner = block.continuationOf;
     if (!owner) return index;
-    let candidate = index - 1;
-    while (candidate >= 0 && (blocks[candidate].role !== "user" || blocks[candidate].id !== owner))
-      candidate--;
-    index = candidate;
   }
   return -1;
 }

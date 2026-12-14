@@ -481,6 +481,16 @@ describe("rankProjectFiles", () => {
     });
   }
 
+  it("matches the full search across typing, backspacing, changed limits and final sigma", () => {
+    const listing = [...synthetic, { name: "ΟΣ", path: "/p/ΟΣ", relative: "ΟΣ" }];
+    for (const query of ["ος", "s", "sr", "src", "src a", "sr", "x", "m", "main"]) {
+      const limit = query.length === 1 ? 1 : 80;
+      expect(rankProjectFiles(listing, query, [], limit)).toEqual(
+        oldRank(listing, query, [], limit),
+      );
+    }
+  });
+
   it("returns the same ordered list as a full sort, for several limits", () => {
     const recents = [synthetic[5].path, synthetic[300].path, synthetic[17].path];
     for (const query of ["ts", "main", "src/app", "idx", "zzz"]) {

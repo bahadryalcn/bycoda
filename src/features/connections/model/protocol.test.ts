@@ -214,6 +214,34 @@ it("rebases a tail stream's partial delta onto the window the client holds", () 
   ).toThrow("base");
 });
 
+it("reuses stable streamed block windows and preserves edits, reorder and deletion fallbacks", () => {
+  const first = windowed(["old", "w2", "w3"], 2);
+  const metadata = applyStreamSync(first, streamDelta(["w2", "w3"], 4, []));
+  expect(metadata.session.blocks).toBe(first.session.blocks);
+  const patch = streamDelta(["w2", "w3"], 4, ["w3"]);
+  if (patch.kind !== "delta") throw new Error("Expected delta");
+  const next = applyStreamSync(metadata, {
+    ...patch,
+    base: 5,
+    value: { ...patch.value, revision: 6 },
+  });
+  expect(next.session.blocks.map((block) => block.text)).toEqual(["old", "w2", "w3!"]);
+  expect(next.session.blocks[0]).toBe(first.session.blocks[0]);
+  expect(next.history?.before).toBe(2);
+  expect(first.session.blocks[2]!.text).toBe("w3");
+  const repeated = streamDelta(["w2", "w3"], 4, ["w3"]);
+  if (repeated.kind !== "delta") throw new Error("Expected delta");
+  repeated.blocks.push(first.session.blocks[2]!);
+  expect(applyStreamSync(first, repeated).session.blocks[2]).toBe(first.session.blocks[2]);
+  const reordered = applyStreamSync(first, streamDelta(["w3", "w2"], 4, []));
+  expect(reordered.session.blocks.map((block) => block.id)).toEqual(["old", "w2", "w3", "w2"]);
+  const deleted = applyStreamSync(first, streamDelta(["w2"], 4, []));
+  expect(deleted.session.blocks.map((block) => block.id)).toEqual(["old", "w2"]);
+  expect(() => applyStreamSync(first, streamDelta(["w2", "missing"], 4, []))).toThrow(
+    "missing a block",
+  );
+});
+
 it("partial sync asks with the first loaded id and resends the full window after a snapshot", async () => {
   const loaded: HostSession = {
     ...known,

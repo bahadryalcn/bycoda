@@ -710,6 +710,7 @@ function ConnectedRemoteSession({
         setChanges(undefined);
         applied.current = undefined;
         appliedDelegation.current = undefined;
+        failedConfiguration.current = undefined;
         setError("");
         contentRefreshInFlight.current = false;
         const cached = next ? cachedSessionSnapshots.get(snapshotKey(machine.id, next)) : undefined;
@@ -970,7 +971,9 @@ function ConnectedRemoteSession({
   const [requestedChanges, setChanges] = useState<
     Configuration & { switchDefaults?: ProviderSwitchDefaults }
   >();
-  const failedAccountConfiguration = useRef<Configuration | undefined>(undefined);
+  const failedConfiguration = useRef<
+    { config: Configuration; retryAfterRevision?: number } | undefined
+  >(undefined);
   const alive = useRef(true);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Tracks mounted lifetime for async Host RPC callbacks.
   useEffect(() => {
@@ -1872,7 +1875,7 @@ function ConnectedRemoteSession({
     accountChosen = false,
     repicked?: string,
   ) => {
-    failedAccountConfiguration.current = undefined;
+    failedConfiguration.current = undefined;
     if (saved) {
       const current = changes ?? saved;
       const next = update(current);
@@ -2764,7 +2767,12 @@ function ConnectedRemoteSession({
       setChanges(undefined);
       return;
     }
-    if (failedAccountConfiguration.current && same(changes, failedAccountConfiguration.current))
+    const failed = failedConfiguration.current;
+    if (
+      failed &&
+      same(changes, failed.config) &&
+      (failed.retryAfterRevision === undefined || snapshot?.revision === failed.retryAfterRevision)
+    )
       return;
     if (
       applied.current &&
@@ -2811,6 +2819,13 @@ function ConnectedRemoteSession({
         remoteIntentAuthorityMatches(sentDelegation, appliedDelegation.current)
       )
         return;
+      if (
+        failed &&
+        same(sentDelegation, failed.config) &&
+        (failed.retryAfterRevision === undefined ||
+          snapshot?.revision === failed.retryAfterRevision)
+      )
+        return;
       if (!remoteIntentAuthorityMatches(changes, snapshot)) {
         setError(
           t(
@@ -2833,7 +2848,12 @@ function ConnectedRemoteSession({
         runtimeMode: saved.mode,
       })
         .then((receipt) => {
-          if (receipt) appliedDelegation.current = sentDelegation;
+          if (receipt) {
+            failedConfiguration.current = undefined;
+            appliedDelegation.current = sentDelegation;
+          } else {
+            failedConfiguration.current = { config: sentDelegation };
+          }
         })
         .finally(() => {
           applying.current = false;
@@ -2850,6 +2870,7 @@ function ConnectedRemoteSession({
     }
     applying.current = true;
     const sent = changes;
+    const sentRevision = snapshot?.revision;
     const changesAccount =
       sent.providerAccountId !== undefined &&
       (sent.harness !== saved.harness || sent.providerAccountId !== saved.providerAccountId);
@@ -2867,8 +2888,27 @@ function ConnectedRemoteSession({
       ...(changesAccount ? { providerAccountId: sent.providerAccountId } : {}),
     })
       .then((receipt) => {
-        if (receipt) applied.current = sent;
-        else if (changesAccount) failedAccountConfiguration.current = sent;
+        if (receipt) {
+          failedConfiguration.current = undefined;
+          applied.current = sent;
+          return;
+        }
+        const reason = lastRunFailure.current ?? "";
+        const retryAfterTurn =
+          /Wait for the current turn before changing settings|A conversation change is in progress|Wait for the branch switch to finish|LEASE_HELD/i.test(
+            reason,
+          );
+        failedConfiguration.current = {
+          config: sent,
+          retryAfterRevision: retryAfterTurn ? sentRevision : undefined,
+        };
+        if (
+          !retryAfterTurn &&
+          classifyCommandFailure(reason) === "definitive" &&
+          reason.includes("Host rejected request:")
+        ) {
+          setChanges((current) => (current && same(current, sent) ? undefined : current));
+        }
       })
       .finally(() => {
         applying.current = false;
@@ -3486,8 +3526,13 @@ function ConnectedRemoteSession({
     if (result.kind === "refused") return rejectSend(turn, result.reason, onAcceptance);
     if (result.warning) setRefusal(result.warning);
     // After the wait, `launch` checks the target again.
-    if (reconnect && !onlineRef.current)
-      return void sendWhenConnected(turn, { onSendRejected: turn.onSendRejected }, generation);
+    if (reconnect && !canCheckDraft)
+      return void sendWhenConnected(
+        turn,
+        { onSendRejected: turn.onSendRejected },
+        generation,
+        true,
+      );
     if (!endWaits(turn)) return;
     const target = result.configuration;
     turn.turnModel = selectedTurnModel(target);
@@ -3590,13 +3635,17 @@ function ConnectedRemoteSession({
   launchRef.current = launch;
   const onlineRef = useRef(online);
   onlineRef.current = online;
+  // A new chat can still have a cached descriptor after the machine goes offline.
+  const canCheckDraft = online && !blocksSending(connection.status);
+  const canCheckDraftRef = useRef(canCheckDraft);
+  canCheckDraftRef.current = canCheckDraft;
   const onlineWaiters = useRef(new Set<() => void>());
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Wakes async operations waiting for the Host connection to come back online.
   useEffect(() => {
-    if (!online) return;
+    if (!canCheckDraft) return;
     onlineWaiters.current.forEach((wake) => wake());
     onlineWaiters.current.clear();
-  }, [online]);
+  }, [canCheckDraft]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- ends the wait of a send when its pane closes, so its message is kept
   useEffect(() => () => onlineWaiters.current.forEach((wake) => wake()), []);
   // Send while the machine is out of reach. The message is saved to the outbox at
@@ -3607,6 +3656,7 @@ function ConnectedRemoteSession({
     turn: OptimisticTurn,
     options?: ComposerTurnOptions,
     generation = submissionGeneration.current,
+    recheckDraft = false,
   ) => {
     const version = bindingGen.version;
     // A conversation whose machine descriptor or snapshot is not loaded yet cannot
@@ -3617,7 +3667,7 @@ function ConnectedRemoteSession({
       reconnect: () => connection.reconnect(),
       wake: () => wake.current(),
       ready: () =>
-        viewReady || onlineRef.current
+        (recheckDraft ? canCheckDraftRef.current : viewReady || onlineRef.current)
           ? true
           : new Promise<boolean>((resolve) => {
               onlineWaiters.current.add(() => resolve(true));
@@ -4939,8 +4989,12 @@ function ConnectedRemoteSession({
         row = "refused";
       }
     }
+    // `configure` updates session settings and its receipt in one Host transaction.
+    // If the Host reports no receipt, the change never took effect and must not
+    // block future turns or configuration changes.
+    const unappliedConfigure = pending.type === "configure" && recovered === null;
     const refusedBefore = row === "refused";
-    if (savedState === "over" || refusedBefore || delivered) {
+    if (savedState === "over" || refusedBefore || delivered || unappliedConfigure) {
       await settleDurableRemoteCommand(project.key, machine.environmentId, pending);
       const next = await readDurableRemoteCommand(
         project.key,
@@ -4952,6 +5006,17 @@ function ConnectedRemoteSession({
       if (refusedBefore || delivered) {
         setStarting((current) => (current?.commandId === messageId ? undefined : current));
         setUnseenSend((current) => (current?.commandId === messageId ? undefined : current));
+      }
+      if (unappliedConfigure) {
+        setChanges((current) =>
+          current &&
+          (!pending.harness || current.harness === pending.harness) &&
+          current.model === pending.model &&
+          current.mode === pending.runtimeMode &&
+          sameModelSettings(current.settings, pending.modelSettings)
+            ? undefined
+            : current,
+        );
       }
       setPending(next.command);
       const unsentAnswer = pending.type === "answer" ? questionReplyText(pending.reply) : "";

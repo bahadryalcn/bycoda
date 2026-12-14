@@ -13,6 +13,7 @@ import {
   listHostToolMachines,
   subscribeDeviceVideo,
   deviceTouchAvailable,
+  deviceViewerAvailable,
   deviceFrameInputAvailable,
 } from "../connections/model/hostFeatureClient";
 import {
@@ -325,6 +326,11 @@ function ConversationHostTools({
       list: () => request("list"),
       boot: (deviceId) => request("boot", { deviceId }),
       capture: (deviceId) => request("capture", { deviceId }),
+      capturePreview: async (deviceId) =>
+        request(
+          "capture",
+          (await deviceViewerAvailable(cwd, target)) ? { deviceId, maxEdge: 1280 } : { deviceId },
+        ),
       stream: (deviceId, cursor) =>
         request("stream", cursor === undefined ? { deviceId } : { deviceId, cursor }),
       touchAvailable: () => deviceTouchAvailable(cwd, target),

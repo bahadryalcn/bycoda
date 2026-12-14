@@ -174,7 +174,7 @@ export function searchConversationTitles(
   for (const row of rows) {
     const title = sessionDisplayTitle(row.title, row.harness);
     const displayHit = fuzzyMatch(prepared, title);
-    const rawHit = displayHit ? null : fuzzyMatch(prepared, row.title);
+    const rawHit = displayHit || title === row.title ? null : fuzzyMatch(prepared, row.title);
     const match = displayHit ?? rawHit;
     if (!match) continue;
     hits.push({
@@ -260,6 +260,13 @@ export class SessionMessageSearch {
             const position = matches.findIndex((match) => match.index > changedIndex);
             if (position < 0) matches.push(changed);
             else matches.splice(position, 0, changed);
+          }
+        } else if (previous?.blocks === session.blocks && needle.includes(previous.needle)) {
+          // A longer literal can only match blocks containing the previous query.
+          matches = [];
+          for (const { block, index } of previous.matches) {
+            const match = this.match(block, index, needle);
+            if (match) matches.push(match);
           }
         } else {
           matches = [];

@@ -321,6 +321,14 @@ scrolling under reader control.
 
 ## Tests
 
+### A derived directory cache lost stable views across shallow array copies
+
+- **What happened:** Scoping a derived view by the project array rebuilt equal
+  list snapshots when a consumer supplied shallow copies of that array.
+- **Rule:** Key scoped caches by stable source objects and compare array contents
+  by identity. Cover shallow copies, empty scopes and multiple computers; preserve
+  the previous derived view when its rows have not changed.
+
 ### A transcript image test waits for images outside the viewport
 
 - **What happened:** A browser fixture counted decoded images before their lazy loaders ran.

@@ -5,6 +5,7 @@ import { desktopDataDirs } from "./desktop-data-dirs";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { providerLaunch, resolveProvider } from "../process";
 import { providerAccountColorValue } from "../../src/features/providers/model/providerAccounts";
+import { HostDomainRefusalError } from "../domains/context";
 
 // Mirrors the desktop app's account profiles (src-tauri/src/harness.rs
 // `provider_account_path`/`apply_provider_account` and
@@ -164,13 +165,23 @@ export async function assertHostProviderAccount(
   roots?: string[],
 ): Promise<string | undefined> {
   if (!isProfileProvider(provider) || !ACCOUNT_ID.test(id))
-    throw new Error("Invalid provider account ID");
+    throw new HostDomainRefusalError(
+      "COMMAND_INVALID",
+      "validation",
+      false,
+      "Invalid provider account ID",
+    );
   if (id === DEFAULT_ACCOUNT_ID) return undefined;
   // Use the exact same resolution as actual provider CLI launch, without the
   // environment preparation's agent-link writes or any credential inspection.
   // Catalog truncation does not make an already known real profile invalid.
   if (!(await providerAccountDir(provider, id, roots)))
-    throw new Error("Provider account is not available on this Host");
+    throw new HostDomainRefusalError(
+      "COMMAND_INVALID",
+      "validation",
+      false,
+      "Provider account is not available on this Host",
+    );
   return id;
 }
 

@@ -4,6 +4,7 @@ vi.mock("../../settings/public/modelsSettingsLink", () => ({ openModelsSettings:
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { loadVoiceSettings, saveVoiceSettings } from "../../voice/model/voiceSettings";
 import { AssistantSettings } from "./AssistantSettings";
 import { assistantAccessPatch } from "./settings/assistantAccess";
 
@@ -475,6 +476,10 @@ it("opens Access first and keeps personal and work settings together", async () 
 it("groups every setting under the tab that answers its question", async () => {
   await render();
   expect(titles("personal")).toEqual(["Identity", "Conversation"]);
+  expect(sections("personal")).not.toContain("behavior");
+  expect(page("personal").textContent).not.toContain("Voice assistant");
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), enabled: true }));
+  expect(page("personal").textContent).toContain("Voice assistant");
   expect(sections("personal")).toEqual(["language", "personality", "persona", "behavior"]);
   expect(titles("work")).toEqual([
     "Work limits",

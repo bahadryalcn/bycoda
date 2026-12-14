@@ -26,6 +26,7 @@ export interface DevicePanelApi {
   list: () => Promise<{ devices: DeviceSummary[]; errors: string[] }>;
   boot: (deviceId: string) => Promise<DeviceSummary>;
   capture: (deviceId: string) => Promise<DeviceFrame>;
+  capturePreview?: (deviceId: string) => Promise<DeviceFrame>;
   /** Long-poll read of the device's H.264 video; absent or failing means still captures only. */
   stream?: (deviceId: string, cursor?: number) => Promise<DeviceStreamChunk>;
   subscribeStream?: (

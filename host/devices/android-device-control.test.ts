@@ -239,12 +239,16 @@ describe("Windows Android SDK controls", () => {
     for (const action of [
       { type: "key", key: "back" },
       { type: "key", key: "appSwitcher" },
+      { type: "key", key: "backspace" },
+      { type: "key", key: "enter" },
       { type: "rotate", orientation: "landscape" },
     ] as const)
       await androidDeviceControl("adb.exe", "emulator-5554", action, { command });
     expect(command.mock.calls.map((call) => call[1].slice(3))).toEqual([
       ["input", "keyevent", "KEYCODE_BACK"],
       ["input", "keyevent", "KEYCODE_APP_SWITCH"],
+      ["input", "keyevent", "KEYCODE_DEL"],
+      ["input", "keyevent", "KEYCODE_ENTER"],
       ["settings", "put", "system", "accelerometer_rotation", "0"],
       ["settings", "put", "system", "user_rotation", "1"],
     ]);

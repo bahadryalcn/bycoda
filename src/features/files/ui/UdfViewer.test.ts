@@ -49,22 +49,28 @@ it("renders UYAP .udf content with alignment, reports signature state to header,
   const saveState: { current?: { dirty: boolean; saving: boolean; save: () => void } | null } = {};
   let latestSignature: boolean | null = null;
 
-  await act(async () =>
-    root.render(
-      createElement(UdfViewer, {
-        bytes: makeSampleUdf(true),
-        onSaveStateChange: (state) => {
-          saveState.current = state;
-        },
-        onSignatureChange: (signed) => {
-          latestSignature = signed;
-        },
-        onSaveBytes,
-      }),
-    ),
-  );
+  const bytes = makeSampleUdf(true);
+  const renderDocument = (unlocked = false) =>
+    act(async () =>
+      root.render(
+        createElement(UdfViewer, {
+          bytes,
+          unlocked,
+          onSaveStateChange: (state) => {
+            saveState.current = state;
+          },
+          onSignatureChange: (signed) => {
+            latestSignature = signed;
+          },
+          onSaveBytes,
+        }),
+      ),
+    );
 
+  await renderDocument();
   await vi.waitFor(() => expect(host.textContent).toContain("GAZİANTEP 7. İŞ MAHKEMESİNE"));
+  expect(host.querySelector('[contenteditable="true"]')).toBeNull();
+  await renderDocument(true);
   expect(latestSignature).toBe(true);
   // Signature warning lives as a compact header icon with tooltip, never an inline banner inside the page.
   expect(host.querySelector('[role="alert"]')).toBeNull();
@@ -83,6 +89,21 @@ it("renders UYAP .udf content with alignment, reports signature state to header,
   await act(async () => {
     page.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  expect(saveState.current?.dirty).toBe(true);
+
+  const paragraph = document.createElement("p");
+  paragraph.textContent = "Yeni paragraf.";
+  page.append(paragraph);
+  const saveBeforeLock = saveState.current!.save;
+  await renderDocument(false);
+  expect(page.getAttribute("contenteditable")).toBe("false");
+  await act(async () => {
+    saveBeforeLock();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
+  });
+  expect(onSaveBytes).not.toHaveBeenCalled();
+  await renderDocument(true);
+  expect(page.contains(paragraph)).toBe(true);
   expect(saveState.current?.dirty).toBe(true);
 
   await act(async () => {

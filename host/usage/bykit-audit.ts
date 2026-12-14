@@ -7,7 +7,14 @@ import { promisify } from "node:util";
 import { z } from "zod";
 import type { BykitUsageAudit } from "../../src/shared/model/host-contracts/usage-ledger";
 
-const count = z.number().int().nonnegative();
+const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const mcpTotals = z.object({
+  calls: count,
+  laterPages: count.optional(),
+  matched: count,
+  transcriptFull: count,
+  transcriptPartial: count,
+});
 const report = z.object({
   version: z.string().regex(/^\d+\.\d+\.\d+$/),
   generatedAt: count,
@@ -20,6 +27,7 @@ const report = z.object({
         matched: count,
         transcriptFull: count.optional(),
         transcriptPartial: count.optional(),
+        mcp: mcpTotals.optional(),
         measured: count,
         raw: count,
         printed: count,
@@ -28,38 +36,90 @@ const report = z.object({
   ),
 });
 
+function addSafe(sum: number, delta: number, message: string) {
+  const next = sum + delta;
+  if (!Number.isSafeInteger(next)) throw new Error(message);
+  return next;
+}
+
 // Only aggregate measurements cross the desktop boundary. Never return project names or turn IDs.
 export function summarizeBykitAudit(input: unknown): BykitUsageAudit {
   const data = report.parse(input);
+  const sampledAt = data.generatedAt * 1000;
+  if (!Number.isSafeInteger(sampledAt)) throw new Error("Invalid Bykit timestamp");
   const totals = { batches: 0, matched: 0, measured: 0, raw: 0, printed: 0 };
+  const mcp = { calls: 0, matched: 0, transcriptFull: 0, transcriptPartial: 0 };
   let transcriptFull = 0;
   let transcriptPartial = 0;
-  let hasCoverage = false;
+  let coverageRows = 0;
+  let mcpRows = 0;
   for (const { totals: row } of data.projects) {
     if (row.matched > row.batches) throw new Error("Invalid Bykit count");
-    if (row.transcriptFull !== undefined || row.transcriptPartial !== undefined) {
-      if (
-        row.transcriptFull === undefined ||
-        row.transcriptPartial === undefined ||
-        row.transcriptFull + row.transcriptPartial > row.matched
-      ) {
+    const hasRowCoverage = row.transcriptFull !== undefined || row.transcriptPartial !== undefined;
+    if (hasRowCoverage) {
+      if (row.transcriptFull === undefined || row.transcriptPartial === undefined) {
         throw new Error("Invalid Bykit transcript counts");
       }
-      hasCoverage = true;
-      transcriptFull += row.transcriptFull;
-      transcriptPartial += row.transcriptPartial;
+      const covered = addSafe(
+        row.transcriptFull,
+        row.transcriptPartial,
+        "Invalid Bykit transcript counts",
+      );
+      if (covered > row.matched) throw new Error("Invalid Bykit transcript counts");
+      coverageRows += 1;
+      transcriptFull = addSafe(transcriptFull, row.transcriptFull, "Invalid Bykit total");
+      transcriptPartial = addSafe(transcriptPartial, row.transcriptPartial, "Invalid Bykit total");
+    }
+    if (row.mcp !== undefined) {
+      const m = row.mcp;
+      if (m.matched > m.calls || (m.laterPages !== undefined && m.laterPages > m.calls)) {
+        throw new Error("Invalid Bykit MCP count");
+      }
+      const mcpCovered = addSafe(
+        m.transcriptFull,
+        m.transcriptPartial,
+        "Invalid Bykit MCP transcript counts",
+      );
+      if (mcpCovered > m.matched) throw new Error("Invalid Bykit MCP transcript counts");
+      if (
+        m.calls < row.batches ||
+        m.matched < row.matched ||
+        m.calls - m.matched < row.batches - row.matched
+      ) {
+        throw new Error("Invalid Bykit MCP count");
+      }
+      if (row.transcriptFull !== undefined && row.transcriptPartial !== undefined) {
+        if (
+          m.transcriptFull < row.transcriptFull ||
+          m.transcriptPartial < row.transcriptPartial ||
+          m.matched - mcpCovered < row.matched - row.transcriptFull - row.transcriptPartial
+        ) {
+          throw new Error("Invalid Bykit MCP transcript counts");
+        }
+      }
+      mcpRows += 1;
+      mcp.calls = addSafe(mcp.calls, m.calls, "Invalid Bykit total");
+      mcp.matched = addSafe(mcp.matched, m.matched, "Invalid Bykit total");
+      mcp.transcriptFull = addSafe(mcp.transcriptFull, m.transcriptFull, "Invalid Bykit total");
+      mcp.transcriptPartial = addSafe(
+        mcp.transcriptPartial,
+        m.transcriptPartial,
+        "Invalid Bykit total",
+      );
     }
     for (const key of Object.keys(totals) as (keyof typeof totals)[]) {
-      totals[key] += row[key];
-      if (!Number.isSafeInteger(totals[key])) throw new Error("Invalid Bykit total");
+      totals[key] = addSafe(totals[key], row[key], "Invalid Bykit total");
     }
   }
+  const hasCoverage = data.projects.length > 0 && coverageRows === data.projects.length;
+  const hasMcp = data.projects.length > 0 && mcpRows === data.projects.length;
   return {
     ...totals,
     ...(hasCoverage ? { transcriptFull, transcriptPartial } : {}),
+    ...(hasMcp ? { mcp } : {}),
     turns: data.turns.length,
     version: data.version,
-    sampledAt: data.generatedAt * 1000,
+    sampledAt,
     partial: data.partial,
   };
 }

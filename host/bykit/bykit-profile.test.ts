@@ -59,7 +59,10 @@ describe("formatBykitHint", () => {
 
     for (const hint of [win, macWithRg, macNoRg, linuxWithRg, linuxNoRg]) {
       expect(hint.length).toBeLessThanOrEqual(220);
-      expect(hint).toContain("bykit_batch MCP");
+      expect(hint).toContain("Bykit MCP if present");
+      expect(hint).toContain("bykit_*");
+      expect(hint).toContain("bykit_batch");
+      expect(hint).not.toContain("even for one lookup");
       expect(hint).toContain("bykit run -- <test/build>");
       expect(hint).toContain("map");
       expect(hint).toContain("symbol, refs");
@@ -92,9 +95,11 @@ describe("formatBykitHint", () => {
       });
 
       expect(winOwner).toContain("CRLF/LF & UTF-8");
-      expect(winOwner).toContain("bykit_batch MCP");
+      expect(winOwner).toContain("Bykit MCP if present");
+      expect(winOwner).toContain("bykit_batch");
       expect(winOwner).toContain("page/shot");
-      expect(unixOwner).toContain("bykit_batch MCP");
+      expect(unixOwner).toContain("Bykit MCP if present");
+      expect(unixOwner).toContain("bykit_batch");
       expect(unixOwner).toContain("page/shot");
       expect(winChild).toContain("CRLF/LF & UTF-8");
       expect(unixOwner).not.toContain("CRLF/LF");
@@ -155,6 +160,23 @@ describe("formatBykitHint", () => {
       expect(hint).not.toContain("bykit page");
       expect(hint).not.toContain("bykit shot");
       expect(hint).not.toMatch(/\b(page|shot)\b/);
+    }
+  });
+
+  it("routes single lookups to bykit_* and 2+ lookups to bykit_batch for owners and coding children", () => {
+    for (const harness of [undefined, "pi", ...nativeHarnesses]) {
+      for (const role of ["owner", "child"] as const) {
+        const hint = formatBykitHint({ platform: "darwin", role, harness });
+        expect(hint).toContain("MCP");
+        expect(hint).toContain("bykit_*");
+        expect(hint).toContain("bykit_batch");
+        expect(hint).not.toMatch(/even for one lookup/i);
+        if (role === "owner") {
+          expect(hint).toContain("bykit_* for 1 lookup, bykit_batch for 2+ independent.");
+        } else {
+          expect(hint).toContain("If MCP: bykit_* (1), bykit_batch (2+ independent).");
+        }
+      }
     }
   });
 

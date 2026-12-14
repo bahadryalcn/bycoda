@@ -4,6 +4,7 @@ import { featureHost } from "./hostFeatureClient";
 import { DESKTOP_LIVE_CAPABILITY } from "./desktopLive";
 import { loadRemoteSession, remoteRequest } from "./connections";
 import { getSessions, setSessions, useSession } from "../../sessions/public/sessionsStore";
+import type { Session } from "../../sessions";
 import { looksLikeProject } from "../../projects/public/recents";
 import { discoverDelegatedRuns, type DelegatedDiscoveryPort } from "./delegatedRunDiscovery";
 import type { HostSession, HostSessionSummary } from "./protocol";
@@ -70,6 +71,8 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
     let current = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const known = new Map<string, HostSession>();
+    // A live sheet or a local edit may have replaced the row since our last poll.
+    const published = new WeakMap<Session, Session>();
     const nestedListed = new Map<string, number>();
     const report = (error: unknown) => {
       const message = delegatedDiscoveryFailure(error);
@@ -88,6 +91,13 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
           nestedListed,
         );
         if (!current) return;
+        const changed = children.filter(
+          (child) => published.get(child) !== before.get(child.id) || !before.has(child.id),
+        );
+        if (!changed.length) {
+          setFailure(undefined);
+          return;
+        }
         setSessions((sessions) => {
           const present = new Map(sessions.map((session) => [session.id, session]));
           if (present.get(parentId)?.cwd !== snapshot.cwd) return sessions;
@@ -95,7 +105,7 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
           // must neither roll those back nor resurrect a child removed while
           // the rest of this parent's children were being read.
           const updates = new Map(
-            children
+            changed
               .filter(
                 (child) =>
                   before.get(child.id) === present.get(child.id) &&
@@ -109,8 +119,12 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
             updates.delete(session.id);
             // Discovery mirrors Host-owned children. Their running state comes from
             // continuingElsewhere, even when an older shell still carries native busy.
-            return update ? { ...session, ...update, busy: undefined } : session;
+            if (!update) return session;
+            const merged = { ...session, ...update, busy: undefined };
+            published.set(update, merged);
+            return merged;
           });
+          for (const child of updates.values()) published.set(child, child);
           return [...next, ...updates.values()];
         });
         setFailure(undefined);

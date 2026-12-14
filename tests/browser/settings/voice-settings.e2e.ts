@@ -300,17 +300,19 @@ test("settings search takes wake up to voice activation", async ({ page }) => {
   await expect(region.locator('[data-setting-id="voice-wake"]').getByRole("switch")).toBeFocused();
 });
 
-test("settings search for wake phrases explains that voice must be on", async ({ page }) => {
+test("disabled voice hides assistant controls and search results but keeps the switch", async ({
+  page,
+}) => {
   const region = await openVoice(page, "ready", "dark", 1280, "en", false);
   await page.getByRole("button", { name: "Search settings", exact: true }).click();
   const search = page.getByRole("combobox", { name: "Search settings", exact: true });
   await search.fill("wake up");
-  await expect(page.getByRole("option").first()).toContainText("Wake and sleep phrases");
-  await search.press("Enter");
-  const row = region.locator('[data-setting-id="voice-wake"]');
-  await expect(row).toContainText("Turn on voice to use wake and sleep phrases.");
-  // Nothing can be switched on from the explanation, and no microphone is opened.
-  await expect(row.getByRole("switch")).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /Wake and sleep phrases/ })).toHaveCount(0);
+  await search.press("Escape");
+  await expect(
+    region.locator('[data-setting-id="voice-companion"]').getByRole("switch"),
+  ).toBeVisible();
+  await expect(region.locator('[data-setting-id="voice-microphone-input"]')).toHaveCount(0);
   await expect(region.locator('[data-setting-id="voice-wake-phrase"]')).toHaveCount(0);
 });
 

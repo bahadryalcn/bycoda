@@ -1,3 +1,4 @@
+import { collator } from "../../../shared/lib/intl";
 import {
   matchesMcpAlias,
   type McpConnectionCheck,
@@ -109,9 +110,8 @@ export function buildMcpCatalog(
     const name = hosted.has(key) ? `provider:${key}` : key;
     hosted.set(name, { ...entry, name });
   }
-  return [...hosted.values()].sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-  );
+  const compare = collator(undefined, { sensitivity: "base" }).compare;
+  return [...hosted.values()].sort((a, b) => compare(a.name, b.name));
 }
 
 export type McpEntryStatus =

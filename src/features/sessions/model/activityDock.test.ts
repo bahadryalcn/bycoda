@@ -41,6 +41,33 @@ function agent(id: string, status: string, patch: Partial<Block> = {}): Block {
 }
 
 describe("dock agent timing", () => {
+  it("follows visible continuations without filtering older turns", () => {
+    let reads = 0;
+    const old = {
+      ...user,
+      id: "old",
+      get internal() {
+        reads++;
+        return false;
+      },
+    };
+    const blocks = [
+      old,
+      user,
+      agent("active", "in_progress"),
+      { ...user, id: "steer", continuationOf: user.id },
+      { ...user, id: "hidden", internal: true },
+      agent("hidden-agent", "in_progress", { internal: true }),
+    ];
+    const dock = deriveActivityDock({
+      blocks,
+      busy: true,
+      pendingQuestion: false,
+      unseenDone: false,
+    });
+    expect(dock.agents.map((row) => row.blockId)).toEqual(["active"]);
+    expect(reads).toBe(0);
+  });
   it("keeps a Host child running after its parent turn finishes", () => {
     const child = { ...newSession("codex", "/fixture"), id: "background-child", busy: true };
     const block = delegatedAgentBlock(child);

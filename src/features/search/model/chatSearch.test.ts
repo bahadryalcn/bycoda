@@ -50,6 +50,26 @@ describe("scopeCwds", () => {
     expect(scopeCwds("group", "/work/a", recents, grouping)).toEqual(["/work/a", "/work/b"]);
   });
 
+  it("resolves shared roots by filing without rescanning workspaces for each project", () => {
+    let reads = 0;
+    const shared = ["left", "right"].map((id) => ({
+      id,
+      name: id,
+      collapsed: false,
+      get workspaceFile() {
+        reads++;
+        return "/work/a/" + id + ".code-workspace";
+      },
+    }));
+    const nested = { ...grouping, groups: [...grouping.groups, ...shared] };
+    const paths = Array.from({ length: 80 }, (_, i) => ({ path: "/work/" + i, openedAt: 0 }));
+    expect(scopeCwds("group", "/work/a", [...recents, ...paths], nested)).toEqual([
+      "/work/a",
+      "/work/b",
+    ]);
+    expect(reads).toBeLessThan(paths.length);
+  });
+
   it("covers the workspaces in the project's group", () => {
     const nested: ProjectGrouping = {
       groups: [

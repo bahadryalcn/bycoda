@@ -87,6 +87,7 @@
     opacity: 0.5;
   }
 }
+:global(html[data-background-motion="off"]) .indicator,
 :global(html[data-window-visible="off"]) .indicator {
   animation-play-state: paused;
 }
@@ -187,8 +188,9 @@
   }
 
   .sweepText {
+    /* Background position repaints the glyphs. Limit changes to 30 per second. */
     /* ui-drift-ignore: endless-animation-cost -- owner-requested ShinyText sweeping light beam via background-clip: text; paused when window or session is hidden */
-    animation: working-sweep 2.2s linear infinite;
+    animation: working-sweep 2.2s steps(66, end) infinite;
   }
 
   .sweepText:dir(rtl) {
@@ -213,6 +215,7 @@
 
 /* Appearance > Working animation (Steady, Off), decorative motion off and the
    no-shimmer performance switch leave the label still and readable. */
+:global(html[data-background-motion="off"]) .sweepClip,
 :global(html[data-decorative-motion="off"]) .sweepClip,
 :global(html[data-performance-no-shimmer]) .sweepClip,
 :global(html[data-working-indicator="steady"]) .sweepClip,

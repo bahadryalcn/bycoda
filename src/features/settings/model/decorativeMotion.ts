@@ -17,7 +17,7 @@ export const FOLLOW_SYSTEM_MOTION_KEY = "bycoda.followSystemMotion.v1";
 export const FOLLOW_SYSTEM_MOTION_DEFAULT = true;
 /** When on, animated backgrounds hold still while another app has input focus. */
 export const PAUSE_BACKGROUNDS_UNFOCUSED_KEY = "bycoda.pauseBackgroundsUnfocused.v1";
-export const PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT = false;
+export const PAUSE_BACKGROUNDS_UNFOCUSED_DEFAULT = true;
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 let unsaved: boolean | null = null;
@@ -193,7 +193,8 @@ function syncDecorativeMotionAttribute(snapshot?: ReturnType<typeof exposedState
   // Functional feedback loops keep running, stepped; see styles/stepped-motion.css.
   root.refreshLimited = state.refreshLimited ? "on" : "off";
   // Working rows use stepped effects, so they can follow the capped playback policy.
-  root.workingRowMotion = state.capped ? "on" : "off";
+  root.backgroundMotion = state.backgrounds ? "on" : "off";
+  root.workingRowMotion = state.capped && state.backgrounds ? "on" : "off";
   root.windowVisible = state.visible ? "on" : "off";
 }
 

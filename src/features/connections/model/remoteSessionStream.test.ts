@@ -102,6 +102,42 @@ it("keeps one projected array per input and records the streamed block's lineage
   expect(streamingBlockUpdate(one, two)).toEqual({ index: 1, kind: "text" });
 });
 
+it("reuses the immutable Host array for a direct view and resets lineage after a reversion", () => {
+  const stream = new RemoteSessionStream(initial);
+  const pane = initial.session.blocks;
+  const first = textDelta(stream, 1, "AB").next;
+  stream.commit(first);
+  expect(stream.transcript.getSnapshot()(pane)).toBe(first.session.blocks);
+  stream.commit({ ...initial, revision: 3 });
+  expect(stream.transcript.getSnapshot()(pane)).toBe(pane);
+  const next = textDelta(stream, 3, "AC").next;
+  stream.commit(next);
+  expect(streamingBlockUpdate(pane, stream.transcript.getSnapshot()(pane))).toEqual({
+    index: 1,
+    kind: "text",
+  });
+});
+
+it("updates every occurrence in a custom view and restores a previously changed block", () => {
+  const other = { ...reply, id: "other" };
+  const snapshot = (a: Block, b: Block) => ({
+    ...initial,
+    session: { ...initial.session, blocks: [prompt, a, b] },
+  });
+  const stream = new RemoteSessionStream(snapshot(reply, other));
+  const view = [other, reply, reply];
+  const changed = { ...reply, text: "AB" };
+  stream.commit(snapshot(changed, other));
+  const one = stream.transcript.getSnapshot()(view);
+  expect(one).toEqual([other, changed, changed]);
+  expect(streamingBlockUpdate(view, one)).toBeUndefined();
+  const changedOther = { ...other, text: "BCD" };
+  stream.commit(snapshot(reply, changedOther));
+  const two = stream.transcript.getSnapshot()(view);
+  expect(two).toEqual([changedOther, reply, reply]);
+  expect(streamingBlockUpdate(one, two)).toBeUndefined();
+});
+
 it("publishes a staged revision when a local update replaces its snapshot", () => {
   const stream = new RemoteSessionStream(initial);
   const publish = vi.fn(() => true);

@@ -177,13 +177,17 @@ export async function androidDeviceControl(
     case "home":
       await run(["input", "keyevent", "KEYCODE_HOME"]);
       break;
-    case "key":
-      await run([
-        "input",
-        "keyevent",
-        action.key === "back" ? "KEYCODE_BACK" : "KEYCODE_APP_SWITCH",
-      ]);
+    case "key": {
+      const keys = {
+        back: "KEYCODE_BACK",
+        appSwitcher: "KEYCODE_APP_SWITCH",
+        backspace: "KEYCODE_DEL",
+        enter: "KEYCODE_ENTER",
+      };
+      if (!Object.hasOwn(keys, action.key)) throw new Error("Unsupported device key");
+      await run(["input", "keyevent", keys[action.key]]);
       break;
+    }
     case "rotate":
       // A fixed rotation needs auto-rotate off; 0 is the natural (portrait) and 1 the landscape turn.
       await run(["settings", "put", "system", "accelerometer_rotation", "0"]);

@@ -42,10 +42,14 @@ export function frameFeatures(
   samples: Int16Array,
   rate: number,
   scratch?: FrameScratch,
+  loudnessThreshold = 0,
 ): FrameFeatures {
   let energy = 0;
-  for (const sample of samples) energy += (sample / 32768) ** 2;
+  for (let i = 0; i < samples.length; i++) energy += (samples[i] / 32768) ** 2;
   const rms = samples.length ? Math.sqrt(energy / samples.length) : 0;
+  // The gate only uses periodicity for loud frames. Keep the exact RMS for
+  // adaptive noise tracking and retain all samples for pre-roll and turn end.
+  if (rms <= loudnessThreshold) return { rms, periodicity: 0 };
   const half = rate / 2;
   const n = samples.length >> 1;
   const x = scratch && scratch.signal.length >= n ? scratch.signal : new Float32Array(n);
@@ -146,8 +150,9 @@ export class VoiceVad {
   }
   push(samples: Int16Array) {
     if (this.full) return;
-    const { rms, periodicity } = frameFeatures(samples, this.rate, this.scratch);
-    const loud = rms > this.threshold();
+    const threshold = this.threshold();
+    const { rms, periodicity } = frameFeatures(samples, this.rate, this.scratch, threshold);
+    const loud = rms > threshold;
     if (!this.talking) {
       const speech = loud && periodicity >= VAD_TUNING.minPeriodicity;
       // Background adapts quickly downwards and slowly upwards, never from speech.

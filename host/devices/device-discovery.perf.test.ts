@@ -107,6 +107,41 @@ it("keeps waiting for a usable pending source when native discovery is empty", a
   expect(result?.errors).toEqual([]);
 });
 
+it("refreshes active devices in the background without authorizing a removed device", async () => {
+  vi.useFakeTimers();
+  const host = discoveryHost();
+  const internal = host as unknown as {
+    request: () => Promise<Response>;
+    listIos: () => Promise<DeviceSummary[]>;
+    device: (id: string) => Promise<DeviceSummary>;
+  };
+  vi.spyOn(internal, "request").mockImplementation(async () => Response.json({}));
+  const native = vi.spyOn(internal, "listIos").mockResolvedValueOnce([ios]);
+  let finish!: (devices: DeviceSummary[]) => void;
+  native.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await host.list();
+  await vi.advanceTimersByTimeAsync(800);
+  const warm = internal.device(ios.id);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(native).toHaveBeenCalledTimes(2);
+  expect(await warm).toEqual(ios);
+  await vi.advanceTimersByTimeAsync(210);
+  let settled = false;
+  const next = internal.device(ios.id).finally(() => {
+    settled = true;
+  });
+  const check = expect(next).rejects.toThrow("no longer available");
+  await vi.advanceTimersByTimeAsync(110);
+  expect(settled).toBe(false);
+  finish([]);
+  await check;
+  expect(native).toHaveBeenCalledTimes(2);
+});
+
 it("invalidates shared discovery when the selected SDK environment changes", async () => {
   const env = { DEVELOPER_DIR: "/synthetic/xcode-a" };
   const host = discoveryHost(env);

@@ -134,6 +134,7 @@ export function RichDocumentPages({
   displayFilePath,
   surfaceTheme,
   supportsAlignment = false,
+  readOnly = false,
   notice,
   headerBody,
   footerBody,
@@ -146,6 +147,7 @@ export function RichDocumentPages({
   displayFilePath?: string;
   surfaceTheme?: "light" | "dark";
   supportsAlignment?: boolean;
+  readOnly?: boolean;
   notice?: ReactNode;
   headerBody?: HTMLElement | null;
   footerBody?: HTMLElement | null;
@@ -153,7 +155,8 @@ export function RichDocumentPages({
   onSerializeAndSave?: (page: HTMLElement) => Promise<void>;
 }) {
   useLocale();
-  const editable = Boolean(onSerializeAndSave);
+  const canSave = Boolean(onSerializeAndSave);
+  const editable = canSave && !readOnly;
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const handleButtonRef = useRef<HTMLButtonElement>(null);
@@ -186,7 +189,7 @@ export function RichDocumentPages({
     };
     if (nodes.length) {
       append();
-    } else if (editable) {
+    } else if (canSave) {
       const p = document.createElement("p");
       p.appendChild(document.createElement("br"));
       page.appendChild(p);
@@ -196,7 +199,7 @@ export function RichDocumentPages({
       for (const node of nodes) body.append(node);
       page.replaceChildren();
     };
-  }, [body, nodes, editable]);
+  }, [body, nodes, canSave]);
 
   const { zoom, reset } = useAnchoredZoom(scrollRef, zoomKind, {
     min: MIN_ZOOM,
@@ -204,7 +207,7 @@ export function RichDocumentPages({
   });
 
   const handleSave = useCallback(async () => {
-    if (!onSerializeAndSave || !pageRef.current || !dirty || saving) return;
+    if (readOnly || !onSerializeAndSave || !pageRef.current || !dirty || saving) return;
     setSaving(true);
     setSaveError(null);
     try {
@@ -215,13 +218,13 @@ export function RichDocumentPages({
     } finally {
       setSaving(false);
     }
-  }, [dirty, onSerializeAndSave, saving]);
+  }, [dirty, onSerializeAndSave, readOnly, saving]);
 
   const saveCallbackRef = useRef(handleSave);
   saveCallbackRef.current = handleSave;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- publishes document save readiness to DocumentView's header bar and clears it on unmount
   useEffect(() => {
-    if (!editable || !onSaveStateChange) return;
+    if (!canSave || !onSaveStateChange) return;
     onSaveStateChange({
       dirty,
       saving,
@@ -230,20 +233,20 @@ export function RichDocumentPages({
       },
     });
     return () => onSaveStateChange(null);
-  }, [editable, dirty, saving, onSaveStateChange]);
+  }, [canSave, dirty, saving, onSaveStateChange]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- binds window Ctrl/Cmd+S shortcut while editing a rich document
   useEffect(() => {
-    if (!onSerializeAndSave || !dirty) return;
+    if (!editable || !active || !dirty) return;
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        void handleSave();
+        void saveCallbackRef.current();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onSerializeAndSave, dirty, handleSave]);
+  }, [editable, active, dirty]);
 
   const refreshSelectionAndCursor = useCallback(() => {
     const page = pageRef.current;

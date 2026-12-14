@@ -13,6 +13,31 @@ const session = (blocks: Block[]) => ({
 });
 
 describe("incremental message search", () => {
+  it("skips excluded blocks on refinement and restores them on backspace", () => {
+    let visits = 0;
+    const other: Block = {
+      id: "other",
+      text: "other",
+      get role() {
+        visits++;
+        return "assistant" as const;
+      },
+    };
+    const rows = [session([other, { id: "target", role: "user", text: "test" }])];
+    const search = new SessionMessageSearch();
+    const ids = (query: string) => search.search(rows, query).map((hit) => hit.blockId);
+    expect(ids("te")).toEqual(["target"]);
+    const initial = visits;
+    expect(ids("TEST")).toEqual(["target"]);
+    expect(ids("testing")).toEqual([]);
+    expect(visits).toBe(initial);
+    const appended: Block = { id: "new", role: "user", text: "testing again" };
+    expect(search.search([session([...rows[0].blocks, appended])], "testing again")).toMatchObject([
+      { blockId: "new" },
+    ]);
+    expect(ids("t")).toEqual(["other", "target"]);
+    expect(ids("other")).toEqual(["other"]);
+  });
   it("does not read unchanged historical text again during streaming", () => {
     let reads = 0;
     const history = Array.from({ length: 200 }, (_, index) => ({

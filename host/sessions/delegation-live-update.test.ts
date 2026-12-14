@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { HostEngine } from "../engine";
+import { HostDomainRefusalError } from "../domains/context";
 import { HostStore } from "../store";
 import type { HostProvider } from "../providers/providers";
 import type { SendTurnInput } from "../../src/integrations/harness/core/types";
@@ -154,8 +155,8 @@ it("allows delegation-only configure while running without clearing approval gra
       },
     ],
   ] as const) {
-    await expect(
-      f.engine.command({
+    const caught = await f.engine
+      .command({
         type: "configure",
         commandId: id,
         sessionId: created.sessionId,
@@ -164,8 +165,15 @@ it("allows delegation-only configure while running without clearing approval gra
         runtimeMode: "supervised",
         modelSettings: updated.session.modelSettings,
         ...patch,
-      }),
-    ).rejects.toThrow("Wait for the current turn before changing settings");
+      })
+      .catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(HostDomainRefusalError);
+    expect(caught).toMatchObject({
+      code: "COMMAND_BUSY",
+      category: "conflict",
+      retryable: true,
+      message: "Wait for the current turn before changing settings",
+    });
   }
 });
 

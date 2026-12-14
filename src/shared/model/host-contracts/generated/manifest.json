@@ -40564,7 +40564,10 @@
               {
                 "additionalProperties": false,
                 "properties": {
-                  "key": { "enum": ["back", "appSwitcher"], "type": "string" },
+                  "key": {
+                    "enum": ["back", "appSwitcher", "backspace", "enter"],
+                    "type": "string"
+                  },
                   "type": { "const": "key", "type": "string" }
                 },
                 "required": ["type", "key"],
@@ -108032,7 +108035,10 @@
                     {
                       "additionalProperties": false,
                       "properties": {
-                        "key": { "enum": ["back", "appSwitcher"], "type": "string" },
+                        "key": {
+                          "enum": ["back", "appSwitcher", "backspace", "enter"],
+                          "type": "string"
+                        },
                         "type": { "const": "key", "type": "string" }
                       },
                       "required": ["type", "key"],
@@ -134388,5 +134394,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "140c5ca40702da43fde7f0f6c84794a58c2ea81760d2a0992126022fe869c6f4"
+  "schemaHash": "c90ba45fb1e0769cb81e3d226d2a86abd308f991f028cc7a74b9ef40877e0a18"
 }

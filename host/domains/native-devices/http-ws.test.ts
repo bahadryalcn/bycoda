@@ -100,6 +100,14 @@ it("routes actual DeviceHost inventory, preflight, boot, action and four-MiB cap
       action: { type: "snapshot" },
     }),
   ).toBe(action);
+  for (const key of ["backspace", "enter"]) {
+    await ws.call("devices.action", {
+      deviceId: "emulator-5554",
+      leaseId: lease.leaseId,
+      requestId: key,
+      action: { type: "key", key },
+    });
+  }
   // Existing start's already-running path retains the actual exclusive owner lane.
   const status = await f.callHttp("devices.status");
   vi.spyOn(DeviceHost.prototype, "status").mockResolvedValue({ ...status, running: true });

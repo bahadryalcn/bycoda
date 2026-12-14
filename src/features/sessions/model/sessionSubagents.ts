@@ -1,6 +1,6 @@
 import { dockAgent, type DockAgent } from "./activityDock";
 import type { Block } from "./session";
-import { isQuestionAnswer } from "./transcriptActivity";
+import { isQuestionAnswer, isSubagentBlock } from "./transcriptActivity";
 
 /**
  * Every subagent of the session, past and running, as dock rows: native
@@ -13,17 +13,22 @@ export function sessionSubagents(
   busy: boolean,
   delegatedAgents: readonly DockAgent[] = [],
 ): DockAgent[] {
-  const visible = blocks.filter((block) => !block.internal);
-  let lastUser = visible.length - 1;
+  let lastUser = blocks.length - 1;
   while (
     lastUser >= 0 &&
-    (visible[lastUser].role !== "user" || isQuestionAnswer(visible[lastUser]))
+    (blocks[lastUser].internal ||
+      blocks[lastUser].role !== "user" ||
+      isQuestionAnswer(blocks[lastUser]))
   )
     lastUser--;
   // Only the latest turn can still be running; an earlier unfinished call was cut off.
-  const native = visible.flatMap((block, index) =>
-    dockAgent(block, busy && index > lastUser).filter((agent) => agent.kind === "agent"),
-  );
+  const native: DockAgent[] = [];
+  for (let index = 0; index < blocks.length; index++) {
+    const block = blocks[index];
+    if (block.internal || !isSubagentBlock(block)) continue;
+    const [agent] = dockAgent(block, busy && index > lastUser);
+    if (agent?.kind === "agent") native.push(agent);
+  }
   const seen = new Set<string>();
   const merged = [...native, ...delegatedAgents].filter((agent) => {
     if (seen.has(agent.blockId)) return false;

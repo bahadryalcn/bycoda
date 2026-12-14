@@ -20,10 +20,12 @@ import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
 import { errorText } from "../../../shared/lib/errors";
 import { isDesktopGlobal } from "../model/desktopStopKeybinding";
 import { applyDesktopShortcuts } from "../model/desktopTalkShortcut";
+import { useVoiceSettings } from "../../voice/public/settings";
 
 import {
   filterKeybindings,
   KEYBINDINGS,
+  isCompanionShortcut,
   currentKeybindings,
   keybindingSettingId,
   keybindingsSharingHoldKey,
@@ -637,6 +639,7 @@ function subscribeKeybindingRows(onChange: () => void) {
 }
 
 export function KeybindingsPage() {
+  const { enabled: voiceEnabled } = useVoiceSettings();
   const locale = useLocale();
   const revealed = useContext(RevealedSetting);
   const [query, setQuery] = useRetainedState("keybindings:query", "");
@@ -666,6 +669,7 @@ export function KeybindingsPage() {
       : Boolean(overrides[command]);
   const rows = filterKeybindings(allRows, query).filter(
     (row) =>
+      (voiceEnabled || !isCompanionShortcut(row.command)) &&
       (category === "all" || row.command.startsWith(`${category}:`)) &&
       (status === "all" ||
         (status === "modified"

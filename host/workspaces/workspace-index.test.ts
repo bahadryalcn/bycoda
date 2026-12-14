@@ -20,6 +20,7 @@ import {
   indexHostFiles,
   invalidateHostFilePaths,
   listAllHostFiles,
+  listHostFiles,
   searchHostFiles,
 } from "./workspace";
 
@@ -48,6 +49,33 @@ afterEach(() => {
     if (!resolve(root).startsWith(resolve(join(tmpdir(), "bycoda-file-index-"))))
       throw new Error("Unsafe fixture cleanup");
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("sorts directories before files and compares the digits in each name numerically", async () => {
+  const root = folder();
+  for (const name of ["folder10", "Folder2"]) mkdirSync(join(root, name));
+  for (const name of ["file10", "File2"]) writeFileSync(join(root, name), "");
+  expect((await listHostFiles(root, "")).map((entry) => entry.name)).toEqual([
+    "Folder2",
+    "folder10",
+    "File2",
+    "file10",
+  ]);
+});
+
+it("stops scanning after the first 200 matching paths in index order", async () => {
+  const root = folder();
+  writeFileSync(join(root, "a.txt"), "");
+  for (let i = 0; i < 205; i++) writeFileSync(join(root, `match-${i}.txt`), "");
+  const paths = (await indexHostFiles(root)).filter((path) => path.startsWith("match-"));
+  const fold = vi.spyOn(String.prototype, "toLocaleLowerCase");
+  try {
+    const matches = await searchHostFiles(root, " MATCH- ");
+    expect(matches.map((entry) => entry.path)).toEqual(paths.slice(0, 200));
+    expect(fold.mock.contexts).not.toContain(paths[200]);
+  } finally {
+    fold.mockRestore();
   }
 });
 

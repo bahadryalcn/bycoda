@@ -164,6 +164,7 @@ export function UsageFooter({
   // A legacy thread without a pin runs on "default", not the current default.
   const preferredClaudeAccountId = useUsageDisplayAccount("claude");
   const preferredCodexAccountId = useUsageDisplayAccount("codex");
+  const preferredAgyAccountId = useUsageDisplayAccount("antigravity");
   const claudeAccounts = useProviderAccounts("claude");
   const codexAccounts = useProviderAccounts("codex");
   const claudeAccountId = claudeAccounts.some((account) => account.id === preferredClaudeAccountId)
@@ -188,10 +189,15 @@ export function UsageFooter({
   const opencode = useRateLimitQuery("opencode", "default", wantOpencode);
   const grok = useRateLimitQuery("grok", "default", wantGrok);
   const agyAccounts = useProviderAccounts("antigravity");
-  const agyAccountId =
+  const agySessionAccountId =
     session?.harness === "antigravity"
       ? sessionProviderAccountIdIn(agyAccounts, session)
-      : defaultProviderAccountIdIn(agyAccounts);
+      : undefined;
+  // The quota display can use an existing account even when the conversation's pin was removed or remote.
+  const agyAccountId =
+    agyAccounts.find((account) => account.id === preferredAgyAccountId)?.id ??
+    agyAccounts.find((account) => account.id === agySessionAccountId)?.id ??
+    defaultProviderAccountIdIn(agyAccounts);
   const antigravity = useRateLimitQuery("antigravity", agyAccountId, wantAntigravity);
   const claude = claudeAccountAvailable
     ? cachedClaude
@@ -412,11 +418,19 @@ export function UsageFooter({
           provider: "antigravity" as const,
           props: {
             limits: antigravity,
+            usageOnly: true,
             iconOnly: single,
             now,
-            refreshing,
+            accounts: agyAccounts,
             accountId: agyAccountId,
-            onRefresh: () => refresh("antigravity", agyAccountId),
+            onSelectUsageAccount: (accountId: string) =>
+              saveUsageDisplayAccount("antigravity", accountId),
+            onSelectAccount: (accountId: string) => selectAccount("antigravity", accountId),
+            onAddAccount: registerProviderAccount,
+            onManageAccounts: onManageAccounts ? () => onManageAccounts("antigravity") : undefined,
+            onReconnect: () => reconnectProvider("antigravity", agyAccountId),
+            refreshing,
+            onRefresh: (accountId?: string) => refresh("antigravity", accountId ?? agyAccountId),
           },
         }
       : null,

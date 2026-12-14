@@ -19,12 +19,19 @@ it("serves a second pass over many projects from cache without rereading the reg
     rmSync(directory, { recursive: true, force: true });
   });
   const ids: string[] = [];
+  let draftVersion = 0;
   for (let index = 0; index < 60; index++)
     ids.push((await store.addProject(`/capacity-${index}`, `P${index}`)).id);
   let runtime!: Awaited<ReturnType<typeof createSessionListRuntime>>;
   await createSessionListRuntime(
     {
       engine: { store },
+      accountPlatform: {
+        drafts: {
+          version: () => draftVersion,
+          draftSessionIds: async () => new Set(["elsewhere"]),
+        },
+      },
       desktop: {
         samePath: (a: string, b: string) => a === b,
         pathKey: (path: string) => path,
@@ -47,6 +54,9 @@ it("serves a second pass over many projects from cache without rereading the reg
   expect(summaries).not.toHaveBeenCalled();
   expect(projects).not.toHaveBeenCalled();
   expect(project).not.toHaveBeenCalled();
+  draftVersion++;
+  for (const id of ids) await runtime.projectSessionList(id);
+  expect(summaries).not.toHaveBeenCalled();
 }, 60_000);
 
 /** A phone polling many sessions must not take the SQLite write lock per unchanged session. */

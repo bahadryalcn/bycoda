@@ -4,7 +4,7 @@ import { Badge } from "../../../shared/ui/Badge";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { t as translate, useT } from "../../../shared/i18n";
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { Bot } from "../../../shared/ui/icons";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import { blockLifecycle, type DockAgentStatus } from "../model/activityDock";
@@ -124,6 +124,8 @@ export function SubagentStateLine({
   effort,
   inline = false,
   needsInput = false,
+  leading,
+  actions,
   className = "",
 }: {
   block: Block;
@@ -136,6 +138,10 @@ export function SubagentStateLine({
   inline?: boolean;
   /** The run waits on the user (the dock's `needsInput`); shown only while it is running. */
   needsInput?: boolean;
+  /** Optional leading control (e.g. Back) placed before the lifecycle badge. */
+  leading?: ReactNode;
+  /** Optional trailing toolbar actions sharing the header row on wide panes and Row 1 on narrow panes. */
+  actions?: ReactNode;
   className?: string;
 }) {
   const t = useT();
@@ -170,6 +176,11 @@ export function SubagentStateLine({
       data-subagent-state
       className={`flex min-w-0 items-center ${inline ? "gap-x-2 whitespace-nowrap" : "flex-wrap gap-x-2.5 gap-y-1.5"} ${className}`}
     >
+      {leading ? (
+        <span data-subagent-leading className="inline-flex shrink-0 items-center">
+          {leading}
+        </span>
+      ) : null}
       <Badge
         size="xs"
         appearance="subtle"
@@ -195,6 +206,9 @@ export function SubagentStateLine({
         </Text>
       ) : null}
       <AgentClock startedAt={run?.startedAt} endedAt={run?.endedAt} live={running} />
+      {actions && (hasIdentity || visibleSummary) ? (
+        <span data-subagent-row-break aria-hidden="true" />
+      ) : null}
       {hasIdentity ? (
         <span data-subagent-run-identity className="inline-flex min-w-0 items-center gap-1.5">
           {showProvider && provider ? (
@@ -217,10 +231,11 @@ export function SubagentStateLine({
         </span>
       ) : null}
       {visibleSummary ? (
-        <span className="inline-flex shrink-0 items-center gap-1">
+        <span data-subagent-steps className="inline-flex shrink-0 items-center gap-1">
           <SubagentStatusSummary parts={subagentStatusParts(block, steps)} />
         </span>
       ) : null}
+      {actions}
     </Text>
   );
 }

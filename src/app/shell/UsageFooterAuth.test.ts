@@ -150,6 +150,41 @@ describe("UsageFooter provider authentication", () => {
     expect(onSelectAccount).not.toHaveBeenCalled();
   });
 
+  it("keeps Antigravity usage visible on the local default account when a session pins a removed or remote account", async () => {
+    setCachedRateLimits("claude", "default", {
+      ...connectedLimits("claude"),
+      weekly: { usedPercent: 77, resetsAt: null, windowMinutes: 10080 },
+    });
+    setCachedRateLimits("codex", "default", {
+      ...connectedLimits("codex"),
+      weekly: { usedPercent: 73, resetsAt: null, windowMinutes: 10080 },
+    });
+    setCachedRateLimits("antigravity", "default", {
+      ...connectedLimits("antigravity"),
+      weekly: { usedPercent: 14, resetsAt: null, windowMinutes: 10080 },
+    });
+    const session = {
+      harness: "antigravity" as const,
+      providerAccountId: "account-remote-only",
+    };
+    await act(async () =>
+      root.render(
+        createElement(UsageFooter, {
+          embedded: true,
+          providers: ["claude", "codex", "antigravity"],
+          session,
+        }),
+      ),
+    );
+    await act(async () => button("Claude Code usage details").click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const tabs = Array.from(dialog.querySelectorAll("button[aria-pressed]"));
+    expect(tabs).toHaveLength(3);
+    expect(tabs[2]?.textContent).toContain("86%");
+    await act(async () => (tabs[2] as HTMLButtonElement).click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Antigravity");
+  });
+
   it("persists the displayed account without changing session pins or defaults, refreshes it, and falls back after removal", async () => {
     renameProviderAccount("claude", "default", "personal");
     saveProviderAccount({ provider: "claude", id: "account-work", label: "work" });

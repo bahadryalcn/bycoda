@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
   useDecorativeMotionEnabled,
-  useMotionWindowVisible,
+  useBackgroundMotionVisible,
 } from "../../settings/public/decorativeMotion";
 import {
   loadCrewSceneEnabled,
@@ -53,7 +53,7 @@ function PacingUncleCanvas({ visible, theme }: { visible: boolean; theme: CrewTh
   const ref = useRef<HTMLCanvasElement>(null);
   const elapsed = useRef(0);
   const motion = useDecorativeMotionEnabled();
-  const windowVisible = useMotionWindowVisible();
+  const windowVisible = useBackgroundMotionVisible();
   const workerEnabled = useSyncExternalStore(
     subscribeCanvasWorkerEnabled,
     workerSnapshot,

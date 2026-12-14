@@ -4,28 +4,9 @@ import { prepareFuzzyQuery, scorePath, type FuzzyHit } from "../../../shared/lib
 export const MAX_RECENTS = 30;
 const MAX_RESULTS = 80;
 
-// Character postings are built once per immutable index. Filtering never drops a possible fuzzy hit.
-const searchIndexes = new WeakMap<ProjectFile[], Map<string, ProjectFile[]>>();
-function candidatesFor(files: ProjectFile[], tokens: string[]): ProjectFile[] {
-  let index = searchIndexes.get(files);
-  if (!index) {
-    index = new Map();
-    for (const file of files)
-      for (const char of new Set((file.relative + file.name).toLowerCase().split(""))) {
-        const posting = index.get(char);
-        if (posting) posting.push(file);
-        else index.set(char, [file]);
-      }
-    searchIndexes.set(files, index);
-  }
-  let best = files;
-  for (const char of new Set(tokens.join("").split(""))) {
-    const posting = index.get(char);
-    if (!posting) return [];
-    if (posting.length < best.length) best = posting;
-  }
-  return best;
-}
+// Keep every match, including those below the display limit. Extending a folded
+// token can only narrow this set. Backspacing or replacing a token starts fresh.
+const lastSearch = new WeakMap<ProjectFile[], { tokens: string[]; matches: ProjectFile[] }>();
 export type RankedFile = ProjectFile & FuzzyHit;
 
 export function rankProjectFiles(
@@ -56,9 +37,15 @@ export function rankProjectFiles(
   type Candidate = { file: ProjectFile; score: number; positions: number[] };
   const best: Candidate[] = [];
   const prepared = prepareFuzzyQuery(query);
-  for (const file of candidatesFor(files, prepared.tokens)) {
+  const previous = lastSearch.get(files);
+  const candidates = previous?.tokens.every((token, i) => prepared.tokens[i]?.startsWith(token))
+    ? previous.matches
+    : files;
+  const matches: ProjectFile[] = [];
+  for (const file of candidates) {
     const hit = scorePath(prepared, file.relative, file.name);
     if (!hit) continue;
+    matches.push(file);
     const recency = recentRank.get(file.path);
     const score = hit.score + (recency == null ? 0 : (MAX_RECENTS - recency) * 8);
     if (best.length >= limit && score < best[best.length - 1].score) continue;
@@ -71,6 +58,7 @@ export function rankProjectFiles(
     best.splice(at, 0, candidate);
     if (best.length > limit) best.pop();
   }
+  lastSearch.set(files, { tokens: prepared.tokens, matches });
   return best.map((item) => ({
     ...item.file,
     score: item.score,
@@ -110,24 +98,30 @@ export function rankMentionCandidates(
     if (out.length >= limit) return out;
   }
 
-  const rest = [...usable].sort((a, b) => {
-    const depth = pathDepth(a.relative) - pathDepth(b.relative);
-    if (depth !== 0) return depth;
-    const dir = Number(Boolean(b.isDir)) - Number(Boolean(a.isDir));
-    if (dir !== 0) return dir;
-    return a.relative.localeCompare(b.relative);
-  });
-  for (const file of rest) {
-    if (seen.has(file.path)) continue;
-    seen.add(file.path);
-    out.push({ ...file, score: 0, positions: [] });
-    if (out.length >= limit) break;
+  // Only sort groups that can contribute to the menu. Each depth has two
+  // groups, directories first and then files.
+  const groups = new Map<number, ProjectFile[]>();
+  for (const file of usable) {
+    const key = pathDepth(file.relative) * 2 + Number(!file.isDir);
+    const group = groups.get(key);
+    if (group) group.push(file);
+    else groups.set(key, [file]);
+  }
+  for (const key of [...groups.keys()].sort((a, b) => a - b)) {
+    const group = groups.get(key)!;
+    group.sort((a, b) => a.relative.localeCompare(b.relative));
+    for (const file of group) {
+      if (seen.has(file.path)) continue;
+      seen.add(file.path);
+      out.push({ ...file, score: 0, positions: [] });
+      if (out.length >= limit) return out;
+    }
   }
   return out;
 }
 
 function pathDepth(relative: string): number {
   let depth = 0;
-  for (const ch of relative) if (ch === "/") depth += 1;
+  for (let i = relative.indexOf("/"); i >= 0; i = relative.indexOf("/", i + 1)) depth++;
   return depth;
 }

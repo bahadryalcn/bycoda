@@ -17,6 +17,7 @@ type State =
 export default function DocxViewer({
   bytes,
   active = true,
+  unlocked = false,
   displayFilePath,
   surfaceTheme,
   onSaveStateChange,
@@ -24,6 +25,7 @@ export default function DocxViewer({
 }: {
   bytes: Uint8Array;
   active?: boolean;
+  unlocked?: boolean;
   displayFilePath?: string;
   surfaceTheme?: "light" | "dark";
   /** Reports dirty/saving state and save trigger to DocumentView's shared header bar. */
@@ -90,6 +92,7 @@ export default function DocxViewer({
     <RichDocumentPages
       body={state.body}
       zoomKind="docx"
+      readOnly={!unlocked}
       active={active}
       displayFilePath={displayFilePath}
       surfaceTheme={surfaceTheme}

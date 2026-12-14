@@ -121,6 +121,7 @@ it("marks rows whose unsent draft another device reported", async () => {
   });
   const project = await store.addProject("/drafts", "Drafts");
   let reported = new Set(["s1"]);
+  let version = 1;
   let runtime!: Awaited<ReturnType<typeof createSessionListRuntime>>;
   await createSessionListRuntime(
     {
@@ -132,7 +133,9 @@ it("marks rows whose unsent draft another device reported", async () => {
       tasks: { changeEtag: async () => "tasks" },
       providers: [],
       pullRequestWatches: { sessionPullRequests: () => new Map() },
-      accountPlatform: { drafts: { draftSessionIds: async () => reported, version: () => 1 } },
+      accountPlatform: {
+        drafts: { draftSessionIds: async () => reported, version: () => version },
+      },
     } as never,
     (value) => {
       runtime = value;
@@ -146,7 +149,29 @@ it("marks rows whose unsent draft another device reported", async () => {
     ["s1", true],
     ["s2", undefined],
   ]);
+  const first = await runtime.projectSessionList(project.id);
+  const summaries = vi.spyOn(store, "summaries");
+  reported = new Set(["s1", "elsewhere"]);
+  version++;
+  expect((await runtime.projectSessionList(project.id)).etag).toBe(first.etag);
+  expect(summaries).not.toHaveBeenCalled();
   reported = new Set();
+  version++;
+  const [cleared, concurrent] = await Promise.all([
+    runtime.projectSessionList(project.id),
+    runtime.projectSessionList(project.id),
+  ]);
+  expect(summaries).toHaveBeenCalledOnce();
+  expect(concurrent.etag).toBe(cleared.etag);
+  expect(cleared.etag).not.toBe(first.etag);
+  expect(cleared.list[0].unsentDraft).toBeUndefined();
+  reported = new Set(["s2"]);
+  version++;
+  const added = await runtime.projectSessionList(project.id);
+  expect(added.etag).not.toBe(cleared.etag);
+  expect(added.list[1].unsentDraft).toBe(true);
+  reported = new Set();
+  version++;
   expect((await build()).list.map((row) => row.unsentDraft)).toEqual([undefined, undefined]);
 });
 

@@ -144,6 +144,20 @@ impl Changes {
         params: Value,
         send: impl FnOnce(Value) -> Result<Value, String>,
     ) -> Result<Value, String> {
+        // A one-shot project index check must neither replace this window's live
+        // subscription nor inherit its long poll, cursor selection or instance.
+        if params.get("projectIndexRead") == Some(&Value::Bool(true)) {
+            let projects = params["projects"]
+                .as_array()
+                .filter(|items| !items.is_empty() && items.len() <= 32)
+                .ok_or("Invalid project index batch")?;
+            return send(json!({
+                "projects": projects,
+                "sessions": [],
+                "waitMs": 0,
+                "instanceId": params["instanceId"]
+            }));
+        }
         let entry = {
             let mut entries = self.entries.lock().map_err(|_| "Control lane is locked")?;
             // Machine entries with no consumers are discarded on the next use.
@@ -666,6 +680,21 @@ fn scheduled_request(mut request: Value, generation: u64) -> Result<Value, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn project_index_checks_do_not_register_or_replace_live_demand() {
+        let changes = Changes::default();
+        let projects = (0..32)
+            .map(|i| json!({"projectId": format!("p{i}"), "known": "tag"}))
+            .collect::<Vec<_>>();
+        let params = json!({"projectIndexRead":true, "instanceId":"boot", "projects":projects});
+        let request = changes.request("m", "main", params, Ok).unwrap();
+        assert_eq!(request["projects"], json!(projects));
+        assert_eq!(request["waitMs"], 0);
+        assert_eq!(request["instanceId"], "boot");
+        assert!(request.get("projectIndexRead").is_none());
+        assert!(changes.entries.lock().unwrap().is_empty());
+    }
+
     #[test]
     fn visible_sessions_and_recent_projects_are_frequent_without_starving_older_entries() {
         let request = json!({"instanceId":"boot","inlineSync":true,"tasksKnown":"tasks","waitMs":10000,

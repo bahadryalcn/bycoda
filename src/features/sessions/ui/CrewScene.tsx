@@ -25,7 +25,7 @@ import {
 import { shouldRunLoop } from "../../../shared/lib/animationGate";
 import {
   useDecorativeMotionEnabled,
-  useMotionWindowVisible,
+  useBackgroundMotionVisible,
 } from "../../settings/public/decorativeMotion";
 import {
   createCodeArtPainter,
@@ -245,7 +245,7 @@ function CrewStage({
   const startedAt = useRef<number | null>(null);
   const savedMotion = useDecorativeMotionEnabled();
   const enabled = preview?.motion ?? savedMotion;
-  const windowVisible = useMotionWindowVisible();
+  const windowVisible = useBackgroundMotionVisible();
   // Typing holds the last frame like a streaming reply does: the scene keeps its pose, only the
   // motion timer and repaints stop, and it resumes a moment after the last key.
   const typing = useTypingHold();

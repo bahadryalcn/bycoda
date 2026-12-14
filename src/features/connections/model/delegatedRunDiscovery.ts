@@ -8,6 +8,10 @@ import { sameLocalHostFolder } from "./localHostState";
 import { hostSessionBinding, saveHostSessionBinding } from "./sessionExecutionBinding";
 import { remoteSessionFor, remoteShellBoundTo, rememberRemoteSession } from "./connections";
 
+// Only an unchanged Host etag reuses the same summary object. A fresh list, a
+// different snapshot or an active child must go back through the sync reader.
+const settledReads = new WeakMap<HostSession, { summary: HostSessionSummary; child: Session }>();
+
 export type DelegatedDiscoveryPort = {
   host(cwd: string): Promise<{ machine: RemoteMachine; projectId: string }>;
   list(
@@ -49,27 +53,41 @@ export async function discoverDelegatedRuns(
   // Children live under the parent's own project, not the folder's first row.
   const projectId = binding?.projectId ?? folderProjectId;
   const children: Session[] = [];
+  // A yielded subagent still needs polling while one of its children runs.
+  const runningParents = new Set<string>();
+  for (const other of known.values()) {
+    if (other.status !== "running") continue;
+    const owner = sessionDelegationParent(other.session);
+    if (owner) runningParents.add(owner.parentSessionId);
+  }
   const nested: { id: string; revision: number; running: boolean }[] = [];
   const adopt = async (ownerId: string): Promise<boolean> => {
     const summaries = await port.list(machine.id, projectId, ownerId);
     for (const summary of summaries) {
       if (!isCurrent()) return false;
-      const host = await port.read(machine.id, summary.id, known.get(summary.id));
+      const previous = known.get(summary.id);
+      const cached = previous && settledReads.get(previous);
+      const reuse =
+        previous &&
+        previous.status === "idle" &&
+        summary.status === "idle" &&
+        previous.projectId === projectId &&
+        previous.revision === summary.revision &&
+        !previous.historyLoading &&
+        !previous.session.pendingQuestion &&
+        cached?.summary === summary;
+      const host = reuse ? previous : await port.read(machine.id, summary.id, previous);
       if (!isCurrent()) return false;
       // Remembered before the filter: a listed session that is not this parent's child
       // is still asked for by revision on the next poll, never as a full snapshot again.
       known.set(summary.id, host);
       const link = sessionDelegationParent(host.session);
       if (host.projectId !== projectId || link?.parentSessionId !== ownerId) continue;
-      children.push(await adoptChild(host));
-      // A subagent that yielded while its own subagents run still changes.
-      const running =
-        host.status === "running" ||
-        [...known.values()].some(
-          (other) =>
-            other.status === "running" &&
-            sessionDelegationParent(other.session)?.parentSessionId === host.session.id,
-        );
+      const child = adoptChild(host, reuse ? cached.child : undefined);
+      if (host.status === "idle" && (!reuse || cached.child !== child))
+        settledReads.set(host, { summary, child });
+      children.push(child);
+      const running = host.status === "running" || runningParents.has(host.session.id);
       if (
         ownerId === hostParentId &&
         link.kind === "subagent" &&
@@ -80,16 +98,23 @@ export async function discoverDelegatedRuns(
     }
     return true;
   };
-  const adoptChild = async (host: HostSession): Promise<Session> => {
-    let child = hostSessionCopy(host, parent.cwd, sameProjectPath);
-    // The parent's live child needs its
-    // current input requests. Copy them so local UI state cannot mutate Host data.
-    child.pendingQuestion = host.session.pendingQuestion
-      ? structuredClone(host.session.pendingQuestion)
-      : undefined;
-    child.submittedQuestions = host.session.submittedQuestions
-      ? structuredClone(host.session.submittedQuestions)
-      : undefined;
+  const adoptChild = (host: HostSession, cached?: Session): Session => {
+    // Always revalidate bindings, even when the displayed snapshot is unchanged.
+    let child =
+      cached?.cwd === parent.cwd &&
+      !host.session.submittedQuestions &&
+      !!cached.hostBinding === isLocalSyncMachine(machine)
+        ? cached
+        : hostSessionCopy(host, parent.cwd, sameProjectPath);
+    if (child !== cached) {
+      // Copy input requests so local UI state cannot mutate Host data.
+      child.pendingQuestion = host.session.pendingQuestion
+        ? structuredClone(host.session.pendingQuestion)
+        : undefined;
+      child.submittedQuestions = host.session.submittedQuestions
+        ? structuredClone(host.session.submittedQuestions)
+        : undefined;
+    }
     if (isLocalSyncMachine(machine)) {
       child = saveHostSessionBinding(child, {
         kind: "local-host",

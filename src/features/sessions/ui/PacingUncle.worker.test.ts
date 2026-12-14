@@ -9,7 +9,7 @@ import { PACING_RENDERER_ID } from "./pacingCanvasHost";
 const state = vi.hoisted(() => ({ motion: true, windowVisible: true, paint: vi.fn() }));
 vi.mock("../../settings/model/decorativeMotion", () => ({
   useDecorativeMotionEnabled: () => state.motion,
-  useMotionWindowVisible: () => state.windowVisible,
+  useBackgroundMotionVisible: () => state.windowVisible,
 }));
 vi.mock("./pacingUncleArt", () => ({
   drawPacingUncle: state.paint,

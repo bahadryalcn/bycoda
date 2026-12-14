@@ -1,5 +1,14 @@
 import { expect, it, vi } from "vitest";
 import { VoiceVad, decodePcmBase64, frameFeatures, pcmBase64, resamplePcm } from "./voiceVad";
+it("skips pitch analysis below the gate without changing noise floor evidence", () => {
+  const quiet = voicedFrame().map((value) => value / 100);
+  const measured = frameFeatures(quiet, 16000);
+  expect(measured.periodicity).toBeGreaterThan(0.9);
+  expect(frameFeatures(quiet, 16000, undefined, 0.012)).toEqual({
+    rms: measured.rms,
+    periodicity: 0,
+  });
+});
 it("retains a manual turn across long pauses and never commits until the owner finishes", () => {
   const end = vi.fn(),
     pause = vi.fn();

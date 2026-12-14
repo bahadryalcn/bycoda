@@ -171,6 +171,20 @@ it("gives used crew members their context and leaves unused seats at zero", () =
   expect(seats[4].context).toBeCloseTo(0.5);
   expect(seats[5].context).toBe(0);
 });
+it("does not revisit older turn IDs for each current subagent", () => {
+  let reads = 0;
+  const old = {
+    ...user,
+    get id() {
+      reads++;
+      return "old";
+    },
+  };
+  const blocks = [old, user, ...Array.from({ length: 53 }, (_, i) => agentBlock(String(i)))];
+  expect(standing(crewSeats("s", [session({ busy: true, blocks })]))).toHaveLength(54);
+  expect(reads).toBeLessThan(2);
+});
+
 it("uses worker sessions' own context when they outnumber transcript rows", () => {
   const seats = crewSeats("lead", [
     session({ id: "lead", busy: true, context: { used: 10_000, window: 100_000 } }),

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AgentMarkdown } from "../../../src/features/sessions/ui/AgentMarkdown";
 import { documentKind } from "../../../src/features/files/model/documentViewer";
+import { replaceZipEntry } from "../../../src/features/files/model/docxEdit";
 import { createUdfArchiveFromXml } from "../../../src/features/files/model/udfDocument";
 import { DocumentView } from "../../../src/features/files/ui/DocumentView";
 import { rememberRemoteSession } from "../../../src/features/connections/model/connections";
@@ -25,6 +26,7 @@ const existing = new Set([
 const query = new URLSearchParams(location.search);
 const remoteImages = query.has("remoteImages");
 const udfDemo = query.has("udf");
+const wordDemo = query.has("docx");
 const udfDir = `${cwd}/Güncel`;
 const udfFileName = "A25-Y3 Ek Bilirkişi Raporuna İtiraz v5 07.12.26.udf";
 const udfPath = `${udfDir}/${udfFileName}`;
@@ -66,7 +68,19 @@ function buildFixtureUdf(): Uint8Array {
   return createUdfArchiveFromXml(xml, [{ name: "sign.sgn", data: new Uint8Array([1, 2, 3]) }]);
 }
 
-let udfStoreBytes: Uint8Array = buildFixtureUdf();
+function buildFixtureDocx() {
+  const zip = new Uint8Array(22);
+  new DataView(zip.buffer).setUint32(0, 0x06054b50, true);
+  return replaceZipEntry(
+    zip,
+    "word/document.xml",
+    new TextEncoder().encode(
+      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Word preview</w:t></w:r></w:p></w:body></w:document>',
+    ),
+  );
+}
+
+let documentBytes: Uint8Array = wordDemo ? buildFixtureDocx() : buildFixtureUdf();
 function bytesToBase64(bytes: Uint8Array): string {
   let out = "";
   for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes[i]);
@@ -135,12 +149,12 @@ Object.assign(window, {
         return { data, size, offset: size };
       }
       if (command === "plugin:event|listen") return 1;
-      if (command === "read_binary_file" && udfDemo) {
-        return bytesToBase64(udfStoreBytes);
+      if (command === "read_binary_file" && (udfDemo || wordDemo)) {
+        return bytesToBase64(documentBytes);
       }
-      if (command === "write_binary_file" && udfDemo) {
+      if (command === "write_binary_file" && (udfDemo || wordDemo)) {
         const data = (args as { dataBase64?: string } | undefined)?.dataBase64;
-        if (data) udfStoreBytes = base64ToBytes(data);
+        if (data) documentBytes = base64ToBytes(data);
         return null;
       }
       if (command === "stat_files" || command === "inspect_paths") {
@@ -269,5 +283,15 @@ function UdfFixture() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  udfDemo ? <UdfFixture /> : remoteImages ? <RemoteImageFixture /> : <Fixture />,
+  wordDemo ? (
+    <div className="h-screen">
+      <DocumentView path={`${directory}/${name}.docx`} cwd={cwd} />
+    </div>
+  ) : udfDemo ? (
+    <UdfFixture />
+  ) : remoteImages ? (
+    <RemoteImageFixture />
+  ) : (
+    <Fixture />
+  ),
 );

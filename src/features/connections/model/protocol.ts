@@ -420,11 +420,43 @@ export async function requestPartialSync(
   if (sync.kind !== "snapshot" || ids.length <= 1) return sync;
   return send(ids);
 }
+const streamBlockIndexes = new WeakMap<readonly Block[], ReadonlyMap<string, number>>();
+
+/** Indexed windows already share unchanged blocks. Keep their identity through cache commits. */
+export function hasStreamBlockIndex(blocks: readonly Block[]): boolean {
+  return streamBlockIndexes.has(blocks);
+}
+
+/** A prose/metadata delta keeps the tail's order. Carry its index across immutable snapshots. */
+function stableStreamBlocks(
+  known: readonly Block[],
+  ids: readonly string[],
+  changed: readonly Block[],
+): Block[] | undefined {
+  if (!ids.length || ids.length > known.length) return;
+  const start = known.length - ids.length;
+  for (let at = 0; at < ids.length; at++) if (known[start + at]!.id !== ids[at]) return;
+  let index = streamBlockIndexes.get(known);
+  if (!index) {
+    index = new Map(known.map((block, at) => [block.id, at]));
+    streamBlockIndexes.set(known, index);
+  }
+  // Duplicate IDs need the ordinary Map-based reconciliation semantics.
+  if (index.size !== known.length) return;
+  let blocks: Block[] | undefined;
+  for (const block of changed) {
+    const at = index.get(block.id);
+    if (at === undefined) return;
+    if ((blocks ?? known)[at] !== block) (blocks ??= known.slice())[at] = block;
+  }
+  if (!blocks) return known as Block[];
+  streamBlockIndexes.set(blocks, index);
+  return blocks;
+}
+
 /**
- * Applies a streamed delta. A tail stream's window starts at its own first block,
- * which may differ from the one this client holds (it can have paged older history
- * or only a later window), so a partial delta is rebased onto `known`'s window.
- * Throws when the two windows do not overlap; read the session again then.
+ * Applies a streamed delta while preserving older loaded history. Stable prose/metadata windows
+ * reuse their index; structural changes keep the general overlap and missing-block checks.
  */
 export function applyStreamSync(known: HostSession | undefined, sync: SessionSync): HostSession {
   if (sync.kind !== "delta" || !sync.partial) return applySessionSync(known, sync);
@@ -432,6 +464,23 @@ export function applyStreamSync(known: HostSession | undefined, sync: SessionSyn
     throw new Error("Session sync source changed");
   if (known.revision !== sync.base) throw new Error("Session sync base does not match");
   const streamIds = sync.blockIds;
+  const stable = stableStreamBlocks(known.session.blocks, streamIds, sync.blocks);
+  if (stable) {
+    const { history: _history, ...value } = sync.value;
+    return {
+      ...value,
+      ...(known.history
+        ? {
+            history: {
+              before: known.history.before || undefined,
+              revision: sync.value.revision,
+              totalBlocks: sync.value.history?.totalBlocks ?? stable.length,
+            },
+          }
+        : {}),
+      session: { ...sync.value.session, blocks: stable },
+    };
+  }
   const knownIds = known.session.blocks.map((block) => block.id);
   const streamFirst = streamIds.length ? knownIds.indexOf(streamIds[0]!) : -1;
   let ids: string[];

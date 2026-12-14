@@ -397,8 +397,17 @@ function DevicePanelSurface({
   const pending = useRef<object | null>(null);
   const pendingDone = useRef<Promise<void>>(Promise.resolve());
   const inputQueue = useRef<Promise<void>>(Promise.resolve());
+  const refreshAfterInput = useRef<(() => void) | undefined>(undefined);
+  const typingTarget = useRef<HTMLButtonElement | null>(null);
+  const queuedText = useRef<{
+    command: Extract<DeviceAction, { type: "type" }>;
+    leaseId: string;
+    deviceId: string;
+    scope: object;
+  } | null>(null);
   const queuedGestures = useRef(0);
   const capturePending = useRef<Promise<DeviceFrame> | null>(null);
+  const inputRevision = useRef(0);
   const mounted = useRef(true);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
@@ -437,6 +446,7 @@ function DevicePanelSurface({
       name: DeviceOperation,
       work: (isCurrent: () => boolean) => Promise<T>,
       commit: (value: T) => void,
+      isDeviceInput = false,
     ) => {
       if (pending.current || !visibleRef.current) return;
       const token = {};
@@ -455,8 +465,9 @@ function DevicePanelSurface({
       setErrorOperation(name);
       if (name !== "addImage" && name !== "capture") setActionCompleted(false);
       try {
-        // A live capture and sent gestures must finish before boot/stop/input or another capture.
-        await capturePending.current?.catch(() => {});
+        // Lifecycle, inspection and explicit capture still wait for the current frame.
+        if (isDeviceInput) inputRevision.current++;
+        else await capturePending.current?.catch(() => {});
         await inputQueue.current;
         if (!current()) return;
         const value = await work(current);
@@ -508,9 +519,15 @@ function DevicePanelSurface({
   const capture = useCallback(
     (deviceId: string, background = false) => {
       const requestScope = scope;
-      const operation = api.capture(deviceId).then(
+      const revision = inputRevision.current;
+      const read = background && api.capturePreview ? api.capturePreview : api.capture;
+      const operation = read(deviceId).then(
         (value) => {
-          if (mounted.current && currentScope.current === requestScope) {
+          if (
+            mounted.current &&
+            currentScope.current === requestScope &&
+            (!background || revision === inputRevision.current)
+          ) {
             setConnectionUnavailable(false);
             if (selectedRef.current === deviceId) setLiveCaptureFailure(undefined);
           }
@@ -712,9 +729,12 @@ function DevicePanelSurface({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let refreshScheduled = false;
     const poll = async () => {
+      refreshScheduled = false;
       if (cancelled) return;
       const started = performance.now();
+      const revision = inputRevision.current;
       if (
         !document.hidden &&
         !pending.current &&
@@ -723,7 +743,7 @@ function DevicePanelSurface({
       ) {
         try {
           const value = await capture(selected, true);
-          if (!cancelled) {
+          if (!cancelled && revision === inputRevision.current) {
             setFrame(value);
             setFrameStale(false);
             setInspection(undefined);
@@ -733,7 +753,7 @@ function DevicePanelSurface({
             setActionCompleted(false);
           }
         } catch (cause) {
-          if (!cancelled) {
+          if (!cancelled && revision === inputRevision.current) {
             // Capture retries already back off. Only their presentation needs a grace period.
             setLiveCaptureFailure({ deviceId: selected, cause });
             setFrameStale(true);
@@ -748,11 +768,21 @@ function DevicePanelSurface({
           },
           failures
             ? Math.min(8000, 1000 * 2 ** failures)
-            : Math.max(DEVICE_STILL_MIN_GAP_MS, 333 - (performance.now() - started)),
+            : revision !== inputRevision.current
+              ? DEVICE_STILL_MIN_GAP_MS
+              : Math.max(DEVICE_STILL_MIN_GAP_MS, 333 - (performance.now() - started)),
         );
+    };
+    // Wake the fallback once after a burst, without running parallel captures.
+    refreshAfterInput.current = () => {
+      if (capturePending.current || failures || refreshScheduled) return;
+      refreshScheduled = true;
+      clearTimeout(timer);
+      timer = setTimeout(() => void poll(), DEVICE_STILL_MIN_GAP_MS);
     };
     void poll();
     return () => {
+      refreshAfterInput.current = undefined;
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
@@ -777,6 +807,9 @@ function DevicePanelSurface({
         const output = await api.action(selected, command, controlLease.leaseId);
         // The video stream already shows the result; a still capture would only delay input.
         if (!isCurrent() || streaming) return { output, frame: undefined, error: undefined };
+        if (live && capturePending.current) return { output, frame: undefined, error: undefined };
+        await capturePending.current?.catch(() => {});
+        if (!isCurrent()) return { output, frame: undefined, error: undefined };
         try {
           return { output, frame: await capture(selected), error: undefined };
         } catch (cause) {
@@ -816,6 +849,7 @@ function DevicePanelSurface({
           setActionCompleted(true);
         }
       },
+      true,
     );
   };
   // Screen gestures reach the device like a remote screen: they never put the panel in its busy
@@ -823,7 +857,7 @@ function DevicePanelSurface({
   // Gestures run one after another in the order the user made them.
   const reportGestureFailure = (
     cause: unknown,
-    operation: "press" | "swipe",
+    operation: "press" | "swipe" | "type" | "key",
     deviceId: string,
     current: () => boolean,
   ) => {
@@ -837,15 +871,19 @@ function DevicePanelSurface({
     }
     if (unavailableTransport(cause)) setConnectionUnavailable(true);
   };
-  // Video and live stills already show the result; a paused screen reads one still.
+  // Coalesce paused refreshes outside the input queue. Only the last input needs a frame.
   const refreshPausedStill = async (deviceId: string, current: () => boolean) => {
+    const revision = inputRevision.current;
+    const relevant = () => current() && visibleRef.current && revision === inputRevision.current;
+    if (capturePending.current) await capturePending.current.catch(() => {});
+    if (!relevant() || pending.current) return;
     try {
-      const value = await capture(deviceId);
-      if (!current()) return;
+      const value = await capture(deviceId, true);
+      if (!relevant()) return;
       setFrame(value);
       setFrameStale(false);
     } catch (cause) {
-      if (!current()) return;
+      if (!relevant()) return;
       setFrameStale(true);
       setErrorOperation("capture");
       setError(String(cause));
@@ -854,24 +892,46 @@ function DevicePanelSurface({
   };
   // Queues input behind earlier gestures; releasing control waits for all of it.
   const enqueueInput = (run: () => Promise<void>) => {
+    inputRevision.current++;
+    queuedText.current = null;
     queuedGestures.current++;
     const next = inputQueue.current
       .then(run)
       .finally(() => {
         queuedGestures.current--;
+        if (!queuedGestures.current) refreshAfterInput.current?.();
       })
       .catch(() => {});
     inputQueue.current = next;
     pendingDone.current = Promise.all([pendingDone.current, next]).then(() => {});
   };
-  const sendGesture = (command: Extract<DeviceAction, { type: "press" | "swipe" }>) => {
+  const sendGesture = (
+    command: Extract<DeviceAction, { type: "press" | "swipe" | "type" | "key" }>,
+  ) => {
     const deviceId = selected;
     const requestScope = scope;
     const leaseId = controlLeaseRef.current?.leaseId;
     if (!leaseId) return;
+    // Merge only unsent consecutive characters. Never cross a tap, editing key or lease.
+    const tail = queuedText.current;
+    if (
+      command.type === "type" &&
+      tail &&
+      tail.deviceId === deviceId &&
+      tail.scope === requestScope &&
+      tail.leaseId === leaseId &&
+      tail.command.text.length + command.text.length <= 4096 &&
+      !(tail.command.text.endsWith("%") && command.text === "s")
+    ) {
+      tail.command.text += command.text;
+      return;
+    }
     // iOS input uses screen points; the Host maps these frame pixels to them.
     const input =
-      device?.platform === "ios" && screenSize.width && screenSize.height
+      (command.type === "press" || command.type === "swipe") &&
+      device?.platform === "ios" &&
+      screenSize.width &&
+      screenSize.height
         ? { ...command, frame: { width: screenSize.width, height: screenSize.height } }
         : command;
     const refreshStill = !streaming && !live;
@@ -880,10 +940,11 @@ function DevicePanelSurface({
     setInspection(undefined);
     setSelectedNode("");
     enqueueInput(async () => {
-      await capturePending.current?.catch(() => {});
+      if (queuedText.current?.command === command) queuedText.current = null;
       const lease = controlLeaseRef.current;
       if (
         !current() ||
+        !visibleRef.current ||
         lease?.leaseId !== leaseId ||
         lease.deviceId !== deviceId ||
         lease.expiresAt <= Date.now()
@@ -893,14 +954,20 @@ function DevicePanelSurface({
         const output = await api.action(deviceId, input, lease.leaseId);
         if (!current()) return;
         setOutput(output);
-        if (errorOperationRef.current === "press" || errorOperationRef.current === "swipe")
+        if (
+          errorOperationRef.current === command.type ||
+          errorOperationRef.current === "press" ||
+          errorOperationRef.current === "swipe"
+        )
           setError(undefined);
       } catch (cause) {
         reportGestureFailure(cause, command.type, deviceId, current);
         return;
       }
-      if (refreshStill) await refreshPausedStill(deviceId, current);
+      if (refreshStill && queuedGestures.current === 1) void refreshPausedStill(deviceId, current);
     });
+    if (command.type === "type")
+      queuedText.current = { command, leaseId, deviceId, scope: requestScope };
   };
   // A Host that speaks the touch protocol follows the pointer while it moves, so scrolls and
   // drags track the finger. A failed live touch is reported, never replayed as press or swipe.
@@ -915,8 +982,7 @@ function DevicePanelSurface({
     const session = createTouchSession({
       start,
       after: inputQueue.current,
-      gate: async () => {
-        await capturePending.current?.catch(() => {});
+      gate: () => {
         const lease = controlLeaseRef.current;
         return (
           current() &&
@@ -938,7 +1004,7 @@ function DevicePanelSurface({
       if (!completed || !current()) return;
       if (errorOperationRef.current === "press" || errorOperationRef.current === "swipe")
         setError(undefined);
-      if (refreshStill) await refreshPausedStill(deviceId, current);
+      if (refreshStill && queuedGestures.current === 1) void refreshPausedStill(deviceId, current);
     });
   };
   const device = devices.find((item) => item.id === selected);
@@ -1744,6 +1810,9 @@ function DevicePanelSurface({
                           y: Math.round(screenSize.height / 2),
                         });
                     }}
+                    onBlur={() => {
+                      typingTarget.current = null;
+                    }}
                     onKeyDown={(event) => {
                       if (inspection) {
                         if (event.key === "Escape") {
@@ -1756,6 +1825,34 @@ function DevicePanelSurface({
                         return;
                       }
                       if (!controlEnabled || !pointerInput || captureFailed || frameStale) return;
+                      if (
+                        event.nativeEvent.isComposing ||
+                        event.metaKey ||
+                        ((event.ctrlKey || event.altKey) && !event.getModifierState("AltGraph"))
+                      )
+                        return;
+                      const typing = typingTarget.current === event.currentTarget;
+                      if (event.key.length === 1 && (typing || event.key !== " ")) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        typingTarget.current = event.currentTarget;
+                        sendGesture({ type: "type", text: event.key });
+                        return;
+                      }
+                      if (
+                        typing &&
+                        device?.platform === "android" &&
+                        status?.platform === "win32" &&
+                        (event.key === "Backspace" || event.key === "Enter")
+                      ) {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        sendGesture({
+                          type: "key",
+                          key: event.key === "Enter" ? "enter" : "backspace",
+                        });
+                        return;
+                      }
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
                         if (!screenSize.width || !screenSize.height) return;
@@ -1810,6 +1907,8 @@ function DevicePanelSurface({
                         return;
                       // One touch at a time; a second pointer never disturbs it.
                       if (liveTouch.current && !liveTouch.current.session.closed) return;
+                      target.focus({ preventScroll: true });
+                      typingTarget.current = target;
                       target.setPointerCapture(event.pointerId);
                       if (
                         liveTouchSupported &&
@@ -1963,7 +2062,9 @@ function DevicePanelSurface({
                         draggable={false}
                         onLoad={(event) => {
                           const image = event.currentTarget;
-                          const { naturalWidth: width, naturalHeight: height } = image;
+                          // Scaled viewer frames still take input in device pixels.
+                          const width = frame.sourceWidth || image.naturalWidth;
+                          const height = frame.sourceHeight || image.naturalHeight;
                           setImageSize((current) =>
                             current.width === width && current.height === height
                               ? current

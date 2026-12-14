@@ -28,8 +28,10 @@ vi.mock("../../voice/model/voiceActivity", () => ({
 }));
 vi.mock("../../sessions/model/transcriptJump", () => ({ requestTranscriptJump: ports.jump }));
 import { AssistantBriefingCard } from "./AssistantBriefingCard";
+import { loadVoiceSettings, saveVoiceSettings } from "../../voice/model/voiceSettings";
 let container: HTMLDivElement, root: ReturnType<typeof createRoot>, snapshot: AssistantSnapshot;
 beforeEach(() => {
+  saveVoiceSettings({ ...loadVoiceSettings(), enabled: true });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -117,6 +119,14 @@ it("lists multiple approval targets without opening either and uses shared pane 
   expect(list?.textContent).toContain("First approval");
   expect(list?.textContent).toContain("Second approval");
   expect(p.onOpenEpic).not.toHaveBeenCalled();
+});
+it("removes listening controls when voice is off and restores them when enabled", async () => {
+  await render();
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), enabled: false }));
+  expect(container.textContent).not.toContain("Listen");
+  expect(container.textContent).toContain("Open notes");
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), enabled: true }));
+  expect(container.textContent).toContain("Listen");
 });
 it("starts output only after Listen and exposes an actual cancellable Stop while it plays", async () => {
   let signal: AbortSignal | undefined;

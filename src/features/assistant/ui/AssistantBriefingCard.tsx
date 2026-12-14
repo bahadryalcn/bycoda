@@ -1,4 +1,5 @@
 import { describeRemoteError, type RemoteErrorView } from "../../connections/public/remoteFailure";
+import { useVoiceSettings } from "../../voice/public/settings";
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { t } from "../../../shared/i18n";
@@ -56,6 +57,7 @@ export function AssistantBriefingCard({
   canReadBriefing?: (snapshot?: AssistantSnapshot) => boolean;
   environmentId?: string;
 }) {
+  const { enabled: voiceEnabled } = useVoiceSettings();
   const briefing = snapshot.briefing;
   const unknownLanguage = snapshot.profile.language === "auto" && !snapshot.lastSpokenLanguage;
   const activeVoice = useSyncExternalStore(
@@ -72,6 +74,7 @@ export function AssistantBriefingCard({
   const [audioProblem, setAudioProblem] = useState<RemoteErrorView | null>(null);
   const [approvals, setApprovals] = useState<AssistantApprovalTarget[] | null>(null);
   const [unavailable, setUnavailable] = useState(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Cancel in-flight audio when the briefing, its privacy scope or voice permission changes.
   useEffect(() => {
     epoch.current++;
     busyRef.current = false;
@@ -85,7 +88,7 @@ export function AssistantBriefingCard({
       playback.current?.abort();
       playback.current = null;
     };
-  }, [briefing?.id, privacyKey, environmentId]);
+  }, [briefing?.id, privacyKey, environmentId, voiceEnabled]);
   if (!briefing) return null;
   const parts = briefingSections(briefing.text);
   async function listen() {
@@ -256,7 +259,7 @@ export function AssistantBriefingCard({
         </Text>
       ))}
       <div className={briefingStyles.actions}>
-        {!snapshot.profile.voiceSetupComplete ? (
+        {!voiceEnabled ? null : !snapshot.profile.voiceSetupComplete ? (
           <Button variant="primary" startIcon={<Mic />} onClick={onSetupVoice}>
             {t("Set up voice")}
           </Button>

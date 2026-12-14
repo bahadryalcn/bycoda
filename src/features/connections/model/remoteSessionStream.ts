@@ -25,7 +25,7 @@ function equalFields<T extends object>(left: T, right: T, ignored: readonly (key
 }
 
 /** Only streamed words and the Host's stream bookkeeping can bypass the pane. */
-function streamedBlocks(before: HostSession, next: HostSession): Map<Block, Block> | undefined {
+function streamedBlocks(before: HostSession, next: HostSession, previous: Block[] | undefined) {
   if (
     before.status !== "running" ||
     !equalFields(before, next, [
@@ -50,9 +50,11 @@ function streamedBlocks(before: HostSession, next: HostSession): Map<Block, Bloc
   if (previousBlocks.length !== nextBlocks.length) return undefined;
 
   const changed = new Map<Block, Block>();
+  let unchanged = previous?.length === nextBlocks.length;
   for (let index = 0; index < previousBlocks.length; index++) {
     const a = previousBlocks[index];
     const b = nextBlocks[index];
+    if (unchanged && previous?.[index] !== b) unchanged = false;
     if (a === b) continue;
     if (
       !a.streaming ||
@@ -62,7 +64,7 @@ function streamedBlocks(before: HostSession, next: HostSession): Map<Block, Bloc
       return undefined;
     changed.set(a, b);
   }
-  return changed;
+  return { changed, unchanged };
 }
 
 function immediate(before: HostSession | undefined, next: HostSession, changed: readonly Block[]) {
@@ -143,30 +145,46 @@ export class RemoteSessionStream {
       this.replace(next);
       return;
     }
-    const changed = streamedBlocks(this.#pane, next);
-    if (!changed) {
+    const update = streamedBlocks(this.#pane, next, this.#actionSnapshot?.session.blocks);
+    if (!update) {
       this.replace(next);
       return;
     }
-    const previous = this.#actionSnapshot?.session.blocks;
     this.#current = this.#actionSnapshot = next;
-    const live = next.session.blocks;
-    if (previous?.length === live.length && live.every((block, index) => block === previous[index]))
-      return;
-    this.#setTranscript(changed.size ? this.#streamedProjection(changed) : unchangedTranscript);
+    if (update.unchanged) return;
+    this.#setTranscript(
+      update.changed.size
+        ? this.#streamedProjection(update.changed, this.#pane.session.blocks, next.session.blocks)
+        : unchangedTranscript,
+    );
   }
 
   /**
    * One output per input array, so a re-render without new text keeps its array, and a frame
    * that changed one streamed block records the lineage the transcript's streaming caches read.
    */
-  #streamedProjection(changed: Map<Block, Block>): TranscriptProjection {
+  #streamedProjection(
+    changed: Map<Block, Block>,
+    pane: Block[],
+    live: Block[],
+  ): TranscriptProjection {
     const project: TranscriptProjection = (blocks) => {
       const memo = this.#projected;
       if (memo?.project === project && memo.input === blocks) return memo.output;
       // The array the transcript received for this input on the previous frame.
       const previous = memo?.input === blocks ? memo.output : blocks;
-      let output = blocks.map((block) => changed.get(block) ?? block);
+      // Direct views already have the exact immutable result. A view with drafts
+      // or reordered history can locate a lone replacement by object identity.
+      let output: Block[];
+      if (blocks === pane) output = live;
+      else if (changed.size === 1) {
+        const [source, replacement] = changed.entries().next().value!;
+        output = blocks;
+        for (let at = blocks.indexOf(source); at >= 0; at = blocks.indexOf(source, at + 1)) {
+          if (output === blocks) output = blocks.slice();
+          output[at] = replacement;
+        }
+      } else output = blocks.map((block) => changed.get(block) ?? block);
       let index = -1;
       let differences = 0;
       for (let at = 0; at < output.length && differences < 2; at++)
@@ -207,6 +225,7 @@ export class RemoteSessionStream {
   };
 
   #setTranscript(project: TranscriptProjection) {
+    if (project === unchangedTranscript) this.#projected = undefined;
     if (this.#project === project) return;
     this.#project = project;
     for (const listener of this.#transcriptListeners) listener();

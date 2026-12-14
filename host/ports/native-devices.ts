@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { deviceActionArgs } from "../devices/device-host";
+import { validateDeviceAction } from "../devices/device-host";
 import { deviceRecordingsOf } from "../devices/device-recording";
 import {
   sourceCalls,
@@ -227,7 +227,7 @@ export function bindNativeDevicesOwner(
           ) {
             const id = String(params.deviceId ?? "");
             if (!id || id.length > 200) throw new Error("Invalid device ID");
-            if (method === "devices.action") deviceActionArgs(params.action as DeviceAction);
+            if (method === "devices.action") validateDeviceAction(params.action as DeviceAction);
           }
           if (
             method === "devices.setup" ||

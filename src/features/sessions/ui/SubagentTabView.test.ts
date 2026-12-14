@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -180,6 +182,52 @@ describe("SubagentTabView", () => {
       );
     });
     expect(container.textContent).toContain("This subagent is no longer in the session.");
+  });
+
+  it("arranges status + actions on Row 1 and model + steps on Row 2 when the subagent pane is narrow", () => {
+    const running = {
+      ...subagentBlock("b-run", "Mobil: oxlint", "in_progress"),
+      agentRun: {
+        name: "Mobil: oxlint",
+        prompt: "Work on Mobil: oxlint",
+        steps: [
+          { id: "s1", kind: "tool" as const, text: "Read CLAUDE.md", status: "completed" as const },
+        ],
+        startedAt: 1_000,
+      },
+    };
+    setSessions([parentWith([running], true)]);
+
+    act(() => {
+      root.render(
+        createElement(
+          SubagentTabActionsContext.Provider,
+          { value: defaultActions },
+          createElement(SubagentTabView, {
+            fileId: "file-narrow",
+            target: {
+              parentSessionId: "parent-1",
+              blockId: "b-run",
+              title: "Mobil: oxlint",
+              harness: "grok",
+            },
+            cwd: "/repo",
+            visible: true,
+          }),
+        ),
+      );
+    });
+
+    const header = container.querySelector("header");
+    const state = header?.querySelector("[data-subagent-state]");
+    expect(state).not.toBeNull();
+    expect(state?.querySelector("[data-subagent-header-actions]")).not.toBeNull();
+    expect(state?.querySelector("[data-subagent-row-break]")).not.toBeNull();
+    expect(state?.querySelector("[data-subagent-steps]")).not.toBeNull();
+
+    const css = readFileSync(resolve(__dirname, "SubagentTabView.module.css"), "utf8");
+    expect(css).toMatch(/container-name:\s*pane-header\s+subagent-tab-header/);
+    expect(css).toMatch(/@container\s+subagent-tab-header\s*\(inline-size\s*<\s*36rem\)/);
   });
 });
 

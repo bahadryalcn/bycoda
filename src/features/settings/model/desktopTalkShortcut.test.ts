@@ -9,6 +9,7 @@ import {
   saveKeybindingOverride,
 } from "./settings";
 import { applyDesktopShortcuts, startDesktopTalkShortcut } from "./desktopTalkShortcut";
+import { loadVoiceSettings, saveVoiceSettings } from "../../voice/model/voiceSettings";
 beforeEach(() => {
   localStorage.clear();
   native.invoke.mockReset().mockResolvedValue(undefined);
@@ -32,6 +33,18 @@ it("requires a global modifier and refuses the emergency stop chord", () => {
 it("registers the saved chord and follows sibling changes until detached", () => {
   saveKeybindingOverride(DESKTOP_TALK_COMMAND, { shortcut: "Control+Shift+KeyT" });
   const stop = startDesktopTalkShortcut();
+  expect(native.invoke).toHaveBeenLastCalledWith("desktop_talk_shortcut_configure", {
+    shortcut: null,
+  });
+  saveVoiceSettings({ ...loadVoiceSettings(), enabled: true });
+  expect(native.invoke).toHaveBeenLastCalledWith("desktop_talk_shortcut_configure", {
+    shortcut: "Control+Shift+KeyT",
+  });
+  saveVoiceSettings({ ...loadVoiceSettings(), enabled: false });
+  expect(native.invoke).toHaveBeenLastCalledWith("desktop_talk_shortcut_configure", {
+    shortcut: null,
+  });
+  saveVoiceSettings({ ...loadVoiceSettings(), enabled: true });
   expect(native.invoke).toHaveBeenLastCalledWith("desktop_talk_shortcut_configure", {
     shortcut: "Control+Shift+KeyT",
   });

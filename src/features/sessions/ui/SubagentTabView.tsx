@@ -367,113 +367,123 @@ function SubagentTabViewContent({
   const relayBlockedOnly =
     !!nativeRelay?.blockedReason && !nativeRelay.draft.trim() && !nativeRelay.status;
 
+  const backButton = owner ? (
+    <Button
+      iconOnly
+      size="sm"
+      variant="ghost"
+      type="button"
+      label={t("Back")}
+      tooltip={delegatedAgentBlock(owner).text}
+      className="shrink-0"
+      data-subagent-back
+      onClick={() =>
+        switchToTarget({
+          parentSessionId: target.parentSessionId,
+          childSessionId: owner.id,
+          title: delegatedAgentBlock(owner).text,
+          harness: owner.harness,
+        })
+      }
+    >
+      <ArrowLeft className="icon-sm" aria-hidden />
+    </Button>
+  ) : null;
+
+  const hasHeaderActions = Boolean(
+    quoteText || !isAdvisor || canShowInTranscript || (onStop && running),
+  );
+  const headerActions = hasHeaderActions ? (
+    <div data-subagent-header-actions className={styles.actions}>
+      {quoteText ? (
+        <Button
+          iconOnly
+          size="sm"
+          variant="ghost"
+          type="button"
+          label={t("Add to chat")}
+          tooltip={t("Quote into chat")}
+          onClick={() => requestAddToChat(quoteText, "quote")}
+        >
+          <MessageSquarePlus className="icon-sm" aria-hidden />
+        </Button>
+      ) : null}
+      {!isAdvisor ? (
+        <CopyTranscriptButton
+          size="sm"
+          block={activeBlock}
+          busy={child ? running : !!parent?.busy}
+          status={runLabelWith(activeBlock, child ? running : !!parent?.busy, t)}
+        />
+      ) : null}
+      {canShowInTranscript ? (
+        <Button
+          iconOnly
+          size="sm"
+          variant="ghost"
+          type="button"
+          label={t("Show in transcript")}
+          tooltip={t("Scroll to this agent in the transcript")}
+          onClick={showInTranscript}
+        >
+          <CornerDownRight className="icon-sm" aria-hidden />
+        </Button>
+      ) : null}
+      {onStop && running ? (
+        <Button
+          size="sm"
+          variant="ghost"
+          type="button"
+          collapseLabel="container"
+          stableWidth={false}
+          loading={stopping}
+          startIcon={<Square className="icon-sm" aria-hidden />}
+          tooltip={
+            stops.failed.has(stopKey)
+              ? t("Could not stop it. Try again.")
+              : agentRole === "advisor"
+                ? t("Stop")
+                : t("Stop this subagent")
+          }
+          onClick={() => stops.request(stopKey, onStop)}
+        >
+          {stops.failed.has(stopKey) ? t("Could not stop. Retry") : t("Stop")}
+        </Button>
+      ) : null}
+    </div>
+  ) : null;
+
   return (
     <TranscriptToolPaths.Provider value={toolPaths}>
       <div data-subagent-tab className={`${styles.root} font-sans`}>
-        <header {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "shrink-0")}>
-          <div
-            data-chat-column
-            className="mx-auto flex w-full min-w-0 items-start justify-between gap-3 px-4 py-2"
-          >
-            <div className="flex min-w-0 flex-1 items-center gap-2 py-0.5">
-              {owner ? (
-                <Button
-                  iconOnly
-                  size="sm"
-                  variant="ghost"
-                  type="button"
-                  label={t("Back")}
-                  tooltip={delegatedAgentBlock(owner).text}
-                  className="shrink-0"
-                  data-subagent-back
-                  onClick={() =>
-                    switchToTarget({
-                      parentSessionId: target.parentSessionId,
-                      childSessionId: owner.id,
-                      title: delegatedAgentBlock(owner).text,
-                      harness: owner.harness,
-                    })
-                  }
-                >
-                  <ArrowLeft className="icon-sm" aria-hidden />
-                </Button>
-              ) : null}
-              <Heading size="item" level={2} className="sr-only">
-                {name}
-              </Heading>
-              <div className="flex min-w-0 flex-1 items-center">
-                {isAdvisor ? (
+        <header {...surfaceAttributes({ frame: "pane", edge: "bottom" }, styles.header)}>
+          <div data-chat-column className={styles.headerInner}>
+            <Heading size="item" level={2} className="sr-only">
+              {name}
+            </Heading>
+            {isAdvisor ? (
+              <>
+                <div className={styles.advisorRow}>
+                  {backButton}
                   <AdvisorStatus status={advisorPhase(activeBlock, !!parent?.busy)} />
-                ) : (
-                  <SubagentStateLine
-                    block={activeBlock}
-                    busy={child ? running : !!parent?.busy}
-                    steps={steps}
-                    model={subagentModel}
-                    harness={runProvider ?? target.harness}
-                    account={runAccount}
-                    effort={runEffort}
-                    needsInput={needsInput}
-                  />
-                )}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              {quoteText ? (
-                <Button
-                  iconOnly
-                  size="sm"
-                  variant="ghost"
-                  type="button"
-                  label={t("Add to chat")}
-                  tooltip={t("Quote into chat")}
-                  onClick={() => requestAddToChat(quoteText, "quote")}
-                >
-                  <MessageSquarePlus className="icon-sm" aria-hidden />
-                </Button>
-              ) : null}
-              {!isAdvisor ? (
-                <CopyTranscriptButton
-                  size="sm"
-                  block={activeBlock}
-                  busy={child ? running : !!parent?.busy}
-                  status={runLabelWith(activeBlock, child ? running : !!parent?.busy, t)}
-                />
-              ) : null}
-              {canShowInTranscript ? (
-                <Button
-                  iconOnly
-                  size="sm"
-                  variant="ghost"
-                  type="button"
-                  label={t("Show in transcript")}
-                  tooltip={t("Scroll to this agent in the transcript")}
-                  onClick={showInTranscript}
-                >
-                  <CornerDownRight className="icon-sm" aria-hidden />
-                </Button>
-              ) : null}
-              {onStop && running ? (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  type="button"
-                  loading={stopping}
-                  loadingLabel={t("Stopping…")}
-                  startIcon={<Square className="icon-sm" aria-hidden />}
-                  tooltip={
-                    stops.failed.has(stopKey)
-                      ? t("Could not stop it. Try again.")
-                      : agentRole === "advisor"
-                        ? t("Stop")
-                        : t("Stop this subagent")
-                  }
-                  onClick={() => stops.request(stopKey, onStop)}
-                >
-                  {stops.failed.has(stopKey) ? t("Could not stop. Retry") : t("Stop")}
-                </Button>
-              ) : null}
-            </div>
+                </div>
+                {headerActions}
+              </>
+            ) : (
+              <SubagentStateLine
+                block={activeBlock}
+                busy={child ? running : !!parent?.busy}
+                steps={steps}
+                model={subagentModel}
+                harness={runProvider ?? target.harness}
+                account={runAccount}
+                effort={runEffort}
+                needsInput={needsInput}
+                leading={backButton}
+                actions={headerActions}
+                className={styles.stateLine}
+              />
+            )}
           </div>
         </header>
 

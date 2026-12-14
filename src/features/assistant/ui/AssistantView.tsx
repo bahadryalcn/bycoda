@@ -1,4 +1,5 @@
 import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { useVoiceSettings } from "../../voice/public/settings";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
@@ -140,6 +141,7 @@ export function AssistantView(props: AssistantViewProps) {
     workingJobs,
     errorFor,
   } = room;
+  const { enabled: voiceEnabled } = useVoiceSettings();
 
   const mode = snapshot
     ? snapshot.paused
@@ -548,7 +550,7 @@ export function AssistantView(props: AssistantViewProps) {
               }}
             />
           )}
-        {setup && (
+        {setup && (setup !== "voice" || voiceEnabled) && (
           <AssistantSetup
             voice={setup === "voice"}
             onClose={() => setSetup(false)}

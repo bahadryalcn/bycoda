@@ -113,6 +113,12 @@ export type UsageLedgerSessionRow = {
 export type BykitUsageAudit = {
   transcriptFull?: number;
   transcriptPartial?: number;
+  mcp?: {
+    calls: number;
+    matched: number;
+    transcriptFull: number;
+    transcriptPartial: number;
+  };
   version: string;
   sampledAt: number;
   partial: boolean;

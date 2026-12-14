@@ -27,13 +27,96 @@ it("checks sessions only on request and clears old measurements after a failed r
       printed: 100,
     });
     await act(async () => node.querySelector("button")!.click());
+    expect(node.textContent).toContain("bykit_batch · Codex Verified / Total");
     expect(node.textContent).toContain("2 / 7");
+    expect(node.textContent).toContain("Codex bykit_batch: Transcript");
     expect(node.textContent).toContain("1 / 1 / 0");
     expect(node.textContent).toContain("700");
     read.mockRejectedValueOnce(new Error("offline"));
     await act(async () => node.querySelector("button")!.click());
     expect(node.querySelector('[role="alert"]')).toBeTruthy();
     expect(node.textContent).not.toContain("700");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("prefers the all-MCP aggregate for verified fraction and transcript coverage and supports direct-only or legacy reports", async () => {
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  try {
+    await act(async () => root.render(createElement(BykitUsage)));
+    await act(async () => node.querySelector("summary")!.click());
+
+    // New report with both batch and direct MCP calls: uses mcp without double counting.
+    read.mockResolvedValueOnce({
+      version: "0.4.24",
+      sampledAt: Date.now(),
+      partial: false,
+      batches: 2,
+      matched: 1,
+      transcriptFull: 1,
+      transcriptPartial: 0,
+      mcp: {
+        calls: 9,
+        matched: 6,
+        transcriptFull: 4,
+        transcriptPartial: 1,
+      },
+      turns: 4,
+      measured: 2,
+      raw: 500,
+      printed: 100,
+    });
+    await act(async () => node.querySelector("button")!.click());
+    expect(node.textContent).toContain("MCP · Codex Verified / Total");
+    expect(node.textContent).toContain("6 / 9");
+    expect(node.textContent).not.toContain("1 / 2");
+    expect(node.textContent).not.toContain("7 / 11");
+    expect(node.textContent).toContain("Codex MCP: Transcript");
+    expect(node.textContent).toContain("4 / 1 / 1");
+
+    // Direct-only MCP report (zero batches): still shows MCP fraction and coverage.
+    read.mockResolvedValueOnce({
+      version: "0.4.24",
+      sampledAt: Date.now(),
+      partial: false,
+      batches: 0,
+      matched: 0,
+      transcriptFull: 0,
+      transcriptPartial: 0,
+      mcp: {
+        calls: 3,
+        matched: 2,
+        transcriptFull: 2,
+        transcriptPartial: 0,
+      },
+      turns: 1,
+      measured: 0,
+      raw: 0,
+      printed: 0,
+    });
+    await act(async () => node.querySelector("button")!.click());
+    expect(node.textContent).toContain("MCP · Codex Verified / Total");
+    expect(node.textContent).toContain("2 / 3");
+    expect(node.textContent).toContain("2 / 0 / 0");
+
+    // Legacy report without mcp or transcript coverage: batch-only fallback without transcript text.
+    read.mockResolvedValueOnce({
+      version: "0.4.22",
+      sampledAt: Date.now(),
+      partial: false,
+      batches: 5,
+      matched: 3,
+      turns: 2,
+      measured: 0,
+      raw: 0,
+      printed: 0,
+    });
+    await act(async () => node.querySelector("button")!.click());
+    expect(node.textContent).toContain("bykit_batch · Codex Verified / Total");
+    expect(node.textContent).toContain("3 / 5");
+    expect(node.textContent).not.toContain("Transcript");
   } finally {
     await act(async () => root.unmount());
   }

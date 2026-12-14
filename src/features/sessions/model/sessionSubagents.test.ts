@@ -36,13 +36,18 @@ describe("sessionSubagents", () => {
     expect(sessionSubagents([user("u"), block], true).map((row) => row.blockId)).toEqual(["child"]);
   });
   it("is empty without subagents and ignores background commands", () => {
+    let reads = 0;
     const command: Block = {
-      id: "c",
+      get id() {
+        reads++;
+        return "c";
+      },
       role: "tool",
       text: "dev",
       tool: { callId: "c", kind: "execute", status: "in_progress", background: true },
     };
     expect(sessionSubagents([user("u"), command], true)).toEqual([]);
+    expect(reads).toBe(0);
   });
 
   it("keeps finished subagents of earlier turns, newest first", () => {

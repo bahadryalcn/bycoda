@@ -1266,7 +1266,8 @@ it("keeps the screen live while a tap is sent and sends following taps in order"
     "test-lease",
   );
   await act(async () => finishes[1]!("Done"));
-  await act(async () => vi.advanceTimersByTimeAsync(333));
+  // Once the queue drains, refresh without waiting for the next idle poll.
+  await act(async () => vi.advanceTimersByTimeAsync(100));
   expect(api.capture).toHaveBeenCalledTimes(2);
 });
 
@@ -1558,6 +1559,127 @@ const mountTouchPreview = async (api: DevicePanelApi) => {
     );
   return { image, pointer };
 };
+it("lets taps and typing pass a slow preview and discards the pre-input frame", async () => {
+  vi.useFakeTimers();
+  const api = makeApi();
+  const { pointer, image } = await mountTouchPreview(api);
+  let finish!: (frame: DeviceFrame) => void;
+  vi.mocked(api.capture).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(350));
+  expect(api.capture).toHaveBeenCalledTimes(2);
+  await pointer("pointerdown", 60, 120);
+  await pointer("pointerup", 60, 120);
+  await act(async () =>
+    image
+      .closest("button")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "5", bubbles: true })),
+  );
+  expect(vi.mocked(api.action).mock.calls.map((call) => call[1])).toEqual([
+    { type: "press", x: 100, y: 200 },
+    { type: "type", text: "5" },
+  ]);
+  await act(async () => finish({ mime: "image/png", base64: "outdated", capturedAt: "before" }));
+  expect(image.getAttribute("src")).not.toContain("outdated");
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(api.capture).toHaveBeenCalledTimes(3);
+});
+
+it("maps a scaled preview to full device pixels without shrinking explicit captures", async () => {
+  const api = makeApi();
+  api.capturePreview = vi.fn().mockResolvedValue({
+    mime: "image/png",
+    base64: "preview",
+    capturedAt: "now",
+    sourceWidth: 1200,
+    sourceHeight: 2400,
+  });
+  const { pointer } = await mountTouchPreview(api);
+  await pointer("pointerdown", 60, 120);
+  await pointer("pointerup", 60, 120);
+  expect(api.action).toHaveBeenCalledWith(
+    device.id,
+    { type: "press", x: 300, y: 600 },
+    "test-lease",
+  );
+  expect(api.capture).not.toHaveBeenCalled();
+  await clickButton("Capture");
+  expect(api.capture).toHaveBeenCalledWith(device.id);
+});
+
+it("sends a live touch before the outstanding preview returns and ignores its late failure", async () => {
+  vi.useFakeTimers();
+  const api = makeApi();
+  vi.mocked(api.status).mockResolvedValue(touchStatus);
+  api.touch = vi.fn().mockResolvedValue(undefined);
+  const { pointer } = await mountTouchPreview(api);
+  let fail!: (error: Error) => void;
+  vi.mocked(api.capture).mockReturnValueOnce(
+    new Promise((_, reject) => {
+      fail = reject;
+    }),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(350));
+  await pointer("pointerdown", 60, 120);
+  await pointer("pointerup", 60, 120);
+  expect(vi.mocked(api.touch).mock.calls.map(([, touch]) => touch.phase)).toEqual(["down", "up"]);
+  await act(async () => fail(new Error("old capture failed")));
+  expect(container.querySelector("[data-device-interactive]")).not.toBeNull();
+});
+
+it("keeps typing on a paused preview while the previous input's still is pending", async () => {
+  const api = makeApi();
+  const { pointer, image } = await mountTouchPreview(api);
+  await clickButton("Live view");
+  let finish!: (frame: DeviceFrame) => void;
+  vi.mocked(api.capture).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await pointer("pointerdown", 60, 120);
+  await pointer("pointerup", 60, 120);
+  await act(async () =>
+    image
+      .closest("button")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "7", bubbles: true })),
+  );
+  expect(api.action).toHaveBeenLastCalledWith(device.id, { type: "type", text: "7" }, "test-lease");
+  expect(api.capture).toHaveBeenCalledTimes(2);
+  await act(async () => finish({ mime: "image/png", base64: "outdated", capturedAt: "before" }));
+  expect(image.getAttribute("src")).not.toContain("outdated");
+  expect(api.capture).toHaveBeenCalledTimes(3);
+});
+
+it("keeps focus after a tap and sends typed digits, spaces and editing keys in order", async () => {
+  const api = makeApi();
+  const { pointer, image } = await mountTouchPreview(api);
+  await pointer("pointerdown", 60, 120);
+  await pointer("pointerup", 60, 120);
+  const preview = image.closest("button")!;
+  expect(document.activeElement).toBe(preview);
+  const key = (key: string, ctrlKey = false) =>
+    preview.dispatchEvent(
+      new KeyboardEvent("keydown", { key, ctrlKey, bubbles: true, cancelable: true }),
+    );
+  await act(async () => {
+    for (const digit of "123 45") expect(key(digit)).toBe(false);
+    expect(key("Backspace")).toBe(false);
+    expect(key("Enter")).toBe(false);
+    expect(key("a", true)).toBe(true);
+    expect(key("Tab")).toBe(true);
+  });
+  expect(vi.mocked(api.action).mock.calls.map((call) => call[1])).toEqual([
+    { type: "press", x: 100, y: 200 },
+    { type: "type", text: "123 45" },
+    { type: "key", key: "backspace" },
+    { type: "key", key: "enter" },
+  ]);
+});
+
 const makeTouchApi = () => {
   const api = makeApi();
   vi.mocked(api.status).mockResolvedValue(touchStatus);

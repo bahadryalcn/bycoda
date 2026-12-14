@@ -5955,11 +5955,13 @@ html[data-performance-no-blur] .modal-backdrop {
   }
 }
 
-/* Row status dots pause when motion is off or the window is hidden. */
+/* Keep the working state visible without running decorative loops in the background. */
+html[data-background-motion="off"] .working-dot,
 html:is([data-decorative-motion="off"], [data-window-visible="off"]) .working-dot {
   animation-play-state: paused !important;
 }
 /* The other decorative loops stop their clock on the same conditions. */
+html[data-background-motion="off"] :is(.bycoda-sigil-active, .context-speed-pulse),
 html:is([data-decorative-motion="off"], [data-window-visible="off"])
   :is(.bycoda-sigil-active, .context-speed-pulse) {
   animation-play-state: paused !important;

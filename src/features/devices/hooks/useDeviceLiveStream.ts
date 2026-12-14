@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { decodeBase64 } from "../../../shared/lib/base64";
 import { errorText } from "../../../shared/lib/errors";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { DEVICE_STREAM_MAX_CHUNK_BYTES } from "../../../shared/model/host-contracts/native-devices";
@@ -30,13 +31,6 @@ function canFallBackToPolling(cause: unknown, setupFailed: boolean | undefined) 
     /unsupported (?:host method|remote operation)|RPC_WS_UNSUPPORTED/i.test(errorText(cause)) ||
     (setupFailed && !isFatalStreamFailure(cause))
   );
-}
-
-function decodeBase64(value: string): Uint8Array {
-  const text = atob(value);
-  const bytes = new Uint8Array(text.length);
-  for (let index = 0; index < text.length; index++) bytes[index] = text.charCodeAt(index);
-  return bytes;
 }
 
 /**

@@ -85,4 +85,21 @@ it("hashes a source key and an unchanged project list once, and again after a ch
   expect(changed.etag).not.toBe(again.etag);
   expect(changed.list.map((row) => row.id).sort()).toEqual(["s1", "s2"]);
   expect(await runtime.sessionSourceKey("s1")).toBe(key);
+
+  const child = session("child", project.cwd, project.id, "Child");
+  child.session.modelSettings.delegationParent = JSON.stringify({
+    parentSessionId: "s1",
+    runId: "run",
+    kind: "advisor",
+    model: "m",
+    startedAt: 1,
+  });
+  await store.save(child, {});
+  const children = () => runtime.projectSessionList(project.id, "s1");
+  const initial = await children();
+  expect(initial.list.map((row) => row.id)).toEqual(["child"]);
+  await store.save(session("s3", project.cwd, project.id, "Unrelated"), {});
+  expect((await children()).etag).toBe(initial.etag);
+  await store.save({ ...child, revision: 2, session: { ...child.session, title: "Updated" } }, {});
+  expect((await children()).etag).not.toBe(initial.etag);
 });

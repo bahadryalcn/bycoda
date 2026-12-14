@@ -86,20 +86,17 @@ export function buildMentionIndex(files: ProjectFile[]): MentionIndex {
 
   const labels = new Map<string, ProjectFile>();
   const labelOf = new Map<string, string>();
-  const used = new Set<string>();
 
   const claim = (label: string, file: ProjectFile, preferred = false) => {
-    if (!isTokenSafe(label) || used.has(label)) return false;
-    used.add(label);
+    if (labels.has(label) || !isTokenSafe(label)) return false;
     labels.set(label, file);
     if (preferred || !labelOf.has(file.path)) labelOf.set(file.path, label);
     return true;
   };
 
   for (const file of entries) {
-    const unique = !file.isDir && counts.get(file.name) === 1 && isTokenSafe(file.name);
-    if (unique) claim(file.name, file, true);
-    if (isTokenSafe(file.relative)) claim(file.relative, file);
+    if (!file.isDir && counts.get(file.name) === 1) claim(file.name, file, true);
+    claim(file.relative, file);
   }
 
   for (const file of entries) {
@@ -107,7 +104,7 @@ export function buildMentionIndex(files: ProjectFile[]): MentionIndex {
     const encoded = encodeMentionToken(file.relative);
     if (!encoded) continue;
     let label = encoded;
-    for (let n = 2; used.has(label) && n < 1000; n++) {
+    for (let n = 2; labels.has(label) && n < 1000; n++) {
       label = `${encoded}~${n}`;
     }
     claim(label, file, true);
@@ -248,14 +245,16 @@ export function withMentionDirectories(files: ProjectFile[]): ProjectFile[] {
       continue;
     }
     if (!isSafeProjectRelative(file.relative)) continue;
-    const parts = file.relative.split("/");
-    let rel = "";
-    for (let i = 0; i < parts.length - 1; i++) {
-      const segment = parts[i]!;
-      rel = rel ? `${rel}/${segment}` : segment;
-      if (dirs.has(rel) || !isSafeProjectRelative(rel)) continue;
+    // Each parent is a complete prefix of the already validated path.
+    const { relative } = file;
+    let start = 0;
+    for (let end = relative.indexOf("/"); end >= 0; end = relative.indexOf("/", start)) {
+      const rel = relative.slice(0, end);
+      const segmentStart = start;
+      start = end + 1;
+      if (dirs.has(rel)) continue;
       dirs.set(rel, {
-        name: segment,
+        name: relative.slice(segmentStart, end),
         path: mentionDirPath(file, rel),
         relative: rel,
         isDir: true,
@@ -331,11 +330,9 @@ function isSafeProjectRelative(relative: string): boolean {
   if (!relative || relative.length > MAX_QUERY * 4) return false;
   if (hasUnsafeChars(relative)) return false;
   if (relative.startsWith("/") || relative.startsWith("\\")) return false;
-  if (relative.includes("://")) return false;
-  for (const part of relative.split("/")) {
-    if (!part || part === "." || part === "..") return false;
-  }
-  return true;
+  return (
+    !relative.endsWith("/") && !relative.includes("//") && !/(^|\/)\.{1,2}(\/|$)/.test(relative)
+  );
 }
 
 /**

@@ -5,4 +5,5 @@ export {
   useAudioFeedbackMotionEnabled,
   usePrefersReducedMotion,
   useMotionWindowVisible,
+  useBackgroundMotionVisible,
 } from "../model/decorativeMotion";

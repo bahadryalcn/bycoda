@@ -97,6 +97,56 @@ it("remembers a listed session that is not this parent's child, so the next poll
   expect(reads).toEqual([undefined, unrelated]);
 });
 
+it("reuses settled children only while the list etag and revision still match", async () => {
+  const parent = { id: "parent", cwd: "/project" } as Session;
+  let summary = { id: "settled", revision: 1, status: "idle" } as HostSessionSummary;
+  let reads = 0;
+  const port: DelegatedDiscoveryPort = {
+    host: async () => ({
+      machine: { id: "machine", environmentId: "env" } as RemoteMachine,
+      projectId: "project",
+    }),
+    list: async () => [summary],
+    read: async () => {
+      reads++;
+      return {
+        projectId: "project",
+        revision: summary.revision,
+        status: summary.status,
+        updatedAt: 1,
+        session: {
+          id: summary.id,
+          cwd: parent.cwd,
+          title: "Child",
+          blocks: [],
+          modelSettings: {
+            delegationParent: JSON.stringify({
+              parentSessionId: parent.id,
+              runId: "r",
+              kind: "advisor",
+              model: "m",
+              startedAt: 1,
+            }),
+          },
+        },
+      } as unknown as HostSession;
+    },
+  };
+  const known = new Map<string, HostSession>();
+  const poll = () => discoverDelegatedRuns(parent, port, known, () => true);
+  const [first] = await poll();
+  expect(first.id).toBe(summary.id);
+  expect((await poll())[0]).toBe(first);
+  expect(reads).toBe(1);
+  summary = { ...summary };
+  expect((await poll())[0]).not.toBe(first);
+  expect(reads).toBe(2);
+  summary = { ...summary, revision: 2, status: "running" };
+  await poll();
+  await poll();
+  expect(reads).toBe(4);
+});
+
 it("reads a subagent's own subagents while it runs, and once more after it finishes", async () => {
   const parent = { id: "parent", cwd: "/project" } as Session;
   const hosted = (id: string, owner: string, kind: string, status: string) =>

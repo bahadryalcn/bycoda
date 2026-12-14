@@ -48,22 +48,28 @@ it("keeps all sanitized sections through StrictMode replay and cancels progressi
   expect(signals.every((signal) => signal.aborted)).toBe(true);
 });
 
-it("makes Word documents directly editable without a fixed Edit toggle bar and reports save state to the header", async () => {
+it("locks Word by default and preserves unsaved edits when locked again", async () => {
   const onSaveBytes = vi.fn(async () => {});
   const saveState: { current?: { dirty: boolean; saving: boolean; save: () => void } | null } = {};
-  await act(async () =>
-    root.render(
-      createElement(DocxViewer, {
-        bytes: new Uint8Array([3]),
-        onSaveStateChange: (state) => {
-          saveState.current = state;
-        },
-        onSaveBytes,
-      }),
-    ),
-  );
+  const bytes = new Uint8Array([3]);
+  const renderDocument = (unlocked?: boolean) =>
+    act(async () =>
+      root.render(
+        createElement(DocxViewer, {
+          bytes,
+          unlocked,
+          onSaveStateChange: (state) => {
+            saveState.current = state;
+          },
+          onSaveBytes,
+        }),
+      ),
+    );
+  await renderDocument();
   await vi.waitFor(() => expect(host.textContent).toContain("Document 3 paragraph 0"));
   const page = host.querySelector<HTMLElement>(".relative > div > div")!;
+  expect(page.getAttribute("contenteditable")).toBe("false");
+  await renderDocument(true);
   expect(page.getAttribute("contenteditable")).toBe("true");
   // No fixed Edit toggle bar exists; Save state is reported cleanly to the header bar.
   expect(
@@ -76,5 +82,16 @@ it("makes Word documents directly editable without a fixed Edit toggle bar and r
   await act(async () => {
     page.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  expect(saveState.current?.dirty).toBe(true);
+  const save = saveState.current!.save;
+  await renderDocument(false);
+  expect(page.getAttribute("contenteditable")).toBe("false");
+  await act(async () => {
+    save();
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: true }));
+  });
+  expect(onSaveBytes).not.toHaveBeenCalled();
+  await renderDocument(true);
+  expect(page.firstChild!.textContent).toBe("Edited paragraph 0");
   expect(saveState.current?.dirty).toBe(true);
 });

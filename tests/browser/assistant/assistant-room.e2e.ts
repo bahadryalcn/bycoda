@@ -488,6 +488,9 @@ for (const { theme, width } of themeByWidth([1280, 800]))
   test(`compact profile controls preserve effort budget and hours ${theme} ${width}`, async ({
     page,
   }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("bycoda.voice", JSON.stringify({ enabled: true })),
+    );
     const output = "temp/verification/assistant-setup-compact-2026-11-03/captures";
     await mkdir(output, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
@@ -1471,6 +1474,9 @@ for (const { theme, width } of themeByWidth([1280]))
 
 for (const { theme, width } of themeByWidth([1280]))
   test(`unknown briefing language ${theme} ${width}`, async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("bycoda.voice", JSON.stringify({ enabled: true })),
+    );
     const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
     await mkdir(output, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
@@ -1493,6 +1499,9 @@ for (const { theme, width } of themeByWidth([1280]))
 
 for (const { theme, width } of themeByWidth([1280, 800]))
   test(`briefing and retention ${theme} ${width}`, async ({ page }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("bycoda.voice", JSON.stringify({ enabled: true })),
+    );
     const output = join(process.cwd(), "temp/verification/assistant-assistant-room");
     await mkdir(output, { recursive: true });
     await page.setViewportSize({ width, height: 900 });

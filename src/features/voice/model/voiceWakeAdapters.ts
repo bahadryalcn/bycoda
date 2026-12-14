@@ -1,4 +1,5 @@
 import captureUrl from "./voiceCapture.js?url&no-inline";
+import { VAD_TUNING } from "../../../shared/model/voice-realtime/voiceVad";
 import { t } from "../../../shared/i18n";
 import { localVoiceBackend, type VoiceRuntimeConfig } from "./localVoiceClient";
 import { openMicrophone, stopMicrophone } from "./microphoneAccess";
@@ -50,8 +51,15 @@ async function openWakeCapture(
     await withTimeout(audio.audioWorklet.addModule(captureUrl), 5_000, "Wake capture worklet");
     signal.throwIfAborted();
     source = audio.createMediaStreamSource(stream);
-    node = new AudioWorkletNode(audio, "bycoda-voice-capture");
-    node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => onFrame(new Int16Array(event.data));
+    node = new AudioWorkletNode(audio, "bycoda-voice-capture", {
+      // Ten 64 ms frames cover the VAD's 600 ms end silence at 16 kHz.
+      processorOptions: { wakeQuietPeak: audio.sampleRate === 16000 ? VAD_TUNING.minRms : 0 },
+    });
+    node.port.onmessage = ({ data }: MessageEvent<ArrayBuffer | ArrayBuffer[]>) => {
+      if (Array.isArray(data)) {
+        for (const buffer of data) onFrame(new Int16Array(buffer));
+      } else onFrame(new Int16Array(data));
+    };
     source.connect(node);
     node.connect(audio.destination);
     signal.removeEventListener("abort", close);

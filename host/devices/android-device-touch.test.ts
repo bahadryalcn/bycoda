@@ -32,7 +32,7 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-function harness() {
+function harness(readSize = async () => SIZE) {
   const sockets: FakeSocket[] = [];
   const closes: ReturnType<typeof vi.fn>[] = [];
   const openControl = vi.fn(async (): Promise<AndroidTouchControl> => {
@@ -44,7 +44,7 @@ function harness() {
   });
   const touch = new AndroidDeviceTouch({
     adbPath: () => "adb",
-    ports: { openControl, readSize: async () => SIZE },
+    ports: { openControl, readSize },
   });
   return { touch, sockets, closes, openControl };
 }
@@ -99,6 +99,29 @@ describe("android live touch", () => {
     await settled(touch.stop());
   });
 
+  it("shares display geometry across taps but rechecks after rotation, expiry or a new lease", async () => {
+    const readSize = vi.fn(async () => SIZE);
+    const { touch, sockets } = harness(readSize);
+    const tap = async (lease = "lease") => {
+      await touch.send(ROOT, DEVICE, lease, at("down"), allow);
+      await touch.send(ROOT, DEVICE, lease, at("up"), allow);
+    };
+    await tap();
+    await tap();
+    expect(readSize).toHaveBeenCalledOnce();
+    readSize.mockResolvedValue({ width: 2000, height: 1000 });
+    touch.invalidateDisplay(DEVICE);
+    await tap();
+    expect(sockets[0].packets[4].readUInt16BE(18)).toBe(2000);
+    await vi.advanceTimersByTimeAsync(1100);
+    await tap();
+    expect(readSize).toHaveBeenCalledTimes(3);
+    await touch.release(DEVICE, "lease");
+    await tap("next");
+    expect(readSize).toHaveBeenCalledTimes(4);
+    await settled(touch.stop());
+  });
+
   it("does not open a session for input without a held pointer", async () => {
     const { touch, openControl } = harness();
     await expect(touch.send(ROOT, DEVICE, "lease", at("move"), allow)).rejects.toThrow(
@@ -109,8 +132,10 @@ describe("android live touch", () => {
   });
 
   it("prepares the leased control channel without pressing and reuses it for the first drag", async () => {
-    const { touch, sockets, openControl } = harness();
+    const readSize = vi.fn(async () => SIZE);
+    const { touch, sockets, openControl } = harness(readSize);
     await touch.prepare(ROOT, DEVICE, "lease", allow);
+    expect(readSize).toHaveBeenCalledOnce();
     await touch.prepare(ROOT, DEVICE, "lease", allow);
     expect(openControl).toHaveBeenCalledTimes(1);
     expect(sockets[0].actions).toEqual([]);
@@ -118,6 +143,7 @@ describe("android live touch", () => {
     await touch.send(ROOT, DEVICE, "lease", at("up"), allow);
     expect(openControl).toHaveBeenCalledTimes(1);
     expect(sockets[0].actions).toEqual([0, 1]);
+    expect(readSize).toHaveBeenCalledOnce();
     await touch.release(DEVICE, "lease");
     await expect(touch.prepare(ROOT, DEVICE, "lease", allow)).rejects.toThrow(
       "DEVICE_CONTROL_LEASE_INVALID",

@@ -3,6 +3,7 @@ import type { Block } from "./session";
 import {
   commandCopyText,
   commandText,
+  currentExecutionTools,
   emptyOutputReason,
   inspectCommand,
   reconcileToolText,
@@ -20,6 +21,30 @@ function command(
     ...patch,
   };
 }
+
+it("limits tool collection to the submitted execution across drafts and internal prompts", () => {
+  let reads = 0;
+  const old = command({}, { id: "old" });
+  const user: Block = { id: "owner", role: "user", text: "go" };
+  const tool = command();
+  const result = currentExecutionTools([
+    {
+      ...old,
+      get draft() {
+        reads++;
+        return false;
+      },
+    },
+    user,
+    tool,
+    { ...user, id: "next", continuationOf: user.id },
+    { ...user, id: "draft", draft: true },
+    { ...user, id: "hidden", internal: true },
+    command({}, { id: "hidden-tool", internal: true }),
+  ]);
+  expect(result).toEqual({ turnId: user.id, tools: [tool] });
+  expect(reads).toBe(0);
+});
 
 describe("reconcileToolText", () => {
   it("keeps blank output alongside a distinct preview containing spaces", () => {

@@ -3,6 +3,7 @@ import { t, useLocale, warmSourceMessages } from "../../../shared/i18n";
 import { ExpandingSearch } from "../../../shared/ui/ExpandingSearch";
 import { searchSettings, type SettingsSectionId } from "../model/settings";
 import { useExperimentalFeatures } from "../model/experimentalFeatures";
+import { useVoiceSettings } from "../../voice/public/settings";
 
 /** Jumps to any setting by name, including ones on another page. */
 export function SettingsSearch({
@@ -15,7 +16,8 @@ export function SettingsSearch({
   const [query, setQuery] = useState("");
   const revealFrame = useRef<number | null>(null);
   if (query.trim()) warmSourceMessages();
-  const matches = searchSettings(query);
+  const { enabled } = useVoiceSettings();
+  const matches = searchSettings(query, undefined, enabled);
   const results = matches.map((result) => ({
     id: `${result.section}:${result.settingId ?? "*"}`,
     title: result.label,

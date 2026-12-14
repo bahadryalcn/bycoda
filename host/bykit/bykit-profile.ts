@@ -115,27 +115,16 @@ export function formatBykitHint(options?: {
       : "map, symbol, refs, diff, json, sql";
   const queries = role === "child" ? childQueries : ownerQueries;
 
-  if (nativeFiles) {
-    if (role === "child") {
-      const windowsNote =
-        profile === "windows"
-          ? " On Windows, avoid script-editing existing files (CRLF/LF & UTF-8 risk)."
-          : "";
-      return `Use bykit run -- <test/build> for compact errors/logs, and bykit for ${queries}.${windowsNote}`;
-    }
-    if (profile === "windows") {
-      return `Prefer bykit_batch MCP for multi-file reads/searches, bykit run -- <test/build> for compact logs, and bykit for ${queries}. Avoid script-editing (CRLF/LF & UTF-8).`;
-    }
-    return `Prefer bykit_batch MCP for multi-file reads/searches, bykit run -- <test/build> for compact logs, and bykit for ${queries} (bykit <cmd> --help).`;
+  // A CLI installation does not guarantee that this session exposes the MCP server.
+  const mcp =
+    role === "owner"
+      ? "Bykit MCP if present: bykit_* for 1 lookup, bykit_batch for 2+ independent."
+      : "If MCP: bykit_* (1), bykit_batch (2+ independent).";
+  const commands = `${mcp} bykit run -- <test/build>, ${queries}`;
+  if (nativeFiles && profile === "windows") {
+    return `${commands}. Avoid script edits (CRLF/LF & UTF-8).`;
   }
-
-  if (role === "child") {
-    const edit = profile === "windows" ? "edit (stdin, preserves CRLF/LF & UTF-8)" : "edit (stdin)";
-    return `Use bykit run -- <test/build> for compact errors/logs, and bykit for ${queries}, ${edit}.`;
-  }
-  const edit =
-    profile === "windows"
-      ? "edit (stdin, CRLF/LF & UTF-8; bykit <cmd> --help)"
-      : "edit (stdin; bykit <cmd> --help)";
-  return `Use bykit_batch MCP for multi-file reads/searches, bykit run -- <test/build> for logs, and bykit for ${queries}, ${edit}.`;
+  const edit = profile === "windows" ? "edit (stdin, CRLF/LF & UTF-8)" : "edit (stdin)";
+  const help = role === "owner" ? " bykit <cmd> --help." : "";
+  return `${commands}${nativeFiles ? "" : `, ${edit}`}.${help}`;
 }

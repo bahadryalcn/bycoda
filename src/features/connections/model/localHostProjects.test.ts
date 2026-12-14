@@ -28,6 +28,67 @@ async function load() {
 
 beforeEach(() => request.mockReset());
 
+it("checks 76 cached scopes in three batches and rereads only changed or unchecked lists", async () => {
+  const { host } = await load();
+  const projects = Array.from({ length: 75 }, (_, i) => ({
+    id: String(i),
+    cwd: "/p/" + i,
+    name: "P",
+  }));
+  request.mockImplementation(async (_, method, params) => {
+    if (method === "projects.list") return projects;
+    if (method === "machine.changes")
+      return {
+        instanceId: "host",
+        reset: !params.instanceId,
+        sessions: [],
+        projects: params.projects.filter((p: { projectId: string }) => p.projectId === "2"),
+        checkedProjects: params.projects
+          .map((p: { projectId: string }) => p.projectId)
+          .filter((id: string) => id !== "3"),
+      };
+    return { etag: "known", sessions: [] };
+  });
+  await host.refreshLocalHostSessions();
+  await host.refreshLocalHostSessions();
+  request.mockClear();
+  await host.refreshLocalHostSessions();
+  const batches = request.mock.calls.filter(([, method]) => method === "machine.changes");
+  expect(batches.every(([, , p]) => p.projectIndexRead && p.waitMs === 0)).toBe(true);
+  expect(batches.map(([, , p]) => p.projects.length)).toEqual([32, 32, 12]);
+  expect(
+    request.mock.calls
+      .filter(([, method]) => method === "sessions.list")
+      .map(([, , p]) => p.projectId)
+      .sort(),
+  ).toEqual(["2", "3"]);
+  request.mockClear();
+  request.mockImplementation(async (_, method) => {
+    if (method === "projects.list") return projects;
+    return { instanceId: "host", reset: false, sessions: [], projects: [] };
+  });
+  await host.refreshLocalHostSessions();
+  expect(request.mock.calls.map(([, method]) => method)).toEqual([
+    "projects.list",
+    "machine.changes",
+    "machine.changes",
+    "machine.changes",
+  ]);
+  for (const fail of [false, true]) {
+    request.mockClear();
+    request.mockImplementation(async (_, method) => {
+      if (method === "projects.list") return projects;
+      if (method === "machine.changes") {
+        if (fail) throw new Error("Unsupported");
+        return { instanceId: "restarted", reset: true, projects: [] };
+      }
+      return { unchanged: true, etag: "known" };
+    });
+    await host.refreshLocalHostSessions();
+    expect(request.mock.calls.filter(([, method]) => method === "sessions.list")).toHaveLength(76);
+  }
+});
+
 it("keeps the Host's first row for a folder listed under two spellings, whatever the refresh count", async () => {
   const { state, refresh } = await load();
   for (let round = 0; round < 3; round++) await refresh([first, second, other]);

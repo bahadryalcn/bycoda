@@ -284,6 +284,17 @@ describe("fileMentionsInText", () => {
 });
 
 describe("rankMentionFiles", () => {
+  it("fills a limited menu in depth order after deduplicating recents", () => {
+    const recent = files[2].path;
+    expect(rankMentionFiles(files, "", [recent, recent], 5).map((file) => file.relative)).toEqual([
+      "src/chrome/Composer.tsx",
+      "apps",
+      "docs",
+      "src",
+      "apps/desktop",
+    ]);
+  });
+
   it("offers recents first when nothing is typed", () => {
     const ranked = rankMentionFiles(files, "", [files[1].path]);
     expect(ranked[0].path).toBe(files[1].path);

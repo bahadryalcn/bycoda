@@ -29,6 +29,8 @@ const WRITE_TIMEOUT_MS = 1_500;
 const CLOSE_TIMEOUT_MS = 8_000;
 const AUTHORITY_TIMEOUT_MS = 2_000;
 const SIZE_TIMEOUT_MS = 3_000;
+// Bound staleness for rotations and display overrides made outside the panel.
+const DISPLAY_TTL_MS = 1000;
 const WATCHDOG_INTERVAL_MS = 1_000;
 /** A still finger sends nothing, so this also caps a long press. */
 const HELD_IDLE_MS = 10_000;
@@ -60,6 +62,7 @@ type Session = {
   leaseId: string;
   effect: DeviceEffectContext;
   held?: Point;
+  display?: { size: ReturnType<Ports["readSize"]>; at: number };
   lastInputAt: number;
   watchdog: NodeJS.Timeout;
   inspecting: boolean;
@@ -339,6 +342,23 @@ export class AndroidDeviceTouch {
     };
   }
 
+  invalidateDisplay(id: string) {
+    const session = this.devices.get(id)?.session;
+    if (session) session.display = undefined;
+  }
+
+  private displaySize(id: string, session: Session) {
+    const cached = session.display;
+    if (cached && elapsedSince(cached.at) < DISPLAY_TTL_MS) return cached.size;
+    const size = this.ports.readSize(id);
+    session.display = { size, at: monotonicNow() };
+    // A failed warm-up must not poison the first user-initiated press.
+    void size.catch(() => {
+      if (session.display?.size === size) session.display = undefined;
+    });
+    return size;
+  }
+
   /** Warm the transport while the selected device's automatic lease is active. */
   async prepare(
     packageRoot: string,
@@ -356,14 +376,17 @@ export class AndroidDeviceTouch {
           if (device.session || device.unreleased) return;
           await this.authorize(device, leaseId, effect);
           const remaining = deadline - monotonicNow();
-          if (remaining > 0)
-            await this.open(
+          if (remaining > 0) {
+            const session = await this.open(
               device,
               packageRoot,
               leaseId,
               effect,
               Math.min(OPEN_TIMEOUT_MS, remaining),
             );
+            await this.authorize(device, leaseId, effect);
+            await this.displaySize(id, session);
+          }
         },
         MAX_QUEUED_INPUT,
       ),
@@ -515,12 +538,14 @@ export class AndroidDeviceTouch {
         effect,
         Math.min(OPEN_TIMEOUT_MS, expiresAt - monotonicNow()),
       );
-      const point = toPoint(touch, await this.ports.readSize(device.id));
+      const size = this.displaySize(device.id, session);
+      const point = toPoint(touch, await size);
       // Opening and reading the display can outlive the authority checked above.
       await this.authorize(device, leaseId, effect);
       assertNotExpired();
       if (device.session !== session || device.ended.has(leaseId))
         throw new Error("DEVICE_CONTROL_LEASE_INVALID");
+      if (session.display?.size !== size) throw new Error("DEVICE_TOUCH_DISPLAY_UNKNOWN");
       session.effect = effect;
       // Set first: a failed write may still have reached the device.
       session.held = point;

@@ -289,7 +289,10 @@ import { mcpAppModelContexts } from "./mcp/hub/app-model-context";
 
 function assertModelProvider(harness: RemoteProvider, model: string): void {
   if (!modelBelongsToHarness(harness, model))
-    throw new Error(
+    throw new HostDomainRefusalError(
+      "COMMAND_INVALID",
+      "validation",
+      false,
       `Model "${model}" does not belong to provider "${harness}". Select a matching provider and model.`,
     );
 }
@@ -3086,7 +3089,12 @@ export class HostEngine {
         const prepared =
           command.type === "create" ? await this.preparedCreation(early, command) : undefined;
         if (command.type !== "create" && this.rewinding.has(command.sessionId))
-          throw new Error("A conversation change is in progress");
+          throw new HostDomainRefusalError(
+            "COMMAND_BUSY",
+            "conflict",
+            true,
+            "A conversation change is in progress",
+          );
         // Commands apply to the latest state, including batched stream output.
         if (command.type !== "create") await this.flush(command.sessionId);
         if (command.type !== "create" && command.type !== "cancel" && command.type !== "stopItem")
@@ -3103,7 +3111,12 @@ export class HostEngine {
               ? await this.store.ensureProjectlessScope()
               : await resolveCanonicalProject(this.store, command.projectId);
             if (this.switchingProjects.has(project.id))
-              throw new Error("Wait for the branch switch to finish");
+              throw new HostDomainRefusalError(
+                "COMMAND_BUSY",
+                "conflict",
+                true,
+                "Wait for the branch switch to finish",
+              );
             this.provider(command.harness);
             const workspaceId = prepared?.workspaceId ?? command.workspaceId;
             const managed = workspaceId
@@ -3168,13 +3181,21 @@ export class HostEngine {
           } else {
             value = await this.store.session(command.sessionId);
             if (value.archived && ["send", "steer", "draft", "compact"].includes(command.type))
-              throw new Error("Session is archived");
+              throw new HostDomainRefusalError(
+                "COMMAND_INVALID",
+                "validation",
+                false,
+                "Session is archived",
+              );
             if (
               (command.type === "configure" || command.type === "draft") &&
               command.expectedRevision !== undefined &&
               value.revision !== command.expectedRevision
             )
-              throw new Error(
+              throw new HostDomainRefusalError(
+                "CONTEXT_CHANGED",
+                "conflict",
+                false,
                 "The conversation changed. Read it again before changing settings or adding a draft.",
               );
             if (
@@ -3186,19 +3207,34 @@ export class HostEngine {
                     file.browserAnnotation.sessionId !== value.session.id),
               )
             )
-              throw new Error("Browser selection belongs to another project or conversation");
+              throw new HostDomainRefusalError(
+                "COMMAND_INVALID",
+                "validation",
+                false,
+                "Browser selection belongs to another project or conversation",
+              );
             if (
               (command.type === "send" || command.type === "compact") &&
               this.switchingProjects.has(value.projectId)
             )
-              throw new Error("Wait for the branch switch to finish");
+              throw new HostDomainRefusalError(
+                "COMMAND_BUSY",
+                "conflict",
+                true,
+                "Wait for the branch switch to finish",
+              );
             if (command.type === "send" || command.type === "compact" || command.type === "shell")
               assertSessionFolder(value.session);
             const provider = this.provider(value.session.harness);
             if (command.type === "configure") {
               if (value.status === "running") {
                 if (!isDelegationOnlyConfigure(value.session, command))
-                  throw new Error("Wait for the current turn before changing settings");
+                  throw new HostDomainRefusalError(
+                    "COMMAND_BUSY",
+                    "conflict",
+                    true,
+                    "Wait for the current turn before changing settings",
+                  );
                 delegationOnlyConfigure = true;
                 value = {
                   ...value,

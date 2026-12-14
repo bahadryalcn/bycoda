@@ -3674,6 +3674,157 @@ it("settles a send whose response was lost once the Host reports its receipt, wi
   ).toBeUndefined();
 });
 
+it("settles an unapplied configure command when the Host reports no receipt instead of locking sends", async () => {
+  commandStatusSupported = true;
+  openExistingChat();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  let configureAttempts = 0;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as {
+      method?: string;
+      params?: HostCommand & { commandId?: string };
+    };
+    if (request?.method === "commands.dispatch" && request.params?.type === "configure") {
+      configureAttempts += 1;
+      throw new Error(
+        "RPC_WS_REMOTE: The Host operation could not be confirmed. Refresh its state before retrying. The operation outcome is unknown.",
+      );
+    }
+    if (request?.method === "commands.status") {
+      statusRequests.push(request.params!.commandId as string);
+      return null;
+    }
+    return original(command, input);
+  });
+  await render();
+  const trigger = document.body.querySelector<HTMLButtonElement>(
+    'button[aria-haspopup="dialog"][aria-label^="Codex GPT Test"]',
+  )!;
+  await act(async () => trigger.click());
+  const lowOption = [
+    ...document.body.querySelectorAll<HTMLButtonElement>('[data-setting-id] [role="radio"]'),
+  ].find((button) => button.getAttribute("aria-label") === "Low")!;
+  await act(async () => lowOption.click());
+  if (trigger.getAttribute("aria-expanded") === "true") await act(async () => trigger.click());
+  await vi.waitFor(
+    async () => {
+      expect(statusRequests.length).toBeGreaterThan(0);
+      expect(
+        (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
+      ).toBeUndefined();
+    },
+    { timeout: 4_000 },
+  );
+  await settle();
+  expect(configureAttempts).toBe(1);
+  expect(document.body.textContent).not.toContain("Remote outcome is unknown");
+  await sendTransport("Send after unapplied configure");
+  await settle();
+  expect(
+    commands.some(
+      (command) => command.type === "send" && command.text === "Send after unapplied configure",
+    ),
+  ).toBe(true);
+});
+
+it("self-heals a persisted unapplied configure entry on mount when commands.status returns null", async () => {
+  commandStatusSupported = true;
+  openExistingChat();
+  await admitDurableRemoteCommand(
+    projectKey,
+    "env",
+    {
+      type: "configure",
+      commandId: "stuck-configure-id",
+      sessionId: "host-session",
+      harness: "codex",
+      model: "codex:test",
+      modelSettings: { reasoningEffort: "low" },
+      runtimeMode: "supervised",
+    },
+    "shell",
+  );
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as {
+      method?: string;
+      params?: HostCommand & { commandId?: string };
+    };
+    if (
+      request?.method === "commands.status" &&
+      request.params?.commandId === "stuck-configure-id"
+    ) {
+      statusRequests.push("stuck-configure-id");
+      return null;
+    }
+    return original(command, input);
+  });
+  await render();
+  await vi.waitFor(
+    async () => {
+      expect(statusRequests).toContain("stuck-configure-id");
+      expect(
+        (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
+      ).toBeUndefined();
+    },
+    { timeout: 4_000 },
+  );
+  await settle();
+  expect(document.body.textContent).not.toContain("Remote outcome is unknown");
+  await sendTransport("Unlocked after restart");
+  await settle();
+  expect(
+    commands.some(
+      (command) => command.type === "send" && command.text === "Unlocked after restart",
+    ),
+  ).toBe(true);
+});
+
+it("does not loop a configure refused as busy and retries it once the turn finishes", async () => {
+  commandStatusSupported = true;
+  openExistingChat();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  let refuseBusy = true;
+  let configureAttempts = 0;
+  vi.mocked(invoke).mockImplementation(async (command, input) => {
+    const request = input as {
+      method?: string;
+      params?: HostCommand & { commandId?: string };
+    };
+    if (request?.method === "commands.dispatch" && request.params?.type === "configure") {
+      configureAttempts += 1;
+      if (refuseBusy) {
+        refuseBusy = false;
+        throw new Error(
+          "Host rejected request: [RPC_WS_RETRYABLE] Wait for the current turn before changing settings",
+        );
+      }
+    }
+    return original(command, input);
+  });
+  await render();
+  await chooseEffort("Low");
+  await vi.waitFor(() => expect(configureAttempts).toBe(1), { timeout: 4_000 });
+  await settle();
+  expect(configureAttempts).toBe(1);
+  expect(
+    (await readDurableRemoteCommand(projectKey, "env", "host-session", "shell")).command,
+  ).toBeUndefined();
+  // The Host advances revision as the turn completes; the waiting configure applies once.
+  host = {
+    ...host!,
+    revision: host!.revision + 1,
+    status: "idle",
+    runId: undefined,
+    session: { ...host!.session, busy: false },
+  };
+  await vi.waitFor(() => expect(configureAttempts).toBe(2), { timeout: 4_000 });
+  expect(commands.at(-1)).toMatchObject({
+    type: "configure",
+    modelSettings: { reasoningEffort: "low" },
+  });
+});
+
 it("never sends a request again past the replay horizon, and says its outcome is unknown", async () => {
   commandStatusSupported = true;
   openExistingChat();
@@ -9571,9 +9722,11 @@ describe("a new chat whose account is not known yet", () => {
     await act(async () => release({}));
     await settle();
     expect(creates()).toHaveLength(0);
+    expect(check).toHaveBeenCalledOnce();
     machineDown = undefined;
     await act(async () => notifyRemoteRecovered("env"));
     await vi.waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+    expect(check.mock.calls[1]![0].providerAccountId).toBe("remote-work");
     expect(creates()).toHaveLength(0);
     await act(async () => release({}));
     await vi.waitFor(() => expect(creates()).toHaveLength(1));

@@ -310,15 +310,19 @@ export function SearchView({
   );
   // The filters belong to the Conversations tab; the All tab searches everywhere.
   const filters = scope === "conversations" ? chatFilters : DEFAULT_CHAT_FILTERS;
+  const searchCwds = useMemo(
+    () => scopeCwds(filters.scope, cwd, recents, grouping),
+    [filters.scope, cwd, recents, grouping],
+  );
   const conversationOptions = useMemo(
     () => ({
       query: trimmed,
-      cwds: scopeCwds(filters.scope, cwd, recents, grouping),
+      cwds: searchCwds,
       harness: filters.harness === "any" ? undefined : filters.harness,
       includeArchived: filters.archived,
       since: sinceFor(filters.range),
     }),
-    [trimmed, filters, cwd, recents, grouping],
+    [trimmed, filters, searchCwds],
   );
   const conversationRevision = useMemo(
     () =>

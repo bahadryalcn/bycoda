@@ -7,12 +7,14 @@ import { toolPreferences } from "./model/toolPreferences";
 import { supplySshDeviceSources } from "../settings/model/sshDeviceSources";
 import {
   deviceTouchAvailable,
+  deviceViewerAvailable,
   hostFeatureRequest,
   hostToolRequest,
   listHostToolMachines,
 } from "../connections/model/hostFeatureClient";
 vi.mock("../connections/model/hostFeatureClient", () => ({
   deviceTouchAvailable: vi.fn().mockResolvedValue(false),
+  deviceViewerAvailable: vi.fn().mockResolvedValue(false),
   deviceFrameInputAvailable: vi.fn().mockResolvedValue(false),
   hostFeatureRequest: vi.fn(),
   hostToolRequest: vi.fn(),
@@ -652,6 +654,7 @@ it("clears machine selection on a conversation switch and retains a removed expl
 });
 
 it("clears the device screen and control and discovers devices on another machine", async () => {
+  vi.mocked(deviceViewerAvailable).mockResolvedValueOnce(true);
   const response = async (
     _cwd: string,
     _capability: string,
@@ -711,10 +714,22 @@ it("clears the device screen and control and discovers devices on another machin
   expect(
     container.querySelector('button[aria-label^="Selected device:"]')?.getAttribute("aria-label"),
   ).toContain("iPhone");
+  expect(hostFeatureRequest).toHaveBeenCalledWith(
+    "remote://macbook/repo",
+    "device.host",
+    "devices.capture",
+    { deviceId: "sim", maxEdge: 1280 },
+  );
   await toolAct(async () =>
     [...container.querySelectorAll("button")]
       .find((button) => button.getAttribute("aria-label") === "Capture")!
       .click(),
+  );
+  expect(hostFeatureRequest).toHaveBeenCalledWith(
+    "remote://macbook/repo",
+    "device.host",
+    "devices.capture",
+    { deviceId: "sim" },
   );
   expect(container.querySelector("img")).not.toBeNull();
   await chooseMachine("local");

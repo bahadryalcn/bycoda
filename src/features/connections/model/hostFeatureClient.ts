@@ -8,6 +8,7 @@ import { acquireRemoteHostRuntime } from "./remoteMachineChannel";
 import { bindMachineEnvironment } from "./remoteLifecycle";
 import {
   DEVICE_ACTIONS_V2_CAPABILITY,
+  DEVICE_VIEWER_CAPABILITY,
   DeviceStreamChunkSchema,
   type DeviceStreamChunk,
 } from "../../../shared/model/host-contracts/native-devices";
@@ -278,6 +279,11 @@ async function deviceToolMachine(cwd: string, target: HostToolTarget) {
   return target.kind === "project"
     ? (await featureHost(cwd, "device.host")).machine
     : await explicitToolHost(target);
+}
+
+export async function deviceViewerAvailable(cwd: string, target: HostToolTarget) {
+  const capabilities = await machineCapabilities(await deviceToolMachine(cwd, target));
+  return capabilities.includes(DEVICE_VIEWER_CAPABILITY);
 }
 
 export async function deviceTouchAvailable(cwd: string, target: HostToolTarget) {

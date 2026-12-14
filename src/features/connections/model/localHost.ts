@@ -19,7 +19,7 @@ import {
   setLocalHostProjectSessions,
   type LocalHostIdentity,
 } from "./localHostState";
-import type { HostProject, HostSessionSummary, RemoteMachine } from "./protocol";
+import type { HostProject, HostSessionSummary, MachineChanges, RemoteMachine } from "./protocol";
 
 /**
  * Talks to this computer's Host for every local project, through the same RPCs a remote machine
@@ -96,6 +96,64 @@ type SessionListReply =
 const PROJECTLESS: HostProject = { id: PROJECTLESS_PROJECT_ID, cwd: "~", name: "~" };
 const SESSION_LIST_CONCURRENCY = 8;
 
+let changeInstance: string | undefined;
+
+/** The local Host uses the same per-project etag for machine.changes and sessions.list.
+ * Only skip scopes explicitly covered by an unchanged poll. Changed scopes still use
+ * the regular list reader, including its retry, projectless and pruning rules. */
+async function unchangedProjects(host: LocalHostIdentity, scopes: HostProject[]) {
+  const cached = scopes.filter(({ id }) => etags.has(id));
+  const unchanged = new Set<string>();
+  if (cached.length < SESSION_LIST_CONCURRENCY) return unchanged;
+  try {
+    const poll = (projects: HostProject[]) =>
+      remoteRequest<MachineChanges>(
+        host.machineId,
+        "machine.changes",
+        {
+          instanceId: changeInstance,
+          projectIndexRead: true,
+          sessions: [],
+          projects: projects.map(({ id }) => ({ projectId: id, known: etags.get(id) })),
+          waitMs: 0,
+        },
+        false,
+        false,
+        host.environmentId,
+      );
+    // Establish the instance without requesting a reset snapshot of every project.
+    if (!changeInstance) {
+      // An empty subscription means release on the native control lane.
+      const initial = await poll(cached.slice(0, 1));
+      if (!initial?.instanceId) return unchanged;
+      changeInstance = initial.instanceId;
+    }
+    for (let i = 0; i < cached.length; i += 32) {
+      const batch = cached.slice(i, i + 32);
+      const reply = await poll(batch);
+      if (
+        reply.reset !== false ||
+        reply.instanceId !== changeInstance ||
+        !Array.isArray(reply.projects)
+      ) {
+        changeInstance = undefined;
+        unchanged.clear();
+        break;
+      }
+      const changed = new Set(reply.projects.map(({ projectId }) => projectId));
+      for (const { id } of batch) {
+        if (reply.checkedProjects && !reply.checkedProjects.includes(id)) continue;
+        if (!changed.has(id)) unchanged.add(id);
+      }
+    }
+  } catch {
+    // Older Hosts and failed change reads fall back to the existing per-project path.
+    changeInstance = undefined;
+    unchanged.clear();
+  }
+  return unchanged;
+}
+
 /** Retry a single index read while the local Host restarts or drains its startup work. */
 async function readLocalIndex<T>(read: () => Promise<T>): Promise<T> {
   for (const delay of FAILURE_RETRY_DELAYS_MS) {
@@ -111,8 +169,7 @@ async function readLocalIndex<T>(read: () => Promise<T>): Promise<T> {
 
 /**
  * Re-reads the project list and every project's session list from the Host, and the chats
- * without a project. Unchanged lists answer from their etag, so a quiet poll is one small reply
- * per project.
+ * without a project. A quiet poll checks up to 32 cached projects per request.
  */
 export function refreshLocalHostSessions(): Promise<void> {
   refreshing ??= (async () => {
@@ -130,7 +187,9 @@ export function refreshLocalHostSessions(): Promise<void> {
     // One whole-list replace: the folder's first row wins in the Host's order, never the last.
     let dirty = replaceLocalHostProjects(projects);
     const scopes = [...projects, PROJECTLESS];
+    const unchanged = await unchangedProjects(host, scopes);
     const readProject = async (project: HostProject) => {
+      if (unchanged.has(project.id)) return;
       const reply = await readLocalIndex(() =>
         remoteRequest<SessionListReply>(
           host.machineId,

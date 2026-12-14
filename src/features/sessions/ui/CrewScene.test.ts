@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("../../settings/model/decorativeMotion", () => ({
   useDecorativeMotionEnabled: () => state.enabled,
-  useMotionWindowVisible: () => state.windowVisible,
+  useBackgroundMotionVisible: () => state.windowVisible,
 }));
 vi.mock("./crewCodeArt", () => ({
   CODE_WIDTH: 1040,

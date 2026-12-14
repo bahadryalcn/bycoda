@@ -12,7 +12,7 @@ import { PacingUncle } from "./PacingUncle";
 const state = vi.hoisted(() => ({ motion: true, windowVisible: true, paint: vi.fn() }));
 vi.mock("../../settings/model/decorativeMotion", () => ({
   useDecorativeMotionEnabled: () => state.motion,
-  useMotionWindowVisible: () => state.windowVisible,
+  useBackgroundMotionVisible: () => state.windowVisible,
 }));
 vi.mock("./pacingUncleArt", () => ({ drawPacingUncle: state.paint }));
 let root: Root;

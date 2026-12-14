@@ -12,6 +12,12 @@ it("accepts the same texts for filtering as for ranked fuzzy matching", () => {
 });
 
 describe("fuzzy highlight offsets", () => {
+  it("picks the earliest best single-character boundary and keeps the oversized fallback", () => {
+    expect(fuzzyMatch("s", "asS/s/s")).toEqual({ score: 13, positions: [4] });
+    expect(fuzzyMatch("s", "as/s" + "x".repeat(16_384))?.positions).toEqual([1]);
+    expect(fuzzyMatch("s", "İs/s")?.positions).toEqual([3]);
+  });
+
   it("maps lowercase expansions back to original UTF-16 positions", () => {
     expect(fuzzyMatch("file", "İFile")?.positions).toEqual([1, 2, 3, 4]);
     expect(fuzzyMatch("file", "İİFile")?.positions).toEqual([2, 3, 4, 5]);

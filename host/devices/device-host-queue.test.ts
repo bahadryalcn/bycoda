@@ -72,6 +72,38 @@ it("allows another device input while a screenshot waits, preserving same-device
   expect(vi.mocked(androidDeviceControl).mock.calls[1][1]).toBe("A");
 });
 
+it("accepts input during a viewer capture without caching stale pixels or racing shutdown", async () => {
+  const host = new DeviceHost("/unused", { platform: "win32", env: {} });
+  const held = gate();
+  const shutdown = vi.fn(async () => {});
+  const frame = { mime: "image/png", base64: "old", capturedAt: "before" };
+  Object.assign(host, {
+    device: async (id: string) => ({ id, booted: true, platform: "android" }),
+    androidBinary: () => "mock-adb",
+    captureFrame: async () => {
+      await held.promise;
+      return frame;
+    },
+    shutdown,
+  });
+  vi.mocked(androidDeviceControl).mockClear();
+  const preview = host.capture("A", undefined, { maxEdge: 1280 });
+  await turn();
+  const input = host.action("A", { type: "type", text: "5" });
+  await turn();
+  const closing = host.dispose();
+  try {
+    await turn();
+    expect(androidDeviceControl).toHaveBeenCalledOnce();
+    expect(shutdown).not.toHaveBeenCalled();
+  } finally {
+    held.release();
+    await Promise.all([preview, input, closing]);
+  }
+  expect(shutdown).toHaveBeenCalledOnce();
+  expect((host as unknown as { lastCapture?: unknown }).lastCapture).toBeUndefined();
+});
+
 it("fences device lanes around global setup and shutdown work", async () => {
   const host = new DeviceHost("/unused", { env: {} });
   const internal = host as unknown as {

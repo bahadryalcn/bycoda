@@ -27,6 +27,7 @@ type State =
 export default function UdfViewer({
   bytes,
   active = true,
+  unlocked = false,
   displayFilePath,
   surfaceTheme,
   onSaveStateChange,
@@ -35,6 +36,7 @@ export default function UdfViewer({
 }: {
   bytes: Uint8Array;
   active?: boolean;
+  unlocked?: boolean;
   displayFilePath?: string;
   surfaceTheme?: "light" | "dark";
   onSaveStateChange?: (state: DocumentSaveState | null) => void;
@@ -117,6 +119,7 @@ export default function UdfViewer({
     <RichDocumentPages
       body={state.body}
       zoomKind="udf"
+      readOnly={!unlocked}
       active={active}
       displayFilePath={displayFilePath}
       surfaceTheme={surfaceTheme}

@@ -6,6 +6,7 @@ import { delimiter, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { createServer, type Socket } from "node:net";
 import { randomUUID } from "node:crypto";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { deviceBinaryCommand, deviceCommand, stopDeviceChild } from "./device-process";
 import {
@@ -96,6 +97,8 @@ type HubDevices = {
   emulators?: DeviceSummary[];
   errors?: { message: string }[];
 };
+const DISCOVERY_TTL_MS = 1000;
+const ACTIVE_DISCOVERY_REFRESH_MS = 650;
 type DeviceDiscoverySources = {
   hub?: PromiseSettledResult<HubDevices>;
   native?: PromiseSettledResult<DeviceSummary[] | undefined>;
@@ -103,6 +106,8 @@ type DeviceDiscoverySources = {
 };
 type DeviceDiscovery = DeviceDiscoverySources & {
   key: string;
+  /** A verified snapshot stays usable only through its original one-second lifetime. */
+  previousCompletedAt?: number;
   previous?: DeviceDiscoverySources;
   ready: Promise<void>;
   nativeComplete?: Promise<void>;
@@ -122,6 +127,16 @@ function iosOrAndroidTarget(app: unknown): string {
   } catch {
     return androidPackageTarget(app as string);
   }
+}
+
+/** Validate before routing. Only direct Android input accepts these extra keyboard actions. */
+export function validateDeviceAction(action: DeviceAction) {
+  if (action.type === "key" && (action.key === "backspace" || action.key === "enter")) return;
+  if (action.type === "type" && action.text.startsWith("-")) {
+    androidTextArgument(action.text);
+    return;
+  }
+  deviceActionArgs(action);
 }
 
 export function deviceActionArgs(
@@ -329,6 +344,7 @@ export class DeviceHost {
   private installQueue: Promise<unknown> = Promise.resolve();
   private readonly deviceSerial = new Map<string, Promise<unknown>>();
   private readonly capturePending = new Map<string, Promise<DeviceFrame>>();
+  private readonly interruptedCaptures = new Set<string>();
   private lastCapture?: { id: string; maxEdge?: number; frame: DeviceFrame; time: number };
   /** AVD name per connected emulator serial; each lookup is an adb round trip. */
   private readonly emulatorNames = new Map<string, string>();
@@ -430,7 +446,11 @@ export class DeviceHost {
   }
   private runExclusive<T>(operation: () => Promise<T>, effect?: DeviceEffectContext): Promise<T> {
     if (this.closing) return Promise.reject(new Error("Device host is disposed"));
-    const next = Promise.allSettled([this.serial, ...this.deviceSerial.values()]).then(async () => {
+    const next = Promise.allSettled([
+      this.serial,
+      ...this.deviceSerial.values(),
+      ...this.capturePending.values(),
+    ]).then(async () => {
       if (this.disposed) throw new Error("Device host is disposed");
       await assertDeviceAuthority(effect);
       const result = await operation();
@@ -440,12 +460,13 @@ export class DeviceHost {
     this.serial = next;
     return next;
   }
-  /** Input/capture ordering is per device; setup and shutdown fence all lanes. */
+  /** A viewer read waits for prior input but never holds the next input behind it. */
   private runForDevice<T>(
     id: string,
     operation: () => Promise<T>,
     effect?: DeviceEffectContext,
     publish?: (result: T) => void,
+    viewer = false,
   ): Promise<T> {
     if (this.closing) return Promise.reject(new Error("Device host is disposed"));
     const next = Promise.allSettled([this.serial, this.deviceSerial.get(id)]).then(async () => {
@@ -453,11 +474,11 @@ export class DeviceHost {
       await assertDeviceAuthority(effect);
       const result = await operation();
       await assertDeviceAuthority(effect);
-      // Synchronous publication belongs inside this lane and after its final
-      // authority gate. A later input cannot be overtaken by a stale cache write.
+      // Publish only after rechecking the original request's authority.
       publish?.(result);
       return result;
     });
+    if (viewer) return next;
     this.deviceSerial.set(id, next);
     void next
       .finally(() => {
@@ -556,6 +577,7 @@ export class DeviceHost {
     await assertDeviceAuthority(effect);
     admitted?.();
     try {
+      if (this.capturePending.has(id)) this.interruptedCaptures.add(id);
       await this.androidTouch.send(this.hubPackageRoot(), id, leaseId, touch, effect);
     } finally {
       if (this.lastCapture?.id === id) this.lastCapture = undefined;
@@ -794,17 +816,9 @@ export class DeviceHost {
     }
     return response;
   }
-  async list(
-    effect?: DeviceEffectContext,
-  ): Promise<{ devices: DeviceSummary[]; errors: string[] }> {
-    await assertDeviceAuthority(effect);
-    // Native discovery must still run when the optional hub API is unhealthy.
-    const nativePlatform = this.platform === "darwin" ? "ios" : "android";
-    const canDiscoverNative = this.platform === "darwin" || this.platform === "win32";
-    const canDiscoverMacAndroid =
-      this.platform === "darwin" && !!(this.env.ANDROID_HOME || this.env.ANDROID_SDK_ROOT);
+  private discoveryKey() {
     const env = this.env;
-    const key = JSON.stringify([
+    return JSON.stringify([
       this.platform,
       this.origin,
       this.child?.pid,
@@ -813,15 +827,22 @@ export class DeviceHost {
       env.DEVELOPER_DIR,
       env.PATH,
     ]);
+  }
+  private beginDiscovery(refreshAfterMs: number) {
+    const key = this.discoveryKey();
+    const canDiscoverNative = this.platform === "darwin" || this.platform === "win32";
+    const canDiscoverMacAndroid =
+      this.platform === "darwin" && !!(this.env.ANDROID_HOME || this.env.ANDROID_SDK_ROOT);
     let discovery = this.discovery;
     if (
       !discovery ||
       discovery.key !== key ||
-      (discovery.completedAt !== undefined && Date.now() - discovery.completedAt >= 1_000)
+      (discovery.completedAt !== undefined && elapsedSince(discovery.completedAt) >= refreshAfterMs)
     ) {
       let ready!: () => void;
       const current: DeviceDiscovery = {
         key,
+        previousCompletedAt: discovery?.key === key ? discovery.completedAt : undefined,
         // Keep the last settled sources visible while refreshing the same SDKs.
         // New results, including an empty list, replace these source by source.
         previous:
@@ -882,10 +903,21 @@ export class DeviceHost {
           (value) => canDiscoverMacAndroid && value.length > 0,
         ),
       ]).then(() => {
-        current.completedAt = Date.now();
+        current.completedAt = monotonicNow();
       });
       this.discovery = discovery = current;
     }
+    return discovery;
+  }
+  async list(
+    effect?: DeviceEffectContext,
+  ): Promise<{ devices: DeviceSummary[]; errors: string[] }> {
+    await assertDeviceAuthority(effect);
+    const nativePlatform = this.platform === "darwin" ? "ios" : "android";
+    const canDiscoverNative = this.platform === "darwin" || this.platform === "win32";
+    const canDiscoverMacAndroid =
+      this.platform === "darwin" && !!(this.env.ANDROID_HOME || this.env.ANDROID_SDK_ROOT);
+    const discovery = this.beginDiscovery(DISCOVERY_TTL_MS);
     await Promise.race([discovery.ready, discovery.complete]);
     // Gather sources that settle together, without holding healthy results for
     // the optional hub's 20s timeout. Later reads share the same pending discovery.
@@ -1174,6 +1206,26 @@ export class DeviceHost {
   }
   private async device(id: string) {
     if (typeof id !== "string" || !id || id.length > 200) throw new Error("Invalid device ID");
+    // Start one shared refresh before expiry while a device is active. Never use retained
+    // presentation data after expiry, an SDK change, or a fresh native removal.
+    if (this.discovery) {
+      const current = this.beginDiscovery(ACTIVE_DISCOVERY_REFRESH_MS);
+      const previous =
+        current.previousCompletedAt !== undefined &&
+        elapsedSince(current.previousCompletedAt) < DISCOVERY_TTL_MS
+          ? current.previous
+          : undefined;
+      const native = current.native ?? previous?.native;
+      if (native?.status === "fulfilled") {
+        const verified = native.value?.find((item) => item.id === id && item.booted);
+        if (verified) return verified;
+      }
+      const android = current.macAndroid ?? previous?.macAndroid;
+      if (android?.status === "fulfilled") {
+        const verified = android.value.find((item) => item.id === id && item.booted);
+        if (verified) return verified;
+      }
+    }
     const device = (await this.inventoryForDevice(id)).devices.find((item) => item.id === id);
     if (!device)
       throw new HostDomainRefusalError(
@@ -1441,15 +1493,20 @@ export class DeviceHost {
       },
       effect,
       (frame) => {
-        if (frame === fresh) this.lastCapture = { id, maxEdge, frame, time: Date.now() };
+        if (frame === fresh && !this.interruptedCaptures.has(id))
+          this.lastCapture = { id, maxEdge, frame, time: Date.now() };
       },
+      maxEdge !== undefined,
     );
     this.capturePending.set(id, pending);
     try {
       const frame = await pending;
       return frame;
     } finally {
-      if (this.capturePending.get(id) === pending) this.capturePending.delete(id);
+      if (this.capturePending.get(id) === pending) {
+        this.capturePending.delete(id);
+        this.interruptedCaptures.delete(id);
+      }
     }
   }
   private async captureFrame(
@@ -1654,6 +1711,7 @@ export class DeviceHost {
     return this.runForDevice(
       id,
       async () => {
+        if (this.capturePending.has(id)) this.interruptedCaptures.add(id);
         if (action.type === "pressNode" || action.type === "fill") {
           deviceActionArgs(action);
           // Refuse text this platform cannot type before the field is focused.
@@ -1694,7 +1752,13 @@ export class DeviceHost {
         if (action.type !== "snapshot" && action.type !== "waitForText")
           for (const [key, value] of this.inspections)
             if (value.deviceId === id) this.inspections.delete(key);
-        return this.performAction(id, action, effect);
+        if (action.type !== "rotate" && action.type !== "fold")
+          return this.performAction(id, action, effect);
+        try {
+          return await this.performAction(id, action, effect);
+        } finally {
+          this.androidTouch.invalidateDisplay(id);
+        }
       },
       effect,
     );
@@ -1788,7 +1852,12 @@ export class DeviceHost {
       if (device.platform === "ios" && device.booted)
         action = await this.framePoints(id, input, frame, effect);
     }
-    let args = deviceActionArgs(action, device.platform);
+    const directAndroid = this.platform === "win32" && device.platform === "android";
+    // Direct keyboard input uses adb's own key allowlist and quoted text, including a lone "-".
+    let args =
+      directAndroid && (action.type === "key" || action.type === "type")
+        ? []
+        : deviceActionArgs(action, device.platform);
     if (!device.booted)
       throw new HostDomainRefusalError(
         "DEVICE_OFF",
@@ -1821,7 +1890,7 @@ export class DeviceHost {
         !device.supportsFold)
     )
       throw new Error("Folding requires an iPhone Duo simulator on a Mac with Xcode 27.1 or later");
-    if (this.platform === "win32" && device.platform === "android") {
+    if (directAndroid) {
       await assertDeviceAuthority(effect);
       this.lastCapture = undefined;
       return androidDeviceControl(this.androidBinary("adb"), device.id, action, {
@@ -2053,7 +2122,11 @@ export class DeviceHost {
     if (this.disposal) return this.disposal;
     this.closing = true;
     this.disposal = (async () => {
-      await Promise.allSettled([this.serial, ...this.deviceSerial.values()]);
+      await Promise.allSettled([
+        this.serial,
+        ...this.deviceSerial.values(),
+        ...this.capturePending.values(),
+      ]);
       this.disposed = true;
       await this.shutdown();
     })();

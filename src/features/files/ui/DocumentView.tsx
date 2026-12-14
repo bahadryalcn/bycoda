@@ -3,7 +3,7 @@ import { Progress } from "../../../shared/ui/Progress";
 import { Text as UiText } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Tooltip } from "../../../shared/ui/Tooltip";
-import { Save, ShieldCheck, ShieldOff } from "../../../shared/ui/icons";
+import { Lock, LockOpen, Save, ShieldCheck, ShieldOff } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import {
   Suspense,
@@ -73,11 +73,11 @@ type Props = {
 type LoadState =
   | { status: "loading"; received?: number; total?: number }
   | { status: "cancelled" }
-  | { status: "ready"; path: string; bytes: Uint8Array }
+  | { status: "ready"; path: string; bytes: Uint8Array; unlocked?: boolean }
   | { status: "error"; problem: DocumentProblem };
 
 /**
- * Read-only surface for PDF, Word and Excel files. Reads the bytes the same way
+ * Document preview with opt-in editing for Word and UDF. Reads the bytes the same way
  * the image viewer does, then hands them to a lazily loaded format viewer.
  */
 export function DocumentView({
@@ -109,6 +109,10 @@ export function DocumentView({
   const richEditable = kind === "docx" || kind === "udf";
   const { surfaceTheme, effectiveTheme, toggle: toggleSurfaceTheme } = useSurfaceTheme(path);
   const canSave = !readBytes && !fitContent;
+  const editing =
+    richEditable && canSave && state.status === "ready" && state.path === path && !!state.unlocked;
+  const format = kind === "udf" ? "UDF" : "Word";
+  const lockLabel = editing ? t("Lock {p0}", { p0: format }) : t("Unlock {p0}", { p0: format });
   const saveBytes = useCallback(
     async (nextBytes: Uint8Array) => {
       await writeBinaryFile(path, nextBytes);
@@ -136,6 +140,7 @@ export function DocumentView({
     reload();
   };
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads bytes for the displayed file and cancels superseded transfers.
   useEffect(() => {
     // Legacy .doc has nothing to parse; a viewer never shown has no reader yet.
     if (!kind || kind === "doc" || !opened) return;
@@ -185,6 +190,7 @@ export function DocumentView({
     };
   }, [path, kind, reloadKey, readBytes, opened]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Resumes deferred file reads when the pane becomes visible.
   useEffect(() => {
     // Follow the shell's visibility; a covered viewer is reloaded on show, never in the background.
     shownRef.current = shown;
@@ -193,6 +199,7 @@ export function DocumentView({
     if (cancelledPath.current !== path) reload();
   }, [shown, path, reload]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to external changes of the open file.
   useEffect(() => {
     if (readBytes) return;
     let timer = 0;
@@ -285,6 +292,7 @@ export function DocumentView({
           surfaceTheme={surfaceTheme}
           onDocumentSaveStateChange={canSave ? setDocumentSaveState : undefined}
           onUdfSignatureChange={kind === "udf" ? setUdfSigned : undefined}
+          unlocked={editing}
           onSaveBytes={canSave ? saveBytes : undefined}
         />
       </Suspense>
@@ -334,6 +342,37 @@ export function DocumentView({
                 </UiText>
               </Tooltip>
             ) : null}
+            {richEditable &&
+            canSave &&
+            documentSaveState &&
+            state.status === "ready" &&
+            state.path === path ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                iconOnly
+                label={lockLabel}
+                tooltip={lockLabel}
+                tooltipDetails={
+                  kind === "udf" && udfSigned && !editing
+                    ? [
+                        t(
+                          "This UDF file contains an electronic signature. Saving edits will remove the signature.",
+                        ),
+                      ]
+                    : undefined
+                }
+                disabled={documentSaveState?.saving}
+                disabledReason={t("Saving…")}
+                onClick={() =>
+                  setState((current) =>
+                    current === state ? { ...state, unlocked: !editing } : current,
+                  )
+                }
+              >
+                {editing ? <LockOpen className="icon-sm" /> : <Lock className="icon-sm" />}
+              </Button>
+            ) : null}
             {richEditable && documentSaveState ? (
               <>
                 {documentSaveState.dirty ? (
@@ -341,21 +380,25 @@ export function DocumentView({
                     {t("Unsaved changes")}
                   </UiText>
                 ) : null}
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  tone={documentSaveState.dirty ? "accent" : "neutral"}
-                  iconOnly
-                  label={t("Save")}
-                  tooltip={t("Save")}
-                  shortcut="Mod+S"
-                  disabled={!documentSaveState.dirty || documentSaveState.saving}
-                  disabledReason={documentSaveState.saving ? t("Saving…") : t("No unsaved changes")}
-                  loading={documentSaveState.saving}
-                  onClick={documentSaveState.save}
-                >
-                  <Save className="icon-sm" strokeWidth={1.5} />
-                </Button>
+                {editing ? (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    tone={documentSaveState.dirty ? "accent" : "neutral"}
+                    iconOnly
+                    label={t("Save")}
+                    tooltip={t("Save")}
+                    shortcut="Mod+S"
+                    disabled={!documentSaveState.dirty || documentSaveState.saving}
+                    disabledReason={
+                      documentSaveState.saving ? t("Saving…") : t("No unsaved changes")
+                    }
+                    loading={documentSaveState.saving}
+                    onClick={documentSaveState.save}
+                  >
+                    <Save className="icon-sm" strokeWidth={1.5} />
+                  </Button>
+                ) : null}
               </>
             ) : null}
             <SurfaceThemeToggle effectiveTheme={effectiveTheme} onToggle={toggleSurfaceTheme} />
@@ -364,7 +407,7 @@ export function DocumentView({
       ) : null}
       <div data-surface-theme={surfaceTheme} className="flex min-h-0 flex-1 flex-col">
         <SurfaceSelection
-          active={shown && !(richEditable && canSave)}
+          active={shown && !editing}
           className="min-h-0 flex-1"
           context={`@${displayPath(path, cwd)}`}
           cwd={cwd}
@@ -396,6 +439,7 @@ function FormatViewer({
   surfaceTheme,
   onDocumentSaveStateChange,
   onUdfSignatureChange,
+  unlocked,
   onSaveBytes,
 }: {
   kind: DocumentKind;
@@ -409,6 +453,7 @@ function FormatViewer({
     state: { dirty: boolean; saving: boolean; save: () => void } | null,
   ) => void;
   onUdfSignatureChange?: (signed: boolean | null) => void;
+  unlocked: boolean;
   onSaveBytes?: (nextBytes: Uint8Array) => Promise<void>;
 }) {
   useLocale();
@@ -417,6 +462,7 @@ function FormatViewer({
     return (
       <FilePreviewSearch active={shown} contentVersion={path}>
         <DocxViewer
+          unlocked={unlocked}
           bytes={bytes}
           active={shown}
           displayFilePath={displayFilePath}
@@ -430,6 +476,7 @@ function FormatViewer({
     return (
       <FilePreviewSearch active={shown} contentVersion={path}>
         <UdfViewer
+          unlocked={unlocked}
           bytes={bytes}
           active={shown}
           displayFilePath={displayFilePath}

@@ -82,6 +82,40 @@ it("hydrates children and resumes background updates after the live sheet owner 
   }
 });
 
+it("keeps 53 unchanged children stable and publishes only a changed child", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const parent = { id: "p", cwd: "/p", modelSettings: {} } as Session;
+  const children = Array.from(
+    { length: 53 },
+    (_, i) =>
+      ({
+        id: String(i),
+        cwd: "/p",
+        modelSettings: {},
+      }) as Session,
+  );
+  resetSessionsStore([parent]);
+  discover.mockResolvedValueOnce(children).mockResolvedValueOnce(children);
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { id: "p" })));
+    const initial = getSessions();
+    expect(initial).toHaveLength(54);
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(getSessions()).toBe(initial);
+    discover.mockResolvedValueOnce([{ ...children[0], title: "Updated" }, ...children.slice(1)]);
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(getSessions()[1].title).toBe("Updated");
+    expect(getSessions().filter((row, i) => row !== initial[i])).toHaveLength(1);
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("clears a stale local busy flag when discovery reports the delegated turn settled", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const parent = { id: "p", cwd: "/p", modelSettings: {} } as Session;

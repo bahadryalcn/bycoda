@@ -1,9 +1,8 @@
-import { useContext } from "react";
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
 import { TextField } from "../../../shared/ui/TextField";
 import { t } from "../../../shared/i18n";
 import { useAssistantSnapshot } from "../../assistant/model/assistantClient";
-import { Group, RevealedSetting, Select, Toggle } from "../../../shared/ui/settings";
+import { Group, Select, Toggle } from "../../../shared/ui/settings";
 import { ProcessingRow } from "./VoiceProcessingRow";
 import { MicrophoneInputSettings } from "./MicrophoneInputSettings";
 import { audioDeviceChoices, useAudioDevices } from "./useAudioDevices";
@@ -36,7 +35,6 @@ export function VoiceSettings() {
   const setup = useVoiceSetup(settings, change);
   const companion = settings.enabled;
   const providers = useVoiceProviders(settings.mode, companion);
-  const revealed = useContext(RevealedSetting);
   return (
     <div className="settings-topics">
       <VoiceAssistantGroup
@@ -46,10 +44,12 @@ export function VoiceSettings() {
         setup={setup}
         companion={companion}
       />
-      <Group title={t("Audio devices")}>
-        <MicrophoneInputSettings />
-        {companion ? <AudioOutputSettings /> : null}
-      </Group>
+      {companion ? (
+        <Group title={t("Audio devices")}>
+          <MicrophoneInputSettings />
+          <AudioOutputSettings />
+        </Group>
+      ) : null}
       {companion ? (
         <VoiceConversationStyle
           openAIAvailable={providers.selected?.value === "openai"}
@@ -64,16 +64,6 @@ export function VoiceSettings() {
         <Group title={t("Appearance")}>
           <VoiceVisualStyleRow settings={settings} change={change} />
           <VoiceSpeakingFaceRow settings={settings} change={change} />
-        </Group>
-      ) : null}
-      {!companion && revealed === "voice-wake" ? (
-        <Group title={t("Voice activation")}>
-          <Row
-            id="voice-wake"
-            label={t("Wake and sleep phrases")}
-            disabled
-            disabledReason={t("Turn on voice to use wake and sleep phrases.")}
-          />
         </Group>
       ) : null}
     </div>

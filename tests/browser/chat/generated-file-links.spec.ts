@@ -4,6 +4,32 @@ import { resolve } from "node:path";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`locks Word on open and after save at ${width}px in ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/chat/generated-file-links.html?theme=${theme}&docx`);
+    const preview = page.locator('[contenteditable="false"]');
+    await expect(preview).toContainText("Word preview");
+    const unlock = page.getByRole("button", { name: "Unlock Word" });
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await expect(unlock).toBeVisible();
+    await expect(save).toHaveCount(0);
+    const directory = resolve("temp/verification/udf-and-file-links");
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: resolve(directory, `word-locked-${theme}-${width}.png`) });
+    await unlock.click();
+    const editor = page.getByRole("textbox", { name: "Document preview" });
+    await editor.fill("Word draft");
+    await page.getByRole("button", { name: "Lock Word" }).click();
+    await expect(preview).toContainText("Word draft");
+    await expect(save).toHaveCount(0);
+    await unlock.click();
+    await expect(editor).toContainText("Word draft");
+    await save.click();
+    await expect(preview).toContainText("Word draft");
+    await expect(unlock).toBeVisible();
+    await expect(save).toHaveCount(0);
+  });
+
   test(`shows five remote conversation images at ${width}px in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme as "light" | "dark" });
@@ -112,9 +138,20 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await udfLink.click();
 
     const editor = page.locator('[contenteditable="true"]');
+    const preview = page
+      .locator('[contenteditable="false"]')
+      .filter({ hasText: "GAZİANTEP 7. İŞ MAHKEMESİNE" });
+    await expect(preview).toContainText("Hücre 1: Hesaplama Özeti");
+    await expect(editor).toHaveCount(0);
+    const unlock = page.getByRole("button", { name: "Unlock UDF" });
+    await expect(unlock).toBeVisible();
+    const save = page.getByRole("button", { name: "Save", exact: true });
+    await expect(save).toHaveCount(0);
+    const directory = resolve("temp/verification/udf-and-file-links");
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: resolve(directory, `udf-locked-${theme}-${width}.png`) });
+    await unlock.click();
     await expect(editor).toBeVisible();
-    await expect(editor).toContainText("GAZİANTEP 7. İŞ MAHKEMESİNE");
-    await expect(editor).toContainText("Hücre 1: Hesaplama Özeti");
     const sigIcon = page.locator('[data-udf-signature="signed"]');
     await expect(sigIcon).toBeVisible();
     await sigIcon.hover();
@@ -123,11 +160,23 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(tooltip).toContainText("Electronically signed UDF");
     await expect(tooltip).toContainText("Saving edits will remove the signature.");
 
-    const directory = resolve("temp/verification/udf-and-file-links");
-    await mkdir(directory, { recursive: true });
     await page.screenshot({
       path: resolve(directory, `udf-editor-${theme}-${width}.png`),
     });
+    await editor.click();
+    await page.keyboard.insertText("Draft text");
+    await page.getByRole("button", { name: "Lock UDF" }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(save).toHaveCount(0);
+    await expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+    await page.keyboard.press("Control+s");
+    await expect(sigIcon).toBeVisible();
+    await unlock.click();
+    await expect(editor).toContainText("Draft text");
+    await save.click();
+    await expect(page.locator('[data-udf-signature="unsigned"]')).toBeVisible();
+    await expect(unlock).toBeVisible();
+    await expect(editor).toHaveCount(0);
 
     // Right-click opens file actions menu (Reveal / Open in default app / Copy path).
     await udfLink.click({ button: "right" });

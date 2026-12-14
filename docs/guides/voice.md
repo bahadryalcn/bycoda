@@ -143,6 +143,12 @@ save keeps the editor open; retry the same action. Automatic preferences retain 
 value and show Retry beside the failed setting. Settings search opens the matching
 row on the **Dictation** page. Wake and sleep phrases need the voice assistant on.
 
+Turning off **Settings > Voice assistant > Voice assistant** on this computer stops
+the companion and wake listener, closes the floating voice window and hides voice
+controls and shortcuts. The switch stays available. Turning it back on restores
+your preferences, including any previously enabled wake phrase. Dictation keeps
+its own microphone controls under **Settings > Dictation**.
+
 **Clean up text with Codex** is off by default. When enabled, it sends the recognized
 phrase and your cleanup instructions to a separate Codex utility turn. Surrounding
 drafts are not sent. Choose its model, optional correction phrase and whether to

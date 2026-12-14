@@ -215,6 +215,8 @@ export type HostFileEntry = {
   ignored: boolean;
 };
 
+const fileNameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
 export async function listHostFiles(root: string, input: unknown): Promise<HostFileEntry[]> {
   const dir = await existingPath(root, input, true);
   if (!(await stat(dir)).isDirectory()) throw new Error("Path is not a directory");
@@ -263,12 +265,7 @@ export async function listHostFiles(root: string, input: unknown): Promise<HostF
     }),
   );
   return out.sort(
-    (a, b) =>
-      Number(b.isDir) - Number(a.isDir) ||
-      a.name.localeCompare(b.name, undefined, {
-        numeric: true,
-        sensitivity: "base",
-      }),
+    (a, b) => Number(b.isDir) - Number(a.isDir) || fileNameCollator.compare(a.name, b.name),
   );
 }
 
@@ -457,15 +454,18 @@ export async function searchHostFiles(root: string, input: unknown): Promise<Hos
   if (typeof input !== "string" || input.length > 200) throw new Error("Invalid search");
   const query = input.trim().toLocaleLowerCase();
   if (!query) return [];
-  return (await hostFilePaths(root)).paths
-    .filter((path) => path.toLocaleLowerCase().includes(query))
-    .slice(0, 200)
-    .map((path) => ({
-      name: path.split("/").pop() || path,
+  const matches: HostFileEntry[] = [];
+  for (const path of (await hostFilePaths(root)).paths) {
+    if (!path.toLocaleLowerCase().includes(query)) continue;
+    matches.push({
+      name: path.slice(path.lastIndexOf("/") + 1) || path,
       path,
       isDir: false,
       ignored: false,
-    }));
+    });
+    if (matches.length === 200) break;
+  }
+  return matches;
 }
 
 type ContentSearchOptions = {

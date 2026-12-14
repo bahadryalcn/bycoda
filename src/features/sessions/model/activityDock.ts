@@ -116,6 +116,8 @@ export function advisorPhase(block: Block, busy: boolean): AdvisorPhase {
 export type DockAgent = {
   /** The transcript block that owns the row, for jumping to it. */
   blockId: string;
+  /** Subagent token usage from the owning block, when reported. */
+  contextUsed?: number;
   /** The provider's id for the call, which is how a stop request finds it. */
   callId?: string;
   workflow?: WorkflowAgentParent;
@@ -204,9 +206,9 @@ export function deriveActivityDock({
 }: ActivityDockInput): ActivityDock {
   // A steer is another user message in the same execution. Keep the original
   // run's rows and clock visible until a genuinely new execution starts.
-  const visibleBlocks = blocks.filter((block) => !block.internal);
-  const ownerIndex = executionUserIndex(visibleBlocks);
-  const execution = ownerIndex < 0 ? lastTurn(visibleBlocks) : visibleBlocks.slice(ownerIndex);
+  const ownerIndex = executionUserIndex(blocks, (block) => !block.internal);
+  const execution =
+    ownerIndex < 0 ? lastTurn(blocks) : blocks.slice(ownerIndex).filter((block) => !block.internal);
   // Provider handoffs still fence activity, including imported/recovered data.
   let handoff = execution.length - 1;
   while (handoff >= 0 && execution[handoff].role !== "handoff") handoff--;
@@ -216,7 +218,7 @@ export function deriveActivityDock({
       : execution.slice(handoff === execution.length - 1 ? handoff : handoff + 1);
   // Keep turn state and stop controls scoped to this execution. The drawer adds session
   // history separately when building its list and header.
-  const executionStartedAt = visibleBlocks[ownerIndex]?.startedAt;
+  const executionStartedAt = blocks[ownerIndex]?.startedAt;
   const currentDelegated =
     executionStartedAt === undefined
       ? delegatedAgents
@@ -337,6 +339,7 @@ export function dockAgent(block: Block, busy: boolean): DockAgent[] {
   return [
     {
       blockId: block.id,
+      ...(agent && block.tool?.agentContext ? { contextUsed: block.tool.agentContext.used } : {}),
       ...(block.agentRun?.workflow ? { workflow: block.agentRun.workflow } : {}),
       ...(block.tool?.callId && !block.agentRun?.workflow ? { callId: block.tool.callId } : {}),
       name: agent ? subagentName(block) : toolCallLabel(block),

@@ -85,8 +85,7 @@ export function crewSeats(sessionId: string | undefined, sessions: readonly Sess
     );
     const children = ordered.filter((agent) => agent.status === "running").length;
     const childrenWithContext = ordered.map((agent) => {
-      const used = session.blocks.find((block) => block.id === agent.blockId)?.tool?.agentContext
-        ?.used;
+      const used = agent.contextUsed;
       // No reading yet (or a provider that never sends one): the subagent shares the lead's age.
       return {
         name: agent.name === "Subagent" ? undefined : agent.name,

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.74]
+
+### Changed
+
+- Turn off the voice assistant and hide its controls while keeping message dictation available.
+- Animated backgrounds and working indicators now pause by default when another window has focus. Working labels refresh at up to 30 frames per second.
+- Reduce repeated work when listing sessions, searching files and previewing generated documents.
+
 ## [0.7.73]
 
 ### Changed

@@ -265,6 +265,27 @@ export function projectGroupEntries(
     ]);
 }
 
+/** Resolve a batch of project paths against one snapshot of the rail.
+ * Shared workspace roots follow explicit filing, just like projectOwnerGroupId. */
+export function projectGroupLookup(
+  groups: readonly ProjectGroup[],
+  assignments: Record<string, string>,
+) {
+  const byId = new Map<string, ProjectGroupEntry>();
+  const roots = new Map<string, ProjectGroupEntry | null>();
+  for (const entry of projectGroupEntries(groups, assignments)) {
+    byId.set(entry.group.id, entry);
+    const root = projectGroupWorkspaceRoot(entry.group);
+    if (root == null) continue;
+    const key = pathKey(root);
+    roots.set(key, roots.has(key) ? null : entry);
+  }
+  return (path: string) => {
+    const key = pathKey(path);
+    return roots.get(key) ?? byId.get(assignments[key]);
+  };
+}
+
 /** The entries with their names in the current language. */
 export function projectGroupTree(
   groups: readonly ProjectGroup[],

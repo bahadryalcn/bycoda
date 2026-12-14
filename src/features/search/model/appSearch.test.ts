@@ -75,6 +75,14 @@ describe("loaded result limits", () => {
 });
 
 describe("searchConversationTitles", () => {
+  it("still finds a provider prefix hidden from the display title", () => {
+    const hits = searchConversationTitles(
+      [{ id: "s", cwd: "/tmp", harness: "cursor", title: "cursor · Fix sidebar", updatedAt: 1 }],
+      "cursor",
+    );
+    expect(hits).toMatchObject([{ sessionId: "s", title: "Fix sidebar", positions: [] }]);
+  });
+
   it("fuzzy-matches display titles", () => {
     const hits = searchConversationTitles(
       [

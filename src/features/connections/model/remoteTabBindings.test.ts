@@ -11,6 +11,26 @@ import {
 
 afterEach(() => localStorage.clear());
 
+it("indexes unchanged remote bindings once and preserves duplicate ownership checks", () => {
+  const key = "bycoda.remote-tabs.v2";
+  const tabs = Object.fromEntries(Array.from({ length: 500 }, (_, i) => ["tab" + i, "host" + i]));
+  localStorage.setItem(key, JSON.stringify(tabs));
+  const entries = vi.spyOn(Object, "entries");
+  try {
+    for (let i = 0; i < 53; i++) expect(remoteShellBoundTo("host" + i)).toBe("tab" + i);
+    const scans = entries.mock.calls.filter(([value]) => "tab0" in value);
+    expect(scans.length).toBeLessThanOrEqual(1);
+  } finally {
+    entries.mockRestore();
+  }
+  localStorage.setItem(key, '{"a":"host0","b":"host0","c":false}');
+  expect(remoteShellBoundTo("host0")).toBe("a");
+  expect(remoteShellBoundTo("host0", "a")).toBe("b");
+  expect(remoteShellBoundTo("host0", "b")).toBe("a");
+  localStorage.removeItem(key);
+  expect(remoteShellBoundTo("host0")).toBeUndefined();
+});
+
 it("decodes unchanged tab bindings once and sees direct replacements and removal immediately", () => {
   const key = "bycoda.remote-tabs.v2";
   const raw = '{"shell":"host-before"}';

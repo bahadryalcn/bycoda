@@ -4,7 +4,11 @@ import { IS_WIN } from "../../../platform/tauri/platform";
 import { Button } from "../../../shared/ui/Button";
 import { Mic } from "../../../shared/ui/icons";
 import { t } from "../../../shared/i18n";
-import { assistantRequest, useAssistantSnapshot } from "../../assistant/model/assistantClient";
+import {
+  assistantRequest,
+  useAssistantSnapshot,
+  type AssistantClientState,
+} from "../../assistant/model/assistantClient";
 import { migrateVoiceOwnerMemory } from "../model/voiceHostMemory";
 import { AssistantSetup } from "../../assistant/ui/AssistantSetup";
 import { useVoiceSettings } from "../model/voiceSettings";
@@ -36,14 +40,13 @@ export function VoiceCompanionGate(props: VoiceCompanionProps) {
       release?.();
     };
   }, [settings.dictationEnabled]);
-  const { snapshot, error, loading, refresh } = useAssistantSnapshot();
+  const assistant = useAssistantSnapshot();
+  const { snapshot } = assistant;
   const hostReady = !!snapshot;
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the local Host's phone call default in sync with the desktop provider.
   useEffect(() => {
     if (hostReady && isTauri()) void syncDesktopCallDefault(settings.mode);
   }, [hostReady, settings.mode]);
-  const [setup, setSetup] = useState(false);
-  const slot = useVoiceLauncherSlot();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Migrate persisted owner memory when assistant setup completes.
   useEffect(() => {
     if (snapshot?.profile.setupComplete)
@@ -51,10 +54,34 @@ export function VoiceCompanionGate(props: VoiceCompanionProps) {
         /* Retry on the next owner state refresh; legacy data remains intact. */
       });
   }, [snapshot?.profile.setupComplete]);
-  if (!settings.enabled) return null;
-  if (!snapshot || !snapshot.profile.setupComplete || !snapshot.profile.voiceSetupComplete)
-    return (
-      <>
+  return settings.enabled ? (
+    <EnabledCompanion companion={props} settings={settings} assistant={assistant} />
+  ) : null;
+}
+
+function EnabledCompanion({
+  companion,
+  settings,
+  assistant: { snapshot, error, loading, refresh },
+}: {
+  companion: VoiceCompanionProps;
+  settings: ReturnType<typeof useVoiceSettings>;
+  assistant: AssistantClientState & { refresh: () => Promise<void> };
+}) {
+  const [setup, setSetup] = useState(false);
+  const slot = useVoiceLauncherSlot();
+  return (
+    <>
+      {snapshot?.profile.setupComplete && snapshot.profile.voiceSetupComplete ? (
+        <ReadyCompanion
+          companion={companion}
+          wakeInput={{
+            settings,
+            profile: snapshot.profile,
+            manualPresence: snapshot.presence?.state,
+          }}
+        />
+      ) : (
         <VoiceLauncherFrame>
           <Button
             iconOnly
@@ -67,20 +94,8 @@ export function VoiceCompanionGate(props: VoiceCompanionProps) {
             <Mic className="icon-lg" />
           </Button>
         </VoiceLauncherFrame>
-        {setup && snapshot ? <AssistantSetup voice onClose={() => setSetup(false)} /> : null}
-      </>
-    );
-  return (
-    <>
-      <ReadyCompanion
-        companion={props}
-        wakeInput={{
-          settings,
-          profile: snapshot.profile,
-          manualPresence: snapshot.presence?.state,
-        }}
-      />
-      {setup ? <AssistantSetup voice onClose={() => setSetup(false)} /> : null}
+      )}
+      {setup && snapshot ? <AssistantSetup voice onClose={() => setSetup(false)} /> : null}
     </>
   );
 }

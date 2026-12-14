@@ -6,15 +6,16 @@ import { boundedToolPreview } from "./toolInspection";
 import { isHiddenTool, toolCallLabel, toolCallState } from "./transcriptActivity";
 
 export function currentExecutionTools(blocks: readonly Block[]) {
-  const sent = blocks.filter((block) => !block.draft && !block.internal);
-  const turn = executionUserIndex(sent);
-  return {
-    turnId: sent[turn]?.id,
-    tools:
-      turn < 0
-        ? []
-        : sent.slice(turn + 1).filter((block) => block.role === "tool" && !isHiddenTool(block)),
-  };
+  const sent = (block: Block) => !block.draft && !block.internal;
+  const turn = executionUserIndex(blocks, sent);
+  const tools: Block[] = [];
+  if (turn >= 0) {
+    for (let index = turn + 1; index < blocks.length; index++) {
+      const block = blocks[index];
+      if (block.role === "tool" && sent(block) && !isHiddenTool(block)) tools.push(block);
+    }
+  }
+  return { turnId: blocks[turn]?.id, tools };
 }
 
 /**

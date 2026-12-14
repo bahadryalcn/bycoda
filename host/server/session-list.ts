@@ -243,10 +243,12 @@ export async function createSessionListRuntime(
     etagPrefix: string,
     pullRequests: ReturnType<ServerBindings["pullRequestWatches"]["sessionPullRequests"]>,
     siblingIds?: string[],
+    draftIds?: ReadonlySet<string>,
   ) => {
     const projectId = project.id;
     const { store } = dependencies.engine;
-    const reportedDrafts = (await draftPresence()?.draftSessionIds()) ?? new Set<string>();
+    const reportedDrafts =
+      draftIds ?? (await draftPresence()?.draftSessionIds()) ?? new Set<string>();
     // The Host directory lists one entry per folder, so sessions stored under a
     // legacy duplicate id of the same folder stay visible through the listed id.
     // Pure reads: they run on read connections beside the writer, so a rebuild never waits
@@ -274,10 +276,12 @@ export async function createSessionListRuntime(
     const branches = new Map(
       await Promise.all(paths.map(async (cwd) => [cwd, await branchCache.get(cwd)] as const)),
     );
+    const marked: string[] = [];
     const decorated = summaries.map((session) => {
       const crewRunId = crews.get(session.id);
       const branch = branches.get(session.cwd ?? project.cwd);
       const unsentDraft = !!session.unsentDraft || reportedDrafts.has(session.id);
+      if (unsentDraft) marked.push(session.id);
       const cached = decoratedSummaries.get(session);
       if (
         cached &&
@@ -323,20 +327,24 @@ export async function createSessionListRuntime(
         .update(branchKey)
         .update("\0")
         .update(JSON.stringify([...crews]))
+        .update("\0")
+        .update(JSON.stringify(marked))
         .digest("base64url"),
       bytes: snapshotWeight(list),
       paths,
       branchKey,
     };
   };
+  type ProjectListResult = { etag: string; list: HostSessionSummary[]; bytes: number };
   const projectChangeCache = new Map<
     string,
     {
       key: string;
       refreshed: number;
+      draftVersion: number;
       paths: string[];
       bytes: number;
-      promise: Promise<{ etag: string; list: HostSessionSummary[]; bytes: number }>;
+      promise: Promise<ProjectListResult>;
     }
   >();
   const unsubscribeCrewRuns = dependencies.engine.store.db.subscribeMutationTopics((topics) => {
@@ -346,7 +354,7 @@ export async function createSessionListRuntime(
    * signal reports (an unwatched checkout switching branch). */
   const PROJECT_LIST_SAFETY_MS = 30_000;
   const taskChangeEtag = async () => await dependencies.tasks.changeEtag();
-  const allProjectSessions = async (projectId: string) => {
+  const allProjectSessions = async (projectId: string): Promise<ProjectListResult> => {
     const now = Date.now();
     // The row comes from the registry rows loaded once per registry version, not a scope
     // per poll; an id missing there falls back to the store, which rejects it.
@@ -383,25 +391,36 @@ export async function createSessionListRuntime(
       siblingIds.map((id) => `${id}:${dependencies.engine.store.projectVersion(id)}`).join(","),
       project.cwd,
       project.name,
-      // A device reporting a draft written or sent rebuilds the list that marks it.
-      String(draftPresence()?.version() ?? 0),
       JSON.stringify([...pullRequests]),
     ].join("\0");
     // Watched Git revisions are scoped to the actual rows/paths of this project, not
     // global activity on the machine.
     const key = `${prefix}\0${JSON.stringify(paths.map((cwd, index) => [cwd, branches[index]]))}`;
     const current = projectChangeCache.get(projectId);
+    const drafts = draftPresence();
+    const draftVersion = drafts?.version() ?? 0;
+    let draftIds: ReadonlySet<string> | undefined;
     if (current && current.key === key && now - current.refreshed < PROJECT_LIST_SAFETY_MS) {
       // A hit makes the entry the newest, so the byte budget and count cap evict
       // the least recently used project, not the one polled on every request.
       projectChangeCache.delete(projectId);
       projectChangeCache.set(projectId, current);
       const result = await current.promise;
+      if (current.draftVersion === draftVersion) {
+        await currentProject();
+        return result;
+      }
+      // A report is global, but only rows whose visible marker changes need a rebuild.
+      if (result.list.length) draftIds = await drafts?.draftSessionIds();
       await currentProject();
-      return result;
+      if (current !== projectChangeCache.get(projectId)) return allProjectSessions(projectId);
+      if (!result.list.some((row) => !!row.unsentDraft !== !!draftIds?.has(row.id))) {
+        current.draftVersion = draftVersion;
+        return result;
+      }
     }
-    const promise = buildProjectSessionList(project, prefix, pullRequests, siblingIds);
-    const entry = { key, refreshed: now, paths, bytes: 0, promise };
+    const promise = buildProjectSessionList(project, prefix, pullRequests, siblingIds, draftIds);
+    const entry = { key, draftVersion, refreshed: now, paths, bytes: 0, promise };
     // Map.set on an existing key keeps its old position; delete first so a rebuilt
     // project is also the newest entry.
     projectChangeCache.delete(projectId);
@@ -434,6 +453,18 @@ export async function createSessionListRuntime(
     await currentProject();
     return result;
   };
+  // Row identities are immutable. A new snapshot, even one with a repeated revision
+  // after an ownership change, must invalidate its parent's child list.
+  const rowVersions = new WeakMap<HostSessionSummary, number>();
+  let nextRowVersion = 0;
+  const rowVersion = (row: HostSessionSummary) => {
+    let version = rowVersions.get(row);
+    if (version === undefined) {
+      version = ++nextRowVersion;
+      rowVersions.set(row, version);
+    }
+    return version;
+  };
   const projectSessionList = async (projectId: string, parentSessionId?: string) => {
     const result = await allProjectSessions(projectId);
     // Every change poll reads each subscribed project; an unchanged cached list keeps its
@@ -442,16 +473,21 @@ export async function createSessionListRuntime(
     if (!byParent) filteredLists.set(result, (byParent = new Map()));
     let filtered = byParent.get(parentSessionId);
     if (!filtered) {
+      const list = result.list.filter((row) =>
+        parentSessionId === undefined
+          ? !row.delegationParent
+          : row.delegationParent?.parentSessionId === parentSessionId,
+      );
       filtered = {
-        list: result.list.filter((row) =>
-          parentSessionId === undefined
-            ? !row.delegationParent
-            : row.delegationParent?.parentSessionId === parentSessionId,
-        ),
+        list,
         etag: createHash("sha256")
-          .update(result.etag)
+          .update(parentSessionId === undefined ? result.etag : sessionListEpoch)
           .update("\0")
-          .update(JSON.stringify(parentSessionId ?? null))
+          .update(
+            parentSessionId === undefined
+              ? "null"
+              : JSON.stringify([projectId, parentSessionId, list.map(rowVersion)]),
+          )
           .digest("base64url"),
       };
       if (byParent.size >= 64) byParent.clear();

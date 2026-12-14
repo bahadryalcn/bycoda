@@ -30,6 +30,12 @@ export function BykitUsage() {
     }
   }
   const label = ["Bykit", t("This computer"), t("24 hours")].join(" · ");
+  const mcp = report?.mcp;
+  const scope = mcp ? "MCP" : "bykit_batch";
+  const matched = mcp ? mcp.matched : (report?.matched ?? 0);
+  const total = mcp ? mcp.calls : (report?.batches ?? 0);
+  const transcriptFull = mcp ? mcp.transcriptFull : report?.transcriptFull;
+  const transcriptPartial = mcp ? mcp.transcriptPartial : report?.transcriptPartial;
   return (
     <Disclosure
       size="sm"
@@ -49,8 +55,8 @@ export function BykitUsage() {
         <>
           <StatRow label={label}>
             <StatTile
-              label={`MCP · Codex ${t("Verified")} / ${t("Total")}`}
-              value={`${formatNumber(report.matched)} / ${formatNumber(report.batches)}`}
+              label={`${scope} · Codex ${t("Verified")} / ${t("Total")}`}
+              value={`${formatNumber(matched)} / ${formatNumber(total)}`}
             />
             <StatTile label={t("Recorded turns")} value={formatNumber(report.turns)} />
             <StatTile label={t("Runs")} value={formatNumber(report.measured)} />
@@ -64,14 +70,14 @@ export function BykitUsage() {
             tone="muted"
             text={[
               "Bykit " + report.version,
-              report.transcriptFull !== undefined && report.transcriptPartial !== undefined
+              transcriptFull !== undefined && transcriptPartial !== undefined
                 ? [
-                    t("{p0}: {p1}", { p0: "Codex", p1: t("Transcript") }),
+                    t("{p0}: {p1}", { p0: `Codex ${scope}`, p1: t("Transcript") }),
                     [t("Full"), t("Partial"), t("Unverified")].join(" / "),
                     [
-                      report.transcriptFull,
-                      report.transcriptPartial,
-                      report.matched - report.transcriptFull - report.transcriptPartial,
+                      transcriptFull,
+                      transcriptPartial,
+                      matched - transcriptFull - transcriptPartial,
                     ]
                       .map((n) => formatNumber(n))
                       .join(" / "),

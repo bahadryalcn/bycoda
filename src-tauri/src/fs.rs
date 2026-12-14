@@ -2459,9 +2459,10 @@ pub async fn git_file_history(
     cwd: String,
     relative: String,
     limit: Option<u32>,
+    skip: Option<u32>,
 ) -> Result<Vec<GitHistoryCommit>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        git_file_history_for(&expand_home(&cwd), &relative, limit)
+        git_file_history_for(&expand_home(&cwd), &relative, limit, skip)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -8029,12 +8030,17 @@ fn git_file_history_for(
     root: &Path,
     relative: &str,
     limit: Option<u32>,
+    skip: Option<u32>,
 ) -> Result<Vec<GitHistoryCommit>, String> {
     git_work_tree_checked(root)?;
     let relative = resolve_repo_path(root, relative)?;
+    // With --follow Git can count unrelated commits towards --skip before filtering.
+    // Page the bounded, rename-aware result instead and send only the requested rows.
+    let offset = skip.unwrap_or_default().min(GIT_HISTORY_MAX);
     let count = limit
         .unwrap_or(GIT_HISTORY_DEFAULT)
         .clamp(1, GIT_HISTORY_MAX)
+        .saturating_add(offset)
         .to_string();
     let head = git_stdout(root, &["rev-parse", "HEAD"]);
     let remotes = git_remote_names(root);
@@ -8053,7 +8059,10 @@ fn git_file_history_for(
         ],
     )
     .unwrap_or_default();
-    Ok(parse_git_history_log(&text, head.as_deref(), &remotes))
+    Ok(parse_git_history_log(&text, head.as_deref(), &remotes)
+        .into_iter()
+        .skip(offset as usize)
+        .collect())
 }
 
 #[cfg(test)]
@@ -15190,7 +15199,10 @@ mod tests {
         let second = commit_file(&dir.0, "a.txt", "one\ntwo\n", "add two");
         commit_file(&dir.0, "b.txt", "changed\n", "touch b");
 
-        let history = git_file_history_for(&dir.0, "a.txt", None).unwrap();
+        let history = git_file_history_for(&dir.0, "a.txt", None, None).unwrap();
+        let page = git_file_history_for(&dir.0, "a.txt", Some(1), Some(1)).unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].sha, history[1].sha);
         assert_eq!(
             history
                 .iter()

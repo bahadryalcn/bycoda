@@ -1,4 +1,5 @@
 import { describeRemoteError } from "../../connections/public/remoteFailure";
+import { useVoiceSettings } from "../../voice/public/settings";
 import { validWorkerContextSettings } from "../../../shared/model/assistantContext";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { invoke } from "@tauri-apps/api/core";
@@ -159,6 +160,7 @@ export function AssistantSettings({
   onClose: () => void;
   onSetup: (voice?: boolean) => void;
 }) {
+  const { enabled: voiceEnabled } = useVoiceSettings();
   const [assistantRequest] = useState(() => request);
   const [consentEnvironment] = useState(environmentId);
   const [draft, setDraft] = useState<AssistantProfilePatch>(() => ({
@@ -607,24 +609,26 @@ export function AssistantSettings({
                   <Group title={t("Conversation")}>
                     {profile("language")}
                     {profile("personality")}
-                    <Row label={t("Voice assistant")}>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() =>
-                          requestLeave(() => {
-                            if (!snapshot.profile.voiceSetupComplete) return onSetup(true);
-                            onClose();
-                            openSettingsSection("voice");
-                          })
-                        }
-                      >
-                        {snapshot.profile.voiceSetupComplete
-                          ? t("Voice settings")
-                          : t("Voice setup")}
-                      </Button>
-                    </Row>
+                    {voiceEnabled ? (
+                      <Row label={t("Voice assistant")}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() =>
+                            requestLeave(() => {
+                              if (!snapshot.profile.voiceSetupComplete) return onSetup(true);
+                              onClose();
+                              openSettingsSection("voice");
+                            })
+                          }
+                        >
+                          {snapshot.profile.voiceSetupComplete
+                            ? t("Voice settings")
+                            : t("Voice setup")}
+                        </Button>
+                      </Row>
+                    ) : null}
                     <Disclosure
                       summary={t("Conversation style")}
                       variant="row"
@@ -632,7 +636,7 @@ export function AssistantSettings({
                       defaultOpen={languageFlow.review?.keys.has("persona")}
                     >
                       {profile("persona")}
-                      {profile("behavior")}
+                      {voiceEnabled ? profile("behavior") : null}
                     </Disclosure>
                   </Group>
                 </>,

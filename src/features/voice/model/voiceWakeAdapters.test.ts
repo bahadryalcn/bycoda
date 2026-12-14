@@ -1,5 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
+import { runInNewContext } from "node:vm";
+import captureSource from "./voiceCapture.js?raw";
+import { VAD_TUNING } from "../../../shared/model/voice-realtime/voiceVad";
 const backend = vi.hoisted(() => ({
   start: vi.fn(),
   release: vi.fn().mockResolvedValue(undefined),
@@ -12,6 +15,29 @@ vi.mock("./microphoneAccess", async (original) => ({
   openMicrophone: async () => ({ getTracks: () => [{ stop }] }),
 }));
 const stop = vi.fn();
+it("batches only sustained wake silence and delivers pre-roll before the first loud frame", () => {
+  const messages: Array<ArrayBuffer | ArrayBuffer[]> = [];
+  const Processor = runInNewContext(captureSource, {
+    AudioWorkletProcessor: class {
+      port = { postMessage: (data: ArrayBuffer | ArrayBuffer[]) => messages.push(data) };
+    },
+    registerProcessor: (_name: string, processor: unknown) => processor,
+  });
+  const wake = new Processor({ processorOptions: { wakeQuietPeak: VAD_TUNING.minRms } });
+  const quiet = new Float32Array(1024).fill(0.001);
+  for (let i = 0; i < 20; i++) wake.process([[quiet]]);
+  expect(messages).toHaveLength(11);
+  const loud = new Float32Array(1024).fill(0.5);
+  wake.process([[loud]]);
+  expect(messages.flat().map((data) => new Int16Array(data)[0])).toEqual([
+    ...Array(20).fill(32),
+    16383,
+  ]);
+  messages.length = 0;
+  const dictation = new Processor();
+  for (let i = 0; i < 20; i++) dictation.process([[quiet]]);
+  expect(messages).toHaveLength(20);
+});
 import { localWakeDeps } from "./voiceWakeAdapters";
 afterEach(() => {
   vi.useRealTimers();

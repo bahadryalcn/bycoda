@@ -19,6 +19,7 @@ import {
   assertHostProviderAccount,
 } from "./provider-accounts";
 import { ModelsListResultSchema } from "../../src/shared/model/host-contracts/models";
+import { HostDomainRefusalError } from "../domains/context";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -238,11 +239,23 @@ it("exposes only safe metadata for real Host profiles and validates the exact la
   expect(await assertHostProviderAccount("codex", "terminal-work", [root])).toBe("terminal-work");
   expect(await assertHostProviderAccount("codex", "default", [])).toBeUndefined();
   await expect(assertHostProviderAccount("claude", "account-work", [root])).rejects.toThrow(
-    "not available",
+    HostDomainRefusalError,
   );
+  await expect(assertHostProviderAccount("claude", "account-work", [root])).rejects.toMatchObject({
+    code: "COMMAND_INVALID",
+    category: "validation",
+    retryable: false,
+    message: expect.stringContaining("not available"),
+  });
   await expect(assertHostProviderAccount("pi", "account-work", [root])).rejects.toThrow(
-    "Invalid provider account",
+    HostDomainRefusalError,
   );
+  await expect(assertHostProviderAccount("pi", "account-work", [root])).rejects.toMatchObject({
+    code: "COMMAND_INVALID",
+    category: "validation",
+    retryable: false,
+    message: expect.stringContaining("Invalid provider account"),
+  });
   expect(() => lstatSync(join(codex, "agents"))).toThrow();
 });
 

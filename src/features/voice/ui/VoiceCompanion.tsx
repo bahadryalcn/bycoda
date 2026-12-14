@@ -2497,9 +2497,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       returnFocus.current = false;
     }
   }, [open]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- A native floating window must not outlive the companion it mirrors.
   useEffect(() => {
     // A reloaded page lost the session a floating window was mirroring.
     if (hasNativeWindows()) void closeVoiceOverlay().catch(() => undefined);
+    return () => {
+      if (hasNativeWindows()) void closeVoiceOverlay().catch(() => undefined);
+    };
   }, []);
   useEffect(
     () => () => {

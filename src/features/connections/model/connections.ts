@@ -443,12 +443,14 @@ export function rememberRemotePendingWorktree(shellId: string, path?: string) {
 
 let lastBindingJson: string | null = null;
 let parsedBindings: Record<string, unknown> | null = null;
+let shellsBySession: Map<string, string[]> | undefined;
 
 function readRemoteTabBindings(): Record<string, unknown> | null {
   const raw = remoteTabBindingsRaw();
   if (raw === lastBindingJson) return parsedBindings;
   lastBindingJson = raw;
   parsedBindings = null;
+  shellsBySession = undefined;
   if (raw === null) return null;
   try {
     const value: unknown = JSON.parse(raw);
@@ -476,9 +478,16 @@ export function remoteSessionFor(shellId: string): string | undefined {
 export function remoteShellBoundTo(sessionId: string, exceptShellId?: string): string | undefined {
   const all = readRemoteTabBindings();
   if (!all) return undefined;
-  return Object.entries(all).find(
-    ([shellId, value]) => value === sessionId && shellId !== exceptShellId,
-  )?.[0];
+  if (!shellsBySession) {
+    shellsBySession = new Map();
+    for (const [shellId, value] of Object.entries(all)) {
+      if (typeof value !== "string") continue;
+      const shells = shellsBySession.get(value);
+      if (shells) shells.push(shellId);
+      else shellsBySession.set(value, [shellId]);
+    }
+  }
+  return shellsBySession.get(sessionId)?.find((id) => id !== exceptShellId);
 }
 
 /** Binds a shell to a host session, or unbinds it. A host session id is unique

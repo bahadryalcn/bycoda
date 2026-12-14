@@ -67,6 +67,7 @@ it("shows the wake rows only once voice is on, without changing any opt-in", asy
   await setup(false);
   const row = (id: string) => container.querySelector(`[data-setting-id="${id}"]`);
   // Wake lives with the voice assistant; there is no dimmed stub while voice is off.
+  expect(row("voice-microphone-input")).toBeNull();
   expect(row("voice-wake")).toBeNull();
   expect(row("voice-wake-phrase")).toBeNull();
 
@@ -85,6 +86,13 @@ it("shows the wake rows only once voice is on, without changing any opt-in", asy
   expect(row("voice-wake-phrase")!.querySelector("input")).not.toBeNull();
   expect(row("voice-sleep-phrase")!.querySelector("input")).not.toBeNull();
   expect(loadVoiceSettings().wakeEnabled).toBe(true);
+  const toggle = () =>
+    row("voice-companion")!.querySelector<HTMLButtonElement>('[role="switch"]')!.click();
+  await act(async () => toggle());
+  expect(container.querySelectorAll("[data-setting-id]")).toHaveLength(1);
+  await act(async () => toggle());
+  expect(loadVoiceSettings().wakeEnabled).toBe(true);
+  expect(row("voice-wake-phrase")).not.toBeNull();
   expect(backend.setup).not.toHaveBeenCalled();
 });
 it("enables dictation independently without microphone capture or companion settings", async () => {
@@ -638,7 +646,7 @@ it("shows the speaker choice for Supertonic and cloud conversations, not for Vox
 });
 
 it("keeps one microphone row with a test, no activity or permission rows, and no capture", async () => {
-  await setup(false);
+  await setup(false, DictationSettings);
   await advance();
   const capture = vi.fn();
   Object.defineProperty(navigator, "mediaDevices", {
