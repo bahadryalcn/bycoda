@@ -386,7 +386,7 @@ it("updates Markdown preview from the edited buffer and saves while preview is o
     "updated original",
   );
   await act(async () => {
-    expect(shortcut(modeButton("Preview")).defaultPrevented).toBe(true);
+    expect(shortcut(modeButton("Source")).defaultPrevented).toBe(true);
   });
   expect(disk).toBe("updated original\r\n");
 });
