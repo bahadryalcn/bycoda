@@ -7,6 +7,12 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Quick Composer left unused macOS imports
+
+Windows Clippy skipped macOS imports after a panel refactor. When moving native
+calls between modules, check each target's imports in the original module and
+verify the matching platform job before tagging.
+
 ## Remote reveal test assumed a network share
 
 An unmapped path now requests its containing folder before opening live access.

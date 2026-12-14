@@ -32,11 +32,10 @@ use std::sync::{
 #[cfg(target_os = "macos")]
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 #[cfg(target_os = "macos")]
-use objc2::{msg_send, sel, ClassType, MainThreadMarker};
+use objc2::{msg_send, sel, ClassType};
 #[cfg(target_os = "macos")]
 use objc2_app_kit::{
-    NSApplication, NSPanel, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior,
-    NSWindowStyleMask,
+    NSPanel, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
 };
 #[cfg(target_os = "macos")]
 use objc2_foundation::NSObjectProtocol;
