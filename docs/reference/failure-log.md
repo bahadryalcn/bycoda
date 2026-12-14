@@ -7,6 +7,12 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Remote reveal test assumed a network share
+
+An unmapped path now requests its containing folder before opening live access.
+Provide a Host listing with an explicit access decision in mapping tests. Check
+that a saved mapping still goes straight to the local file manager.
+
 ## Transcript and activity controls lost their direct targets
 
 The pool reads blocks and visibility from its direct child. Put context providers

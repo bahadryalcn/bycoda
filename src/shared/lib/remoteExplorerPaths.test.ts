@@ -46,9 +46,22 @@ it("keeps parent navigation within POSIX, Windows and UNC remote roots", () => {
 });
 
 it("reveals the mapped original through the local OS rather than the remote host", async () => {
-  const remote = vi.fn();
+  const remote = vi.fn().mockResolvedValue({
+    path: "remote://mac/repo",
+    parent: "remote://mac/",
+    entries: [],
+    canOpenFiles: false,
+  });
   setRemoteCommandRunner(remote);
-  await expect(revealPath("remote://mac/repo/a.png")).rejects.toThrow("shared folder path");
+  await expect(revealPath("remote://mac/repo/a.png")).rejects.toThrow(
+    "outside registered projects",
+  );
+  expect(remote).toHaveBeenCalledWith("browse_dir", {
+    path: "remote://mac/repo/a.png",
+    containing: true,
+  });
+  expect(invoke).not.toHaveBeenCalled();
+  remote.mockClear();
   saveExplorerMapping("remote://mac/repo", "\\\\MacBook\\repo");
   await revealPath("remote://mac/repo/a.png");
   expect(invoke).toHaveBeenCalledWith("reveal_path", {
