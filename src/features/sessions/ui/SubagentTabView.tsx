@@ -394,7 +394,10 @@ function SubagentTabViewContent({
     quoteText || !isAdvisor || canShowInTranscript || (onStop && running),
   );
   const headerActions = hasHeaderActions ? (
-    <div data-subagent-header-actions className={styles.actions}>
+    <div
+      data-subagent-header-actions
+      className="ms-auto flex shrink-0 items-center gap-1 @max-[36rem]/subagent-tab-header:order-1"
+    >
       {quoteText ? (
         <Button
           iconOnly
@@ -455,15 +458,18 @@ function SubagentTabViewContent({
 
   return (
     <TranscriptToolPaths.Provider value={toolPaths}>
-      <div data-subagent-tab className={`${styles.root} font-sans`}>
+      <div data-subagent-tab className="flex h-full min-h-0 min-w-0 flex-col font-sans">
         <header {...surfaceAttributes({ frame: "pane", edge: "bottom" }, styles.header)}>
-          <div data-chat-column className={styles.headerInner}>
+          <div
+            data-chat-column
+            className="mx-auto flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2 @max-[36rem]/subagent-tab-header:px-3"
+          >
             <Heading size="item" level={2} className="sr-only">
               {name}
             </Heading>
             {isAdvisor ? (
               <>
-                <div className={styles.advisorRow}>
+                <div className="flex min-w-0 flex-auto items-center gap-2">
                   {backButton}
                   <AdvisorStatus status={advisorPhase(activeBlock, !!parent?.busy)} />
                 </div>
@@ -481,13 +487,13 @@ function SubagentTabViewContent({
                 needsInput={needsInput}
                 leading={backButton}
                 actions={headerActions}
-                className={styles.stateLine}
+                className="w-full flex-auto @max-[36rem]/subagent-tab-header:gap-x-2 @max-[36rem]/subagent-tab-header:gap-y-1"
               />
             )}
           </div>
         </header>
 
-        <div className={styles.body}>
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {child && nestedAgents.length > 0 ? (
               <div data-chat-column className="mx-auto w-full shrink-0">
@@ -535,7 +541,7 @@ function SubagentTabViewContent({
               />
             )}
             {!isAdvisor && (requests || composer) ? (
-              <div className={styles.requests}>
+              <div className={`${styles.requests} flex min-h-0 shrink-0 flex-col`}>
                 <ScrollArea gutter="stable" className="min-h-0 flex-1">
                   <div data-chat-column className="mx-auto w-full min-w-0">
                     {requests}

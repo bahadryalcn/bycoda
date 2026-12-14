@@ -207,7 +207,11 @@ export function SubagentStateLine({
       ) : null}
       <AgentClock startedAt={run?.startedAt} endedAt={run?.endedAt} live={running} />
       {actions && (hasIdentity || visibleSummary) ? (
-        <span data-subagent-row-break aria-hidden="true" />
+        <span
+          data-subagent-row-break
+          aria-hidden="true"
+          className="order-2 hidden h-0 basis-full @max-[36rem]/subagent-tab-header:block"
+        />
       ) : null}
       {hasIdentity ? (
         <span data-subagent-run-identity className="inline-flex min-w-0 items-center gap-1.5">

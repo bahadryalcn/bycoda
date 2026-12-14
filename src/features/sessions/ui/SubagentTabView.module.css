@@ -1,100 +1,21 @@
-.root {
-  display: flex;
-  flex-direction: column;
-  block-size: 100%;
-  min-block-size: 0;
-  min-inline-size: 0;
-}
-
 .header {
   flex-shrink: 0;
   container-type: inline-size;
   container-name: pane-header subagent-tab-header;
 }
 
-.headerInner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  column-gap: var(--ui-space-3);
-  row-gap: var(--ui-space-2);
-  inline-size: 100%;
-  min-inline-size: 0;
-  margin-inline: auto;
-  padding: var(--ui-space-2) var(--ui-space-4);
-}
-
-.advisorRow {
-  display: flex;
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  align-items: center;
-  gap: var(--ui-space-2);
-}
-
-.stateLine {
-  flex: 1 1 auto;
-  inline-size: 100%;
-}
-
-.actions {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: var(--ui-space-1);
-  margin-inline-start: auto;
-}
-
-.stateLine [data-subagent-row-break] {
-  display: none;
-}
-
 @container subagent-tab-header (inline-size < 36rem) {
-  .headerInner {
-    padding: var(--ui-space-2) var(--ui-space-3);
-  }
-
-  .stateLine {
-    column-gap: var(--ui-space-2);
-    row-gap: var(--ui-space-1);
-  }
-
-  .stateLine > [data-subagent-header-actions] {
-    order: 1;
-    margin-inline-start: auto;
-  }
-
-  .stateLine > [data-subagent-row-break] {
-    display: block;
-    order: 2;
-    flex-basis: 100%;
-    block-size: 0;
-  }
-
-  .stateLine > [data-subagent-run-identity] {
+  .header [data-subagent-run-identity] {
     order: 3;
     flex: 1 1 0%;
   }
 
-  .stateLine > [data-subagent-steps] {
+  .header [data-subagent-steps] {
     order: 4;
     margin-inline-start: auto;
   }
 }
 
-.body {
-  display: flex;
-  flex: 1 1 0%;
-  min-block-size: 0;
-  min-inline-size: 0;
-  overflow: hidden;
-}
-
 .requests {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  min-block-size: 0;
   max-block-size: round(down, 55%, 1px);
 }
