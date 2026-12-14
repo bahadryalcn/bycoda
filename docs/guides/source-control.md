@@ -18,11 +18,12 @@ open a diff while branch and sync information is still loading. Push, pull and
 publish actions appear once Git confirms the branch and upstream state.
 
 Click a changed file to preview its diff in the editor, double-click to pin it,
-or use **Open File** in the context menu to edit the file. The filter and list/tree
-switch apply to both **Staged** and **Unstaged** files. The commit draft stays above the
-bottom toolbar. **Summarize** previews a suggested commit message for staged
-changes. When nothing is staged, it uses working tree changes and the names
-of untracked files. The same button shows progress and lets you stop waiting.
+or use **Open File** in the context menu to edit the file. The first file group
+holds the filter and list/tree switch. Both apply to **Staged** and **Unstaged**.
+The commit draft stays above the bottom toolbar. Choose **Summarize** from
+**Commit options** to preview a suggested message for staged changes. When
+nothing is staged, it uses working tree changes and the names of untracked files.
+The button in the commit field shows progress and lets you stop waiting.
 Retry a failed request in place. Dismissing a preview leaves your draft intact.
 **Use AI message** copies the original suggestion into the draft. Committing
 remains a separate action.

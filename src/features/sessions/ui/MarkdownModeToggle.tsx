@@ -61,31 +61,21 @@ export type ViewLabels = { group: string; preview: string; source: string };
 
 export function MarkdownModeToggle({ mode, onChange, labels }: ToggleProps) {
   const t = useT();
-  const previewLabel = labels?.preview ?? t("Preview");
-  const sourceLabel = labels?.source ?? t("Source");
+  const next = mode === "preview" ? "source" : "preview";
+  const label =
+    next === "preview" ? (labels?.preview ?? t("Preview")) : (labels?.source ?? t("Source"));
+  const Icon = next === "preview" ? Eye : CodeBlock;
   return (
-    <TabStrip
-      label={labels?.group ?? t("Markdown view")}
-      className="shrink-0"
-      value={mode}
-      items={[
-        {
-          value: "preview",
-          label: previewLabel,
-          tooltip: previewLabel,
-          icon: <Eye className="icon-sm" />,
-          iconOnly: true,
-        },
-        {
-          value: "source",
-          label: sourceLabel,
-          tooltip: sourceLabel,
-          icon: <CodeBlock className="icon-sm" />,
-          iconOnly: true,
-        },
-      ]}
-      onValueChange={(next) => onChange(next as MarkdownViewMode)}
-    />
+    <Button
+      variant="ghost"
+      size="sm"
+      iconOnly
+      label={label}
+      tooltip={label}
+      onClick={() => onChange(next)}
+    >
+      <Icon className="icon-sm" />
+    </Button>
   );
 }
 

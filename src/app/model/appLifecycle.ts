@@ -384,7 +384,7 @@ export async function reportQuitPoll(id: number): Promise<void> {
 export async function askQuitConfirmation(
   id: number,
   inFlight: number,
-  host: Pick<QuitConfirmPayload, "desktopInFlight" | "hostActivity"> = {},
+  host: Omit<QuitConfirmPayload, "id" | "inFlight"> = {},
 ): Promise<void> {
   let confirmed = false;
   if (!quitDialogOpen) {

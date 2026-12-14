@@ -1609,7 +1609,8 @@ test("compact Git navigation keeps files above the draft and all switches reacha
         await expect(sidebar.getByRole("button", { name: "Branch ai-features" })).toBeVisible();
         await expect(sidebar.locator("[data-git-panel-dock]")).toBeVisible();
         await expect(sidebar.getByRole("button", { name: /View as (Tree|List)/ })).toHaveCount(1);
-        await expect(sidebar.locator("[data-git-summary]")).toBeVisible();
+        await expect(sidebar.locator("[data-git-summary]")).toHaveCount(0);
+        await expect(sidebar.getByRole("button", { name: "Filter changed files" })).toHaveCount(1);
       }
     }
   }

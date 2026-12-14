@@ -743,7 +743,7 @@ test("split search keeps independent compact toolbars and keyboard focus", async
 test("plan editor field preserves geometry and draft", async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await page.goto("/tests/browser/files/editor-selection.html?plan");
-  await page.getByRole("tab", { name: "Source", exact: true }).click();
+  await page.getByRole("button", { name: "Source", exact: true }).click();
   const editor = page.getByRole("textbox", { name: "Plan markdown", exact: true });
   await expect(editor).toBeVisible();
   const metrics = await editor.evaluate((node) => {

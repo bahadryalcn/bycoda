@@ -1,4 +1,5 @@
 import { t, useLocale } from "../../../shared/i18n/git";
+import { t as appT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
 import { SplitButton, type SplitButtonAction } from "../../../shared/ui/SplitButton";
@@ -11,6 +12,7 @@ import {
   GitPullRequest,
   PenLine,
   RefreshCw,
+  Sparkles,
 } from "../../../shared/ui/icons";
 import { busyLabel } from "../model/gitBusyLabel";
 import type { GitDiffIndex, GitPr } from "../../../platform/tauri/fs";
@@ -45,6 +47,7 @@ export function GitCommitActions({
   onMenuOpenChange,
   onCommit,
   onToggleAmend,
+  onSummarize,
   onSync,
   onCreatePr,
   onViewPr,
@@ -72,6 +75,7 @@ export function GitCommitActions({
   onMenuOpenChange: (open: boolean) => void;
   onCommit: (push: boolean, createPr?: boolean) => void;
   onToggleAmend: () => void;
+  onSummarize?: () => void;
   onSync: () => void;
   onCreatePr: () => void;
   onViewPr: () => void;
@@ -260,6 +264,14 @@ export function GitCommitActions({
       onSelect: onToggleAmend,
     },
   );
+  if (onSummarize) {
+    actions.push({
+      id: "summarize",
+      label: appT("Summarize"),
+      icon: <Sparkles className="icon-sm" strokeWidth={1.5} />,
+      onSelect: onSummarize,
+    });
+  }
   if (showSync && primary !== "sync" && !directSync) {
     actions.push({
       id: "sync",

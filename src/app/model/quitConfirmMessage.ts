@@ -15,6 +15,7 @@ export type QuitConfirmPayload = {
   /** Desktop work plus the Host's; the only count an older desktop sends. */
   inFlight: number;
   desktopInFlight?: number;
+  desktopUnknown?: boolean;
   hostActivity?: QuitHostActivity;
 };
 
@@ -30,7 +31,7 @@ function hostWork(host: QuitHostActivity | undefined): number {
  */
 export function quitConfirmMessage(payload: QuitConfirmPayload): string {
   const host = payload.hostActivity;
-  if (!host || (hostWork(host) === 0 && !host.unknown)) {
+  if (!host || (hostWork(host) === 0 && !host.unknown && !payload.desktopUnknown)) {
     return quitWhileBusyMessage(payload.desktopInFlight ?? payload.inFlight);
   }
   const lines: string[] = [];
@@ -63,7 +64,7 @@ export function quitConfirmMessage(payload: QuitConfirmPayload): string {
         : t("{p0} other tasks on this computer are running.", { p0: other }),
     );
   }
-  if (host.unknown && hostWork(host) === 0)
+  if (payload.desktopUnknown || (host.unknown && hostWork(host) === 0))
     lines.push(t("Could not check what is running on this computer."));
   lines.push(t("Quitting stops them gracefully and keeps their history. Quit anyway?"));
   return lines.join("\n");

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.72]
+
+### Changed
+
+- The first Git file group now holds the filter and list/tree controls. Find Summarize in Commit options.
+- A single file toolbar button switches between preview and source, tree and raw JSON, or log and raw text.
+
+### Fixed
+
+- Updates and quits retry slow windows and count only confirmed running chats. If a window still does not respond, Bycoda asks before closing without claiming a chat will resume.
+
 ## [0.7.71]
 
 ### Added

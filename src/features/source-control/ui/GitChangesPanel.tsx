@@ -4,7 +4,7 @@ import { Text } from "../../../shared/ui/Text";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Popover } from "../../../shared/ui/Popover";
-import { FileSection, FileViewToggle } from "./FileSection";
+import { FileSection } from "./FileSection";
 export { FileSection } from "./FileSection";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { useOwnedTimeout } from "../../../shared/hooks/useOwnedTimeout";
@@ -29,11 +29,8 @@ import {
   PanelLeft,
   PanelRight,
   RefreshCw,
-  Sparkles,
-  Square,
   Undo2,
 } from "../../../shared/ui/icons";
-import { Spinner } from "../../../shared/ui/Spinner";
 import {
   Suspense,
   lazy,
@@ -954,7 +951,6 @@ function ChangedFiles({
     message,
     setMessage,
     generating,
-    previewing,
     generationResult,
     dismissGenerationResult,
     useGeneratedMessage,
@@ -1524,13 +1520,6 @@ function ChangedFiles({
     !hasSecondaryAction &&
     !busy;
   const showActionBar = !!index && index.repository !== false && !compactClean;
-  const fileTools =
-    fill && (staged.length > 0 || unstaged.length > 0) ? (
-      <div className={styles.actionSlots}>
-        {fileFilter}
-        <FileViewToggle view={view} onToggle={toggleView} />
-      </div>
-    ) : null;
   const canPreview = canGenerate && conflicts.length === 0 && !generating;
   const preview = () => void generate("preview");
   // When an idle clean branch leads with Publish/Push/Create PR, hide the empty commit textarea
@@ -1585,7 +1574,6 @@ function ChangedFiles({
                   onChange={setCommitGenerationChoice}
                   canGenerate={canGenerate}
                   generating={generating}
-                  previewing={fill && previewing}
                   generate={() => void generate()}
                   cancel={cancelGenerate}
                 />
@@ -1617,6 +1605,7 @@ function ChangedFiles({
             onMenuOpenChange={setMenuOpen}
             onCommit={(push, createPr) => void commit(push, createPr)}
             onToggleAmend={() => void toggleAmend()}
+            onSummarize={fill && canPreview ? preview : undefined}
             onSync={() => void sync()}
             onCreatePr={() => void createPr()}
             onViewPr={() => {
@@ -1701,36 +1690,8 @@ function ChangedFiles({
             onUse={useGeneratedMessage}
             onDismiss={dismissGenerationResult}
             disabled={!canEditMessage}
-            tools={fileTools}
             onRetry={canPreview ? preview : undefined}
           />
-        ) : fileTools || (fill && previewing) ? (
-          <div className="flex min-w-0 items-center gap-1 px-1.5">
-            {previewing || canPreview ? (
-              <Button
-                data-git-summary=""
-                variant="ghost"
-                size="xs"
-                aria-busy={previewing}
-                aria-label={previewing ? t("Stop commit message generation") : undefined}
-                startIcon={
-                  previewing ? <Spinner /> : <Sparkles className="icon-sm" strokeWidth={1.5} />
-                }
-                endIcon={
-                  previewing ? <Square className="icon-xs" fill="currentColor" /> : undefined
-                }
-                tooltip={
-                  previewing
-                    ? t("Stop commit message generation")
-                    : `${t("Generate commit message")} · ${hasStaged ? appT("Staged") : appT("Unstaged")}`
-                }
-                onClick={previewing ? cancelGenerate : preview}
-              >
-                {previewing ? appT("Generating…") : appT("Summarize")}
-              </Button>
-            ) : null}
-            {fileTools}
-          </div>
         ) : null}
         {files.length === 0 &&
         conflicts.length === 0 &&
@@ -1822,14 +1783,14 @@ function ChangedFiles({
                 countLabel={
                   deferredFileQuery ? `${visibleStaged.length} / ${staged.length}` : undefined
                 }
-                headerExtra={fill ? undefined : fileFilter}
+                headerExtra={fileFilter}
                 open={stagedExpanded}
                 onToggle={() => {
                   stagedOpen = !stagedExpanded;
                   setStagedExpanded(stagedOpen);
                 }}
                 view={view}
-                onToggleView={fill ? undefined : toggleView}
+                onToggleView={toggleView}
                 headerActions={[
                   {
                     get title() {
@@ -1872,14 +1833,14 @@ function ChangedFiles({
                 countLabel={
                   deferredFileQuery ? `${visibleUnstaged.length} / ${unstaged.length}` : undefined
                 }
-                headerExtra={!fill && staged.length === 0 ? fileFilter : undefined}
+                headerExtra={staged.length === 0 ? fileFilter : undefined}
                 open={changesExpanded}
                 onToggle={() => {
                   changesOpen = !changesExpanded;
                   setChangesExpanded(changesOpen);
                 }}
                 view={view}
-                onToggleView={fill ? undefined : toggleView}
+                onToggleView={staged.length === 0 ? toggleView : undefined}
                 headerActions={[
                   {
                     get title() {

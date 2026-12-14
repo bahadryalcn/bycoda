@@ -60,6 +60,34 @@ it("remembers review and normal view modes independently with their own defaults
   }
 });
 
+it.each(["Tree", "Log"])("offers one button for %s and Raw", async (preview) => {
+  const { MarkdownModeToggle } = await import("./MarkdownModeToggle");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const render = (mode: MarkdownViewMode) =>
+    root.render(
+      createElement(MarkdownModeToggle, {
+        mode,
+        labels: { group: "File view", preview, source: "Raw" },
+        onChange: render,
+      }),
+    );
+  try {
+    await act(async () => render("source"));
+    expect(container.querySelectorAll("button")).toHaveLength(1);
+    const toggle = container.querySelector("button")!;
+    expect(toggle.getAttribute("aria-label")).toBe(preview);
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-label")).toBe("Raw");
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-label")).toBe(preview);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps the inactive pane mounted but inert and non-painting despite descendant overrides", async () => {
   const { MarkdownViewShell } = await import("./MarkdownModeToggle");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

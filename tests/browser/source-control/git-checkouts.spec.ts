@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { themeByWidth } from "../support/uiLayoutAssertions";
 
 for (const width of [800, 1280]) {
-  test(`summary toolbar stays usable through loading, failure and preview at ${width}`, async ({
+  test(`commit summary stays usable through loading, failure and preview at ${width}`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 760 });
@@ -15,7 +15,7 @@ for (const width of [800, 1280]) {
       );
     });
     const paneWidth = width === 800 ? 244 : 550;
-    const summary = page.locator("[data-git-summary]");
+    const options = page.getByRole("button", { name: "Commit options" });
     const draft = page.getByRole("textbox", { name: "Commit message" });
     const capture = async (state: string) => {
       await page.mouse.move(width - 1, 700);
@@ -44,10 +44,14 @@ for (const width of [800, 1280]) {
         Math.abs((await page.locator("header").first().boundingBox())!.width - paneWidth),
       ).toBeLessThanOrEqual(1);
       await draft.fill("My draft");
-      await expect(summary).toBeVisible();
+      await expect(options).toBeVisible();
+      await expect(page.getByText("Summarize", { exact: true })).toHaveCount(0);
       if (!fail) await capture("idle");
-      await summary.click();
-      await expect(summary).toHaveAttribute("aria-busy", "true");
+      await options.click();
+      await page.getByRole("menuitem", { name: "Summarize" }).click();
+      await expect(
+        page.getByRole("button", { name: "Stop commit message generation" }),
+      ).toHaveAttribute("aria-busy", "true");
       await expect(
         page.getByRole("button", { name: "Stop commit message generation" }),
       ).toHaveCount(1);
@@ -78,7 +82,7 @@ for (const width of [800, 1280]) {
         await capture("ready");
         await page.getByRole("button", { name: "Dismiss notice" }).click();
       }
-      await expect(summary).toBeVisible();
+      await expect(options).toBeVisible();
       await expect(draft).toHaveValue("My draft");
     }
   });
@@ -315,9 +319,8 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     const open = page.getByRole("button", { name: "Open All Changes", exact: true });
     await expect(open).toBeVisible();
     const actions = open.locator("..");
-    const toolbar = page.locator("[data-git-summary]").locator("..");
-    await expect(toolbar.getByRole("button", { name: "Filter changed files" })).toBeVisible();
-    await expect(toolbar.getByRole("button", { name: /View as (List|Tree)/ })).toBeVisible();
+    await expect(actions.getByRole("button", { name: "Filter changed files" })).toBeVisible();
+    await expect(actions.getByRole("button", { name: /View as (List|Tree)/ })).toBeVisible();
     await expect(actions.getByRole("button", { name: "Discard All Changes" })).toBeVisible();
     await expect(actions.getByRole("button", { name: "Stage all changes" })).toBeVisible();
     await expect(actions.getByRole("button", { name: "More actions" })).toHaveCount(0);

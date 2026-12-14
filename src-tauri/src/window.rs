@@ -25,8 +25,7 @@ const QUIT_CONFIRM: &str = "quit_confirm";
 const QUIT_COMMIT: &str = "quit_commit";
 const QUIT_ABORTED: &str = "quit_aborted";
 
-/// A wedged webview must not strand the app. Missing the poll deadline is safe
-/// because silence counts as busy, so it can be short.
+/// Retry slow webviews once before asking about unverified work.
 const POLL_TIMEOUT: Duration = Duration::from_secs(2);
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Confirming waits on a person, so this is a backstop rather than a deadline:
@@ -105,6 +104,7 @@ struct QuitConfirm {
     id: u32,
     in_flight: u32,
     desktop_in_flight: u32,
+    desktop_unknown: bool,
     host_activity: crate::host_lifecycle::Activity,
 }
 
@@ -636,6 +636,7 @@ pub fn destroy_window(window: WebviewWindow) -> Result<(), String> {
 
 pub fn is_workspace_window(label: &str) -> bool {
     label != QUICK_COMPOSER_LABEL
+        && !label.starts_with("permission-helper-")
         && label != QUICK_COMPOSER_GIT_LABEL
         && !crate::voice_overlay::is_voice_overlay(label)
         && !crate::desktop_control_window::is_indicator(label)
@@ -774,10 +775,9 @@ fn record_reply(slot: &mut Option<QuitRun>, id: u32, label: &str, in_flight: u32
     let Some(run) = slot.as_mut() else {
         return Next::Wait;
     };
-    if run.id != id || run.stage != Stage::Polling {
+    if run.id != id || run.stage != Stage::Polling || !run.pending.remove(label) {
         return Next::Wait;
     }
-    run.pending.remove(label);
     run.replied.insert(label.to_string());
     run.in_flight += in_flight;
     if run.pending.is_empty() {
@@ -787,19 +787,18 @@ fn record_reply(slot: &mut Option<QuitRun>, id: u32, label: &str, in_flight: u32
     }
 }
 
-/// Silence counts as busy. A window that never answered may well have a turn
-/// running, and guessing idle is what killed agents in the first place.
+/// Silence requires confirmation but cannot establish a chat count.
 ///
 /// Closes once: a final reply and the poll timeout can land together, and
 /// asking twice would send a second dialog that cancels the first.
-fn close_poll(slot: &mut Option<QuitRun>, id: u32) -> Option<u32> {
+fn close_poll(slot: &mut Option<QuitRun>, id: u32) -> Option<(u32, bool)> {
     let run = slot
         .as_mut()
         .filter(|run| run.id == id && run.stage == Stage::Polling)?;
-    run.in_flight += run.pending.len() as u32;
+    let unknown = !run.pending.is_empty();
     run.pending.clear();
     run.stage = Stage::Confirming;
-    Some(run.in_flight)
+    Some((run.in_flight, unknown))
 }
 
 fn open_commit(slot: &mut Option<QuitRun>, id: u32, labels: Vec<String>) -> bool {
@@ -1027,7 +1026,7 @@ pub fn forget_quit_window(app: &AppHandle, label: &str) {
 }
 
 fn start_confirm(app: &AppHandle, id: u32) {
-    let Some(in_flight) = close_poll(
+    let Some((in_flight, desktop_unknown)) = close_poll(
         &mut QUIT_RUN.lock().unwrap_or_else(|error| error.into_inner()),
         id,
     ) else {
@@ -1036,7 +1035,7 @@ fn start_confirm(app: &AppHandle, id: u32) {
     let app = app.clone();
     std::thread::spawn(move || {
         let host_activity = crate::host_lifecycle::quit_activity();
-        present_quit_confirmation(&app, id, in_flight, host_activity);
+        present_quit_confirmation(&app, id, in_flight, desktop_unknown, host_activity);
     });
 }
 
@@ -1044,6 +1043,7 @@ fn present_quit_confirmation(
     app: &AppHandle,
     id: u32,
     in_flight: u32,
+    desktop_unknown: bool,
     host_activity: crate::host_lifecycle::Activity,
 ) {
     #[cfg(windows)]
@@ -1051,7 +1051,7 @@ fn present_quit_confirmation(
         clear_run(id);
         return;
     }
-    if in_flight == 0 && host_activity.count() == 0 && !host_activity.unknown {
+    if in_flight == 0 && !desktop_unknown && host_activity.count() == 0 && !host_activity.unknown {
         start_commit(app, id);
         return;
     }
@@ -1088,6 +1088,7 @@ fn present_quit_confirmation(
     let payload = QuitConfirm {
         id,
         desktop_in_flight: in_flight,
+        desktop_unknown,
         // Existing clients only know this total. S4 can show the Host subtotal
         // separately using hostActivity.
         in_flight: in_flight
@@ -1255,7 +1256,14 @@ fn watch_stage(app: &AppHandle, id: u32, stage: Stage, wait: Duration) {
             return;
         }
         match stage {
-            Stage::Polling => start_confirm(&app, id),
+            Stage::Polling => {
+                // A webview may have been starting when the first poll went out.
+                // Only the first reply from each participant is accepted.
+                // ast-grep-ignore: rust-emit-broadcast -- retry the workspace quit poll
+                let _ = app.emit(QUIT_POLL, id);
+                std::thread::sleep(POLL_TIMEOUT);
+                start_confirm(&app, id);
+            }
             Stage::Committing => confirm_quit(app),
             Stage::Confirming => clear_run(id),
             Stage::Exiting => {}
@@ -1631,15 +1639,31 @@ mod tests {
         let mut slot = polling(&["main", "window-2"]);
         assert_eq!(record_reply(&mut slot, 1, "main", 0), Next::Wait);
         assert_eq!(record_reply(&mut slot, 1, "window-2", 2), Next::Confirm);
-        assert_eq!(close_poll(&mut slot, 1), Some(2));
+        assert_eq!(close_poll(&mut slot, 1), Some((2, false)));
     }
 
     #[test]
-    fn a_window_that_never_answers_counts_as_busy() {
+    fn a_silent_window_does_not_invent_a_running_chat() {
         let mut slot = polling(&["main", "window-2"]);
         record_reply(&mut slot, 1, "main", 0);
         // The poll timed out with window-2 still owing an answer.
-        assert_eq!(close_poll(&mut slot, 1), Some(1));
+        assert_eq!(close_poll(&mut slot, 1), Some((0, true)));
+    }
+
+    #[test]
+    fn repeated_and_unrequested_replies_do_not_add_chats() {
+        let mut slot = polling(&["main", "window-2"]);
+        record_reply(&mut slot, 1, "main", 0);
+        record_reply(&mut slot, 1, "main", 1);
+        record_reply(&mut slot, 1, "other", 1);
+        record_reply(&mut slot, 1, "window-2", 0);
+        assert_eq!(close_poll(&mut slot, 1), Some((0, false)));
+    }
+
+    #[test]
+    fn permission_helpers_do_not_participate_in_quit_polls() {
+        assert!(!super::is_workspace_window("permission-helper-7"));
+        assert!(super::is_workspace_window("window-2"));
     }
 
     #[test]
@@ -1679,7 +1703,7 @@ mod tests {
     fn a_final_reply_and_the_timeout_cannot_both_close_the_poll() {
         let mut slot = polling(&["main"]);
         record_reply(&mut slot, 1, "main", 1);
-        assert_eq!(close_poll(&mut slot, 1), Some(1));
+        assert_eq!(close_poll(&mut slot, 1), Some((1, false)));
         assert_eq!(close_poll(&mut slot, 1), None);
     }
 

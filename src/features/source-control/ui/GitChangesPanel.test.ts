@@ -428,7 +428,7 @@ describe("GitChangesPanel branch switching", () => {
 });
 
 describe("GitChangesPanel commit message generation", () => {
-  it("keeps a single stop control at the summary button and ignores a cancelled result", async () => {
+  it("keeps a single stop control in the commit field and ignores a cancelled summary", async () => {
     vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [changedFile("theme.css")] }));
     let finish!: (message: string) => void;
     vi.mocked(generateCommitMessage).mockImplementationOnce(
@@ -439,18 +439,20 @@ describe("GitChangesPanel commit message generation", () => {
     );
     await renderPanel("/summary-cancel");
     await fillCommitMessage("Keep me");
-    const summary = container.querySelector<HTMLButtonElement>("[data-git-summary]")!;
-    await act(async () => summary.click());
-    expect(summary.isConnected).toBe(true);
-    expect(summary.getAttribute("aria-busy")).toBe("true");
+    expect(container.querySelector("[data-git-summary]")).toBeNull();
+    await chooseCommitOption("Summarize");
+    const stop = container.querySelector<HTMLButtonElement>(
+      '[aria-label="Stop commit message generation"]',
+    )!;
+    expect(stop.getAttribute("aria-busy")).toBe("true");
     expect(
       container.querySelectorAll('[aria-label="Stop commit message generation"]'),
     ).toHaveLength(1);
-    await act(async () => summary.click());
+    await act(async () => stop.click());
     await act(async () => finish("Late result"));
     expect(container.textContent).not.toContain("Late result");
     expect(container.querySelector("textarea")?.value).toBe("Keep me");
-    expect(container.querySelector("[data-git-summary]")?.textContent).toContain("Summarize");
+    expect(container.querySelector('[aria-label="Generate commit message"]')).not.toBeNull();
   });
   it("retries an empty summary in place and preserves the exact suggested draft", async () => {
     vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [changedFile("theme.css")] }));
@@ -458,9 +460,7 @@ describe("GitChangesPanel commit message generation", () => {
     vi.mocked(generateCommitMessage).mockResolvedValueOnce(" ").mockResolvedValueOnce(message);
     await renderPanel("/summary-retry");
     await fillCommitMessage("Original");
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("[data-git-summary]")!.click(),
-    );
+    await chooseCommitOption("Summarize");
     const list = container.querySelector("[data-git-file-list]")!;
     expect(list.textContent).toContain("Couldn’t generate commit message");
     await act(async () =>
@@ -484,9 +484,7 @@ describe("GitChangesPanel commit message generation", () => {
     vi.mocked(generateCommitMessage).mockResolvedValue("Shorten the idle timeout");
     await renderPanel("/summary-preview");
     await fillCommitMessage("My draft");
-    const summary = container.querySelector<HTMLButtonElement>("[data-git-summary]");
-    expect(summary).not.toBeNull();
-    await act(async () => summary!.click());
+    await chooseCommitOption("Summarize");
     expect(container.textContent).toContain("Shorten the idle timeout");
     expect(container.querySelector("textarea")?.value).toBe("My draft");
     await act(async () =>
@@ -509,9 +507,7 @@ describe("GitChangesPanel commit message generation", () => {
           }),
       );
       await renderPanel("/summary-working-tree-" + phase);
-      await act(async () =>
-        container.querySelector<HTMLButtonElement>("[data-git-summary]")!.click(),
-      );
+      await chooseCommitOption("Summarize");
       if (phase === "ready") await act(async () => finish("Adjust spacing"));
       vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [{ ...file, additions: 4 }] }));
       await act(async () =>

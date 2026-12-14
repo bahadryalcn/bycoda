@@ -8,7 +8,7 @@ test("Ctrl+S distinguishes a saved source from a failed format without claiming 
   page,
 }, info) => {
   await page.goto("/tests/browser/files/file-save.html?format-error");
-  await page.getByRole("tab", { name: "Source", exact: true }).click();
+  await page.getByRole("button", { name: "Source", exact: true }).click();
   const editor = page.locator(".cm-content:visible");
   await editor.click();
   await page.keyboard.press("Control+End");
@@ -60,7 +60,7 @@ test("native draft save reporting never marks edits made during an older disk wr
   page,
 }) => {
   await page.goto("/tests/browser/files/file-save.html?native-draft&hold-write");
-  await page.getByRole("tab", { name: "Source", exact: true }).click();
+  await page.getByRole("button", { name: "Source", exact: true }).click();
   const editor = page.locator(".cm-content:visible");
   await editor.click();
   await page.keyboard.press("Control+End");
@@ -126,7 +126,7 @@ test("native draft fixture retains actual source edits and retries storage witho
 }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/files/file-save.html?native-draft&draft-error");
-  await page.getByRole("tab", { name: "Source", exact: true }).click();
+  await page.getByRole("button", { name: "Source", exact: true }).click();
   const editor = page.locator(".cm-content:visible");
   await editor.click();
   await page.keyboard.press("Control+End");
@@ -222,7 +222,7 @@ test("same-name file tabs keep independent drafts and expose their full path fro
   await page.setViewportSize({ width: 390, height: 700 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/files/file-save.html?same-name");
-  await page.getByRole("tab", { name: "Source", exact: true }).click();
+  await page.getByRole("button", { name: "Source", exact: true }).click();
   // Both tabs are named notes.md; the fixture opens /fixture/notes.md before /fixture/archive/notes.md.
   const first = page.getByRole("tab", { name: /^notes\.md/ }).nth(0);
   const second = page.getByRole("tab", { name: /^notes\.md/ }).nth(1);
@@ -238,7 +238,7 @@ test("same-name file tabs keep independent drafts and expose their full path fro
   await expect(page.getByRole("tooltip")).toContainText("/fixture/archive/notes.md");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("tooltip")).toHaveCount(0);
-  await page.getByRole("tab", { name: "Source", exact: true }).click();
+  await page.getByRole("button", { name: "Source", exact: true }).click();
   await expect(editor).toContainText("Archived text");
   await editor.click();
   await page.keyboard.press("Control+End");
@@ -275,7 +275,7 @@ for (const light of [false, true]) {
   }, info) => {
     await page.setViewportSize({ width: 320, height: 700 });
     await page.goto(`/tests/browser/files/file-save.html?save-error${light ? "&light" : ""}`);
-    await page.getByRole("tab", { name: "Source", exact: true }).click();
+    await page.getByRole("button", { name: "Source", exact: true }).click();
     const editor = page.locator(".cm-content");
     await editor.click();
     await page.keyboard.press("Control+End");
@@ -331,8 +331,8 @@ test("save works from editor, Explorer and preview without taking over chat", as
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/tests/browser/files/file-save.html");
   const save = page.getByRole("button", { name: "Save", exact: true });
-  const source = page.getByRole("tab", { name: "Source", exact: true });
-  const preview = page.getByRole("tab", { name: "Preview", exact: true });
+  const source = page.getByRole("button", { name: "Source", exact: true });
+  const preview = page.getByRole("button", { name: "Preview", exact: true });
   await source.click();
   const editor = page.locator(".cm-content");
   await editor.click();
@@ -370,7 +370,7 @@ test("save works from editor, Explorer and preview without taking over chat", as
   await save.click();
   await expect(writes).toContainText("3: ");
   await expect(saveStatus(page)).toContainText("Saved");
-  await preview.focus();
+  await source.focus();
   await page.keyboard.press("Control+s");
   await expect(writes).toContainText("4: ");
 

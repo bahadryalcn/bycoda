@@ -210,7 +210,6 @@ export function useCommitDraft({
     message,
     setMessage,
     generating: !!generating,
-    previewing: generating === "preview",
     generationResult,
     dismissGenerationResult,
     useGeneratedMessage,

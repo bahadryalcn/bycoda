@@ -76,13 +76,11 @@ export function GitCommitGenerationActions({
   onChange,
   canGenerate,
   generating,
-  previewing,
   generate,
   cancel,
 }: CommitGenerationSettings & {
   canGenerate: boolean;
   generating: boolean;
-  previewing?: boolean;
   generate: () => void;
   cancel: () => void;
 }) {
@@ -104,26 +102,24 @@ export function GitCommitGenerationActions({
   return (
     <>
       <ButtonGroup aria-label={t("Commit message")} surface="transparent">
-        {!previewing ? (
-          <Button
-            variant="ghost"
-            size="xs"
-            motion="none"
-            iconOnly
-            label={generating ? t("Stop commit message generation") : t("Generate commit message")}
-            aria-busy={generating || undefined}
-            tooltip={generating ? t("Stop commit message generation") : undefined}
-            disabled={!generating && !canGenerate}
-            disabledReason={
-              !generating && !canGenerate
-                ? t("Change a file first, then generate a commit message.")
-                : undefined
-            }
-            onClick={generating ? cancel : generate}
-          >
-            {generating ? <Spinner /> : <WandSparkles className="icon-sm" strokeWidth={1.5} />}
-          </Button>
-        ) : null}
+        <Button
+          variant="ghost"
+          size="xs"
+          motion="none"
+          iconOnly
+          label={generating ? t("Stop commit message generation") : t("Generate commit message")}
+          aria-busy={generating || undefined}
+          tooltip={generating ? t("Stop commit message generation") : undefined}
+          disabled={!generating && !canGenerate}
+          disabledReason={
+            !generating && !canGenerate
+              ? t("Change a file first, then generate a commit message.")
+              : undefined
+          }
+          onClick={generating ? cancel : generate}
+        >
+          {generating ? <Spinner /> : <WandSparkles className="icon-sm" strokeWidth={1.5} />}
+        </Button>
         <Button
           ref={anchor}
           variant="ghost"

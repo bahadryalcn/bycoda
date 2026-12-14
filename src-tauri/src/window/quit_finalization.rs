@@ -179,7 +179,7 @@ fn start_run(app: &AppHandle, finish: Finish) {
     store_finish(finish);
     // One webview tearing down fails the whole emit, and exiting on that would
     // kill every other window's work without asking. Let the poll time out
-    // instead: silence counts as busy, so the user is still asked.
+    // instead: an unanswered poll still requires confirmation.
     // ast-grep-ignore: rust-emit-broadcast -- the quit poll must reach every workspace window
     let _ = app.emit(QUIT_POLL, id);
     watch_stage(app, id, Stage::Polling, POLL_TIMEOUT);

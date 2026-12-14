@@ -6,7 +6,7 @@ import { LoadingText } from "../../../shared/ui/LoadingText";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { X } from "../../../shared/ui/icons";
 import type { CommitGenerationResult } from "../model/gitPanelState";
@@ -27,30 +27,23 @@ export function GitCommitGenerationNotice({
   onUse,
   onDismiss,
   disabled,
-  tools,
   onRetry,
 }: {
   result: CommitGenerationResult;
   onUse: () => void;
   onDismiss: () => void;
   disabled?: boolean;
-  tools?: ReactNode;
   onRetry?: () => void;
 }) {
   useLocale();
   if (result.error) {
     return (
-      <div className="flex min-w-0 items-center gap-1 pe-1.5">
-        <div className="min-w-0 flex-1">
-          <GitFeedback
-            title={t("Couldn’t generate commit message")}
-            detail={result.error}
-            onRetry={onRetry}
-            onDismiss={onDismiss}
-          />
-        </div>
-        {tools}
-      </div>
+      <GitFeedback
+        title={t("Couldn’t generate commit message")}
+        detail={result.error}
+        onRetry={onRetry}
+        onDismiss={onDismiss}
+      />
     );
   }
   // Format only the preview. Applying it keeps the original commit message intact.
@@ -97,20 +90,15 @@ export function GitCommitGenerationNotice({
           {body.join("\n")}
         </Text>
       ) : null}
-      {result.suggestion || tools ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          {result.suggestion && (
-            <Button
-              size="xs"
-              onClick={onUse}
-              disabled={disabled}
-              disabledReason={disabled ? t("Wait for the current operation to finish") : undefined}
-            >
-              {t("Use AI message")}
-            </Button>
-          )}
-          {tools}
-        </div>
+      {result.suggestion ? (
+        <Button
+          size="xs"
+          onClick={onUse}
+          disabled={disabled}
+          disabledReason={disabled ? t("Wait for the current operation to finish") : undefined}
+        >
+          {t("Use AI message")}
+        </Button>
       ) : null}
     </div>
   );

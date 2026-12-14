@@ -3,6 +3,22 @@ import { quitConfirmMessage } from "./quitConfirmMessage";
 
 const none = { sessions: 0, shells: 0, automations: 0 };
 
+it("warns about an unanswered window without promising to resume a fictitious chat", () => {
+  const payload = {
+    id: 1,
+    inFlight: 0,
+    desktopInFlight: 0,
+    desktopUnknown: true,
+    hostActivity: none,
+  };
+  const message = quitConfirmMessage(payload);
+  expect(message).toContain("Could not check what is running");
+  expect(message).not.toMatch(/chat|resume/);
+  const mixed = quitConfirmMessage({ ...payload, inFlight: 1, desktopInFlight: 1 });
+  expect(mixed).toContain("1 chat is still running");
+  expect(mixed).toContain("Could not check what is running");
+});
+
 it("keeps the chat message when the Host has no work", () => {
   expect(quitConfirmMessage({ id: 1, inFlight: 2 })).toContain("2 chats are still running");
   expect(

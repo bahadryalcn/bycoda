@@ -103,19 +103,21 @@ describe("file pane source navigation", () => {
   it("opens chat Markdown in preview and remembers the last selected mode on reopen", async () => {
     const path = "/repo/chat-guide.md";
     await render(path, 2, false, true, true);
-    const tab = (name: string) =>
-      container.querySelector<HTMLButtonElement>(`[role="tab"][aria-label="${name}"]`)!;
-    expect(tab("Preview").getAttribute("aria-selected")).toBe("true");
-    await act(async () => tab("Source").click());
+    const toggle = (name: string) =>
+      container.querySelector<HTMLButtonElement>(
+        `.markdown-view-actions button[aria-label="${name}"]`,
+      );
+    expect(toggle("Preview")).toBeNull();
+    await act(async () => toggle("Source")!.click());
     await render(path, 2, false, true, true);
-    expect(tab("Source").getAttribute("aria-selected")).toBe("true");
+    expect(toggle("Source")).toBeNull();
     const view = EditorView.findFromDOM(container.querySelector<HTMLElement>(".cm-editor")!)!;
     await act(async () => vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)));
-    await act(async () => tab("Preview").click());
+    await act(async () => toggle("Preview")!.click());
     await render(path, 3, false, true, true);
-    expect(tab("Preview").getAttribute("aria-selected")).toBe("true");
+    expect(toggle("Source")).not.toBeNull();
     await render(path, 1, false, false);
-    expect(tab("Preview").getAttribute("aria-selected")).toBe("true");
+    expect(toggle("Source")).not.toBeNull();
   });
 
   async function reload(path: string, view: EditorView, content: string) {
@@ -136,17 +138,12 @@ describe("file pane source navigation", () => {
   it("shows Markdown source and navigates to its referenced line", async () => {
     const view = await render("/repo/navigation.md", 2);
     await act(async () => vi.waitFor(() => expect(view.state.selection.main.head).toBe(12)));
-    expect(
-      container
-        .querySelector('[aria-label="Markdown view"] [role="tab"][aria-selected="true"]')
-        ?.getAttribute("aria-label"),
-    ).toBe("Source");
     expect(view.state.doc.toString()).toBe("first line\nsecond line\nthird line");
-    const preview = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
-      (tab) => tab.getAttribute("aria-label") === "Preview",
+    const preview = container.querySelector<HTMLButtonElement>(
+      '.markdown-view-actions button[aria-label="Preview"]',
     )!;
     await act(async () => preview.click());
-    expect(preview.getAttribute("aria-selected")).toBe("true");
+    expect(preview.getAttribute("aria-label")).toBe("Source");
   });
 
   it("clamps a stale source location to the last line instead of waiting forever", async () => {

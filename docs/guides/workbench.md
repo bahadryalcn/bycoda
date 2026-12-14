@@ -668,7 +668,9 @@ The tray tooltip shows **Working**, **Failed**, and **Needs input** counts.
 Automatic retries count as working.
 Right-click and choose **Hidden windows** to open or close a specific one.
 Use **File > Quit** or **Quit Bycoda** in the tray to close the whole app,
-including hidden windows.
+including hidden windows. When quitting or installing an update, Bycoda checks
+each window twice if needed. If a window still does not respond, Bycoda asks
+before closing and leaves that window out of the running chat count.
 
 When the WebView2 browser process exits on Windows, Bycoda tries to restore the
 interface in the existing windows. Local Host, terminal, and agent processes
