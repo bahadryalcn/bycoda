@@ -488,15 +488,18 @@ test("switches are independent, keyboard accessible and never open the microphon
   await companion.click();
   await expect(companion).toBeChecked();
   await expect(dictation).toBeChecked();
+  const recordTests = page.getByRole("button", { name: "Record test", exact: true });
+  await expect(recordTests).toHaveCount(2);
   await dictation.click();
   await expect(dictation).not.toBeChecked();
   await expect(companion).toBeChecked();
   await expect(page.getByRole("button", { name: "Dictate", exact: true })).toHaveCount(0);
   await companion.click();
   await expect(companion).not.toBeChecked();
-  // The Microphone row stays available with both features off; showing it never opens
-  // the microphone.
-  await expect(page.getByRole("button", { name: "Record test", exact: true })).toHaveCount(2);
+  // Only dictation keeps its microphone test when the assistant is off.
+  await expect(recordTests).toHaveCount(1);
+  await expect(page.locator('[data-setting-id="voice-microphone-input"]')).toHaveCount(1);
+  await expect(page.locator('[data-setting-id="voice-wake"]')).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).fixtureDictation.microphoneRequests)).toBe(0);
   await expect(page.getByRole("textbox", { name: "Message draft" })).toHaveValue(
     "Unsent draft remains here.",
