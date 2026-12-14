@@ -48,6 +48,7 @@ const data = new Map<string, string>();
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   data.clear();
+  data.set("bycoda.quickComposerEnabled", "1");
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => data.set(key, value),
@@ -401,7 +402,7 @@ it("records a global shortcut, persists it, and restores the default", async () 
       .click(),
   );
   expect(data.get("bycoda.quickComposerShortcut")).toBe("Command+Shift+Space");
-  expect(input.querySelector("[data-shortcut-display]")!.textContent).toBe("⌘⇧Space");
+  expect(input.querySelector("[data-shortcut-display]")!.textContent).toBe("Disabled");
 });
 
 it("keeps the previous shortcut when native registration fails", async () => {
@@ -518,25 +519,17 @@ it("reserves its live custom chord so no other command can claim it", async () =
   ).toThrow("Already used by Quick Composer");
 });
 
-it("re-enables and re-registers the default when a disabled row is reset", async () => {
+it("starts disabled without a saved preference", async () => {
+  data.clear();
+  await render();
+  expect(container.querySelector("[data-shortcut-display]")!.textContent).toBe("Disabled");
+});
+
+it("unregisters the shortcut when reset to its disabled default", async () => {
   await render();
   const input = container.querySelector<HTMLButtonElement>(
     '[aria-label="Change Quick composer shortcut"]',
   )!;
-
-  await act(async () => input.click());
-  await act(async () =>
-    document.body.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        code: "Backspace",
-        key: "Backspace",
-        bubbles: true,
-        cancelable: true,
-      }),
-    ),
-  );
-  expect(input.querySelector("[data-shortcut-display]")!.textContent).toBe("Disabled");
-  expect(data.get("bycoda.quickComposerEnabled")).toBe("0");
 
   await act(async () =>
     container
@@ -544,11 +537,11 @@ it("re-enables and re-registers the default when a disabled row is reset", async
       .click(),
   );
   expect(invoke).toHaveBeenCalledWith("quick_composer_set_enabled", {
-    enabled: true,
+    enabled: false,
     shortcut: "Command+Shift+Space",
   });
-  expect(data.get("bycoda.quickComposerEnabled")).toBe("1");
-  expect(input.querySelector("[data-shortcut-display]")!.textContent).toBe("⌘⇧Space");
+  expect(data.get("bycoda.quickComposerEnabled")).toBe("0");
+  expect(input.querySelector("[data-shortcut-display]")!.textContent).toBe("Disabled");
 });
 
 it("refuses an Alt-only global shortcut without registering it", async () => {

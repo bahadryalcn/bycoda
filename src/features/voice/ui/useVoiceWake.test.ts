@@ -107,6 +107,7 @@ it("listens with a visible indicator and stops while a conversation is live", as
 });
 
 it.each([
+  ["computer idle", () => (mocks.presence = "idle"), undefined],
   ["locked or away", () => (mocks.presence = "away"), undefined],
   ["unknown", () => (mocks.presence = "unknown"), undefined],
   ["manual Do not disturb", () => undefined, "dnd"],
@@ -117,14 +118,20 @@ it.each([
   expect(mocks.open).not.toHaveBeenCalled();
 });
 
-it("stops when the desktop locks", async () => {
-  await render();
-  await vi.waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(1));
-  mocks.presence = "away";
-  await render();
-  expect(mocks.close).toHaveBeenCalledTimes(1);
-  expect(seen.indicator).toBeNull();
-});
+it.each(["away", "idle"])(
+  "releases the microphone while %s and resumes on activity",
+  async (presence) => {
+    await render();
+    await vi.waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(1));
+    mocks.presence = presence;
+    await render();
+    expect(mocks.close).toHaveBeenCalledTimes(1);
+    expect(seen.indicator).toBeNull();
+    mocks.presence = "active";
+    await render();
+    await vi.waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(2));
+  },
+);
 
 it("shows the voice pack notice without opening the microphone when recognition is missing", async () => {
   mocks.inspect.mockResolvedValue({ missing: ["faster-whisper"], ready: false });

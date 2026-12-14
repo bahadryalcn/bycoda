@@ -416,6 +416,39 @@ async function renderKeyBox(props: Partial<Parameters<typeof DictationButton>[0]
   return { ...rendered, target: () => target, editor, ref, onSendOnRelease, say };
 }
 
+it.each(["hold", "tap"] as const)(
+  "sends a %s recording only on an opted-in second shortcut press",
+  async (dictationMode) => {
+    saveVoiceSettings({ ...loadVoiceSettings(), dictationMode, dictationSendOnSecondPress: true });
+    const { target, editor, onSendOnRelease, say } = await renderKeyBox();
+    try {
+      await act(async () => target().start({ background: false }));
+      await act(async () => mock.callbacks.state("listening"));
+      await say("hello");
+      await act(async () => activity.activeDictations()[0].stopFromShortcut?.());
+      expect(onSendOnRelease).toHaveBeenCalledOnce();
+      expect(mock.finishForSend).toHaveBeenCalledOnce();
+    } finally {
+      editor.remove();
+    }
+  },
+);
+
+it("keeps a microphone-button recording in the draft even with second-press sending enabled", async () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationSendOnSecondPress: true });
+  const { button, editor, onSendOnRelease, say } = await renderKeyBox();
+  try {
+    await act(async () => button()!.click());
+    await act(async () => mock.callbacks.state("listening"));
+    await say("draft");
+    await act(async () => activity.activeDictations()[0].stopFromShortcut?.());
+    expect(onSendOnRelease).not.toHaveBeenCalled();
+    expect(mock.stop).toHaveBeenCalledOnce();
+  } finally {
+    editor.remove();
+  }
+});
+
 it("push-to-talk release sends through Send only after new words, and refuses an empty run", async () => {
   const { target, editor, onSendOnRelease, ref, say } = await renderKeyBox();
   try {

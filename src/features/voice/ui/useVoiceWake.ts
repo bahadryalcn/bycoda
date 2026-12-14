@@ -40,7 +40,7 @@ type Input = {
 
 /**
  * Opt-in wake phrase. Listens (local recognition, nothing sent off this computer) only while no
- * conversation is live, the desktop is unlocked and the owner is not away or on Do not disturb.
+ * conversation is live, the desktop is active and the owner is not away or on Do not disturb.
  * A match asks Talk to start exactly like its button; the listener has released the microphone first.
  */
 export function useVoiceWake({ settings, profile, manualPresence }: Input) {
@@ -54,10 +54,7 @@ export function useVoiceWake({ settings, profile, manualPresence }: Input) {
   const [indicator, setIndicator] = useState<WakeIndicatorState | null>(null);
   const locale = getLocale();
   const { wake } = resolveWakePhrases(settings, profile.language, locale, profile.name);
-  const present =
-    (presence === "active" || presence === "idle") &&
-    manualPresence !== "away" &&
-    manualPresence !== "dnd";
+  const present = presence === "active" && manualPresence !== "away" && manualPresence !== "dnd";
   const armed =
     settings.wakeEnabled === true &&
     present &&
@@ -67,11 +64,13 @@ export function useVoiceWake({ settings, profile, manualPresence }: Input) {
   const language = voiceLanguageCode(profile.language) ?? locale.split("-")[0];
   const configValue = voiceRuntimeSettings({ ...settings, natural: false });
   const configKey = JSON.stringify(configValue);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the handoff timer alive only while Talk takes over the microphone.
   useEffect(() => {
     if (!handoff) return;
     const timer = setTimeout(() => setHandoff(false), HANDOFF_MS);
     return () => clearTimeout(timer);
   }, [handoff]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Own the microphone and retry timer only while wake listening is armed.
   useEffect(() => {
     if (!armed) return;
     const config: typeof configValue = JSON.parse(configKey);

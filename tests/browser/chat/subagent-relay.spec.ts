@@ -17,8 +17,7 @@ for (const theme of ["light", "dark"])
       await expect(
         page.getByRole("region", { name: "Turn activity" }).locator("[data-avatar-stack-overflow]"),
       ).toHaveText("+7");
-      // Ten runs sit behind one line; opened, it stays open while they settle.
-      await page.getByTestId("retained-cards").locator("[data-subagent-summary] > summary").click();
+      // Ten runs start visible and stay open while they settle.
       await expect(
         page.getByTestId("retained-cards").locator('[data-subagent-lifecycle="running"]'),
       ).toHaveCount(10);
@@ -633,6 +632,7 @@ for (const theme of ["light", "dark"])
         "Advisor could not start: Choose an available worktree of this project",
       ]);
       // Closed, only the run that failed stays under the summary line.
+      await page.locator("[data-subagent-summary] > summary").click();
       await expect(page.locator("[data-subagent-card]")).toHaveCount(1);
       await page.locator("[data-subagent-summary] > summary").click();
       await expect(page.locator("[data-subagent-card]")).toHaveCount(2);
@@ -648,7 +648,6 @@ for (const theme of ["light", "dark"])
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/chat/subagent-relay.html?inline-status&theme=${theme}`);
       // Each subagent row is a direct open trigger (opens tab or sheet; never expands inline).
-      await page.locator("[data-subagent-summary] > summary").click();
       const row = page.locator("button[data-subagent-open]").first();
       await expect(row).toBeVisible();
       await row.hover();
@@ -684,7 +683,7 @@ for (const theme of ["light", "dark"])
         await expect(summary).toHaveCount(Number(count) > 1 ? 1 : 0);
         if (Number(count) > 1) {
           await expect(summary).toContainText(/\d+\/\d+ done/);
-          if ((await summary.getAttribute("aria-expanded")) !== "true") await summary.click();
+          await expect(summary).toHaveAttribute("aria-expanded", "true");
         }
         if (columns) {
           await expect(cards).toHaveCount(Number(count));
@@ -727,8 +726,6 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     // Claude Code's built-in advisor: one step that opens its advice in the side panel.
     const advisor = page.locator("[data-advisor-row]").filter({ hasText: "Fable 5.2" });
     await expect(advisor).toContainText("Consulted Fable 5.2");
-    for (const line of await page.locator("[data-subagent-summary] > summary").all())
-      await line.click();
     await expect(advisor.locator('[data-advisor-status="done"]')).toBeVisible();
     await expect(advisor).not.toContainText("Failed");
     await expect(advisor.locator("img")).toBeVisible();

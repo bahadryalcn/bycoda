@@ -41,6 +41,22 @@ function press(init: KeyboardEventInit) {
   return event;
 }
 
+it("skips workspace shortcut lookups during plain and shifted typing", () => {
+  const query = vi.spyOn(document, "querySelector");
+  const read = vi.spyOn(Storage.prototype, "getItem");
+  try {
+    expect(press({ key: "a", code: "KeyA" }).defaultPrevented).toBe(false);
+    expect(press({ key: "A", code: "KeyA", shiftKey: true }).defaultPrevented).toBe(false);
+    expect(query).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+    press({ key: "a", code: "KeyA", ctrlKey: true });
+    expect(query).toHaveBeenCalled();
+  } finally {
+    query.mockRestore();
+    read.mockRestore();
+  }
+});
+
 it("lets terminal find and command assistance receive their shortcuts before the editor", () => {
   const terminal = document.createElement("div");
   terminal.className = "bycoda-terminal";

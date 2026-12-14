@@ -49,6 +49,60 @@ impl Chord {
     }
 }
 
+// The WebView saves physical KeyboardEvent.code names. Map those positions
+// through the active layout, not the character printed on a US keyboard.
+fn physical_key(code: &str) -> Option<u16> {
+    let scan = match code {
+        "backquote" => 0x29,
+        "minus" => 0x0c,
+        "equal" => 0x0d,
+        "bracketleft" => 0x1a,
+        "bracketright" => 0x1b,
+        "backslash" => 0x2b,
+        "semicolon" => 0x27,
+        "quote" => 0x28,
+        "comma" => 0x33,
+        "period" => 0x34,
+        "slash" => 0x35,
+        _ => {
+            let (row, start, name) = if let Some(name) = code.strip_prefix("digit") {
+                ("1234567890", 0x02, name)
+            } else {
+                let name = code.strip_prefix("key")?;
+                if "qwertyuiop".contains(name) {
+                    ("qwertyuiop", 0x10, name)
+                } else if "asdfghjkl".contains(name) {
+                    ("asdfghjkl", 0x1e, name)
+                } else {
+                    ("zxcvbnm", 0x2c, name)
+                }
+            };
+            if name.len() != 1 {
+                return None;
+            }
+            start + row.find(name)? as u32
+        }
+    };
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::{
+            Input::KeyboardAndMouse::{GetKeyboardLayout, MapVirtualKeyExW, MAPVK_VSC_TO_VK_EX},
+            WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
+        };
+        let vk = unsafe {
+            let thread = GetWindowThreadProcessId(GetForegroundWindow(), std::ptr::null_mut());
+            MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK_EX, GetKeyboardLayout(thread))
+        };
+        (vk != 0).then_some(vk as u16)
+    }
+    #[cfg(not(windows))]
+    {
+        // This module is compiled outside Windows only for the gesture tests.
+        let _ = scan;
+        None
+    }
+}
+
 fn virtual_key(key: &str) -> Option<u16> {
     match key.as_bytes() {
         [letter @ b'a'..=b'z'] => return Some(u16::from(letter.to_ascii_uppercase())),
@@ -66,10 +120,11 @@ fn virtual_key(key: &str) -> Option<u16> {
         "pagedown" => 0x22,
         "end" => 0x23,
         "home" => 0x24,
-        "left" => 0x25,
-        "up" => 0x26,
-        "right" => 0x27,
-        "down" => 0x28,
+        "left" | "arrowleft" => 0x25,
+        "up" | "arrowup" => 0x26,
+        "right" | "arrowright" => 0x27,
+        "down" | "arrowdown" => 0x28,
+        "numpadenter" => 0x0d,
         "delete" => 0x2e,
         ";" => 0xba,
         "=" => 0xbb,
@@ -83,6 +138,9 @@ fn virtual_key(key: &str) -> Option<u16> {
         "]" => 0xdd,
         "'" => 0xde,
         key => {
+            if let Some(vk) = physical_key(key) {
+                return Some(vk);
+            }
             0x6f + key
                 .strip_prefix('f')?
                 .parse::<u16>()
@@ -311,6 +369,16 @@ mod tests {
             CTRL,
             false,
         )
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn accepts_stored_webview_key_codes() {
+        assert!(Chord::parse("Control+Option+Slash").unwrap().key.is_some());
+        assert!(Chord::parse("Control+Shift+KeyM").unwrap().key.is_some());
+        assert!(Chord::parse("Control+Digit1").unwrap().key.is_some());
+        assert_eq!(Chord::parse("Control+ArrowLeft").unwrap().key, Some(0x25));
+        assert_eq!(Chord::parse("Control+Option+Delete"), None);
     }
 
     #[test]

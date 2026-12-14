@@ -31,6 +31,7 @@ export async function initUsageLedgerTables(db: LedgerDb): Promise<void> {
     );
     CREATE TABLE IF NOT EXISTS usage_ledger_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS usage_events_slot ON usage_events(slot, provider, account_id, source);
+    CREATE INDEX IF NOT EXISTS usage_events_project_slot ON usage_events(project, slot);
     CREATE INDEX IF NOT EXISTS usage_events_timestamp ON usage_events(timestamp_ms);
     CREATE INDEX IF NOT EXISTS usage_events_session ON usage_events(session_id);
     CREATE INDEX IF NOT EXISTS usage_events_parent ON usage_events(parent_session_id);

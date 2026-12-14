@@ -63,6 +63,7 @@ type State = {
   revision: number;
   tick: number;
   draft: QuickComposerDraft;
+  initialDraft: QuickComposerDraft;
   effective: QuickComposerEffective | null;
   listeners: Set<() => void>;
   views: Set<View>;
@@ -172,6 +173,7 @@ function implement(runtime: RuntimeState, mounted: Mounted) {
       revision: 0,
       tick: 0,
       draft: initial,
+      initialDraft: initial,
       effective: null,
       listeners: new Set(),
       views: new Set(),
@@ -209,6 +211,30 @@ function implement(runtime: RuntimeState, mounted: Mounted) {
       /** Actual live DOM may lead retained state during IME/remount. Reads are
        * matching/capture only, never operation or Native authority. */
       currentPrompt: () => prompt(state),
+      canReleaseEmpty() {
+        if (
+          !view?.alive ||
+          state.views.size !== 1 ||
+          state.closed ||
+          state.unknown ||
+          state.active ||
+          state.activeLease ||
+          state.launching ||
+          state.queue.pending ||
+          state.queue.screenshot ||
+          !canMutate()
+        )
+          return false;
+        // A missing DOM value cannot confirm an empty draft. Whitespace, IME
+        // text and unsent option changes matter even without attachments.
+        return (
+          view.composing?.() === false &&
+          view.readPrompt?.() === "" &&
+          state.draft.prompt === "" &&
+          !state.draft.attachments.length &&
+          JSON.stringify(state.draft) === JSON.stringify(state.initialDraft)
+        );
+      },
       get composing() {
         return [...state.views].some((view) => view.alive && view.composing?.());
       },

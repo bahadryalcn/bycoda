@@ -373,6 +373,8 @@ for (const theme of ["light", "dark"] as const) {
     const group = transcript.locator('[data-subagent-list="7"]');
     const summary = transcript.locator("[data-subagent-summary] > summary");
     await scrollToAsReader(page, summary);
+    await expect(summary).toHaveAttribute("aria-expanded", "true");
+    await summary.click();
     // Closed: the summary counts the group. Only runs needing attention appear below it.
     await expect(summary).toContainText("7 subagents");
     await expect(summary).toHaveAttribute("aria-expanded", "false");
@@ -822,8 +824,6 @@ test.describe("trigger", () => {
     await expect(
       reply.locator("details:not([data-subagent-summary]) > summary:has-text('Contrast check')"),
     ).toHaveCount(0);
-    for (const line of await reply.locator("[data-subagent-summary] > summary").all())
-      await line.click();
     const openBefore = await reply.locator("details[open]").count();
     // The card's one action covers its face (it opens the run's own panel), so the click lands on it.
     await reply
@@ -1302,7 +1302,7 @@ test.describe("narrow subagent list responsive layout", () => {
       const group = page.locator('[data-subagent-list="7"]');
       const summary = page.locator("[data-subagent-summary] > summary");
       await scrollToAsReader(page, summary, true);
-      await summary.click();
+      await expect(summary).toHaveAttribute("aria-expanded", "true");
       await scrollToAsReader(page, group, true);
       await page.mouse.move(0, 0);
       await expect(group.locator("[data-subagent-state]")).toHaveCount(7);

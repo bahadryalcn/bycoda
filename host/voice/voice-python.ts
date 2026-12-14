@@ -40,7 +40,9 @@ try:
             raise RuntimeError('no-cuda')
         model = WhisperModel(turbo or model_path, device='cuda', compute_type='float16', local_files_only=True)
         # Test runtime DLL availability now, before the microphone opens.
-        list(model.transcribe(np.zeros(1600, dtype=np.float32), language='tr', beam_size=1)[0])
+        # A single decode exercises the runtime. Temperature retries on silence
+        # cannot improve this probe and delay the first real request.
+        list(model.transcribe(np.zeros(1600, dtype=np.float32), language='tr', beam_size=1, temperature=0.0, without_timestamps=True)[0])
         device = 'cuda'
         if turbo: model_name = 'large-v3-turbo'
     except Exception:
@@ -50,23 +52,35 @@ try:
     # pause ends the sentence. Optional; without it the app uses a fixed pause.
     turn = None
     try:
-        import onnxruntime as ort
+        import importlib.util
         turn_path = os.path.join(os.path.expanduser('~'), '.bycoda', 'voice', 'models', 'smart-turn', 'smart-turn-v3.2-gpu.onnx')
         if not os.path.isfile(turn_path):
             found = try_to_load_from_cache('pipecat-ai/smart-turn-v3', 'smart-turn-v3.2-gpu.onnx', revision='f766f81d3cfdf7737ac64aad813d91bbfd56bf93')
             turn_path = found if isinstance(found, str) else None
-        if turn_path:
+        if not importlib.util.find_spec('onnxruntime'):
+            turn_path = None
+    except Exception:
+        turn_path = None
+    print(json.dumps({'ready': True, 'model': model_name, 'device': device, 'turn': bool(turn_path)}), flush=True)
+except Exception:
+    print(json.dumps({'error': 'Local voice needs Python, faster-whisper and a cached multilingual Whisper model (small, base or tiny). No model is downloaded automatically.'}), flush=True)
+    sys.exit(1)
+def load_turn():
+    # A shared recognizer can start for wake/dictation and later take a call.
+    # Only a conversation pause needs an ONNX session.
+    global turn, turn_path
+    if turn is None and turn_path:
+        try:
+            import onnxruntime as ort
             options = ort.SessionOptions()
             options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             options.inter_op_num_threads = 1
             options.intra_op_num_threads = 1
             turn = ort.InferenceSession(turn_path, sess_options=options, providers=['CPUExecutionProvider'])
-    except Exception:
-        turn = None
-    print(json.dumps({'ready': True, 'model': model_name, 'device': device, 'turn': turn is not None}), flush=True)
-except Exception:
-    print(json.dumps({'error': 'Local voice needs Python, faster-whisper and a cached multilingual Whisper model (small, base or tiny). No model is downloaded automatically.'}), flush=True)
-    sys.exit(1)
+        except Exception:
+            turn_path = None
+    return turn
+
 def turn_mel():
     # Whisper log-mel filters as in WhisperFeatureExtractor(chunk_length=8).
     def to_mel(f):
@@ -128,7 +142,7 @@ for line in sys.stdin:
         hint = req.get('language') or None
         started = time.monotonic()
         probability = None
-        if req.get('endpoint') and turn is not None:
+        if req.get('endpoint') and load_turn() is not None:
             # A pause: transcribe only when the sentence sounds finished.
             probability = turn_complete(audio)
             if probability < 0.7:

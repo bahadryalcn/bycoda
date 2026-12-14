@@ -292,6 +292,7 @@ export function createAssistantRoomRuntime(
         operationHash,
         relayId: captured.relayId,
       });
+      admission.onSourceVerified?.();
       nativeCaptures += 1;
     }
     for (const { threadId, projectId } of roomDisclosureTargets(scopes)) {
@@ -319,6 +320,7 @@ export function createAssistantRoomRuntime(
         relayId: captured.relayId,
       };
       await collected.project(captured.envelope, expected);
+      admission.onSourceVerified?.();
       captures.push(expected);
     }
     const accountScopes = scopes.filter((scope) => scope.accounts.length);

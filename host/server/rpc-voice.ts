@@ -7,7 +7,6 @@ import {
 } from "../voice/voice";
 import { DictationCleanupRuns } from "../voice/voice-dictation-runs";
 import { processVoiceTranscript } from "../voice/voice-dictation-process";
-import { inspectVoiceRuntime } from "../voice/voice-runtime";
 import { cloudDictationCredential, transcribeCloudDictation } from "../voice/voice-cloud-dictation";
 import { openRouterTranscriptionModels } from "../voice/voice-transcription-catalog";
 import { voiceSocketOperations } from "../voice/voice-ws-operations";
@@ -58,9 +57,7 @@ export async function handleVoiceRpc(
       break;
 
     case "voice.local.inspect":
-      request.result = await inspectVoiceRuntime(request.params.config, {
-        cloudKey: async (provider) => Boolean(await dependencies.voiceCloud.get(provider)),
-      });
+      request.result = await dependencies.localVoice.inspect(request.params.config);
       break;
 
     case "voice.realtime.secret":

@@ -1005,6 +1005,9 @@ const SCAN_SLICE_MS = 40;
 /** Start each table small so tiny metadata tables never carry a 25-row page into `sessions`. */
 const SCAN_INITIAL_ROWS = 4;
 const SCAN_ROWS_PER_QUERY = 25;
+// Ledger rows contain scalar fields. Keep snapshots and arbitrary tables on small pages.
+const LEDGER_SCAN_TABLES = new Set(["usage_events", "usage_rollups_15m"]);
+const LEDGER_SCAN_ROWS_PER_QUERY = 256;
 /**
  * One paged query runs in the worker without a yield. 25 `sessions` rows carry 25 full
  * snapshots: that one query took up to 1 s on a 700 MB database (and ~3 s on a 1.8 GB
@@ -1186,8 +1189,12 @@ export async function collectAttachmentGarbage(
         });
         const queryMs = performance.now() - queryStarted;
         if (queryMs > SCAN_QUERY_BUDGET_MS) scan.rowsPerQuery = Math.max(1, limit >> 1);
-        else if (queryMs < SCAN_QUERY_BUDGET_MS / 4)
-          scan.rowsPerQuery = Math.min(SCAN_ROWS_PER_QUERY, limit * 2);
+        else if (queryMs < SCAN_QUERY_BUDGET_MS / 4) {
+          const cap = LEDGER_SCAN_TABLES.has(name)
+            ? LEDGER_SCAN_ROWS_PER_QUERY
+            : SCAN_ROWS_PER_QUERY;
+          scan.rowsPerQuery = Math.min(cap, limit * 2);
+        }
       }
       if (rows) {
         for (const row of rows) {

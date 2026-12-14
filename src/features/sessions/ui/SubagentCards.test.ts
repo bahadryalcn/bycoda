@@ -224,8 +224,19 @@ function openGroup() {
   if (summaryLine().getAttribute("aria-expanded") !== "true") act(() => summaryLine().click());
 }
 
-it("keeps a group behind one summary line, with only the runs that need the reader under it", () => {
+it("shows both running agents by default and respects a manual collapse across updates", () => {
+  renderStack(["in_progress", "in_progress"]);
+  expect(summaryLine().getAttribute("aria-expanded")).toBe("true");
+  expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(2);
+  act(() => summaryLine().click());
+  renderStack(["completed", "in_progress"]);
+  expect(summaryLine().getAttribute("aria-expanded")).toBe("false");
+  expect(container.querySelector("[data-subagent-card]")).toBeNull();
+});
+
+it("keeps only the runs that need the reader visible after collapse", () => {
   renderStack(["in_progress", "completed", "failed"]);
+  act(() => summaryLine().click());
   expect(summaryLine().getAttribute("aria-expanded")).toBe("false");
   expect(summaryState()).toBe("failed");
   expect(summaryLine().textContent).toContain("3 subagents");
@@ -246,6 +257,7 @@ it("keeps a group behind one summary line, with only the runs that need the read
 
 it("does not take a surfaced row away when its state settles", () => {
   renderStack(["failed", "completed"]);
+  act(() => summaryLine().click());
   renderStack(["in_progress", "completed"]);
   expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(1);
 });
@@ -264,6 +276,7 @@ it("keeps a child that waits for input and a failed stop visible while closed", 
       }),
     );
   act(() => root.render(stack()));
+  act(() => summaryLine().click());
   expect(summaryState()).toBe("needsInput");
   expect(summaryLine().textContent).toContain("Needs input");
   expect(container.querySelectorAll("[data-subagent-card]")).toHaveLength(1);
@@ -282,6 +295,7 @@ it("keeps a child that waits for input and a failed stop visible while closed", 
 
 it("opens for a find or jump target inside it and keeps that choice", () => {
   const virtualization = new TranscriptVirtualization("r1");
+  virtualization.disclosures.set("subagents:r0", false);
   act(() => {
     root.render(
       createElement(

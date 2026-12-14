@@ -411,17 +411,18 @@ export class AttachmentOwnership {
         if (this.closed) return undefined;
         // Claims may have arrived while the reference scan yielded. Recheck
         // synchronously in the same final phase as reference scanning/deletion.
-        // Query exact IDs individually so the 200-item page never hides a claim.
-        const protectedIds = new Set<string>();
-        for (const id of eligible) {
-          const file = await this.store.db
-            .prepare(`SELECT 1 FROM attachment_ownership_files file
-        WHERE file.id=? AND file.legacy=0 AND file.updated_at<=? AND NOT EXISTS (
-          SELECT 1 FROM attachment_ownership_claims claim WHERE claim.id=file.id AND (file.complete=1 OR claim.updated_at>?)
-        )`)
-            .get(id, now - ATTACHMENT_GRACE_MS, now - ATTACHMENT_GRACE_MS);
-          if (!file) protectedIds.add(id);
-        }
+        // Only remove proven eligible IDs from protection. Missing rows stay protected.
+        const protectedIds = new Set(eligible);
+        const cutoff = now - ATTACHMENT_GRACE_MS;
+        const rows = await this.store.db
+          .prepare(`SELECT file.id FROM attachment_ownership_files file
+            WHERE file.id IN (SELECT value FROM json_each(?))
+              AND file.legacy=0 AND file.updated_at<=? AND NOT EXISTS (
+                SELECT 1 FROM attachment_ownership_claims claim
+                WHERE claim.id=file.id AND (file.complete=1 OR claim.updated_at>?)
+              )`)
+          .all(JSON.stringify([...eligible]), cutoff, cutoff);
+        for (const row of rows) protectedIds.delete(String(row.id));
         return protectedIds;
       },
       now,

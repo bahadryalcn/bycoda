@@ -79,6 +79,8 @@ export class AssistantActionJournal {
     private readonly store: HostStore,
     private readonly now: () => number,
     private readonly disclosureBudgetMs = ACTION_HISTORY_BUDGET_MS,
+    // A healthy source takes 1.3–1.8 s. Bound silence independently of the number of sources.
+    private readonly sourceIdleMs = 5_000,
   ) {
     this.ready = store.ready.then(() =>
       store.db.scope(() =>
@@ -348,8 +350,14 @@ export class AssistantActionJournal {
     const budget = new AbortController();
     const timer = setTimeout(() => budget.abort(), this.disclosureBudgetMs);
     timer.unref();
+    const idle = setTimeout(() => budget.abort(), this.sourceIdleMs);
+    idle.unref();
+    let historyFinished = false;
     const bounded: RoomManagementAdmission = {
       ...admission,
+      onSourceVerified: () => {
+        if (!historyFinished && !budget.signal.aborted) idle.refresh();
+      },
       authorized: async () => !budget.signal.aborted && (await admission.authorized()),
       signal: admission.signal ? AbortSignal.any([admission.signal, budget.signal]) : budget.signal,
     };
@@ -405,6 +413,8 @@ export class AssistantActionJournal {
     try {
       return await Promise.race([guarded, expired]);
     } finally {
+      historyFinished = true;
+      clearTimeout(idle);
       clearTimeout(timer);
     }
   }

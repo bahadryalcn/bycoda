@@ -71,7 +71,19 @@ describe("incremental CLI usage indexer", () => {
     expect((await indexCliLogsIncremental(db, [account("codex")], now)).filesScanned).toBe(0);
     expect(
       prepare.mock.calls.filter(([sql]) => /FROM usage_scan_checkpoints/.test(sql)).length,
-    ).toBeLessThanOrEqual(2);
+    ).toBe(1);
+  });
+
+  it("does not fetch checkpoints for expired files", async () => {
+    const path = join(root, "expired.jsonl");
+    await writeFile(path, "");
+    const expired = new Date(now - (USAGE_LEDGER_RETENTION_DAYS + 1) * 86_400_000);
+    await utimes(path, expired, expired);
+    const prepare = vi.spyOn(db, "prepare");
+    expect((await indexCliLogsIncremental(db, [account("codex")], now)).filesScanned).toBe(0);
+    expect(
+      prepare.mock.calls.some(([sql]) => sql.includes("SELECT * FROM usage_scan_checkpoints")),
+    ).toBe(false);
   });
 
   it("skips unchanged logs and resumes Codex with byte offsets and parser carry", async () => {

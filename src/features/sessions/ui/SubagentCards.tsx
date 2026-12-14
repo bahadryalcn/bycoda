@@ -62,7 +62,7 @@ type DelegatedCard = {
 };
 
 /**
- * Every delegated run in the turn. Two or more sit behind one summary line that opens them: two,
+ * Every delegated run in the turn. Two or more start expanded under one summary line. Two,
  * three, four and six fill whole rows of cards (2, 3, 2×2, 3×2); five and more, like a lone run,
  * show as one full-width row each. The main transcript cycles — work folds behind a line,
  * messages stay visible — and a subagent you are watching must not move while that happens, so

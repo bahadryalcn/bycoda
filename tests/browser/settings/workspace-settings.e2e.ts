@@ -19,6 +19,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       name: "Change Quick composer shortcut",
       exact: true,
     });
+    await expect(recorder).toContainText("Disabled");
+    await page.getByRole("button", { name: "Enable", exact: true }).click();
     await expect(recorder).toContainText("Ctrl");
     await expect(recorder).toContainText("Space");
     mkdirSync("temp/verification/windows-quick-composer", { recursive: true });

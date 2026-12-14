@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "Tekan pintasan sekali untuk mulai dan tekan lagi untuk berhenti.",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "Tahan pintasan melewati waktu tahan saat berbicara, lalu lepaskan untuk menyelesaikan.",
   "Send on release": "Kirim saat dilepas",
+  "Send on second press": "Kirim saat ditekan kedua kali",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "Dalam mode tekan untuk bicara, mengirim pesan hasil dikte saat dilepas di obrolan bycoda yang memenuhi syarat. Saat nonaktif, teks tetap di draf.",
   "When outside bycoda": "Saat di luar bycoda",
   "Last active chat": "Obrolan aktif terakhir",

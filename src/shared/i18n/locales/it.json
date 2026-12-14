@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "Premi la scorciatoia una volta per avviare e un’altra volta per interrompere.",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "Tieni premuta la scorciatoia oltre il tempo di pressione mentre parli, poi rilasciala per terminare.",
   "Send on release": "Invia al rilascio",
+  "Send on second press": "Invia alla seconda pressione",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "In modalità premi per parlare, invia il messaggio dettato al rilascio in una chat di bycoda idonea. Se disattivata, il testo rimane nella bozza.",
   "When outside bycoda": "Fuori da bycoda",
   "Last active chat": "Ultima chat attiva",

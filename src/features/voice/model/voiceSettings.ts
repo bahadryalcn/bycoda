@@ -86,6 +86,8 @@ export type VoiceSettings = {
   dictationMode: DictationMode;
   /** Opt-in: in push-to-talk mode, send on release in an eligible bycoda chat; off leaves draft. */
   dictationSendOnRelease: boolean;
+  /** Separately opt in to sending when the same shortcut stops a hold or tap run. */
+  dictationSendOnSecondPress: boolean;
   /** Where dictation delivers text when started outside bycoda. */
   dictationDestination: DictationDestination;
   /** When the floating Windows dictation indicator is shown. */
@@ -129,6 +131,7 @@ const defaults: VoiceSettings = {
   dictationGlobal: false,
   dictationMode: "hold",
   dictationSendOnRelease: false,
+  dictationSendOnSecondPress: false,
   dictationDestination: "session",
   dictationIsland: "auto",
   dictationIslandPosition: "top",
@@ -211,6 +214,7 @@ export function normalizeVoiceSettings(value: VoiceSettings): VoiceSettings {
       ? value.dictationMode
       : defaults.dictationMode,
     dictationSendOnRelease: value?.dictationSendOnRelease === true,
+    dictationSendOnSecondPress: value?.dictationSendOnSecondPress === true,
     dictationDestination: DICTATION_DESTINATIONS.includes(value?.dictationDestination)
       ? value.dictationDestination
       : defaults.dictationDestination,

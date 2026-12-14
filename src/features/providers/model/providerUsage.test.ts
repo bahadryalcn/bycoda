@@ -149,6 +149,17 @@ describe("usage summary", () => {
 });
 
 describe("OpenRouter pricing", () => {
+  it("keeps hits and misses local to a single price list", () => {
+    const original = createUsagePricing();
+    const updated = createUsagePricing([
+      { id: "openai/fixture-model", input: 0.000002, output: 0.000003 },
+    ]);
+    for (let i = 0; i < 2; i++) {
+      expect(original("fixture-model")).toBeNull();
+      expect(updated("fixture-model")).toMatchObject({ input: 2, output: 3 });
+    }
+  });
+
   const perToken = (perMillion: number) => perMillion / 1_000_000;
   const pricing = createUsagePricing([
     {

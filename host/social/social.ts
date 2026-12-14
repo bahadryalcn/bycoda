@@ -695,6 +695,9 @@ export class SocialService implements SocialServiceApi {
         WHERE status='succeeded' AND json_extract(value,'$.kind')='publish' AND json_extract(value,'$.platformId') IS NOT NULL;
       CREATE TABLE IF NOT EXISTS social_events (account_id TEXT NOT NULL, event_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(account_id,event_id));
       CREATE TABLE IF NOT EXISTS social_audit (operation_id TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS social_audit_age ON social_audit(json_extract(value,'$.at'));
+      CREATE INDEX IF NOT EXISTS social_audit_push_action ON social_audit(json_extract(value,'$.action'))
+        WHERE json_extract(value,'$.actorId')='push';
       CREATE TABLE IF NOT EXISTS social_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS social_approvals (entity_id TEXT PRIMARY KEY, signature TEXT NOT NULL, approved_at INTEGER NOT NULL, actor_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS social_locks (account_id TEXT PRIMARY KEY, job_id TEXT NOT NULL, executor_id TEXT NOT NULL);
@@ -5808,8 +5811,8 @@ export class SocialService implements SocialServiceApi {
       const armLogged = () =>
         void arm().catch((error) => console.error("Social scheduling failed:", error));
       void this.tick(armLogged)
-        .catch((error) => console.error("Social scheduling failed:", error))
-        .then(armLogged);
+        .finally(armLogged)
+        .catch((error) => console.error("Social scheduling failed:", error));
     };
     // `this.timer` stays set while a tick runs: it also tells snapshots the scheduler is online.
     // A write's `wake()` reschedules from inside that write's database scope. The tick must not

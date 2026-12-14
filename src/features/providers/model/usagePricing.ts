@@ -155,13 +155,21 @@ export function createUsagePricing(models: ModelPrice[] = []): UsagePricing {
       };
     }
   }
+  // Rates are fixed for this price list. Cache misses too, but bound arbitrary log model IDs.
+  const rates = new Map<string, Rate | null>();
   return (model) => {
+    const cached = rates.get(model);
+    if (cached !== undefined) return cached;
     const id = normalizeModelId(model);
     const fromRemote = bestRate(id, remote);
     const builtIn = bestRate(id, RATES);
-    if (!fromRemote) return builtIn?.rate ?? null;
-    if (!builtIn) return fromRemote.rate;
-    return fromRemote.length >= builtIn.length ? fromRemote.rate : builtIn.rate;
+    const rate =
+      fromRemote && (!builtIn || fromRemote.length >= builtIn.length)
+        ? fromRemote.rate
+        : (builtIn?.rate ?? null);
+    if (rates.size >= 1024) rates.clear();
+    rates.set(model, rate);
+    return rate;
   };
 }
 

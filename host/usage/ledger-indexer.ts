@@ -1,4 +1,4 @@
-import { createReadStream } from "node:fs";
+import { createReadStream, type Stats } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { createGunzip, createZstdDecompress } from "node:zlib";
@@ -46,6 +46,8 @@ type ScanCarry = {
 const running = new WeakMap<LedgerDb, Promise<IndexResult>>();
 type IndexResult = { filesScanned: number; eventsUpserted: number };
 const RETENTION_MS = USAGE_LEDGER_RETENTION_DAYS * 86_400_000;
+const STAT_CONCURRENCY = 64;
+const CHECKPOINT_BATCH_SIZE = 512;
 const INDEX_BATCH_SIZE = 500;
 
 function yieldToEventLoop(): Promise<void> {
@@ -199,9 +201,8 @@ async function indexFile(
   nowMs: number,
   projects: UsageProjectResolver,
   checkpoint: Checkpoint | undefined,
-  file: import("node:fs").Stats,
+  file: Stats,
 ) {
-  if (file.mtimeMs < nowMs - USAGE_LEDGER_RETENTION_DAYS * 86_400_000) return null;
   const previous = checkpointCarry(checkpoint);
   const identity = `${file.dev}:${file.ino}:${file.birthtimeMs}`;
   const sameFile =
@@ -295,27 +296,31 @@ async function indexAccounts(
   for (const account of accounts) {
     // Bound filesystem concurrency and release the database before opening changed logs.
     const scan = async (paths: string[]) => {
-      const files = await Promise.all(
-        paths.map(async (path) => {
-          try {
-            return await stat(path);
-          } catch (error) {
-            if (!disappeared(error)) throw error;
-            return null;
-          }
-        }),
-      );
+      const files: { path: string; file: Stats }[] = [];
+      for (let offset = 0; offset < paths.length; offset += STAT_CONCURRENCY) {
+        const chunk = await Promise.all(
+          paths.slice(offset, offset + STAT_CONCURRENCY).map(async (path) => {
+            try {
+              const file = await stat(path);
+              return file.mtimeMs < nowMs - RETENTION_MS ? null : { path, file };
+            } catch (error) {
+              if (!disappeared(error)) throw error;
+              return null;
+            }
+          }),
+        );
+        for (const entry of chunk) if (entry) files.push(entry);
+      }
+      if (!files.length) return;
       const rows = await db.readScope(() =>
         db
           .prepare(
             "SELECT * FROM usage_scan_checkpoints WHERE file_path IN (SELECT value FROM json_each(?))",
           )
-          .all(JSON.stringify(paths)),
+          .all(JSON.stringify(files.map(({ path }) => path))),
       );
       const checkpoints = new Map((rows as Checkpoint[]).map((row) => [row.file_path, row]));
-      for (const [i, path] of paths.entries()) {
-        const file = files[i];
-        if (!file) continue;
+      for (const { path, file } of files) {
         try {
           const events = await indexFile(
             db,
@@ -341,7 +346,7 @@ async function indexAccounts(
         if (seen.has(path)) continue;
         seen.add(path);
         batch.push(path);
-        if (batch.length === 64) await scan(batch.splice(0));
+        if (batch.length === CHECKPOINT_BATCH_SIZE) await scan(batch.splice(0));
       }
     }
     if (batch.length) await scan(batch);

@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "Naciśnij skrót raz, aby rozpocząć, i ponownie, aby zatrzymać.",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "Przytrzymuj skrót dłużej niż czas przytrzymania podczas mówienia, a następnie puść, aby zakończyć.",
   "Send on release": "Wyślij po puszczeniu",
+  "Send on second press": "Wyślij po drugim naciśnięciu",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "W trybie naciśnij i mów wysyła podyktowaną wiadomość po puszczeniu skrótu w obsługiwanej rozmowie bycoda. Gdy wyłączone, tekst pozostaje w wersji roboczej.",
   "When outside bycoda": "Poza bycoda",
   "Last active chat": "Ostatni aktywny czat",

@@ -96,7 +96,8 @@ const ATTRIBUTED_COLUMNS = [
   "account_label",
   "account_kind",
 ];
-const ATTRIBUTED_EVENTS = `
+function attributedEvents(timestampLookup = false) {
+  return `
   SELECT ${EVENT_COLUMNS.map((column) => {
     if (!ATTRIBUTED_COLUMNS.includes(column)) return `events.${column}`;
     const subagentParent =
@@ -106,7 +107,7 @@ const ATTRIBUTED_EVENTS = `
     return `CASE WHEN host.event_key IS NOT NULL AND events.actor_kind = 'main'
       THEN host.${column} ${subagentParent} ELSE events.${column} END AS ${column}`;
   }).join(", ")}, ${TOKEN_SOURCE} AS token_source
-  FROM usage_events events
+  FROM usage_events events ${timestampLookup ? "INDEXED BY usage_events_timestamp" : ""}
   LEFT JOIN usage_events host ON host.event_key = (
     SELECT candidate.event_key FROM usage_events candidate
     WHERE events.source = 'cli_log' AND events.provider_session_id IS NOT NULL
@@ -116,6 +117,8 @@ const ATTRIBUTED_EVENTS = `
     ORDER BY candidate.timestamp_ms DESC, candidate.event_key LIMIT 1
   )
 `;
+}
+const ATTRIBUTED_EVENTS = attributedEvents();
 const AGGREGATES = `
   ${TOKEN_COLUMNS.map((column) => `COALESCE(SUM(CASE WHEN token_source THEN ${column} END), 0) AS ${column}`).join(", ")},
   COALESCE(SUM(CASE WHEN source = 'host_turn' THEN duration_ms END), 0) AS duration_ms,
@@ -634,10 +637,10 @@ export async function queryUsageLedger(
   const sinceMs = Math.max(params.sinceMs, nowMs - RETENTION_MS);
   const untilMs = params.untilMs ?? nowMs + 60_000;
   const window = "events.timestamp_ms >= ? AND events.timestamp_ms < ?";
-  const sessionFilter = params.sessionId ? "WHERE session_id = ? OR parent_session_id = ?" : "";
-  const bindings = params.sessionId
-    ? [sinceMs, untilMs, params.sessionId, params.sessionId]
-    : [sinceMs, untilMs];
+  const sessionPredicate = "session_id = ? OR parent_session_id = ?";
+  const sessionFilter = params.sessionId ? `WHERE ${sessionPredicate}` : "";
+  const sessionBindings = params.sessionId ? [params.sessionId, params.sessionId] : [];
+  const bindings = [sinceMs, untilMs, ...sessionBindings];
   // Complete slots use the persisted rollups. Reaggregate boundary slots and session filters.
   const firstFull = Math.ceil(sinceMs / SLOT_MS) * USAGE_LEDGER_SLOT_SECONDS;
   const afterFull = Math.floor(untilMs / SLOT_MS) * USAGE_LEDGER_SLOT_SECONDS;
@@ -675,9 +678,6 @@ export async function queryUsageLedger(
         ${ATTRIBUTED_EVENTS} WHERE ${window}
       ), grouped AS (
         SELECT provider, account_id, session_id,
-          -- Newest event first, breaking timestamp ties by ascending event key.
-          -- Sorting the fixed-width inverted timestamp keeps only one key per group.
-          substr(MIN(printf('%019d', 9223372036854775807 - timestamp_ms) || event_key), 20) AS latest_key,
           MIN(timestamp_ms) AS startedAt, MAX(timestamp_ms) AS lastActivityAt,
           COUNT(CASE WHEN source = 'host_turn' AND duration_ms IS NOT NULL THEN 1 END) AS timedTurns,
           ${AGGREGATES}
@@ -687,13 +687,28 @@ export async function queryUsageLedger(
         SELECT grouped.*, latest.parent_session_id AS parentSessionId,
           latest.subagent_label AS subagentLabel, latest.title, latest.project,
           latest.account_label, latest.account_kind, latest.actor_kind, latest.model
-        FROM grouped JOIN (${ATTRIBUTED_EVENTS}) latest ON latest.event_key = grouped.latest_key
+        -- Resolve metadata only for returned groups. Probe the timestamp index first:
+        -- provider/account alone can scan the entire account once per session.
+        FROM grouped JOIN (${ATTRIBUTED_EVENTS}) latest ON latest.event_key = (
+          SELECT tied.event_key FROM (
+            ${attributedEvents(true)}
+            WHERE events.timestamp_ms = grouped.lastActivityAt
+              AND events.provider = grouped.provider AND events.account_id = grouped.account_id
+          ) tied
+          WHERE tied.session_id = grouped.session_id
+            ${params.sessionId ? `AND (${sessionPredicate})` : ""}
+          ORDER BY tied.event_key LIMIT 1
+        )
       )
       SELECT session_id AS sessionId, parentSessionId, subagentLabel, title,
         startedAt, lastActivityAt, timedTurns, ${METRICS}
       FROM summarized ORDER BY lastActivityAt DESC, provider, accountId, sessionId
     `)
-            .all(...bindings, USAGE_LEDGER_MAX_SESSIONS + 1)) as UsageLedgerSessionRow[]);
+            .all(
+              ...bindings,
+              USAGE_LEDGER_MAX_SESSIONS + 1,
+              ...sessionBindings,
+            )) as UsageLedgerSessionRow[]);
     const meta = await db
       .prepare("SELECT value FROM usage_ledger_meta WHERE key = 'last_indexed_at'")
       .get();

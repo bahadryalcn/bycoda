@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
+import { initUsageLedgerTables } from "../usage/ledger-schema";
 import {
   writeAttachmentChunk,
   attachmentUploadStatus,
@@ -778,6 +779,49 @@ it("ends a reference pass without reading tables once every candidate is in use"
   expect(prepare.mock.calls.some(([sql]) => /SELECT .*\* FROM "/.test(String(sql)))).toBe(false);
   expect(resume).toEqual({ pending: false, scan: undefined });
   for (const id of ids) expect(readFileSync(attachmentPath(store, id), "utf8")).toBe("abc");
+});
+
+it("expands fast ledger pages and preserves a reference on the last page", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "attachment-ledger-"));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(async () => {
+    await store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  await writeAttachmentChunk(store, {
+    id,
+    offset: 0,
+    size: 6,
+    data: Buffer.from("abc").toString("base64"),
+  });
+  await initUsageLedgerTables(store.db);
+  await store.db
+    .prepare(`INSERT INTO usage_events
+    (event_key, source, slot, timestamp_ms, provider, account_id, account_label, account_kind,
+     model, project, session_id, actor_kind, title, updated_at)
+    VALUES (?, 'cli', 1, 1, 'codex', 'work', 'Work', 'work', 'model', 'project', 'session', 'user', ?, 1)`)
+    .runMany(Array.from({ length: 700 }, (_, i) => [String(i), i === 699 ? id : "usage"]));
+  const prepare = vi.spyOn(store.db, "prepare");
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  try {
+    const removed = await collectAttachmentGarbage(
+      store,
+      () => new Set<string>(),
+      Date.now() + 8 * 86400000,
+      undefined,
+      new Set([id]),
+      undefined,
+      undefined,
+      {},
+    );
+    expect(removed).toEqual([]);
+    const pages = prepare.mock.calls.filter(([sql]) => sql.includes('FROM "usage_events"'));
+    expect(pages).toHaveLength(8);
+    expect(readFileSync(attachmentPath(store, id)).toString()).toBe("abc");
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it("pages large rows in small queries and skips the derived search index", async () => {

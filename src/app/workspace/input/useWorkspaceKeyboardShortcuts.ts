@@ -71,8 +71,11 @@ export function useWorkspaceKeyboardShortcuts({
   whatsNewVersionRef,
   onToggleMaximizePane,
 }: WorkspaceKeyboardShortcutDeps): void {
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Bind the window capture listener to the mounted workspace and its current actions.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Printable workspace chords require a modifier other than Shift.
+      if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) return;
       // The tour owns keyboard navigation; workspace chords must not run underneath it.
       if (document.querySelector('[data-usage-guide-running="true"]')) return;
       // The Quick Composer recorder owns the next key combination, including
@@ -97,7 +100,8 @@ export function useWorkspaceKeyboardShortcuts({
         keybindingPressed(command, e, defaultMatch);
       // Request popups float above dialogs, so the way into them must work while a dialog is
       // open. It only moves focus; every decision still needs its own Allow or Deny press.
-      if (resolveAppShortcut(e) === "App: Focus Approval Requests") {
+      const shortcut = resolveAppShortcut(e);
+      if (shortcut === "App: Focus Approval Requests") {
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) focusToastCard(".notification-request");
@@ -113,7 +117,6 @@ export function useWorkspaceKeyboardShortcuts({
         // The open picker keeps its query/focus, but its chords must not fall
         // through to WebView printing (Ctrl+P / Ctrl+Shift+P).
         if (filePickerOpenRef.current) {
-          const shortcut = resolveAppShortcut(e);
           if (shortcut === "App: Go to File" || shortcut === "App: Command Palette")
             e.preventDefault();
         }
@@ -324,7 +327,6 @@ export function useWorkspaceKeyboardShortcuts({
         e.stopPropagation();
         return;
       }
-      const shortcut = resolveAppShortcut(e);
       if (shortcut) {
         if (
           shortcut === "App: Search" &&
@@ -377,6 +379,20 @@ export function useWorkspaceKeyboardShortcuts({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [run]);
+  }, [
+    actions,
+    run,
+    nativeFullscreenRef,
+    searchViewOpenRef,
+    settingsOpenRef,
+    inboxViewOpenRef,
+    notesViewOpenRef,
+    automationsViewOpenRef,
+    serversViewOpenRef,
+    filePickerOpenRef,
+    whatsNewVersionRef,
+    onToggleMaximizePane,
+  ]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Attach the window zoom wheel listener only while the workspace is mounted.
   useEffect(() => installUiScaleWheel(window), []);
 }

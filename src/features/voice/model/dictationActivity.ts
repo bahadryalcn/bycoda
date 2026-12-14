@@ -13,6 +13,8 @@ export type ActiveDictation = {
   visible: boolean;
   /** Stops the microphone and finishes what was already said. */
   stop: () => void | Promise<void>;
+  /** Only a second shortcut press can request a chat send, never a toolbar stop. */
+  stopFromShortcut?: () => void;
   /** Only an explicit user finish may insert text into an external field. */
   finishFromKey?: () => void | Promise<void>;
   /** Closes the microphone at once and discards what was not yet transcribed. */

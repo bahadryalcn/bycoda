@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "Press the shortcut once to start and again to stop.",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "Hold the shortcut past the hold time while speaking, then release it to finish.",
   "Send on release": "Send on release",
+  "Send on second press": "Send on second press",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.",
   "When outside bycoda": "When outside bycoda",
   "Last active chat": "Last active chat",

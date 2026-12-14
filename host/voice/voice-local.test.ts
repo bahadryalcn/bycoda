@@ -155,6 +155,25 @@ it("grants no lease and unloads when speech fails during a parallel start", asyn
   }
 });
 
+it("reuses the wake readiness check for the matching recognizer only", async () => {
+  const service = new LocalVoiceService();
+  const inspect = vi
+    .spyOn(runtime, "inspectVoiceRuntime")
+    .mockResolvedValue({ ready: true, missing: [], python: "python" });
+  vi.spyOn(startInternals(service), "ensureWorker").mockResolvedValue(workerInfo);
+  try {
+    await service.inspect({ natural: false });
+    await service.start({ natural: false, idleUnloadMinutes: 5 }, true);
+    expect(inspect).toHaveBeenCalledOnce();
+    service.close();
+    await service.start({ natural: false, device: "cpu" }, true);
+    expect(inspect).toHaveBeenCalledTimes(2);
+  } finally {
+    inspect.mockRestore();
+    service.close();
+  }
+});
+
 it("reuses a ready probe until startup fails or the installation changes", async () => {
   const service = new LocalVoiceService();
   const inspect = vi

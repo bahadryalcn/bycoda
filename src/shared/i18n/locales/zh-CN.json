@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "按一次快捷键开始，再按一次停止。",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "说话时按住快捷键超过长按时间，松开即可结束。",
   "Send on release": "松开时发送",
+  "Send on second press": "再次按下时发送",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "在按住说话模式下，松开时会在可用的 bycoda 对话中发送听写消息。关闭时，文本保留在草稿中。",
   "When outside bycoda": "在 bycoda 外部时",
   "Last active chat": "最近活跃对话",

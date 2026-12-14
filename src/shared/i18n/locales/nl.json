@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "Druk eenmaal op de sneltoets om te starten en opnieuw om te stoppen.",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "Houd de sneltoets tijdens het spreken langer dan de wachttijd ingedrukt en laat los om te voltooien.",
   "Send on release": "Verzenden bij loslaten",
+  "Send on second press": "Verzenden bij de tweede druk",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "Verzendt in de modus indrukken om te spreken het gedicteerde bericht bij loslaten in een geschikte bycoda-chat. Als dit uit staat, blijft de tekst in het concept.",
   "When outside bycoda": "Buiten bycoda",
   "Last active chat": "Laatst actieve chat",

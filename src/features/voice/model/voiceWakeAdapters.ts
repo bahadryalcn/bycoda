@@ -81,8 +81,11 @@ export function localWakeDeps(options: {
 }): WakeDeps {
   let lease: Promise<string> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let inFlight = 0;
   let closed = false;
   const drop = () => {
+    clearTimeout(idle);
     clearInterval(heartbeat);
     heartbeat = undefined;
     const pending = lease;
@@ -92,6 +95,7 @@ export function localWakeDeps(options: {
   return {
     openCapture: (onFrame, signal) => openWakeCapture(onFrame, signal, options.microphoneId),
     recognize: async (pcm) => {
+      clearTimeout(idle);
       closed = false;
       lease ??= localVoiceBackend.start(options.config, true).then(({ lease: id }) => {
         if (closed || lease !== pending) {
@@ -106,6 +110,7 @@ export function localWakeDeps(options: {
         return id;
       });
       const pending = lease;
+      inFlight++;
       try {
         const id = await pending;
         if (closed || lease !== pending) throw new Error("Wake listening stopped.");
@@ -113,6 +118,10 @@ export function localWakeDeps(options: {
       } catch (cause) {
         if (lease === pending) drop();
         throw cause;
+      } finally {
+        // Listening for a new burst needs only the audio detector. Return the
+        // lease so the Host can reuse its warm model or unload it after silence.
+        if (--inFlight === 0 && heartbeat !== undefined && !closed) idle = setTimeout(drop, 60_000);
       }
     },
     closeRecognizer: () => {

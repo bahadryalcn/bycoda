@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "शुरू करने के लिए शॉर्टकट एक बार दबाएँ और रोकने के लिए दोबारा दबाएँ।",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "बोलते समय होल्ड समय से अधिक देर तक शॉर्टकट दबाकर रखें, फिर समाप्त करने के लिए छोड़ दें।",
   "Send on release": "छोड़ने पर भेजें",
+  "Send on second press": "दूसरी बार दबाने पर भेजें",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "बोलने के लिए दबाएँ मोड में, योग्य bycoda चैट में शॉर्टकट छोड़ते ही डिक्टेट किया गया संदेश भेज देता है। बंद होने पर टेक्स्ट ड्राफ़्ट में रहता है।",
   "When outside bycoda": "bycoda के बाहर होने पर",
   "Last active chat": "अंतिम सक्रिय चैट",

@@ -151,6 +151,7 @@ export class LocalVoiceService {
   private warm?: ReturnType<typeof setTimeout>;
   /** Last ready probe; survives `close` so reconnecting skips the Python scan. */
   private probe?: { key: string; at: number; found: VoiceRuntimeStatus };
+  private probeRevision = 0;
 
   /** `cloudKey` (Host vault) enables the ElevenLabs reply voice; omitted, it reports no key. */
   constructor(private readonly dependencies: VoiceSpeechDependencies = {}) {
@@ -387,12 +388,29 @@ export class LocalVoiceService {
     return this.conversationStarts <= 1;
   }
 
+  /** Always refresh the settings UI. Wake checks the same recognition-only
+   * installation before opening the mic, so its first burst can skip a scan. */
+  async inspect(value: unknown): Promise<VoiceRuntimeStatus> {
+    const { idleUnloadMinutes: _idle, ...config } = voiceRuntimeConfig(value);
+    const revision = this.probeRevision;
+    const found = await inspectVoiceRuntime(value, {
+      cloudKey: async (provider) => Boolean(await this.dependencies.cloudKey?.(provider)),
+    });
+    if (config.natural === false && revision === this.probeRevision) {
+      const key = JSON.stringify(config);
+      if (found.ready) this.probe = { key, at: monotonicNow(), found };
+      else if (this.probe?.key === key) this.probe = undefined;
+    }
+    return found;
+  }
+
   private async inspectInstallation(key: string, config: VoiceRuntimeConfig, phases: StartPhases) {
     const known = this.probe;
     if (known?.key === key && elapsedSince(known.at) < VOICE_PROBE_REUSE_MS) {
       phases.probe = { at: monotonicNow(), outcome: "cached", ms: 0 };
       return known.found;
     }
+    const revision = ++this.probeRevision;
     const cloudKey = this.dependencies.cloudKey;
     const found = await timeStartPhase(phases, "probe", () =>
       measure("voice.local.start.inspect", () =>
@@ -403,7 +421,8 @@ export class LocalVoiceService {
       ),
     );
     if (!found.ready && phases.probe) phases.probe.outcome = "not-ready";
-    this.probe = found.ready ? { key, at: monotonicNow(), found } : undefined;
+    if (revision === this.probeRevision)
+      this.probe = found.ready ? { key, at: monotonicNow(), found } : undefined;
     return found;
   }
 
@@ -443,6 +462,7 @@ export class LocalVoiceService {
 
   /** The installation changed or failed to start: the next start probes it again. */
   forgetRuntime() {
+    this.probeRevision++;
     this.probe = undefined;
   }
 

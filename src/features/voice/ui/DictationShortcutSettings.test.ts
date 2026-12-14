@@ -133,6 +133,13 @@ it("shows Windows dictation controls only on Windows desktop and hides irrelevan
   expect(row("dictation-destination")).toBeNull();
 
   // Tap mode hides hold time and send-on-release without losing saved hold time.
+  expect(loadVoiceSettings().dictationSendOnSecondPress).toBe(false);
+  await act(async () =>
+    row("dictation-send-on-second-press")!
+      .querySelector<HTMLButtonElement>('[role="switch"]')!
+      .click(),
+  );
+  expect(loadVoiceSettings().dictationSendOnSecondPress).toBe(true);
   await chooseSelect(selectTrigger(container, "Hold time"), "1 second");
   expect(loadVoiceSettings().dictationHoldMs).toBe(1000);
   await chooseSelect(selectTrigger(container, "Shortcut mode"), "Tap to toggle");
@@ -143,6 +150,7 @@ it("shows Windows dictation controls only on Windows desktop and hides irrelevan
   // Push-to-talk mode shows hold time (with options up to 2s) and send-on-release.
   await chooseSelect(selectTrigger(container, "Shortcut mode"), "Push to talk");
   expect(loadVoiceSettings().dictationMode).toBe("pushToTalk");
+  expect(row("dictation-send-on-second-press")).toBeNull();
   expect(row("dictation-hold-time")).not.toBeNull();
   expect(row("dictation-send-on-release")).not.toBeNull();
   await chooseSelect(selectTrigger(container, "Hold time"), "2 seconds");
@@ -272,6 +280,7 @@ it("indexes Windows dictation settings in search only on Windows desktop", () =>
   for (const [query, settingId] of [
     ["Shortcut scope", "dictation-global"],
     ["Push to talk", "dictation-mode"],
+    ["Send on second press", "dictation-send-on-second-press"],
     ["Send on release", "dictation-send-on-release"],
     ["When outside bycoda", "dictation-destination"],
     ["Show floating indicator", "dictation-island"],

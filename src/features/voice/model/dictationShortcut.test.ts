@@ -99,6 +99,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("handles the recorded Turkish Ctrl+Alt+period before an editor consumes the key", () => {
+  saveKeybindingOverride(DICTATION_COMMAND, { shortcut: "Control+Option+Slash" });
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true, dictationHoldMs: 1000 });
+  const { start } = box();
+  const field = document.createElement("textarea");
+  document.body.append(field);
+  try {
+    field.addEventListener("keydown", (e) => e.stopPropagation());
+    const key = new KeyboardEvent("keydown", {
+      bubbles: true,
+      cancelable: true,
+      key: ".",
+      code: "Slash",
+      ctrlKey: true,
+      altKey: true,
+    });
+    field.dispatchEvent(key);
+    vi.advanceTimersByTime(1000);
+    expect(start).toHaveBeenCalledOnce();
+    expect(key.defaultPrevented).toBe(true);
+  } finally {
+    field.remove();
+  }
+});
+
 it("starts after the hold, stays on after release and stops on the next press", () => {
   const { start } = box();
   down();

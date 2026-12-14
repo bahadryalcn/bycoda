@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.75]
+
+### Changed
+
+- Subagent groups open by default and respect manual collapse as progress arrives.
+- Quick Composer releases idle panels only when the draft is empty and unchanged.
+- Usage indexing batches file checks and skips expired files.
+
+### Fixed
+
+- Dictation respects keyboard layout and keeps microphone recordings in the draft.
+- Attachment cleanup rechecks ownership before deleting files.
+
 ## [0.7.74]
 
 ### Changed

@@ -19,6 +19,8 @@ export type RoomManagementCall = {
   requestId: string;
 };
 export type RoomManagementAdmission = {
+  /** Optional history progress only. Never grants or prolongs a disclosure permit. */
+  onSourceVerified?: () => void;
   environmentId: string;
   deviceHash: string;
   authorized: () => Promise<boolean>;

@@ -110,9 +110,13 @@ export function registerExternalDictationTarget(target: DictationKeyTarget): () 
 function stopDictation(fromKey = false): boolean {
   const runs = activeDictations();
   for (const run of runs)
-    void Promise.resolve(fromKey && run.finishFromKey ? run.finishFromKey() : run.stop()).catch(
-      (error: unknown) => console.warn("Could not finish dictation", error),
-    );
+    void Promise.resolve(
+      fromKey && runs.length === 1 && run.stopFromShortcut
+        ? run.stopFromShortcut()
+        : fromKey && run.finishFromKey
+          ? run.finishFromKey()
+          : run.stop(),
+    ).catch((error: unknown) => console.warn("Could not finish dictation", error));
   return runs.length > 0;
 }
 
@@ -416,8 +420,9 @@ function attach(): () => void {
 
   const listeners = new AbortController();
   const { signal: aborted } = listeners;
-  window.addEventListener("keydown", keydown, { signal: aborted });
-  window.addEventListener("keyup", keyup, { signal: aborted });
+  // Rich editors may consume a recorded chord before it bubbles to the window.
+  window.addEventListener("keydown", keydown, { signal: aborted, capture: true });
+  window.addEventListener("keyup", keyup, { signal: aborted, capture: true });
   window.addEventListener("pointerdown", disarm, { signal: aborted, capture: true });
   window.addEventListener("wheel", disarm, { signal: aborted, capture: true, passive: true });
   window.addEventListener("blur", blur, { signal: aborted });

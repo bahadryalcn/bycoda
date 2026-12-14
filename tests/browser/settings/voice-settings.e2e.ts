@@ -254,6 +254,34 @@ test("voice provider offers only Local and Install without sign-ins or local fil
   await page.screenshot({ path: "temp/verification/voice-settings/local-only.png" });
 });
 
+test("Windows dictation shows the Turkish physical key and keeps sending opt-in per mode", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { value: "Win32" });
+    Object.defineProperty(navigator, "keyboard", {
+      value: Object.assign(new EventTarget(), {
+        getLayoutMap: async () => new Map([["Slash", "."]]),
+      }),
+    });
+    localStorage.setItem(
+      "bycoda.keybindingOverrides",
+      JSON.stringify({ "Voice: Dictate": { shortcut: "Control+Option+Slash" } }),
+    );
+  });
+  await openVoice(page, "ready");
+  await page.getByRole("tab", { name: "Dictation", exact: true }).click();
+  await expect(page.locator('[data-setting-id="dictation-key"]')).toContainText("Ctrl+Alt+.");
+  const second = page.getByRole("switch", { name: "Send on second press" });
+  await expect(second).not.toBeChecked();
+  await second.check();
+  const mode = page.locator('[data-setting-id="dictation-mode"]');
+  await mode.getByText("Hold to start", { exact: true }).click();
+  await page.getByRole("option", { name: "Push to talk" }).click();
+  await expect(second).toHaveCount(0);
+  await expect(page.getByRole("switch", { name: "Send on release" })).not.toBeChecked();
+});
+
 test("dictation opens its own settings page and keeps the assistant enabled", async ({ page }) => {
   await openVoice(page, "ready");
   await expect(page.locator('[data-setting-id="dictation-enabled"]')).toHaveCount(0);

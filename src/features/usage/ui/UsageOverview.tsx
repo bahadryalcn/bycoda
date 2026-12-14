@@ -607,21 +607,21 @@ export function UsageOverview({
   // Provider-log samples carry no agent time, so the sum over both lists counts each figure once.
   const totals = useMemo(() => usageTotals(chartSamples), [chartSamples]);
   const previousTotals = useMemo(() => usageTotals(previous), [previous]);
-  const breakdown = useMemo(
-    () => usageBreakdown(chartSamples, dimension, metric),
-    [chartSamples, dimension, metric],
-  );
+  // This chart has no series cap, so its ranking is the full breakdown.
+  const breakdown = chart.series;
+  const providerSeries = dimension === "provider" ? breakdown : undefined;
+  const modelSeries = dimension === "model" ? breakdown : undefined;
   const providers = useMemo(
-    () => usageBreakdown(chartSamples, "provider", metric),
-    [chartSamples, metric],
+    () => providerSeries ?? usageBreakdown(chartSamples, "provider", metric),
+    [chartSamples, metric, providerSeries],
   );
   const models = useMemo(
     () =>
-      usageBreakdown(chartSamples, "model", metric).map((row) => ({
+      (modelSeries ?? usageBreakdown(chartSamples, "model", metric)).map((row) => ({
         ...row,
         providers: row.provider ? [row.provider] : [],
       })),
-    [chartSamples, metric],
+    [chartSamples, metric, modelSeries],
   );
   const colors = useMemo(
     () => usageColorMap(accounts, chartSamples, dimension),

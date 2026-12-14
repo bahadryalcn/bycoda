@@ -49,6 +49,22 @@ function setup() {
   };
   return { store, clock, ownership, upload };
 }
+it("rechecks the exact candidate set once per phase, including before deletion", async () => {
+  const { store, ownership, upload, clock } = setup();
+  for (const id of ids) {
+    await upload(id);
+    await ownership.release("device-A", { ids: [id], ownerId: "draft-A" });
+  }
+  clock.now += ATTACHMENT_GRACE_MS + 10000;
+  const prepare = vi.spyOn(store.db, "prepare");
+  expect((await ownership.collect()).sort()).toEqual(ids);
+  expect(
+    prepare.mock.calls.filter(
+      ([sql]) => sql.includes("FROM attachment_ownership_files file") && sql.includes("json_each"),
+    ),
+  ).toHaveLength(2);
+});
+
 it("never carries files from a previous or agent-authored turn into new work", () => {
   const file = {
     id: ids[0],

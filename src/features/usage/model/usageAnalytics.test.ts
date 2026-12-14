@@ -147,6 +147,7 @@ describe("usage analysis contracts", () => {
     const chart = usageBuckets(samples, window, "15m", "model", "tokens");
     expect(chart.buckets).toHaveLength(4);
     expect(chart.series).toHaveLength(10);
+    expect(chart.series).toEqual(usageBreakdown(samples, "model", "tokens"));
     expect(usageTotals(chart.buckets)).toEqual(usageTotals(samples));
     for (const bucket of chart.buckets)
       expect(usageTotals(Object.values(bucket.series))).toMatchObject({

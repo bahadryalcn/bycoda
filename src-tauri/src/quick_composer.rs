@@ -16,6 +16,7 @@ use crate::quick_native::launch::{
 pub use crate::quick_native::QuickLaunch;
 use crate::quick_native::{CaptureWork, QuickAttachment, QuickWindowOwner};
 pub mod git_popup;
+pub mod idle;
 #[cfg(target_os = "windows")]
 mod windows;
 pub(crate) use crate::quick_native::screenshots;
@@ -108,6 +109,7 @@ pub struct QuickComposerState {
     capturing: std::sync::Arc<AtomicBool>,
     persistence: std::sync::Arc<Mutex<()>>,
     presentation: Mutex<uuid::Uuid>,
+    picker_idle: Mutex<uuid::Uuid>,
     shortcut: Mutex<Option<Shortcut>>,
 }
 
@@ -133,12 +135,6 @@ fn advance_presentation(app: &AppHandle) {
     *stamp = uuid::Uuid::new_v4();
 }
 
-// Hidden Quick webviews retain their unknown/current raw draft until explicit
-// application shutdown. A successful old launch, visibility, elapsed time or
-// shortcut-off is not proof that a newer prompt is durably captured or empty.
-// This trades hidden-window memory for preservation until Native raw receipts
-// can authorize exact physical-window retirement.
-
 pub fn init(app: &AppHandle) -> tauri::Result<()> {
     app.manage(QuickComposerState::default());
     app.manage(git_popup::PopupState::default());
@@ -159,72 +155,6 @@ pub(crate) fn handle_global_shortcut(app: &AppHandle, shortcut: &Shortcut, event
         let app = app.clone();
         std::thread::spawn(move || toggle(&app));
     }
-}
-
-/// The workspace calls this after painting, during idle time. Wry activates
-/// the application on webview creation, so recheck native focus at execution
-/// time: the user may have switched apps since the frontend scheduled it.
-#[tauri::command]
-pub async fn quick_composer_prepare(app: AppHandle, window: WebviewWindow) -> Result<bool, String> {
-    if !crate::window::is_workspace_window(window.label()) {
-        return Err("Only a workspace can prepare the composer.".into());
-    }
-    let (tx, mut rx) = tauri::async_runtime::channel(1);
-    let handle = app.clone();
-    app.run_on_main_thread(move || {
-        let result = (|| {
-            // Recheck when queued idle work executes: the shortcut may have
-            // been disabled since scheduling. An already visible composer can
-            // still need its picker, regardless of how it was opened.
-            let shortcut_enabled = handle
-                .state::<QuickComposerState>()
-                .shortcut
-                .lock()
-                .map_err(|err| err.to_string())?
-                .is_some();
-            let composer_visible = handle
-                .get_webview_window(QUICK_COMPOSER_LABEL)
-                .is_some_and(|panel| panel.is_visible().unwrap_or(false));
-            if !shortcut_enabled && !composer_visible {
-                return Ok(false);
-            }
-            if handle.get_webview_window(QUICK_COMPOSER_LABEL).is_some()
-                && handle
-                    .get_webview_window(crate::window::QUICK_COMPOSER_GIT_LABEL)
-                    .is_some()
-            {
-                return Ok(true);
-            }
-            #[cfg(target_os = "macos")]
-            let Some(mtm) = MainThreadMarker::new() else {
-                return Ok(false);
-            };
-            #[cfg(target_os = "macos")]
-            if !NSApplication::sharedApplication(mtm).isActive() {
-                return Ok(false);
-            }
-            if !window.is_visible().unwrap_or(false) || !window.is_focused().unwrap_or(false) {
-                return Ok(false);
-            }
-            prepare(&handle)
-                .map(|()| true)
-                .map_err(|err| err.to_string())
-        })();
-        let _ = tx.try_send(result);
-    })
-    .map_err(|err| err.to_string())?;
-    rx.recv()
-        .await
-        .ok_or_else(|| "Composer preparation was interrupted.".to_string())?
-}
-
-fn prepare(app: &AppHandle) -> tauri::Result<()> {
-    let panel = match app.get_webview_window(QUICK_COMPOSER_LABEL) {
-        Some(panel) => panel,
-        None => build(app)?,
-    };
-    git_popup::prepare(app, &panel)?;
-    Ok(())
 }
 
 /// Workspace windows own the setting, so the shortcut is only claimed once
@@ -263,7 +193,7 @@ pub fn quick_composer_set_enabled(
         if let Some(panel) = app.get_webview_window(QUICK_COMPOSER_LABEL) {
             advance_presentation(&app);
             git_popup::dismiss(&app, false);
-            let _ = panel.hide();
+            idle::hide(&panel);
         }
     }
     Ok(())
@@ -389,6 +319,7 @@ fn finish_launch_presentation(
     }
     if presentation_matches(app, presentation) {
         advance_presentation(app);
+        idle::schedule(window);
     }
 }
 
@@ -850,8 +781,7 @@ fn toggle(app: &AppHandle) {
             if panel.is_visible().unwrap_or(false) {
                 advance_presentation(&handle);
                 git_popup::dismiss(&handle, false);
-                let _ = panel.hide();
-                // A dismissed draft lives only in this webview; keep it.
+                idle::hide(&panel);
                 return;
             }
             show(&handle, &panel);
@@ -896,7 +826,7 @@ fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 api.prevent_close();
                 advance_presentation(&handle);
                 git_popup::dismiss(&handle, false);
-                let _ = retained.hide();
+                idle::hide(&retained);
             }
             tauri::WindowEvent::Destroyed => {
                 identity.retire();
@@ -919,10 +849,6 @@ fn show(app: &AppHandle, panel: &WebviewWindow) {
     place(app, panel);
     present(panel);
     let _ = app.emit_to(panel.label(), SHOWN, ());
-    if let Err(err) = git_popup::prepare(app, panel) {
-        // Opening the picker retries; a failed preload must not block drafting.
-        log::warn!("prepare git picker: {err}");
-    }
 }
 
 /// Restore focus without resetting a draft or moving the panel after capture.

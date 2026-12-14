@@ -5,12 +5,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, type Event } from "@tauri-apps/api/event";
 import { listenWindowAsync } from "../../../platform/tauri/listenWindow";
 import { isLeadWindow } from "../../../platform/tauri/workspaceWindows";
-import {
-  loadQuickComposerEnabled,
-  subscribeQuickComposerEnabled,
-} from "../../settings/model/settings";
+import { loadQuickComposerEnabled } from "../../settings/model/settings";
 import { launchReceiver } from "../model/launchDelivery";
-import { prepareQuickComposerWhenIdle } from "../model/prepareQuickComposer";
 import {
   liveQuickCatalog,
   isHarnessId,
@@ -36,25 +32,11 @@ export function useQuickComposerLaunches(
   const onLaunchRef = useRef(onLaunch);
   onLaunchRef.current = onLaunch;
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Bind native launch delivery and catalog requests to this workspace window.
   useEffect(() => {
     if (!quickComposerSupported()) return;
     let disposed = false;
-    let stopPreparing: (() => void) | undefined;
-    const updatePreparation = () => {
-      stopPreparing?.();
-      stopPreparing = undefined;
-      // There is no independent menu/tray opener here. The shortcut can still
-      // build on demand; a visible panel prepares its picker in native show().
-      if (!disposed && loadQuickComposerEnabled()) {
-        stopPreparing = prepareQuickComposerWhenIdle(loadQuickComposerEnabled);
-      }
-    };
-    const stopWatchingEnabled = subscribeQuickComposerEnabled(updatePreparation);
-    // Native preparation checks the registered shortcut, so claim it before
-    // scheduling idle work. A failed claim needs no resident hidden webviews.
-    void setQuickComposerShortcut(loadQuickComposerEnabled())
-      .then(updatePreparation)
-      .catch(() => undefined);
+    void setQuickComposerShortcut(loadQuickComposerEnabled()).catch(() => undefined);
 
     const receive = launchReceiver({
       take: () => invoke("quick_composer_take"),
@@ -119,8 +101,6 @@ export function useQuickComposerLaunches(
     return () => {
       disposed = true;
       receive.dispose();
-      stopWatchingEnabled();
-      stopPreparing?.();
       for (const stop of subscriptions) stop();
       window.removeEventListener("focus", onFocus);
     };

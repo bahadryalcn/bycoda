@@ -36,12 +36,14 @@ import {
   prepareKeybindingOverride,
   validateKeybindingShortcut,
   subscribeKeybindings,
+  QUICK_COMPOSER_ENABLED_DEFAULT,
   subscribeQuickComposerEnabled,
   subscribeQuickComposerShortcut,
   type KeybindingOverride,
   type KeybindingRow,
 } from "../model/settings";
 
+import { useDictationKeyLabel } from "../model/useDictationKeyLabel";
 import { acceptsHoldKey, holdKeyFromModifiers } from "../model/holdKeybinding";
 import { persistQuickComposerShortcut } from "../model/quickComposerPersist";
 import { keybindingActionLabel } from "../model/keybindingLabel";
@@ -468,8 +470,7 @@ export function QuickComposerShortcutEditor({
   };
   const reset = async () => {
     // Reset restores the whole default state, including the enabled flag.
-    validateKeybindingShortcut("App: Quick Composer", QUICK_COMPOSER_DEFAULT_SHORTCUT);
-    await persist(true, QUICK_COMPOSER_DEFAULT_SHORTCUT, true, true);
+    await persist(QUICK_COMPOSER_ENABLED_DEFAULT, QUICK_COMPOSER_DEFAULT_SHORTCUT, true, true);
   };
   return (
     <ShortcutEditor
@@ -477,7 +478,9 @@ export function QuickComposerShortcutEditor({
       disabled={disabled}
       onFeedbackChange={onFeedbackChange}
       display={enabled ? quickComposerShortcutLabel(shortcut) : null}
-      resetVisible={enabled !== true || shortcut !== QUICK_COMPOSER_DEFAULT_SHORTCUT}
+      resetVisible={
+        enabled !== QUICK_COMPOSER_ENABLED_DEFAULT || shortcut !== QUICK_COMPOSER_DEFAULT_SHORTCUT
+      }
       onApply={apply}
       onDisable={async () => {
         await persist(false, loadQuickComposerShortcut(), false, true);
@@ -507,10 +510,11 @@ export function KeybindingShortcutEditor({
   onSave: (command: string, override: KeybindingOverride) => void | Promise<void>;
 } & ShortcutFeedbackProps) {
   useLocale();
+  const keyLabel = useDictationKeyLabel(command, display);
   return (
     <ShortcutEditor
       name={command}
-      display={display}
+      display={keyLabel}
       resetVisible={modified}
       disabled={disabled}
       holdKey={acceptsHoldKey(command)}

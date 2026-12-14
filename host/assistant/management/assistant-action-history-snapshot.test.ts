@@ -51,6 +51,7 @@ async function harness(sourceCount: number) {
           { signal: admission.signal },
         );
         captured.push(projectId);
+        admission.onSourceVerified?.();
       }
       return effect(() => true);
     },
@@ -136,7 +137,8 @@ async function harness(sourceCount: number) {
 it("returns every authorized action source on a healthy desktop, however many a row touches", async () => {
   const test = await harness(7);
   await test.relay.take(device);
-  const stop = test.answering(0);
+  Object.assign(test.assistant.actionJournal, { sourceIdleMs: 500 });
+  const stop = test.answering(100);
   try {
     const { snapshot } = await test.snapshot();
     const actions = snapshot!.activity.filter((event) => event.kind.startsWith("action."));
@@ -154,8 +156,7 @@ it("returns every authorized action source on a healthy desktop, however many a 
 it("still answers the snapshot, without the history, when the desktop claims a capture and never finishes", async () => {
   const test = await harness(7);
   // The desktop is alive and polling: it claims the first capture and then says nothing.
-  (test.assistant.actionJournal as unknown as { disclosureBudgetMs: number }).disclosureBudgetMs =
-    300;
+  Object.assign(test.assistant.actionJournal, { sourceIdleMs: 300, disclosureBudgetMs: 6000 });
   await test.relay.take(device);
   const claimed: Record<string, unknown>[] = [];
   const watcher = (async () => {

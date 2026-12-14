@@ -21,20 +21,49 @@ function deferred<T = void>() {
   });
   return { promise, resolve, reject };
 }
-function fixture() {
+function fixture(draft = initial()) {
   const publish = vi.fn(async () => {});
   const mounted = createMountedComposerRegistry({
     registry: new PersistenceDrainRegistry(),
     publish,
   });
   const runtime = createQuickComposerClosureRuntime(mounted);
-  const state = runtime.window(initial());
+  const state = runtime.window(draft);
   const owner = runtime.bind(state);
   const gate = vi.fn();
   const detach = owner.mount({ gate });
   return { runtime, state, owner, gate, detach, publish, mounted, key: {} };
 }
 afterEach(() => vi.useRealTimers());
+
+it("only releases a confirmed empty, unchanged and idle panel", async () => {
+  const { runtime, state, owner, detach } = fixture({ ...initial(), prompt: "" });
+  expect(owner.canReleaseEmpty()).toBe(false);
+  detach();
+  const live = runtime.bind(state);
+  let text = "";
+  let composing = false;
+  const unmount = live.mount({ readPrompt: () => text, composing: () => composing });
+  expect(live.canReleaseEmpty()).toBe(true);
+  live.update((draft) => ({ ...draft, prompt: " " }));
+  expect(live.canReleaseEmpty()).toBe(false);
+  live.update(() => state.initialDraft);
+  text = " ";
+  expect(live.canReleaseEmpty()).toBe(false);
+  text = "";
+  composing = true;
+  expect(live.canReleaseEmpty()).toBe(false);
+  composing = false;
+  await live.prepare(async () => {
+    expect(live.canReleaseEmpty()).toBe(false);
+  });
+  expect(live.canReleaseEmpty()).toBe(true);
+  live.update((draft) => ({ ...draft, cwd: "/other" }));
+  expect(live.canReleaseEmpty()).toBe(false);
+  live.update(() => state.initialDraft);
+  unmount();
+  expect(live.canReleaseEmpty()).toBe(false);
+});
 
 it("captures exact sessionless prompt/options and never writes a manufactured session", async () => {
   const f = fixture();

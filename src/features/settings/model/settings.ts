@@ -425,6 +425,15 @@ const WINDOWS_DICTATION_SETTINGS_INDEX: SettingsEntry[] = [
       "dictation mode hold tap toggle push to talk ptt shortcut dikte modu basılı tut dokun bas konuş",
   },
   {
+    id: "dictation-send-on-second-press",
+    section: "dictation",
+    get label() {
+      return t("Send on second press");
+    },
+    keywords:
+      "dictation send second press hold tap toggle dikte tekrar basınca gönder ikinci basış",
+  },
+  {
     id: "dictation-send-on-release",
     section: "dictation",
     get label() {
@@ -2011,7 +2020,7 @@ export const subscribeNotesEnabled = notesEnabledSetting.subscribe;
 const QUICK_COMPOSER_ENABLED_KEY = "bycoda.quickComposerEnabled";
 const QUICK_COMPOSER_SHORTCUT_KEY = "bycoda.quickComposerShortcut";
 
-export const QUICK_COMPOSER_ENABLED_DEFAULT = true;
+export const QUICK_COMPOSER_ENABLED_DEFAULT = false;
 
 const quickComposerEnabledSetting = storedFlag(
   QUICK_COMPOSER_ENABLED_KEY,

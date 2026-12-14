@@ -65,6 +65,13 @@ impl Active {
 #[derive(Default)]
 pub struct PopupState(Mutex<Option<Active>>);
 
+pub(super) fn inactive(app: &AppHandle) -> bool {
+    app.state::<PopupState>()
+        .0
+        .lock()
+        .is_ok_and(|active| active.is_none())
+}
+
 fn owner(window: &WebviewWindow) -> Result<QuickWindowOwner, String> {
     QuickWindowOwner::get(&window.as_ref().window().resources_table())
 }
@@ -341,6 +348,9 @@ fn complete(
             ..
         } = active;
         let hidden = popup.hide().map_err(|err| err.to_string());
+        if hidden.is_ok() {
+            super::idle::schedule(&popup);
+        }
         if restore_focus && parent.is_visible().unwrap_or(false) {
             super::present(&parent);
         }
@@ -433,16 +443,13 @@ pub fn quick_composer_dismiss(app: AppHandle, window: WebviewWindow) -> Result<(
         }
         super::advance_presentation(&handle);
         complete(&handle, Some(&caller), None, None, false, false);
-        let _ = window.hide();
-        // A dismissed draft lives only in this webview; keep it. There is no
-        // visibility/age-based destruction without a verified Native raw receipt.
+        super::idle::hide(&window);
     })
     .map_err(|err| err.to_string())
 }
 
-/// Boot the hidden webview after the workspace paints, before the first picker click.
 /// The nonactivating panel is presented only after content is measured.
-pub(super) fn prepare(app: &AppHandle, parent: &WebviewWindow) -> tauri::Result<WebviewWindow> {
+fn prepare(app: &AppHandle, parent: &WebviewWindow) -> tauri::Result<WebviewWindow> {
     if let Some(popup) = app.get_webview_window(QUICK_COMPOSER_GIT_LABEL) {
         return Ok(popup);
     }
@@ -469,7 +476,7 @@ pub(super) fn prepare(app: &AppHandle, parent: &WebviewWindow) -> tauri::Result<
     #[cfg(target_os = "macos")]
     super::make_panel(&popup);
     // Attaching an AppKit child can affect its ordering even when the builder
-    // requested invisibility. Keep the preloaded panel out until its first fit.
+    // requested invisibility. Keep the panel out until its first fit.
     popup.hide()?;
     let handle = app.clone();
     popup.on_window_event(move |event| {

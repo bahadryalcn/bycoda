@@ -1085,7 +1085,7 @@ pub fn run() {
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             quick_composer::quick_composer_set_enabled,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
-            quick_composer::quick_composer_prepare,
+            quick_composer::idle::quick_composer_release,
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             quick_composer::quick_composer_fit,
             #[cfg(any(target_os = "macos", target_os = "windows"))]

@@ -44,6 +44,43 @@ afterEach(() => {
   vi.clearAllMocks();
   vi.unstubAllGlobals();
 });
+it("lets the Host unload after silence, then reacquires on the next phrase", async () => {
+  vi.useFakeTimers();
+  backend.start.mockResolvedValueOnce({ lease: "first" }).mockResolvedValueOnce({ lease: "next" });
+  backend.transcribe.mockResolvedValue({ text: "hello" });
+  const deps = localWakeDeps({ config: {} });
+  await deps.recognize("pcm");
+  await vi.advanceTimersByTimeAsync(45000);
+  await deps.recognize("pcm");
+  await vi.advanceTimersByTimeAsync(45000);
+  expect(backend.release).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(16000);
+  expect(backend.release).toHaveBeenCalledExactlyOnceWith("first");
+  await deps.recognize("pcm");
+  expect(backend.start).toHaveBeenCalledTimes(2);
+  deps.closeRecognizer();
+});
+
+it("does not release a wake lease while transcription is still in flight", async () => {
+  vi.useFakeTimers();
+  backend.start.mockResolvedValueOnce({ lease: "busy" });
+  let finish!: (result: { text: string }) => void;
+  backend.transcribe.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const deps = localWakeDeps({ config: {} });
+  const result = deps.recognize("pcm");
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(backend.release).not.toHaveBeenCalled();
+  finish({ text: "hello" });
+  await expect(result).resolves.toBe("hello");
+  deps.closeRecognizer();
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(backend.release).toHaveBeenCalledExactlyOnceWith("busy");
+});
+
 it("releases rejected transcription and clears heartbeat", async () => {
   vi.useFakeTimers();
   backend.start.mockResolvedValue({ lease: "one" });

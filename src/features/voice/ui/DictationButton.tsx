@@ -31,6 +31,7 @@ export type DictationHandle = {
 
 /** What one run saw, to decide whether its push-to-talk release may send. */
 type ReleaseRun = {
+  secondPress?: { shortcut: string; mode: "hold" | "tap" };
   sessionId?: string;
   /** Started with the focus in this box; otherwise in the selected session's background. */
   focused: boolean;
@@ -106,6 +107,7 @@ export function DictationButton({
   const [visible, setVisible] = useState(true);
   const active = state !== "idle";
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Close microphone capture and reset the floating indicator on unmount.
   useEffect(
     () => () => {
       dictation.current?.cancel();
@@ -144,7 +146,7 @@ export function DictationButton({
     area.addEventListener("beforeinput", onEdit, true);
     return () => area.removeEventListener("beforeinput", onEdit, true);
   }, [active, editorRef]);
-  // A hidden pane keeps its composer mounted, so dictation can outlive the view.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Observe whether the live microphone is visible in the selected pane.
   useEffect(() => {
     const element = visual.current;
     if (!active || !element || typeof IntersectionObserver === "undefined") return;
@@ -157,18 +159,7 @@ export function DictationButton({
       setVisible(true);
     };
   }, [active]);
-  useEffect(() => {
-    if (state === "idle") return reportDictation(owner, undefined);
-    reportDictation(owner, {
-      sessionId,
-      title,
-      state,
-      visible,
-      stop: () => dictation.current?.stop(),
-      cancel: () => dictation.current?.cancel(),
-    });
-  }, [owner, sessionId, title, state, visible]);
-  useEffect(() => () => reportDictation(owner, undefined), [owner]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Stop microphone capture when the owner disables dictation.
   useEffect(() => {
     // The microphone closes at once, and what was already said still becomes text.
     if (disabled || !settings.dictationEnabled) void dictation.current?.stop().catch(() => {});
@@ -182,6 +173,13 @@ export function DictationButton({
     setHeard("");
     const background = gesture?.background ?? false;
     const context: ReleaseRun = {
+      secondPress:
+        gesture &&
+        shortcut &&
+        settings.dictationMode !== "pushToTalk" &&
+        settings.dictationSendOnSecondPress
+          ? { shortcut, mode: settings.dictationMode }
+          : undefined,
       sessionId,
       focused: !background,
       sendable: latest.current.sendOnReleaseReady?.(background) ?? false,
@@ -245,7 +243,7 @@ export function DictationButton({
   };
 
   /**
-   * Push-to-talk release. Sends only when asked, the draft allowed it at the start, the run
+   * Shortcut stop. Sends only when asked, the draft allowed it at the start, the run
    * is still listening in this box without a failure or typing, and the box still has the
    * place it had: the focus, or the selected session when it started in the background.
    * Send then waits for the last words and refuses empty, edited or late results.
@@ -289,15 +287,42 @@ export function DictationButton({
   const keyTarget = useRef({
     start,
     release,
+    stopFromShortcut: () => release(false),
     ready: (): boolean => false,
     selected: (): boolean => false,
   });
   keyTarget.current = {
     start,
     release,
+    stopFromShortcut: () => {
+      const consent = run.current?.secondPress;
+      release(
+        !!consent &&
+          settings.dictationEnabled &&
+          settings.dictationSendOnSecondPress &&
+          consent.mode === settings.dictationMode &&
+          consent.shortcut === shortcut &&
+          (document.hasFocus() || settings.dictationGlobal),
+      );
+    },
     ready: () => usable && dictationFieldFocused(editorRef?.current),
     selected: () => usable && selected,
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Publish microphone state and controls to the window's active dictations.
+  useEffect(() => {
+    if (state === "idle") return reportDictation(owner, undefined);
+    reportDictation(owner, {
+      sessionId,
+      title,
+      state,
+      visible,
+      stop: () => dictation.current?.stop(),
+      stopFromShortcut: () => keyTarget.current.stopFromShortcut(),
+      cancel: () => dictation.current?.cancel(),
+    });
+  }, [owner, sessionId, title, state, visible]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Remove this microphone from the active registry on unmount.
+  useEffect(() => () => reportDictation(owner, undefined), [owner]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Connect this message box to the dictation key while it is mounted.
   useEffect(
     () =>

@@ -31,6 +31,7 @@ export const WINDOWS_DICTATION_ROW_IDS: readonly string[] = [
   "dictation-global",
   "dictation-mode",
   "dictation-send-on-release",
+  "dictation-send-on-second-press",
   "dictation-destination",
   "dictation-island",
   "dictation-island-position",
@@ -206,6 +207,24 @@ export function DictationShortcutSettings({
                   ms === 1000 ? t("1 second") : t("{p0} seconds", { p0: formatNumber(ms / 1000) }),
               }))}
               onChange={(value) => change({ dictationHoldMs: Number(value) })}
+            />
+          </Row>
+        ) : null}
+        {windowsDesktop &&
+        (settings.dictationMode !== "pushToTalk" ||
+          revealed === "dictation-send-on-second-press") ? (
+          <Row
+            id="dictation-send-on-second-press"
+            label={t("Send on second press")}
+            modified={settings.dictationSendOnSecondPress !== DEFAULTS.dictationSendOnSecondPress}
+            onReset={() =>
+              change({ dictationSendOnSecondPress: DEFAULTS.dictationSendOnSecondPress })
+            }
+          >
+            <Toggle
+              label={t("Send on second press")}
+              on={settings.dictationSendOnSecondPress}
+              onChange={(dictationSendOnSecondPress) => change({ dictationSendOnSecondPress })}
             />
           </Row>
         ) : null}

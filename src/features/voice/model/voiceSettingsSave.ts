@@ -75,6 +75,7 @@ const rowIds: Partial<Record<keyof VoiceSettings, string>> = {
   dictationGlobal: "dictation-global",
   dictationMode: "dictation-mode",
   dictationSendOnRelease: "dictation-send-on-release",
+  dictationSendOnSecondPress: "dictation-send-on-second-press",
   dictationDestination: "dictation-destination",
   dictationIsland: "dictation-island",
   dictationIslandPosition: "dictation-island-position",

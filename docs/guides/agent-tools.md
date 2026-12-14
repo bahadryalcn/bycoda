@@ -861,6 +861,10 @@ Parent messages can use the existing shared queue, including for desktop Native
 conversations. Existing owner pauses, approvals, drafts and queue leases remain in
 force. Queued or steered means accepted, not that the model has read the message.
 
+Subagent groups start expanded in the transcript. Click the summary to collapse
+the group. It stays collapsed as progress arrives, with runs needing attention
+still visible below the summary.
+
 For background work, the assistant sets `notifyOnCompletion: true` on delegation
 or consultation and can end its turn. The result is queued to the original parent
 once that child turn finishes and wakes the parent as soon as its own turn has

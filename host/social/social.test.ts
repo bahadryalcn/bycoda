@@ -3670,6 +3670,14 @@ describe("Merkezi sosyal servis", () => {
     await row("push-read", "push", "browser.needsHuman.list", now);
     await row("push-write", "push", "campaigns.schedule", now);
     await row("device-read", "device:a", "browser.needsHuman.list", now);
+    const plan = await s.store.db
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT rowid FROM social_audit WHERE json_extract(value,'$.at') < ?
+         OR (json_extract(value,'$.actorId')='push' AND json_extract(value,'$.action')
+         IN (SELECT value FROM json_each(?))) LIMIT ?`,
+      )
+      .all(now, '["browser.needsHuman.list"]', 500);
+    expect(plan.map((row) => row.detail).join(" ")).not.toContain("SCAN social_audit");
     const removed = await s.social.pruneAuditIfDue();
     expect(removed).toBe(2);
     const left = await s.store.db.prepare("SELECT operation_id FROM social_audit").all();

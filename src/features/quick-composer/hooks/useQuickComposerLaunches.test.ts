@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  shortcut: vi.fn(async (_enabled: boolean) => {}),
   label: "main",
   listen: vi.fn(),
   emit: vi.fn(),
@@ -23,12 +24,11 @@ vi.mock("../../../integrations/harness/core/registry", () => ({
   refreshHarnessCatalogs: vi.fn(async () => {}),
 }));
 vi.mock("../../settings/model/settings", () => ({
-  loadQuickComposerEnabled: () => false,
-  subscribeQuickComposerEnabled: () => () => {},
+  loadQuickComposerEnabled: () => true,
 }));
 vi.mock("../model/quickComposer", () => ({
   quickComposerSupported: () => true,
-  setQuickComposerShortcut: async () => {},
+  setQuickComposerShortcut: mocks.shortcut,
   liveQuickCatalog: () => ({ models: [] }),
   isHarnessId: () => false,
   QUICK_COMPOSER_CATALOG_EVENT: "catalog",
@@ -72,6 +72,7 @@ it("routes launch to one workspace while catalog requests fan out", async () => 
   try {
     mocks.label = "main";
     await act(async () => main.render(createElement(Harness)));
+    expect(mocks.shortcut).toHaveBeenCalledWith(true);
     mocks.label = "other";
     await act(async () => other.render(createElement(Harness)));
     mocks.receivers.forEach((receiver) => receiver.mockClear());

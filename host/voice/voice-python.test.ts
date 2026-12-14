@@ -7,6 +7,41 @@ import { localVoicePython } from "./voice-python";
 // development machines; missing Python is an explicit skipped check.
 const python = process.platform === "win32" ? "python" : "python3";
 const available = spawnSync(python, ["--version"], { windowsHide: true }).status === 0;
+it.skipIf(!available)(
+  "defers the optional turn model until a pause and caches success or failure",
+  () => {
+    const result = spawnSync(
+      python,
+      [
+        "-c",
+        String.raw`
+import ast, sys, types
+tree = ast.parse(sys.stdin.read())
+load = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'load_turn')
+calls = []
+def create(path, **kwargs):
+    calls.append(path)
+    if path == 'bad': raise ValueError()
+    return object()
+sys.modules['onnxruntime'] = types.SimpleNamespace(SessionOptions=types.SimpleNamespace,
+    ExecutionMode=types.SimpleNamespace(ORT_SEQUENTIAL=0), InferenceSession=create)
+scope = dict(turn=None, turn_path='ok')
+exec(compile(ast.Module(body=[load], type_ignores=[]), '<voice-worker>', 'exec'), scope)
+assert not calls
+assert scope['load_turn']() is not None
+assert scope['load_turn']() is scope['turn']
+scope.update(turn=None, turn_path='bad')
+assert scope['load_turn']() is None and scope['load_turn']() is None
+assert calls == ['ok', 'bad']
+`,
+      ],
+      { input: localVoicePython, encoding: "utf8", windowsHide: true, timeout: 10000 },
+    );
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  },
+);
+
 const harness = String.raw`
 import ast, json, math, sys
 from types import SimpleNamespace
@@ -40,7 +75,7 @@ for case in request['cases']:
         language = options.get('language')
         calls.append([language, options.get('beam_size'), bool(options.get('hotwords'))] if case.get('details') else language)
         return [], SimpleNamespace(language=language or 'en', language_probability=case['confidence'])
-    scope = dict(sys=sys, json=json, base64=base64, time=time, turn=None, HOTWORDS='code',
+    scope = dict(sys=sys, json=json, base64=base64, time=time, load_turn=lambda: None, HOTWORDS='code',
                  np=SimpleNamespace(frombuffer=lambda *a, **k: SimpleNamespace(astype=lambda *a: 0), float32=float),
                  model=SimpleNamespace(transcribe=transcribe), accepted_transcript=lambda segments: '',
                  config=dict(dictationLanguage=case.get('dictationLanguage')))

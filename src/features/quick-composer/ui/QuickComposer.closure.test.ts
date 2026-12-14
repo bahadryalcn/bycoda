@@ -15,6 +15,7 @@ const native = vi.hoisted(() => ({
   invoke: vi.fn(),
   choose: vi.fn(),
   shown: () => {},
+  idle: (_event: { payload: string }) => {},
   effort: "high",
   mode: "supervised",
   preferredModel: "fixture-model",
@@ -39,6 +40,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   emit: vi.fn(async () => {}),
   listen: vi.fn(async (name, handler) => {
     if (name === "quick_composer_shown") native.shown = handler;
+    if (name === "quick_composer_idle") native.idle = handler;
     return () => {};
   }),
 }));
@@ -181,6 +183,17 @@ const choose = async (label = "Choose files…") => {
 };
 const close = (timeoutMs = 30_000) => (closed = runtime.begin({ owner: key, timeoutMs }));
 const calls = (command: string) => native.invoke.mock.calls.filter(([name]) => name === command);
+
+it("acknowledges idle retirement only while the mounted draft is empty", async () => {
+  await draw();
+  native.idle({ payload: "first" });
+  expect(calls("quick_composer_release")).toEqual([
+    ["quick_composer_release", { presentation: "first" }],
+  ]);
+  await type("unsent");
+  native.idle({ payload: "second" });
+  expect(calls("quick_composer_release")).toHaveLength(1);
+});
 
 it("captures mounted whitespace and full effective options without a fabricated session write", async () => {
   await draw();

@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "اضغط على الاختصار مرة واحدة للبدء ومرة أخرى للإيقاف.",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "اضغط مطوّلًا على الاختصار بعد مدة التثبيت أثناء التحدث، ثم أفلت للإنهاء.",
   "Send on release": "الإرسال عند الإفلات",
+  "Send on second press": "الإرسال عند الضغطة الثانية",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "في وضع اضغط للتحدث، يرسل الرسالة المملاة عند الإفلات في محادثة bycoda مؤهلة. عند الإيقاف، يبقى النص في المسودة.",
   "When outside bycoda": "عندما تكون خارج bycoda",
   "Last active chat": "آخر محادثة نشطة",

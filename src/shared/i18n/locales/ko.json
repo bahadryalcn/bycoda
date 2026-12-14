@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "단축키를 한 번 눌러 시작하고 다시 눌러 중지합니다.",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "말하는 동안 길게 누름 시간 이상 단축키를 누르고 있다가 놓으면 완료됩니다.",
   "Send on release": "놓을 때 보내기",
+  "Send on second press": "두 번째 누를 때 전송",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "누르고 말하기 모드에서 키를 놓으면 사용 가능한 bycoda 채팅으로 받아쓴 메시지를 보냅니다. 꺼져 있으면 초안에 남습니다.",
   "When outside bycoda": "bycoda 외부에서",
   "Last active chat": "마지막 활성 채팅",

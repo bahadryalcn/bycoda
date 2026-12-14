@@ -16816,6 +16816,7 @@
   "Press the shortcut once to start and again to stop.": "ショートカットを 1 回押して開始し、もう一度押して停止します。",
   "Hold the shortcut past the hold time while speaking, then release it to finish.": "長押し時間を超えてショートカットを押したまま話し、離すと終了します。",
   "Send on release": "離したときに送信",
+  "Send on second press": "2回目のキー入力で送信",
   "In push-to-talk mode, sends the dictated message on release in an eligible bycoda chat. When off, text stays in the draft.": "プッシュトゥトーク時にキーを離すと、対応する bycoda チャットで音声入力メッセージを送信します。オフの場合は下書きに残ります。",
   "When outside bycoda": "bycoda の外にいるとき",
   "Last active chat": "最後に使ったチャット",

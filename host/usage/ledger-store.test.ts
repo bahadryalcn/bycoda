@@ -53,6 +53,18 @@ describe("usage ledger store", () => {
   });
   afterEach(async () => db.close());
 
+  it("covers project discovery and affected slots with one index", async () => {
+    for (const sql of [
+      "SELECT DISTINCT project FROM usage_events",
+      "SELECT DISTINCT slot FROM usage_events WHERE project IN (SELECT json_extract(value, '$[0]') FROM json_each('[]')) ORDER BY slot",
+    ]) {
+      const plan = await db.prepare("EXPLAIN QUERY PLAN " + sql).all();
+      expect(
+        plan.some((row) => String(row.detail).includes("COVERING INDEX usage_events_project_slot")),
+      ).toBe(true);
+    }
+  });
+
   it("uses the first event key on a latest timestamp tie without dropping earlier usage", async () => {
     await upsertUsageEvents(
       db,
@@ -67,6 +79,25 @@ describe("usage ledger store", () => {
     expect(result.sessions).toMatchObject([
       { title: "winner", input: 300, startedAt: timestampMs, lastActivityAt: timestampMs + 1 },
     ]);
+  });
+
+  it("keeps latest metadata within the selected parent, account and session on ties", async () => {
+    await upsertUsageEvents(
+      db,
+      [
+        event("a", { parentSessionId: "old", title: "other parent" }),
+        event("b", { parentSessionId: "lead", accountId: "another", title: "other account" }),
+        event("c", { parentSessionId: "lead", sessionId: "sibling", title: "other child" }),
+        event("d", { parentSessionId: "lead", title: "selected" }),
+        event("e", { parentSessionId: "lead", title: "later key" }),
+      ],
+      now,
+    );
+    const result = await queryUsageLedger(db, "host", { ...window, sessionId: "lead" }, now);
+    expect(result.sessions).toHaveLength(3);
+    expect(
+      result.sessions.find((row) => row.sessionId === "main" && row.accountId === "default"),
+    ).toMatchObject({ title: "selected", parentSessionId: "lead", input: 200 });
   });
 
   it("adds the provider session column to an existing ledger without losing events", async () => {

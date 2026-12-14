@@ -16,7 +16,7 @@ import { useStopRequests } from "./useStopRequests";
 import styles from "./SubagentRow.module.css";
 
 /**
- * Two or more delegated runs behind one summary line. The line opens the full rows or cards;
+ * Two or more delegated runs start expanded under one summary line;
  * while closed, only runs that need the reader (input, a failure, a failed stop) stay under it.
  * A lone run has no line. Stop requests are owned here so a failed one survives the toggle.
  */
@@ -39,19 +39,16 @@ export function SubagentGroup({
       .map((session) => session.id)
       .join("\n");
   });
-  const [override, setOverride] = useRetainedDisclosure<boolean | null>(
-    `subagents:${runs[0]?.id}`,
-    null,
-  );
+  const [expanded, setExpanded] = useRetainedDisclosure<boolean>(`subagents:${runs[0]?.id}`, true);
   // Find and jumps open the group; once the reveal settles it stays open under its own line.
   const reveal = useTranscriptRevealTarget();
   const revealed = !!reveal && runs.some((block) => block.id === reveal);
   const [wasRevealed, setWasRevealed] = useState(revealed);
   if (wasRevealed !== revealed) {
     setWasRevealed(revealed);
-    if (!revealed && override !== true) setOverride(true);
+    if (!revealed && !expanded) setExpanded(true);
   }
-  const open = revealed || override === true;
+  const open = revealed || expanded;
 
   const waitingIds = waiting.split("\n");
   const summary = subagentGroupSummary(
@@ -100,7 +97,7 @@ export function SubagentGroup({
           className={styles.summary}
           onOpenChange={(next) => {
             if (!next) setSurfaced(summary.attention);
-            setOverride(next);
+            setExpanded(next);
           }}
           summary={
             <>

@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+import { nativeQuickLaunches } from "../model/nativeQuickLaunch";
 import { useEffect, type Dispatch, type SetStateAction } from "react";
 import { listenWindow, listenWindowAsync } from "../../../platform/tauri/listenWindow";
 import type { HarnessId } from "../../sessions/model/session";
@@ -47,6 +49,22 @@ export function useQuickNativeListeners({
   setModelSettings,
   setAvailableHarnesses,
 }: QuickNativeListeners) {
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Answer native idle checks only for the mounted draft owner.
+  useEffect(
+    () =>
+      listenWindow("quick_composer_idle", ({ payload }) => {
+        if (
+          typeof payload !== "string" ||
+          nativeQuickLaunches.has(owner.rendererWindowId) ||
+          !owner.canReleaseEmpty()
+        )
+          return;
+        void invoke("quick_composer_release", { presentation: payload }).catch(() => undefined);
+      }),
+    [owner],
+  );
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Refresh the hidden panel when the native shortcut shows it again.
   useEffect(() => {
     const unlisten = listenWindow(QUICK_COMPOSER_SHOWN_EVENT, () => {
       onShown();
@@ -79,6 +97,7 @@ export function useQuickNativeListeners({
     setProjects,
   ]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribe to workspace catalogs before requesting the first one.
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;

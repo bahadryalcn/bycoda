@@ -1,3 +1,4 @@
+import { useDictationKeyLabel } from "./useDictationKeyLabel";
 import { useCallback, useSyncExternalStore } from "react";
 import { KEYBINDINGS, keybindingShortcutLabel, subscribeKeybindings } from "./settings";
 
@@ -15,9 +16,10 @@ export function useKeybindingShortcut(command: string): string | null {
         : null,
     [command],
   );
-  return useSyncExternalStore(
+  const label = useSyncExternalStore(
     command ? subscribeKeybindings : noSubscription,
     getSnapshot,
     () => null,
   );
+  return useDictationKeyLabel(command, label);
 }
