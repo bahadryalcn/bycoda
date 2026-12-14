@@ -7,6 +7,12 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Transcript tests assumed collapsed subagents
+
+The card tests passed while the full transcript still expected a closed group.
+Exercise default visibility without retained state and supply a saved collapse
+only for the closed case in both suites.
+
 ## Quick Composer left unused macOS imports
 
 Windows Clippy skipped macOS imports after a panel refactor. When moving native

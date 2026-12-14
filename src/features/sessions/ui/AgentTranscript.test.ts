@@ -696,18 +696,13 @@ describe("AgentTranscript collapsed work", () => {
       tool("t1"),
       { id: "answer", role: "assistant", text: "Both reviewers agree." },
     ];
-    // Closed, the two runs are one summary line, still outside the work fold.
-    const closed = render(blocks, true);
-    expect(closed).toContain("0/2 done");
-    expect(closed).toContain("Correctness review");
-    expect(closed).not.toContain("Open Correctness review in its own panel");
-
-    const markup = renderToStaticMarkup(
+    // A retained manual collapse keeps both runs behind the summary.
+    const closed = renderToStaticMarkup(
       createElement(
         TranscriptRetentionContext.Provider,
         {
           value: {
-            read: () => ({ disclosures: { "subagents:a1": true } }),
+            read: () => ({ disclosures: { "subagents:a1": false } }),
             setDisclosure: () => {},
           } as never,
         },
@@ -715,7 +710,13 @@ describe("AgentTranscript collapsed work", () => {
       ),
     );
 
-    // A row each, named, with a project sigil — no grouped header.
+    expect(closed).toContain("0/2 done");
+    expect(closed).toContain("Correctness review");
+    expect(closed).not.toContain("Open Correctness review in its own panel");
+
+    const markup = render(blocks, true);
+    expect(markup).toContain("0/2 done");
+    expect(markup).toContain("Open Quality review in its own panel");
     expect(markup).toContain("Correctness review");
     expect(markup).toContain("Quality review");
     expect(markup).toContain("Haiku 4.5");
