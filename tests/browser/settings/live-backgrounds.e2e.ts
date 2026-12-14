@@ -135,18 +135,6 @@ for (const theme of ["dark", "light"]) {
           );
           expect(artwork!.y).toBeCloseTo(paneBox!.y, 0);
           expect(artwork!.height).toBeCloseTo(paneBox!.height, 0);
-          if (edgeScene) {
-            const bands = await canvas.evaluate((el: HTMLCanvasElement) => {
-              const ctx = el.getContext("2d")!;
-              const third = Math.floor(el.width / 3);
-              return [0, 1, 2].map((index) =>
-                ctx
-                  .getImageData(index * third, 0, third, el.height)
-                  .data.some((v, i) => i % 4 === 3 && v > 2),
-              );
-            });
-            expect(bands).toEqual([true, false, true]);
-          }
           // Behind the reading column, never over it.
           const rail = pane.locator("[data-live-background-rail]");
           expect(await rail.evaluate((el) => getComputedStyle(el).zIndex)).toBe("-1");

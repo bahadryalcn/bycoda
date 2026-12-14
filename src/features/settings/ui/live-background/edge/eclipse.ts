@@ -1,137 +1,122 @@
-import { TAU, dot, type EdgePattern } from "./types";
+import { TAU, dot, type FullPanePattern } from "./types";
 
-const RAY_OFFSETS = [-0.18, 0, 0.18] as const;
+const ORBIT_COUNT = 3;
+const CORONA_RINGS = 12;
+const FLARE_STEPS = 4;
 
-export const eclipse: EdgePattern = (ctx, w, h, time, content, accent, strength, tile) => {
-  const x = tile ? w * 0.5 : w * 0.38;
-  const y = h * 0.5;
-  const radius = tile ? 64 : Math.min(w * 0.34, h * 0.25);
-  const angle = -1.15 + 0.68 * Math.sin(time * 0.43);
+/**
+ * One serene, architectural 1:1 circular solar eclipse rendered directly in CSS pixels:
+ * whisper-fine concentric accent corona rings, a razor-sharp content solar rim, wide
+ * atmospheric orbital hairlines on full panes, and a calm drifting diamond-ring flare
+ * with a pinpoint lens glint.
+ */
+export const eclipse: FullPanePattern = (
+  ctx,
+  width,
+  height,
+  time,
+  content,
+  accent,
+  strength,
+  tile,
+) => {
+  const cx = width * 0.5;
+  const cy = height * 0.5;
+  const radius = tile ? Math.min(width, height) * 0.28 : Math.min(width * 0.34, height * 0.38);
+  const angle = -0.85 + 0.62 * Math.sin(time * 0.42);
 
+  // Ultra-delicate wide atmospheric orbital hairlines framing the flanks on full panes.
+  ctx.strokeStyle = accent;
   if (!tile) {
-    const maxReach = Math.max(radius * 2.05, h * 0.47);
-    const startR = radius * 1.48;
-
-    // Subtle concentric atmospheric corona shells + upper/lower coronal arcs along the margin.
-    for (let i = 0; i < 5; i++) {
-      const t = (i + 1) / 5;
-      const r = startR + (maxReach - startR) * t ** 1.3;
-      const pulse = 0.86 + 0.14 * Math.sin(time * 0.37 + i * 1.1);
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 1.8 - t * 0.7;
-      ctx.globalAlpha = strength * (0.17 * (1 - t * 0.55)) * pulse;
+    const innerOrbit = radius * 1.34;
+    const outerOrbit = Math.max(
+      innerOrbit + radius * 0.6,
+      Math.min(Math.hypot(cx, cy) * 0.9, radius * 2.65),
+    );
+    ctx.lineWidth = 0.65;
+    for (let i = 0; i < ORBIT_COUNT; i++) {
+      const t = i / (ORBIT_COUNT - 1);
+      const r = innerOrbit + (outerOrbit - innerOrbit) * t;
+      const breath = 0.94 + 0.06 * Math.sin(time * 0.31 + i * 1.5);
+      ctx.globalAlpha = strength * (0.1 - i * 0.02) * breath;
       ctx.beginPath();
-      ctx.arc(x, y, r, 0, TAU);
+      ctx.arc(cx, cy, r, 0, TAU);
       ctx.stroke();
-
-      const drift = 0.14 * Math.sin(time * 0.31 + i * 1.35);
-      const span = 0.36 - t * 0.1;
-      ctx.strokeStyle = i % 2 === 0 ? content : accent;
-      ctx.lineWidth = 1.25;
-      ctx.globalAlpha = strength * (0.2 * (1 - t * 0.45));
-      for (let dir = -1; dir <= 1; dir += 2) {
-        const mid = dir * Math.PI * 0.5 + drift * dir;
-        ctx.beginPath();
-        ctx.arc(x, y, r, mid - span, mid + span);
-        ctx.stroke();
-      }
-    }
-
-    // Tapered coronal light streamers reaching gently above and below along the margin.
-    const r0 = radius + 4;
-    for (let dir = -1; dir <= 1; dir += 2) {
-      for (let j = 0; j < RAY_OFFSETS.length; j++) {
-        const isCenter = j === 1;
-        const sway = 0.045 * Math.sin(time * 0.39 + j * 1.7 + dir);
-        const rayAngle = dir * Math.PI * 0.5 + RAY_OFFSETS[j] + sway;
-        const cos = Math.cos(rayAngle);
-        const sin = Math.sin(rayAngle);
-        const reach = (maxReach - radius) * (isCenter ? 0.94 : 0.72);
-        const x0 = x + r0 * cos;
-        const y0 = y + r0 * sin;
-
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = isCenter ? 3.2 : 2.4;
-        ctx.globalAlpha = strength * (isCenter ? 0.11 : 0.08);
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x + (radius + reach) * cos, y + (radius + reach) * sin);
-        ctx.stroke();
-
-        ctx.lineWidth = isCenter ? 2.0 : 1.6;
-        ctx.globalAlpha = strength * (isCenter ? 0.15 : 0.11);
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x + (r0 + reach * 0.55) * cos, y + (r0 + reach * 0.55) * sin);
-        ctx.stroke();
-
-        ctx.strokeStyle = content;
-        ctx.lineWidth = isCenter ? 1.0 : 0.8;
-        ctx.globalAlpha = strength * (isCenter ? 0.2 : 0.14);
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x + (r0 + reach * 0.42) * cos, y + (r0 + reach * 0.42) * sin);
-        ctx.stroke();
-      }
     }
   }
 
-  // Sharp eclipse ring and layered accent corona.
-  for (let i = 0; i < 15; i++) {
-    const r = radius + i * 2.5;
-    ctx.strokeStyle = i === 0 ? content : accent;
-    ctx.lineWidth = i === 0 ? 2.1 : 3.2;
-    ctx.globalAlpha = strength * (i === 0 ? 0.8 : 0.38 * (1 - i / 15) ** 2.6);
+  // Whisper-soft concentric accent corona rings decaying smoothly outward from the rim.
+  const coronaSpread = tile ? 14 : Math.min(34, Math.max(14, radius * 0.14));
+  const coronaOffset = tile ? 0.9 : 1.4;
+  const coronaPeak = tile ? 0.34 : 0.22;
+  ctx.lineWidth = tile ? 1.15 : 1.4;
+  for (let i = 0; i < CORONA_RINGS; i++) {
+    const t = (i + 1) / CORONA_RINGS;
+    const r = radius + coronaOffset + coronaSpread * t ** 1.22;
+    const decay = (1 - (i + 0.4) / CORONA_RINGS) ** 2.3;
+    const pulse = 0.92 + 0.08 * Math.sin(time * 0.46 - i * 0.4);
+    ctx.globalAlpha = strength * coronaPeak * decay * pulse;
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, TAU);
+    ctx.arc(cx, cy, r, 0, TAU);
     ctx.stroke();
   }
 
-  // Diamond-ring flare arc hugging the rim around the prominence.
-  for (let i = 0; i < 10; i++) {
-    const arc = 1.35 * (1 - i / 10) ** 2;
+  // Razor-sharp 1:1 circular solar rim.
+  ctx.strokeStyle = content;
+  ctx.lineWidth = 1.1;
+  ctx.globalAlpha = strength * (tile ? 0.78 : 0.42);
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, TAU);
+  ctx.stroke();
+
+  // Calm drifting diamond-ring flare arc tapering smoothly along the solar limb.
+  const maxSpan = tile ? 0.92 : 0.78;
+  ctx.globalAlpha = strength * (tile ? 0.25 : 0.17);
+  for (let i = 0; i < FLARE_STEPS; i++) {
+    const u = i / (FLARE_STEPS - 1);
+    const span = maxSpan * (1 - u * 0.85) ** 1.4;
+    ctx.lineWidth = 1.1 + u * 0.75;
     ctx.beginPath();
-    ctx.arc(x, y, radius, angle - arc, angle + arc);
-    ctx.lineWidth = 1.5 + i * 0.56;
-    ctx.globalAlpha = 0.24 * strength;
-    ctx.strokeStyle = content;
+    ctx.arc(cx, cy, radius, angle - span, angle + span);
     ctx.stroke();
   }
 
-  // Drifting solar prominence, layered halo, and delicate diamond-ring glint.
+  // Delicate tangent and radial lens glint around the prominence point.
   const cosA = Math.cos(angle);
   const sinA = Math.sin(angle);
-  const px = x + radius * cosA;
-  const py = y + radius * sinA;
-  for (let i = 16; i > 0; i--) {
-    const outer = i > 10;
-    const size = i * (outer ? 1.45 : 1.35);
-    ctx.fillStyle = outer ? accent : content;
-    ctx.globalAlpha = (strength * (outer ? 0.42 : 0.68)) / (i + 1);
-    ctx.beginPath();
-    ctx.arc(px, py, size, 0, TAU);
-    ctx.fill();
-  }
+  const px = cx + radius * cosA;
+  const py = cy + radius * sinA;
 
-  const tangentHalf = tile ? 18 : 16;
+  const tangentHalf = tile ? 14 : Math.min(24, Math.max(14, radius * 0.095));
   const tx = -sinA * tangentHalf;
   const ty = cosA * tangentHalf;
-  ctx.strokeStyle = content;
-  ctx.lineWidth = 1.15;
-  ctx.globalAlpha = strength * 0.42;
+  ctx.lineWidth = tile ? 0.95 : 0.9;
+  ctx.globalAlpha = strength * (tile ? 0.52 : 0.38);
   ctx.beginPath();
   ctx.moveTo(px - tx, py - ty);
   ctx.lineTo(px + tx, py + ty);
   ctx.stroke();
 
-  const radialOut = tile ? 15 : 14;
-  const radialIn = tile ? 9 : 8;
-  ctx.lineWidth = 0.95;
-  ctx.globalAlpha = strength * 0.3;
+  const radialOut = tangentHalf * 0.58;
+  const radialIn = tangentHalf * 0.34;
+  ctx.lineWidth = tile ? 0.75 : 0.7;
+  ctx.globalAlpha = strength * (tile ? 0.32 : 0.24);
   ctx.beginPath();
   ctx.moveTo(px - cosA * radialIn, py - sinA * radialIn);
   ctx.lineTo(px + cosA * radialOut, py + sinA * radialOut);
   ctx.stroke();
 
-  dot(ctx, px, py, 2, content, strength);
+  // Feathered accent pinpoint bloom and crisp prominence core.
+  ctx.fillStyle = accent;
+  ctx.globalAlpha = strength * (tile ? 0.11 : 0.08);
+  ctx.beginPath();
+  ctx.arc(px, py, tile ? 6.2 : 8, 0, TAU);
+  ctx.fill();
+
+  ctx.globalAlpha = strength * (tile ? 0.24 : 0.16);
+  ctx.beginPath();
+  ctx.arc(px, py, tile ? 3.2 : 4.2, 0, TAU);
+  ctx.fill();
+
+  dot(ctx, px, py, tile ? 1.5 : 2, content, strength * (tile ? 0.96 : 0.9));
 };

@@ -1,73 +1,135 @@
-import type { EdgePattern, Ink } from "./types";
+import { type FullPanePattern, readingCalm, smoothstep } from "./types";
 
-export const flux: EdgePattern = (ctx, w, h, time, content, accent, strength, tile) => {
-  if (w <= 0 || h <= 0) return;
+const MAX_CELLS = 1080;
+const MIN_STEP = 24;
+const TILE_MIN_STEP = 9.5;
+const TILE_TARGET_CELLS = 11.4;
 
-  const step = Math.max(13, Math.sqrt((w * h) / 285));
-  const cols = Math.max(1, Math.round(w / step));
-  const rows = Math.max(1, Math.round(h / step));
-  const startX = (w - (cols - 1) * step) * 0.5;
-  const startY = (h - (rows - 1) * step) * 0.5;
+const BUCKET_COUNT = 5;
+const ACCENT_BUCKET = 4;
+const BUCKET_ALPHAS = [0.1, 0.21, 0.36, 0.58, 0.76] as const;
 
-  const unit = Math.min(1.5, step / 13);
-  const strokeScale = 0.75 + 0.25 * unit;
-  const eyeRadius = step * 2.15;
+// Pre-allocated flat geometry buffers for zero per-frame heap allocations.
+const segX1 = new Float32Array(MAX_CELLS);
+const segY1 = new Float32Array(MAX_CELLS);
+const segX2 = new Float32Array(MAX_CELLS);
+const segY2 = new Float32Array(MAX_CELLS);
+const segBucket = new Uint8Array(MAX_CELLS);
+const bucketCounts = new Uint16Array(BUCKET_COUNT);
 
-  const tall = tile ? 0 : Math.min(1, Math.max(0, (h - 360) / 160));
-  const orbitX = tile ? 14 : Math.min(14, w * 0.09);
-  const orbitY = tile ? 12 : Math.min(24, h * 0.08);
+export const flux: FullPanePattern = (
+  ctx,
+  width,
+  height,
+  time,
+  content,
+  accent,
+  strength,
+  tile,
+) => {
+  if (width <= 0 || height <= 0) return;
 
-  const cx1 = w * (tile ? 0.48 : 0.34) + orbitX * Math.sin(time * 0.3);
-  const cy1 = h * (0.5 - 0.21 * tall) - orbitY * Math.cos(time * 0.26);
-  const cx2 = w * 0.38 - orbitX * Math.sin(time * 0.27 + 0.9);
-  const cy2 = h * 0.71 + orbitY * Math.cos(time * 0.24 + 1.1);
+  const minDim = Math.min(width, height);
+  const step = tile
+    ? Math.max(TILE_MIN_STEP, minDim / TILE_TARGET_CELLS)
+    : Math.max(MIN_STEP, Math.sqrt((width * height) / MAX_CELLS));
 
-  let lastInk: Ink | null = null;
+  const cols = Math.max(1, Math.min(MAX_CELLS, Math.floor(width / step)));
+  const rows = Math.max(1, Math.min(Math.floor(MAX_CELLS / cols), Math.floor(height / step)));
+  const startX = (width - (cols - 1) * step) * 0.5;
+  const startY = (height - (rows - 1) * step) * 0.5;
 
-  for (let col = 0; col < cols; col++) {
-    const x = startX + col * step;
-    const rx1 = x - cx1;
-    const rx2 = x - cx2;
-    for (let row = 0; row < rows; row++) {
-      const y = startY + row * step;
-      const ry1 = y - cy1;
-      const r1 = Math.hypot(rx1, ry1);
-      const a1 = Math.atan2(ry1, rx1) + 1.7 + 0.55 * Math.sin(r1 * 0.035 - time * 0.58);
-      const wave1 = (0.5 + 0.5 * Math.cos(r1 * 0.06 - time * 0.94)) ** 3;
+  const span = Math.max(1, minDim);
+  const halfSpan = span * 0.5;
+  const cx = tile
+    ? width * (0.5 + 0.03 * Math.sin(time * 0.3))
+    : width * (0.64 + 0.028 * Math.sin(time * 0.24));
+  const cy = tile
+    ? height * (0.5 - 0.03 * Math.cos(time * 0.26))
+    : height * (0.56 - 0.028 * Math.cos(time * 0.21));
 
-      let angle = a1;
-      let wave = wave1;
-      let eyeFade = Math.min(1, r1 / eyeRadius);
+  bucketCounts.fill(0);
+  let count = 0;
 
-      if (tall > 0) {
-        const ry2 = y - cy2;
-        const r2 = Math.hypot(rx2, ry2);
-        const a2 = Math.atan2(ry2, rx2) - 1.7 - 0.55 * Math.sin(r2 * 0.035 - time * 0.54 + 1.1);
-        const wave2 = (0.5 + 0.5 * Math.cos(r2 * 0.06 - time * 0.88 + 1.2)) ** 3;
-        const w1 = 1 / (r1 * r1 + 1400);
-        const w2 = tall / (r2 * r2 + 1400);
-        angle = Math.atan2(
-          w1 * Math.sin(a1) + w2 * Math.sin(a2),
-          w1 * Math.cos(a1) + w2 * Math.cos(a2),
-        );
-        wave = (w1 * wave1 + w2 * wave2) / (w1 + w2);
-        eyeFade *= 1 - tall + tall * Math.min(1, r2 / eyeRadius);
+  for (let row = 0; row < rows; row++) {
+    const y = startY + row * step;
+    const v = y / height;
+    const ry = y - cy;
+    const dy = ry / span;
+
+    for (let col = 0; col < cols; col++) {
+      const x = startX + col * step;
+      const rx = x - cx;
+
+      let angle: number;
+      let wave: number;
+      let eye: number;
+
+      if (tile) {
+        const rn = Math.hypot(rx, ry) / halfSpan;
+        angle = Math.atan2(ry, rx) + Math.PI * 0.5 + 0.22 + 0.26 * Math.sin(rn * 3.6 - time * 0.62);
+        const crest = 0.5 + 0.5 * Math.cos(rn * 4.2 - time * 0.72 - 1.5);
+        wave = crest * crest * crest;
+        eye = 0.35 + 0.65 * smoothstep(0.06, 0.34, rn);
+      } else {
+        const u = x / width;
+        const dx = rx / span;
+        const r2 = dx * dx + dy * dy;
+        const r = Math.sqrt(r2);
+        const swirl = 0.88 / (r2 + 0.16);
+        const windAngle = -0.26 + 0.22 * Math.sin(u * 2.6 + v * 1.6 - time * 0.34);
+        const vx = 0.36 * Math.cos(windAngle) + swirl * (-dy - 0.14 * dx);
+        const vy = 0.36 * Math.sin(windAngle) + swirl * (dx - 0.14 * dy);
+        angle =
+          Math.atan2(vy, vx) +
+          0.22 * Math.sin(u * 3.0 - v * 2.1 - time * 0.46) +
+          0.14 * Math.cos(r * 4.0 - time * 0.54);
+        const phase = r * 4.2 + (dx * 0.65 - dy * 0.45) * 2.2 - time * 0.68 - 1.1;
+        const crest = 0.5 + 0.5 * Math.cos(phase);
+        wave = crest * crest * crest * Math.sqrt(crest);
+        eye = 0.55 + 0.45 * smoothstep(0.04, 0.24, r);
       }
 
-      const halfLen = (2.6 + wave * 2) * unit;
-      const dx = halfLen * Math.cos(angle);
-      const dy = halfLen * Math.sin(angle);
-      const ink = wave > 0.78 ? accent : content;
-      if (ink !== lastInk) {
-        ctx.strokeStyle = ink;
-        lastInk = ink;
+      const calm = tile ? 1 : readingCalm(x, y, width, height, 0.16);
+      const halfLen = step * (0.21 + 0.06 * wave) * (0.65 + 0.35 * eye);
+      const ox = halfLen * Math.cos(angle);
+      const oy = halfLen * Math.sin(angle);
+
+      let bucket: number;
+      if (wave > 0.78 && (tile || calm > 0.48)) {
+        bucket = ACCENT_BUCKET;
+      } else {
+        const alpha = (0.24 + 0.52 * wave) * eye * calm;
+        if (alpha < 0.14) bucket = 0;
+        else if (alpha < 0.27) bucket = 1;
+        else if (alpha < 0.44) bucket = 2;
+        else bucket = 3;
       }
-      ctx.globalAlpha = strength * (0.27 + 0.71 * wave) * eyeFade;
-      ctx.lineWidth = (1.5 + wave * 0.76) * strokeScale;
-      ctx.beginPath();
-      ctx.moveTo(x - dx, y - dy);
-      ctx.lineTo(x + dx, y + dy);
-      ctx.stroke();
+
+      segX1[count] = x - ox;
+      segY1[count] = y - oy;
+      segX2[count] = x + ox;
+      segY2[count] = y + oy;
+      segBucket[count] = bucket;
+      bucketCounts[bucket] = (bucketCounts[bucket] ?? 0) + 1;
+      count++;
     }
+  }
+
+  ctx.lineWidth = tile ? 1.0 : 1.05;
+  ctx.strokeStyle = content;
+
+  for (let b = 0; b < BUCKET_COUNT; b++) {
+    if (bucketCounts[b] === 0) continue;
+    if (b === ACCENT_BUCKET) ctx.strokeStyle = accent;
+    const baseAlpha = b === ACCENT_BUCKET && tile ? 0.86 : BUCKET_ALPHAS[b]!;
+    ctx.globalAlpha = Math.min(1, baseAlpha * strength);
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      if (segBucket[i] !== b) continue;
+      ctx.moveTo(segX1[i]!, segY1[i]!);
+      ctx.lineTo(segX2[i]!, segY2[i]!);
+    }
+    ctx.stroke();
   }
 };

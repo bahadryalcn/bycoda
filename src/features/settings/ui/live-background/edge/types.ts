@@ -1,25 +1,58 @@
 export type Ink = string | CanvasGradient;
 
 /**
- * Draws an edge scene inside an isotropic 1:1 coordinate space (`w` × `h`).
- * `ctx` is already uniformly scaled (`scaleX === scaleY`), so circles, hexagons,
- * angles and `lineWidth` have zero aspect distortion at any viewport size.
- * - When `tile === true`: square picker thumbnail (`w = 240, h = 240`), no fade gradient.
- * - When `tile === false`: one chat-pane margin (`x = 0` is the outer screen edge,
- *   `x = w` fades smoothly to transparent toward the center reading column; clipped to `[0..w] × [0..h]`).
+ * Draws a unified, full-pane live background scene directly in 1:1 CSS pixels (`width` × `height`).
+ *
+ * Design philosophy (matching `dot-grid` and `code-rain`):
+ * - ONE cohesive, continuous composition spanning the whole pane — never duplicated or mirrored
+ *   left/right, and never zoomed via non-uniform `ctx.scale(...)`.
+ * - Razor-sharp CSS-pixel strokes (`0.75px–1.5px`) and delicate pinpoint accents so artwork stays
+ *   minimalist, calm and architectural at every resolution (`120×120` tile through `1920×1080`+).
+ * - Use `readingCalm(x, y, width, height)` to softly attenuate opacity/density over the central
+ *   reading column on wide chat panes while leaving compact thumbnails (`<= 200px`) unattenuated.
  */
-export type EdgePattern = (
+export type FullPanePattern = (
   ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
+  width: number,
+  height: number,
   time: number,
-  content: Ink,
-  accent: Ink,
+  content: string,
+  accent: string,
   strength: number,
   tile: boolean,
 ) => void;
 
 export const TAU = 2 * Math.PI;
+
+export const clamp01 = (value: number) => (value < 0 ? 0 : value > 1 ? 1 : value);
+
+export function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = clamp01((value - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Seamless `dot-grid`/`code-rain`-style calm weight in `[minCenter .. 1]`:
+ * - `1` everywhere on compact square thumbnails (`min(width, height) <= 200`).
+ * - Whisper-calm (`minCenter`, default `0.18`) behind the central chat reading column on wide panes,
+ *   rising smoothly to `1.0` across the outer flanks and corners without any hard cutout or seam.
+ */
+export function readingCalm(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  minCenter = 0.18,
+): number {
+  if (Math.min(width, height) <= 200 || width <= 420) return 1;
+  const centerX = width * 0.5;
+  const column = Math.min(width * 0.28, 380);
+  const side = smoothstep(column * 0.45, column * 1.18, Math.abs(x - centerX));
+  // Gently calm the upper-center area where recent messages sit; allow lower area slightly more presence.
+  const lower = smoothstep(height * 0.35, height * 0.95, y) * 0.22;
+  const lift = Math.min(1, side + lower * (1 - side));
+  return minCenter + (1 - minCenter) * lift;
+}
 
 export function dot(
   ctx: CanvasRenderingContext2D,
@@ -29,8 +62,9 @@ export function dot(
   ink: Ink,
   opacity: number,
 ) {
+  if (opacity <= 0.003) return;
   ctx.fillStyle = ink;
-  ctx.globalAlpha = opacity;
+  ctx.globalAlpha = opacity > 1 ? 1 : opacity;
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, TAU);
   ctx.fill();

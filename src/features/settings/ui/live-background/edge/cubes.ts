@@ -1,111 +1,212 @@
-import type { EdgePattern, Ink } from "./types";
+import { type FullPanePattern, readingCalm } from "./types";
 
 const ISO_Y = 1 / Math.sqrt(3);
-const DX_SCALE = 2.15;
-const DY_SCALE = ISO_Y * 2.1;
-const ROW_PAD = 1.6;
-const TARGET_TILE_CUBES = 54;
-const TARGET_EDGE_CUBES = 48;
+const DX_SCALE = 2.1;
+const DY_SCALE = ISO_Y * 2.05;
+const BASE_H_SCALE = 0.58;
+const LIFT_H_SCALE = 0.72;
+const SWELL_HALF_WIDTH = 0.2;
+const ACCENT_LIFT_THRESHOLD = 0.45;
+const TILE_CONTENT_THRESHOLD = 0.15;
 
-export const cubes: EdgePattern = (ctx, w, h, time, content, accent, strength, tile) => {
-  if (w <= 0 || h <= 0) return;
+// Quantized opacity ramps for zero-allocation alpha-bucket path batching.
+const WIRE_ALPHAS = [0.032, 0.05, 0.086, 0.139, 0.21, 0.299, 0.406, 0.531] as const;
+const FILL_ALPHAS = [0.04, 0.09, 0.15, 0.22, 0.31] as const;
 
-  // Solve (w / (DX_SCALE * s) + 1) * (h / (DY_SCALE * s) + ROW_PAD) = budget for s
-  // so every viewport aspect ratio stays full-bleed while strictly bounding draw work.
-  const a = w / DX_SCALE;
-  const b = h / DY_SCALE;
-  const budget = tile ? TARGET_TILE_CUBES : TARGET_EDGE_CUBES;
-  const denom = budget - ROW_PAD;
-  const lin = ROW_PAD * a + b;
-  const boundedSize = (lin + Math.sqrt(lin * lin + 4 * denom * a * b)) / (2 * denom);
-  const size = Math.max(tile ? 23 : 20, boundedSize);
+let bufCap = 512;
+let bufX = new Float32Array(bufCap);
+let bufY = new Float32Array(bufCap);
+let bufBaseY = new Float32Array(bufCap);
+let bufWireBucket = new Uint8Array(bufCap);
+let bufFillBucket = new Int8Array(bufCap);
+
+function ensureCapacity(needed: number) {
+  if (needed <= bufCap) return;
+  let nextCap = bufCap;
+  while (nextCap < needed) nextCap *= 2;
+  const nextX = new Float32Array(nextCap);
+  const nextY = new Float32Array(nextCap);
+  const nextBaseY = new Float32Array(nextCap);
+  const nextWire = new Uint8Array(nextCap);
+  const nextFill = new Int8Array(nextCap);
+  nextX.set(bufX);
+  nextY.set(bufY);
+  nextBaseY.set(bufBaseY);
+  nextWire.set(bufWireBucket);
+  nextFill.set(bufFillBucket);
+  bufCap = nextCap;
+  bufX = nextX;
+  bufY = nextY;
+  bufBaseY = nextBaseY;
+  bufWireBucket = nextWire;
+  bufFillBucket = nextFill;
+}
+
+export const cubes: FullPanePattern = (
+  ctx,
+  width,
+  height,
+  time,
+  content,
+  accent,
+  strength,
+  tile,
+) => {
+  if (width <= 0 || height <= 0) return;
+
+  // Real 1:1 CSS-pixel scale: ~14px cubes on 120×120 picker tiles; area-bounded architectural
+  // scale on chat panes so draw work stays strictly bounded and scale-invariant across viewports.
+  const size = tile
+    ? Math.max(12, Math.min(16, Math.min(width, height) * (14 / 120)))
+    : Math.max(28, Math.sqrt((width * height) / (155 * 3.4)));
 
   const rx = size;
   const ry = size * ISO_Y;
   const dx = rx * DX_SCALE;
   const dy = size * DY_SCALE;
-  const baseH = size * 0.62;
-  const liftH = size * 1.32;
+  const baseH = size * BASE_H_SCALE;
+  const liftH = size * LIFT_H_SCALE;
 
-  // Center symmetrically in square picker tiles; anchor along the outer margin edge in chat panes.
-  const originX = tile ? w * 0.5 : rx * 0.55;
-  const startY = ry * 0.8;
-  const maxBaseY = h + baseH + liftH + ry;
-  const rowCount = Math.max(1, Math.ceil((maxBaseY - startY) / dy));
+  const originX = width * 0.5;
+  const originY = height * 0.5;
+  const invW = 1 / width;
+  const invH = 1 / height;
+  const swellCenter = 0.38 + time * 0.14;
 
-  ctx.strokeStyle = content;
-  ctx.lineWidth = tile ? 1.3 : Math.min(1.3, size * 0.055);
-  let activeFill: Ink | null = null;
+  const rowStart = Math.floor((-ry - originY) / dy) + 1;
+  const rowEnd = Math.ceil((height + baseH + liftH + ry - originY) / dy) - 1;
 
-  for (let row = 0; row < rowCount; row++) {
-    const baseY = startY + row * dy;
+  let count = 0;
+  let wireMask = 0;
+  let accentFillMask = 0;
+  let hasTileContentFill = false;
+
+  for (let row = rowStart; row <= rowEnd; row++) {
+    const baseY = originY + row * dy;
     const rowParity = row & 1;
     const stagger = rowParity * (dx * 0.5);
     const colStart = Math.floor((-rx - originX - stagger) / dx) + 1;
-    const colEnd = Math.ceil((w + rx - originX - stagger) / dx) - 1;
+    const colEnd = Math.ceil((width + rx - originX - stagger) / dx) - 1;
+    const normY = baseY * invH;
 
     for (let col = colStart; col <= colEnd; col++) {
-      const waveCol = col + rowParity * 0.5;
-      const lift = (0.5 + 0.5 * Math.cos(row * 0.92 + waveCol * 1.25 - time * 1.1)) ** 3;
-      const pillarH = baseH + liftH * lift;
-      const y = baseY - pillarH;
-      if (y - ry >= h) continue;
-
       const x = originX + col * dx + stagger;
-      const faceInk = lift > 0.62 ? accent : content;
-      if (faceInk !== activeFill) {
-        ctx.fillStyle = faceInk;
-        activeFill = faceInk;
+
+      // Single slow diagonal lifting swell gliding smoothly across the entire pane.
+      let d = x * invW * 0.55 + normY * 0.45 - swellCenter;
+      d -= Math.floor(d + 0.5);
+      const ad = d < 0 ? -d : d;
+      let lift = 0;
+      if (ad < SWELL_HALF_WIDTH) {
+        const t = 1 - ad / SWELL_HALF_WIDTH;
+        const s = t * t * (3 - 2 * t);
+        lift = s * s;
       }
 
-      // Top isometric face (30° diamond): in chat panes, only raised tiles catch a translucent fill
-      // so the architectural wireframe lattice stays airy and calm behind messages.
-      if (tile || lift > 0.22) {
-        const fillBoost = tile ? 0.15 + 0.45 * lift : ((lift - 0.22) / 0.78) * 0.46;
-        ctx.globalAlpha = fillBoost * strength;
-        ctx.beginPath();
-        ctx.moveTo(x - rx, y);
-        ctx.lineTo(x, y - ry);
-        ctx.lineTo(x + rx, y);
-        ctx.lineTo(x, y + ry);
-        ctx.fill();
+      const y = baseY - (baseH + liftH * lift);
+      if (y - ry >= height || baseY + ry <= 0) continue;
+
+      if (count >= bufCap) ensureCapacity(count + 1);
+
+      const calm = readingCalm(x, y, width, height, 0.14);
+      // Resting wireframe opacity stays steady so non-lifted cubes remain rock-calm during replies.
+      const wireAlpha =
+        (tile ? 0.34 + 0.24 * lift * strength : 0.28 + 0.24 * lift * strength) * calm;
+      const wb = Math.min(
+        WIRE_ALPHAS.length - 1,
+        Math.max(
+          0,
+          Math.floor(Math.sqrt(Math.max(0, (wireAlpha - 0.03) / 0.57)) * WIRE_ALPHAS.length),
+        ),
+      );
+      wireMask |= 1 << wb;
+
+      let fb = -1;
+      if (lift > ACCENT_LIFT_THRESHOLD) {
+        const crest = (lift - ACCENT_LIFT_THRESHOLD) / (1 - ACCENT_LIFT_THRESHOLD);
+        const fillAlpha = (tile ? 0.16 + 0.18 * crest : 0.06 + 0.18 * crest) * strength * calm;
+        fb = Math.min(
+          FILL_ALPHAS.length - 1,
+          Math.max(0, Math.floor((fillAlpha / 0.34) * FILL_ALPHAS.length)),
+        );
+        accentFillMask |= 1 << fb;
+      } else if (tile && lift > TILE_CONTENT_THRESHOLD) {
+        fb = -2;
+        hasTileContentFill = true;
       }
 
-      if (tile) {
-        // Subtle 3-plane shading on compact square picker thumbnails.
-        ctx.globalAlpha = (0.09 + 0.14 * lift) * strength;
-        ctx.beginPath();
-        ctx.moveTo(x - rx, y);
-        ctx.lineTo(x, y + ry);
-        ctx.lineTo(x, baseY + ry);
-        ctx.lineTo(x - rx, baseY);
-        ctx.fill();
+      bufX[count] = x;
+      bufY[count] = y;
+      bufBaseY[count] = baseY;
+      bufWireBucket[count] = wb;
+      bufFillBucket[count] = fb;
+      count++;
+    }
+  }
 
-        ctx.globalAlpha = (0.04 + 0.07 * lift) * strength;
-        ctx.beginPath();
-        ctx.moveTo(x, y + ry);
-        ctx.lineTo(x + rx, y);
-        ctx.lineTo(x + rx, baseY);
-        ctx.lineTo(x, baseY + ry);
-        ctx.fill();
-      }
+  if (count === 0) return;
 
-      // Crisp isometric wireframe (top diamond + lower silhouette + center ridge).
-      ctx.globalAlpha = tile ? (0.36 + 0.24 * lift) * strength : 0.34 + 0.26 * lift * strength;
-      ctx.beginPath();
+  // Subtle translucent top facets on moderately raised cubes in compact square tiles.
+  if (hasTileContentFill) {
+    ctx.fillStyle = content;
+    ctx.globalAlpha = 0.09 * strength;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      if (bufFillBucket[i] !== -2) continue;
+      const x = bufX[i]!;
+      const y = bufY[i]!;
       ctx.moveTo(x - rx, y);
       ctx.lineTo(x, y - ry);
       ctx.lineTo(x + rx, y);
       ctx.lineTo(x, y + ry);
-      ctx.closePath();
-      ctx.moveTo(x - rx, y);
-      ctx.lineTo(x - rx, baseY);
-      ctx.lineTo(x, baseY + ry);
-      ctx.lineTo(x + rx, baseY);
-      ctx.lineTo(x + rx, y);
-      ctx.moveTo(x, y + ry);
-      ctx.lineTo(x, baseY + ry);
-      ctx.stroke();
     }
+    ctx.fill();
+  }
+
+  // Delicate translucent accent wash on only the highest-lifted cube top diamonds (lift > 0.45).
+  if (accentFillMask !== 0) {
+    ctx.fillStyle = accent;
+    for (let b = 0; b < FILL_ALPHAS.length; b++) {
+      if ((accentFillMask & (1 << b)) === 0) continue;
+      ctx.globalAlpha = FILL_ALPHAS[b]!;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        if (bufFillBucket[i] !== b) continue;
+        const x = bufX[i]!;
+        const y = bufY[i]!;
+        ctx.moveTo(x - rx, y);
+        ctx.lineTo(x, y - ry);
+        ctx.lineTo(x + rx, y);
+        ctx.lineTo(x, y + ry);
+      }
+      ctx.fill();
+    }
+  }
+
+  // Razor-sharp 30° isometric wireframe lattice (all 9 edges in 2 continuous strokes per cube).
+  ctx.strokeStyle = content;
+  ctx.lineWidth = tile ? 0.9 : 0.85;
+  for (let b = 0; b < WIRE_ALPHAS.length; b++) {
+    if ((wireMask & (1 << b)) === 0) continue;
+    ctx.globalAlpha = WIRE_ALPHAS[b]!;
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      if (bufWireBucket[i] !== b) continue;
+      const x = bufX[i]!;
+      const y = bufY[i]!;
+      const baseY = bufBaseY[i]!;
+      ctx.moveTo(x, y + ry);
+      ctx.lineTo(x - rx, y);
+      ctx.lineTo(x, y - ry);
+      ctx.lineTo(x + rx, y);
+      ctx.lineTo(x + rx, baseY);
+      ctx.lineTo(x, baseY + ry);
+      ctx.lineTo(x - rx, baseY);
+      ctx.lineTo(x - rx, y);
+      ctx.moveTo(x + rx, y);
+      ctx.lineTo(x, y + ry);
+      ctx.lineTo(x, baseY + ry);
+    }
+    ctx.stroke();
   }
 };
