@@ -6,7 +6,7 @@ import { agentToolAllowed } from "../delegation/tools";
 import { externalMcpCatalog, mcpCatalog } from "./http/grant-scope";
 import { MCP_GROUPS, type McpGrant } from "./mcp-tokens";
 import { HARNESSES } from "../../src/shared/model/harnessIdentity";
-import { mcpClientGuidance } from "../../src/shared/model/bycoda-tool-guidance";
+import { mcpClientGuidance, VISUAL_GUIDANCE } from "../../src/shared/model/bycoda-tool-guidance";
 import { harnessRuntimeHints } from "../../src/integrations/harness/core/runtimeGuidance";
 
 const bridges = vi.hoisted(() => ({
@@ -88,7 +88,12 @@ it("measures the start payload by role and transport", async () => {
       const layers = [hint, instructions, JSON.stringify(tools), skills, bykitLayer];
       const repeated = instructions.split("\n").filter((line) => line && hint.includes(line));
       expect(hint.length).toBeGreaterThan(0);
-      expect(hint.length).toBeLessThanOrEqual(hintCeilings[scenario]);
+      // Bound the owner-only visual instructions independently of the existing routing budget.
+      expect(VISUAL_GUIDANCE.length).toBeLessThanOrEqual(280);
+      expect(hint.split(VISUAL_GUIDANCE)).toHaveLength(delegated ? 1 : 2);
+      expect(hint.replace(` ${VISUAL_GUIDANCE}`, "").length).toBeLessThanOrEqual(
+        hintCeilings[scenario],
+      );
       expect(instructions).toBe("");
       expect(layers[2].length).toBeLessThanOrEqual(coreCeiling);
       expect(tools).toHaveLength(3);

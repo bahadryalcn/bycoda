@@ -53,6 +53,8 @@ import { RemoteBlockLoaderContext } from "./useRemoteBlockLoad";
 import { isSessionErrorBlock } from "../model/sessionIssue";
 import { filterDisplayedBlocks, type DisplayFilterFrame } from "../model/transcriptDisplayFilter";
 import {
+  ErrorAssistContext,
+  type ErrorAssistContextValue,
   SessionErrorNotice,
   UsageLimitRecoveryContext,
   type UsageLimitRecovery,
@@ -220,6 +222,7 @@ import { AdvisorPanelHost, AdvisorRow } from "./AdvisorRow";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 export { ActivityRow, agentStepBlock } from "./AgentTranscriptActivity";
 type Props = {
+  errorAssist?: ErrorAssistContextValue;
   /** A session pane handles advisor row requests in its subagent sheet. */
   advisorPanelHost?: boolean;
   inlineVisualHost?: InlineVisualHostRoute;
@@ -976,13 +979,15 @@ export const AgentTranscript = memo(function AgentTranscript(props: Props) {
               <TranscriptToolPaths.Provider value={toolPaths}>
                 <DelegatedRunOwner.Provider value={props.delegatedRunOwner}>
                   <AdvisorPanelHost.Provider value={props.advisorPanelHost ?? advisorPanelHost}>
-                    {props.approvalContext ? (
-                      <ApprovalDecisionProvider {...props.approvalContext}>
-                        {transcript}
-                      </ApprovalDecisionProvider>
-                    ) : (
-                      transcript
-                    )}
+                    <ErrorAssistContext.Provider value={props.errorAssist}>
+                      {props.approvalContext ? (
+                        <ApprovalDecisionProvider {...props.approvalContext}>
+                          {transcript}
+                        </ApprovalDecisionProvider>
+                      ) : (
+                        transcript
+                      )}
+                    </ErrorAssistContext.Provider>
                   </AdvisorPanelHost.Provider>
                 </DelegatedRunOwner.Provider>
               </TranscriptToolPaths.Provider>

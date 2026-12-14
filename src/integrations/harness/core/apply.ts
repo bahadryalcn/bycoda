@@ -6,8 +6,7 @@ import {
   isApprovalOccurrenceId,
 } from "../../../shared/model/approvalOccurrence";
 import {
-  inlineVisualFromResult,
-  isInlineVisualRenderTool,
+  toolInlineVisual,
   mcpAppRefFromResult,
 } from "../../../features/sessions/model/inlineVisual";
 import { hasReadableText } from "../../../features/sessions/model/transcriptActivity";
@@ -337,6 +336,7 @@ export function applyHarnessEvent(
         preview: event.preview,
         streaming:
           event.status !== "completed" &&
+          event.status !== "success" &&
           event.status !== "failed" &&
           event.status !== "stopped" &&
           event.status !== "interrupted",
@@ -1450,17 +1450,13 @@ function upsertTool(
       : undefined;
   const inlineVisual =
     mcpApp ??
-    (!patch.streaming &&
-    !patch.detailTruncated &&
-    // The title may be a friendly label ("visuals render"); the kind keeps the raw tool name.
-    (isInlineVisualRenderTool(
-      patch.kind ?? (index >= 0 ? session.blocks[index].tool?.kind : undefined),
-    ) ||
-      isInlineVisualRenderTool(
-        patch.title ?? (index >= 0 ? session.blocks[index].tool?.title : undefined),
-      )) &&
-    !/error|fail|reject|cancel/i.test(patch.status ?? "")
-      ? inlineVisualFromResult(patch.detail)
+    (!patch.streaming && !patch.detailTruncated
+      ? toolInlineVisual(
+          patch.kind ?? session.blocks[index]?.tool?.kind,
+          patch.title ?? session.blocks[index]?.tool?.title,
+          patch.status,
+          patch.detail,
+        )
       : undefined);
   const prompt = capAgentPrompt(patch.agentPrompt);
   if (index < 0) {

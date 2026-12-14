@@ -6,6 +6,7 @@ import {
   openLiveRemoteFolder,
   prepareLocalFile,
   prepareLocalFileCopy,
+  revealPath,
   setRemoteCommandRunner,
   setRemoteMachineResolver,
 } from "./fs";
@@ -102,6 +103,22 @@ it("checks document limits before downloading and reuses an unchanged native cac
   vi.mocked(invoke).mockResolvedValueOnce("C:/cache/report.pdf");
   expect(await prepareLocalFileCopy(path)).toBe("C:/cache/report.pdf");
   expect(invoke).toHaveBeenCalledOnce();
+});
+
+it("reveals an unmapped document only when its containing folder allows file access", async () => {
+  machines.remoteMachineFor.mockResolvedValue({ id: "paired-mac" });
+  const folder = { path: "remote://mac/Users/dev", entries: [], parent: null };
+  remote.mockResolvedValueOnce({ ...folder, canOpenFiles: false });
+  await expect(revealPath(path)).rejects.toThrow();
+  expect(invoke).not.toHaveBeenCalled();
+  remote.mockResolvedValueOnce({ ...folder, canOpenFiles: true });
+  await revealPath(path);
+  expect(remote).toHaveBeenCalledWith("browse_dir", { path, containing: true });
+  expect(invoke).toHaveBeenCalledWith("remote_open_live_folder", {
+    machineId: "paired-mac",
+    environmentId: "mac",
+    path: "/Users/dev",
+  });
 });
 
 it("opens live folders on the exact recorded owning machine without storing a share mapping", async () => {

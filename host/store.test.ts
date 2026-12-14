@@ -17,6 +17,32 @@ import type {
   WorkspaceRewindOperation,
 } from "./workspaces/workspace-contracts";
 const cleanups: Array<() => void | Promise<void>> = [];
+it("recovers a stored conversation_tools_call visual when reopening an old session", async () => {
+  const path = join(open(), "visual.db");
+  const store = new HostStore(path);
+  const project = await store.addProject("/visual", "Visual");
+  const saved = session("visual", project.id, {});
+  const ref = { version: 2, id: "a".repeat(64), title: "Tabs", height: 683 };
+  const title = "MCP Tool conversation_tools_call";
+  saved.session.blocks = [
+    {
+      id: "render",
+      role: "tool",
+      text: title,
+      tool: {
+        title,
+        kind: "execute",
+        status: "completed",
+        detail: JSON.stringify({ bycodaInlineVisual: ref }),
+      },
+    },
+  ];
+  await store.save(saved, {});
+  await store.close();
+  const reopened = new HostStore(path);
+  cleanups.push(() => reopened.close());
+  expect((await reopened.session("visual")).session.blocks[0].inlineVisual).toEqual(ref);
+});
 describe("receipt lookups", () => {
   it("finds a run's receipt by session and run from an index, not a table scan", async () => {
     const store = new HostStore(":memory:");

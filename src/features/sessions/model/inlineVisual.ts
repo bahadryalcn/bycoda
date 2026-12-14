@@ -27,8 +27,29 @@ export const MIN_INLINE_VISUAL_HEIGHT = 80;
 export const MAX_INLINE_VISUAL_HEIGHT = 2000;
 export const INLINE_VISUAL_ID = /^[0-9a-f]{64}$/;
 
-export function isInlineVisualRenderTool(title: string | undefined): boolean {
+function isInlineVisualRenderTool(title: string | undefined): boolean {
   return /(?:^|[\s:])(?:mcp__[^\s]+__)?conversation_visuals_render(?:$|\s|\()/.test(title ?? "");
+}
+
+function isConversationCall(name: string | undefined): boolean {
+  return /^(?:MCP Tool )?(?:mcp__[^\s]+__)?conversation_tools_call(?:$|\s|\()/.test(name ?? "");
+}
+
+/** The generic dispatcher can return many tools' output. Only accept a stored visual reference. */
+export function toolInlineVisual(
+  kind: string | undefined,
+  title: string | undefined,
+  status: string | undefined,
+  detail: string | undefined,
+): InlineVisual | undefined {
+  if (!detail || (status !== "completed" && status !== "success")) return;
+  if (!isConversationCall(kind) && !isConversationCall(title)) {
+    if (isInlineVisualRenderTool(kind) || isInlineVisualRenderTool(title))
+      return inlineVisualFromResult(detail);
+    return;
+  }
+  const visual = inlineVisualFromResult(detail);
+  return visual?.version === 2 ? visual : undefined;
 }
 
 const validTitle = (value: unknown): value is string =>

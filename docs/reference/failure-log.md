@@ -7,6 +7,18 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Transcript and activity controls lost their direct targets
+
+The pool reads blocks and visibility from its direct child. Put context providers
+inside that transcript. Keep hoverable counts inside the disclosure button so
+they cannot intercept its click on narrow screens. Check completed state badges
+against their lifecycle and exercise the narrow header with real pointer input.
+
+## Visual instructions exceeded the startup budget
+
+Measure owner-only guidance separately when adding a capability. Check it occurs
+once, stays bounded and never enters child or advisor prompts.
+
 ## Session context exceeded the React Compiler baseline
 
 Wrapping a new context value in `useMemo` increased the manual memoization count

@@ -699,6 +699,7 @@ pub fn run() {
             remote::host_connection_cancel,
             remote::host_connection_bulk,
             remote::folder_access::remote_open_live_folder,
+            remote::folder_access::remote_open_html_in_chrome,
             remote::folder_access::remote_media_url,
             remote::folder_access::remote_transcript_image_url,
             remote::folder_access::remote_media_release,

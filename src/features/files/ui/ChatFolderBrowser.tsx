@@ -114,7 +114,8 @@ export function ChatFolderBrowser({
   async function revealDirectory() {
     const localPath = localExplorerPath(directory);
     if (!localPath) {
-      configureMapping();
+      if (listing?.canOpenFiles) await openLiveFolder();
+      else configureMapping();
       return;
     }
     await runAction("reveal", () => openMappedDirectory(localPath));
@@ -143,7 +144,10 @@ export function ChatFolderBrowser({
   }
 
   async function openLiveFolder() {
-    await runAction("live", () => openLiveRemoteFolder(directory));
+    await runAction("live", async () => {
+      await openLiveRemoteFolder(directory);
+      if (revealOnOpen) onClose();
+    });
   }
 
   async function saveMapping() {
@@ -167,13 +171,12 @@ export function ChatFolderBrowser({
     return () => copyAbort.current?.abort();
   }, []);
   useEffect(() => {
-    if (revealOnOpen && !revealRequested.current) {
+    // Wait for the Host's access decision before the first automatic reveal.
+    if (revealOnOpen && listing && directory === path && !revealRequested.current) {
       revealRequested.current = true;
       void revealDirectory();
     }
-    // Only the initial request should open the OS file manager automatically.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only the first request on open reveals the folder; later directory changes must not
-  }, []);
+  });
   useEffect(() => {
     let cancelled = false;
     setListing(null);
@@ -262,7 +265,10 @@ export function ChatFolderBrowser({
           </Button>
           <Button
             variant="ghost"
-            disabled={busy}
+            disabled={busy || (!listing && !error)}
+            disabledReason={
+              busy ? t("Wait for the current file operation to finish") : t("Loading folder…")
+            }
             loading={pendingAction === "reveal"}
             onClick={() => void revealDirectory()}
           >

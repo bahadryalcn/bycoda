@@ -419,7 +419,9 @@ for (const theme of ["light", "dark"] as const) {
     await scrollToAsReader(page, group);
     await expect(group.locator("[data-subagent-state]")).toHaveCount(7);
     await expect(group.getByText("Running", { exact: true })).toHaveCount(0);
-    await expect(group.getByText("Done", { exact: true })).toHaveCount(0);
+    const completed = group.locator('[data-subagent-lifecycle="done"]');
+    await expect(completed).toHaveCount(2);
+    await expect(completed.getByText("Done", { exact: true })).toHaveCount(2);
     for (const label of ["Needs input", "Failed", "Stopped"]) {
       await expect(group.getByText(label, { exact: true })).toBeVisible();
     }

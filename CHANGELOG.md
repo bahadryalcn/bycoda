@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.73]
+
+### Changed
+
+- Open authorized folders on connected computers in your file manager without setting up a share. Existing folder mappings still work.
+- Open remote HTML in Chrome with relative links, images, styles and scripts served through a temporary read-only connection.
+- Edit rich Markdown, use decision assistance and view inline visuals alongside conversations. Live backgrounds now fill the pane at native CSS pixel scale.
+
+### Fixed
+
+- Keep streamed text and visibility in sync when switching between conversations.
+- Keep the activity header clickable on narrow screens and retain completed visual results when tool output is shortened.
+
 ## [0.7.72]
 
 ### Changed

@@ -197,6 +197,7 @@ struct Gateway {
     environment_id: String,
     /// Media gateways serve exactly this one file name under `root`, read-only; nothing else.
     file: Option<String>,
+    preview: bool,
     reader: Arc<dyn Reader>,
     alive: AtomicBool,
     active: AtomicUsize,
@@ -279,6 +280,7 @@ fn listen(
     machine_id: String,
     environment_id: String,
     file: Option<String>,
+    preview: bool,
 ) -> Result<Arc<Gateway>, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
     listener
@@ -300,6 +302,7 @@ fn listen(
         machine_id,
         environment_id,
         file,
+        preview,
         reader,
         alive: AtomicBool::new(true),
         active: AtomicUsize::new(0),
@@ -485,6 +488,7 @@ fn acquire_gateway(
                     machine_id.to_owned(),
                     environment_id.to_owned(),
                     file.map(str::to_owned),
+                    kind == "chrome",
                 )?;
                 gateways.insert(key, gateway.clone());
                 (gateway, true)
@@ -493,6 +497,44 @@ fn acquire_gateway(
         gateway.touch();
         Ok((gateway, created))
     }
+}
+
+#[tauri::command]
+pub async fn remote_open_html_in_chrome(
+    app: AppHandle,
+    machine_id: String,
+    environment_id: String,
+    path: String,
+) -> Result<(), String> {
+    crate::harness::run_blocking("remote_open_html_in_chrome", move || {
+        let (folder, name) = media_target(&path)?;
+        let segments = std::slice::from_ref(&name);
+        if !protocol::preview_type(segments).is_some_and(|mime| mime.starts_with("text/html")) {
+            return Err("Choose an HTML file to open in Chrome.".into());
+        }
+        let (gateway, created) =
+            acquire_gateway(&app, &machine_id, &environment_id, &folder, "chrome", None)?;
+        let result = gateway
+            .call("read_file_info", segments, json!({}))
+            .and_then(|info| {
+                if !info["size"]
+                    .as_u64()
+                    .is_some_and(|size| size <= protocol::MAX_FILE)
+                {
+                    return Err("This HTML file cannot be streamed.".into());
+                }
+                crate::html_preview::launch_chrome(&format!(
+                    "{}{}",
+                    gateway.url(),
+                    protocol::encode_segment(&name)
+                ))
+            });
+        if created && result.is_err() {
+            gateway.stop();
+        }
+        result
+    })
+    .await
 }
 
 /// Splits a connected file path into its folder and file name.
@@ -745,6 +787,7 @@ mod tests {
             machine_id: "m".into(),
             environment_id: "e".into(),
             file: file.map(str::to_owned),
+            preview: false,
             reader: Arc::new(Closed),
             alive: AtomicBool::new(true),
             active: AtomicUsize::new(0),
@@ -809,6 +852,7 @@ mod tests {
             "m".into(),
             "e".into(),
             None,
+            false,
         )
         .unwrap();
         let hex = gateway.capability.strip_prefix("bycoda-").unwrap();

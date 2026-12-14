@@ -12,9 +12,9 @@ The temporary connection stays on this computer's loopback interface and expires
 
 ## Existing shared or mounted folders
 
-Choose **Reveal in File Explorer** (Finder on macOS) to use an existing share or mount. This accesses the shared original with the permissions provided by that share.
+**Reveal in File Explorer** (Finder on macOS) uses a saved share or mount when available. Otherwise, it opens the authorized folder live in read-only mode. If live access fails, the folder browser offers retry, local copies and manual mapping.
 
-On first use, enter the same folder's two addresses:
+To use a shared original with the permissions provided by that share, choose **Shared folder settings** and enter both addresses.
 
 - Connected machine: for example `remote://<environment-id>/Users/dev/projects`.
 - This computer: the share or mounted folder you already access, for example `\\MacBook\dev\projects` or `Z:\projects`. On macOS, use a mounted path such as `/Volumes/dev/projects`.

@@ -6,7 +6,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileEditor } from "./FileEditor";
-import { setRemoteCommandRunner } from "../../../platform/tauri/fs";
+import { setRemoteCommandRunner, setRemoteMachineResolver } from "../../../platform/tauri/fs";
 import { saveExplorerMapping } from "../../../shared/lib/remoteExplorerPaths";
 import {
   getDomainLanguagePreference,
@@ -59,6 +59,7 @@ describe("HTML Go Live", () => {
       throw new Error(`Unexpected command: ${command}`);
     });
     setRemoteCommandRunner(async (command, args) => bridge.invoke(command, args));
+    setRemoteMachineResolver(async (id) => ({ id: "owner-" + id }));
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -195,6 +196,11 @@ describe("HTML Go Live", () => {
     await render(unmapped, false);
     await act(async () => reveal()!.click());
     expect(bridge.invoke).toHaveBeenCalledWith("browse_dir", { path: unmapped, containing: true });
+    expect(bridge.invoke).toHaveBeenCalledWith("remote_open_live_folder", {
+      machineId: "owner-other",
+      environmentId: "other",
+      path: "/Users/dev/site",
+    });
     expect(bridge.invoke).not.toHaveBeenCalledWith("reveal_path", expect.anything());
   });
 
@@ -292,10 +298,14 @@ describe("HTML Go Live", () => {
     expect(button()).toBeUndefined();
   });
 
-  it("disables local Chrome launch for remote HTML", async () => {
+  it("launches remote HTML through its owning computer without passing a remote URI to Chrome", async () => {
     await render("remote://machine/repo/gallery.html");
-    expect(button()?.getAttribute("aria-disabled")).toBe("true");
     await act(async () => button()!.click());
+    expect(bridge.invoke).toHaveBeenCalledWith("remote_open_html_in_chrome", {
+      machineId: "owner-machine",
+      environmentId: "machine",
+      path: "/repo/gallery.html",
+    });
     expect(opened()).toHaveLength(0);
   });
   it("localizes HTML reveal labels after changing language", async () => {

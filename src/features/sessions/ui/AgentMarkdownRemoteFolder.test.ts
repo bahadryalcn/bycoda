@@ -205,6 +205,7 @@ it("opens a bare remote file beside files the session's tools touched", async ()
   expect(onOpenFile).toHaveBeenCalledWith(expected, undefined);
 });
 it("opens a remote file's containing folder from the context menu", async () => {
+  actions.openLiveRemoteFolder.mockRejectedValueOnce(new Error("Live folder unavailable"));
   await render("[Summary](/repo/assets/özet.md)");
   await revealFromMenu();
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
@@ -238,13 +239,13 @@ it("opens mapped folders on this computer and reuses the mapping for subfolders"
   expect(actions.openPathWithDefaultApp).toHaveBeenLastCalledWith("//MacBook/assets/images");
 });
 
-it("requests an explicit share mapping and reports OS access failures", async () => {
+it("allows manual share mapping and reports OS access failures", async () => {
   await render("`/repo/assets`");
   await act(async () => container.querySelector<HTMLElement>('code[role="link"]')!.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
   await act(async () =>
     [...dialog.querySelectorAll("button")]
-      .find((button) => /Reveal in|Open in File Manager/.test(button.textContent ?? ""))!
+      .find((button) => button.textContent === "Shared folder settings")!
       .click(),
   );
   expect(dialog.textContent).toContain("Same folder on this computer");
@@ -317,7 +318,6 @@ it("offers local file-manager reveal in the remote context menu", async () => {
   )!;
   expect(reveal).toBeTruthy();
   await act(async () => reveal.click());
-  const dialog = document.querySelector('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("Same folder on this computer");
-  expect(dialog.textContent).toContain("remote://env/repo/assets");
+  expect(actions.openLiveRemoteFolder).toHaveBeenCalledWith("remote://env/repo/assets");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });

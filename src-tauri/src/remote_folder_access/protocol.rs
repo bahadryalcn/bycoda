@@ -50,7 +50,17 @@ pub(super) fn decode_segment(value: &str) -> Result<String, String> {
     Ok(value)
 }
 
+#[cfg(test)]
 fn request(header: &str, port: u16, capability: &str) -> Result<Request, String> {
+    parse_request(header, port, capability, false)
+}
+
+fn parse_request(
+    header: &str,
+    port: u16,
+    capability: &str,
+    preview: bool,
+) -> Result<Request, String> {
     let mut lines = header.split("\r\n");
     let fields: Vec<_> = lines.next().ok_or("Missing request")?.split(' ').collect();
     if fields.len() != 3 || !matches!(fields[2], "HTTP/1.0" | "HTTP/1.1") {
@@ -58,6 +68,11 @@ fn request(header: &str, port: u16, capability: &str) -> Result<Request, String>
     }
     let method = fields[0].to_owned();
     let target = fields[1];
+    let target = if preview {
+        target.split_once('?').map_or(target, |(path, _)| path)
+    } else {
+        target
+    };
     if target.len() > 8192 || target.contains(['?', '#']) || target.starts_with("//") {
         return Err("Invalid folder address".into());
     }
@@ -85,7 +100,8 @@ fn request(header: &str, port: u16, capability: &str) -> Result<Request, String>
     // The app's own media element reads the capability URL from another origin, so the
     // browser labels it cross-site. The browser sets Sec-Fetch-Dest itself and a page cannot forge
     // it; the unguessable capability and exact Host still gate the read-only GET/HEAD.
-    let media_element = matches!(method.as_str(), "GET" | "HEAD")
+    let media_element = !preview
+        && matches!(method.as_str(), "GET" | "HEAD")
         && headers
             .get("sec-fetch-dest")
             .is_some_and(|value| matches!(value.as_str(), "audio" | "video"));
@@ -256,6 +272,23 @@ fn byte_range(value: Option<&str>, size: u64) -> Result<Option<(u64, u64)>, Stri
     Ok(Some((start, end)))
 }
 
+pub(super) fn preview_type(segments: &[String]) -> Option<&'static str> {
+    if segments
+        .iter()
+        .any(|s| s.starts_with('.') || s.contains(':'))
+    {
+        return None;
+    }
+    let name = segments.last()?;
+    let mime = crate::html_preview::mime(std::path::Path::new(name));
+    let mime = if mime == "application/octet-stream" {
+        media_type(name)
+    } else {
+        mime
+    };
+    (mime != "application/octet-stream").then_some(mime)
+}
+
 /// Audio/video types for the player; anything else stays an opaque download.
 fn media_type(name: &str) -> &'static str {
     match name
@@ -352,7 +385,9 @@ pub(super) fn serve(mut socket: TcpStream, gateway: &Gateway) -> Result<(), Stri
     }
     let parsed = std::str::from_utf8(&bytes[..end])
         .map_err(|_| "Invalid request headers".to_string())
-        .and_then(|header| request(header, gateway.port, &gateway.capability));
+        .and_then(|header| {
+            parse_request(header, gateway.port, &gateway.capability, gateway.preview)
+        });
     let request = match parsed {
         Ok(value) => value,
         Err(_) => {
@@ -362,6 +397,18 @@ pub(super) fn serve(mut socket: TcpStream, gateway: &Gateway) -> Result<(), Stri
                 "This private folder address is not available",
             )
         }
+    };
+    let preview_mime = if gateway.preview {
+        let mime = preview_type(&request.segments);
+        if mime.is_none()
+            || !matches!(request.method.as_str(), "GET" | "HEAD")
+            || request.headers.contains_key("service-worker")
+        {
+            return message(&mut socket, "403 Forbidden", "Not a preview asset");
+        }
+        mime
+    } else {
+        None
     };
     // A media capability is bound to its one file: no sibling, folder listing, discovery or write.
     if let Some(file) = &gateway.file {
@@ -592,15 +639,22 @@ pub(super) fn serve(mut socket: TcpStream, gateway: &Gateway) -> Result<(), Stri
     let mut extra = vec![
         (
             "Content-Type",
-            request
-                .segments
-                .last()
-                .map_or("application/octet-stream", |name| media_type(name))
+            preview_mime
+                .unwrap_or_else(|| {
+                    request
+                        .segments
+                        .last()
+                        .map_or("application/octet-stream", |name| media_type(name))
+                })
                 .into(),
         ),
         ("Accept-Ranges", "bytes".into()),
         ("ETag", tag),
     ];
+    if gateway.preview {
+        extra.push(("Referrer-Policy", "no-referrer".into()));
+        extra.push(("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'; worker-src 'none'".into()));
+    }
     if let Some((start, end)) = range {
         extra.push(("Content-Range", format!("bytes {start}-{end}/{size}")));
     }
@@ -684,6 +738,13 @@ mod tests {
     }
 
     fn fixture(bytes: Vec<u8>, fail_after_first: bool) -> (Arc<Fixture>, Arc<Gateway>) {
+        fixture_mode(bytes, fail_after_first, false)
+    }
+    fn fixture_mode(
+        bytes: Vec<u8>,
+        fail_after_first: bool,
+        preview: bool,
+    ) -> (Arc<Fixture>, Arc<Gateway>) {
         let source = Arc::new(Fixture {
             calls: Mutex::new(vec![]),
             connected: AtomicBool::new(true),
@@ -697,9 +758,41 @@ mod tests {
             "machine".into(),
             "env".into(),
             None,
+            preview,
         )
         .unwrap();
         (source, gateway)
+    }
+
+    #[test]
+    fn chrome_serves_linked_assets_but_not_directory_listings_or_secrets() {
+        let (_, gateway) = fixture_mode(b"page".to_vec(), false, true);
+        let base = format!("/{}", gateway.capability);
+        for (name, mime) in [
+            ("index.html", "text/html"),
+            ("assets/a.css?v=3", "text/css"),
+            ("app.js", "text/javascript"),
+            ("other.htm", "text/html"),
+            ("a.png", "image/png"),
+        ] {
+            let response =
+                String::from_utf8(exchange(&gateway, "GET", &format!("{base}/{name}"), ""))
+                    .unwrap();
+            assert!(response.contains(&format!("Content-Type: {mime}")));
+            assert!(response.contains("Referrer-Policy: no-referrer"));
+            assert!(response.ends_with("page"));
+        }
+        for (method, name) in [
+            ("PROPFIND", ""),
+            ("GET", ".env"),
+            ("GET", "%2e%2e/a.html"),
+            ("PUT", "a.js"),
+            ("GET", ".git/config.js"),
+        ] {
+            assert!(exchange(&gateway, method, &format!("{base}/{name}"), "")
+                .starts_with(b"HTTP/1.1 403"));
+        }
+        gateway.stop();
     }
 
     #[test]
@@ -717,6 +810,7 @@ mod tests {
             "machine".into(),
             "env".into(),
             Some("clip.mp4".into()),
+            false,
         )
         .unwrap();
         let base = format!("/{}", gateway.capability);

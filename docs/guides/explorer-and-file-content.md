@@ -21,6 +21,13 @@ draft remain available. Opening a file beside the conversation again reuses its
 pane. File opens outside the conversation continue to follow the saved file-tab
 preference.
 
+On desktop, **Open in Chrome** saves pending edits before opening an HTML file.
+For a connected computer, it uses a private read-only URL on this computer.
+Relative links to HTML pages, styles, scripts and images work inside the file’s
+folder and its subfolders. Hidden paths, external scripts and requests outside
+that folder are blocked. Keep the URL private. Reopen the file after 15 minutes
+of inactivity, a connection change or an app restart.
+
 HTML previews keep their live page while you read or switch to Source. Closing
 the viewer releases its preview, including when the opening reply was lost.
 Reloading or closing the desktop window retires its old preview capabilities;

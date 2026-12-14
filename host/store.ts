@@ -90,6 +90,7 @@ import {
   type Block,
 } from "../src/features/sessions/model/session";
 import { changedBlocks } from "../src/features/sessions/model/blockChanges";
+import { toolInlineVisual } from "../src/features/sessions/model/inlineVisual";
 import { streamingTextUpdate } from "../src/features/sessions/model/stableBlocks";
 import { snapshotWeight } from "../src/features/connections/model/snapshotWeight";
 import { blockRevisions, materializeBlockRevisions } from "./sessions/block-revisions";
@@ -2100,6 +2101,23 @@ export class HostStore {
     }
     return value;
   }
+  /** Repair missing visual metadata only on fresh reads, before session access checks and sync. */
+  private rememberLoaded(value: HostSession): HostSession {
+    for (const block of value.session.blocks) {
+      const tool = block.tool;
+      if (
+        block.role !== "tool" ||
+        block.inlineVisual ||
+        block.streaming ||
+        !tool ||
+        tool.outputTruncated
+      )
+        continue;
+      const visual = toolInlineVisual(tool.kind, tool.title, tool.status, tool.detail);
+      if (visual?.version === 2) block.inlineVisual = visual;
+    }
+    return this.remember(value);
+  }
   private async find(id: string): Promise<HostSession | undefined> {
     const unwritten = this.pending.get(id);
     if (unwritten) {
@@ -2128,7 +2146,7 @@ export class HostStore {
       if (value.authorityGeneration !== undefined)
         await assertHostAuthority(this.db, id, value.authorityGeneration);
       readSignal.throwIfAborted();
-      return this.remember(value);
+      return this.rememberLoaded(value);
     }
     const row = await this.db.prepare("SELECT snapshot FROM sessions WHERE id=?").get(id);
     if (!row) return undefined;
@@ -2162,7 +2180,7 @@ export class HostStore {
         },
       };
     }
-    return this.remember(value);
+    return this.rememberLoaded(value);
   }
   /** Cold cancellable reads parse outside the SQL queue; see `prefetchColdSession`. */
   private async cancellableSessionRead<T>(
@@ -2177,7 +2195,7 @@ export class HostStore {
       processes: this.sessionReadProcesses,
       db: this.db,
       resident: (key) => this.pending.has(key) || this.cache.has(key),
-      admit: (value) => this.remember(value),
+      admit: (value) => this.rememberLoaded(value),
     });
     // A transcript over the child's reply budget is parsed in the queue, as an
     // unsignalled read is; the signal still cancels the queued work.

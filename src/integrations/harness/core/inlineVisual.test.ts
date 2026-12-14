@@ -15,6 +15,46 @@ const snapshot = {
 };
 const detail = JSON.stringify({ bycodaInlineVisual: snapshot });
 
+it("shows a visual returned through conversation_tools_call outside the settled work fold", () => {
+  const ref = { version: 2, id: "c".repeat(64), title: "Tabs", height: 683 };
+  const event = {
+    type: "tool.updated",
+    callId: "visual",
+    title: "MCP Tool conversation_tools_call",
+    kind: "execute",
+    status: "completed",
+    detail: JSON.stringify({ bycodaInlineVisual: ref }),
+  } as const;
+  const apply = (patch: {
+    title?: string;
+    kind?: string;
+    detail?: string;
+    status?: string;
+    detailTruncated?: boolean;
+  }) => applyHarnessEvent(newSession("codex", "/tmp"), { ...event, ...patch });
+  const session = apply({});
+  expect(session.blocks[0].inlineVisual).toEqual(ref);
+  expect(groupTurnItems(session.blocks, { settled: true })[0].type).toBe("block");
+  expect(
+    apply({
+      title: "Call tool",
+      status: "success",
+      kind: "mcp__bycoda__conversation_tools_call",
+      detail: JSON.stringify({ content: [{ type: "text", text: event.detail }] }),
+    }).blocks[0].inlineVisual,
+  ).toEqual(ref);
+  for (const patch of [
+    { title: "Read conversation_tools_call" },
+    { status: "failed" },
+    { status: "interrupted", title: "conversation_visuals_render" },
+    { status: "running" },
+    { detailTruncated: true },
+    { detail },
+    { detail: JSON.stringify({ isError: true, result: event.detail }) },
+  ])
+    expect(apply(patch).blocks[0].inlineVisual).toBeUndefined();
+});
+
 it("retains completed visuals as typed portable snapshots outside folded work and in persistence", () => {
   const session = applyHarnessEvent(newSession("codex", "/tmp"), {
     type: "tool.updated",

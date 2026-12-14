@@ -23,7 +23,7 @@ const DISCOVER = `Find bycoda tools with ${BYCODA_HUB_SEARCH}.`;
 // A model searches only for what it knows may exist, so the owner text names the domains once and
 // carves out managed dev servers, devices, and browsers against raw shell reflexes.
 const OWNER = `Ordinary coding (edits, git, tests/builds) needs no bycoda tools. Start dev servers/watchers (Metro, Vite, Next) via conversation:devServers.start, not background shell (killed on timeout). Use conversation:devices.open for simulator/emulator UI (no raw shell), conversation:browser.preview for shared pages, conversation:headless.page for private checks. Create only on clear requests, even without a slash. Use conversation:automations.create (schedules/triggers, plan for steps), conversation:epics.create (workflow), conversation:tasks.create (board). Check before retrying. Report confirmed results. For inbox, logs, images, projects, MCP use ${BYCODA_HUB_SEARCH}, then ${BYCODA_HUB_CALL}.`;
-const VISUALS = `Show compact charts for trends and numeric comparisons. Prefer diagrams for architecture, processes, plans and alternatives when clearer. Use conversation:visuals.preview then conversation:visuals.render via ${BYCODA_HUB_CALL}. Use the viewer’s CSS theme (var(--chart-1) for the main series), verified values and units. Give the takeaway briefly. Respect text-only requests and fall back to text if unavailable.`;
+export const VISUAL_GUIDANCE = `Chart verified trends/comparisons with units. Diagram architecture, flows, plans or choices if clearer. Via ${BYCODA_HUB_CALL}: conversation:visuals.preview then conversation:visuals.render. Theme CSS (var(--chart-1)), brief takeaway. Text if requested or unavailable.`;
 
 /** Used by session hints and MCP initialization, including external clients. */
 export function bycodaToolGuidance(
@@ -36,7 +36,7 @@ export function bycodaToolGuidance(
     return `Use ${BYCODA_HUB_SEARCH}. Read-only. Ask via conversation:agents.send (runId parent).`;
   if (role === "child")
     return `Use ${BYCODA_HUB_SEARCH}. Dev servers via conversation:devServers.start (not background shell). Use conversation:devices.open (not raw emulator/simctl/adb UI) for simulators/emulators, and conversation:browser.preview for sites (conversation:headless.page for private checks).\nUse conversation:agents.list and conversation:agents.send for parent or siblings.`;
-  return groups.conversation ? `${OWNER} ${VISUALS}` : DISCOVER;
+  return groups.conversation ? `${OWNER} ${VISUAL_GUIDANCE}` : DISCOVER;
 }
 
 /** Session principals receive guidance from the owning runtime. Other clients need it here. */

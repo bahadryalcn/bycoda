@@ -407,7 +407,7 @@ fn preview_asset(root: &Path, relative: &str) -> Result<PathBuf, String> {
     Ok(candidate)
 }
 
-fn mime(path: &Path) -> &'static str {
+pub(crate) fn mime(path: &Path) -> &'static str {
     match path
         .extension()
         .and_then(|e| e.to_str())
@@ -824,7 +824,10 @@ fn chrome_command() -> Command {
 }
 
 fn launch_html(path: &Path) -> Result<(), String> {
-    let url = html_file_url(path)?;
+    launch_chrome(&html_file_url(path)?)
+}
+
+pub(crate) fn launch_chrome(url: &str) -> Result<(), String> {
     let mut command = chrome_command();
     #[cfg(not(target_os = "macos"))]
     command.arg("--new-tab");

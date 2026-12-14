@@ -87,7 +87,6 @@ import {
 } from "../model/inlineChoiceOptions";
 import { isProjectlessCwd } from "../model/recentSessions";
 import {
-  ErrorAssistContext,
   modelCreditFailureId,
   usageLimitFailureId,
   type UsageLimitRecovery,
@@ -2555,111 +2554,110 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     sessionId={session.id}
                     onMouseDown={focusPane}
                   >
-                    <ErrorAssistContext.Provider value={errorAssistValue}>
-                      <AgentTranscript
-                        advisorPanelHost
-                        codeExecution={
-                          !session.worktreeRemoved &&
-                          !session.inboxAsk &&
-                          !session.orchestrationLeadId &&
-                          !managed
-                            ? {
-                                sessionId: session.id,
-                                projectCwd: session.cwd,
-                                native: runsHere,
-                                cwd: runsHere ? session.scratchCwd : undefined,
-                                openTerminal: onRunCode,
-                                openRemoteTerminal: onRunRemoteCode,
-                              }
-                            : undefined
-                        }
-                        approvalContext={approvalContext}
-                        sessionId={session.id}
-                        delegatedRunOwner={session.id}
-                        blocks={withoutQuestionEcho(
-                          withWaitingSteers(
-                            projectedDraft || recoveryErrorId || interruptedBlockId
-                              ? liveBlocks.filter(
-                                  (block) =>
-                                    block.id !== recoveryErrorId &&
-                                    block.id !== interruptedBlockId &&
-                                    (!projectedDraft || block.id !== draftBlock?.id),
-                                )
-                              : liveBlocks,
-                            waitingSteers,
-                          ),
-                          session.pendingQuestion,
-                        )}
-                        performanceTraceId={performanceTraceId}
-                        historyLoading={session.historyLoading}
-                        historyLoadError={session.historyLoadError}
-                        remoteHistoryHasMore={hasEarlierHistory}
-                        remoteHistoryLoading={remoteHistoryLoading}
-                        remoteHistoryError={remoteHistoryError}
-                        onLoadRemoteHistory={readEarlierHistory}
-                        onLoadRemoteBlock={onLoadRemoteBlock}
-                        inlineVisualHost={inlineVisualHost}
-                        onMcpAppSubmit={showOwnerComposer && !managed ? submitMcpApp : undefined}
-                        canRewindMessage={canRewindMessage}
-                        onRewindMessage={rewindMessage}
-                        busy={!!session.busy}
-                        visible={visible}
-                        cwd={workCwd}
-                        harness={session.harness}
-                        model={session.model}
-                        modelSettings={session.modelSettings}
-                        providerAccountId={session.providerAccountId}
-                        usageLimitRecovery={usageLimitRecovery}
-                        pendingQuestion={!!session.pendingQuestion}
-                        pendingOwnerApproval={session.pendingOwnerApproval}
-                        questionBehavior={session.pendingQuestion?.behavior}
-                        liveStatusInDock
-                        backgroundTasks={session.backgroundTasks}
-                        backgroundAgents={session.backgroundAgents}
-                        retryMessage={session.retryMessage}
-                        preparingTurn={!!session.worktreePreparing}
-                        onApproval={session.worktreeRemoved ? undefined : approve}
-                        onAddToChat={addSelectionToChat}
-                        onReplyToAnswer={showOwnerComposer ? addSelectionToChat : undefined}
-                        onPickChoice={
-                          showOwnerComposer && !managed
-                            ? (text) => addSelectionToChat(text, "plain")
-                            : undefined
-                        }
-                        onSaveNote={notesEnabled ? saveNote : undefined}
-                        onSendDraft={draftBlock ? sendDraft : undefined}
-                        onEditDraft={showOwnerComposer && !draftUnconfirmed ? editDraft : undefined}
-                        onRemoveDraft={draftBlock && !draftUnconfirmed ? removeDraft : undefined}
-                        onSaveSelectionNote={notesEnabled ? saveSelectionNote : undefined}
-                        onOpenFile={onOpenFile}
-                        onOpenDiff={onOpenDiff}
-                        onOpenPlan={openPlan}
-                        onBuildPlan={session.worktreeRemoved ? undefined : buildPlan}
-                        planBuildTargets={!remote}
-                        onSecondOpinion={
-                          !session.inboxAsk && !session.worktreeRemoved && onSecondOpinion
-                            ? secondOpinion
-                            : undefined
-                        }
-                        onHandoff={
-                          !session.inboxAsk && !session.worktreeRemoved && onHandoff
-                            ? handoff
-                            : undefined
-                        }
-                        branch={branch}
-                        onJumpToBottomChange={setShowJumpToBottom}
-                        onReadingChange={setReadingHistory}
-                        onJumpToBottomReady={onJumpToBottomReady}
-                        onRevealReady={onRevealReady}
-                        onNavigateReady={onNavigateReady}
-                        onScrollerChange={setTranscriptScroller}
-                        editingLastTurn={editingLastTurn}
-                        onEditLastTurn={undefined}
-                        latestTurnAccessory={latestTurnAccessory}
-                        inlineChoiceBlockId={activeInlineChoices?.blockId}
-                        latestTurnReviewsChanges={showReview}
-                      />
-                    </ErrorAssistContext.Provider>
+                    <AgentTranscript
+                      errorAssist={errorAssistValue}
+                      advisorPanelHost
+                      codeExecution={
+                        !session.worktreeRemoved &&
+                        !session.inboxAsk &&
+                        !session.orchestrationLeadId &&
+                        !managed
+                          ? {
+                              sessionId: session.id,
+                              projectCwd: session.cwd,
+                              native: runsHere,
+                              cwd: runsHere ? session.scratchCwd : undefined,
+                              openTerminal: onRunCode,
+                              openRemoteTerminal: onRunRemoteCode,
+                            }
+                          : undefined
+                      }
+                      approvalContext={approvalContext}
+                      sessionId={session.id}
+                      delegatedRunOwner={session.id}
+                      blocks={withoutQuestionEcho(
+                        withWaitingSteers(
+                          projectedDraft || recoveryErrorId || interruptedBlockId
+                            ? liveBlocks.filter(
+                                (block) =>
+                                  block.id !== recoveryErrorId &&
+                                  block.id !== interruptedBlockId &&
+                                  (!projectedDraft || block.id !== draftBlock?.id),
+                              )
+                            : liveBlocks,
+                          waitingSteers,
+                        ),
+                        session.pendingQuestion,
+                      )}
+                      performanceTraceId={performanceTraceId}
+                      historyLoading={session.historyLoading}
+                      historyLoadError={session.historyLoadError}
+                      remoteHistoryHasMore={hasEarlierHistory}
+                      remoteHistoryLoading={remoteHistoryLoading}
+                      remoteHistoryError={remoteHistoryError}
+                      onLoadRemoteHistory={readEarlierHistory}
+                      onLoadRemoteBlock={onLoadRemoteBlock}
+                      inlineVisualHost={inlineVisualHost}
+                      onMcpAppSubmit={showOwnerComposer && !managed ? submitMcpApp : undefined}
+                      canRewindMessage={canRewindMessage}
+                      onRewindMessage={rewindMessage}
+                      busy={!!session.busy}
+                      visible={visible}
+                      cwd={workCwd}
+                      harness={session.harness}
+                      model={session.model}
+                      modelSettings={session.modelSettings}
+                      providerAccountId={session.providerAccountId}
+                      usageLimitRecovery={usageLimitRecovery}
+                      pendingQuestion={!!session.pendingQuestion}
+                      pendingOwnerApproval={session.pendingOwnerApproval}
+                      questionBehavior={session.pendingQuestion?.behavior}
+                      liveStatusInDock
+                      backgroundTasks={session.backgroundTasks}
+                      backgroundAgents={session.backgroundAgents}
+                      retryMessage={session.retryMessage}
+                      preparingTurn={!!session.worktreePreparing}
+                      onApproval={session.worktreeRemoved ? undefined : approve}
+                      onAddToChat={addSelectionToChat}
+                      onReplyToAnswer={showOwnerComposer ? addSelectionToChat : undefined}
+                      onPickChoice={
+                        showOwnerComposer && !managed
+                          ? (text) => addSelectionToChat(text, "plain")
+                          : undefined
+                      }
+                      onSaveNote={notesEnabled ? saveNote : undefined}
+                      onSendDraft={draftBlock ? sendDraft : undefined}
+                      onEditDraft={showOwnerComposer && !draftUnconfirmed ? editDraft : undefined}
+                      onRemoveDraft={draftBlock && !draftUnconfirmed ? removeDraft : undefined}
+                      onSaveSelectionNote={notesEnabled ? saveSelectionNote : undefined}
+                      onOpenFile={onOpenFile}
+                      onOpenDiff={onOpenDiff}
+                      onOpenPlan={openPlan}
+                      onBuildPlan={session.worktreeRemoved ? undefined : buildPlan}
+                      planBuildTargets={!remote}
+                      onSecondOpinion={
+                        !session.inboxAsk && !session.worktreeRemoved && onSecondOpinion
+                          ? secondOpinion
+                          : undefined
+                      }
+                      onHandoff={
+                        !session.inboxAsk && !session.worktreeRemoved && onHandoff
+                          ? handoff
+                          : undefined
+                      }
+                      branch={branch}
+                      onJumpToBottomChange={setShowJumpToBottom}
+                      onReadingChange={setReadingHistory}
+                      onJumpToBottomReady={onJumpToBottomReady}
+                      onRevealReady={onRevealReady}
+                      onNavigateReady={onNavigateReady}
+                      onScrollerChange={setTranscriptScroller}
+                      editingLastTurn={editingLastTurn}
+                      onEditLastTurn={undefined}
+                      latestTurnAccessory={latestTurnAccessory}
+                      inlineChoiceBlockId={activeInlineChoices?.blockId}
+                      latestTurnReviewsChanges={showReview}
+                    />
                   </PooledTranscript>
                 )}
               </PaneTranscriptBlocks>

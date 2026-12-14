@@ -577,21 +577,19 @@ function DockBody({
               data-dock-toggle=""
               aria-label={toggleLabel}
               onClick={() => setExpanded(!open)}
-              className="activity-dock-toggle col-span-full row-start-1 w-full"
-            />
-            <div className="pointer-events-none relative col-start-1 row-start-1 flex min-w-0 items-center gap-x-2 py-1 ps-3 pe-2 [@container_activity-dock_(inline-size<18rem)]:ps-1.5">
-              {summary}
-            </div>
+              padding={{ inline: "none", block: "none" }}
+              className="activity-dock-toggle col-start-1 row-start-1 min-w-0 w-full"
+            >
+              <span className="relative flex w-full min-w-0 items-center gap-x-2 py-1 ps-3 pe-2 [@container_activity-dock_(inline-size<18rem)]:ps-1.5">
+                {summary}
+                <DockFigures group="outcomes" figures={outcomes} />
+              </span>
+            </Button>
             {hasRightCluster ? (
               <span
                 className="pointer-events-none relative col-start-2 row-start-1 me-1 flex shrink-0 items-center gap-x-2"
                 data-dock-controls
               >
-                {outcomes.length ? (
-                  <span className="pointer-events-auto flex shrink-0 items-center">
-                    <DockFigures group="outcomes" figures={outcomes} />
-                  </span>
-                ) : null}
                 {outcomes.length && stopAll ? (
                   <Divider
                     orientation="vertical"

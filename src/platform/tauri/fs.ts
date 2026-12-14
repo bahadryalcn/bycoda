@@ -175,7 +175,10 @@ export function listExternalEditors(): Promise<ExternalEditor[]> {
   return invoke<ExternalEditor[]>("list_external_editors");
 }
 
-export function openHtmlInChrome(path: string): Promise<void> {
+export async function openHtmlInChrome(path: string): Promise<void> {
+  if (path.startsWith(REMOTE_PATH_PREFIX)) {
+    return invokeLocal<void>("remote_open_html_in_chrome", await owningMachinePath(path, "file"));
+  }
   return invokeLocal<void>("open_html_in_chrome", { path });
 }
 
@@ -1160,15 +1163,18 @@ export function copyFileToClipboard(path: string): Promise<void> {
   return invoke<void>("copy_file_to_clipboard", { path });
 }
 
-export function revealPath(path: string): Promise<void> {
+export async function revealPath(path: string): Promise<void> {
   if (path.startsWith(REMOTE_PATH_PREFIX)) {
     const localPath = localExplorerPath(path);
-    if (!localPath)
-      return Promise.reject(
-        new Error(
-          "Set the shared folder path in the remote folder browser to reveal it on this computer.",
-        ),
-      );
+    if (!localPath) {
+      const folder = await browseDirectory(path, true);
+      if (!folder.canOpenFiles) {
+        throw new Error(
+          "This folder is outside registered projects. Open a shared folder instead.",
+        );
+      }
+      return openLiveRemoteFolder(folder.path);
+    }
     return invokeLocal<void>("reveal_path", { path: localPath });
   }
   return invoke<void>("reveal_path", { path });
