@@ -1,4 +1,5 @@
 import { useT } from "../../../shared/i18n";
+import { StatusBadge } from "../../../shared/ui/Badge";
 import { CircleHelp } from "../../../shared/ui/icons";
 import { StepStrip } from "../../../shared/ui/StepStrip";
 import { Text, type TextTone } from "../../../shared/ui/Text";
@@ -81,25 +82,28 @@ export function SubagentRunStatus({
     : status === "stopped"
       ? t("Stopped")
       : lifecycleLabel(status, t);
-  const state = (
-    <span className={styles.state}>
-      {waiting ? (
-        <CircleHelp className="icon-xs shrink-0" tone="feature" />
-      ) : (
-        <AgentStatusDot status={status} />
-      )}
-      {showLabel ? (
-        <Text
-          size="caption"
-          weight="medium"
-          tone={waiting ? "feature" : STATUS_TONE[status]}
-          truncate
-        >
-          {label}
-        </Text>
-      ) : null}
-    </span>
-  );
+  const state =
+    status === "done" && layout !== "row" ? (
+      <StatusBadge status="done" size="xs" />
+    ) : (
+      <span className={styles.state}>
+        {waiting ? (
+          <CircleHelp className="icon-xs shrink-0" tone="feature" />
+        ) : (
+          <AgentStatusDot status={status} />
+        )}
+        {showLabel ? (
+          <Text
+            size="caption"
+            weight="medium"
+            tone={waiting ? "feature" : STATUS_TONE[status]}
+            truncate
+          >
+            {label}
+          </Text>
+        ) : null}
+      </span>
+    );
   const clock = <AgentClock startedAt={startedAt} endedAt={endedAt} live={status === "running"} />;
   if (layout !== "row") {
     // The wrapper only carries the data hooks; its children are placed by the host's grid.

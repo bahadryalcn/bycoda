@@ -1,3 +1,4 @@
+import { parseDecisionAssistParams } from "../../src/shared/model/host-contracts/decision-assist";
 import {
   DecisionDiscoverySettingsPatchSchema,
   DecisionFirstRunSchema,
@@ -177,6 +178,10 @@ export async function handleDecisionModelsRpc(
 
     case "decisionModels.decide":
       request.result = await service.decide(DecisionRequestSchema.parse(request.params));
+      break;
+
+    case "decision.assist":
+      request.result = await service.assist(parseDecisionAssistParams(request.params));
       break;
 
     default:

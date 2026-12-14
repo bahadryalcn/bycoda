@@ -250,6 +250,10 @@ import { InboxMiniCard } from "../../inbox/ui/InboxMiniCard";
 import { NoteMiniCard } from "../../notes/ui/NoteMiniCard";
 import { HandoffMiniCard } from "./HandoffMiniCard";
 import { ModelControlPills, ModelPicker } from "./ModelPicker";
+import {
+  buildContextAssistDraft,
+  DecisionAssistTrigger,
+} from "../../decision-assist/public/decisionAssist";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
@@ -279,7 +283,7 @@ import {
 } from "../../settings/public/settings";
 import { isNoteMentionPath, type NoteComposerCard } from "../../notes";
 import { useResolvedTabGroupLogo } from "../../workspace/model/tabGroups";
-import { ComposerNotices, type ComposerFeedback } from "./ComposerNotices";
+import { ComposerNotices, isClipboardWarning, type ComposerFeedback } from "./ComposerNotices";
 import {
   supportsProviderAccounts,
   type ProviderAccountProvider,
@@ -1076,6 +1080,14 @@ export const Composer = memo(function Composer({
   const [pasteError, setPasteError] = useState<ComposerFeedback>(
     () => (sessionId ? takeComposerNotice(sessionId) : undefined) ?? null,
   );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- expire only the current clipboard warning after five seconds
+  useEffect(() => {
+    if (!isClipboardWarning(pasteError)) return;
+    const timer = setTimeout(() => {
+      setPasteError((current) => (current === pasteError ? null : current));
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [pasteError]);
   const [narrowSettings, setNarrowSettings] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   // The model panel is portaled, so it needs the width decision from the composer container query.
@@ -4109,8 +4121,15 @@ export const Composer = memo(function Composer({
   const focusFromComposerSpace = (event: PointerEvent<HTMLDivElement>) => {
     if (disabled || event.button !== 0 || event.defaultPrevented) return;
     const target = event.target;
+    if (!(target instanceof Element)) return;
+    // Blank space below the draft actions or outside CodeMirror's lines has no native caret.
+    const blankEditorSpace =
+      expanded &&
+      (target.matches("[data-composer-editor]") ||
+        (target.matches("[data-composer-editor] .cm-scroller") &&
+          target.scrollHeight <= target.clientHeight));
     if (
-      !(target instanceof Element) ||
+      !blankEditorSpace &&
       target.closest(
         'button, a, input, textarea, select, label, summary, [role="button"], [role="link"], [tabindex], [contenteditable="true"]',
       )
@@ -4118,7 +4137,9 @@ export const Composer = memo(function Composer({
       return;
     event.preventDefault();
     onFocus();
-    ref.current?.focus({ preventScroll: true });
+    const field = ref.current;
+    if (blankEditorSpace && field) field.setSelectionRange(field.value.length, field.value.length);
+    field?.focus({ preventScroll: true });
   };
 
   const sessionDirectoryPicker =
@@ -4238,6 +4259,27 @@ export const Composer = memo(function Composer({
     mutateParentInput(parentChanged, () => onRuntimeModeChange(mode)),
   );
   const onPickerClose = useStableCallback(() => ref.current?.focus());
+  const getAssistDraftText = useStableCallback(() => ref.current?.value ?? draftTextRef.current);
+  const onAssistNewSession = useStableCallback(() => {
+    if (onNewSession) mutateParentInput(parentChanged, () => onNewSession());
+  });
+  const modelAssistContext = {
+    getDraftText: getAssistDraftText,
+    contextUsage: context,
+    sessionUsage,
+  };
+  const sessionAssistValue = onNewSession
+    ? {
+        sessionId,
+        cwd: executionCwd,
+        sessionTitle,
+        harness,
+        model,
+        getDraftText: getAssistDraftText,
+        onNewSession: onAssistNewSession,
+        onContinueExisting: onPickerClose,
+      }
+    : undefined;
   const settingsInModelPicker = narrowSettings && !hideIdentityControls;
   const selectComposerMode = (id: string) => {
     if (!canMutateDraft()) return;
@@ -4554,6 +4596,8 @@ export const Composer = memo(function Composer({
               claudeStatus={mcpStatus}
               loading={mcpLoading}
               error={mcpError}
+              getDraftText={getAssistDraftText}
+              cwd={executionCwd}
               onPick={(server) => {
                 if (!canMutateDraft()) return;
                 const el = ref.current;
@@ -4949,6 +4993,7 @@ export const Composer = memo(function Composer({
                   field={ref}
                   attachmentProjectRoot={executionCwd}
                   references={{
+                    expanded,
                     names: skillNames,
                     skillParts: skillTextParts,
                     skillGroups,
@@ -5139,6 +5184,7 @@ export const Composer = memo(function Composer({
                     onChange={onPickerModelChange}
                     onSettingsChange={onPickerSettingsChange}
                     onClose={onPickerClose}
+                    assistContext={modelAssistContext}
                   />
                 ) : null}
                 {/* Chat settings "Extras summary"; the menu stays complete. */}
@@ -5205,6 +5251,73 @@ export const Composer = memo(function Composer({
                 if (canMutateDraft()) attachFromPicker();
               }}
             />
+            {!compact && !liveQuestionActive ? (
+              <DecisionAssistTrigger<Record<string, string>>
+                kind="context"
+                iconOnly
+                size="sm"
+                label={t("Suggest relevant context")}
+                cwd={executionCwd}
+                scopeKey={`${sessionId ?? ""}:${draftResetToken}`}
+                disabled={disabled}
+                disabledReason={t("Settings are locked while this conversation is updating.")}
+                buildDraft={() => {
+                  const projectFiles = (peekProjectFiles(executionCwd) ?? []).map(
+                    (file) => file.relative,
+                  );
+                  return buildContextAssistDraft({
+                    draftText: getAssistDraftText(),
+                    attachments: attachmentsRef.current,
+                    projectFiles,
+                    blocks: contextBlocks ?? [],
+                    contextUsage: context,
+                    canCompact:
+                      compactSupported && !worktreeRemoved && !busy && Boolean(onCompactContext),
+                    labels: {
+                      keepCurrent: t("Keep current context"),
+                      compactContext: t("Compact now"),
+                    },
+                  }).draft;
+                }}
+                canApply={(choiceId, snapshot) => {
+                  if (choiceId === "keep_current") return true;
+                  if (choiceId === "compact_context") {
+                    return compactSupported && !worktreeRemoved && !busy && onCompactContext
+                      ? true
+                      : t("Wait for the current operation to finish");
+                  }
+                  return Boolean(snapshot?.[choiceId] && canMutateDraft());
+                }}
+                onApply={(choiceId, snapshot) => {
+                  if (choiceId === "keep_current") return;
+                  if (choiceId === "compact_context") {
+                    if (compactSupported && !worktreeRemoved && !busy && onCompactContext) {
+                      mutateParentInput(parentChanged, onCompactContext);
+                    }
+                    return;
+                  }
+                  const filePath = snapshot?.[choiceId];
+                  if (!filePath || !canMutateDraft()) return;
+                  const el = ref.current;
+                  if (!el) return;
+                  const before = el.value;
+                  if (before.includes(`@${filePath}`)) {
+                    el.focus();
+                    return;
+                  }
+                  const leading = before && !/\s$/.test(before) ? " " : "";
+                  const insertion = `${leading}@${filePath} `;
+                  const next = before + insertion;
+                  el.value = next;
+                  resizeComposer(el);
+                  el.setSelectionRange(next.length, next.length);
+                  draftRevisionRef.current += 1;
+                  setDraft(next);
+                  syncHasText(next);
+                  el.focus();
+                }}
+              />
+            ) : null}
             {!compact && operatorActive ? (
               <ModeCommandPill
                 name={OPERATOR_COMMAND.name}
@@ -5299,6 +5412,7 @@ export const Composer = memo(function Composer({
                   }
                   compactDisabled={busy}
                   working={busy && enabled}
+                  sessionAssist={sessionAssistValue}
                 />
               ) : null}
               {/* Dictation announces its status and shows it in the mic's fixed-size control. */}

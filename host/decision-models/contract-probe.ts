@@ -43,7 +43,12 @@ export function adapterForPath(pathname: string): DecisionSource["adapter"] {
 export function isSystemOneShape(body: unknown): boolean {
   if (!body || typeof body !== "object" || Array.isArray(body)) return false;
   const answers = (body as { answers?: unknown }).answers;
-  return !!answers && typeof answers === "object" && !Array.isArray(answers) && "probe" in answers;
+  return (
+    !!answers &&
+    typeof answers === "object" &&
+    !Array.isArray(answers) &&
+    Object.hasOwn(answers, "probe")
+  );
 }
 
 export type ProbeResponse = { status: number; body?: unknown };

@@ -112,4 +112,36 @@ describe("createFetchTransport.postJson", () => {
     ).rejects.toMatchObject({ code: "rejected" });
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  it("maps mid-stream body aborts to timeout and mid-stream disconnects to retryable unavailable", async () => {
+    const controller = new AbortController();
+    const abortStream = new ReadableStream({
+      pull() {
+        controller.abort();
+        throw new DOMException("aborted", "AbortError");
+      },
+    });
+    const abortTransport = createFetchTransport({
+      fetcher: vi.fn(
+        async () => new Response(abortStream, { status: 200 }),
+      ) as unknown as typeof fetch,
+    });
+    await expect(abortTransport.postJson(url, {}, {}, controller.signal)).rejects.toMatchObject({
+      code: "timeout",
+    });
+
+    const dropStream = new ReadableStream({
+      pull() {
+        throw new TypeError("terminated");
+      },
+    });
+    const dropTransport = createFetchTransport({
+      fetcher: vi.fn(
+        async () => new Response(dropStream, { status: 200 }),
+      ) as unknown as typeof fetch,
+    });
+    await expect(
+      dropTransport.postJson(url, {}, {}, new AbortController().signal),
+    ).rejects.toMatchObject({ code: "unavailable", retryable: true });
+  });
 });

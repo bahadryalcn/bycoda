@@ -254,16 +254,49 @@ describe("decide: answering and threshold", () => {
     expect(none.fetcher).not.toHaveBeenCalled();
   });
 
-  it("does not call a source when a question exceeds its choice limit", async () => {
+  it("does not call a source or start a stopped local runtime when a question exceeds its choice limit", async () => {
     const wide: DecisionQuestion = {
       type: "choice",
       instructions: "Many options.",
       criteria: Object.fromEntries(Array.from({ length: 17 }, (_, i) => [`o${i}`, "d"])),
     };
-    const { gateway, fetcher } = build(config([localClef]));
+    const stoppedLocal: DecisionSource = {
+      ...localClef,
+      id: "local-stopped-wide",
+      endpoint: undefined,
+      status: "stopped",
+      local: { modelPath: "/models/clef.gguf", runtimePath: "/models/llama-server" },
+    };
+    const resolveEndpoint = vi.fn(async () => LOCAL);
+    const touchLocal = vi.fn();
+    const { gateway, fetcher } = build(config([stoppedLocal]), { resolveEndpoint, touchLocal });
     const result = await gateway.decide(request({ questions: { wide } }));
+    expect(resolveEndpoint).not.toHaveBeenCalled();
+    expect(touchLocal).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();
     expect(result.answers.wide).toEqual({ error: "unavailable" });
+    expect(gateway.recentAudit()[0]).toMatchObject({
+      sourceId: "local-stopped-wide",
+      outcome: "skipped",
+      errorCode: "limit",
+    });
+  });
+
+  it("caps sourceChain to 16 entries even when more than 16 sources are configured", async () => {
+    const many: DecisionSource[] = Array.from({ length: 20 }, (_, i) => ({
+      id: `api-${i}`,
+      name: `API ${i}`,
+      kind: "api",
+      adapter: "systemone",
+      endpoint: `https://api-${i}.example.test/v1/systemone`,
+      status: "ready",
+    }));
+    const { gateway } = build(config(many), {
+      fetchImpl: () => new Response("", { status: 401 }),
+    });
+    const result = await gateway.decide(request());
+    expect(result.sourceChain).toHaveLength(16);
+    expect(result.answers.screen).toEqual({ error: "unavailable" });
   });
 
   it("rejects an invalid request before any source is called", async () => {
@@ -362,6 +395,45 @@ describe("decide: personal data, keys and retries", () => {
     const result = await gateway.decide(request({ personalData: true }));
     expect(fetcher).not.toHaveBeenCalled();
     expect(result.answers.screen).toEqual({ error: "unavailable" });
+  });
+
+  it("uses only remote HTTPS API sources when remoteHttpsApiOnly is set and respects localOnlyPersonalData", async () => {
+    const api: DecisionSource = {
+      id: "api",
+      name: "API",
+      kind: "api",
+      adapter: "systemone",
+      endpoint: REMOTE,
+      status: "ready",
+    };
+    const { gateway, fetcher } = build(config([localClef, api]), {
+      fetchImpl: () =>
+        jsonResponse({
+          answers: {
+            screen: { type: "choice", choice: "yes", probabilities: { yes: 0.99, no: 0.01 } },
+          },
+        }),
+    });
+    const allowed = await gateway.decide(
+      request({ taskType: "generic", personalData: true, remoteHttpsApiOnly: true }),
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0]?.[0]).toBe(REMOTE);
+    expect(allowed.answers.screen).toMatchObject({ value: "yes", sourceId: "api" });
+
+    const localOnly = build(config([localClef]));
+    const refusedLocal = await localOnly.gateway.decide(
+      request({ taskType: "generic", personalData: true, remoteHttpsApiOnly: true }),
+    );
+    expect(localOnly.fetcher).not.toHaveBeenCalled();
+    expect(refusedLocal.answers.screen).toEqual({ error: "unavailable" });
+
+    const privateOnly = build(config([localClef, api], { localOnlyPersonalData: true }));
+    const refusedPrivacy = await privateOnly.gateway.decide(
+      request({ taskType: "generic", personalData: true, remoteHttpsApiOnly: true }),
+    );
+    expect(privateOnly.fetcher).not.toHaveBeenCalled();
+    expect(refusedPrivacy.answers.screen).toEqual({ error: "unavailable" });
   });
 
   it("sends a stored key only as a bearer header to a remote source", async () => {
@@ -488,6 +560,43 @@ describe("cache and audit", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
     advance(10 * 60_000 + 1);
     await gateway.decide(input);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not serve a cached answer after a source endpoint changes", async () => {
+    let endpoint = "https://first.example.test/v1/systemone";
+    const fetcher = vi.fn(async (url: string) =>
+      jsonResponse({
+        answers: {
+          screen: {
+            type: "choice",
+            choice: url.includes("first") ? "yes" : "no",
+            probabilities: url.includes("first")
+              ? { yes: 0.99, no: 0.01 }
+              : { yes: 0.01, no: 0.99 },
+          },
+        },
+      }),
+    );
+    const gateway = createDecisionGateway({
+      loadConfig: async () =>
+        config([
+          {
+            id: "api-mutable",
+            name: "Mutable API",
+            kind: "api",
+            adapter: "systemone",
+            endpoint,
+            status: "ready",
+          },
+        ]),
+      fetcher: fetcher as unknown as typeof fetch,
+    });
+    const first = await gateway.decide(request());
+    expect(first.answers.screen).toMatchObject({ value: "yes" });
+    endpoint = "https://second.example.test/v1/systemone";
+    const second = await gateway.decide(request());
+    expect(second.answers.screen).toMatchObject({ value: "no" });
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 

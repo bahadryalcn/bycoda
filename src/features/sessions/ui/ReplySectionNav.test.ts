@@ -45,10 +45,8 @@ it("reads rendered h2/h3 headings from the DOM (including quotes) and scrolls to
     await act(async () => root.render(createElement(Harness, { text })));
     const nav = container.querySelector("[data-reply-section-nav]");
     expect(nav).not.toBeNull();
-    const toggle = nav!.querySelector<HTMLElement>("summary")!;
-    expect(toggle.textContent).toContain("Sections (3)");
-    await act(async () => toggle.click());
-    const buttons = [...nav!.querySelectorAll<HTMLButtonElement>("nav button")];
+    expect(nav!.querySelector("summary")).toBeNull();
+    const buttons = [...nav!.querySelectorAll<HTMLButtonElement>("button")];
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([
       "Quoted Heading",
       "Second Heading",

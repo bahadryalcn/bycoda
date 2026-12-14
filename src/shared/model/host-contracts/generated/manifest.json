@@ -36845,6 +36845,65 @@
       "retry": "never",
       "scope": "device"
     },
+    "decision.assist": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "additionalProperties": { "maxLength": 500, "minLength": 1, "type": "string" },
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "kind": {
+            "enum": [
+              "model",
+              "session",
+              "error",
+              "loop",
+              "completion",
+              "context",
+              "mcp",
+              "notification",
+              "git",
+              "visual"
+            ],
+            "type": "string"
+          },
+          "state": { "maxLength": 16384, "minLength": 1, "type": "string" }
+        },
+        "required": ["kind", "state", "choices"],
+        "type": "object"
+      },
+      "requiredCapability": "decision.assist.v1",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "anyOf": [
+              { "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])", "type": "string" },
+              { "type": "null" }
+            ]
+          },
+          "confidence": { "maximum": 1, "minimum": 0, "type": "number" },
+          "status": { "enum": ["ok", "unavailable", "below_threshold"], "type": "string" }
+        },
+        "required": ["choice", "confidence", "status"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
     "decisionModels.catalog.get": {
       "admissionTimeoutMs": 5000,
       "cancellation": "query",
@@ -104001,6 +104060,50 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "decision.assist", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "choices": {
+                  "additionalProperties": { "maxLength": 500, "minLength": 1, "type": "string" },
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "kind": {
+                  "enum": [
+                    "model",
+                    "session",
+                    "error",
+                    "loop",
+                    "completion",
+                    "context",
+                    "mcp",
+                    "notification",
+                    "git",
+                    "visual"
+                  ],
+                  "type": "string"
+                },
+                "state": { "maxLength": 16384, "minLength": 1, "type": "string" }
+              },
+              "required": ["kind", "state", "choices"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "decisionModels.sources.list", "type": "string" },
             "params": { "additionalProperties": false, "properties": {}, "type": "object" }
           },
@@ -134285,5 +134388,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "dff969163d5fbf15a40b3331e214193d86253c1c5e0e82086825928e03897040"
+  "schemaHash": "140c5ca40702da43fde7f0f6c84794a58c2ea81760d2a0992126022fe869c6f4"
 }

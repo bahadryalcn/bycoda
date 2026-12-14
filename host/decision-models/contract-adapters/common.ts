@@ -132,10 +132,13 @@ export function fitsLimits(question: DecisionQuestion, limits: AdapterLimits): b
 
 /** Checks the shape of a request before any source is called. Throws DecisionRequestError. */
 export function assertValidRequest(request: DecisionRequest): void {
+  if (!isRecord(request)) throw new DecisionRequestError("request must be an object.");
   if (!(DECISION_TASK_TYPES as readonly string[]).includes(request.taskType))
     throw new DecisionRequestError("unknown task type.");
   if (typeof request.personalData !== "boolean")
     throw new DecisionRequestError("personalData must be a boolean.");
+  if (request.remoteHttpsApiOnly !== undefined && typeof request.remoteHttpsApiOnly !== "boolean")
+    throw new DecisionRequestError("remoteHttpsApiOnly must be a boolean.");
   if (!isRecord(request.state)) throw new DecisionRequestError("state must be an object.");
   let stateJson: string;
   try {
@@ -144,24 +147,46 @@ export function assertValidRequest(request: DecisionRequest): void {
     throw new DecisionRequestError("state must be JSON-serializable.");
   }
   if (stateJson.length > MAX_REQUEST_CHARS) throw new DecisionRequestError("state is too large.");
+  if (!isRecord(request.questions)) throw new DecisionRequestError("questions must be an object.");
   const names = Object.keys(request.questions);
   if (names.length === 0 || names.length > MAX_QUESTIONS)
     throw new DecisionRequestError(`questions must contain 1 to ${MAX_QUESTIONS} entries.`);
   for (const name of names) {
     if (!NAME_PATTERN.test(name)) throw new DecisionRequestError("question name is invalid.");
     const question = request.questions[name];
-    if (!question.instructions || question.instructions.length > 1000)
+    if (!isRecord(question)) throw new DecisionRequestError(`question ${name} must be an object.`);
+    if (
+      typeof question.instructions !== "string" ||
+      !question.instructions.trim() ||
+      question.instructions.length > 2000
+    )
       throw new DecisionRequestError(`question ${name} has invalid instructions.`);
     if (question.type === "noul") {
-      if (!question.criteria || !question.criteria.true || !question.criteria.false)
+      if (
+        !isRecord(question.criteria) ||
+        typeof question.criteria.true !== "string" ||
+        !question.criteria.true.trim() ||
+        typeof question.criteria.false !== "string" ||
+        !question.criteria.false.trim()
+      )
         throw new DecisionRequestError(`question ${name} needs true and false criteria.`);
     } else if (question.type === "choice") {
-      const count = Object.keys(question.criteria ?? {}).length;
-      if (count < 2 || count > 64)
+      if (!isRecord(question.criteria))
         throw new DecisionRequestError(`question ${name} needs 2 to 64 choices.`);
+      const entries = Object.entries(question.criteria);
+      if (entries.length < 2 || entries.length > 64)
+        throw new DecisionRequestError(`question ${name} needs 2 to 64 choices.`);
+      for (const [key, value] of entries) {
+        if (!key || typeof value !== "string" || !value.trim())
+          throw new DecisionRequestError(`question ${name} has invalid choice criteria.`);
+      }
     } else if (question.type === "score") {
-      const count = question.criteria?.length ?? 0;
-      if (count < 2 || count > 16)
+      if (
+        !Array.isArray(question.criteria) ||
+        question.criteria.length < 2 ||
+        question.criteria.length > 16 ||
+        question.criteria.some((level) => typeof level !== "string" || !level.trim())
+      )
         throw new DecisionRequestError(`question ${name} needs 2 to 16 levels.`);
     } else {
       throw new DecisionRequestError(`question ${name} has an unknown type.`);
@@ -221,6 +246,7 @@ export function distributionAnswer(
   const keys = optionKeys(question);
   const vector: number[] = [];
   for (const key of keys) {
+    if (!Object.hasOwn(probabilities, key)) return undefined;
     const value = probabilities[key];
     if (typeof value !== "number") return undefined;
     vector.push(value);
@@ -266,6 +292,11 @@ export function bearerHeaders(
   apiKey: string | undefined,
   authHeader?: string,
 ): Record<string, string> {
+  if (authHeader !== undefined && !isAllowedAuthHeader(authHeader)) {
+    throw new AdapterFailure("rejected", "The decision source has an invalid key header.", {
+      retryable: false,
+    });
+  }
   const auth: Record<string, string> = !apiKey
     ? {}
     : authHeader

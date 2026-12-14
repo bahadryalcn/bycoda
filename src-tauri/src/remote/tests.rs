@@ -1494,6 +1494,25 @@ fn model_catalog_outlasts_provider_discovery() {
 }
 
 #[test]
+fn decision_rpc_deadlines_outlast_assist_and_caller_timeout() {
+    use std::time::Duration;
+    assert!(rpc_timeout("decision.assist", &json!({})) >= Duration::from_secs(35));
+    assert_eq!(
+        rpc_timeout("decisionModels.decide", &json!({})),
+        DEFAULT_RPC_TIMEOUT
+    );
+    assert!(
+        rpc_timeout("decisionModels.decide", &json!({"timeoutMs": 60_000}))
+            >= Duration::from_secs(70)
+    );
+    // Out-of-range caller timeoutMs stays clamped to the contract maximum.
+    assert_eq!(
+        rpc_timeout("decisionModels.decide", &json!({"timeoutMs": 999_999})),
+        Duration::from_secs(70)
+    );
+}
+
+#[test]
 fn conversation_tools_outlast_host_setup_and_device_operations() {
     use std::time::Duration;
     let params = json!({});

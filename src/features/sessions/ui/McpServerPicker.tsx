@@ -15,6 +15,10 @@ import { MCP_PROVIDER_LABELS, scopeLabelWith } from "../../settings/public/mcp";
 
 import { mcpPickerServers, type McpChoice } from "../model/mcpPicker";
 import type { HarnessId } from "../model/session";
+import {
+  buildMcpAssistDraft,
+  DecisionAssistTrigger,
+} from "../../decision-assist/public/decisionAssist";
 
 const serverKey = (server: McpChoice) =>
   `${server.provider}:${server.scope}:${server.configPath}:${server.name}`;
@@ -25,6 +29,9 @@ export function McpServerPicker({
   claudeStatus,
   loading,
   error,
+  draftText = "",
+  getDraftText,
+  cwd,
   onPick,
   onManage,
   onDismiss,
@@ -34,6 +41,9 @@ export function McpServerPicker({
   claudeStatus: ReadonlyMap<string, string>;
   loading: boolean;
   error: string;
+  draftText?: string;
+  getDraftText?: () => string;
+  cwd?: string;
   onPick: (server: McpChoice) => void;
   onManage: () => void;
   onDismiss: (reason: "escape" | "outside") => void;
@@ -95,6 +105,43 @@ export function McpServerPicker({
         {...list.searchProps}
         trailing={
           <div className="flex items-center gap-1">
+            {servers.some((item) => item.availability === "available") ? (
+              <DecisionAssistTrigger<Record<string, McpChoice>>
+                kind="mcp"
+                iconOnly
+                size="sm"
+                label={t("Suggest relevant MCP server")}
+                cwd={cwd}
+                scopeKey={`${cwd ?? ""}:${harness}`}
+                buildDraft={() =>
+                  buildMcpAssistDraft({
+                    draftText: getDraftText?.() ?? draftText,
+                    harness,
+                    servers: servers.filter((item) => item.availability === "available"),
+                    noneLabel: t("No MCP server needed"),
+                  }).draft
+                }
+                canApply={(choiceId, snapshot) => {
+                  if (choiceId === "none_needed") return true;
+                  const chosen = snapshot?.[choiceId];
+                  if (!chosen) return false;
+                  const chosenKey = serverKey(chosen);
+                  return servers.some(
+                    (item) => item.availability === "available" && serverKey(item) === chosenKey,
+                  );
+                }}
+                onApply={(choiceId, snapshot) => {
+                  if (choiceId === "none_needed") return;
+                  const chosen = snapshot?.[choiceId];
+                  if (!chosen) return;
+                  const chosenKey = serverKey(chosen);
+                  const liveMatch = servers.find(
+                    (item) => item.availability === "available" && serverKey(item) === chosenKey,
+                  );
+                  if (liveMatch) onPick(liveMatch);
+                }}
+              />
+            ) : null}
             <Button
               iconOnly
               label={t("Manage MCP Servers…")}

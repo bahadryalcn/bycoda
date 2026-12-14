@@ -28,6 +28,7 @@ export type InlineReference = {
 };
 
 export type InlineReferenceContext = ComposerReferenceContext & {
+  expanded?: boolean;
   attachments: Attachment[];
   citations: number;
   citationSources?: readonly ComposerCitation[];

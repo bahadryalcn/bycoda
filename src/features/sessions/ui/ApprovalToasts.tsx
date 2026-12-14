@@ -68,6 +68,11 @@ import {
   useLocalHostDownNotice,
 } from "../../connections/public/LocalHostDownNotice";
 import { useRevokedLocalMachine } from "../../connections/public/localHostService";
+import {
+  buildNotificationAssistDraft,
+  DecisionAssistTrigger,
+  type NotificationAssistTarget,
+} from "../../decision-assist/public/decisionAssist";
 
 export type Notice = PendingApprovalNotice & { session: Session };
 type Props = {
@@ -418,6 +423,70 @@ export function ApprovalToasts({
                 >
                   <CheckCheck aria-hidden className="icon-sm" strokeWidth={1.5} />
                 </Button>
+              ) : null}
+              {open.length > 0 || visibleHistory.length > 0 ? (
+                <DecisionAssistTrigger<
+                  Record<string, NotificationAssistTarget<NotificationHistoryEntry>>
+                >
+                  kind="notification"
+                  iconOnly
+                  size="sm"
+                  label={t("Triage notifications")}
+                  buildDraft={() =>
+                    buildNotificationAssistDraft({
+                      pendingNotices: open.map((notice) => ({
+                        sessionId: notice.session.id,
+                        kind: notice.kind,
+                        label: notice.label,
+                        sessionTitle: notice.session.title,
+                      })),
+                      historyEntries: visibleHistory,
+                      canMarkAllRead: unreadCount > 0,
+                      canOpenSettings: Boolean(onOpenSettings),
+                      labels: {
+                        markAllRead: t("Mark all read"),
+                        openSettings: t("All notification settings…"),
+                      },
+                    }).draft
+                  }
+                  canApply={(choiceId, snapshot) => {
+                    const picked = snapshot?.[choiceId];
+                    if (!picked) return false;
+                    if (picked.kind === "pending") {
+                      return open.some((notice) => notice.session.id === picked.sessionId);
+                    }
+                    if (picked.kind === "history") {
+                      return visibleHistory.some((entry) => entry.key === picked.entry.key);
+                    }
+                    if (picked.kind === "mark_all_read") {
+                      return unreadCount > 0 || visibleHistory.length > 0;
+                    }
+                    if (picked.kind === "open_settings") {
+                      return Boolean(onOpenSettings);
+                    }
+                    return false;
+                  }}
+                  onApply={async (choiceId, snapshot) => {
+                    const picked = snapshot?.[choiceId];
+                    if (!picked) return;
+                    if (picked.kind === "pending") {
+                      if (!open.some((notice) => notice.session.id === picked.sessionId)) return;
+                      focusSession(picked.sessionId);
+                    } else if (picked.kind === "history") {
+                      const liveEntry = visibleHistory.find(
+                        (entry) => entry.key === picked.entry.key,
+                      );
+                      if (!liveEntry) return;
+                      markHistoryRead(liveEntry);
+                      await openHistorySession(liveEntry);
+                    } else if (picked.kind === "mark_all_read") {
+                      markNotificationsSeen();
+                    } else if (picked.kind === "open_settings") {
+                      hidePanel();
+                      onOpenSettings?.();
+                    }
+                  }}
+                />
               ) : null}
               <Button
                 variant="ghost"

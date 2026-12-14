@@ -1,4 +1,5 @@
 import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { errorText } from "../../../shared/lib/errors";
 import { GitCommitActions } from "./GitCommitActions";
 import { Text } from "../../../shared/ui/Text";
 import { SearchInput } from "../../../shared/ui/SearchInput";
@@ -152,6 +153,20 @@ import { ChangeList } from "./GitChangesList";
 import { useDiffIndex, announceGitChange } from "../hooks/useDiffIndex";
 import { useCommitDraft } from "../hooks/useCommitDraft";
 import { useSubmodulePointers, type SubmoduleListing } from "../hooks/useSubmodulePointers";
+import {
+  buildGitAssistDraft,
+  DecisionAssistTrigger,
+} from "../../decision-assist/public/decisionAssist";
+import {
+  newComposerDraft,
+  newTaskDraft,
+  saveTask,
+  WorkComposerDialog,
+  type WorkComposerDraft,
+} from "../../tasks/public/taskCreation";
+import { useRemoteMachines } from "../../connections/public/connections";
+import { loadRecents } from "../../projects/public/recents";
+import { defaultSessionChoice } from "../../sessions/public/models";
 
 export { ChangeList };
 
@@ -885,6 +900,12 @@ function ChangedFiles({
   const [changesExpanded, setChangesExpanded] = useState(changesOpen);
   const [conflictsExpanded, setConflictsExpanded] = useState(conflictsOpen);
   const comparison = useDeferredGitDialog<string>();
+  const [gitTaskDraft, setGitTaskDraft] = useState<WorkComposerDraft | null>(null);
+  const [gitTaskDraftCwd, setGitTaskDraftCwd] = useState(cwd);
+  if (gitTaskDraftCwd !== cwd) {
+    setGitTaskDraftCwd(cwd);
+    if (gitTaskDraft) setGitTaskDraft(null);
+  }
   const canCompare = useRemoteSupports(cwd, GIT_CONFLICTS) === true;
   const conflictActions = useConflictActions({ cwd, busy, setBusy, onMutated });
   // Git refuses to commit with unmerged paths; say which, instead of its error.
@@ -1581,37 +1602,116 @@ function ChangedFiles({
             />
           </div>
         ) : null}
-        <div className="min-w-0">
-          <GitCommitActions
-            index={index ?? null}
-            pr={pr}
-            busy={busy}
-            pending={pending}
-            hasRemote={hasRemote}
-            hasOpenPr={hasOpenPr}
-            onDefault={onDefault}
-            amend={amend}
-            commitIntent={commitIntent}
-            canCommit={canCommit}
-            blockedReason={blockedMessage}
-            canCommitPush={canCommitPush}
-            canCommitPushPr={canCommitPushPr}
-            canSync={canSync}
-            canPublish={canPublish}
-            canCreatePr={canCreatePr}
-            canViewPr={canViewPr}
-            canOpenMenu={canOpenMenu}
-            menuOpen={menuOpen}
-            onMenuOpenChange={setMenuOpen}
-            onCommit={(push, createPr) => void commit(push, createPr)}
-            onToggleAmend={() => void toggleAmend()}
-            onSummarize={fill && canPreview ? preview : undefined}
-            onSync={() => void sync()}
-            onCreatePr={() => void createPr()}
-            onViewPr={() => {
-              if (pr?.url) openPullRequestLink(cwd, pr.url, openPullRequest);
-            }}
-          />
+        <div className="flex min-w-0 items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <GitCommitActions
+              index={index ?? null}
+              pr={pr}
+              busy={busy}
+              pending={pending}
+              hasRemote={hasRemote}
+              hasOpenPr={hasOpenPr}
+              onDefault={onDefault}
+              amend={amend}
+              commitIntent={commitIntent}
+              canCommit={canCommit}
+              blockedReason={blockedMessage}
+              canCommitPush={canCommitPush}
+              canCommitPushPr={canCommitPushPr}
+              canSync={canSync}
+              canPublish={canPublish}
+              canCreatePr={canCreatePr}
+              canViewPr={canViewPr}
+              canOpenMenu={canOpenMenu}
+              menuOpen={menuOpen}
+              onMenuOpenChange={setMenuOpen}
+              onCommit={(push, createPr) => void commit(push, createPr)}
+              onToggleAmend={() => void toggleAmend()}
+              onSummarize={fill && canPreview ? preview : undefined}
+              onSync={() => void sync()}
+              onCreatePr={() => void createPr()}
+              onViewPr={() => {
+                if (pr?.url) openPullRequestLink(cwd, pr.url, openPullRequest);
+              }}
+            />
+          </div>
+          {files.length > 0 || conflicts.length > 0 ? (
+            <DecisionAssistTrigger<{
+              cwd: string;
+              branchName: string;
+              message: string;
+              conflicts: string[];
+              files: { status: string; relative: string }[];
+            }>
+              kind="git"
+              iconOnly
+              size="sm"
+              label={appT("Suggest task from changes")}
+              cwd={cwd}
+              scopeKey={`${cwd}:${index?.branch ?? ""}`}
+              buildDraft={() => ({
+                ...buildGitAssistDraft({
+                  branch: index?.branch,
+                  ahead: index?.ahead,
+                  behind: index?.behind,
+                  files,
+                  conflicts: conflicts.map((c) => c.relative),
+                  commitDraft: message,
+                  labels: {
+                    createFixTask: appT("Create fix task"),
+                    createReviewTask: appT("Create review task"),
+                    createFollowupTask: appT("Create follow-up task"),
+                    commitDirectly: appT("Commit directly"),
+                  },
+                }),
+                snapshot: {
+                  cwd,
+                  branchName: index?.branch ?? "",
+                  message: message.trim(),
+                  conflicts: conflicts.map((c) => c.relative),
+                  files: files
+                    .slice(0, 25)
+                    .map((f) => ({ status: f.status, relative: f.relative })),
+                },
+              })}
+              onApply={(choiceId, snap) => {
+                if (choiceId === "commit_directly") {
+                  messageRef.current?.focus();
+                  return;
+                }
+                if (!snap || snap.cwd !== cwd) return;
+                const choice = defaultSessionChoice();
+                const branchName = snap.branchName;
+                const prefix =
+                  choiceId === "create_fix_task"
+                    ? appT("Fix changes")
+                    : choiceId === "create_review_task"
+                      ? appT("Review changes")
+                      : appT("Follow up on changes");
+                const titleText = branchName ? `${prefix}: ${branchName}` : prefix;
+                const changedList = [
+                  ...snap.conflicts.map((relative) => `- [conflict] ${relative}`),
+                  ...snap.files.map((f) => `- [${f.status}] ${f.relative}`),
+                ].join("\n");
+                const body = [
+                  branchName ? `${appT("Branch")}: ${branchName}` : "",
+                  snap.message ? `${appT("Summary")}: ${snap.message}` : "",
+                  changedList,
+                ]
+                  .filter(Boolean)
+                  .join("\n\n");
+                setGitTaskDraft(
+                  newComposerDraft({
+                    ...newTaskDraft(snap.cwd, choice.harness, choice.model),
+                    title: titleText,
+                    prompt: body,
+                    request: body,
+                    origin: { kind: "board" },
+                  }),
+                );
+              }}
+            />
+          ) : null}
         </div>
       </div>
       {notices}
@@ -1905,6 +2005,79 @@ function ChangedFiles({
           />
         ) : null}
       </Suspense>
+      {gitTaskDraft ? (
+        <GitTaskComposerDialog
+          draft={gitTaskDraft}
+          onClose={() => setGitTaskDraft(null)}
+          onSaved={(title) => {
+            setGitTaskDraft(null);
+            setGitFeedback(cwd, {
+              kind: "success",
+              title: appT("Created task: {p0}", { p0: title }),
+            });
+          }}
+        />
+      ) : null}
     </aside>
+  );
+}
+
+function GitTaskComposerDialog({
+  draft,
+  onClose,
+  onSaved,
+}: {
+  draft: WorkComposerDraft;
+  onClose: () => void;
+  onSaved: (title: string) => void;
+}) {
+  const { machines } = useRemoteMachines(true);
+  const [recents] = useState(loadRecents);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const aliveRef = useRef(true);
+  const saveSeqRef = useRef(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Drops in-flight task-save callbacks after cancel or unmount.
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      saveSeqRef.current += 1;
+    };
+  }, []);
+  const handleClose = () => {
+    saveSeqRef.current += 1;
+    onClose();
+  };
+  return (
+    <WorkComposerDialog
+      draft={draft}
+      recents={recents}
+      machines={machines}
+      saving={saving}
+      notice={notice}
+      onClose={handleClose}
+      onSaveTask={(mode, nextDraft) => {
+        const seq = ++saveSeqRef.current;
+        setSaving(true);
+        setNotice(null);
+        void saveTask(machines, nextDraft, mode === "todo" ? "todo" : "queued").then(
+          (saved) => {
+            if (!aliveRef.current || saveSeqRef.current !== seq) return;
+            setSaving(false);
+            onSaved(saved.title);
+          },
+          (error) => {
+            if (!aliveRef.current || saveSeqRef.current !== seq) return;
+            setSaving(false);
+            setNotice(presentRemoteError(error, { explicit: true }) ?? errorText(error));
+          },
+        );
+      }}
+      onComposed={(_, nextDraft) => {
+        if (!aliveRef.current) return;
+        onSaved(nextDraft.title || draft.title);
+      }}
+    />
   );
 }

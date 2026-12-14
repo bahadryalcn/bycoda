@@ -64,6 +64,7 @@ export function parseStructuredAnswers(
     throw new AdapterFailure("malformed", "The model reply has no answers.", { retryable: false });
   const answers: AdapterAnswers = {};
   for (const [name, question] of Object.entries(questions)) {
+    if (!Object.hasOwn(json.answers, name)) continue;
     const entry = json.answers[name];
     if (!isRecord(entry)) continue;
     const answer = distributionAnswer(question, entry.probabilities, entry);

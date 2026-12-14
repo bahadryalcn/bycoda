@@ -116,6 +116,60 @@ describe("System One parser rejects or skips bad answers", () => {
     );
     expect(output.answers.answer).toBeUndefined();
   });
+
+  it("preserves exact choice ties as low-confidence answers instead of dropping them as malformed", () => {
+    const output = parseSystemOneAnswers(
+      {
+        answers: {
+          answer: { type: "choice", choice: "no", probabilities: { yes: 0.5, no: 0.5 } },
+        },
+      },
+      questions,
+    );
+    expect(output.answers.answer).toMatchObject({ value: "no", confidence: 0 });
+  });
+
+  it("supports noul answers with probabilities map and ignores invalid usage token counts", () => {
+    const noulQuestions: Record<string, DecisionQuestion> = {
+      ok: { type: "noul", instructions: "OK?", criteria: { true: "yes", false: "no" } },
+    };
+    const output = parseSystemOneAnswers(
+      {
+        answers: { ok: { type: "noul", probabilities: { true: 0.92, false: 0.08 } } },
+        usage: { input_tokens: -10 },
+      },
+      noulQuestions,
+    );
+    expect(output.answers.ok).toMatchObject({ value: true, confidence: 0.92 });
+    expect(output.inputTokens).toBeUndefined();
+  });
+
+  it("rejects non-string choice fields and non-finite score fields", () => {
+    expect(
+      parseSystemOneAnswers(
+        {
+          answers: {
+            answer: { type: "choice", choice: 42, probabilities: { yes: 0.95, no: 0.05 } },
+          },
+        },
+        questions,
+      ).answers.answer,
+    ).toBeUndefined();
+    expect(
+      parseSystemOneAnswers(
+        {
+          answers: {
+            level: {
+              type: "score",
+              score: Number.NaN,
+              probabilities: { "0": 0.95, "1": 0.05 },
+            },
+          },
+        },
+        { level: { type: "score", instructions: "Rate", criteria: ["low", "high"] } },
+      ).answers.level,
+    ).toBeUndefined();
+  });
 });
 
 describe("System One adapter request", () => {

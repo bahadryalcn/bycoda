@@ -86,6 +86,7 @@ const RETRY_DELAYS_MS = [250, 1000];
 const CACHE_TTL_MS = 10 * 60_000;
 const CACHE_MAX_ENTRIES = 256;
 const AUDIT_MAX_ENTRIES = 200;
+const MAX_SOURCE_CHAIN = 16;
 
 const ADAPTERS: Record<DecisionSource["adapter"], ContractAdapter> = {
   systemone: systemOneAdapter,
@@ -110,6 +111,7 @@ function cacheKey(
     question,
     sourceId: source.id,
     adapter: source.adapter,
+    endpoint: source.endpoint ?? null,
     model: source.model ?? null,
   });
   return createHash("sha256").update(material).digest("hex");
@@ -248,21 +250,29 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
       entry({});
       return found;
     }
-    const apiKey = source.secretRef ? await deps.secrets?.get(source.secretRef) : undefined;
-    if (source.secretRef && !apiKey) {
-      entry({ errorCode: "missing_key" });
-      return found;
-    }
     const limits: AdapterLimits = adapter.limits;
     const fitting: Record<string, DecisionQuestion> = {};
     for (const [name, question] of Object.entries(toAsk)) {
       if (fitsLimits(question, limits)) fitting[name] = question;
+    }
+    if (Object.keys(fitting).length === 0) {
+      entry({ outcome: "skipped", errorCode: "limit" });
+      return found;
     }
     let chunks: Record<string, DecisionQuestion>[];
     try {
       chunks = planChunks(state, fitting, limits);
     } catch {
       entry({ outcome: "skipped", errorCode: "limit" });
+      return found;
+    }
+    if (chunks.length === 0) {
+      entry({ outcome: "skipped", errorCode: "limit" });
+      return found;
+    }
+    const apiKey = source.secretRef ? await deps.secrets?.get(source.secretRef) : undefined;
+    if (source.secretRef && !apiKey) {
+      entry({ errorCode: "missing_key" });
       return found;
     }
     const target = await resolveTarget(source, signal);
@@ -284,8 +294,10 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
         });
         if (output.inputTokens !== undefined) inputTokens += output.inputTokens;
         for (const [name, answer] of Object.entries(output.answers)) {
+          const key = keys.get(name);
+          if (!key) continue;
           found.set(name, answer);
-          cache.set(keys.get(name) ?? "", answer);
+          cache.set(key, answer);
         }
       } catch (error) {
         errorCode = asFailure(error).code;
@@ -324,7 +336,9 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
         durationMs: elapsedSince(started),
       };
     }
-    const plan = planRoute(config, request.taskType, request.personalData);
+    const plan = planRoute(config, request.taskType, request.personalData, {
+      remoteHttpsApiOnly: request.remoteHttpsApiOnly,
+    });
     const total = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const deadline = AbortSignal.timeout(total);
     const satisfied = new Map<string, DecisionAnswer>();
@@ -334,7 +348,7 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
 
     for (const { source, threshold } of plan) {
       if (pending.length === 0 || deadline.aborted) break;
-      sourceChain.push(source.id);
+      if (sourceChain.length < MAX_SOURCE_CHAIN) sourceChain.push(source.id);
       const questions = Object.fromEntries(pending.map((name) => [name, request.questions[name]]));
       const budget = AbortSignal.any([
         deadline,

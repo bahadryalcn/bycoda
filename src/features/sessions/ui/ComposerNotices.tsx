@@ -13,6 +13,16 @@ type ProviderAccountProvider = NonNullable<ComponentProps<typeof UsageLimitNotic
 
 export type ComposerFeedback = string | { title: string; detail: string } | null;
 
+/** Only a native clipboard access failure expires. File and draft errors need recovery. */
+export function isClipboardWarning(feedback: ComposerFeedback | undefined) {
+  return (
+    feedback != null &&
+    typeof feedback !== "string" &&
+    (feedback.detail === "The clipboard could not be read on this system." ||
+      feedback.detail === "The clipboard could not be read.")
+  );
+}
+
 type Props = {
   /** Pane-level notices (interrupted turn, provider retry), rendered first. */
   leading?: ReactNode;
@@ -109,7 +119,11 @@ export function ComposerNotices({
           onDismiss={onUsageLimitDismiss ? () => guard(onUsageLimitDismiss) : undefined}
         />
       ) : null}
-      <ComposerErrorNotice feedback={pasteError} action={pasteErrorAction} />
+      {pasteError && typeof pasteError !== "string" && isClipboardWarning(pasteError) ? (
+        <TranscriptNotice kind="warning" title={pasteError.title} detail={pasteError.detail} />
+      ) : (
+        <ComposerErrorNotice feedback={pasteError} action={pasteErrorAction} />
+      )}
       <ComposerErrorNotice
         feedback={sessionFolderError}
         action={

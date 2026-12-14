@@ -155,7 +155,7 @@ export const INLINE_VISUAL_THEME_TOKENS = {
   "--info": "--ui-tone-info-fg",
   "--info-foreground": "--ui-tone-info-on-solid",
   "--code-background": "--ui-surface-muted",
-  "--chart-1": "--ui-tone-accent-fg",
+  "--chart-1": "--ui-tone-accent-solid",
   "--chart-2": "--ui-tone-success-fg",
   "--chart-3": "--ui-tone-warning-fg",
   "--chart-4": "--ui-tone-info-fg",

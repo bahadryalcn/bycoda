@@ -84,7 +84,10 @@ it("refreshes delivered workflows when offered transports change without claimin
   expect(next).toContain("conversation:devices.open");
   expect(next).toContain("conversation:browser.preview");
   expect(next).toContain("conversation:headless.page");
-  expect(next).not.toMatch(/Computer Use|desktop\.|visuals\./i);
+  expect(next).not.toMatch(/Computer Use|desktop\./i);
+  expect(next).toMatch(/conversation:visuals\.preview.*conversation:visuals\.render/);
+  expect(next).toContain("--chart-1");
+  expect(next).toContain("architecture");
   expect(next).not.toContain("policy.get");
   forgetRuntimeHint("workflow-freshness");
 });

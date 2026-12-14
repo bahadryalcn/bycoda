@@ -76,6 +76,11 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
     remaining:
       "Room writes, including member answers, require exact native review, the owner's delegated-approval policy, the pending question and current project revision. crews.respond (granting a member's tool approval) stays a coordinator/owner action: the assistant never grants approvals.",
   },
+  decision: {
+    tools: [],
+    remaining:
+      "Owner-client advisory decision.assist RPC gated by Settings decision-model routes and privacy; never exposed to voice and never approves, mutates tasks or switches providers.",
+  },
   decisionModels: {
     tools: [],
     remaining:

@@ -63,11 +63,18 @@ import {
   setSubagentDrawerOpen,
   useSubagentDrawerOpen,
 } from "./subagentDrawerStore";
+import {
+  buildLoopAssistDraft,
+  DecisionAssistTrigger,
+  detectRepeatedAgentActions,
+} from "../../decision-assist/public/decisionAssist";
 import "./chat-controls.css";
 
 type Props = {
   sessionId: string;
+  cwd?: string;
   harness?: HarnessId;
+  model?: string;
   blocks: Block[];
   busy: boolean;
   pendingQuestion: boolean;
@@ -86,6 +93,8 @@ type Props = {
    * A row was clicked: open the subagent trail or background command details.
    */
   onOpenAgent: (agent: DockAgent) => void;
+  /** Opens the model picker when the user applies a switch-model loop suggestion. */
+  onSwitchModel?: () => void;
   /** The harness can stop one row on its own; otherwise only the whole turn. */
   perItemStop?: boolean;
   /** Stops one running subagent or command (`perItemStop` harnesses only). */
@@ -107,7 +116,9 @@ type Props = {
 // oxlint-disable-next-line bycoda/compiler-owns-memo -- The dock re-renders with every streamed block of its composer; this boundary predates the compiler and stays until its callers are confirmed compiled.
 export const ActivityDock = memo(function ActivityDock({
   sessionId,
+  cwd,
   harness,
+  model,
   blocks,
   busy,
   pendingQuestion,
@@ -119,6 +130,7 @@ export const ActivityDock = memo(function ActivityDock({
   visible = true,
   atEnd,
   onOpenAgent,
+  onSwitchModel,
   perItemStop = false,
   onStopAgent,
   onStopAll,
@@ -238,7 +250,9 @@ export const ActivityDock = memo(function ActivityDock({
         <DockBody
           key={dock.state === "done" ? "done" : "live"}
           sessionId={sessionId}
+          cwd={cwd}
           harness={harness}
+          model={model}
           blocks={blocks}
           dock={dock}
           sessionSubagents={sessionSubagents}
@@ -247,6 +261,7 @@ export const ActivityDock = memo(function ActivityDock({
           clockOrigin={clockOrigin ?? dock.startedAt}
           clockInTranscript={clockInTranscript}
           onOpenAgent={onOpenAgent}
+          onSwitchModel={onSwitchModel}
           goalControl={goalControl}
           stop={{
             ...stops,
@@ -365,7 +380,9 @@ function IdleSubagentsDock({
 
 function DockBody({
   sessionId,
+  cwd,
   harness,
+  model,
   blocks,
   dock,
   sessionSubagents,
@@ -374,11 +391,14 @@ function DockBody({
   clockOrigin,
   clockInTranscript,
   onOpenAgent,
+  onSwitchModel,
   goalControl,
   stop,
 }: {
   sessionId: string;
+  cwd?: string;
   harness?: HarnessId;
+  model?: string;
   blocks: Block[];
   dock: ActivityDockModel;
   sessionSubagents?: readonly DockAgent[];
@@ -387,6 +407,7 @@ function DockBody({
   clockOrigin?: number;
   clockInTranscript: boolean;
   onOpenAgent: (agent: DockAgent) => void;
+  onSwitchModel?: () => void;
   goalControl?: React.ReactNode;
   stop: DockStop;
 }) {
@@ -417,6 +438,50 @@ function DockBody({
   const clock = (dock.state === "working" || dock.state === "waiting") && !clockInTranscript;
   const stopAllWhenWired = useStopAllControl(dock, stop.perItem);
   const stopAll = stop.onAll ? stopAllWhenWired : null;
+  const repeated = dock.state !== "done" ? detectRepeatedAgentActions(blocks) : null;
+  const loopAssist = repeated?.hasLoop ? (
+    <DecisionAssistTrigger
+      kind="loop"
+      iconOnly
+      size="xs"
+      tone="warning"
+      label={t("Review repeated action")}
+      cwd={cwd}
+      scopeKey={sessionId}
+      buildDraft={() =>
+        buildLoopAssistDraft({
+          blocks,
+          busy: dock.state === "working" || dock.state === "waiting",
+          harness,
+          model,
+          labels: {
+            stopAndRedirect: t("Stop and redirect"),
+            switchModel: t("Switch model"),
+            inspectToolOutput: t("Inspect tool activity"),
+            continueWaiting: t("Continue waiting"),
+          },
+        })
+      }
+      canApply={(choiceId) => {
+        if (choiceId === "stop_and_redirect") return Boolean(stop.onAll);
+        if (choiceId === "switch_model") return Boolean(onSwitchModel);
+        if (choiceId === "inspect_tool_output") return listed.length > 0 || hasAgents;
+        return choiceId === "continue_waiting";
+      }}
+      onApply={async (choiceId) => {
+        if (choiceId === "stop_and_redirect") {
+          if (stop.onAll) await stop.onAll();
+        } else if (choiceId === "switch_model") {
+          if (stop.onAll) await stop.onAll();
+          onSwitchModel?.();
+        } else if (choiceId === "inspect_tool_output") {
+          const target = listed.find((agent) => agent.status === "running") ?? listed[0];
+          if (target) onOpenAgent(target);
+          else if (hasAgents) setExpanded(true);
+        }
+      }}
+    />
+  ) : null;
 
   const summary = (
     <span className="activity-dock-summary">
@@ -473,7 +538,11 @@ function DockBody({
       ? t("Hide background work")
       : t("Show background work");
   const hasRightCluster =
-    outcomes.length > 0 || dock.state === "needs-input" || !!stopAll || !!goalControl;
+    outcomes.length > 0 ||
+    dock.state === "needs-input" ||
+    !!stopAll ||
+    !!goalControl ||
+    !!loopAssist;
 
   return (
     <Text
@@ -552,6 +621,11 @@ function DockBody({
                     {goalControl}
                   </span>
                 ) : null}
+                {loopAssist ? (
+                  <span className="pointer-events-auto flex shrink-0 items-center">
+                    {loopAssist}
+                  </span>
+                ) : null}
               </span>
             ) : null}
             <ChevronUp
@@ -569,7 +643,7 @@ function DockBody({
           <div className="relative flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1">
             {summary}
             {dock.state === "needs-input" ? <DockApprovalActions blocks={blocks} /> : null}
-            {outcomes.length || stopAll ? (
+            {outcomes.length || stopAll || loopAssist ? (
               <span className="ms-auto flex shrink-0 items-center gap-x-2" data-dock-controls>
                 <DockFigures group="outcomes" figures={outcomes} />
                 {outcomes.length && stopAll ? (
@@ -588,6 +662,7 @@ function DockBody({
                     onStop={() => stop.request(STOP_ALL, () => stop.onAll!())}
                   />
                 ) : null}
+                {loopAssist}
               </span>
             ) : null}
             {goalControl}

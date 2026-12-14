@@ -587,6 +587,39 @@ describe("DecisionModelsService discovery, first run and manual checks", () => {
     expect(await service.listSources()).toEqual([]);
   });
 
+  it("refuses endpoint credentials or remote plain HTTP on add and update without clobbering unrelated fields", async () => {
+    await expect(
+      service.addSource({
+        name: "Creds",
+        kind: "api",
+        adapter: "systemone",
+        endpoint: "https://user:secret@example.test/v1/systemone",
+      }),
+    ).rejects.toThrow("Credentials in the endpoint URL");
+    await expect(
+      service.addSource({
+        name: "PlainHttp",
+        kind: "api",
+        adapter: "systemone",
+        endpoint: "http://example.test/v1/systemone",
+      }),
+    ).rejects.toThrow("HTTPS");
+    expect(await service.listSources()).toEqual([]);
+
+    const added = await service.addSource({
+      name: "Hosted",
+      kind: "api",
+      adapter: "systemone",
+      endpoint: "https://example.test/v1/systemone",
+    });
+    await expect(
+      service.updateSource(added.id, { endpoint: "http://example.test/v1/systemone" }),
+    ).rejects.toThrow("HTTPS");
+    // Unrelated name update succeeds and preserves the existing endpoint.
+    const renamed = await service.updateSource(added.id, { name: "Hosted Renamed" });
+    expect(renamed.endpoint).toBe("https://example.test/v1/systemone");
+  });
+
   it("resolves a discovered file through model_installation without adding a source", async () => {
     const modelPath = join(directory, "discovered.gguf");
     writeFileSync(

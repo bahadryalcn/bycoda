@@ -19,6 +19,7 @@ import { WORKSPACE_CAPABILITIES } from "../workspaces/workspace-contracts";
 import type { ServerBindings } from "./bindings";
 import { GROUP_LOCK_REMOTE_CAPABILITY } from "../../src/shared/model/host-contracts/group-lock";
 import { SESSION_BRANCH_CAPABILITY } from "../../src/shared/model/host-contracts/session-branch";
+import { DECISION_ASSIST_CAPABILITY } from "../../src/shared/model/host-contracts/decision-assist";
 import { DECISION_INSTALL_CAPABILITY } from "../../src/shared/model/host-contracts/decision-models";
 import {
   DEVICE_SOURCES_SSH_CAPABILITY,
@@ -212,6 +213,7 @@ export function createEnvironmentRuntime(
         // Decision models CRUD and install control (owner RPC; see the contract).
         "decisionModels.v1",
         DECISION_INSTALL_CAPABILITY,
+        DECISION_ASSIST_CAPABILITY,
         ...(dependencies.buildIdentity ? ["build.identity.v1"] : []),
         // Offered only while a desktop window that can verify the password is beating.
         ...(dependencies.desktop.live.groupLock.ready() ? [GROUP_LOCK_REMOTE_CAPABILITY] : []),

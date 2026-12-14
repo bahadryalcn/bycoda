@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { activityMethods } from "./activity";
 import { approvalsMethods } from "./approvals";
+import { decisionAssistMethods } from "./decision-assist";
 import { decisionModelsMethods } from "./decision-models";
 import { diagnosticsLogsMethods } from "./diagnostics-logs";
 import { liveStreamMethods } from "./live-stream";
@@ -20,6 +21,7 @@ export function featureMethods(
   ) => HostRpcMethodDefinition,
 ) {
   return {
+    ...decisionAssistMethods(workflow),
     ...decisionModelsMethods(workflow),
     ...activityMethods(workflow),
     ...approvalsMethods(workflow),

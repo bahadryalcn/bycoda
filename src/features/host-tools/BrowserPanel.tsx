@@ -88,6 +88,10 @@ import {
 import { useBrowserSelectionProbe } from "./hooks/useBrowserSelectionProbe";
 import { useBrowserFrameStream } from "./hooks/useBrowserFrameStream";
 import { Disclosure } from "../../shared/ui/Disclosure";
+import {
+  buildVisualAssistDraft,
+  DecisionAssistTrigger,
+} from "../decision-assist/public/decisionAssist";
 import "./BrowserPanel.css";
 
 const selectionConnectionNotice = () =>
@@ -1470,6 +1474,57 @@ function ProjectBrowserPanel({
               ) : null}
             </>
           )}
+          {frame || localPage || selection || captures.length > 0 ? (
+            <DecisionAssistTrigger<{ targetKey: string }>
+              kind="visual"
+              iconOnly
+              size="sm"
+              label={t("Review UI regressions")}
+              cwd={hostTarget.kind === "local" ? undefined : cwd}
+              machineId={hostTarget.kind === "machine" ? hostTarget.machineId : undefined}
+              scopeKey={`${cwd}:${hostToolTargetKey(hostTarget)}:${state?.navigationId ?? (localPage ? localAddress.current || url : state?.url || url)}`}
+              buildDraft={() => {
+                const targetUrl = localPage ? localAddress.current || url : state?.url || url;
+                const targetKey = state?.navigationId ?? targetUrl;
+                return {
+                  ...buildVisualAssistDraft({
+                    surface: "browser",
+                    targetLabel: targetUrl,
+                    dimensions: frame ? { width: frame.width, height: frame.height } : undefined,
+                    colorScheme: state?.colorScheme,
+                    issues: [error, limitation?.message ?? "", notice],
+                    annotationComment: comment,
+                    labels: {
+                      passNoRegression: t("Mark visual check passed"),
+                      investigateLayout: t("Flag layout or clipping issue"),
+                      investigateThemeContrast: t("Flag theme or contrast issue"),
+                      captureFollowupTask: t("Prepare UI follow-up note"),
+                    },
+                  }),
+                  snapshot: { targetKey },
+                };
+              }}
+              onApply={(choiceId, snapshot) => {
+                const liveTargetKey =
+                  state?.navigationId ??
+                  (localPage ? localAddress.current || url : state?.url || url);
+                if (snapshot && snapshot.targetKey !== liveTargetKey) return;
+                if (choiceId === "pass_no_regression") {
+                  setNotice(t("UI regression review passed."));
+                  return;
+                }
+                const note =
+                  choiceId === "investigate_layout"
+                    ? t("Check layout, spacing, or clipping regression on this view.")
+                    : choiceId === "investigate_theme_contrast"
+                      ? t("Check theme token, color, or contrast regression on this view.")
+                      : t("Follow up on UI issue observed in this view.");
+                setComment((current) => (current.trim() ? `${current}\n${note}` : note));
+                if (selection || captures.length) setSelectionOpen(true);
+                else setNotice(note);
+              }}
+            />
+          ) : null}
         </div>
         {busy ? (
           <Progress

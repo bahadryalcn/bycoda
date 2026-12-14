@@ -69,6 +69,7 @@ export function composerMarkdownDecorations(
   text: string,
   editedMark: number | null,
   compact?: { from: number; to: number },
+  recoverParagraphBold = false,
 ): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   const replace = (from: number, to: number, glyph?: string) => {
@@ -76,9 +77,41 @@ export function composerMarkdownDecorations(
       Decoration.replace({ widget: glyph ? new MarkdownGlyph(glyph) : undefined }).range(from, to),
     );
   };
+  // Older composer versions wrapped multiple paragraphs in one pair of stars.
+  // Only pair orphan delimiters at block boundaries. Never rewrite the saved draft.
+  let unmatched: number | undefined;
   tree.iterate({
     enter({ node, from, to }) {
       if (from === to) return;
+      if (recoverParagraphBold && node.parent?.name === "Document") {
+        if (node.name !== "Paragraph") {
+          unmatched = undefined;
+        } else {
+          if (
+            text.startsWith("**", from) &&
+            !/[\s*]/.test(text[from + 2] ?? " ") &&
+            tree.resolveInner(from, 1).name === "Paragraph"
+          )
+            unmatched = from;
+          if (
+            unmatched !== undefined &&
+            unmatched < from &&
+            text.endsWith("**", to) &&
+            !/[\s*\\]/.test(text[to - 3] ?? " ") &&
+            tree.resolveInner(to, -1).name === "Paragraph"
+          ) {
+            replace(unmatched, unmatched + 2);
+            replace(to - 2, to);
+            ranges.push(
+              Decoration.mark({
+                class: styles.markdownText,
+                attributes: { "data-draft-markdown": "strong" },
+              }).range(unmatched + 2, to - 2),
+            );
+            unmatched = undefined;
+          }
+        }
+      }
       if (compact && node.name === "CodeInfo") {
         replace(from, to);
         return;
@@ -90,7 +123,7 @@ export function composerMarkdownDecorations(
       if (compact && kind === "link") {
         const [open, close] = node.getChildren("LinkMark");
         if (open && close && text[close.from] === "]") {
-          const editingDestination = compact.from < to && compact.to > close.from;
+          const editingDestination = compact.from > close.from && compact.to < to;
           replace(open.from, open.to);
           if (!editingDestination) replace(close.from, to);
           if (open.to < close.from) {

@@ -668,6 +668,17 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
             std::time::Duration::from_secs(105)
         }
         "decisionModels.manual.verify" => std::time::Duration::from_secs(55),
+        // Decision assist contract allows 30 s (up to two 12 s remote HTTPS rounds); add HTTP headroom.
+        "decision.assist" => std::time::Duration::from_secs(35),
+        // Decision gateway accepts caller timeoutMs up to 60 s; outlast it over HTTP.
+        "decisionModels.decide" => {
+            let requested_ms = params
+                .get("timeoutMs")
+                .and_then(Value::as_u64)
+                .unwrap_or(20_000)
+                .clamp(100, 60_000);
+            std::time::Duration::from_millis(requested_ms + 10_000).max(DEFAULT_RPC_TIMEOUT)
+        }
         // Starting a local Ollama server waits up to its 45 s contract for the API to answer.
         "ollama.start" => std::time::Duration::from_secs(55),
         // Must outlast the Host contract deadlines (interview 100 s, avatar 240 s).

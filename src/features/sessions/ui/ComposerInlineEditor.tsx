@@ -106,7 +106,7 @@ export function ComposerInlineEditor({
       !parent ||
       editor.current ||
       held.current?.composing ||
-      !input.value ||
+      (!input.value && !references.expanded) ||
       // Read last: the width forces a layout, and this runs with every streamed update.
       !parent.parentElement?.clientWidth
     )
@@ -117,9 +117,12 @@ export function ComposerInlineEditor({
       return;
     }
     const configuration = current();
-    // Highlight-only mentions already work in the textarea and do not need replacement widgets.
-    const references = composerInlineReferences(input.value, configuration.references);
-    if (references.every(isInlineMentionMark)) return;
+    // Expanded drafts need one layout for visible glyphs, caret and selection, even when empty.
+    if (
+      !configuration.references.expanded &&
+      composerInlineReferences(input.value, configuration.references).every(isInlineMentionMark)
+    )
+      return;
     const widgets = inlineComposerWidgets(configuration.references, {
       onInlineAttachments,
       open,

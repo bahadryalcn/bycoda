@@ -3,7 +3,7 @@ import { useT } from "../../../shared/i18n";
 import { errorHeadline } from "../../../shared/ui/ErrorDetails";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Text } from "../../../shared/ui/Text";
-import type { Block } from "../model/session";
+import type { Block, HarnessId } from "../model/session";
 import { sessionErrorPresentation } from "../model/sessionErrorPresentation";
 import {
   isMissingPathError,
@@ -13,6 +13,22 @@ import {
 import { useFailedTurnRecovery } from "./RetryFailedTurn";
 import { TranscriptNotice } from "./TranscriptNotice";
 import { UsageLimitNotice } from "./UsageLimitNotice";
+import {
+  buildErrorAssistDraft,
+  DecisionAssistTrigger,
+} from "../../decision-assist/public/decisionAssist";
+
+export type ErrorAssistContextValue = {
+  sessionId?: string;
+  cwd?: string;
+  harness?: HarnessId;
+  model?: string;
+  onOpenModelPicker?: () => void;
+  onCompactContext?: () => void;
+  onNewSession?: () => void;
+};
+
+export const ErrorAssistContext = createContext<ErrorAssistContextValue | undefined>(undefined);
 
 export type UsageLimitRecovery = {
   errorId: string;
@@ -49,6 +65,7 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
   const t = useT();
   const recovery = useFailedTurnRecovery(errorId);
   const usageLimitRecovery = useContext(UsageLimitRecoveryContext);
+  const errorAssist = useContext(ErrorAssistContext);
   if (text === REMOVED_WORKTREE_ERROR) text = t("Worktree unavailable");
   const message = sessionErrorPresentation(text);
   const missingPath = isMissingPathError(text);
@@ -108,13 +125,86 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
           : undefined
       }
       extra={
-        recoveryNote ? (
-          <Text as="div" size="caption" tone="secondary">
-            {recoveryNote}
-          </Text>
+        recoveryNote || errorAssist ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {recoveryNote ? (
+              <Text as="div" size="caption" tone="secondary">
+                {recoveryNote}
+              </Text>
+            ) : null}
+            {errorAssist ? (
+              <SessionErrorAssistButton
+                assist={errorAssist}
+                errorId={errorId}
+                errorText={text}
+                onRetry={recovery?.retry}
+              />
+            ) : null}
+          </div>
         ) : undefined
       }
       data-retry-failed-turn={recovery?.retry ? "" : undefined}
+    />
+  );
+}
+
+function SessionErrorAssistButton({
+  assist,
+  errorId,
+  errorText,
+  onRetry,
+}: {
+  assist: ErrorAssistContextValue;
+  errorId?: string;
+  errorText: string;
+  onRetry?: () => void;
+}) {
+  const t = useT();
+  return (
+    <DecisionAssistTrigger
+      kind="error"
+      size="xs"
+      variant="ghost"
+      label={t("Classify error")}
+      cwd={assist.cwd}
+      scopeKey={`${assist.sessionId ?? ""}:${errorId ?? ""}:${errorText}`}
+      buildDraft={() =>
+        buildErrorAssistDraft({
+          errorText,
+          harness: assist.harness,
+          model: assist.model,
+          canRetry: Boolean(onRetry),
+          labels: {
+            transientRetry: t("Retry failed turn"),
+            authOrQuota: t("Switch model or account"),
+            contextOverflow: t("Compact or start new session"),
+            toolOrWorkspace: t("Inspect workspace and retry"),
+            promptOrModel: t("Switch model or edit prompt"),
+          },
+        })
+      }
+      canApply={(choiceId) => {
+        if (choiceId === "transient_retry" || choiceId === "tool_or_workspace") {
+          return Boolean(onRetry);
+        }
+        if (choiceId === "auth_or_quota" || choiceId === "prompt_or_model") {
+          return Boolean(assist.onOpenModelPicker);
+        }
+        if (choiceId === "context_overflow") {
+          return Boolean(assist.onCompactContext || assist.onNewSession);
+        }
+        return false;
+      }}
+      onApply={(choiceId) => {
+        if (choiceId === "transient_retry" || choiceId === "tool_or_workspace") {
+          onRetry?.();
+        } else if (choiceId === "auth_or_quota" || choiceId === "prompt_or_model") {
+          assist.onOpenModelPicker?.();
+        } else if (choiceId === "context_overflow") {
+          if (assist.onCompactContext) assist.onCompactContext();
+          else assist.onNewSession?.();
+        }
+      }}
     />
   );
 }

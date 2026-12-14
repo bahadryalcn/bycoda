@@ -15,7 +15,14 @@ import { taskWorkspaceState } from "../../workspaces/public/taskWorkspaceState";
 import { TextField } from "../../../shared/ui/TextField";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { type BoardTask, taskTimeLabel } from "../model/taskClient";
-import { canEditTask, type TaskStatus } from "../model/hostTasks";
+import {
+  canEditTask,
+  canMoveTask,
+  canTakeOverBlockedTask,
+  taskRequiresInstructions,
+  workCrewId,
+  type TaskStatus,
+} from "../model/hostTasks";
 import {
   MetaLine,
   TaskOutcomeSummary,
@@ -43,6 +50,13 @@ import { TaskBudgetUsage } from "./TaskBudgetControls";
 import { TaskRunInsights } from "./TaskRunInsights";
 import { TaskAttemptHistory } from "./TaskAttemptHistory";
 import { resolveModel } from "../../sessions/public/models";
+import { readTaskAcceptanceReport } from "../model/taskAcceptance";
+import { readTaskInstructions } from "../model/taskInstructions";
+import { canFinishTaskWithFindings } from "../../../shared/model/host-contracts/task-findings";
+import {
+  buildCompletionAssistDraft,
+  DecisionAssistTrigger,
+} from "../../decision-assist/public/decisionAssist";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { TaskDetailInstructions } from "./TaskDetailInstructions";
 import "./task-detail.css";
@@ -147,6 +161,24 @@ export function TaskDetail({
   };
   const workspace = taskWorkspaceState(task);
   const elapsed = taskTimeLabel(task, now);
+  const crewId = task.crewRunId ?? workCrewId(task);
+  const canMoveDone = canMoveTask(task.status, "done", crewId);
+  const canMoveTodo = canMoveTask(task.status, "todo", crewId);
+  const canMoveQueued =
+    canMoveTask(task.status, "queued", crewId) &&
+    !taskRequiresInstructions(task) &&
+    !canTakeOverBlockedTask(task);
+  const canRecheckReview =
+    task.status === "blocked" &&
+    !taskRequiresInstructions(task) &&
+    !canTakeOverBlockedTask(task) &&
+    Boolean(task.reviewRecheckSupported) &&
+    task.verification?.review?.verdict === "fail" &&
+    Boolean(task.sessionId);
+  const canFinishWithFindings =
+    Boolean(task.finishWithFindingsSupported) &&
+    canFinishTaskWithFindings(task) &&
+    Boolean(actions.onFinishWithFindings);
   // Who runs it and where, on one line; the dated and technical facts are under Details.
   const meta = [
     project,
@@ -322,6 +354,82 @@ export function TaskDetail({
             onOpenReview={actions.onOpenReview}
             isOpeningSession={actions.isOpeningSession}
           />
+          {task.status === "review" ||
+          task.status === "verifying" ||
+          task.status === "blocked" ||
+          Boolean(task.verification) ||
+          Boolean(readTaskInstructions(task.prompt)?.acceptance?.length) ? (
+            <div className="flex justify-start">
+              <DecisionAssistTrigger
+                kind="completion"
+                size="xs"
+                variant="ghost"
+                label={t("Evaluate completion evidence")}
+                cwd={task.cwd}
+                machineId={task.machineId}
+                scopeKey={`${task.id}:${task.status}:${task.updatedAt}`}
+                disabled={actions.busy}
+                disabledReason={t("Wait for the current action to finish.")}
+                buildDraft={() => {
+                  const expected = readTaskInstructions(task.prompt)?.acceptance ?? [];
+                  const report = readTaskAcceptanceReport(task.verification?.acceptance);
+                  const criteria =
+                    expected.length > 0
+                      ? expected.map((criterion, index) => {
+                          const row =
+                            report?.criteria.find((entry) => entry.criterionIndex === index) ??
+                            report?.criteria[index];
+                          return {
+                            criterion,
+                            verdict: row?.verdict ?? "unresolved",
+                            evidence: row?.evidence,
+                          };
+                        })
+                      : (report?.criteria ?? []).map((row) => ({
+                          criterion: row.criterion,
+                          verdict: row.verdict,
+                          evidence: row.evidence,
+                        }));
+                  return buildCompletionAssistDraft({
+                    task,
+                    criteria,
+                    canFinishWithFindings,
+                    labels: {
+                      evidenceSufficient: t("Mark done"),
+                      needsRecheck: t("Recheck review"),
+                      needsWorkerFollowup: canMoveTodo
+                        ? t("Move back to to-do")
+                        : canMoveQueued
+                          ? t("Run again")
+                          : t("Move back to to-do"),
+                      finishWithFindings: t("Finish with findings"),
+                    },
+                  });
+                }}
+                canApply={(choiceId) => {
+                  if (actions.busy) return t("Wait for the current action to finish.");
+                  if (choiceId === "evidence_sufficient") return canMoveDone;
+                  if (choiceId === "needs_recheck") return canRecheckReview;
+                  if (choiceId === "needs_worker_followup") return canMoveTodo || canMoveQueued;
+                  if (choiceId === "finish_with_findings") return canFinishWithFindings;
+                  return false;
+                }}
+                onApply={(choiceId) => {
+                  if (actions.busy) return;
+                  if (choiceId === "evidence_sufficient" && canMoveDone) {
+                    actions.onMove("done");
+                  } else if (choiceId === "needs_recheck" && canRecheckReview) {
+                    actions.onRecheckReview();
+                  } else if (choiceId === "needs_worker_followup") {
+                    if (canMoveTodo) actions.onMove("todo");
+                    else if (canMoveQueued) actions.onMove("queued");
+                  } else if (choiceId === "finish_with_findings" && canFinishWithFindings) {
+                    actions.onFinishWithFindings?.();
+                  }
+                }}
+              />
+            </div>
+          ) : null}
           {task.reviewNotes ? (
             <TaskReviewNotes
               notes={task.reviewNotes}

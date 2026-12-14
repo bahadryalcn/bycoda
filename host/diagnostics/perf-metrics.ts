@@ -258,6 +258,7 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "decisionModels.routing.set",
   "decisionModels.catalog.get",
   "decisionModels.decide",
+  "decision.assist",
   "secrets.input.list",
   "secrets.owner.list",
   "assistant.request",

@@ -62,8 +62,10 @@ for (const width of [1280, 800, 320]) {
       await expect(draft).toHaveValue("Summarise the failing tests");
       await capture(page, `compact-${id}`);
       await expand.click();
-      await draft.selectText();
-      await expect.poll(() => draft.evaluate((el) => el.clientHeight)).toBeGreaterThan(300);
+      const editor = page.locator("[data-composer-inline-input]");
+      await expect(editor).toBeFocused();
+      await editor.press("Control+a");
+      await expect.poll(() => editor.evaluate((el) => el.clientHeight)).toBeGreaterThan(300);
       await page.getByRole("button", { name: "Bold", exact: true }).click();
       await expect(draft).toHaveValue("**Summarise the failing tests**");
       const toolbar = page.getByRole("group", { name: "Markdown formatting" });
@@ -71,14 +73,14 @@ for (const width of [1280, 800, 320]) {
       await expect(draft).toHaveValue("Summarise the failing tests");
       await toolbar.getByRole("button", { name: "Redo", exact: true }).click();
       await expect(draft).toHaveValue("**Summarise the failing tests**");
-      await draft.press("Control+End");
-      await draft.press("Enter");
+      await editor.press("Control+End");
+      await editor.press("Enter");
       await page.keyboard.insertText("Include the command and relevant logs.");
       await stream(page, 1);
       await expect(workspace.getByRole("button", { name: "Collapse", exact: true })).toBeVisible();
       await capture(page, `expanded-${id}`);
       await expect(page.locator("[data-composer-box]")).toBeInViewport({ ratio: 0.99 });
-      await draft.press("Escape");
+      await editor.press("Escape");
       await expect(expand).toBeVisible();
       await expect(draft).toHaveValue(
         "**Summarise the failing tests**\nInclude the command and relevant logs.",
@@ -86,11 +88,136 @@ for (const width of [1280, 800, 320]) {
       expect(await fixtureEvents(page)).toMatchObject({ sends: 0, stops: 0 });
       await expand.click();
       await finish(page);
-      await draft.press("Control+Enter");
+      await editor.press("Control+Enter");
       await expect.poll(async () => (await fixtureEvents(page)).sends).toBe(1);
     }
   });
 }
+
+test("expanded composer edits rendered Markdown across paragraphs without exposing syntax", async ({
+  page,
+}) => {
+  await page.goto(url({ turns: "1" }));
+  const draft = field(page);
+  const text = "First paragraph\n\nSecond paragraph\n\n- Item one\n- Item two";
+  await draft.fill(text);
+  const workspace = page.locator("[data-composer-workspace]");
+  await workspace.getByRole("button", { name: "Expand", exact: true }).click();
+  const editor = page.locator("[data-composer-inline-input]");
+  await expect(editor).toBeFocused();
+  await editor.press("Control+a");
+  const bold = page.getByRole("button", { name: "Bold", exact: true });
+  await bold.click();
+  await expect(draft).toHaveValue(
+    "**First paragraph**\n\n**Second paragraph**\n\n- **Item one**\n- **Item two**",
+  );
+  await expect(editor.locator('[data-draft-markdown="strong"]')).toHaveCount(4);
+  await expect(editor).not.toContainText("**");
+  await bold.click();
+  await expect(draft).toHaveValue(text);
+  await editor.press("Control+a");
+  await page.keyboard.insertText(
+    "# Summary\n\n**Result** and `T007` with [details](https://example.com/doc)\n\n- Check the logs",
+  );
+  await expect(editor).not.toContainText("https://");
+  await expect(editor).not.toContainText("**");
+  await expect(editor.locator('[data-draft-markdown="link"]')).toHaveText("details");
+  await editor.getByText("details", { exact: true }).click();
+  await page
+    .getByRole("group", { name: "Markdown formatting" })
+    .getByRole("button", { name: "Link", exact: true })
+    .click();
+  await expect(editor).toContainText("https://example.com/doc");
+  await page.keyboard.insertText("https://example.com/updated");
+  await expect(draft).toHaveValue(/\[details\]\(https:\/\/example.com\/updated\)/);
+  await editor.press("Control+End");
+  await expect(editor).not.toContainText("https://");
+  await capture(page, "expanded-rendered");
+  await editor.getByText("Result", { exact: true }).click();
+  await page.keyboard.insertText("X");
+  await expect(draft).toHaveValue(/\*\*R\w*X\w*t\*\*/);
+  await expect(editor).not.toContainText("**");
+  await editor.press("Escape");
+  await workspace.getByRole("button", { name: "Expand", exact: true }).click();
+  await editor.press("Control+z");
+  await expect(draft).toHaveValue(
+    /\*\*Result\*\* and `T007` with \[details\]\(https:\/\/example.com\/updated\)/,
+  );
+});
+
+test("expanded composer renders older cross-paragraph bold drafts without rewriting the source", async ({
+  page,
+}) => {
+  await page.goto(url({ turns: "1" }));
+  const original =
+    "Intro\n\n**First `T007`\n\nSecond\n\n• Third\n\nLast [details](https://example.com/doc)**";
+  await field(page).fill(original);
+  await page
+    .locator("[data-composer-workspace]")
+    .getByRole("button", { name: "Expand", exact: true })
+    .click();
+  const editor = page.locator("[data-composer-inline-input]");
+  await expect(editor).toBeFocused();
+  await expect(editor).not.toContainText("**");
+  await expect(editor.getByText("Second", { exact: true })).toHaveAttribute(
+    "data-draft-markdown",
+    "strong",
+  );
+  await expect(field(page)).toHaveValue(original);
+  await editor.press("Escape");
+  await expect(field(page)).toHaveValue(original);
+});
+
+test("expanded composer focuses from blank space and appends after existing text", async ({
+  page,
+}) => {
+  await page.goto(url({ turns: "1" }));
+  await page
+    .locator("[data-composer-workspace]")
+    .getByRole("button", { name: "Expand", exact: true })
+    .click();
+  const editor = page.locator("[data-composer-inline-input]");
+  await expect(editor).toBeFocused();
+  const area = page.locator("[data-composer-editor]");
+  for (const [x, y, letter, expected] of [
+    [0.5, 0.5, "a", "a"],
+    [0.5, 0.94, "b", "ab"],
+    [0.99, 0.94, "c", "abc"],
+  ] as const) {
+    await editor.press("Control+Home");
+    await editor.blur();
+    await expect(editor).not.toBeFocused();
+    const box = (await area.boundingBox())!;
+    await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+    await expect(editor).toBeFocused();
+    await page.keyboard.type(letter);
+    await expect(field(page)).toHaveValue(expected);
+  }
+});
+
+test("expanded composer renders Markdown typed into an empty message", async ({ page }) => {
+  await page.goto(url({ turns: "1" }));
+  await page
+    .locator("[data-composer-workspace]")
+    .getByRole("button", { name: "Expand", exact: true })
+    .click();
+  const editor = page.locator("[data-composer-inline-input]");
+  await expect(editor).toBeFocused();
+  await page.keyboard.type("**Hello**");
+  await expect(editor.locator('[data-draft-markdown="strong"]')).toHaveText("Hello");
+  await expect(editor).not.toContainText("**");
+  await expect(field(page)).toHaveValue("**Hello**");
+  await editor.press("Backspace");
+  await expect(field(page)).toHaveValue("**Hell**");
+  await expect(editor).not.toContainText("**");
+  await editor.press("Control+Home");
+  await editor.press("Delete");
+  await expect(field(page)).toHaveValue("**ell**");
+  await editor.press("Delete");
+  await editor.press("Delete");
+  await editor.press("Delete");
+  await expect(field(page)).toHaveValue("");
+});
 
 test("expanded composer keeps inline attachments through formatting and collapse", async ({
   page,

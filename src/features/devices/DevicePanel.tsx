@@ -60,6 +60,10 @@ import {
   reconcileDeviceImageTransfer,
   type DeviceImageTransferOperation,
 } from "./deviceImageComposer";
+import {
+  buildVisualAssistDraft,
+  DecisionAssistTrigger,
+} from "../decision-assist/public/decisionAssist";
 import type {
   DeviceAction,
   DeviceFrame,
@@ -1570,6 +1574,65 @@ function DevicePanelSurface({
               onSelect={selectDevice}
               onRefresh={refreshDevices}
             >
+              {device && frame ? (
+                <DecisionAssistTrigger<{ deviceId: string }>
+                  kind="visual"
+                  iconOnly
+                  size="sm"
+                  label={t("Review UI regressions")}
+                  cwd={transferScope?.cwd}
+                  scopeKey={`${transferScope?.cwd ?? ""}:${selected}`}
+                  buildDraft={() => {
+                    const width = frame.sourceWidth ?? imageSize.width;
+                    const height = frame.sourceHeight ?? imageSize.height;
+                    return {
+                      ...buildVisualAssistDraft({
+                        surface: "device",
+                        targetLabel: `${device.name} (${platformVersionLabel(device) ?? device.platform})`,
+                        dimensions: width > 0 && height > 0 ? { width, height } : undefined,
+                        issues: [deviceNotice?.text ?? ""],
+                        annotationComment: annotations[selected]?.comment,
+                        labels: {
+                          passNoRegression: t("Mark visual check passed"),
+                          investigateLayout: t("Flag layout or clipping issue"),
+                          investigateThemeContrast: t("Flag theme or contrast issue"),
+                          captureFollowupTask: t("Prepare UI follow-up note"),
+                        },
+                      }),
+                      snapshot: { deviceId: selected },
+                    };
+                  }}
+                  onApply={(choiceId, snapshot) => {
+                    if (snapshot && snapshot.deviceId !== selected) return;
+                    if (choiceId === "pass_no_regression") {
+                      setDeviceNotice({ error: false, text: t("UI regression review passed.") });
+                      return;
+                    }
+                    const note =
+                      choiceId === "investigate_layout"
+                        ? t("Check layout, spacing, or clipping regression on this view.")
+                        : choiceId === "investigate_theme_contrast"
+                          ? t("Check theme token, color, or contrast regression on this view.")
+                          : t("Follow up on UI issue observed in this view.");
+                    if (annotations[selected]) {
+                      setAnnotationState((current) => {
+                        const existing = current[selected];
+                        if (!existing) return current;
+                        return {
+                          ...current,
+                          [selected]: {
+                            ...existing,
+                            comment: existing.comment.trim()
+                              ? `${existing.comment}\n${note}`
+                              : note,
+                          },
+                        };
+                      });
+                    }
+                    setDeviceNotice({ error: false, text: note });
+                  }}
+                />
+              ) : null}
               {!device && optionsButton("bottom")}
             </DeviceBar>
           )}

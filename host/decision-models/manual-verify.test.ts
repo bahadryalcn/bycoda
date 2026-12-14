@@ -251,11 +251,14 @@ describe("model installation check", () => {
 });
 
 describe("endpoint check", () => {
-  it("refuses URLs with credentials or a non-http scheme", async () => {
+  it("refuses URLs with credentials, plain remote HTTP, or a non-http scheme", async () => {
     const fetchImpl = vi.fn() as unknown as typeof fetch;
     await expect(
       verifyEndpoint("http://user:pass@127.0.0.1:8767/v1/systemone", { fetchImpl }),
     ).rejects.toThrow("without credentials");
+    await expect(
+      verifyEndpoint("http://169.254.169.254/latest/meta-data", { fetchImpl }),
+    ).rejects.toThrow("https or loopback http");
     await expect(verifyEndpoint("ftp://127.0.0.1/x", { fetchImpl })).rejects.toThrow("http");
     await expect(verifyEndpoint("not a url", { fetchImpl })).rejects.toThrow("valid endpoint");
     expect(fetchImpl).not.toHaveBeenCalled();

@@ -588,14 +588,22 @@ it("reports a clipboard it could not read instead of trying the image", async ()
     if (command === "clipboard_file_paths") throw "The clipboard could not be read on this system.";
     return [];
   });
-  const event = paste(render(), "file:///home/dev/report.pdf");
-  await waitForAlert();
-
-  expect(detail()).toBe("The clipboard could not be read on this system.");
+  const field = render("keep draft");
+  vi.useFakeTimers();
+  try {
+    const event = paste(field, "file:///home/dev/report.pdf");
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    const warning = () => container.querySelector('[data-notice-kind="warning"]');
+    expect(warning()?.textContent).toContain("The clipboard could not be read on this system.");
+    expect(event.defaultPrevented).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(warning()).toBeNull();
+    expect(field.value).toBe("keep draft");
+  } finally {
+    vi.useRealTimers();
+  }
   // A failed read must not be mistaken for an empty clipboard.
   expect(invoke).not.toHaveBeenCalledWith("clipboard_image");
-  // The URI is still withheld, so the error is what the user is left with.
-  expect(event.defaultPrevented).toBe(true);
 });
 
 it("pastes valid files beside an oversized one and names the file left out", async () => {

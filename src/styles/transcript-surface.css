@@ -202,6 +202,19 @@ html[data-performance-no-blur] [data-transcript-preview] {
   max-block-size: none;
 }
 
+[data-composer-expanded] [data-composer-editor] .cm-scroller .cm-content {
+  min-block-size: 100%;
+}
+
+[data-composer-expanded] .cm-editor [data-draft-markdown="strong"] {
+  font-weight: bold;
+  -webkit-text-stroke: 0;
+}
+
+[data-composer-expanded] .cm-editor [data-draft-markdown="fence"] {
+  font-family: var(--font-mono);
+}
+
 [data-session-streaming="true"] .transcript-content[data-transcript-content] {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;

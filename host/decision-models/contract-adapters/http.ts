@@ -110,8 +110,19 @@ export function createFetchTransport(options: FetchTransportOptions = {}): Adapt
           throw new AdapterFailure("timeout", "The decision source did not answer in time.");
         throw new AdapterFailure("unavailable", "The decision source could not be reached.");
       }
-      if (!response.ok) throw statusFailure(response.status);
-      const text = await readBounded(response, MAX_RESPONSE_BYTES);
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => undefined);
+        throw statusFailure(response.status);
+      }
+      let text: string;
+      try {
+        text = await readBounded(response, MAX_RESPONSE_BYTES);
+      } catch (error) {
+        if (error instanceof AdapterFailure) throw error;
+        if (signal.aborted)
+          throw new AdapterFailure("timeout", "The decision source did not answer in time.");
+        throw new AdapterFailure("unavailable", "The decision source connection failed.");
+      }
       try {
         return JSON.parse(text) as unknown;
       } catch {

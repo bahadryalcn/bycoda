@@ -445,6 +445,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "liveStream.live.start"
             | "liveStream.live.stop"
             | "decisionModels.decide"
+            | "decision.assist"
             | "decisionModels.discovery.results"
             | "decisionModels.discovery.scan"
             | "decisionModels.discovery.cancel"
@@ -791,6 +792,32 @@ mod tests {
             assert!(decision_model_key_allowed(method, true, true));
         }
         assert!(!supported_remote_method("decisionModels.sources.anything"));
+    }
+
+    #[test]
+    fn decision_assist_admits_exact_method_name_only() {
+        assert!(supported_remote_method("decision.assist"));
+        assert!(local_host_method_allowed("decision.assist", false));
+        assert!(!supported_remote_method("decision.anything"));
+    }
+
+    #[test]
+    fn every_manifest_decision_method_is_admitted() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../src/shared/model/host-contracts/generated/manifest.json"
+        ))
+        .unwrap();
+        let methods = manifest["methods"].as_object().unwrap();
+        let decision_methods: Vec<_> = methods
+            .keys()
+            .filter(|name| name.starts_with("decision.") || name.starts_with("decisionModels."))
+            .collect();
+        assert!(!decision_methods.is_empty());
+        for name in decision_methods {
+            assert!(supported_remote_method(name), "{name}");
+            assert!(local_host_method_allowed(name, false), "{name}");
+        }
+        assert!(!supported_remote_method("decisionModels.anything"));
     }
 
     #[test]

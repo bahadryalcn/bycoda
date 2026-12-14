@@ -171,6 +171,13 @@ type Props = {
   extrasDisabled?: boolean;
   /** English reason the extras are locked, shown on each locked row; absent when none is known. */
   extrasDisabledReason?: string;
+  /** Optional session/draft context for cost-aware model suggestions. */
+  assistContext?: {
+    draftText?: string;
+    getDraftText?: () => string;
+    contextUsage?: { used: number; window?: number };
+    sessionUsage?: { costUsd: number };
+  };
   onChange: (harness: HarnessId, model: string, accountId?: string) => void;
   /** `repicked` is set when the owner picked the value that setting already has. */
   onSettingsChange: (settings: Record<string, string>, repicked?: string) => void;
@@ -238,6 +245,7 @@ export function ModelPicker({
   showExtras = false,
   extrasDisabled = false,
   extrasDisabledReason,
+  assistContext,
   onChange,
   onSettingsChange,
   onClose,
@@ -1107,6 +1115,18 @@ export function ModelPicker({
           side={field ? "bottom" : "top"}
           project={settingsScope ? undefined : project}
           showProviderSettings={!settingsScope}
+          modelAssist={
+            assistContext && !settingsScope
+              ? {
+                  harness,
+                  model,
+                  draftText: assistContext.draftText,
+                  getDraftText: assistContext.getDraftText,
+                  contextUsage: assistContext.contextUsage,
+                  sessionUsage: assistContext.sessionUsage,
+                }
+              : undefined
+          }
           onDismiss={(reason) => dismiss(reason === "escape")}
           browser={{
             harnesses: pickerHarnesses,

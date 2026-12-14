@@ -185,6 +185,32 @@ it("routes decisionModels.discovery.cancel to the decision models service", asyn
   expect(request.result).toEqual({ cancelled: true });
 });
 
+it("routes decision.assist through dispatchOwnerRpc to decisionModels.assist", async () => {
+  const assist = vi.fn(async () => ({ choice: "fast", confidence: 0.94, status: "ok" }));
+  const dependencies = {
+    heldPolls: new Map(),
+    engine: { store: { authenticated: async () => true } },
+    decisionModels: { assist },
+  };
+  const params = {
+    kind: "model",
+    state: "Tiny refactor",
+    choices: { fast: "Low cost", strong: "High reasoning" },
+  };
+  const request = {
+    input: { method: "decision.assist" },
+    params,
+    result: undefined as unknown,
+    token: "token",
+    pollState: { revoked: false },
+    response: { once: () => undefined },
+    domainContext: { authorized: async () => true },
+  };
+  await dispatchOwnerRpc(dependencies as never, request as never);
+  expect(assist).toHaveBeenCalledExactlyOnceWith(params);
+  expect(request.result).toEqual({ choice: "fast", confidence: 0.94, status: "ok" });
+});
+
 it("keeps the plain threshold for calls that do not hold", () => {
   expect(slowRpcThresholdMs("sessions.desktopLive", { waitMs: 30_000 })).toBe(2_000);
   expect(slowRpcThresholdMs("git.action", {})).toBe(2_000);

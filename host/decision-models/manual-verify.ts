@@ -8,6 +8,7 @@ import { readGgufHeader, sha256File } from "./gguf";
 import { insideFile, isProjector, MAX_FOLDER_MODELS, scanModelFolder } from "./model-folders";
 
 const ENDPOINT_TIMEOUT_MS = 5_000;
+const VERIFY_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const MAX_INSTALLATION_JSON_BYTES = 64 * 1024;
 const MAX_INSTALLATION_ANCESTORS = 8;
 const RUNTIME_NAMES = [
@@ -328,8 +329,13 @@ export async function verifyEndpoint(
   } catch {
     throw new Error("Enter a valid endpoint address.");
   }
-  if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password)
-    throw new Error("The endpoint must be an http or https address without credentials.");
+  if (
+    parsed.username ||
+    parsed.password ||
+    (parsed.protocol !== "https:" &&
+      !(parsed.protocol === "http:" && VERIFY_LOOPBACK_HOSTS.has(parsed.hostname)))
+  )
+    throw new Error("The endpoint must be an https or loopback http address without credentials.");
   const url = `${parsed.origin}${parsed.pathname}`;
   const probe = await probeSystemOne(url, {
     fetchImpl: options.fetchImpl,

@@ -19,6 +19,64 @@ use config::write_json_config;
 #[cfg(test)]
 use config::{publish_config, publish_new_config, write_json_config_inner};
 
+#[cfg(any(target_os = "windows", test))]
+fn windows_byshoot_cli_candidates(
+    local_data_dir: Option<PathBuf>,
+    program_files: Option<PathBuf>,
+) -> Vec<PathBuf> {
+    [local_data_dir, program_files]
+        .into_iter()
+        .flatten()
+        .flat_map(|base| {
+            [
+                base.join("byshoot").join("byshoot-cli.exe"),
+                base.join("ByShoot").join("byshoot-cli.exe"),
+            ]
+        })
+        .collect()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_byshoot_cli_candidates(home: Option<PathBuf>) -> Vec<PathBuf> {
+    [
+        Some(PathBuf::from("/Applications")),
+        home.map(|dir| dir.join("Applications")),
+    ]
+    .into_iter()
+    .flatten()
+    .flat_map(|base| {
+        [
+            base.join("byshoot.app")
+                .join("Contents")
+                .join("MacOS")
+                .join("byshoot-cli"),
+            base.join("ByShoot.app")
+                .join("Contents")
+                .join("MacOS")
+                .join("byshoot-cli"),
+        ]
+    })
+    .collect()
+}
+
+#[cfg(any(not(any(target_os = "windows", target_os = "macos")), test))]
+fn unix_byshoot_cli_candidates(home: Option<PathBuf>) -> Vec<PathBuf> {
+    [
+        Some(PathBuf::from("/usr/bin/byshoot-cli")),
+        Some(PathBuf::from("/usr/local/bin/byshoot-cli")),
+        home.map(|dir| dir.join(".local").join("bin").join("byshoot-cli")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+fn find_byshoot_cli(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    candidates
+        .into_iter()
+        .find(|path| path.is_absolute() && path.is_file())
+}
+
 /// Resolve only the standard local install. The handoff cannot supply executable paths.
 #[tauri::command]
 pub(crate) fn mcp_byshoot_cli(window: tauri::WebviewWindow) -> Option<PathBuf> {
@@ -26,33 +84,18 @@ pub(crate) fn mcp_byshoot_cli(window: tauri::WebviewWindow) -> Option<PathBuf> {
         return None;
     }
     #[cfg(target_os = "windows")]
-    let mut candidates = {
+    let candidates = {
         use tauri::Manager;
-        [
+        windows_byshoot_cli_candidates(
             window.path().local_data_dir().ok(),
             std::env::var_os("ProgramFiles").map(PathBuf::from),
-        ]
-        .into_iter()
-        .flatten()
-        .map(|base| base.join("ByShoot/byshoot-cli.exe"))
+        )
     };
     #[cfg(target_os = "macos")]
-    let mut candidates = [
-        Some(PathBuf::from("/Applications")),
-        dirs_home().map(|home| PathBuf::from(home).join("Applications")),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|base| base.join("ByShoot.app/Contents/MacOS/byshoot-cli"));
+    let candidates = macos_byshoot_cli_candidates(dirs_home().map(PathBuf::from));
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
-    let mut candidates = [
-        Some(PathBuf::from("/usr/bin/byshoot-cli")),
-        Some(PathBuf::from("/usr/local/bin/byshoot-cli")),
-        dirs_home().map(|home| PathBuf::from(home).join(".local/bin/byshoot-cli")),
-    ]
-    .into_iter()
-    .flatten();
-    candidates.find(|path| path.is_absolute() && path.is_file())
+    let candidates = unix_byshoot_cli_candidates(dirs_home().map(PathBuf::from));
+    find_byshoot_cli(candidates)
 }
 
 fn claude_desktop_config(home: &Path) -> PathBuf {
@@ -824,6 +867,93 @@ fn strip_jsonc(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn byshoot_cli_candidates_cover_lowercase_and_legacy_install_paths_without_mixed_separators() {
+        let local_app_data = PathBuf::from(r"C:\Users\dev\AppData\Local");
+        let program_files = PathBuf::from(r"C:\Program Files");
+        let windows = windows_byshoot_cli_candidates(
+            Some(local_app_data.clone()),
+            Some(program_files.clone()),
+        );
+        assert_eq!(
+            windows,
+            vec![
+                local_app_data.join("byshoot").join("byshoot-cli.exe"),
+                local_app_data.join("ByShoot").join("byshoot-cli.exe"),
+                program_files.join("byshoot").join("byshoot-cli.exe"),
+                program_files.join("ByShoot").join("byshoot-cli.exe"),
+            ]
+        );
+        #[cfg(windows)]
+        for path in &windows {
+            assert!(
+                !path.to_string_lossy().contains('/'),
+                "Windows candidate must not contain mixed separators: {}",
+                path.display()
+            );
+        }
+
+        let mac_home = PathBuf::from("/Users/dev");
+        let macos = macos_byshoot_cli_candidates(Some(mac_home.clone()));
+        let system_apps = PathBuf::from("/Applications");
+        let user_apps = mac_home.join("Applications");
+        assert_eq!(
+            macos,
+            vec![
+                system_apps
+                    .join("byshoot.app")
+                    .join("Contents")
+                    .join("MacOS")
+                    .join("byshoot-cli"),
+                system_apps
+                    .join("ByShoot.app")
+                    .join("Contents")
+                    .join("MacOS")
+                    .join("byshoot-cli"),
+                user_apps
+                    .join("byshoot.app")
+                    .join("Contents")
+                    .join("MacOS")
+                    .join("byshoot-cli"),
+                user_apps
+                    .join("ByShoot.app")
+                    .join("Contents")
+                    .join("MacOS")
+                    .join("byshoot-cli"),
+            ]
+        );
+
+        let unix_home = PathBuf::from("/home/dev");
+        let unix = unix_byshoot_cli_candidates(Some(unix_home.clone()));
+        assert_eq!(
+            unix,
+            vec![
+                PathBuf::from("/usr/bin/byshoot-cli"),
+                PathBuf::from("/usr/local/bin/byshoot-cli"),
+                unix_home.join(".local").join("bin").join("byshoot-cli"),
+            ]
+        );
+    }
+
+    #[test]
+    fn find_byshoot_cli_requires_an_existing_absolute_file() {
+        let root = std::env::temp_dir().join(format!("bycoda-byshoot-{}", uuid::Uuid::new_v4()));
+        let dir_candidate = root.join("as-dir");
+        let file_candidate = root.join("byshoot").join("byshoot-cli.exe");
+        std::fs::create_dir_all(&dir_candidate).unwrap();
+        std::fs::create_dir_all(file_candidate.parent().unwrap()).unwrap();
+        std::fs::write(&file_candidate, b"stub").unwrap();
+
+        let resolved = find_byshoot_cli([
+            PathBuf::from("relative/byshoot-cli.exe"),
+            dir_candidate,
+            root.join("missing.exe"),
+            file_candidate.clone(),
+        ]);
+        assert_eq!(resolved, Some(file_candidate));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn parses_single_server_from_standard_json() {

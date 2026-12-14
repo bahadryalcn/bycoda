@@ -1359,7 +1359,8 @@ describe("Streamable HTTP MCP", () => {
     expect(result.instructions).toContain("conversation_tools_search");
     expect(result.instructions).toContain("conversation:devices.open");
     expect(result.instructions).toContain("conversation:browser.preview");
-    expect(result.instructions).not.toMatch(/Computer Use|desktop\.|visuals\./i);
+    expect(result.instructions).not.toMatch(/Computer Use|desktop\./i);
+    expect(result.instructions).toContain("conversation:visuals.render");
     expect((await s.send(token)).body.result.tools).toEqual(hubCoreTools());
     expect(mcpCatalog("conversation")).toEqual(conversationToolCatalog());
     for (const tool of SOCIAL_TOOLS) {

@@ -318,6 +318,12 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark"))
         card: getComputedStyle(body.querySelector(".card")!).backgroundColor,
       }));
     expect(colors.card).not.toBe(colors.background);
+    // Change the viewer's accent without switching schemes or replacing the saved HTML.
+    const accent = theme === "dark" ? "rgb(195, 154, 255)" : "rgb(0, 117, 115)";
+    await page.evaluate((color) => {
+      document.documentElement.style.setProperty("--user-accent-solid", color);
+    }, accent);
+    await expect(frame(page).locator(".bar i").first()).toHaveCSS("background-color", accent);
     await expect(page.locator('section[aria-label="Agent crew"]')).toBeVisible();
     await page.screenshot({ path: `${directory}/${theme}-${width}-stored.png` });
   });

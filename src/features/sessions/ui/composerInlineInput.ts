@@ -144,7 +144,6 @@ export function attachComposerInlineInput(
     doc: field.value,
     selection: EditorSelection.single(field.selectionStart, field.selectionEnd),
     extensions: [
-      extensions,
       previewMark,
       history(),
       EditorView.lineWrapping,
@@ -214,6 +213,9 @@ export function attachComposerInlineInput(
           });
         },
       }),
+      // Register the composer relay before any CodeMirror keymap, including widget
+      // bindings, so Ctrl+Enter and suggestion navigation reach their owners first.
+      extensions,
       keymap.of([...defaultKeymap, ...historyKeymap, { win: "Ctrl-Shift-z", run: redo }]),
       EditorView.updateListener.of((update) => {
         if (!update.docChanged && !update.selectionSet) return;

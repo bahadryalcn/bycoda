@@ -2,6 +2,7 @@ import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Text, textAttributes } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Button } from "../../../shared/ui/Button";
+import { AiIdea } from "../../../shared/ui/icons";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { useFormat, useT } from "../../../shared/i18n";
@@ -11,9 +12,14 @@ import { formatApiTime, formatCostWith, type SessionUsage } from "../model/sessi
 import { Meter, meterTone } from "../../../shared/ui/Meter";
 import { Popover } from "../../../shared/ui/Popover";
 import { useHoverCard } from "../../../shared/ui/HoverCard";
-import type { Block } from "../model/session";
+import type { Block, HarnessId } from "../model/session";
 import { completedResponseSpeed, responseSpeedFill } from "../model/responseSpeed";
 import { isHiddenTool, isSubagentBlock, subagentName } from "../model/transcriptActivity";
+import {
+  buildSessionAssistDraft,
+  DecisionAssistModal,
+  useDecisionAssist,
+} from "../../decision-assist/public/decisionAssist";
 import "./chat-controls.css";
 
 const NO_BLOCKS: readonly Block[] = [];
@@ -46,6 +52,7 @@ export function ContextMeter({
   compactDisabled = false,
   working = false,
   empty = false,
+  sessionAssist,
 }: {
   usage?: ContextUsage;
   sessionUsage?: SessionUsage;
@@ -55,11 +62,39 @@ export function ContextMeter({
   working?: boolean;
   /** The conversation is confirmed to have no messages or prior usage. */
   empty?: boolean;
+  /** Optional session state for user-initiated new-vs-existing session suggestions. */
+  sessionAssist?: {
+    sessionId?: string;
+    cwd?: string;
+    sessionTitle?: string;
+    harness: HarnessId;
+    model: string;
+    draftText?: string;
+    getDraftText?: () => string;
+    onNewSession?: () => void;
+    onContinueExisting?: () => void;
+  };
 }) {
   const t = useT();
   const format = useFormat();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  // Keep the assist modal controller at the meter root so opening it from the transient hover card
+  // does not unmount the dialog when hover closes.
+  const assist = useDecisionAssist({
+    cwd: sessionAssist?.cwd,
+    scopeKey: sessionAssist?.sessionId ?? sessionAssist?.cwd,
+    onApply: (choiceId) => {
+      closeActions();
+      if (choiceId === "start_new") {
+        sessionAssist?.onNewSession?.();
+      } else if (choiceId === "compact_first") {
+        if (onCompact && !compactDisabled) onCompact();
+      } else if (choiceId === "continue_existing") {
+        sessionAssist?.onContinueExisting?.();
+      }
+    },
+  });
   // Hover and keyboard focus preview the panel; a click pins it (the Popover below).
   const hover = useHoverCard({
     side: "top",
@@ -197,24 +232,60 @@ export function ContextMeter({
           </ul>
         </section>
       ) : null}
-      {onCompact ? (
+      {onCompact || (sessionAssist?.onNewSession && contextBlocks.length > 0) ? (
         <div
-          {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "context-meter-actions")}
+          {...surfaceAttributes(
+            { frame: "pane", edge: "block-start" },
+            "context-meter-actions flex flex-col gap-1.5",
+          )}
         >
-          <Button
-            fullWidth
-            size="sm"
-            variant="secondary"
-            type="button"
-            disabled={compactDisabled}
-            disabledReason={t("Wait for the current operation to finish")}
-            onClick={() => {
-              closeActions();
-              onCompact();
-            }}
-          >
-            {t("Compact now")}
-          </Button>
+          {onCompact ? (
+            <Button
+              fullWidth
+              size="sm"
+              variant="secondary"
+              type="button"
+              disabled={compactDisabled}
+              disabledReason={t("Wait for the current operation to finish")}
+              onClick={() => {
+                closeActions();
+                onCompact();
+              }}
+            >
+              {t("Compact now")}
+            </Button>
+          ) : null}
+          {sessionAssist?.onNewSession && contextBlocks.length > 0 ? (
+            <Button
+              fullWidth
+              size="sm"
+              variant="ghost"
+              type="button"
+              startIcon={<AiIdea className="icon-xs" strokeWidth={1.5} />}
+              data-decision-assist-trigger="session"
+              onClick={() => {
+                closeActions();
+                assist.openPreview(
+                  buildSessionAssistDraft({
+                    sessionTitle: sessionAssist.sessionTitle,
+                    harness: sessionAssist.harness,
+                    model: sessionAssist.model,
+                    blocks: contextBlocks,
+                    draftText: sessionAssist.getDraftText?.() ?? sessionAssist.draftText,
+                    contextUsage: usage,
+                    canCompact: Boolean(onCompact && !compactDisabled),
+                    labels: {
+                      continueExisting: t("Continue in this session"),
+                      startNew: t("Start new session"),
+                      compactFirst: t("Compact now"),
+                    },
+                  }),
+                );
+              }}
+            >
+              {t("New vs existing session")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
     </Text>
@@ -266,6 +337,19 @@ export function ContextMeter({
       ) : (
         hover.card(renderPanel)
       )}
+      <DecisionAssistModal
+        kind="session"
+        assist={assist}
+        canApply={(choiceId) => {
+          if (choiceId === "start_new") return Boolean(sessionAssist?.onNewSession);
+          if (choiceId === "compact_first") {
+            return onCompact && !compactDisabled
+              ? true
+              : t("Wait for the current operation to finish");
+          }
+          return choiceId === "continue_existing";
+        }}
+      />
     </div>
   );
 }

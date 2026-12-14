@@ -68,7 +68,8 @@
   gap: var(--space-1);
 }
 
-.rail {
+.rail,
+.cardModel {
   display: flex;
   min-inline-size: 0;
   align-items: center;
@@ -162,16 +163,7 @@
   border-radius: inherit;
 }
 
-.cardReason {
-  position: relative;
-  z-index: 2;
-}
-
 .cardModel {
-  display: flex;
-  min-inline-size: 0;
-  align-items: center;
-  gap: var(--space-1);
   min-block-size: 1.25rem;
   margin-block-end: var(--space-1);
 }
@@ -182,7 +174,8 @@
   flex: none;
 }
 
-.cardMark > :first-child {
+.cardMark > :first-child,
+.content[data-layout="list"] .mark > :first-child {
   inline-size: 1rem;
   block-size: 1rem;
 }
@@ -190,6 +183,8 @@
 /* Always present, so the tracks stay aligned; it only takes room on a card whose run failed
    or whose stop failed, with Retry under the reason. */
 .cardReason {
+  position: relative;
+  z-index: 2;
   display: flex;
   min-inline-size: 0;
   flex-direction: column;
@@ -239,14 +234,14 @@
 }
 
 .content[data-layout="list"] {
-  grid-template-columns: 1rem minmax(0, 1fr) 6.5rem 11rem;
+  grid-template-columns: 1rem minmax(0, 1fr) 6.5rem 8.5rem;
   grid-template-areas: "mark identity state meta";
 }
 
-/* The same mark size as a card's, beside one line of text. */
-.content[data-layout="list"] .mark > :first-child {
-  inline-size: 1rem;
-  block-size: 1rem;
+@container subagent-list (inline-size >= 30rem) {
+  .list[data-subagent-list="1"] .content[data-layout="list"] {
+    grid-template-columns: 1rem minmax(0, 1fr) fit-content(6.5rem) fit-content(11rem);
+  }
 }
 
 .statusParts {
@@ -256,6 +251,7 @@
 .listState {
   grid-area: state;
   display: flex;
+  justify-content: flex-end;
   min-inline-size: 0;
 }
 
@@ -313,5 +309,9 @@
 
   .content[data-layout="list"] .listMeta {
     text-align: start;
+  }
+
+  .content[data-layout="list"] .listState {
+    justify-content: flex-start;
   }
 }

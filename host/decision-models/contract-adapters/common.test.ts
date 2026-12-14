@@ -5,6 +5,7 @@ import {
   DEFAULT_ADAPTER_LIMITS,
   DecisionRequestError,
   assertValidRequest,
+  bearerHeaders,
   distributionAnswer,
   fitsLimits,
   planChunks,
@@ -62,6 +63,68 @@ describe("assertValidRequest", () => {
     expect(() => assertValidRequest(request({ personalData: "yes" as never }))).toThrow(
       DecisionRequestError,
     );
+  });
+
+  it("rejects non-object requests, non-object questions, blank criteria, and non-boolean remoteHttpsApiOnly", () => {
+    expect(() => assertValidRequest(null as never)).toThrow(DecisionRequestError);
+    expect(() => assertValidRequest(request({ remoteHttpsApiOnly: "true" as never }))).toThrow(
+      DecisionRequestError,
+    );
+    expect(() => assertValidRequest(request({ questions: [] as never }))).toThrow(
+      DecisionRequestError,
+    );
+    expect(() => assertValidRequest(request({ questions: { q: null as never } }))).toThrow(
+      DecisionRequestError,
+    );
+    expect(() =>
+      assertValidRequest(
+        request({
+          questions: { q: { type: "choice", instructions: "   ", criteria: { a: "A", b: "B" } } },
+        }),
+      ),
+    ).toThrow(DecisionRequestError);
+    expect(() =>
+      assertValidRequest(
+        request({
+          questions: { q: { type: "choice", instructions: "Pick", criteria: ["a", "b"] as never } },
+        }),
+      ),
+    ).toThrow(DecisionRequestError);
+    expect(() =>
+      assertValidRequest(
+        request({
+          questions: {
+            q: { type: "choice", instructions: "Pick", criteria: { a: "   ", b: "B" } },
+          },
+        }),
+      ),
+    ).toThrow(DecisionRequestError);
+    expect(() =>
+      assertValidRequest(
+        request({
+          questions: { q: { type: "score", instructions: "Rate", criteria: "123" as never } },
+        }),
+      ),
+    ).toThrow(DecisionRequestError);
+    expect(() =>
+      assertValidRequest(
+        request({
+          questions: {
+            q: { type: "noul", instructions: "?", criteria: { true: 1 as never, false: "no" } },
+          },
+        }),
+      ),
+    ).toThrow(DecisionRequestError);
+    // Aligns with DecisionQuestionSchema's 2000-char instructions limit.
+    expect(() =>
+      assertValidRequest(
+        request({
+          questions: {
+            q: { type: "choice", instructions: "x".repeat(1500), criteria: { a: "A", b: "B" } },
+          },
+        }),
+      ),
+    ).not.toThrow();
   });
 });
 
@@ -129,5 +192,20 @@ describe("distributionAnswer", () => {
     const answer = distributionAnswer(yesNo, { yes: 0.9, no: 0.1 }, {});
     expect(answer?.value).toBe("yes");
     expect(answer?.confidence).toBeCloseTo(0.8, 12);
+  });
+
+  it("ignores inherited prototype keys in probability maps", () => {
+    const proto = { yes: 0.9 };
+    const probs = Object.assign(Object.create(proto), { no: 0.1 });
+    expect(distributionAnswer(yesNo, probs, {})).toBeUndefined();
+  });
+});
+
+describe("bearerHeaders", () => {
+  it("refuses reserved or invalid custom auth header names at send time", () => {
+    expect(() => bearerHeaders("sk-secret", "Cookie")).toThrow(AdapterFailure);
+    expect(() => bearerHeaders("sk-secret", "Host")).toThrow(AdapterFailure);
+    expect(() => bearerHeaders("sk-secret", "Bad\r\nHeader")).toThrow(AdapterFailure);
+    expect(bearerHeaders("sk-secret", "X-Api-Key")).toMatchObject({ "x-api-key": "sk-secret" });
   });
 });

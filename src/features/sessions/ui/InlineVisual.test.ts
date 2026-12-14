@@ -153,6 +153,11 @@ it("keeps one active preview, immutable source recovery, theme updates and bound
       window.dispatchEvent(new Event(SCHEME_CHANGE_EVENT));
     });
     expect(preview()).toContain('content="dark"');
+    await act(async () => {
+      document.documentElement.style.setProperty("--ui-tone-accent-solid", "rebeccapurple");
+    });
+    await vi.waitFor(() => expect(preview()).toContain("--chart-1:rebeccapurple"));
+    expect(preview()).toContain('content="dark"');
     for (const label of ["Source", "Open in panel", "Expand"]) {
       const action = host.querySelector(`button[aria-label="${label}"]`)!;
       expect(action).toBeTruthy();
@@ -193,6 +198,7 @@ it("keeps one active preview, immutable source recovery, theme updates and bound
   } finally {
     await act(async () => root.unmount());
     host.remove();
+    document.documentElement.style.removeProperty("--ui-tone-accent-solid");
     document.documentElement.classList.remove("theme-light");
     vi.unstubAllGlobals();
   }

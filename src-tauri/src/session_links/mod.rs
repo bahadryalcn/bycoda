@@ -19,6 +19,22 @@ pub(crate) fn is_session_link(value: &str) -> bool {
             || value.starts_with("https://link.bycoda.codes/session/v1/"))
 }
 
+fn enqueue_into(queue: &mut VecDeque<String>, links: impl IntoIterator<Item = String>) {
+    for link in links
+        .into_iter()
+        .filter(|link| is_session_link(link))
+        .take(LIMIT)
+    {
+        if queue.contains(&link) {
+            continue;
+        }
+        if queue.len() >= LIMIT {
+            queue.pop_front();
+        }
+        queue.push_back(link);
+    }
+}
+
 pub(crate) fn enqueue(app: &tauri::AppHandle, links: impl IntoIterator<Item = String>) {
     let Some(state) = app.try_state::<PendingLinks>() else {
         return;
@@ -26,18 +42,7 @@ pub(crate) fn enqueue(app: &tauri::AppHandle, links: impl IntoIterator<Item = St
     let Ok(mut queue) = state.0.lock() else {
         return;
     };
-    for link in links
-        .into_iter()
-        .filter(|link| is_session_link(link))
-        .take(LIMIT)
-    {
-        if queue.len() >= LIMIT {
-            queue.pop_front();
-        }
-        if !queue.contains(&link) {
-            queue.push_back(link);
-        }
-    }
+    enqueue_into(&mut queue, links);
     if queue.is_empty() {
         return;
     }
@@ -101,7 +106,33 @@ pub(crate) fn init() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_session_link;
+    use std::collections::VecDeque;
+
+    use super::{enqueue_into, is_session_link, LIMIT};
+
+    #[test]
+    fn duplicate_links_do_not_evict_pending_entries_from_a_full_queue() {
+        let mut queue = VecDeque::new();
+        let initial: Vec<String> = (0..LIMIT)
+            .map(|index| format!("bycoda://session/v1/native/store/profile/s{index}"))
+            .collect();
+        enqueue_into(&mut queue, initial.clone());
+        assert_eq!(queue.len(), LIMIT);
+
+        enqueue_into(&mut queue, [initial[5].clone()]);
+        assert_eq!(queue.len(), LIMIT);
+        assert_eq!(queue.front(), Some(&initial[0]));
+
+        let byshoot = "bycoda://settings/mcp/byshoot".to_string();
+        enqueue_into(&mut queue, [byshoot.clone()]);
+        assert_eq!(queue.len(), LIMIT);
+        assert_eq!(queue.front(), Some(&initial[1]));
+        assert_eq!(queue.back(), Some(&byshoot));
+
+        enqueue_into(&mut queue, [byshoot]);
+        assert_eq!(queue.len(), LIMIT);
+        assert_eq!(queue.front(), Some(&initial[1]));
+    }
 
     #[test]
     fn only_bounded_session_handoffs_and_exact_byshoot_settings_enter_the_queue() {

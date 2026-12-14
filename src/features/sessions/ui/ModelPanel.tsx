@@ -39,6 +39,12 @@ import { isSubagentSetting } from "../model/crossDelegation";
 import type { AccountModelChoice, ModelAccountCatalog } from "../model/accountModelChoices";
 import { useModelSource } from "./modelSource";
 import { accountSwitcherKind } from "../model/modelPanelData";
+import {
+  buildModelAssistDraft,
+  DecisionAssistTrigger,
+  type AssistContextUsage,
+  type AssistSessionUsage,
+} from "../../decision-assist/public/decisionAssist";
 
 const PANEL_WIDTH = 648;
 const MODEL_LIST_WIDTH = 440;
@@ -73,6 +79,7 @@ export function ModelPanel({
   conversationSettings,
   settings,
   showProviderSettings = true,
+  modelAssist,
   onDismiss,
 }: {
   anchor: { current: HTMLButtonElement | null };
@@ -93,6 +100,15 @@ export function ModelPanel({
   /** Absent while an inherited choice has no model to configure. */
   settings?: ModelPanelSettings;
   showProviderSettings?: boolean;
+  /** Optional session/draft context for user-initiated cost-aware model suggestions. */
+  modelAssist?: {
+    harness: HarnessId;
+    model: string;
+    draftText?: string;
+    getDraftText?: () => string;
+    contextUsage?: AssistContextUsage;
+    sessionUsage?: AssistSessionUsage;
+  };
   onDismiss: (reason: "outside" | "escape") => void;
 }) {
   const t = useT();
@@ -244,7 +260,7 @@ export function ModelPanel({
           ) : null}
         </div>
       </div>
-      {settings || isRemoteSource ? (
+      {settings || isRemoteSource || (modelAssist && browser.models.length >= 2) ? (
         <ModelSettingHelp
           setting={explained}
           settings={settings?.settings ?? []}
@@ -263,8 +279,51 @@ export function ModelPanel({
             ) : undefined
           }
           trailing={
-            isRemoteSource || showProviderSettings ? (
+            isRemoteSource ||
+            showProviderSettings ||
+            (modelAssist && browser.models.length >= 2) ? (
               <span className="flex shrink-0 items-center gap-0.5">
+                {modelAssist && browser.models.length >= 2 ? (
+                  <DecisionAssistTrigger<Record<string, AccountModelChoice>>
+                    kind="model"
+                    iconOnly
+                    size="sm"
+                    label={t("Suggest cost-aware model")}
+                    cwd={project}
+                    scopeKey={`${project ?? ""}:${browser.tab}`}
+                    buildDraft={() =>
+                      buildModelAssistDraft({
+                        currentHarness: modelAssist.harness,
+                        currentModelId: modelAssist.model,
+                        models: browser.models,
+                        draftText: modelAssist.getDraftText?.() ?? modelAssist.draftText,
+                        contextUsage: modelAssist.contextUsage,
+                        sessionUsage: modelAssist.sessionUsage,
+                      }).draft
+                    }
+                    canApply={(choiceId, snapshot) => {
+                      const chosen = snapshot?.[choiceId];
+                      if (!chosen) return false;
+                      return browser.models.some(
+                        (item) =>
+                          item.harness === chosen.harness &&
+                          item.id === chosen.id &&
+                          ("accountId" in item ? item.accountId : undefined) === chosen.accountId,
+                      );
+                    }}
+                    onApply={(choiceId, snapshot) => {
+                      const chosen = snapshot?.[choiceId];
+                      if (!chosen) return;
+                      const liveMatch = browser.models.find(
+                        (item) =>
+                          item.harness === chosen.harness &&
+                          item.id === chosen.id &&
+                          ("accountId" in item ? item.accountId : undefined) === chosen.accountId,
+                      );
+                      if (liveMatch) browser.onPick(liveMatch);
+                    }}
+                  />
+                ) : null}
                 {isRemoteSource ? (
                   <Button
                     iconOnly

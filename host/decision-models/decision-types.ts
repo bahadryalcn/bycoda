@@ -17,6 +17,11 @@ export type DecisionRequest = {
   state: Record<string, unknown>;
   questions: Record<string, DecisionQuestion>;
   timeoutMs?: number;
+  /**
+   * Internal Host-only route restriction: when true, only explicitly configured remote HTTPS API
+   * sources may answer. Local models, LLM harnesses, HTTP and loopback endpoints are excluded.
+   */
+  remoteHttpsApiOnly?: boolean;
 };
 
 export type DecisionErrorCode = "below_threshold" | "unavailable";

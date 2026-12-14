@@ -4,7 +4,7 @@ import { openExternal } from "../../../platform/tauri/openExternal";
 import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { Motion, motionAttributes } from "../../../shared/ui/Motion";
+import { motionAttributes } from "../../../shared/ui/Motion";
 import { SkeletonBar } from "../../../shared/ui/Skeleton";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -20,13 +20,6 @@ import { useRetainedDisclosure } from "./useRetainedDisclosure";
 /** Cards in one row; past this the last slot sums up the rest until the reader asks for all. */
 const COLUMNS = 4;
 const PLACEHOLDERS = 3;
-/** How far each stacked site icon moves aside while the pill is hovered, so they fan out. */
-const FAN = [
-  "",
-  "group-hover/web-search:translate-x-0.5",
-  "group-hover/web-search:translate-x-1",
-  "group-hover/web-search:translate-x-1.5",
-];
 const CARD_GRID =
   "m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,9.5rem),1fr))] gap-2 px-2 pt-1 pb-2";
 /** One card shape for a source and for the "more sources" summary. */
@@ -63,21 +56,13 @@ function SiteIcon({ domain, load }: { domain: string; load: boolean }) {
   return <Avatar size="xs" tone="accent" src={favicon} fallback={domain.charAt(0).toUpperCase()} />;
 }
 
-/** Up to four site icons, overlapped at rest and fanned out while the pill is hovered. */
+/** One mark per site, without overlapping or repeating icons for different pages. */
 function SiteStack({ sources, load }: { sources: readonly SearchSource[]; load: boolean }) {
+  const domains = [...new Set(sources.map((source) => source.domain))].slice(0, 4);
   return (
-    <span className="inline-flex shrink-0 items-center pe-1.5" aria-hidden>
-      {sources.slice(0, FAN.length).map((source, index) => (
-        <Motion
-          key={source.url}
-          as="span"
-          duration="standard"
-          className={`inline-flex ${index ? "-ms-1" : ""} ${FAN[index]}`}
-        >
-          <span {...surfaceAttributes({ radius: "circle", ring: "panel-outer" }, "inline-flex")}>
-            <SiteIcon domain={source.domain} load={load} />
-          </span>
-        </Motion>
+    <span className="inline-flex shrink-0 items-center gap-1" aria-hidden>
+      {domains.map((domain) => (
+        <SiteIcon key={domain} domain={domain} load={load} />
       ))}
     </span>
   );
@@ -149,8 +134,8 @@ function SourceCardGrid({ sources, load }: { sources: readonly SearchSource[]; l
       {folded ? (
         <li {...motionAttributes({ enter: "rise", duration: "standard" }, "flex min-w-0")}>
           <Button {...CARD_BUTTON} onClick={() => setShowAll(true)}>
-            <span className={`group/web-search ${CARD_BODY}`}>
-              <SiteStack sources={rest} load={load} />
+            <span className="flex h-full w-full flex-col items-center justify-center gap-1.5">
+              <Globe className="icon-md" tone="muted" aria-hidden />
               <Text size="caption" weight="medium">
                 {t("{p0} more sources", { p0: format.formatNumber(rest.length) })}
               </Text>
@@ -204,7 +189,7 @@ export function WebSearchRow({ block, working }: { block: Block; working: boolea
     <span
       {...surfaceAttributes(
         { variant: "inset", radius: "pill" },
-        "group/web-search inline-flex min-w-0 max-w-full items-center gap-2 py-0.5 ps-0.5 pe-3",
+        "inline-flex min-w-0 max-w-full items-center gap-2 py-0.5 ps-0.5 pe-3",
       )}
     >
       <Avatar size="sm" fallback={<Globe className="icon-xs" strokeWidth={1.5} />} />

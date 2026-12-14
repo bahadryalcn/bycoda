@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { defaultDecisionConfig } from "./decision-config";
 import type { DecisionSource } from "./decision-types";
 import { DEFAULT_THRESHOLD } from "./decision-types";
-import { isLocalSource, planRoute } from "./router";
+import { isLocalSource, isRemoteHttpsApiSource, planRoute } from "./router";
 
 const source = (id: string, kind: DecisionSource["kind"], endpoint?: string): DecisionSource => ({
   id,
@@ -90,5 +90,113 @@ describe("planRoute", () => {
       localOnlyPersonalData: false,
     };
     expect(planRoute(config, "generic", true)).toHaveLength(allSources.length);
+  });
+
+  it("restricts remoteHttpsApiOnly routes to remote HTTPS api/gateway sources", () => {
+    const httpApi = source("http-api", "api", "http://api.example.test/v1/systemone");
+    const httpsLoopback = source("https-loop", "api", "https://127.0.0.1:8767/v1/systemone");
+    const httpsIpv6Loop = source("https-v6", "api", "https://[::1]:8767/v1/systemone");
+    const httpsSubLocalhost = source("https-sub", "api", "https://api.localhost/v1/systemone");
+    const stoppedApi: DecisionSource = { ...api, id: "api-stopped", status: "stopped" };
+    const ollamaApi: DecisionSource = {
+      ...api,
+      id: "ollama-remote",
+      adapter: "ollama-systemone",
+    };
+    const config = {
+      ...defaultDecisionConfig(),
+      sources: [
+        ...allSources,
+        httpApi,
+        httpsLoopback,
+        httpsIpv6Loop,
+        httpsSubLocalhost,
+        stoppedApi,
+        ollamaApi,
+      ],
+      localOnlyPersonalData: false,
+    };
+    expect(
+      planRoute(config, "generic", true, { remoteHttpsApiOnly: true }).map(
+        (entry) => entry.source.id,
+      ),
+    ).toEqual(["api", "gateway"]);
+
+    // Privacy local-only and remoteHttpsApiOnly intersect to nothing: no bypass.
+    expect(
+      planRoute({ ...config, localOnlyPersonalData: true }, "generic", true, {
+        remoteHttpsApiOnly: true,
+      }),
+    ).toEqual([]);
+
+    // Explicit local-only route on generic is never bypassed to pick another API source.
+    expect(
+      planRoute(
+        {
+          ...config,
+          routing: { generic: { sourceIds: ["local-clef"], threshold: DEFAULT_THRESHOLD } },
+        },
+        "generic",
+        true,
+        { remoteHttpsApiOnly: true },
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("isRemoteHttpsApiSource", () => {
+  it("accepts remote HTTPS api and gateway sources and rejects local, LLM, HTTP and loopback endpoints", () => {
+    expect(isRemoteHttpsApiSource(api)).toBe(true);
+    expect(isRemoteHttpsApiSource(gateway)).toBe(true);
+    expect(isRemoteHttpsApiSource(localClef)).toBe(false);
+    expect(isRemoteHttpsApiSource(localButRemote)).toBe(false);
+    expect(isRemoteHttpsApiSource(llm)).toBe(false);
+    expect(
+      isRemoteHttpsApiSource(
+        source("cred", "api", "https://user:pass@api.example.test/v1/systemone"),
+      ),
+    ).toBe(false);
+    expect(
+      isRemoteHttpsApiSource(source("http", "api", "http://api.example.test/v1/systemone")),
+    ).toBe(false);
+    expect(
+      isRemoteHttpsApiSource(source("loop", "api", "https://localhost:8443/v1/systemone")),
+    ).toBe(false);
+    expect(
+      isRemoteHttpsApiSource(
+        source("localdomain", "api", "https://localhost.localdomain/v1/systemone"),
+      ),
+    ).toBe(false);
+    expect(isRemoteHttpsApiSource(source("unspec-v4", "api", "https://0.0.0.1/v1/systemone"))).toBe(
+      false,
+    );
+    expect(
+      isRemoteHttpsApiSource(source("unspec-v6", "api", "https://[::ffff:0.255.0.1]/v1/systemone")),
+    ).toBe(false);
+    expect(
+      isRemoteHttpsApiSource(source("public-v6", "api", "https://[::ffff:1.1.1.1]/v1/systemone")),
+    ).toBe(true);
+    expect(isRemoteHttpsApiSource({ ...api, authHeader: "Cookie" })).toBe(false);
+    expect(isRemoteHttpsApiSource({ ...api, authHeader: "X-Api-Key" })).toBe(true);
+  });
+});
+
+describe("isLocalSource privacy guards", () => {
+  it("rejects llm-structured sources labeled local and local endpoints with credentials or non-http schemes", () => {
+    expect(
+      isLocalSource({
+        id: "disguised-llm",
+        name: "Local LLM",
+        kind: "local",
+        adapter: "llm-structured",
+        harness: "claude",
+        status: "ready",
+      }),
+    ).toBe(false);
+    expect(
+      isLocalSource(source("cred-local", "local", "http://user:pass@127.0.0.1:8767/v1/systemone")),
+    ).toBe(false);
+    expect(isLocalSource(source("ftp-local", "local", "ftp://127.0.0.1/v1/systemone"))).toBe(false);
+    expect(isLocalSource(localClef)).toBe(true);
   });
 });

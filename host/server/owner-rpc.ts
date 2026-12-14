@@ -755,6 +755,7 @@ const handlers: Record<
   "decisionModels.routing.set": handleDecisionModelsRpc,
   "decisionModels.catalog.get": handleDecisionModelsRpc,
   "decisionModels.decide": handleDecisionModelsRpc,
+  "decision.assist": handleDecisionModelsRpc,
   "voice.local.keepAlive": handleVoiceRpc,
   "voice.local.release": handleVoiceRpc,
   "providers.center.read": handleProvidersRpc,

@@ -248,4 +248,122 @@ describe("decision model owner RPC", () => {
       ),
     ).rejects.toThrow("without credentials");
   });
+
+  it("handles decision.assist via configured remote HTTPS API and enforces privacy and input bounds", async () => {
+    // Unconfigured host returns unavailable without calling any provider.
+    const empty = rpc("decision.assist", {
+      kind: "model",
+      state: "Small typo fix in README",
+      choices: { fast: "Fast low-cost model", strong: "High-cost reasoning model" },
+    });
+    await handleDecisionModelsRpc(dependencies, empty);
+    expect(empty.result).toEqual({ choice: null, confidence: 0, status: "unavailable" });
+
+    // Configure a hosted HTTPS System One API source with API key in the vault.
+    const fetcher = async (_url: string | URL | Request, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      expect(headers.authorization).toBe("Bearer sk-hosted-rpc");
+      return new Response(
+        JSON.stringify({
+          answers: {
+            assist: {
+              type: "choice",
+              choice: "fast",
+              probabilities: { fast: 0.96, strong: 0.04 },
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const hostedDeps: Pick<ServerBindings, "decisionModels"> = {
+      decisionModels: new DecisionModelsService({
+        directory,
+        secrets: {
+          async get(ref) {
+            return stored.get(ref);
+          },
+          async set(ref, value) {
+            stored.set(ref, value);
+          },
+          async delete(ref) {
+            stored.delete(ref);
+          },
+        },
+        fetcher: fetcher as typeof fetch,
+      }),
+    };
+    await handleDecisionModelsRpc(
+      hostedDeps,
+      rpc("decisionModels.sources.add", {
+        source: {
+          name: "Hosted API",
+          kind: "api",
+          adapter: "systemone",
+          endpoint: "https://decisions.example.test/v1/systemone",
+        },
+        apiKey: "sk-hosted-rpc",
+      }),
+    );
+
+    const okRequest = rpc("decision.assist", {
+      kind: "model",
+      state: "Small typo fix in README",
+      choices: { fast: "Fast low-cost model", strong: "High-cost reasoning model" },
+    });
+    await handleDecisionModelsRpc(hostedDeps, okRequest);
+    expect(okRequest.result).toMatchObject({ choice: "fast", status: "ok" });
+
+    // Enabling local-only personal data blocks remote assist calls cleanly.
+    await handleDecisionModelsRpc(
+      hostedDeps,
+      rpc("decisionModels.routing.set", { localOnlyPersonalData: true }),
+    );
+    const blocked = rpc("decision.assist", {
+      kind: "model",
+      state: "Small typo fix in README",
+      choices: { fast: "Fast low-cost model", strong: "High-cost reasoning model" },
+    });
+    await handleDecisionModelsRpc(hostedDeps, blocked);
+    expect(blocked.result).toEqual({ choice: null, confidence: 0, status: "unavailable" });
+
+    // Rejects malformed params before reaching the service.
+    await expect(
+      handleDecisionModelsRpc(
+        hostedDeps,
+        rpc("decision.assist", { kind: "model", state: "x", choices: { only_one: "one" } }),
+      ),
+    ).rejects.toThrow("DECISION_ASSIST_INVALID");
+    await expect(
+      handleDecisionModelsRpc(
+        hostedDeps,
+        rpc("decision.assist", { kind: "model", state: "   ", choices: { a: "A", b: "B" } }),
+      ),
+    ).rejects.toThrow("DECISION_ASSIST_INVALID");
+    await expect(
+      handleDecisionModelsRpc(
+        hostedDeps,
+        rpc("decision.assist", {
+          kind: "model",
+          state: "a".repeat(16 * 1024 + 1),
+          choices: { a: "A", b: "B" },
+        }),
+      ),
+    ).rejects.toThrow();
+
+    // Rejects saving URL credentials in source endpoints via RPC.
+    await expect(
+      handleDecisionModelsRpc(
+        hostedDeps,
+        rpc("decisionModels.sources.add", {
+          source: {
+            name: "Leaked Creds",
+            kind: "api",
+            adapter: "systemone",
+            endpoint: "https://user:pass@decisions.example.test/v1/systemone",
+          },
+        }),
+      ),
+    ).rejects.toThrow("Credentials in the endpoint URL are not allowed.");
+  });
 });

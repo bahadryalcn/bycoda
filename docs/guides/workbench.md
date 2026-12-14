@@ -206,6 +206,18 @@ chosen. A draft keeps its choice across tab switches and restarts.
 
 Cancelling a folder choice keeps the current draft and view.
 
+## Reading replies
+
+Replies with three or more level-two or level-three headings show jump links above
+the answer. Select a heading to scroll to it. The last source card reveals all
+remaining links. Completed agent runs show a check and a Done label.
+
+When conversation tools are available, the assistant is prompted to chart numeric
+comparisons and trends inline. It can also illustrate architecture, processes,
+plans and alternatives when a diagram helps. Ask for text only to skip visuals.
+Theme-aware charts use the viewer's accent for the main series. Each device
+applies its current palette when opening a saved visual.
+
 ## Conversation history
 
 Long conversations open at their recent messages. Scroll toward the top of the
@@ -553,7 +565,9 @@ Failures, skipped conversations and incomplete cleanup remain visible for review
 While a queued message is being delivered, its queue header shows a compact progress indicator. A brief check means the provider accepted it; follow the conversation for execution and completion. Unconfirmed or rejected deliveries retain their explanation and recovery actions.
 
 Choose **Expand** in the lower-right corner of the chat workspace to format a
-draft with the Markdown toolbar, even during a running turn. Enter inserts a
+draft with the Markdown toolbar, even during a running turn. Edit the rendered
+text directly. To change a link destination, place the cursor in its label and
+choose **Link**. The message retains its Markdown source. Enter inserts a
 line break. Ctrl+Enter (⌘Enter on Mac) uses the primary send or save action.
 Escape collapses the editor without discarding the draft or stopping the turn.
 

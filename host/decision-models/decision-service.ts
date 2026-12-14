@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { isAbsolute, join } from "node:path";
 import type { z } from "zod";
 import type {
+  DecisionAssistParams,
+  DecisionAssistResult,
+} from "../../src/shared/model/host-contracts/decision-assist";
+import type {
   DecisionCatalogEntrySchema,
   DecisionManualVerifyParamsSchema,
   DecisionManualVerifyResultSchema,
@@ -9,8 +13,10 @@ import type {
 import { elapsedSince } from "../../src/shared/lib/time/timestamps";
 import type { SecretValueStore } from "../secrets/secret-store";
 import { type AdapterTransport, isAllowedAuthHeader } from "./contract-adapters/common";
+import { assertEndpointAllowed } from "./contract-adapters/http";
 import { type CatalogProvider, loadCatalog } from "./catalog";
 import { MAX_DECISION_SOURCES, requireDecisionConfig, saveDecisionConfig } from "./decision-config";
+import { runDecisionAssist } from "./decision-assist";
 import { createDecisionGateway, type DecisionGateway } from "./decision-gateway";
 import type {
   DecisionConfig,
@@ -73,6 +79,8 @@ export type DecisionModelsServiceOptions = {
   localInstaller?: LocalInstaller;
   /** Wall-clock milliseconds; tests inject a fake to age the discovery cache. */
   now?: () => number;
+  /** HTTP fetcher; tests inject a mock to avoid real network calls. */
+  fetcher?: typeof fetch;
 };
 
 export type CatalogEntry = z.output<typeof DecisionCatalogEntrySchema>;
@@ -123,6 +131,10 @@ function assertKeyHeader(name: string | undefined): void {
   if (name !== undefined && !isAllowedAuthHeader(name)) throw new Error("Invalid key header name.");
 }
 
+function assertEndpoint(endpoint: string | undefined): void {
+  if (endpoint !== undefined) assertEndpointAllowed(endpoint);
+}
+
 function withoutSourceRouting(routing: DecisionRouting, sourceId: string): DecisionRouting {
   return Object.fromEntries(
     Object.entries(routing).flatMap(([task, route]) =>
@@ -140,6 +152,7 @@ export class DecisionModelsService implements DecisionService {
   private readonly secrets: SecretValueStore;
   private readonly gateway: DecisionGateway;
   private readonly installer: LocalInstaller;
+  private readonly fetcher?: typeof fetch;
   private queue: Promise<unknown> = Promise.resolve();
   private lastScan?: ScanCache;
   private activeScan?: { controller: AbortController; promise: Promise<DiscoveryResult> };
@@ -150,6 +163,7 @@ export class DecisionModelsService implements DecisionService {
     this.now = options.now ?? Date.now;
     this.configPath = join(options.directory, CONFIG_FILE);
     this.secrets = options.secrets;
+    this.fetcher = options.fetcher;
     this.installer =
       options.localInstaller ??
       createLocalInstaller({
@@ -161,6 +175,7 @@ export class DecisionModelsService implements DecisionService {
       loadConfig: () => requireDecisionConfig(this.configPath),
       secrets: this.secrets,
       runTextPrompt: options.runTextPrompt,
+      fetcher: options.fetcher,
       resolveEndpoint: (source) => this.localAddress(source),
       touchLocal: (sourceId) => this.installer.touch(sourceId),
     });
@@ -170,12 +185,18 @@ export class DecisionModelsService implements DecisionService {
     return this.gateway.decide(request);
   }
 
+  /** Advisory decision helper using only explicitly enabled remote HTTPS API routes. */
+  assist(params: DecisionAssistParams): Promise<DecisionAssistResult> {
+    return runDecisionAssist(this.gateway, params);
+  }
+
   async listSources(): Promise<DecisionSource[]> {
     return (await this.load()).sources;
   }
 
   async addSource(input: DecisionSourceInput, apiKey?: string): Promise<DecisionSource> {
     assertKeyHeader(input.authHeader);
+    assertEndpoint(input.endpoint);
     const id = `src-${randomUUID()}`;
     let secretRef: string | undefined;
     if (apiKey !== undefined) {
@@ -206,6 +227,7 @@ export class DecisionModelsService implements DecisionService {
     apiKey?: string,
   ): Promise<DecisionSource> {
     assertKeyHeader(patch.authHeader);
+    assertEndpoint(patch.endpoint);
     const updated = await this.mutate((config) => {
       const index = config.sources.findIndex((source) => source.id === id);
       if (index < 0) throw new Error("Decision source not found.");
@@ -341,7 +363,12 @@ export class DecisionModelsService implements DecisionService {
         kind: "installation_folder",
         ...(await verifyModelInstallation(input.path, loadCatalog())),
       };
-    return { kind: input.kind, ...(await verifyEndpoint(input.url, { fetchImpl: fetch })) };
+    return {
+      kind: input.kind,
+      ...(await verifyEndpoint(input.url, {
+        fetchImpl: this.fetcher ?? ((url, init) => fetch(url, init)),
+      })),
+    };
   }
 
   hardware(): Promise<HardwareInfo> {
@@ -450,7 +477,7 @@ export class DecisionModelsService implements DecisionService {
       const health = await probeRequest(`${endpoint.origin}/health`, {
         method: "GET",
         timeoutMs: 1_000,
-        fetchImpl: (input, init) => fetch(input, init),
+        fetchImpl: this.fetcher ?? ((input, init) => fetch(input, init)),
       });
       if (health?.status === 200) return source.endpoint;
     }

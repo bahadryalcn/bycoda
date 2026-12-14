@@ -37,14 +37,29 @@ const readScheme = () => ({
   theme: readTheme(),
 });
 
-/** The app's scheme and theme values for a sandboxed visual, refreshed when the scheme changes. */
+/** Keep open visuals in sync with the viewer's scheme and custom palette. */
 export function useInlineVisualScheme() {
   const [scheme, setScheme] = useState(readScheme);
-  // Re-reads the theme tokens when the app scheme changes, so an open visual follows it.
+  // Accent and tint previews update root styles independently of a scheme switch.
   useEffect(() => {
-    const update = () => setScheme(readScheme());
+    const update = () => {
+      const next = readScheme();
+      setScheme((current) =>
+        current.dark === next.dark &&
+        Object.entries(next.theme).every(
+          ([key, value]) => current.theme[key as keyof InlineVisualTheme] === value,
+        )
+          ? current
+          : next,
+      );
+    };
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     window.addEventListener(SCHEME_CHANGE_EVENT, update);
-    return () => window.removeEventListener(SCHEME_CHANGE_EVENT, update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener(SCHEME_CHANGE_EVENT, update);
+    };
   }, []);
   return scheme;
 }

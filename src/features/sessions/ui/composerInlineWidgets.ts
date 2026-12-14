@@ -1,11 +1,12 @@
 import {
   EditorState,
+  findClusterBreak,
   StateEffect,
   StateField,
   type ChangeDesc,
   type Extension,
 } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, WidgetType, keymap, type DecorationSet } from "@codemirror/view";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import {
   isInlineMentionMark,
@@ -202,6 +203,24 @@ function sameReferences(
 
 export function inlineComposerWidgets(initial: InlineReferenceContext, actions: WidgetActions) {
   const configure = StateEffect.define<InlineReferenceContext>();
+  function renderMarkdown(scan: InlineScan, selection: { from: number; to: number }) {
+    const expanded = scan.context.expanded;
+    const editedMark = expanded
+      ? null
+      : composerMarkdownMarkAt(scan.tree, selection.from, selection.to);
+    const markdown = composerMarkdownDecorations(
+      scan.tree,
+      scan.text,
+      editedMark,
+      expanded ? selection : undefined,
+      expanded,
+    );
+    // Skip hidden delimiters on cursor movement, never the editable words between them.
+    const syntax = expanded
+      ? markdown.update({ filter: (_from, _to, value) => value.point })
+      : Decoration.none;
+    return { markdown, editedMark, syntax };
+  }
   const decorate = (references: InlineReference[], edited?: InlineReference): DecorationSet =>
     Decoration.set(
       references
@@ -224,21 +243,19 @@ export function inlineComposerWidgets(initial: InlineReferenceContext, actions: 
     decorations: DecorationSet;
     atomic: DecorationSet;
     markdown: DecorationSet;
+    syntax: DecorationSet;
     editedMark: number | null;
   }>({
     create(state) {
       const scan = createInlineScan(state, initial);
       const decorations = decorate(scan.references);
-      const { from, to } = state.selection.main;
-      const editedMark = composerMarkdownMarkAt(scan.tree, from, to);
       return {
         context: initial,
         scan,
         references: scan.references,
         decorations,
         atomic: atomicDecorations(decorations, scan.references),
-        markdown: composerMarkdownDecorations(scan.tree, scan.text, editedMark),
-        editedMark,
+        ...renderMarkdown(scan, state.selection.main),
       };
     },
     update(value, transaction) {
@@ -256,16 +273,20 @@ export function inlineComposerWidgets(initial: InlineReferenceContext, actions: 
           : value.scan;
       const { references } = scan;
       const { from, to, head } = transaction.newSelection.main;
-      const editedMark = composerMarkdownMarkAt(scan.tree, from, to);
-      const markdown =
-        scan.tree === value.scan.tree && editedMark === value.editedMark
-          ? value.markdown
-          : composerMarkdownDecorations(scan.tree, scan.text, editedMark);
+      const repaint =
+        scan.tree !== value.scan.tree ||
+        context.expanded !== value.context.expanded ||
+        (context.expanded
+          ? transaction.selection && scan.links.size > 0
+          : composerMarkdownMarkAt(scan.tree, from, to) !== value.editedMark);
+      const { markdown, editedMark, syntax } = repaint
+        ? renderMarkdown(scan, transaction.newSelection.main)
+        : value;
       const edited = references.find(
         (item) => item.kind === "url" && item.start < head && item.end > head,
       );
       if (scan === value.scan && edited === value.edited) {
-        return markdown === value.markdown ? value : { ...value, markdown, editedMark };
+        return markdown === value.markdown ? value : { ...value, markdown, editedMark, syntax };
       }
       // Typing that leaves every widget as it was keeps their decorations, shifted by the edit.
       const decorations =
@@ -282,6 +303,7 @@ export function inlineComposerWidgets(initial: InlineReferenceContext, actions: 
         decorations,
         atomic: atomicDecorations(decorations, references),
         markdown,
+        syntax,
         editedMark,
       };
     },
@@ -299,11 +321,16 @@ export function inlineComposerWidgets(initial: InlineReferenceContext, actions: 
   }
   const extension: Extension = [
     ranges,
+    keymap.of([
+      { key: "Backspace", run: (view) => deleteVisibleCharacter(view, false) },
+      { key: "Delete", run: (view) => deleteVisibleCharacter(view, true) },
+    ]),
     EditorView.updateListener.of((update) => {
       if (update.state.field(ranges).scan !== update.startState.field(ranges).scan)
         reportAttachments(update.state);
     }),
     EditorView.atomicRanges.of((view) => view.state.field(ranges).atomic),
+    EditorView.atomicRanges.of((view) => view.state.field(ranges).syntax),
     EditorState.transactionFilter.of((transaction) => {
       if (
         !transaction.isUserEvent("input.type") ||
@@ -333,5 +360,48 @@ export function inlineComposerWidgets(initial: InlineReferenceContext, actions: 
       ];
     }),
   ];
+  // At the edge of a rendered span the normal deletion command would remove
+  // its invisible delimiter (or the entire URL) instead of the visible character.
+  function deleteVisibleCharacter(view: EditorView, forward: boolean) {
+    const { state } = view;
+    const { scan } = state.field(ranges);
+    const { head, empty } = state.selection.main;
+    if (!scan.context.expanded || !empty || state.readOnly || view.composing) return false;
+    const node = scan.tree.resolveInner(head, forward ? 1 : -1);
+    for (let span: typeof node | null = node; span; span = span.parent) {
+      if (
+        !["StrongEmphasis", "Emphasis", "Strikethrough", "InlineCode", "Link"].includes(span.name)
+      )
+        continue;
+      const open = span.firstChild;
+      const close = span.name === "Link" ? span.getChildren("LinkMark")[1] : span.lastChild;
+      if (
+        !open ||
+        !close ||
+        close.from <= open.to ||
+        (span.name === "Link" && !span.getChild("URL"))
+      )
+        continue;
+      const start = open.to;
+      const end = close.from;
+      if (forward ? head !== span.from && head !== start : head !== span.to && head !== end)
+        continue;
+      const edge = forward ? start : end;
+      const next = findClusterBreak(scan.text, edge, forward);
+      const from = Math.min(edge, next);
+      const to = Math.max(edge, next);
+      const last = from === start && to === end;
+      if (!last && head === edge) return false;
+      if (scan.references.some((item) => item.start < to && item.end > from)) return false;
+      view.dispatch({
+        changes: last ? { from: span.from, to: span.to } : { from, to },
+        selection: { anchor: last ? span.from : from },
+        userEvent: forward ? "delete.forward" : "delete.backward",
+        scrollIntoView: true,
+      });
+      return true;
+    }
+    return false;
+  }
   return { configure, extension, reportAttachments };
 }

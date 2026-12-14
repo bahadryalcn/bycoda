@@ -378,7 +378,10 @@ function rescan(
     context,
     tree,
     found,
-    references: resolveReferences(found, code, context.modeEnd),
+    // Resolve overlaps first so a Markdown destination cannot become a second URL widget.
+    references: resolveReferences(found, code, context.modeEnd).filter(
+      (item) => !context.expanded || item.kind !== "url" || text[item.start] !== "[",
+    ),
     attachmentIds,
     links: resolved,
   };
