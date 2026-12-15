@@ -1315,6 +1315,7 @@ function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {
   const tools = scoped
     .map((entry) => {
       const keys = [entry.id, entry.name, entry.action];
+      if (entry.external) keys.push(entry.external.tool);
       const { exact, score: rawScore } = scoreSearchDocument(query, {
         exactKeys: keys,
         identity: [...keys, entry.family].join(" "),
@@ -1378,6 +1379,7 @@ export function searchManagedTools(entries: readonly ManagedTool[], input: ToolS
 /** Schemas a keyword search or catalog browse inlines; larger contracts get a signature. */
 const BROAD_INLINE_SCHEMA_MAX = 1_500;
 const BROAD_INLINE_BUDGET = 4_000;
+const EXTERNAL_INLINE_BUDGET = 1_600;
 
 /** True when a query word is this tool's exact ID, name or action (a lookup, not a keyword search). */
 function namedByQuery(entry: ManagedTool, query: string | undefined) {
@@ -1394,11 +1396,32 @@ function namedByQuery(entry: ManagedTool, query: string | undefined) {
  * browses inline only small schemas; larger contracts get a TS signature and a describe ID.
  */
 export function searchHubTools(entries: readonly ManagedTool[], input: ToolSearchInput = {}) {
-  const defaultLimit = input.family ? MAX_SEARCH_LIMIT : 8;
+  // Keep incidental matches out of the first response to a direct lookup.
+  // Explicit page sizes, family browsing and continuations retain their own limits.
+  const query = typeof input.query === "string" ? input.query.trim() : "";
+  const direct =
+    !input.cursor &&
+    !input.family &&
+    input.limit === undefined &&
+    query &&
+    !/[\s,]/.test(query) &&
+    entries.filter(
+      (entry) =>
+        (!input.group || entry.group === input.group) &&
+        (entry.external?.tool.toLowerCase() === query.toLowerCase() ||
+          (/^(?:conversation:mcp\.|mcp\.|external:)/i.test(query) && namedByQuery(entry, query))),
+    ).length === 1;
+  const defaultLimit = input.family
+    ? MAX_SEARCH_LIMIT
+    : direct
+      ? 1
+      : input.group === "external" && query
+        ? 4
+        : 8;
   const page = searchManagedTools(entries, { ...input, limit: input.limit ?? defaultLimit });
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   let remaining = 9_000;
-  let broadRemaining = BROAD_INLINE_BUDGET;
+  let broadRemaining = input.group === "external" ? EXTERNAL_INLINE_BUDGET : BROAD_INLINE_BUDGET;
   let firstFull = true;
   // Keep group filters intact. Exact action names can still recover a misplaced
   // query through describe, using only this caller's authorized catalog.

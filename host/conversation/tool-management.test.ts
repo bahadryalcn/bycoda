@@ -320,6 +320,50 @@ describe("managed tool discovery", () => {
     expect(result.tools[0]).not.toHaveProperty("describe");
   });
 
+  it("keeps exact discovery focused while allowing other matches through cursors", () => {
+    const entries = createManagedToolCatalog("conversation", [
+      tool("mcp.execute", true, {}, "Query"),
+      ...Array.from({ length: 7 }, (_, n) =>
+        tool("other" + n, true, {}, "query mcp.execute details"),
+      ),
+    ]);
+    const direct = searchHubTools(entries, { query: "mcp.execute" });
+    expect(direct.tools.map((item) => item.id)).toEqual(["conversation:mcp.execute"]);
+    expect(direct.nextCursor).toBeTruthy();
+    const next = searchHubTools(entries, {
+      query: "mcp.execute",
+      cursor: direct.nextCursor!,
+      limit: 7,
+    });
+    expect(next.tools).toHaveLength(7);
+    expect(searchHubTools(entries, { query: "query" }).tools).toHaveLength(8);
+    expect(searchHubTools(entries, { query: "query", limit: 8 }).tools).toHaveLength(8);
+  });
+
+  it("shows an exact external tool by name without hiding same-name alternatives", () => {
+    const item = (server: string, name: string) =>
+      managedExternalTool(
+        server,
+        { name, description: "list_issues query", inputSchema: {} },
+        "read",
+        true,
+      );
+    const entries = [
+      item("one", "list_issues"),
+      ...Array.from({ length: 6 }, (_, i) => item("one", "other" + i)),
+    ];
+    expect(searchHubTools(entries, { query: "list_issues" }).tools.map((t) => t.id)).toEqual([
+      "external:one:list_issues",
+    ]);
+    expect(
+      searchHubTools([...entries, item("two", "list_issues")], { query: "list_issues" })
+        .tools.slice(0, 2)
+        .map((t) => t.id),
+    ).toEqual(["external:one:list_issues", "external:two:list_issues"]);
+    expect(searchHubTools(entries, { query: "query", group: "external" }).tools).toHaveLength(4);
+    expect(searchHubTools(entries, { query: "list_issues", limit: 6 }).tools).toHaveLength(6);
+  });
+
   it("answers keyword searches with a complete compact signature and keeps exact lookups and family pages full", () => {
     const fields = Object.fromEntries(
       Array.from({ length: 12 }, (_, index) => [
