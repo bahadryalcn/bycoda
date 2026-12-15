@@ -109,4 +109,5 @@ package-lock.json
 
 # Separate Expo repository, nested here when checked out.
 /mobile/
+/mobile-bugfix-wt/
 /tests/browser/temp/*

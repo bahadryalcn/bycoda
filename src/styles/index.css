@@ -23,6 +23,13 @@
 
 @custom-variant dark (&:where(html:not(.theme-light), html:not(.theme-light) *));
 
+/* The draft sets the available height. Its controls never grow the editor. */
+@custom-variant tall-draft {
+  @container draft-actions (height >= 7rem) {
+    @slot;
+  }
+}
+
 /* Shared control geometry. Compact preserves the established desktop sizes. */
 html[data-control-density="comfortable"] {
   --ui-color-swatch-target: 2rem;

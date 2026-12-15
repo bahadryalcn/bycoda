@@ -23,12 +23,14 @@ import { lifecycleLabel } from "./SubagentAnatomy";
  * standard docked subagent panel above the composer instead of a floating menu.
  */
 export function SessionSubagentsMenu({
+  besideDraft = false,
   sessionId,
   harness,
   agents,
   onOpen,
 }: {
   sessionId?: string;
+  besideDraft?: boolean;
   harness?: HarnessId;
   /** Newest first; see `sessionSubagents`. */
   agents: readonly DockAgent[];
@@ -99,17 +101,24 @@ export function SessionSubagentsMenu({
         aria-label={label}
         aria-expanded={open}
         data-composer-subagents-trigger
+        controlHeight={besideDraft ? "auto" : undefined}
+        padding={besideDraft ? { inline: "none", block: "xxs" } : undefined}
+        className={
+          besideDraft
+            ? "gap-0! tall-draft:[&_[data-avatar-stack]]:flex-col [&_[data-avatar-stack]>:not(:first-child)]:hidden! tall-draft:[&_[data-avatar-stack]>:not(:first-child)]:inline-flex! tall-draft:[&_[data-avatar-stack]>*]:ms-0 tall-draft:[&_[data-avatar-stack-item]:not(:first-child)]:-mt-2"
+            : undefined
+        }
         onClick={() => {
           if (sessionId) toggleSubagentDrawer(sessionId);
           else setLocalOpen((value) => !value);
         }}
       >
         <SubagentAvatarStack agents={agents} fallbackHarness={harness} />
-        {agents.length > 1 ? (
+        {besideDraft && agents.length > 1 ? (
           <Text
             size="caption"
             tone="inherit"
-            className="hidden"
+            className="tall-draft:hidden"
             aria-hidden
             data-composer-agent-remainder
           >

@@ -460,7 +460,7 @@ export function MessageQueue({
       <div
         {...surfaceAttributes(
           { radius: "popup", variant: "floating", material: "glass" },
-          "relative z-0 mb-2 px-2 pt-2 pb-1.5",
+          "relative z-0 mb-2 px-2 pt-2 pb-1.5 in-data-[composer-reading]:has-[[data-queue-summary]]:py-1",
         )}
         data-message-queue-card
         ref={card}
@@ -665,7 +665,7 @@ export function MessageQueue({
           />
         ) : null}
         <div
-          className="max-h-[min(30dvh,15rem)] min-h-0 overflow-y-auto overscroll-contain"
+          className="max-h-[min(30dvh,15rem)] min-h-0 overflow-y-auto overscroll-contain in-data-[composer-reading]:hidden"
           data-message-queue-rows
           onScroll={
             hasMoreRows

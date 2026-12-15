@@ -4329,7 +4329,7 @@ export const Composer = memo(function Composer({
 
   const draftActions =
     showClearText || subagentList ? (
-      <div className="ms-1 me-1.5 flex shrink-0 items-center gap-0.5">
+      <div className="ms-1 me-1.5 flex shrink-0 items-center gap-0.5 [@container_draft-actions_(height>=3.5rem)]:flex-col [@container_draft-actions_(height>=3.5rem)]:mx-0 [@container_draft-actions_(height>=3.5rem)]:gap-0">
         {showClearText ? (
           <Button
             variant="ghost"
@@ -4376,6 +4376,7 @@ export const Composer = memo(function Composer({
         ) : null}
         {subagentList && onOpenSubagent ? (
           <SessionSubagentsMenu
+            besideDraft={attachments.length === 0 && !selectedChoice}
             sessionId={sessionId}
             harness={harness}
             agents={subagentList}
@@ -4972,7 +4973,7 @@ export const Composer = memo(function Composer({
               className={
                 liveQuestionActive && !liveQuestion.acceptsExternalText
                   ? "hidden"
-                  : "flex items-start"
+                  : "flex items-start @container [&_:is(.composer-field,.composer-highlight)]:w-[100cqi] [&_:is(.composer-field,.composer-highlight)]:pe-[calc(100cqi-100%+var(--ui-space-3))] [&_.cm-scroller]:w-[100cqi] [&_.cm-scroller]:pe-[calc(100cqi-100%)]"
               }
             >
               <div className="relative min-w-0 flex-1">
@@ -5122,7 +5123,11 @@ export const Composer = memo(function Composer({
               !selectedChoice ? (
                 <div
                   data-composer-draft-actions
-                  className="relative me-(--ui-scrollbar-size) mt-1.5"
+                  className={`relative me-(--ui-scrollbar-size) mt-1.5 ${
+                    !reading && subagentList && onOpenSubagent
+                      ? "self-stretch w-13 [container:draft-actions/size] in-[[data-composer]:has([data-dock-subagents])]:w-auto in-[[data-composer]:has([data-dock-subagents])]:[container-type:normal] [@container_session-pane_(block-size<28rem)]:w-auto [@container_session-pane_(block-size<28rem)]:[container-type:normal]"
+                      : ""
+                  }`}
                 >
                   {draftActions}
                 </div>

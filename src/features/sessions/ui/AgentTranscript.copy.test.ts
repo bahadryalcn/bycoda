@@ -26,7 +26,8 @@ vi.mock("../../../integrations/harness/core/availability", () => ({
   probeHarnessAvailability: () => Promise.resolve(),
   subscribeHarnessAvailability: () => () => undefined,
 }));
-vi.mock("../../../integrations/harness/core/registry", () => ({
+vi.mock(import("../../../integrations/harness/core/registry"), async (importOriginal) => ({
+  ...(await importOriginal()),
   refreshHarnessCatalogs: () => Promise.resolve(),
 }));
 
