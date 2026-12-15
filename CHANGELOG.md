@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.76]
+
+### Changed
+
+- The composer folds queued messages while you read earlier replies. It stacks subagent avatars below Clear and keeps the scrollbar at the outer edge.
+- Questions from the conversation can be answered in the composer without losing a draft.
+- Desktop builds can select Supabase for account sign-in.
+
+### Fixed
+
+- Stop responds immediately while the Host finishes retiring the active turn.
+
 ## [0.7.75]
 
 ### Changed

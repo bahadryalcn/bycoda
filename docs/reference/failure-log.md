@@ -7,6 +7,13 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Printed questions waited for native attachment recovery
+
+Reusing the provider form for printed choices triggered a native attachment lookup
+and locked the local draft when no native result was available. Keep the local
+path independent of provider delivery and attachment recovery. Exercise it from
+the last streamed text through the editable draft in a browser.
+
 ## Transcript tests assumed collapsed subagents
 
 The card tests passed while the full transcript still expected a closed group.

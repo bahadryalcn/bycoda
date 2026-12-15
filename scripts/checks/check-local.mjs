@@ -4,6 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { classifyChanges, detectChanges, repositoryRoot } from "./ci-changes.mjs";
 import { scopeOf } from "./check-ui-drift.mjs";
+import { isAccountContractInput } from "./check-account-contracts-sync.mjs";
 import { browserImpact } from "./browser-impact.mjs";
 
 export function scriptTestFiles(root = repositoryRoot) {
@@ -149,6 +150,12 @@ export function localPlan({
     (batch) => [path.join(root, "scripts/checks/check-code-structure.mjs"), "--files", ...batch],
     invariants,
   );
+  if (decision.files.some((file) => isAccountContractInput(file)))
+    steps.push(
+      node("Account contracts sibling sync", [
+        path.join(root, "scripts/checks/check-account-contracts-sync.mjs"),
+      ]),
+    );
   // CI's preflight runs `cargo fmt --all --check`; it takes about a second, so run
   // the same whole-workspace check whenever any Rust source changed.
   if (files.some((file) => file.endsWith(".rs")))

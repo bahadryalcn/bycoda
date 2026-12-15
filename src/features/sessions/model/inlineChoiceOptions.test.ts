@@ -2,10 +2,44 @@ import { describe, expect, it } from "vitest";
 import {
   composeChoiceMessage,
   extractTrailingChoiceOptions,
+  inlineAnswerText,
+  inlineQuestionPrompt,
   latestTrailingChoices,
   withoutQuestionEcho,
 } from "./inlineChoiceOptions";
 import type { Block } from "./session";
+
+it("hides only the current printed questions between the final text chunk and the composer", () => {
+  const text = "Intro\nPackages?\n[1] Patch\n[2] Major\n\nCards?\n[1] All\n[2] Owner";
+  const blocks = [assistantBlock("a", text)];
+  const choices = latestTrailingChoices(blocks)!;
+  expect(
+    withoutQuestionEcho([assistantBlock("a", text, true)], undefined, "streaming")[0]?.text,
+  ).toBe("Intro");
+  expect(withoutQuestionEcho(blocks, undefined, "streaming")[0]?.text).toBe("Intro");
+  expect(withoutQuestionEcho(blocks, undefined, choices)[0]?.text).toBe("Intro");
+  expect(withoutQuestionEcho(blocks)[0]?.text).toBe(text);
+  const changed = [assistantBlock("a", text + "\nMore detail")];
+  expect(withoutQuestionEcho(changed, undefined, choices)).toBe(changed);
+  expect(withoutQuestionEcho(changed, undefined, "streaming")).toBe(changed);
+  const answered = [...blocks, userBlock("b", "Done")];
+  expect(withoutQuestionEcho(answered, undefined, "streaming")).toBe(answered);
+  const questions = choices.questions!;
+  expect(inlineQuestionPrompt("a", questions).questions.map((q) => q.prompt)).toEqual([
+    "Packages?",
+    "Cards?",
+  ]);
+  expect(inlineAnswerText(questions, { kind: "answered", answers: { 1: ["1"], 2: ["2"] } })).toBe(
+    "1) [1] Patch\n2) [2] Owner",
+  );
+  expect(
+    inlineAnswerText(questions, {
+      kind: "answered",
+      answers: { 2: ["2"] },
+      custom: { 1: "Only security fixes" },
+    }),
+  ).toBe("1) Only security fixes\n2) [2] Owner");
+});
 
 it("only suppresses exact pending question echoes in the current reply", () => {
   const pending = {

@@ -395,4 +395,8 @@ test("changed Rust, application and browser files select the matching cheap CI g
   const rustOnly = names(["src-tauri/src/lib.rs"]);
   assert(!rustOnly.includes("Evaluation harness types (CI scripts)"));
   assert(!rustOnly.includes("Browser manifest ownership (CI browser)"));
+  assert(!rustOnly.includes("Account contracts sibling sync"));
+
+  const contracts = names(["packages/account-contracts/src/api.ts"]);
+  assert(contracts.includes("Account contracts sibling sync"));
 });

@@ -48,6 +48,36 @@ const scroller = (page: Page) => page.locator(".agent-transcript");
 const reading = (page: Page) => page.locator("[data-composer][data-composer-reading]");
 const field = (page: Page) => page.locator("[data-composer] textarea");
 
+test("printed questions stay in the composer and preserve the existing draft", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto(url({ "printed-questions": "", draft: "short", turns: "2" }));
+  await expect(field(page)).toHaveValue("Summarise the failing tests");
+  await stream(page, 1);
+  const composer = page.locator("[data-composer]");
+  const dock = composer.locator("[data-composer-question-dock]");
+  const next = composer.getByRole("button", { name: "Next", exact: true });
+  await expect(scroller(page)).toContainText("Choose three preferences");
+  await expect(scroller(page)).not.toContainText("How should the list");
+  await expect(dock).toHaveCount(0);
+  await finish(page);
+  await expect(dock).toContainText("How should the list");
+  await expect(dock).not.toContainText("How should editing");
+  await expect(scroller(page)).not.toContainText("Where should the test");
+  await expect(next).toBeInViewport();
+  await capture(page, "printed-questions");
+  await dock.getByText("One row per item").click();
+  await next.click();
+  await dock.getByText("Side panel", { exact: true }).click();
+  await next.click();
+  await dock.getByText("Last tab", { exact: true }).click();
+  await composer.getByRole("button", { name: "Add to chat", exact: true }).click();
+  await expect(dock).toHaveCount(0);
+  await expect(field(page)).toHaveValue(
+    /Summarise the failing tests\s+1\) \[1\] One row per item — Keep the filter\n2\) \[2\] Side panel\n3\) \[2\] Last tab/,
+  );
+  expect((await fixtureEvents(page)).sends).toBe(0);
+});
+
 for (const width of [1280, 800, 320]) {
   test(`expanded composer formats the same draft and Escape never stops a running turn at ${width}px`, async ({
     page,
@@ -698,19 +728,63 @@ test("an unreachable host still takes a send that can wait for it", async ({ pag
   await expect.poll(async () => (await fixtureEvents(page)).sends).toBe(1);
 });
 
+test("reading folds queued rows and focus restores them in order", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 720 });
+  await open(page, { draft: "short", queue: "" });
+  const rows = page.locator("[data-message-queue-rows]");
+  await expect(rows).toContainText("First follow-up");
+  await readHistory(page);
+  await expect(rows).toBeHidden();
+  await expect(page.locator("[data-queue-summary]")).toContainText("2 queued");
+  await capture(page, "queue-reading");
+  await field(page).focus();
+  await expect(rows).toBeVisible();
+  await expect(rows).toContainText(/First follow-up.*Second follow-up/s);
+  await expect(field(page)).toHaveValue("Summarise the failing tests");
+});
+
+test("compact agent menu opens directly from history in a narrow pane", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open(page, { draft: "short", agentStack: "" });
+  await readHistory(page);
+  const agents = page.locator("[data-composer-subagents-trigger]");
+  await expect(agents.getByText("+52", { exact: true })).toBeInViewport();
+  const editor = page.locator("[data-composer-editor]");
+  expect((await editor.boundingBox())!.height).toBeLessThanOrEqual(
+    (await field(page).boundingBox())!.height + 1,
+  );
+  await capture(page, "agents-reading-narrow");
+  await agents.click();
+  await expect(agents).toHaveAttribute("aria-expanded", "true");
+  await expect(field(page)).toHaveValue("Summarise the failing tests");
+});
+
 for (const { theme, width } of themeByWidth([800, 1280])) {
   const light = theme === "light";
   const surface = `${light ? "light" : "dark"}-${width}`;
   test(`scrolling drafts stay clear of the composer controls (${surface})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(url({ draft: "long" }, light));
+    await page.goto(url({ draft: "long", agentStack: "" }, light));
+    await expect(page.locator("[data-composer-subagents-trigger]")).toBeVisible();
     const controls = page.locator(".composer-controls");
     const expectGap = async (editor: Locator, kind: string) => {
       await expect
         .poll(() => editor.evaluate((element) => element.scrollHeight > element.clientHeight))
         .toBe(true);
       await editor.evaluate((element) => (element.scrollTop = 32));
+      await editor.hover();
       await capture(page, `toolbar-spacing-${kind}-${surface}`);
+      // The draft scrolls at the edge of the box, past Clear and any agent stack.
+      const bounds = await editor.evaluate((element) => {
+        const row = element.closest("[data-composer-editor]")!;
+        const box = element.getBoundingClientRect();
+        return {
+          rightGap: row.getBoundingClientRect().right - box.right,
+          overflow: element.scrollWidth - element.clientWidth,
+        };
+      });
+      expect(Math.abs(bounds.rightGap)).toBeLessThanOrEqual(1);
+      expect(bounds.overflow).toBeLessThanOrEqual(1);
       await expect
         .poll(() => editor.evaluate((element) => element.clientHeight))
         .toBeGreaterThanOrEqual(200);
@@ -723,12 +797,52 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
         .toBeGreaterThanOrEqual(8);
     };
     await expectGap(field(page), "native");
+    const clear = page.getByRole("button", { name: "Clear", exact: true });
+    const textEnd = await field(page).evaluate(
+      (input) =>
+        input.getBoundingClientRect().right - parseFloat(getComputedStyle(input).paddingRight),
+    );
+    expect(textEnd).toBeLessThan((await clear.boundingBox())!.x);
+    const agents = page.locator("[data-composer-subagents-trigger]");
+    const avatars = agents.locator("[data-avatar-stack-item]:visible");
+    await expect(avatars).toHaveCount(3);
+    const first = (await avatars.first().boundingBox())!;
+    const second = (await avatars.nth(1).boundingBox())!;
+    const cross = (await clear.boundingBox())!;
+    expect(first.y).toBeGreaterThanOrEqual(cross.y + cross.height);
+    expect(Math.abs(first.x + first.width / 2 - cross.x - cross.width / 2)).toBeLessThan(1);
+    expect(second.y - first.y).toBeGreaterThan(0);
+    expect(second.y - first.y).toBeLessThan(first.height);
+    await expect(agents.getByText("+50", { exact: true })).toBeVisible();
+    await clear.click();
+    await expect(field(page)).toHaveValue("");
     await page.goto(url({ inlineExamples: "repeated-pdf" }, light));
     const editor = page.locator("[data-composer-inline-input]");
     await expect(editor.locator('[data-inline-reference="skill"]')).toBeVisible();
     await editor.press("ControlOrMeta+End");
     await page.keyboard.insertText("\nAnother line in the draft.".repeat(15));
     await expectGap(page.locator("[data-composer] .cm-scroller"), "inline");
+  });
+
+  test(`reading collapses the agent stack without growing the draft (${surface})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page, { draft: "long", agentStack: "" }, light);
+    const agents = page.locator("[data-composer-subagents-trigger]");
+    const avatars = agents.locator("[data-avatar-stack-item]:visible");
+    await readHistory(page);
+    await expect(avatars).toHaveCount(1);
+    await expect(agents.getByText("+52", { exact: true })).toBeVisible();
+    await capture(page, `agents-reading-${surface}`);
+    await field(page).focus();
+    await expect(avatars).toHaveCount(3);
+    await field(page).fill("Short");
+    await expect(avatars).toHaveCount(1);
+    await expect(agents.getByText("+52", { exact: true })).toBeVisible();
+    await capture(page, `agents-short-${surface}`);
+    await agents.click();
+    await expect(agents).toHaveAttribute("aria-expanded", "true");
   });
 
   test(`Markdown stays formatted after the inline editor activates (${surface})`, async ({

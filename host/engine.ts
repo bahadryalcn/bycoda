@@ -839,6 +839,7 @@ type ActiveHostTurn = {
   controls: Promise<void>;
   done: Promise<void>;
   cancelled: boolean;
+  childStopRequested?: boolean;
   ending: boolean;
   persistenceFailed: boolean;
   authorityGeneration?: number;
@@ -1379,6 +1380,14 @@ export class HostEngine {
     if (!retained) return;
     retained.delete(provider);
     if (retained.size === 0) this.retainedProviders.delete(id);
+  }
+
+  private stopTurnChildren(id: string, turn: ActiveHostTurn): void {
+    if (turn.childStopRequested) return;
+    turn.childStopRequested = true;
+    this.store.db.outsideScope(() =>
+      this.onParentStopped?.(id).catch((error) => console.warn("Subagent stop failed:", error)),
+    );
   }
 
   private stopOriginalTurn(id: string, original: ActiveHostTurn): Promise<void> {
@@ -4139,6 +4148,11 @@ export class HostEngine {
               if (command.type === "cancel") {
                 const original = this.running.get(command.sessionId);
                 const cancel = provider.cancel;
+                // Freeze the transcript at Stop. Keep the run occupied until its writer exits.
+                value = {
+                  ...value,
+                  session: { ...stopStreaming(value.session), busy: value.session.busy },
+                };
                 effect = () => {
                   if (original && original.runId === command.runId) original.cancelled = true;
                   if (original?.runId === command.runId && original.hostRun)
@@ -4168,6 +4182,15 @@ export class HostEngine {
                     await this.stopOriginalTurn(command.sessionId, original);
                   });
                   if (original && original.runId === command.runId) {
+                    // A blocked send may need its child to exit before it can return.
+                    // Start the same cleanup the finalizer joins, after dispatching cancel.
+                    if (this.running.get(command.sessionId) === original) {
+                      if (original.providerEntered)
+                        void this.stopOriginalTurn(command.sessionId, original).catch((error) =>
+                          original.activity?.recordFailure(error),
+                        );
+                      this.stopTurnChildren(command.sessionId, original);
+                    }
                     const prior = original.controls;
                     original.controls = Promise.allSettled([prior, controlled]).then((results) => {
                       const errors = results.flatMap((result) =>
@@ -6521,12 +6544,7 @@ export class HostEngine {
               await this.releaseSteers(session.id, runId!, active).catch((error) =>
                 console.warn("Could not release waiting steers:", error),
               );
-              if (active.cancelled)
-                this.store.db.outsideScope(() =>
-                  this.onParentStopped?.(session.id).catch((error) =>
-                    console.warn("Subagent stop failed:", error),
-                  ),
-                );
+              if (active.cancelled) this.stopTurnChildren(session.id, active);
               await this.onSettled?.(session.id, {
                 ...(active.cancelled ? { cancelled: true } : {}),
                 ...(this.closing || active.persistenceFailed
@@ -6649,7 +6667,21 @@ export class HostEngine {
 
   /** One authority check and one transcript copy per burst of deltas, not per token. */
   private drainEvents(id: string): Promise<void> {
-    return drainPendingEvents(this.pendingEvents.take(id), {
+    const pending = this.pendingEvents.take(id);
+    const active = this.running.get(id);
+    // Include events queued while the Stop transaction was committing. Keep billing,
+    // resume identity and file attribution without reopening stopped output.
+    const events = active?.cancelled
+      ? pending.filter(
+          ({ event }) =>
+            event.type === "usage" ||
+            event.type === "turn.metrics" ||
+            event.type === "session.started" ||
+            event.type === "session.providerBound" ||
+            event.type === "tool.updated",
+        )
+      : pending;
+    return drainPendingEvents(events, {
       live: () => this.live.get(id),
       assertAuthority: (generation) => this.store.assertAuthority(id, generation),
       applyOne: (item) => this.applyEvent(id, item.runId, item.event, item.observedAt),
@@ -6680,6 +6712,7 @@ export class HostEngine {
     if (!live || live.value.runId !== runId || live.value.status !== "running") return;
     await this.store.assertAuthority(id, live.value.authorityGeneration);
     this.captureEventFiles(id, live.value.session.cwd, runId, event);
+    if (event.type === "tool.updated" && this.running.get(id)?.cancelled) return;
     const automaticApproval =
       event.type === "approval.requested"
         ? await this.sessionToolApproval(live.value, event, observedAt)

@@ -104,6 +104,7 @@ fn port_conflict_is_reported_not_hidden() {
 
 #[test]
 fn started_flow_is_pending_until_cancelled() {
+    let _guard = ACTIVE_TEST_LOCK.lock().unwrap();
     let endpoints = Endpoints {
         authorization: "https://clerk.example/oauth/authorize".into(),
         token: "https://clerk.example/oauth/token".into(),
@@ -183,4 +184,75 @@ fn unknown_callback_errors_carry_a_sanitized_capped_description() {
         callback_error("weird", "").message,
         "Sign-in failed (weird)."
     );
+}
+
+#[test]
+fn supabase_callback_parser_enforces_strict_path_host_and_forbids_implicit_tokens() {
+    use crate::oauth_loopback::Callback;
+
+    let host = "127.0.0.1:47219";
+    let check = |line: &str, headers: &str| {
+        parse_supabase_callback(line, &format!("{line}\r\n{headers}\r\n\r\n"), host)
+    };
+    let ok_host = format!("Host: {host}");
+
+    assert_eq!(
+        check(
+            "GET /auth/callback?code=pkce-code-123 HTTP/1.1",
+            &format!("{ok_host}\r\nSec-Fetch-Mode: navigate\r\nSec-Fetch-Dest: document"),
+        ),
+        Callback::Code("pkce-code-123".into())
+    );
+    assert_eq!(
+        check(
+            "GET /auth/callback?error=access_denied&error_description=User+cancelled HTTP/1.1",
+            &ok_host,
+        ),
+        Callback::Denied
+    );
+    assert_eq!(
+        check(
+            "GET /auth/callback?error=server_error&error_description=Provider+down HTTP/1.1",
+            &ok_host,
+        ),
+        Callback::Error("server_error".into(), "Provider down".into())
+    );
+
+    // Wrong paths, wrong methods, implicit tokens, fragments, duplicate params must be ignored.
+    for bad_line in [
+        "POST /auth/callback?code=ok HTTP/1.1",
+        "GET /callback?code=ok HTTP/1.1",
+        "GET /auth/callback/extra?code=ok HTTP/1.1",
+        "GET /other/../auth/callback?code=ok HTTP/1.1",
+        "GET /auth/callback HTTP/1.1",
+        "GET /auth/callback? HTTP/1.1",
+        "GET /auth/callback?code= HTTP/1.1",
+        "GET /auth/callback?code=a&code=b HTTP/1.1",
+        "GET /auth/callback?code=a&error=server_error HTTP/1.1",
+        "GET /auth/callback?access_token=implicit-jwt&token_type=bearer HTTP/1.1",
+        "GET /auth/callback?refresh_token=implicit-rt HTTP/1.1",
+        "GET /auth/callback?id_token=implicit-id HTTP/1.1",
+        "GET /auth/callback?provider_token=implicit-pt HTTP/1.1",
+        "GET /auth/callback?code=ok&access_token=sneaky HTTP/1.1",
+        "GET /auth/callback?code=ok#access_token=frag HTTP/1.1",
+    ] {
+        assert_eq!(check(bad_line, &ok_host), Callback::Ignore, "{bad_line}");
+    }
+
+    // Wrong host, duplicate host, cross-origin fetch/img/iframe probes must be ignored.
+    for bad_headers in [
+        "Accept: text/html".to_string(),
+        "Host: localhost:47219".to_string(),
+        "Host: evil.test:47219".to_string(),
+        format!("{ok_host}\r\n{ok_host}"),
+        format!("{ok_host}\r\nOrigin: https://evil.test"),
+        format!("{ok_host}\r\nSec-Fetch-Mode: cors"),
+        format!("{ok_host}\r\nSec-Fetch-Dest: image"),
+    ] {
+        assert_eq!(
+            check("GET /auth/callback?code=ok HTTP/1.1", &bad_headers),
+            Callback::Ignore,
+            "{bad_headers}"
+        );
+    }
 }

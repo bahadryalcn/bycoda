@@ -75,6 +75,7 @@ def main():
     if not (root / 'node_modules').exists() or not deps_marker.exists() or deps_marker.read_text() != package_hash:
         run('dependencies', ['pnpm', 'install', '--frozen-lockfile', '--prefer-offline'])
         deps_marker.write_text(package_hash)
+    run('auth-check', ['node', 'scripts/release/account-build-auth.mjs'])
     run('web', ['pnpm', 'run', 'build'])
     run('host', ['pnpm', 'run', 'host:package', '--target', 'linux-x64'])
     override = root / 'linux-release-build.json'

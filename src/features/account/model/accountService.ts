@@ -15,9 +15,13 @@ function mockNative(): { native: AccountNative; fetchImpl: typeof fetch } {
   return {
     native: {
       status: async () => (await load()).native.status(),
-      signInStart: async () => (await load()).native.signInStart(),
+      signInStart: async (provider) => (await load()).native.signInStart(provider),
       signInPoll: async (handle) => (await load()).native.signInPoll(handle),
       signInCancel: async (handle) => (await load()).native.signInCancel(handle),
+      signInPassword: async (email, password) =>
+        (await load()).native.signInPassword?.(email, password),
+      signInOtpStart: async (email) => (await load()).native.signInOtpStart?.(email),
+      signInOtpVerify: async (email, code) => (await load()).native.signInOtpVerify?.(email, code),
       accessToken: async () => (await load()).native.accessToken(),
       signOut: async () => (await load()).native.signOut(),
       deviceInfo: async () => (await load()).native.deviceInfo(),

@@ -14,6 +14,23 @@
   margin-block: 0;
   overflow: clip;
 }
+
+/* The flex column reserves the actual width of Clear and the agent stack.
+   Extend only the scroll viewport across that space, keeping the text aligned. */
+[data-composer-editor] {
+  container-type: inline-size;
+}
+
+[data-composer-editor] :is(.composer-field, .composer-highlight) {
+  inline-size: 100cqi;
+  padding-inline-end: calc(100cqi - 100% + var(--ui-space-3));
+}
+
+[data-composer-editor] .cm-scroller {
+  inline-size: 100cqi;
+  padding-inline-end: calc(100cqi - 100%);
+}
+
 [data-composer] .composer-field {
   min-block-size: var(--composer-field-min, calc(2lh + 1.5rem));
 }
@@ -36,6 +53,15 @@
 
 [data-composer][data-composer-reading] .composer-field {
   min-block-size: calc(1lh + 1rem);
+}
+
+/* Keep the count, delivery notices and recovery actions above the compact draft. */
+[data-composer-reading] [data-message-queue-rows] {
+  display: none;
+}
+
+[data-composer-reading] [data-message-queue-card]:has([data-queue-summary]) {
+  padding-block: var(--ui-space-1);
 }
 
 [data-composer][data-composer-reading] [data-composer-secondary]:not([data-composer-attention]) {
@@ -323,6 +349,56 @@
 }
 [data-composer]:has([data-dock-subagents]) [data-composer-subagents-trigger] {
   display: none;
+}
+
+/* Let the draft alone set the height. A short draft and reading mode keep
+   the first (running first) avatar and count everyone else beside it. */
+[data-composer]:not([data-composer-reading], :has([data-dock-subagents]))
+  [data-composer-draft-actions]:has([data-composer-subagents-trigger]) {
+  container: draft-actions / var(--draft-actions-containment, size);
+  align-self: stretch;
+  inline-size: var(--draft-actions-width, 3.25rem);
+}
+[data-composer-draft-actions] [data-composer-subagents-trigger] {
+  padding-inline: 0;
+  gap: 0;
+}
+[data-composer-draft-actions] [data-avatar-stack] > :not(:first-child) {
+  display: var(--agent-extra, none);
+}
+[data-composer-draft-actions] [data-composer-agent-remainder] {
+  display: var(--agent-remainder, inline);
+}
+@container session-pane (block-size < 28rem) {
+  [data-session-composer="docked"] [data-composer-draft-actions] {
+    --draft-actions-containment: normal;
+    --draft-actions-width: auto;
+  }
+}
+@container draft-actions (min-height: 3.5rem) {
+  [data-composer-draft-actions] > div {
+    flex-direction: column;
+    margin-inline: 0;
+    gap: 0;
+  }
+}
+@container draft-actions (min-height: 7rem) {
+  [data-composer-draft-actions] [data-composer-subagents-trigger] {
+    --agent-extra: inline-flex;
+    --agent-remainder: none;
+    block-size: auto;
+    padding-block: 0.125rem;
+  }
+  [data-composer-draft-actions] [data-avatar-stack] {
+    flex-direction: column;
+  }
+  [data-composer-draft-actions] [data-avatar-stack] > :not(:first-child) {
+    margin-inline-start: 0;
+    margin-block-start: -0.5rem;
+  }
+  [data-composer-draft-actions] [data-avatar-stack] > [data-avatar-stack-overflow] {
+    margin-block-start: 0;
+  }
 }
 .activity-dock-agent-status {
   max-inline-size: min(8.5rem, 40%);

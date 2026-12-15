@@ -11,6 +11,7 @@ import {
   UserRound,
 } from "../../../shared/ui/icons";
 import { openExternal } from "../../../platform/tauri/openExternal";
+import type { NativeAuthProvider } from "../model/accountNative";
 import type { AccountState } from "../model/accountState";
 import { openFeedbackDialog } from "../model/feedbackDialog";
 import { accountWebUrl } from "../model/accountPortal";
@@ -35,6 +36,7 @@ export type AccountMenuPresence = {
 type Props = {
   size?: ButtonSize;
   state: AccountState;
+  authProvider?: NativeAuthProvider;
   presence?: AccountMenuPresence;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -49,6 +51,7 @@ function userOf(state: AccountState): AccountAvatarUser | null {
 export function AccountMenu({
   size,
   state,
+  authProvider = "clerk",
   presence,
   onSignIn,
   onSignOut,
@@ -170,8 +173,10 @@ export function AccountMenu({
             else if (id === "web") {
               const url = accountWebUrl();
               if (url) void openExternal(url).catch(() => undefined);
-            } else if (id === "sign-in") onSignIn();
-            else if (id === "sign-out") onSignOut();
+            } else if (id === "sign-in") {
+              if (authProvider === "supabase") onOpenAccountSettings();
+              else onSignIn();
+            } else if (id === "sign-out") onSignOut();
           }}
         />
       ) : null}

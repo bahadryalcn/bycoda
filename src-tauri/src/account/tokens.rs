@@ -1,6 +1,7 @@
 //! OAuth endpoints of the account provider: discovery, authorize URL, code exchange,
 //! refresh and revocation. Parsing is pure so refresh error mapping is unit tested.
-use super::config::{valid_origin, Config, SCOPES};
+use super::config::{valid_origin, Config, ProviderConfig, SCOPES};
+use super::supabase::SupabaseClient;
 use crate::integrations::http::{agent, transport_reason};
 use serde_json::Value;
 use std::time::Duration;
@@ -35,15 +36,15 @@ pub(crate) enum TokenError {
 /// Everything the session needs from the provider; replaced by a fake in tests.
 pub(crate) trait TokenBackend: Send + Sync {
     fn refresh(&self, refresh_token: &str) -> Result<TokenSet, TokenError>;
-    fn revoke(&self, refresh_token: &str);
+    fn revoke(&self, refresh_token: &str, access_token: Option<&str>);
 }
 
 impl<T: TokenBackend + ?Sized> TokenBackend for std::sync::Arc<T> {
     fn refresh(&self, refresh_token: &str) -> Result<TokenSet, TokenError> {
         (**self).refresh(refresh_token)
     }
-    fn revoke(&self, refresh_token: &str) {
-        (**self).revoke(refresh_token)
+    fn revoke(&self, refresh_token: &str, access_token: Option<&str>) {
+        (**self).revoke(refresh_token, access_token)
     }
 }
 
@@ -194,7 +195,8 @@ pub(crate) fn exchange_code(
     parse_token_response(status, &body)
 }
 
-/// Talks to the configured Clerk instance; endpoints are discovered once per backend.
+/// Talks to the configured auth provider (Clerk OIDC by default, or opt-in Supabase GoTrue).
+/// Clerk OIDC endpoints are discovered once per backend.
 pub(crate) struct HttpBackend {
     config: Config,
     endpoints: std::sync::Mutex<Option<Endpoints>>,
@@ -209,6 +211,11 @@ impl HttpBackend {
     }
 
     pub(crate) fn endpoints(&self) -> Result<Endpoints, TokenError> {
+        let ProviderConfig::Clerk { issuer, .. } = &self.config.provider else {
+            return Err(TokenError::Failed(
+                "This sign-in method is not enabled for this build's account provider.".into(),
+            ));
+        };
         let mut cached = self
             .endpoints
             .lock()
@@ -216,7 +223,7 @@ impl HttpBackend {
         if let Some(endpoints) = cached.as_ref() {
             return Ok(endpoints.clone());
         }
-        let found = discover(&self.config.issuer)?;
+        let found = discover(issuer)?;
         *cached = Some(found.clone());
         Ok(found)
     }
@@ -224,39 +231,60 @@ impl HttpBackend {
 
 impl TokenBackend for HttpBackend {
     fn refresh(&self, refresh_token: &str) -> Result<TokenSet, TokenError> {
-        let client_id = self
-            .config
-            .client_id
-            .as_deref()
-            .ok_or_else(|| TokenError::Failed("Account sign-in is not set up.".into()))?;
-        let endpoints = self.endpoints()?;
-        let (status, body) = post_form(
-            &endpoints.token,
-            &[
-                ("grant_type", "refresh_token"),
-                ("client_id", client_id),
-                ("refresh_token", refresh_token),
-            ],
-        )?;
-        parse_token_response(status, &body)
+        match &self.config.provider {
+            ProviderConfig::Clerk { client_id, .. } => {
+                let endpoints = self.endpoints()?;
+                let (status, body) = post_form(
+                    &endpoints.token,
+                    &[
+                        ("grant_type", "refresh_token"),
+                        ("client_id", client_id.as_str()),
+                        ("refresh_token", refresh_token),
+                    ],
+                )?;
+                parse_token_response(status, &body)
+            }
+            ProviderConfig::Supabase {
+                url,
+                issuer,
+                publishable_key,
+            } => SupabaseClient::new(url.clone(), issuer.clone(), publishable_key.clone())
+                .refresh(refresh_token),
+        }
     }
 
-    /// Best effort: a failed revocation never blocks sign-out.
-    fn revoke(&self, refresh_token: &str) {
-        let (Some(client_id), Ok(endpoints)) = (self.config.client_id.as_deref(), self.endpoints())
-        else {
-            return;
-        };
-        let Some(url) = endpoints.revocation else {
-            return;
-        };
-        let _ = post_form(
-            &url,
-            &[
-                ("token", refresh_token),
-                ("token_type_hint", "refresh_token"),
-                ("client_id", client_id),
-            ],
-        ); // -- local sign-out proceeds even when the provider is unreachable.
+    /// Best effort: a failed revocation or logout never blocks local sign-out.
+    fn revoke(&self, refresh_token: &str, access_token: Option<&str>) {
+        match &self.config.provider {
+            ProviderConfig::Clerk { client_id, .. } => {
+                if refresh_token.is_empty() {
+                    return;
+                }
+                let Ok(endpoints) = self.endpoints() else {
+                    return;
+                };
+                let Some(url) = endpoints.revocation else {
+                    return;
+                };
+                let _ = post_form(
+                    &url,
+                    &[
+                        ("token", refresh_token),
+                        ("token_type_hint", "refresh_token"),
+                        ("client_id", client_id.as_str()),
+                    ],
+                ); // -- local sign-out proceeds even when the provider is unreachable.
+            }
+            ProviderConfig::Supabase {
+                url,
+                issuer,
+                publishable_key,
+            } => {
+                if let Some(access_token) = access_token {
+                    SupabaseClient::new(url.clone(), issuer.clone(), publishable_key.clone())
+                        .logout_local(access_token);
+                }
+            }
+        }
     }
 }

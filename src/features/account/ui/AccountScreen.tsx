@@ -44,7 +44,19 @@ function tabItems(): { value: AccountTabId; label: string }[] {
  */
 export function AccountScreen() {
   useLocale();
-  const { state, signIn, cancelSignIn, signOut, deactivate, reactivate } = useAccount();
+  const {
+    state,
+    authProvider,
+    signIn,
+    signInWithProvider,
+    cancelSignIn,
+    requestEmailCode,
+    verifyEmailCode,
+    signInWithPassword,
+    signOut,
+    deactivate,
+    reactivate,
+  } = useAccount();
   const [tab, setTab] = useState<AccountTabId>("account");
   const [visited, setVisited] = useState<{ userId: string; tabs: AccountTabId[] }>({
     userId: "",
@@ -76,8 +88,13 @@ export function AccountScreen() {
       <div className={styles.screen}>
         <AccountSignIn
           state={state}
+          authProvider={authProvider}
           onSignIn={() => signIn().catch(() => undefined)}
+          onSignInWithProvider={signInWithProvider}
           onCancel={() => cancelSignIn().catch(() => undefined)}
+          onRequestEmailCode={requestEmailCode}
+          onVerifyEmailCode={verifyEmailCode}
+          onSignInWithPassword={signInWithPassword}
         />
         <TodayView />
         <GuestSupport />

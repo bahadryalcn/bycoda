@@ -21,6 +21,7 @@ vi.mock("../../source-control/hooks/useProjectBranches", () => ({
 }));
 
 import { Composer } from "./Composer";
+import { latestTrailingChoices } from "../model/inlineChoiceOptions";
 import type { ComposerInlineChoices } from "./ComposerQuestionDock";
 import { clearComposerDraft } from "../model/draftCache";
 import { discardQuestionDraft } from "../model/questionDrafts";
@@ -168,6 +169,61 @@ function typeInComposer(text: string) {
 }
 
 describe("Composer unified question dock — inline choices", () => {
+  it("steps through a printed question set and adds one editable reply without a provider answer", async () => {
+    const text = [
+      "Summary",
+      "Kriterler listesi nasıl görünsün?",
+      "- [1] (Recommended) Tek ekran — Grupları koru",
+      "- [2] Tablo",
+      "",
+      "Yeni kural nasıl eklensin?",
+      "- [1] Form",
+      "- [2] Pencere",
+      "",
+      "Skor testi kalsın mı?",
+      "- [1] Kalsın",
+      "- [2] Kaldır",
+    ].join("\n");
+    const inlineChoices = latestTrailingChoices([{ role: "assistant", id: "a", text }])!;
+    expect(inlineChoices.questions?.body).toBe("Summary");
+    const { onSubmit, onQuestionReply, onInlineChoicesDismiss } = await renderComposer({
+      inlineChoices,
+    });
+    const dock = () => container.querySelector("[data-composer-question-dock]")!;
+    const choose = (index: number) =>
+      act(() => dock().querySelectorAll<HTMLInputElement>('input[type="radio"]')[index]!.click());
+    const click = (label: string) => act(() => buttonByText(label)!.click());
+    expect(dock().textContent).toContain("Kriterler listesi nasıl görünsün?");
+    expect(dock().textContent).not.toContain("Yeni kural");
+    expect(dock().textContent).toContain("Recommended");
+    expect(
+      tauriMocks.invoke.mock.calls.some(([name]) => String(name).includes("question_attachment")),
+    ).toBe(false);
+    expect(buttonByText("Next")!.disabled).toBe(true);
+    choose(0);
+    typeInComposer("Kompakt");
+    click("Next");
+    expect(dock().textContent).toContain("Yeni kural");
+    expect(textarea().value).toBe("");
+    choose(2);
+    typeInComposer("Yan panel");
+    click("Back");
+    expect(textarea().value).toBe("Kompakt");
+    expect(dock().querySelector("input:checked")).toBeTruthy();
+    click("Next");
+    expect(textarea().value).toBe("Yan panel");
+    click("Next");
+    expect(dock().textContent).toContain("Skor testi");
+    choose(1);
+    expect(onInlineChoicesDismiss).not.toHaveBeenCalled();
+    click("Add to chat");
+    expect(onInlineChoicesDismiss).toHaveBeenCalledExactlyOnceWith(
+      "1) [1] Tek ekran — Grupları koru\nKompakt\n2) Yan panel\n3) [2] Kaldır",
+    );
+    expect(onQuestionReply).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it("renders a headerless prompt once as the option group's accessible name", async () => {
     const question = makePrompt();
     delete question.questions[0]!.header;

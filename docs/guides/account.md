@@ -201,17 +201,64 @@ No account service address is built into the source. A build that sets none of t
 below has no account: the account screen and menu stay hidden and the app runs as a guest.
 Forks therefore build without the maintainer's sign-in service, and can point at their own.
 
-| Variable                                                                                          | Purpose                                                                                              |
-| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `BYCODA_CLERK_ISSUER`, `BYCODA_CLERK_CLIENT_ID`, `BYCODA_ACCOUNT_API_URL`                         | Production OAuth issuer, public client id and account API origin                                     |
-| `BYCODA_STAGING_CLERK_ISSUER`, `BYCODA_STAGING_CLERK_CLIENT_ID`, `BYCODA_STAGING_ACCOUNT_API_URL` | The same for staging                                                                                 |
-| `BYCODA_ACCOUNT_ENV`                                                                              | `production` (default) or `staging`; the one selector a release build also reads at run time         |
-| `VITE_BYCODA_ACCOUNT_PORTAL_URL`                                                                  | Account web portal origin for the security, export and delete links; the links are hidden when unset |
+| Variable                                                                                                         | Purpose                                                                                                                               |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `BYCODA_CLERK_ISSUER`, `BYCODA_CLERK_CLIENT_ID`, `BYCODA_ACCOUNT_API_URL`                                        | Default Clerk OIDC production issuer, public client id and account API origin                                                         |
+| `BYCODA_STAGING_CLERK_ISSUER`, `BYCODA_STAGING_CLERK_CLIENT_ID`, `BYCODA_STAGING_ACCOUNT_API_URL`                | The same for Clerk staging                                                                                                            |
+| `BYCODA_ACCOUNT_AUTH_PROVIDER`, `BYCODA_SUPABASE_URL`, `BYCODA_SUPABASE_PUBLISHABLE_KEY`                         | Opt-in Bycoda product Supabase GoTrue (`supabase`), bare HTTPS gateway origin (without `/auth/v1`), and `sb_publishable_*` public key |
+| `BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER`, `BYCODA_STAGING_SUPABASE_URL`, `BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY` | The same for opt-in Supabase staging (production may remain on Clerk in the same build)                                               |
+| `BYCODA_ACCOUNT_ENV`                                                                                             | `production` (default) or `staging`; the one selector a release build also reads at run time                                          |
+| `VITE_BYCODA_ACCOUNT_PORTAL_URL`                                                                                 | Account web portal origin for the security, export and delete links; the links are hidden when unset                                  |
 
 Set them as environment variables when you build (`.env.example` lists them; cargo does not
-read dotenv files, so export them in the shell). All values are public. Endpoints must be
-HTTPS, or HTTP on a loopback address. Release builds ignore run-time endpoint overrides;
-debug builds accept the same variable names at run time. In this repository's release
-workflow they come from GitHub repository variables of the same names. Content-Security-Policy
-hosts in `src-tauri/tauri.conf.json` are static: a fork with its own API origin adds it to
-`connect-src`.
+read dotenv files, so export them in the shell). All values are public. Clerk remains the
+default when no Supabase variables are set; mixing Clerk and Supabase variables for the same
+environment, passing an unknown provider, using a non-`sb_publishable_` key, or adding a
+path/wildcard/loopback origin to a release Supabase build fails closed (`not_configured`).
+Release builds ignore run-time endpoint overrides; debug builds accept the same variable names
+at run time. In this repository's release workflow (`.github/workflows/desktop-package.yml`) they
+come from GitHub repository variables of the same names, and `scripts/release/account-build-auth.mjs`
+(along with `scripts/local-update/local_update.py` and the platform release scripts) fails fast
+before compiling if an environment mixes Clerk and Supabase settings, selects an unknown provider,
+omits a required variable, or supplies a non-publishable key or invalid release origin.
+Content-Security-Policy hosts in `src-tauri/tauri.conf.json` are static: a fork with its own API
+origin adds it to `connect-src`.
+
+### Opt-in Bycoda Supabase Auth (`/auth/v1`) and current cloud blockers
+
+Opt-in desktop Supabase builds authenticate directly against the product-specific GoTrue
+`/auth/v1` gateway using **Sign in with browser** (PKCE `S256` OAuth for **Google**, **Apple**,
+or **GitHub** via `/auth/v1/authorize` and `/auth/v1/token?grant_type=pkce` over the exact fixed
+loopback redirect `http://127.0.0.1:47219/auth/callback`, with no wildcard redirects, strict
+host/path verification, implicit-token refusal, replay refusal, wrong-issuer refusal, and
+cancellation), **E-mail code** (`/auth/v1/otp` + `/auth/v1/verify`), or **Password**
+(`/auth/v1/token?grant_type=password`), renew tokens via `/auth/v1/token?grant_type=refresh_token`,
+and sign out locally via `/auth/v1/logout?scope=local` with the public `apikey` header and no
+HTTP redirects. BySDK's GoTrue `URI_ALLOW_LIST` for desktop Supabase OAuth must allowlist the
+exact literal URI `http://127.0.0.1:47219/auth/callback` (no wildcards). Refresh tokens are
+stored in the OS credential store under a provider-, product-, environment-, API-, and
+issuer-scoped account key (`refresh-token:supabase:bycoda:<env>:<api>:<issuer>`), and renderer
+cache and device IDs use a matching scoped local storage namespace so Clerk and Supabase
+sessions never overwrite or leak into each other. Local Host pairing and Ed25519 device proofs
+are untouched.
+
+The following cloud features remain blocked under Supabase Auth until `bycoda-cloud` finishes
+replacing Clerk OAuth client semantics (`B2`) and related cutover phases:
+
+- **Cloud-managed Host device access sync and disable** (`PUT /v1/devices/:id/host-access` and
+  `DELETE /v1/devices/:id/host-access` in `accountDeviceAccess.ts`): `bycoda-cloud` requires a
+  matching Clerk desktop `oauthClientId` (`desktop.oauthClientId === token.clientId`). Supabase
+  GoTrue tokens verify with `tokenType: "session_token"` and `clientId: null`, so both routes
+  currently return `403 Forbidden`. Local Host pairing and device proofs still work normally.
+- **Cloud-side desktop vs portal token-type boundaries** (`requireUser` mandatory
+  `X-Bycoda-Device` enforcement on non-optional routes, `changeHostDeviceAccess` portal-only
+  check, `sign_in_events.client` desktop classification, and `requireStaff` desktop exclusion):
+  desktop continues to register its device and send `X-Bycoda-Device` on every request, while
+  server-side client-type discrimination awaits `cloud-api`'s B2 replacement for `oauth_token`
+  vs `session_token`.
+- **Existing Clerk accounts without verified mapping (`B5`)**: `bycoda-cloud` fails closed when
+  `SUPABASE_AUTH_AUTO_PROVISION=false` and never auto-links accounts by email address; signing in
+  with an unmapped Supabase identity is rejected with `401` and desktop clears the local GoTrue
+  session.
+- **Portal `/security` management, GoTrue Admin remote revocation, and `password` sign-in method
+  reporting (`B3`, `B6`)**: tracked in the remaining portal and cloud-api cutover phases.

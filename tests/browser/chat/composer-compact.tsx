@@ -132,12 +132,33 @@ const baseBlocks: Block[] = Array.from({ length: turns }, (_, index): Block[] =>
       ),
   },
 ]).flat();
+if (params.has("agentStack")) {
+  for (let index = 0; index < 53; index++) {
+    const id = `review-${index}`;
+    baseBlocks.push({
+      id,
+      role: "tool",
+      text: "Review",
+      tool: { callId: id, kind: "agent", status: "completed" },
+      agentRun: { name: "Reviewer", steps: [] },
+    });
+  }
+}
 const initial: Session = {
   ...newSession(params.has("goal") ? "codex" : "claude", "/fixture", modelId),
   ...(credits ? { model: fable.id, providerSessionId: sessionId } : {}),
   ...(credits === "live" ? { usageLimit: { reason: "model-credits" as const } } : {}),
   id: sessionId,
   title: "Composer reading mode",
+  ...(params.has("queue")
+    ? {
+        queuedMessages: ["First follow-up", "Second follow-up"].map((text) => ({
+          id: text,
+          text,
+          attachments: [],
+        })),
+      }
+    : {}),
   ...(ownerStopped && !params.has("no-provider") ? { providerSessionId: sessionId } : {}),
   branch: params.has("workspaceChips") ? "main" : undefined,
   ...(workspaceStatus ? { worktreeCwd: "/fixture" } : {}),
@@ -327,7 +348,22 @@ function Fixture() {
       stream: (chunks) =>
         setSession((previous) => {
           const existing = previous.blocks.find((block) => block.id === "streaming");
-          const text = `${existing?.text ?? ""}${"Streaming words keep arriving here. ".repeat(chunks)}`;
+          const text = params.has("printed-questions")
+            ? [
+                "Choose three preferences for the new screen.",
+                "How should the list look?",
+                "- [1] (Recommended) One row per item — Keep the filter",
+                "- [2] Table",
+                "",
+                "How should editing work?",
+                "- [1] Dialog",
+                "- [2] Side panel",
+                "",
+                "Where should the test go?",
+                "- [1] First tab",
+                "- [2] Last tab",
+              ].join("\n")
+            : `${existing?.text ?? ""}${"Streaming words keep arriving here. ".repeat(chunks)}`;
           const block: Block = { id: "streaming", role: "assistant", text, streaming: true };
           return {
             ...previous,

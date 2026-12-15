@@ -127,6 +127,16 @@ it("offers Sign in to a guest", async () => {
   expect(actions.onSignIn).toHaveBeenCalledOnce();
 });
 
+it("routes Supabase guest Sign in to Account settings instead of browser OAuth", async () => {
+  await act(async () =>
+    root.render(createElement(AccountMenu, { state: guest, authProvider: "supabase", ...actions })),
+  );
+  await act(async () => trigger().click());
+  await act(async () => row("Sign in").click());
+  expect(actions.onOpenAccountSettings).toHaveBeenCalledOnce();
+  expect(actions.onSignIn).not.toHaveBeenCalled();
+});
+
 it("renders nothing without an account service and without availability", async () => {
   await render({ phase: "unavailable" }, presence(true));
   expect(container.innerHTML).toBe("");

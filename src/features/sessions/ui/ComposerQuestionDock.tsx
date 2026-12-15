@@ -7,7 +7,7 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { useT } from "../../../shared/i18n";
-import type { InlineChoiceOption } from "../model/inlineChoiceOptions";
+import type { InlineChoiceOption, InlineQuestionSet } from "../model/inlineChoiceOptions";
 import { CUSTOM_OPTION_ID, type UserQuestion } from "../model/userQuestion";
 import { QuestionAttachmentError } from "./QuestionAttachmentError";
 import { QuestionFields } from "./QuestionFields";
@@ -19,6 +19,7 @@ export const COMPOSER_CHOICE_OTHER = "__other__";
 export type ComposerInlineChoices = {
   blockId: string;
   options: readonly InlineChoiceOption[];
+  questions?: InlineQuestionSet;
 };
 
 const NOOP_TEXT = () => true;
@@ -27,6 +28,7 @@ const NOOP = () => {};
 type LiveDockProps = {
   mode: "live";
   controller: QuestionFormController;
+  inlineQuestions?: InlineQuestionSet;
   onFocusComposer: () => void;
 };
 
@@ -237,7 +239,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
             aria-describedby={held ? statusId : undefined}
             onClick={ctrl.skipCurrent}
           >
-            {dismissText}
+            {ctrl.draftOnly ? t("Dismiss") : dismissText}
           </Button>
         </div>
       </div>
@@ -256,9 +258,16 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
 
       {question.options.length > 0 ? (
         <FieldGroup variant="bare" disabled={sending}>
-          <div className="max-h-[min(40vh,18rem)] overflow-y-auto py-0.5">
+          <div key={question.id} className="max-h-[min(40vh,18rem)] overflow-y-auto py-0.5">
             <QuestionFields
-              key={question.id}
+              recommendedOptionIds={
+                props.inlineQuestions &&
+                new Set(
+                  props.inlineQuestions.groups[index]?.options
+                    .filter((item) => item.recommended)
+                    .map((item) => item.index),
+                )
+              }
               question={question}
               selected={selected}
               custom={customText}

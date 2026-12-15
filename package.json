@@ -1,7 +1,7 @@
 {
   "name": "bycoda-desktop",
   "private": true,
-  "version": "0.7.75",
+  "version": "0.7.76",
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "engines": {
@@ -66,6 +66,7 @@
     "check:structure": "node scripts/checks/check-code-structure.mjs",
     "check:types:tests": "node scripts/checks/check-test-types.mjs",
     "check:baselines": "node scripts/checks/check-baselines.mjs",
+    "check:account-contracts-sync": "node scripts/checks/check-account-contracts-sync.mjs",
     "check:host-contracts": "node scripts/checks/check-host-contracts.mjs",
     "check:host-contracts:write": "node scripts/checks/check-host-contracts.mjs --write",
     "check:host-boundaries": "node scripts/checks/check-host-runtime-boundaries.mjs",

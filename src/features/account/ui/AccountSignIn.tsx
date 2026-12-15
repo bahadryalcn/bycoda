@@ -1,10 +1,20 @@
+import { useState, type FormEvent } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
+import { PasswordField } from "../../../shared/ui/PasswordField";
+import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { TextField } from "../../../shared/ui/TextField";
 import { Group, Row } from "../../../shared/ui/settings";
+import {
+  toNativeError,
+  type NativeAuthProvider,
+  type SupabaseOAuthProvider,
+} from "../model/accountNative";
 import type { AccountNotice, AccountState } from "../model/accountState";
+import styles from "./account.module.css";
 
 const REJECTED_CONFIG =
   /^This build's sign-in configuration was rejected by the account server \((\w+)\)\.$/;
@@ -59,17 +69,342 @@ function NoticeMessage({ notice, message }: { notice: AccountNotice; message: st
   );
 }
 
+function OptionalAccountInfo() {
+  return (
+    <InfoPopover className="shrink-0" label={t("Account")}>
+      <ul>
+        <li>{t("See your devices and active time everywhere")}</li>
+        <li>{t("Choose which notifications reach you")}</li>
+        <li>{t("Sign out lost devices remotely")}</li>
+      </ul>
+    </InfoPopover>
+  );
+}
+
+type SupabaseSignInMode = "otp" | "password";
+
+const SUPABASE_BROWSER_PROVIDERS: readonly { id: SupabaseOAuthProvider; label: string }[] = [
+  { id: "google", label: "Google" },
+  { id: "apple", label: "Apple" },
+  { id: "github", label: "GitHub" },
+];
+
+function SupabaseSignIn({
+  state,
+  onCancel,
+  onSignInWithProvider,
+  onRequestEmailCode,
+  onVerifyEmailCode,
+  onSignInWithPassword,
+}: {
+  state: Extract<AccountState, { phase: "signed-out" | "signing-in" }>;
+  onCancel: () => void;
+  onSignInWithProvider?: (provider: SupabaseOAuthProvider) => Promise<void>;
+  onRequestEmailCode?: (email: string) => Promise<void>;
+  onVerifyEmailCode?: (email: string, code: string) => Promise<void>;
+  onSignInWithPassword?: (email: string, password: string) => Promise<void>;
+}) {
+  const [mode, setMode] = useState<SupabaseSignInMode>("otp");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [password, setPassword] = useState("");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [browserPending, setBrowserPending] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  if (state.phase === "signing-in") {
+    return (
+      <Group title={t("bycoda account")}>
+        <Row label={browserPending ? t("Complete sign-in in your browser") : t("Signing in…")}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setBrowserPending(false);
+              onCancel();
+            }}
+          >
+            {t("Stop")}
+          </Button>
+        </Row>
+      </Group>
+    );
+  }
+
+  const trimmedEmail = email.trim();
+  const trimmedCode = code.trim();
+  const switchMode = (next: string) => {
+    setMode(next as SupabaseSignInMode);
+    setPassword("");
+    setCode("");
+    setSentTo(null);
+    setLocalError(null);
+  };
+
+  const startBrowserProvider = (provider: SupabaseOAuthProvider) => {
+    if (!onSignInWithProvider) return;
+    setLocalError(null);
+    setBrowserPending(true);
+    void onSignInWithProvider(provider)
+      .catch((error) => {
+        setLocalError(toNativeError(error).message);
+      })
+      .finally(() => {
+        setBrowserPending(false);
+      });
+  };
+
+  const sendCode = async () => {
+    if (!trimmedEmail || !onRequestEmailCode) return;
+    setSending(true);
+    setLocalError(null);
+    try {
+      await onRequestEmailCode(trimmedEmail);
+      setSentTo(trimmedEmail);
+    } catch (error) {
+      setLocalError(toNativeError(error).message);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleOtpSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!sentTo) {
+      void sendCode();
+      return;
+    }
+    if (!trimmedCode || !onVerifyEmailCode) return;
+    setLocalError(null);
+    setBrowserPending(false);
+    const submitEmail = sentTo;
+    const submitCode = trimmedCode;
+    setCode("");
+    void onVerifyEmailCode(submitEmail, submitCode).catch((error) => {
+      setLocalError(toNativeError(error).message);
+    });
+  };
+
+  const handlePasswordSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!trimmedEmail || !password || !onSignInWithPassword) return;
+    setLocalError(null);
+    setBrowserPending(false);
+    const submitPassword = password;
+    setPassword("");
+    void onSignInWithPassword(trimmedEmail, submitPassword).catch((error) => {
+      setLocalError(toNativeError(error).message);
+    });
+  };
+
+  const feedback = localError ? (
+    <NoticeMessage notice="sign-in-failed" message={localError} />
+  ) : state.notice ? (
+    <NoticeMessage notice={state.notice} message={state.message} />
+  ) : sentTo ? (
+    <InlineMessage tone="neutral">{t("Sent to {p0}", { p0: sentTo })}</InlineMessage>
+  ) : undefined;
+
+  return (
+    <Group title={t("bycoda account")} feedback={feedback}>
+      <Row
+        label={t("An account is optional. Without one, bycoda works fully on this computer.")}
+        info={<OptionalAccountInfo />}
+      >
+        <SegmentedControl
+          compact
+          label={t("Sign in")}
+          value={mode}
+          onValueChange={switchMode}
+          options={[
+            { value: "otp", label: t("E-mail code") },
+            { value: "password", label: t("Password") },
+          ]}
+        />
+      </Row>
+      {onSignInWithProvider ? (
+        <Row label={t("Sign in with browser")}>
+          <div className={styles.actions}>
+            {SUPABASE_BROWSER_PROVIDERS.map((provider) => (
+              <Button
+                key={provider.id}
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={sending}
+                disabledReason={t("Sending…")}
+                onClick={() => startBrowserProvider(provider.id)}
+              >
+                {provider.label}
+              </Button>
+            ))}
+          </div>
+        </Row>
+      ) : null}
+      {mode === "otp" ? (
+        <form onSubmit={handleOtpSubmit}>
+          {!sentTo ? (
+            <>
+              <Row label={t("Email address")} stacked>
+                <TextField
+                  label={t("Email address")}
+                  hideLabel
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  disabled={sending}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    setLocalError(null);
+                  }}
+                />
+              </Row>
+              <Row label="">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  loading={sending}
+                  loadingLabel={t("Sending…")}
+                  disabled={!trimmedEmail}
+                  disabledReason={t("Enter a valid email address.")}
+                >
+                  {t("Send")}
+                </Button>
+              </Row>
+            </>
+          ) : (
+            <>
+              <Row label={t("Verification code")} stacked>
+                <TextField
+                  label={t("Verification code")}
+                  hideLabel
+                  numeric
+                  monospace
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(event) => {
+                    setCode(event.target.value);
+                    setLocalError(null);
+                  }}
+                />
+              </Row>
+              <Row label="">
+                <div className={styles.actions}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setSentTo(null);
+                      setCode("");
+                      setLocalError(null);
+                    }}
+                  >
+                    {t("Back")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    loading={sending}
+                    loadingLabel={t("Sending…")}
+                    onClick={() => void sendCode()}
+                  >
+                    {t("Send again")}
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={!trimmedCode}
+                    disabledReason={t("Enter the verification code")}
+                  >
+                    {t("Verify")}
+                  </Button>
+                </div>
+              </Row>
+            </>
+          )}
+        </form>
+      ) : (
+        <form onSubmit={handlePasswordSubmit}>
+          <Row label={t("Email address")} stacked>
+            <TextField
+              label={t("Email address")}
+              hideLabel
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setLocalError(null);
+              }}
+            />
+          </Row>
+          <Row label={t("Password")} stacked>
+            <PasswordField
+              label={t("Password")}
+              hideLabel
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                setLocalError(null);
+              }}
+            />
+          </Row>
+          <Row label="">
+            <Button
+              type="submit"
+              variant="primary"
+              size="sm"
+              disabled={!trimmedEmail || !password}
+              disabledReason={t("Fill in the required fields first.")}
+            >
+              {t("Sign in")}
+            </Button>
+          </Row>
+        </form>
+      )}
+    </Group>
+  );
+}
+
 /** Signed-out and signing-in views. Signing in is optional; the app works the same without it. */
 export function AccountSignIn({
   state,
+  authProvider = "clerk",
   onSignIn,
+  onSignInWithProvider,
   onCancel,
+  onRequestEmailCode,
+  onVerifyEmailCode,
+  onSignInWithPassword,
 }: {
   state: Extract<AccountState, { phase: "signed-out" | "signing-in" }>;
+  authProvider?: NativeAuthProvider;
   onSignIn: () => void;
+  onSignInWithProvider?: (provider: SupabaseOAuthProvider) => Promise<void>;
   onCancel: () => void;
+  onRequestEmailCode?: (email: string) => Promise<void>;
+  onVerifyEmailCode?: (email: string, code: string) => Promise<void>;
+  onSignInWithPassword?: (email: string, password: string) => Promise<void>;
 }) {
   useLocale();
+  if (authProvider === "supabase") {
+    return (
+      <SupabaseSignIn
+        state={state}
+        onCancel={onCancel}
+        onSignInWithProvider={onSignInWithProvider}
+        onRequestEmailCode={onRequestEmailCode}
+        onVerifyEmailCode={onVerifyEmailCode}
+        onSignInWithPassword={onSignInWithPassword}
+      />
+    );
+  }
   if (state.phase === "signing-in") {
     return (
       <Group title={t("bycoda account")}>
@@ -90,15 +425,7 @@ export function AccountSignIn({
     >
       <Row
         label={t("An account is optional. Without one, bycoda works fully on this computer.")}
-        info={
-          <InfoPopover className="shrink-0" label={t("Account")}>
-            <ul>
-              <li>{t("See your devices and active time everywhere")}</li>
-              <li>{t("Choose which notifications reach you")}</li>
-              <li>{t("Sign out lost devices remotely")}</li>
-            </ul>
-          </InfoPopover>
-        }
+        info={<OptionalAccountInfo />}
       >
         <Button variant="primary" size="sm" onClick={onSignIn}>
           {t("Sign in with browser")}

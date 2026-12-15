@@ -2,6 +2,12 @@
 
 Historical owner statements explain design intent; they do not authorize operations or override current owner instructions. Revalidate implementation before using a statement as a current-state claim.
 
+## Subagent avatars beside the draft
+
+Owner decision, 2026-12-15, source: owner chat, “daha sıkı olsun avatarlar”.
+Keep Clear above the tightly stacked avatars when space allows. In reading mode
+and short drafts, show one avatar and the remaining count without growing the field.
+
 ## Composer surface on the Pure background
 
 Owner decision, 2026-11-01, composer surface, source: owner chat:
@@ -92,7 +98,15 @@ Owner decision, 2026-11-30, steering a running command, source: owner chat (tran
 
 Recorded decision: Steer never stops, cancels or kills running work, and the earlier turn finishes. This replaces the earlier rule that the queued row's Steer for another model, provider or settings stopped the turn and restarted it with the row's own model (nothing in the app stops a turn on Steer now). Steer on such a row leaves the turn alone: the row keeps its place and its own model and runs next from the queue, and the row says "Steer waits for the turn". Claude steers are written with `priority: "next"` (never `"now"`, which cancels in-flight tools) and, before the write, move foreground subagents of the turn to the background (control request `background_tasks`, bounded wait, Stop cancels the wait) so the steer is read at the next step. Codex steers wait for `turn/start` to report the turn id (`steerReady`). When Claude Code drops a steer unread (`cancelled`, `discarded` or `refused` before it started, not caused by Stop), the turn still ends and the owner gets a notice; the message is not written again by itself. Not decided here: showing an unread Claude steer as "waiting to be read", and sending a dropped steer again automatically.
 
-## The open question is the last item of the chat
+## Questions advance in the composer
+
+Owner decision, 2026-12-15, from chat
+
+> düzelt o zaman hepsi composer üzerinden sırasıyla gösterilsin
+
+Show one question at a time in the composer, including question lists printed at the end of a reply. Keep the original transcript intact. Printed answers go into the editable draft together. Only a provider request can receive a direct answer.
+
+## The open question is the last item of the chat (superseded)
 
 Owner decision, 2026-11-30, question card, source: owner chat (translated: questions are built into the composer; if they were in the chat instead, no second scroll would be needed; redesign the Next, Cancel and attach parts; the "Waiting for your answer" text seems unnecessary):
 

@@ -1,5 +1,10 @@
 import type { Block } from "./session";
-import { CUSTOM_OPTION_ID, type UserQuestion } from "../../../shared/model/userQuestion";
+import {
+  CUSTOM_OPTION_ID,
+  type UserQuestion,
+  type UserQuestionPrompt,
+  type UserQuestionReply,
+} from "../../../shared/model/userQuestion";
 export { CUSTOM_OPTION_ID };
 
 export type InlineChoiceOption = {
@@ -140,6 +145,7 @@ export function extractTrailingChoiceOptions(markdown: string): ExtractedInlineC
 export type LatestInlineChoices = {
   blockId: string;
   sourceText: string;
+  body: string;
   options: readonly InlineChoiceOption[];
   questions?: InlineQuestionSet;
 };
@@ -169,24 +175,50 @@ export function inlineQuestionSet(last: ExtractedInlineChoices): InlineQuestionS
   return groups.length ? { body, groups } : undefined;
 }
 
-/** Repeated option numbers need their question number. Keep qualifying details in the draft. */
-export function inlineAnswerText(
+/** Local presentation only. The source block owns the draft and has no Host request to answer. */
+export function inlineQuestionPrompt(
+  blockId: string,
   { groups }: InlineQuestionSet,
-  picks: readonly (string | undefined)[],
-  custom: readonly string[] = [],
-): string {
+  recommendation?: string,
+): UserQuestionPrompt {
+  return {
+    requestId: -1,
+    occurrenceId: `inline:${blockId}`,
+    callId: `inline:${blockId}`,
+    questions: groups.map(({ prompt, options }, i) => ({
+      id: String(i + 1),
+      prompt,
+      multiSelect: false,
+      allowCustom: true,
+      options: options.map(({ index, title, description, recommended }) => ({
+        id: index,
+        label: recommended && recommendation ? `${title} (${recommendation})` : title,
+        description,
+        literal: true,
+      })),
+    })),
+  };
+}
+
+/** Repeated option numbers need their question number. Keep qualifying details in the draft. */
+export function inlineAnswerText({ groups }: InlineQuestionSet, reply: UserQuestionReply): string {
+  if (reply.kind === "skipped") return "";
   const answers: string[] = [];
   for (const [i, group] of groups.entries()) {
-    if (picks[i] === CUSTOM_OPTION_ID || !group.options.length) {
-      const value = custom[i]?.trim();
+    const id = String(i + 1);
+    const pick = reply.answers[id]?.[0];
+    if (!pick || pick === CUSTOM_OPTION_ID) {
+      const value = reply.custom?.[id]?.trim();
       if (!value) return "";
       answers.push(`${i + 1}) ${value}`);
       continue;
     }
-    const option = group.options.find((item) => item.index === picks[i]);
+    const option = group.options.find((item) => item.index === pick);
     if (!option) return "";
     const detail = option.description ? ` — ${option.description}` : "";
     answers.push(`${i + 1}) [${option.index}] ${option.title}${detail}`);
+    const note = reply.notes?.[id]?.trim();
+    if (note) answers.push(note);
   }
   return answers.join("\n");
 }
@@ -195,12 +227,31 @@ export function inlineAnswerText(
 export function withoutQuestionEcho(
   blocks: Block[],
   pending?: { questions: readonly Pick<UserQuestion, "prompt" | "options">[] } | null,
+  inline?: LatestInlineChoices | "streaming" | null,
 ): Block[] {
-  if (!pending?.questions.length) return blocks;
+  if (!pending?.questions.length && !inline) return blocks;
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i]!;
     if (block.role === "user" || block.role === "system" || block.role === "handoff") break;
     if (block.role !== "assistant") continue;
+    if (!pending?.questions.length) {
+      // A provider can print the entire questionnaire before the turn settles.
+      // Only hide complete groups in that gap. Never make streamed choices actionable.
+      if (!inline || block.remoteContent || !block.text) return blocks;
+      let body: string | undefined;
+      if (inline === "streaming") {
+        if (!/\[(?:2|[Bb])\]\s/.test(block.text)) return blocks;
+        const list = extractTrailingChoiceOptions(block.text);
+        body = list ? inlineQuestionSet(list)?.body : undefined;
+        if (body === undefined) return blocks;
+      } else {
+        if (block.id !== inline.blockId || block.text !== inline.sourceText) return blocks;
+        body = inline.body;
+      }
+      const visible = blocks.slice();
+      visible[i] = { ...block, text: body };
+      return visible;
+    }
     if (
       block.streaming ||
       block.remoteContent ||
@@ -250,11 +301,13 @@ export function latestTrailingChoices(blocks: readonly Block[]): LatestInlineCho
     if (block.streaming || block.remoteContent || !block.text) return null;
     const choices = extractTrailingChoiceOptions(block.text);
     if (!choices) return null;
+    const questions = inlineQuestionSet(choices);
     return {
       blockId: block.id,
       sourceText: block.text,
+      body: questions?.body ?? choices.body,
       options: choices.options,
-      questions: inlineQuestionSet(choices),
+      questions,
     };
   }
   return null;

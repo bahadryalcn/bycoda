@@ -62,6 +62,10 @@ impl Session {
         }
     }
 
+    fn take_cached(&self) -> Option<AccessToken> {
+        self.cached.lock().ok().and_then(|mut cached| cached.take())
+    }
+
     fn fresh_cached(&self, now: u64) -> Option<AccessToken> {
         let cached = self.cached.lock().ok()?;
         cached
@@ -171,16 +175,27 @@ impl Session {
             .refreshing
             .lock()
             .map_err(|_| AccountError::offline())?;
-        self.cache(None);
+        let cached_access = self.take_cached().map(|token| token.access_token);
         let unsaved = self.unsaved_token();
         self.set_unsaved(None);
         let stored = self.store.get(&self.account);
+        let mut revoked_with_access = false;
         if let Some(refresh) = &unsaved {
-            self.backend.revoke(refresh);
+            self.backend.revoke(refresh, cached_access.as_deref());
+            revoked_with_access = true;
         }
         if let Ok(Some(refresh)) = &stored {
             if unsaved.as_ref() != Some(refresh) {
-                self.backend.revoke(refresh);
+                let access = (!revoked_with_access)
+                    .then_some(cached_access.as_deref())
+                    .flatten();
+                self.backend.revoke(refresh, access);
+                revoked_with_access = true;
+            }
+        }
+        if !revoked_with_access {
+            if let Some(access) = cached_access.as_deref() {
+                self.backend.revoke("", Some(access));
             }
         }
         self.store.delete(&self.account)?;

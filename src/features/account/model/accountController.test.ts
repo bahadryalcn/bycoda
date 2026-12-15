@@ -3,14 +3,26 @@ import { createMockAccountServer } from "@bycoda/account-contracts/mock";
 import { describe, expect, it, vi } from "vitest";
 import { createAccountController } from "./accountController";
 import { readDeviceId } from "./accountCache";
-import { AccountNativeError, type AccountNative, type SignInPoll } from "./accountNative";
+import {
+  AccountNativeError,
+  type AccountNative,
+  type NativeAuthProvider,
+  type SignInPoll,
+  type SupabaseOAuthProvider,
+} from "./accountNative";
 import { ACCOUNT_CONTEXT, memoryStorage } from "./testFixtures";
 
 const CACHE_KEY = "bycoda.account.cache.v1";
 const LOCAL_DATA_KEY = "bycoda.sessions.draft"; // stands in for any local app data
 
 function setup(
-  options: { signedIn?: boolean; poll?: SignInPoll[]; storage?: Record<string, string> } = {},
+  options: {
+    signedIn?: boolean;
+    poll?: SignInPoll[];
+    storage?: Record<string, string>;
+    authProvider?: NativeAuthProvider;
+    storageScope?: string | null;
+  } = {},
 ) {
   const server = createMockAccountServer();
   const requests: { url: string; headers: Record<string, string> }[] = [];
@@ -30,20 +42,36 @@ function setup(
   let tokenError: AccountNativeError | null = null;
   let token = "mock-test-token";
   const polls = [...(options.poll ?? [{ status: "done" } as SignInPoll])];
+  const authProvider = options.authProvider ?? "clerk";
+  const storageScope =
+    options.storageScope !== undefined
+      ? options.storageScope
+      : authProvider === "supabase"
+        ? "supabase:bycoda:staging:https://api.test:https://auth.test/auth/v1"
+        : null;
   const native = {
     status: vi.fn(async () => ({
       configured: true,
       signedIn,
       apiBaseUrl: "https://api.test",
       environment: "staging" as const,
+      authProvider,
+      storageScope,
     })),
-    signInStart: vi.fn(async () => ({
+    signInStart: vi.fn(async (_provider?: SupabaseOAuthProvider) => ({
       handle: "h1",
       authorizeUrl: "https://login.test/auth",
       expiresIn: 300,
     })),
     signInPoll: vi.fn(async () => polls.shift() ?? ({ status: "pending" } as SignInPoll)),
     signInCancel: vi.fn(async () => undefined),
+    signInPassword: vi.fn(async () => {
+      signedIn = true;
+    }),
+    signInOtpStart: vi.fn(async () => undefined),
+    signInOtpVerify: vi.fn(async () => {
+      signedIn = true;
+    }),
     accessToken: vi.fn(async () => {
       if (tokenError) throw tokenError;
       if (!signedIn) throw new AccountNativeError("signedOut", "Signed out.");
@@ -458,6 +486,175 @@ describe("account controller", () => {
         new AccountApiError(403, "account_deactivated", "This account is deactivated"),
       );
       expect(user(t.controller).status).toBe("deactivated");
+    });
+  });
+
+  describe("opt-in supabase provider", () => {
+    const SB_SCOPE = "supabase:bycoda:staging:https://api.test:https://auth.test/auth/v1";
+
+    it("signs in via email OTP, registers the device, sends X-Bycoda-Device and isolates storage from Clerk", async () => {
+      const clerkCache = JSON.stringify({
+        verifiedAt: 10 * 86_400_000,
+        deviceId: "dev_clerk_kept",
+        context: ACCOUNT_CONTEXT,
+      });
+      const t = setup({
+        authProvider: "supabase",
+        storageScope: SB_SCOPE,
+        storage: {
+          [CACHE_KEY]: clerkCache,
+        },
+      });
+      t.storage.setItem(
+        "bycoda.account.devices.v1",
+        JSON.stringify({ [t.server.state.user.id]: "dev_clerk_kept" }),
+      );
+      await t.controller.start();
+      expect(t.controller.getAuthProvider()).toBe("supabase");
+      expect(t.controller.getState()).toMatchObject({ phase: "signed-out" });
+      // Starting signed out on Supabase must not wipe Clerk's cache.
+      expect(t.storage.data.get(CACHE_KEY)).toBe(clerkCache);
+
+      await t.controller.requestEmailCode("ada@example.com");
+      expect(t.native.signInOtpStart).toHaveBeenCalledWith("ada@example.com");
+
+      await t.controller.verifyEmailCode("ada@example.com", "123456");
+      expect(t.native.signInOtpVerify).toHaveBeenCalledWith("ada@example.com", "123456");
+      expect(t.openExternal).not.toHaveBeenCalled();
+
+      const state = t.controller.getState();
+      expect(state).toMatchObject({ phase: "signed-in", stale: false });
+      if (state.phase !== "signed-in") throw new Error("expected signed in");
+      expect(state.deviceId).toBeTruthy();
+      expect(state.deviceId).not.toBe("dev_clerk_kept");
+      expect(readDeviceId(state.context.user.id, t.storage, SB_SCOPE)).toBe(state.deviceId);
+      expect(readDeviceId(state.context.user.id, t.storage, null)).toBe("dev_clerk_kept");
+      expect(t.storage.data.has(`${CACHE_KEY}:${SB_SCOPE}`)).toBe(true);
+
+      await t.controller.api().listDevices();
+      expect(t.requests.at(-1)!.headers["X-Bycoda-Device"]).toBe(state.deviceId);
+
+      await t.controller.signOut();
+      expect(t.native.signOut).toHaveBeenCalledOnce();
+      expect(t.storage.data.has(`${CACHE_KEY}:${SB_SCOPE}`)).toBe(false);
+      // Clerk cache and local data remain untouched.
+      expect(t.storage.data.get(CACHE_KEY)).toBe(clerkCache);
+      expect(t.storage.data.get(LOCAL_DATA_KEY)).toBe("unsent draft");
+    });
+
+    it("signs in via password and clears the native session if the account API rejects the identity", async () => {
+      const t = setup({ authProvider: "supabase", storageScope: SB_SCOPE });
+      await t.controller.start();
+      // Simulate an unmapped Supabase subject rejected by cloud-api with 401.
+      t.useToken("invalid-token");
+      await t.controller.signInWithPassword("ada@example.com", "fixture-password");
+      expect(t.native.signInPassword).toHaveBeenCalledWith("ada@example.com", "fixture-password");
+      expect(t.native.signOut).toHaveBeenCalledOnce();
+      expect(t.controller.getState()).toMatchObject({
+        phase: "signed-out",
+        notice: "sign-in-failed",
+      });
+    });
+
+    it("signs in via Supabase browser OAuth PKCE (Google, Apple, GitHub), registers device and isolates storage", async () => {
+      const clerkCache = JSON.stringify({
+        verifiedAt: 10 * 86_400_000,
+        deviceId: "dev_clerk_kept",
+        context: ACCOUNT_CONTEXT,
+      });
+      const t = setup({
+        authProvider: "supabase",
+        storageScope: SB_SCOPE,
+        storage: { [CACHE_KEY]: clerkCache },
+      });
+      await t.controller.start();
+      t.native.signInStart.mockImplementationOnce(async (provider) => {
+        t.setSignedIn(true);
+        return {
+          handle: "sb-oauth-1",
+          authorizeUrl: `https://auth.test/auth/v1/authorize?provider=${provider}`,
+          expiresIn: 300,
+        };
+      });
+      await t.controller.signInWithProvider("google");
+      expect(t.native.signInStart).toHaveBeenCalledWith("google");
+      expect(t.openExternal).toHaveBeenCalledWith(
+        "https://auth.test/auth/v1/authorize?provider=google",
+      );
+      const state = t.controller.getState();
+      expect(state).toMatchObject({ phase: "signed-in", stale: false });
+      if (state.phase !== "signed-in") throw new Error("expected signed in");
+      expect(state.deviceId).toBeTruthy();
+      expect(t.storage.data.get(CACHE_KEY)).toBe(clerkCache);
+      expect(t.storage.data.has(`${CACHE_KEY}:${SB_SCOPE}`)).toBe(true);
+      await t.controller.api().listDevices();
+      expect(t.requests.at(-1)!.headers["X-Bycoda-Device"]).toBe(state.deviceId);
+    });
+
+    it("handles Supabase browser OAuth cancel, denial, failure and unmapped-identity 401 cleanup", async () => {
+      const denied = setup({
+        authProvider: "supabase",
+        storageScope: SB_SCOPE,
+        poll: [{ status: "denied" }],
+      });
+      await denied.controller.start();
+      await denied.controller.signInWithProvider("apple");
+      expect(denied.native.signInStart).toHaveBeenCalledWith("apple");
+      expect(denied.controller.getState()).toMatchObject({
+        phase: "signed-out",
+        notice: "declined",
+      });
+
+      const cancelled = setup({ authProvider: "supabase", storageScope: SB_SCOPE, poll: [] });
+      await cancelled.controller.start();
+      const pending = cancelled.controller.signInWithProvider("github");
+      await vi.waitFor(() => expect(cancelled.native.signInPoll).toHaveBeenCalled());
+      await cancelled.controller.cancelSignIn();
+      await pending;
+      expect(cancelled.native.signInCancel).toHaveBeenCalledWith("h1");
+      expect(cancelled.controller.getState()).toMatchObject({ phase: "signed-out", notice: null });
+
+      const unmapped = setup({ authProvider: "supabase", storageScope: SB_SCOPE });
+      await unmapped.controller.start();
+      unmapped.setSignedIn(true);
+      unmapped.useToken("invalid-token");
+      await unmapped.controller.signInWithProvider("google");
+      expect(unmapped.native.signOut).toHaveBeenCalledOnce();
+      expect(unmapped.controller.getState()).toMatchObject({
+        phase: "signed-out",
+        notice: "sign-in-failed",
+      });
+    });
+
+    it("rejects mismatched provider sign-in methods without invoking native flows", async () => {
+      const sb = setup({ authProvider: "supabase", storageScope: SB_SCOPE });
+      await sb.controller.start();
+      await sb.controller.signIn();
+      expect(sb.native.signInStart).not.toHaveBeenCalled();
+      expect(sb.openExternal).not.toHaveBeenCalled();
+      expect(sb.controller.getState()).toMatchObject({
+        phase: "signed-out",
+        notice: "sign-in-failed",
+      });
+
+      const clerk = setup({ authProvider: "clerk" });
+      await clerk.controller.start();
+      await clerk.controller.signInWithProvider("google");
+      expect(clerk.native.signInStart).not.toHaveBeenCalled();
+      expect(clerk.openExternal).not.toHaveBeenCalled();
+      expect(clerk.controller.getState()).toMatchObject({
+        phase: "signed-out",
+        notice: "sign-in-failed",
+      });
+      await expect(clerk.controller.requestEmailCode("ada@example.com")).rejects.toThrow(
+        "not enabled for this build's account provider",
+      );
+      await clerk.controller.signInWithPassword("ada@example.com", "fixture-password");
+      expect(clerk.native.signInPassword).not.toHaveBeenCalled();
+      expect(clerk.controller.getState()).toMatchObject({
+        phase: "signed-out",
+        notice: "sign-in-failed",
+      });
     });
   });
 });

@@ -17,7 +17,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from local_update import UPDATER_FEED, build_env, archive_package, dependency_action, dependency_key, fingerprint, sync_source, queue_install, validate_versions, validate_product_identity, finish_build, host_key, install_job_active, snapshot, bundled_host_key, worker
+from local_update import UPDATER_FEED, build_env, validate_account_build_env, archive_package, dependency_action, dependency_key, fingerprint, sync_source, queue_install, validate_versions, validate_product_identity, finish_build, host_key, install_job_active, snapshot, bundled_host_key, worker
 from local_update_lib import backup, count, safe_child, write_json, read_json, alive, digest, windows_binary_digest, PRODUCT_IDENTITY, package_identity
 import local_install
 from local_install import wait_idle, stop_windows_host, host_install, verify_windows_host_process
@@ -48,6 +48,27 @@ class BuildEnvTests(unittest.TestCase):
                     {'BYCODA_ACCOUNT_API_URL': 1}, ['BYCODA_ACCOUNT_ENV']):
             with self.assertRaises(ValueError):
                 build_env(bad)
+
+    def test_allows_supabase_public_settings_and_validates_mixed_or_missing_auth(self):
+        sb = {
+            'BYCODA_ACCOUNT_AUTH_PROVIDER': 'supabase',
+            'BYCODA_ACCOUNT_API_URL': 'https://api.bycoda.codes',
+            'BYCODA_SUPABASE_URL': 'https://auth.bycoda.codes',
+            'BYCODA_SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_local_01',
+            'VITE_BYCODA_ACCOUNT_PORTAL_URL': 'https://account.bycoda.codes',
+        }
+        self.assertEqual(build_env(sb), dict(sorted(sb.items())))
+        validate_account_build_env({})
+        validate_account_build_env(sb)
+        for bad in (
+            {**sb, 'BYCODA_CLERK_ISSUER': 'https://clerk.bycoda.codes'},
+            {'BYCODA_ACCOUNT_AUTH_PROVIDER': 'supabase', 'BYCODA_SUPABASE_URL': 'https://auth.bycoda.codes'},
+            {**sb, 'BYCODA_SUPABASE_PUBLISHABLE_KEY': 'sb_secret_bad'},
+            {**sb, 'BYCODA_SUPABASE_URL': 'https://auth.bycoda.codes/auth/v1'},
+            {'BYCODA_ACCOUNT_ENV': 'staging'},
+        ):
+            with self.assertRaises(ValueError):
+                validate_account_build_env(bad)
 
 
 class MacSigningTests(unittest.TestCase):

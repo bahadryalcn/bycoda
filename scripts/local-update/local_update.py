@@ -19,6 +19,7 @@ import sys
 import tarfile
 import time
 import tomllib
+import urllib.parse
 import uuid
 
 from local_update_lib import (digest, lock, read_json, run, safe_child,
@@ -53,13 +54,124 @@ def inputs(root):
             and '__pycache__' not in pathlib.PurePosixPath(name).parts and not name.endswith('.pyc')
             and (root / name).is_file()}
 
-BUILD_ENV_KEY = re.compile(r'BYCODA_(?:ACCOUNT|CLERK|STAGING)_[A-Z0-9_]{1,40}')
+BUILD_ENV_KEY = re.compile(r'(?:BYCODA_(?:ACCOUNT|CLERK|SUPABASE|STAGING)_[A-Z0-9_]{1,40}|VITE_BYCODA_ACCOUNT_PORTAL_URL)')
+_LOOPBACK_HOSTS = {'127.0.0.1', 'localhost', '::1', '[::1]'}
+_SUPABASE_KEY_RE = re.compile(r'sb_publishable_[A-Za-z0-9_-]{1,241}')
+_ACCOUNT_ENV_SPECS = (
+    ('production', {
+        'provider': 'BYCODA_ACCOUNT_AUTH_PROVIDER',
+        'api': 'BYCODA_ACCOUNT_API_URL',
+        'clerk_issuer': 'BYCODA_CLERK_ISSUER',
+        'clerk_client': 'BYCODA_CLERK_CLIENT_ID',
+        'supabase_url': 'BYCODA_SUPABASE_URL',
+        'supabase_key': 'BYCODA_SUPABASE_PUBLISHABLE_KEY',
+    }),
+    ('staging', {
+        'provider': 'BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER',
+        'api': 'BYCODA_STAGING_ACCOUNT_API_URL',
+        'clerk_issuer': 'BYCODA_STAGING_CLERK_ISSUER',
+        'clerk_client': 'BYCODA_STAGING_CLERK_CLIENT_ID',
+        'supabase_url': 'BYCODA_STAGING_SUPABASE_URL',
+        'supabase_key': 'BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY',
+    }),
+)
+
+
+def _valid_release_origin(raw, *, bare_path=False):
+    if not raw or '*' in raw:
+        return False
+    parsed = urllib.parse.urlsplit(raw)
+    if parsed.scheme != 'https' or not parsed.hostname or parsed.hostname.lower() in _LOOPBACK_HOSTS:
+        return False
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return False
+    if bare_path and parsed.path not in ('', '/'):
+        return False
+    return True
+
+
+def validate_account_build_env(env):
+    """Fail closed on mixed, missing, or invalid Clerk/Supabase release account variables."""
+    def get(name):
+        value = env.get(name)
+        if not isinstance(value, str):
+            return None
+        value = value.strip()
+        return value or None
+
+    errors = []
+    selector = get('BYCODA_ACCOUNT_ENV')
+    selected = 'production'
+    if selector is not None:
+        if selector not in ('production', 'staging'):
+            errors.append('BYCODA_ACCOUNT_ENV must be "production" or "staging"')
+        else:
+            selected = selector
+
+    portal = get('VITE_BYCODA_ACCOUNT_PORTAL_URL')
+    if portal is not None and not _valid_release_origin(portal, bare_path=True):
+        errors.append('VITE_BYCODA_ACCOUNT_PORTAL_URL must be a bare non-loopback https:// origin')
+
+    configured = {}
+    for env_name, spec in _ACCOUNT_ENV_SPECS:
+        provider = get(spec['provider'])
+        api = get(spec['api'])
+        clerk_issuer = get(spec['clerk_issuer'])
+        clerk_client = get(spec['clerk_client'])
+        sb_url = get(spec['supabase_url'])
+        sb_key = get(spec['supabase_key'])
+        has_clerk = bool(clerk_issuer or clerk_client)
+        has_sb = bool(sb_url or sb_key)
+        if not any((provider, api, has_clerk, has_sb)):
+            configured[env_name] = False
+            continue
+        if provider is not None:
+            if provider == 'clerk' and has_sb:
+                errors.append(f'{env_name}: mixed clerk provider and Supabase variables')
+            elif provider == 'supabase' and has_clerk:
+                errors.append(f'{env_name}: mixed supabase provider and Clerk variables')
+            elif provider not in ('clerk', 'supabase'):
+                errors.append(f'{env_name}: unsupported {spec["provider"]}')
+                configured[env_name] = False
+                continue
+            effective = provider
+        elif has_clerk and has_sb:
+            errors.append(f'{env_name}: mixed Clerk and Supabase variables')
+            configured[env_name] = False
+            continue
+        else:
+            effective = 'supabase' if has_sb else 'clerk'
+
+        before = len(errors)
+        if effective == 'clerk':
+            if not api or not _valid_release_origin(api):
+                errors.append(f'{env_name}: missing or invalid {spec["api"]}')
+            if not clerk_issuer or not _valid_release_origin(clerk_issuer):
+                errors.append(f'{env_name}: missing or invalid {spec["clerk_issuer"]}')
+            if not clerk_client or len(clerk_client) > 200 or not all(0x21 <= ord(c) <= 0x7E for c in clerk_client):
+                errors.append(f'{env_name}: missing or invalid {spec["clerk_client"]}')
+        else:
+            if not api or not _valid_release_origin(api, bare_path=True):
+                errors.append(f'{env_name}: missing or invalid {spec["api"]}')
+            if not sb_url or not _valid_release_origin(sb_url, bare_path=True):
+                errors.append(f'{env_name}: missing or invalid {spec["supabase_url"]}')
+            if not sb_key or not _SUPABASE_KEY_RE.fullmatch(sb_key):
+                errors.append(f'{env_name}: missing or invalid {spec["supabase_key"]}')
+        configured[env_name] = len(errors) == before
+
+    if selector is not None and not configured.get(selected):
+        errors.append(f'BYCODA_ACCOUNT_ENV selects "{selected}", but its account auth settings are missing')
+    if portal is not None and not configured.get(selected):
+        errors.append(f'VITE_BYCODA_ACCOUNT_PORTAL_URL is set without {selected} account auth settings')
+    if errors:
+        raise ValueError('Invalid account build settings: ' + '; '.join(errors))
 
 
 def build_env(values):
-    """Public account build settings (`BYCODA_ACCOUNT_*`, `BYCODA_CLERK_*`, `BYCODA_STAGING_*`)
-    from the config's `buildEnv`. Anything else, or a value with whitespace, is refused so
-    no secret or shell text can ride along to a worker."""
+    """Public account build settings (`BYCODA_ACCOUNT_*`, `BYCODA_CLERK_*`, `BYCODA_SUPABASE_*`,
+    `BYCODA_STAGING_*`, `VITE_BYCODA_ACCOUNT_PORTAL_URL`) from the config's `buildEnv`. Anything
+    else, or a value with whitespace, is refused so no secret or shell text can ride along to a
+    worker."""
     if values in (None, {}):
         return {}
     if not isinstance(values, dict):
@@ -684,6 +796,8 @@ def worker(request):
         env['PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN'] = 'false'
         # Account endpoints compiled in with `option_env!`; without them the app is guest-only.
         env.update(build_env(request.get('buildEnv')))
+        if 'app' in components:
+            validate_account_build_env(env)
         # Exact version is checked below. The pnpm self-management shim must not
         # rewrite lockfile metadata after the source and identity were frozen.
         env['pnpm_config_pm_on_fail'] = 'ignore'

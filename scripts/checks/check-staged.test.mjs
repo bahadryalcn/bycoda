@@ -165,3 +165,88 @@ test("checks staged Rust formatting with rustfmt and locales when locale inputs 
     /Staged locales check failed/,
   );
 });
+
+test("checks staged account-contracts against present sibling copies and allows absent ones", (t) => {
+  const parent = mkdtempSync(join(tmpdir(), "bycoda-staged-contracts-"));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const root = join(parent, "monocode");
+  const cloudRoot = join(parent, "bycoda-cloud");
+  mkdirSync(join(root, "packages/account-contracts/src"), { recursive: true });
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: root,
+      windowsHide: true,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  git("init", "-q");
+  const pkg = JSON.stringify(
+    {
+      name: "@bycoda/account-contracts",
+      version: "0.1.0",
+      private: true,
+      type: "module",
+      dependencies: { zod: "4.6.7" },
+    },
+    null,
+    2,
+  );
+  writeFileSync(join(root, "packages/account-contracts/package.json"), `${pkg}\n`);
+  writeFileSync(
+    join(root, "packages/account-contracts/src/index.ts"),
+    'export * from "./version.ts";\n',
+  );
+  writeFileSync(
+    join(root, "packages/account-contracts/src/version.ts"),
+    'export const CONTRACT_VERSION = "0.12.0";\n',
+  );
+  writeFileSync(join(root, "packages/account-contracts/src/extra.ts"), "export const x = 1;\n");
+  writeFileSync(join(root, "unrelated.ts"), "export const ok = true;\n");
+  git("add", ".");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "base");
+
+  // Absent siblings (public CI): staged canonical change passes.
+  writeFileSync(
+    join(root, "packages/account-contracts/src/index.ts"),
+    'export * from "./version.ts";\nexport const added = 1;\n',
+  );
+  git("add", "packages/account-contracts/src/index.ts");
+  const passTool = (name, _args, input) => ({
+    status: 0,
+    stdout: name === "oxfmt" ? input : "",
+    stderr: "",
+  });
+  assert.equal(checkStaged({ root, runTool: passTool }).success, true);
+
+  // Present stale bycoda-cloud sibling: fails with update instruction without mutating index.
+  mkdirSync(join(cloudRoot, "packages/account-contracts/src"), { recursive: true });
+  writeFileSync(join(cloudRoot, "package.json"), '{"name":"bycoda-cloud","private":true}\n');
+  writeFileSync(join(cloudRoot, "packages/account-contracts/package.json"), `${pkg}\n`);
+  writeFileSync(
+    join(cloudRoot, "packages/account-contracts/src/index.ts"),
+    'export * from "./version.ts";\n',
+  );
+  writeFileSync(
+    join(cloudRoot, "packages/account-contracts/src/version.ts"),
+    'export const CONTRACT_VERSION = "0.12.0";\n',
+  );
+  writeFileSync(
+    join(cloudRoot, "packages/account-contracts/src/extra.ts"),
+    "export const x = 1;\n",
+  );
+  assert.throws(
+    () => checkStaged({ root, runTool: passTool }),
+    /Account contracts drift detected[\s\S]*Run: node \.\.\/bycoda-cloud\/scripts\/sync-contracts\.mjs/,
+  );
+
+  // Unrelated staged file does not fail even when sibling copy is stale.
+  git("reset", "-q", "HEAD", "--", "packages/account-contracts/src/index.ts");
+  writeFileSync(join(root, "unrelated.ts"), "export const ok = false;\n");
+  git("add", "unrelated.ts");
+  assert.equal(checkStaged({ root, runTool: passTool }).success, true);
+
+  // Staged deletion of a canonical contract file still triggers the drift guard.
+  git("reset", "-q", "HEAD", "--", "unrelated.ts");
+  git("rm", "-q", "packages/account-contracts/src/extra.ts");
+  assert.throws(() => checkStaged({ root, runTool: passTool }), /extra {5}src\/extra\.ts/);
+});

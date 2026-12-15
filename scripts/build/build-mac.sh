@@ -9,6 +9,7 @@ export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 # Dependencies are prepared separately; local installs use update-local.sh.
+node scripts/release/account-build-auth.mjs
 
 # Host packages first: each app bundles its own architecture's archive, and
 # remote (SSH) projects download them for the app's own version.

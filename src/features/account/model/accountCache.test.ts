@@ -63,4 +63,45 @@ describe("account cache", () => {
       writeAccountCache({ context: ACCOUNT_CONTEXT, deviceId: null, verifiedAt: 0 }, null),
     ).not.toThrow();
   });
+
+  it("isolates cache and device ids across provider and environment scopes", () => {
+    const storage = memoryStorage();
+    const clerkScope = null;
+    const supabaseStaging =
+      "supabase:bycoda:staging:https://api.stage.test:https://auth.stage.test/auth/v1";
+    const supabaseProd =
+      "supabase:bycoda:production:https://api.prod.test:https://auth.prod.test/auth/v1";
+
+    writeAccountCache(
+      { context: ACCOUNT_CONTEXT, deviceId: "dev_clerk", verifiedAt: 100 },
+      storage,
+      clerkScope,
+    );
+    writeAccountCache(
+      { context: ACCOUNT_CONTEXT, deviceId: "dev_stage", verifiedAt: 200 },
+      storage,
+      supabaseStaging,
+    );
+    writeAccountCache(
+      { context: ACCOUNT_CONTEXT, deviceId: "dev_prod", verifiedAt: 300 },
+      storage,
+      supabaseProd,
+    );
+    writeDeviceId("usr_1", "dev_clerk", storage, clerkScope);
+    writeDeviceId("usr_1", "dev_stage", storage, supabaseStaging);
+    writeDeviceId("usr_1", "dev_prod", storage, supabaseProd);
+
+    expect(readAccountCache(500, storage, clerkScope)?.deviceId).toBe("dev_clerk");
+    expect(readAccountCache(500, storage, supabaseStaging)?.deviceId).toBe("dev_stage");
+    expect(readAccountCache(500, storage, supabaseProd)?.deviceId).toBe("dev_prod");
+    expect(readDeviceId("usr_1", storage, clerkScope)).toBe("dev_clerk");
+    expect(readDeviceId("usr_1", storage, supabaseStaging)).toBe("dev_stage");
+    expect(readDeviceId("usr_1", storage, supabaseProd)).toBe("dev_prod");
+
+    // Clearing the Supabase staging cache leaves Clerk and Supabase production intact.
+    clearAccountCache(storage, supabaseStaging);
+    expect(readAccountCache(500, storage, supabaseStaging)).toBeNull();
+    expect(readAccountCache(500, storage, clerkScope)?.deviceId).toBe("dev_clerk");
+    expect(readAccountCache(500, storage, supabaseProd)?.deviceId).toBe("dev_prod");
+  });
 });

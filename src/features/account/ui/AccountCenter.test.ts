@@ -12,7 +12,13 @@ import { AccountScreen } from "./AccountScreen";
 
 const mocks = vi.hoisted(() => ({
   state: { phase: "signed-out", notice: null, message: null } as unknown,
+  authProvider: "clerk" as "clerk" | "supabase",
   openExternal: vi.fn(async (_url: string) => undefined),
+  signInWithProvider: vi.fn(async (_provider: "google" | "apple" | "github") => undefined),
+  cancelSignIn: vi.fn(async () => undefined),
+  requestEmailCode: vi.fn(async (_email: string) => undefined),
+  verifyEmailCode: vi.fn(async (_email: string, _code: string) => undefined),
+  signInWithPassword: vi.fn(async (_email: string, _password: string) => undefined),
   deactivate: vi.fn(async (_reason?: string) => undefined),
   reactivate: vi.fn(async () => undefined),
   scheduleDeletion: vi.fn(async (_reason?: string) => undefined),
@@ -49,10 +55,16 @@ vi.mock("./AccountData", () => ({
 }));
 vi.mock("../hooks/useAccount", () => ({
   useAccountState: () => mocks.state,
+  useAccountAuthProvider: () => mocks.authProvider,
   useAccount: () => ({
     state: mocks.state,
+    authProvider: mocks.authProvider,
     signIn: vi.fn(async () => undefined),
-    cancelSignIn: vi.fn(async () => undefined),
+    signInWithProvider: mocks.signInWithProvider,
+    cancelSignIn: mocks.cancelSignIn,
+    requestEmailCode: mocks.requestEmailCode,
+    verifyEmailCode: mocks.verifyEmailCode,
+    signInWithPassword: mocks.signInWithPassword,
     signOut: vi.fn(async () => undefined),
     deactivate: mocks.deactivate,
     reactivate: mocks.reactivate,
@@ -101,6 +113,7 @@ async function click(element: Element | undefined) {
 }
 
 beforeEach(() => {
+  mocks.authProvider = "clerk";
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -140,6 +153,71 @@ describe("account center", () => {
     expect(tabs()).toEqual([]);
     expect(button("Sign in with browser")).toBeTruthy();
     expect(container.textContent).toContain("works fully on this computer");
+  });
+
+  it("renders email code and password sign-in flows when opted into Supabase", async () => {
+    mocks.authProvider = "supabase";
+    mocks.state = { phase: "signed-out", notice: null, message: null };
+    await render(AccountScreen);
+    expect(button("Sign in with browser")).toBeUndefined();
+
+    const setValue = async (input: HTMLInputElement, value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      await act(async () => {
+        setter.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+
+    const emailInput = container.querySelector('input[type="email"]') as HTMLInputElement;
+    expect(emailInput).toBeTruthy();
+    await setValue(emailInput, "ada@example.com");
+    await click(button("Send"));
+    expect(mocks.requestEmailCode).toHaveBeenCalledWith("ada@example.com");
+    expect(container.textContent).toContain("Sent to ada@example.com");
+
+    const codeInput = container.querySelector(
+      'input[autocomplete="one-time-code"]',
+    ) as HTMLInputElement;
+    expect(codeInput).toBeTruthy();
+    await setValue(codeInput, "123456");
+    await click(button("Verify"));
+    expect(mocks.verifyEmailCode).toHaveBeenCalledWith("ada@example.com", "123456");
+
+    // Switch to Password mode and sign in.
+    await click(button("Password"));
+    const passwordEmail = container.querySelector('input[type="email"]') as HTMLInputElement;
+    const passwordInput = container.querySelector('input[type="password"]') as HTMLInputElement;
+    await setValue(passwordEmail, "ada@example.com");
+    await setValue(passwordInput, "fixture-password");
+    await click(button("Sign in"));
+    expect(mocks.signInWithPassword).toHaveBeenCalledWith("ada@example.com", "fixture-password");
+
+    // Browser OAuth buttons (Google, Apple, GitHub) invoke provider-scoped PKCE sign-in.
+    await click(button("Google"));
+    await click(button("Apple"));
+    await click(button("GitHub"));
+    expect(mocks.signInWithProvider.mock.calls).toEqual([["google"], ["apple"], ["github"]]);
+  });
+
+  it("shows browser wait copy and cancellation while Supabase browser OAuth is active", async () => {
+    mocks.authProvider = "supabase";
+    mocks.state = { phase: "signed-out", notice: null, message: null };
+    let resolveSignIn: (() => void) | undefined;
+    mocks.signInWithProvider.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          resolveSignIn = () => resolve(undefined);
+        }),
+    );
+    await render(AccountScreen);
+    await click(button("Google"));
+    mocks.state = { phase: "signing-in" };
+    await render(AccountScreen);
+    expect(container.textContent).toContain("Complete sign-in in your browser");
+    await click(button("Stop"));
+    expect(mocks.cancelSignIn).toHaveBeenCalledOnce();
+    resolveSignIn?.();
   });
 
   it("explains a rejected sign-in configuration and a browser cancel", async () => {

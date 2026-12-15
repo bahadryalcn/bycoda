@@ -143,8 +143,10 @@ describe("AgentTranscript collapsed work", () => {
   it("shows a stopped turn as stopped by the user", () => {
     const markup = render([
       { id: "stopped", role: "user", text: "Do this", turnOutcome: "stopped" },
+      { id: "reasoning", role: "reasoning", text: "Thinking…", streaming: false },
     ]);
     expect(markup).toContain(">Stopped by you</p>");
+    expect(markup).not.toContain("Thinking…");
   });
 
   it("keeps the completed time beside actions when a turn has no BTW control", () => {

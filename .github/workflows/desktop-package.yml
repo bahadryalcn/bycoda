@@ -111,8 +111,27 @@ jobs:
           node-version: "26.13.1"
       - name: Prepare exact source before compiling shared outputs
         run: node temp/release-tools/scripts/release/prepare-candidate.mjs temp/test-results/release-candidate/candidate.json
+      - name: Validate desktop account build auth settings
+        env:
+          BYCODA_ACCOUNT_ENV: ${{ vars.BYCODA_ACCOUNT_ENV }}
+          BYCODA_ACCOUNT_AUTH_PROVIDER: ${{ vars.BYCODA_ACCOUNT_AUTH_PROVIDER }}
+          BYCODA_CLERK_ISSUER: ${{ vars.BYCODA_CLERK_ISSUER }}
+          BYCODA_CLERK_CLIENT_ID: ${{ vars.BYCODA_CLERK_CLIENT_ID }}
+          BYCODA_SUPABASE_URL: ${{ vars.BYCODA_SUPABASE_URL }}
+          BYCODA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.BYCODA_SUPABASE_PUBLISHABLE_KEY }}
+          BYCODA_ACCOUNT_API_URL: ${{ vars.BYCODA_ACCOUNT_API_URL }}
+          BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER: ${{ vars.BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER }}
+          BYCODA_STAGING_CLERK_ISSUER: ${{ vars.BYCODA_STAGING_CLERK_ISSUER }}
+          BYCODA_STAGING_CLERK_CLIENT_ID: ${{ vars.BYCODA_STAGING_CLERK_CLIENT_ID }}
+          BYCODA_STAGING_SUPABASE_URL: ${{ vars.BYCODA_STAGING_SUPABASE_URL }}
+          BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ vars.BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          BYCODA_STAGING_ACCOUNT_API_URL: ${{ vars.BYCODA_STAGING_ACCOUNT_API_URL }}
+          VITE_BYCODA_ACCOUNT_PORTAL_URL: ${{ vars.VITE_BYCODA_ACCOUNT_PORTAL_URL }}
+        run: node temp/release-tools/scripts/release/account-build-auth.mjs --github-summary
       - name: Compile portable web and Host once
         shell: bash
+        env:
+          VITE_BYCODA_ACCOUNT_PORTAL_URL: ${{ vars.VITE_BYCODA_ACCOUNT_PORTAL_URL }}
         run: |
           started=$SECONDS
           pnpm run build
@@ -426,6 +445,23 @@ jobs:
         id: native-start
         shell: bash
         run: echo "epoch=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Validate desktop account build auth settings
+        env:
+          BYCODA_ACCOUNT_ENV: ${{ vars.BYCODA_ACCOUNT_ENV }}
+          BYCODA_ACCOUNT_AUTH_PROVIDER: ${{ vars.BYCODA_ACCOUNT_AUTH_PROVIDER }}
+          BYCODA_CLERK_ISSUER: ${{ vars.BYCODA_CLERK_ISSUER }}
+          BYCODA_CLERK_CLIENT_ID: ${{ vars.BYCODA_CLERK_CLIENT_ID }}
+          BYCODA_SUPABASE_URL: ${{ vars.BYCODA_SUPABASE_URL }}
+          BYCODA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.BYCODA_SUPABASE_PUBLISHABLE_KEY }}
+          BYCODA_ACCOUNT_API_URL: ${{ vars.BYCODA_ACCOUNT_API_URL }}
+          BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER: ${{ vars.BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER }}
+          BYCODA_STAGING_CLERK_ISSUER: ${{ vars.BYCODA_STAGING_CLERK_ISSUER }}
+          BYCODA_STAGING_CLERK_CLIENT_ID: ${{ vars.BYCODA_STAGING_CLERK_CLIENT_ID }}
+          BYCODA_STAGING_SUPABASE_URL: ${{ vars.BYCODA_STAGING_SUPABASE_URL }}
+          BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ vars.BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          BYCODA_STAGING_ACCOUNT_API_URL: ${{ vars.BYCODA_STAGING_ACCOUNT_API_URL }}
+          VITE_BYCODA_ACCOUNT_PORTAL_URL: ${{ vars.VITE_BYCODA_ACCOUNT_PORTAL_URL }}
+        run: node temp/release-tools/scripts/release/account-build-auth.mjs --github-summary
       - name: Build signed updater package
         if: inputs.channel == 'stable' || inputs.channel == 'preview'
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
@@ -438,11 +474,17 @@ jobs:
           BYCODA_SLACK_CLIENT_ID: ${{ secrets.BYCODA_SLACK_CLIENT_ID }}
           BYCODA_MICROSOFT_CLIENT_ID: ${{ secrets.BYCODA_MICROSOFT_CLIENT_ID }}
           BYCODA_ACCOUNT_ENV: ${{ vars.BYCODA_ACCOUNT_ENV }}
+          BYCODA_ACCOUNT_AUTH_PROVIDER: ${{ vars.BYCODA_ACCOUNT_AUTH_PROVIDER }}
           BYCODA_CLERK_ISSUER: ${{ vars.BYCODA_CLERK_ISSUER }}
           BYCODA_CLERK_CLIENT_ID: ${{ vars.BYCODA_CLERK_CLIENT_ID }}
+          BYCODA_SUPABASE_URL: ${{ vars.BYCODA_SUPABASE_URL }}
+          BYCODA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.BYCODA_SUPABASE_PUBLISHABLE_KEY }}
           BYCODA_ACCOUNT_API_URL: ${{ vars.BYCODA_ACCOUNT_API_URL }}
+          BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER: ${{ vars.BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER }}
           BYCODA_STAGING_CLERK_ISSUER: ${{ vars.BYCODA_STAGING_CLERK_ISSUER }}
           BYCODA_STAGING_CLERK_CLIENT_ID: ${{ vars.BYCODA_STAGING_CLERK_CLIENT_ID }}
+          BYCODA_STAGING_SUPABASE_URL: ${{ vars.BYCODA_STAGING_SUPABASE_URL }}
+          BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ vars.BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY }}
           BYCODA_STAGING_ACCOUNT_API_URL: ${{ vars.BYCODA_STAGING_ACCOUNT_API_URL }}
           VITE_BYCODA_ACCOUNT_PORTAL_URL: ${{ vars.VITE_BYCODA_ACCOUNT_PORTAL_URL }}
         with:
@@ -455,11 +497,17 @@ jobs:
           BYCODA_SLACK_CLIENT_ID: ${{ secrets.BYCODA_SLACK_CLIENT_ID }}
           BYCODA_MICROSOFT_CLIENT_ID: ${{ secrets.BYCODA_MICROSOFT_CLIENT_ID }}
           BYCODA_ACCOUNT_ENV: ${{ vars.BYCODA_ACCOUNT_ENV }}
+          BYCODA_ACCOUNT_AUTH_PROVIDER: ${{ vars.BYCODA_ACCOUNT_AUTH_PROVIDER }}
           BYCODA_CLERK_ISSUER: ${{ vars.BYCODA_CLERK_ISSUER }}
           BYCODA_CLERK_CLIENT_ID: ${{ vars.BYCODA_CLERK_CLIENT_ID }}
+          BYCODA_SUPABASE_URL: ${{ vars.BYCODA_SUPABASE_URL }}
+          BYCODA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.BYCODA_SUPABASE_PUBLISHABLE_KEY }}
           BYCODA_ACCOUNT_API_URL: ${{ vars.BYCODA_ACCOUNT_API_URL }}
+          BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER: ${{ vars.BYCODA_STAGING_ACCOUNT_AUTH_PROVIDER }}
           BYCODA_STAGING_CLERK_ISSUER: ${{ vars.BYCODA_STAGING_CLERK_ISSUER }}
           BYCODA_STAGING_CLERK_CLIENT_ID: ${{ vars.BYCODA_STAGING_CLERK_CLIENT_ID }}
+          BYCODA_STAGING_SUPABASE_URL: ${{ vars.BYCODA_STAGING_SUPABASE_URL }}
+          BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ vars.BYCODA_STAGING_SUPABASE_PUBLISHABLE_KEY }}
           BYCODA_STAGING_ACCOUNT_API_URL: ${{ vars.BYCODA_STAGING_ACCOUNT_API_URL }}
           VITE_BYCODA_ACCOUNT_PORTAL_URL: ${{ vars.VITE_BYCODA_ACCOUNT_PORTAL_URL }}
         run: pnpm exec tauri build ${{ matrix.args }} --config temp/release-channel.json

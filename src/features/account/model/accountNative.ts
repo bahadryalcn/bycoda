@@ -20,12 +20,24 @@ export class AccountNativeError extends Error {
   }
 }
 
+export type NativeAuthProvider = "clerk" | "supabase";
+export type SupabaseOAuthProvider = "google" | "apple" | "github";
+export const SUPABASE_OAUTH_PROVIDERS: readonly SupabaseOAuthProvider[] = [
+  "google",
+  "apple",
+  "github",
+];
+
 export type NativeAccountStatus = {
-  /** False when this build has no OAuth client; sign-in is hidden. */
+  /** False when this build has no auth provider configured; sign-in is hidden. */
   configured: boolean;
   signedIn: boolean;
   apiBaseUrl: string | null;
   environment: "production" | "staging" | null;
+  /** Configured auth provider; omitted in legacy mocks and treated as `"clerk"`. */
+  authProvider?: NativeAuthProvider | null;
+  /** Non-secret scope for isolating local cache and device ids; null for legacy Clerk default. */
+  storageScope?: string | null;
 };
 
 export type SignInStart = { handle: string; authorizeUrl: string; expiresIn: number };
@@ -46,9 +58,12 @@ export type NativeDeviceInfo = {
 /** The native commands the controller needs; tests and mock mode replace them. */
 export type AccountNative = {
   status(): Promise<NativeAccountStatus>;
-  signInStart(): Promise<SignInStart>;
+  signInStart(provider?: SupabaseOAuthProvider): Promise<SignInStart>;
   signInPoll(handle: string): Promise<SignInPoll>;
   signInCancel(handle: string): Promise<void>;
+  signInPassword?(email: string, password: string): Promise<void>;
+  signInOtpStart?(email: string): Promise<void>;
+  signInOtpVerify?(email: string, code: string): Promise<void>;
   accessToken(): Promise<NativeAccessToken>;
   signOut(): Promise<void>;
   deviceInfo(): Promise<NativeDeviceInfo>;
@@ -86,9 +101,12 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
 
 export const tauriAccountNative: AccountNative = {
   status: () => call("account_status"),
-  signInStart: () => call("account_sign_in_start"),
+  signInStart: (provider) => call("account_sign_in_start", provider ? { provider } : undefined),
   signInPoll: (handle) => call("account_sign_in_poll", { handle }),
   signInCancel: (handle) => call("account_sign_in_cancel", { handle }),
+  signInPassword: (email, password) => call("account_sign_in_password", { email, password }),
+  signInOtpStart: (email) => call("account_sign_in_otp_start", { email }),
+  signInOtpVerify: (email, code) => call("account_sign_in_otp_verify", { email, code }),
   accessToken: () => call("account_access_token"),
   signOut: () => call("account_sign_out"),
   deviceInfo: () => call("account_device_info"),

@@ -1,13 +1,21 @@
 import { AccountApiError, type AccountClient } from "@bycoda/account-contracts";
 import {
   clearAccountCache,
+  clearDeviceId,
   readAccountCache,
   readDeviceId,
   writeAccountCache,
   writeDeviceId,
 } from "./accountCache";
 import { createAccountApi } from "./accountClient";
-import { AccountNativeError, toNativeError, type AccountNative } from "./accountNative";
+import {
+  AccountNativeError,
+  SUPABASE_OAUTH_PROVIDERS,
+  toNativeError,
+  type AccountNative,
+  type NativeAuthProvider,
+  type SupabaseOAuthProvider,
+} from "./accountNative";
 import {
   INITIAL_ACCOUNT_STATE,
   accountReducer,
@@ -52,6 +60,8 @@ export function createAccountController(deps: AccountControllerDeps) {
   const storage = deps.storage;
   const listeners = new Set<() => void>();
   let state: AccountState = INITIAL_ACCOUNT_STATE;
+  let authProvider: NativeAuthProvider = "clerk";
+  let storageScope: string | null = null;
   let baseUrl: string | null = null;
   let deviceId: string | null = null;
   let api: AccountClient | null = null;
@@ -99,7 +109,7 @@ export function createAccountController(deps: AccountControllerDeps) {
     sessionEpoch += 1;
     unverifiedSession = false;
     deviceId = null;
-    clearAccountCache(storage);
+    clearAccountCache(storage, storageScope);
     dispatch({ type: "session-ended", reason });
   }
 
@@ -134,7 +144,7 @@ export function createAccountController(deps: AccountControllerDeps) {
       if (epoch !== sessionEpoch) return false; // -- the session ended meanwhile; write nothing.
       if (context.user.status === "deactivated") {
         const verifiedAt = now();
-        writeAccountCache({ context, deviceId: null, verifiedAt }, storage);
+        writeAccountCache({ context, deviceId: null, verifiedAt }, storage, storageScope);
         dispatch({ type: "verified", context, deviceId: null, now: verifiedAt });
         return true;
       }
@@ -151,20 +161,23 @@ export function createAccountController(deps: AccountControllerDeps) {
     fresh: boolean,
     epoch: number,
   ): Promise<string | null> {
-    const known = readDeviceId(userId, storage);
+    const isSupabase = authProvider === "supabase";
+    // Each Supabase device row is bound to one session; a fresh sign-in never replays a prior session's id.
+    const known = isSupabase && fresh ? null : readDeviceId(userId, storage, storageScope);
     const info = await deps.native.deviceInfo();
-    if (epoch !== sessionEpoch) return known;
+    if (epoch !== sessionEpoch) return isSupabase ? null : known;
     const attempt = (id: string | null) =>
       client().registerDevice({ body: buildDeviceRegistration(info, id) });
     const remember = (id: string): string => {
-      if (epoch === sessionEpoch) writeDeviceId(userId, id, storage);
+      if (epoch === sessionEpoch) writeDeviceId(userId, id, storage, storageScope);
       return id;
     };
     try {
       return remember((await attempt(known)).id);
     } catch (error) {
-      // After a fresh sign-in a revoked id is simply replaced by a new device.
+      // After a fresh Clerk sign-in a revoked id is simply replaced by a new device.
       if (
+        !isSupabase &&
         epoch === sessionEpoch &&
         fresh &&
         known &&
@@ -192,34 +205,195 @@ export function createAccountController(deps: AccountControllerDeps) {
   }
 
   async function verifyUnder(epoch: number, fresh: boolean): Promise<void> {
-    const context = await client().getMe();
+    const isSupabase = authProvider === "supabase";
+    if (isSupabase && fresh) deviceId = null;
+    let context: Awaited<ReturnType<AccountClient["getMe"]>>;
+    try {
+      context = await client().getMe();
+    } catch (error) {
+      if (epoch !== sessionEpoch) return;
+      if (
+        isSupabase &&
+        error instanceof AccountApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        const previousUserId = state.phase === "signed-in" ? state.context.user.id : null;
+        if (error.code === "device_revoked") {
+          deviceId = null;
+          if (previousUserId) clearDeviceId(previousUserId, storage, storageScope);
+          throw error;
+        }
+        if (error.code !== "account_deactivated") {
+          deviceId = null;
+          if (previousUserId) clearDeviceId(previousUserId, storage, storageScope);
+          if (!fresh && state.phase === "signed-in") {
+            await endSession("session-ended");
+            return;
+          }
+        }
+      }
+      throw error;
+    }
     if (epoch !== sessionEpoch) return;
-    deviceId = readDeviceId(context.user.id, storage);
+    if (!isSupabase) {
+      deviceId = readDeviceId(context.user.id, storage, storageScope);
+    }
     // A deactivated account has no live device; it registers a new one when it is reactivated.
     if (context.user.status === "deactivated") {
       deviceId = null;
+      if (isSupabase) clearDeviceId(context.user.id, storage, storageScope);
       const verifiedAt = now();
-      writeAccountCache({ context, deviceId, verifiedAt }, storage);
+      writeAccountCache({ context, deviceId, verifiedAt }, storage, storageScope);
       dispatch({ type: "verified", context, deviceId, now: verifiedAt });
       return;
     }
-    let registered: string | null = deviceId;
+    if (isSupabase && fresh) {
+      clearDeviceId(context.user.id, storage, storageScope);
+    }
+    let registered: string | null = isSupabase ? null : deviceId;
     try {
       registered = await registerDevice(context.user.id, fresh, epoch);
     } catch (error) {
       if (epoch !== sessionEpoch) return;
+      if (isSupabase) {
+        deviceId = null;
+        if (
+          error instanceof AccountApiError &&
+          (error.status === 401 || error.status === 403 || error.status === 409)
+        ) {
+          clearDeviceId(context.user.id, storage, storageScope);
+        }
+      }
       if (error instanceof AccountApiError && error.code === "device_revoked") throw error;
+      if (isSupabase && error instanceof AccountApiError && error.status === 401) {
+        if (!fresh && state.phase === "signed-in") {
+          await endSession("session-ended");
+          return;
+        }
+        throw error;
+      }
       // Registration is retried at the next start; the account view itself is verified.
     }
     if (epoch !== sessionEpoch) return;
     deviceId = registered;
     const verifiedAt = now();
-    writeAccountCache({ context, deviceId, verifiedAt }, storage);
+    writeAccountCache({ context, deviceId, verifiedAt }, storage, storageScope);
     dispatch({ type: "verified", context, deviceId, now: verifiedAt });
+  }
+
+  const WRONG_PROVIDER_MESSAGE =
+    "This sign-in method is not enabled for this build's account provider.";
+
+  async function finishDirectSignIn(authenticate: () => Promise<void>): Promise<void> {
+    if (state.phase !== "signed-out") return;
+    if (authProvider !== "supabase") {
+      dispatch({ type: "sign-in-requested" });
+      dispatch({ type: "sign-in-failed", message: WRONG_PROVIDER_MESSAGE });
+      return;
+    }
+    unverifiedSession = false;
+    dispatch({ type: "sign-in-requested" });
+    const flow = { handle: null as string | null, cancelled: false };
+    activeSignIn = flow;
+    let authenticated = false;
+    try {
+      await authenticate();
+      authenticated = true;
+      if (flow.cancelled) {
+        await deps.native.signOut().catch(() => undefined);
+        return;
+      }
+      baseUrl ??= (await deps.native.status()).apiBaseUrl;
+      if (flow.cancelled) return;
+      await verify(true);
+    } catch (error) {
+      if (
+        authenticated &&
+        error instanceof AccountApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        await deps.native.signOut().catch(() => undefined);
+      }
+      if (flow.cancelled) return;
+      const native = toNativeError(error);
+      dispatch({
+        type: "sign-in-failed",
+        message: error instanceof AccountApiError ? error.message : native.message,
+      });
+    } finally {
+      if (activeSignIn === flow) activeSignIn = null;
+    }
+  }
+
+  async function runBrowserSignIn(
+    start: () => Promise<{ handle: string; authorizeUrl: string }>,
+    cleanupOnReject: boolean,
+  ): Promise<void> {
+    unverifiedSession = false;
+    dispatch({ type: "sign-in-requested" });
+    const flow = { handle: null as string | null, cancelled: false };
+    activeSignIn = flow;
+    let authenticated = false;
+    try {
+      const started = await start();
+      flow.handle = started.handle;
+      if (flow.cancelled) {
+        await deps.native.signInCancel(started.handle);
+        return;
+      }
+      await deps.openExternal(started.authorizeUrl);
+      for (;;) {
+        await sleep(pollMs);
+        if (flow.cancelled) return;
+        const poll = await deps.native.signInPoll(started.handle);
+        if (poll.status === "pending") continue;
+        if (poll.status === "done") {
+          flow.handle = null;
+          authenticated = true;
+          break;
+        }
+        if (poll.status === "denied") dispatch({ type: "sign-in-declined" });
+        else if (poll.status === "cancelled") dispatch({ type: "sign-in-cancelled" });
+        else dispatch({ type: "sign-in-failed", message: poll.error?.message ?? null });
+        return;
+      }
+      // A cancel that arrived while the last poll was in flight must not register a device.
+      if (flow.cancelled) {
+        if (cleanupOnReject) await deps.native.signOut().catch(() => undefined);
+        return;
+      }
+      baseUrl ??= (await deps.native.status()).apiBaseUrl;
+      if (flow.cancelled) {
+        if (cleanupOnReject) await deps.native.signOut().catch(() => undefined);
+        return;
+      }
+      await verify(true);
+    } catch (error) {
+      if (flow.handle && !flow.cancelled) {
+        await deps.native.signInCancel(flow.handle).catch(() => undefined); // -- keep the original sign-in error.
+      }
+      if (
+        cleanupOnReject &&
+        authenticated &&
+        error instanceof AccountApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        await deps.native.signOut().catch(() => undefined);
+      }
+      if (flow.cancelled) return;
+      const native = toNativeError(error);
+      dispatch({
+        type: "sign-in-failed",
+        message: error instanceof AccountApiError ? error.message : native.message,
+      });
+    } finally {
+      if (activeSignIn === flow) activeSignIn = null;
+    }
   }
 
   return {
     getState: (): AccountState => state,
+    getAuthProvider: (): NativeAuthProvider => authProvider,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -236,13 +410,15 @@ export function createAccountController(deps: AccountControllerDeps) {
           dispatch({ type: "unavailable" });
           return;
         }
+        authProvider = status.authProvider ?? "clerk";
+        storageScope = status.storageScope ?? null;
         baseUrl = status.apiBaseUrl;
         if (!status.signedIn) {
-          clearAccountCache(storage);
+          clearAccountCache(storage, storageScope);
           dispatch({ type: "no-session" });
           return;
         }
-        const cached = readAccountCache(now(), storage);
+        const cached = readAccountCache(now(), storage, storageScope);
         if (cached) {
           deviceId = cached.deviceId;
           dispatch({ type: "cached", ...cached });
@@ -259,56 +435,57 @@ export function createAccountController(deps: AccountControllerDeps) {
       }
     },
 
-    /** Runs the browser sign-in and resolves when it ends, successfully or not. */
+    /** Runs the browser sign-in (Clerk OIDC) and resolves when it ends, successfully or not. */
     async signIn(): Promise<void> {
       if (state.phase !== "signed-out") return;
-      unverifiedSession = false;
-      dispatch({ type: "sign-in-requested" });
-      const flow = { handle: null as string | null, cancelled: false };
-      activeSignIn = flow;
-      try {
-        const started = await deps.native.signInStart();
-        flow.handle = started.handle;
-        if (flow.cancelled) {
-          await deps.native.signInCancel(started.handle);
-          return;
-        }
-        await deps.openExternal(started.authorizeUrl);
-        for (;;) {
-          await sleep(pollMs);
-          if (flow.cancelled) return;
-          const poll = await deps.native.signInPoll(started.handle);
-          if (poll.status === "pending") continue;
-          if (poll.status === "done") {
-            flow.handle = null;
-            break;
-          }
-          if (poll.status === "denied") dispatch({ type: "sign-in-declined" });
-          else if (poll.status === "cancelled") dispatch({ type: "sign-in-cancelled" });
-          else dispatch({ type: "sign-in-failed", message: poll.error?.message ?? null });
-          return;
-        }
-        // A cancel that arrived while the last poll was in flight must not register a device.
-        if (flow.cancelled) return;
-        baseUrl ??= (await deps.native.status()).apiBaseUrl;
-        if (flow.cancelled) return;
-        await verify(true);
-      } catch (error) {
-        if (flow.handle && !flow.cancelled) {
-          await deps.native.signInCancel(flow.handle).catch(() => undefined); // -- keep the original sign-in error.
-        }
-        if (flow.cancelled) return;
-        const native = toNativeError(error);
-        dispatch({
-          type: "sign-in-failed",
-          message: error instanceof AccountApiError ? error.message : native.message,
-        });
-      } finally {
-        if (activeSignIn === flow) activeSignIn = null;
+      if (authProvider !== "clerk") {
+        dispatch({ type: "sign-in-requested" });
+        dispatch({ type: "sign-in-failed", message: WRONG_PROVIDER_MESSAGE });
+        return;
       }
+      await runBrowserSignIn(() => deps.native.signInStart(), false);
     },
 
-    /** Gives up a running browser sign-in and frees its local port. */
+    /** Runs opt-in Supabase PKCE browser OAuth for an allowlisted provider (Google, Apple, GitHub). */
+    async signInWithProvider(provider: SupabaseOAuthProvider): Promise<void> {
+      if (state.phase !== "signed-out") return;
+      if (authProvider !== "supabase" || !SUPABASE_OAUTH_PROVIDERS.includes(provider)) {
+        dispatch({ type: "sign-in-requested" });
+        dispatch({ type: "sign-in-failed", message: WRONG_PROVIDER_MESSAGE });
+        return;
+      }
+      await runBrowserSignIn(() => deps.native.signInStart(provider), true);
+    },
+
+    /** Sends an email OTP code via opt-in Supabase GoTrue `/auth/v1/otp`. */
+    async requestEmailCode(email: string): Promise<void> {
+      if (authProvider !== "supabase" || !deps.native.signInOtpStart) {
+        throw new AccountNativeError("failed", WRONG_PROVIDER_MESSAGE);
+      }
+      await deps.native.signInOtpStart(email);
+    },
+
+    /** Verifies an email OTP code via opt-in Supabase GoTrue `/auth/v1/verify`. */
+    async verifyEmailCode(email: string, code: string): Promise<void> {
+      await finishDirectSignIn(async () => {
+        if (!deps.native.signInOtpVerify) {
+          throw new AccountNativeError("failed", WRONG_PROVIDER_MESSAGE);
+        }
+        await deps.native.signInOtpVerify(email, code);
+      });
+    },
+
+    /** Signs in with email and password via opt-in Supabase GoTrue `/auth/v1/token?grant_type=password`. */
+    async signInWithPassword(email: string, password: string): Promise<void> {
+      await finishDirectSignIn(async () => {
+        if (!deps.native.signInPassword) {
+          throw new AccountNativeError("failed", WRONG_PROVIDER_MESSAGE);
+        }
+        await deps.native.signInPassword(email, password);
+      });
+    },
+
+    /** Gives up a running sign-in and frees any local loopback port. */
     async cancelSignIn(): Promise<void> {
       const flow = activeSignIn;
       if (!flow) return;
@@ -325,7 +502,7 @@ export function createAccountController(deps: AccountControllerDeps) {
       // from here on and cannot write the account back.
       sessionEpoch += 1;
       deviceId = null;
-      clearAccountCache(storage);
+      clearAccountCache(storage, storageScope);
       dispatch({ type: "signed-out" });
     },
 

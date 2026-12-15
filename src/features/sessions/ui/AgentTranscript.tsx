@@ -1,4 +1,5 @@
 import { TranscriptHistoryNotice } from "./TranscriptHistoryNotice";
+import { useTurnStopping } from "./useTurnStopping";
 import {
   collectSearchSources,
   dropRepeatedSourcesList,
@@ -91,8 +92,6 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { extractTrailingChoiceOptions, inlineQuestionSet } from "../model/inlineChoiceOptions";
-import { InlineQuestions } from "./InlineQuestions";
 import { TranscriptChoiceContext } from "./TranscriptChoiceContext";
 import { TranscriptRetentionContext } from "./TranscriptPool";
 import { AttachmentChip, UserAttachmentItems } from "./AttachmentChip";
@@ -300,8 +299,6 @@ type Props = {
   onNavigateReady?: (navigate: TranscriptNavigate | null) => void;
   /** Session-level output shown after the latest reply and before its action row. */
   latestTurnAccessory?: ReactNode;
-  /** Assistant block whose trailing bracketed choices are rendered in `ComposerQuestionDock`. */
-  inlineChoiceBlockId?: string;
   /** The accessory reviews the working tree, so the latest turn omits its own changed-file list. */
   latestTurnReviewsChanges?: boolean;
   /** False while another tab is in front; local transcript state is retained. */
@@ -362,7 +359,6 @@ function AgentTranscriptComponent({
   onRevealReady,
   onNavigateReady,
   latestTurnAccessory,
-  inlineChoiceBlockId,
   latestTurnReviewsChanges = false,
   visible = true,
   parked = false,
@@ -432,6 +428,7 @@ function AgentTranscriptComponent({
   const preparingHandoff = scan.preparingHandoff;
   // The prompt whose run is in flight; a mid-turn message continues its clock.
   const runOwner = busy ? blocks[scan.executionUser] : undefined;
+  const stopping = useTurnStopping(sessionId);
   const runStart = runStartIndex(turns);
   const pendingAnchor = anchorPrompts && !!busy && !!lastUserId && releasedPromptId !== lastUserId;
   // Reserve space for a newly sent prompt until the provider acknowledges it or adds a row.
@@ -754,7 +751,7 @@ function AgentTranscriptComponent({
               const continuedBySteer = isContinuedBySteer(turns, index);
               const runReceipt =
                 settled && !continuedBySteer ? steeredRunOwner(turns, index) : undefined;
-              const live = visible && !settled && !preparingHandoff;
+              const live = visible && !settled && !preparingHandoff && !stopping;
               // One turn shows the run's status: the run's first, where its clock already is, or
               // the last while the dock owns the clock.
               const showsStatus = live && index === (liveStatusInDock ? latestIndex : runStart);
@@ -804,8 +801,9 @@ function AgentTranscriptComponent({
                   continuedBySteer={continuedBySteer}
                   runReceipt={runReceipt}
                   showStoppedStatus={turnCache.showsStoppedStatus(turn[0].id)}
+                  stopping={stopping && !settled}
                   live={live}
-                  activeTurnVisible={visible && !settled}
+                  activeTurnVisible={visible && !settled && !stopping}
                   workMovedOn={!settled && turns.slice(index + 1).some(hasTurnOutput)}
                   isLastTurn={isLastTurn}
                   runId={!settled && index > runStart ? runId : undefined}
@@ -828,7 +826,6 @@ function AgentTranscriptComponent({
                   activitySessionId={activityOwnsClock ? sessionId : undefined}
                   anchorPrompt={anchorTurn && isLastTurn}
                   latestTurnAccessory={isLastTurn && !parked ? latestTurnAccessory : undefined}
-                  inlineChoiceBlockId={isLastTurn && !parked ? inlineChoiceBlockId : undefined}
                   hideChangedFiles={isLastTurn && !parked && latestTurnReviewsChanges}
                   workOpen={
                     (openWork[turnId] ?? false) || (waitingForApproval && hasPendingApproval(turn))
@@ -1001,6 +998,7 @@ export const AgentTranscript = memo(function AgentTranscript(props: Props) {
 type TurnProps = {
   turn: Block[];
   showStoppedStatus: boolean;
+  stopping: boolean;
   seenOutput: SeenOutput;
   allowMountReveal: boolean;
   managed: boolean;
@@ -1036,7 +1034,6 @@ type TurnProps = {
   activitySessionId?: string;
   anchorPrompt: boolean;
   latestTurnAccessory?: ReactNode;
-  inlineChoiceBlockId?: string;
   /** The session review card already lists this turn's changes. */
   hideChangedFiles: boolean;
   workOpen: boolean;
@@ -1089,6 +1086,7 @@ function OriginTurnActivityLine({
 const Turn = memo(function Turn({
   turn,
   showStoppedStatus,
+  stopping,
   seenOutput,
   allowMountReveal,
   managed,
@@ -1115,7 +1113,6 @@ const Turn = memo(function Turn({
   activitySessionId,
   anchorPrompt,
   latestTurnAccessory,
-  inlineChoiceBlockId,
   hideChangedFiles,
   workOpen,
   searchCurrent,
@@ -1176,8 +1173,11 @@ const Turn = memo(function Turn({
   const initialThinkingAt = initialThinkingIndex(items);
   // While the turn is live, the activity line at its end stands in for the
   // private-reasoning placeholder, with the same words plus how long.
-  const initialThinkingInLine =
-    live && activityPhase === "thinking" && !activityAfterSilence ? initialThinkingAt : -1;
+  const hideInitialThinking =
+    stopping ||
+    showStoppedStatus ||
+    receiptBlock?.turnOutcome === "stopped" ||
+    (live && activityPhase === "thinking" && !activityAfterSilence);
   // The agent starting its answer is the end of the work: fold the
   // groups then, not when the turn finally settles, so the collapse
   // never lands under the text you have already started reading.
@@ -1302,7 +1302,6 @@ const Turn = memo(function Turn({
               (itemIndex === foldLineAt && showFoldLine))
           }
           searchSources={isProseBlock(item.block) ? turnSearchSources : undefined}
-          stripTrailingChoices={inlineChoiceBlockId === item.block.id}
           onApproval={onApproval}
           onSaveNote={onSaveNote}
           onSendDraft={onSendDraft}
@@ -1454,7 +1453,8 @@ const Turn = memo(function Turn({
         ...foldVisible.map(({ entry, index }) => itemRow(entry, index)),
       ];
     }
-    const row = itemIndex === initialThinkingInLine ? [] : [itemRow(item, itemIndex)];
+    const row =
+      hideInitialThinking && itemIndex === initialThinkingAt ? [] : [itemRow(item, itemIndex)];
     return itemIndex === foldLineAt ? [lineRow, ...row] : row;
   });
   if (foldLineAt >= items.length) virtualRows.push(lineRow);
@@ -2214,7 +2214,6 @@ const TranscriptBlock = memo(function TranscriptBlock({
   underLine = false,
   embedded = false,
   searchSources,
-  stripTrailingChoices = false,
   cwd,
   onApproval,
   onSaveNote,
@@ -2244,8 +2243,6 @@ const TranscriptBlock = memo(function TranscriptBlock({
   embedded?: boolean;
   /** Pages the turn's web searches returned; `[n]` in the reply links to the nth. */
   searchSources?: readonly SearchSource[];
-  /** Omit trailing bracketed choice lines already surfaced in `ComposerQuestionDock`. */
-  stripTrailingChoices?: boolean;
   cwd?: string;
   onApproval?: (requestId: number, decision: ApprovalDecision) => void;
   onSaveNote?: (text: string) => void | Promise<void>;
@@ -2452,10 +2449,6 @@ const TranscriptBlock = memo(function TranscriptBlock({
   const replyText = searchSources?.length
     ? linkSearchCitations(dropRepeatedSourcesList(block.text, searchSources), searchSources)
     : block.text;
-  const parsedChoices =
-    stripTrailingChoices && !block.streaming ? extractTrailingChoiceOptions(replyText) : null;
-  const grouped = parsedChoices && inlineQuestionSet(parsedChoices);
-  const markdownText = grouped?.body ?? parsedChoices?.body ?? replyText;
 
   return (
     <div
@@ -2464,9 +2457,9 @@ const TranscriptBlock = memo(function TranscriptBlock({
       className={`min-w-0 pb-1 text-(--transcript-ink-body) ${embedded ? "" : "px-4"} ${underLine ? "pt-1" : "pt-3"}`}
     >
       {!block.streaming ? <ReplySectionNav text={replyText} containerRef={replyRef} /> : null}
-      {markdownText ? (
+      {replyText ? (
         <AgentMarkdown
-          text={markdownText}
+          text={replyText}
           streaming={block.streaming}
           revealOnMount={revealOnMount}
           localMedia
@@ -2474,7 +2467,6 @@ const TranscriptBlock = memo(function TranscriptBlock({
           onOpenFile={onOpenFile}
         />
       ) : null}
-      {grouped ? <InlineQuestions key={block.id} questions={grouped} /> : null}
     </div>
   );
 });

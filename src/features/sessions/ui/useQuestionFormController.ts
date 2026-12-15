@@ -19,7 +19,7 @@ import {
   runQuestionAttachmentEffect,
   type QuestionDraftAttachment,
 } from "../model/questionAttachments";
-import type { QuestionDraft } from "../model/questionDrafts";
+import { discardQuestionDraft, type QuestionDraft } from "../model/questionDrafts";
 import {
   buildQuestionReply,
   questionIsComplete,
@@ -68,6 +68,8 @@ export type QuestionControllerOptions = {
   /** When true, the host composer owns drag-and-drop wiring onto `containerRef`. */
   externalDropHost?: boolean;
   onReply?: (requestId: number, reply: UserQuestionReply) => void;
+  /** Printed questions produce a local draft, never a provider delivery. */
+  onDraftReply?: (reply: UserQuestionReply) => void;
   onInteraction?: (requestId: number) => void;
 };
 
@@ -84,6 +86,7 @@ export function useQuestionFormController({
   attachmentFlight: externalAttachmentFlight,
   externalDropHost = false,
   onReply,
+  onDraftReply,
   onInteraction,
 }: QuestionControllerOptions) {
   const t = useT();
@@ -167,7 +170,7 @@ export function useQuestionFormController({
   const total = questions.length;
   const index = Math.min(step, Math.max(total - 1, 0));
   const question = questions[index];
-  const active = Boolean(prompt && question && onReply);
+  const active = Boolean(prompt && question && (onReply || onDraftReply));
   const canAttach =
     attachmentsSupported && !!question?.allowCustom && !question.preserveCustomWhitespace;
   const files = draft.attachments?.[question?.id ?? ""] ?? NO_FILES;
@@ -259,12 +262,19 @@ export function useQuestionFormController({
     reply: UserQuestionReply,
     pendingAction: QuestionDraft["pendingAction"] = "answer",
   ) => {
-    if (!prompt || !onReply || submitted.current || held) return;
+    if (!prompt || (!onReply && !onDraftReply) || submitted.current || held) return;
     const originalReservation = reservation.current;
     if (!originalReservation?.current()) return;
     const admitted = parentChanged.admit();
     if (!admitted) return;
     applyAdmitted(admitted, () => {
+      if (onDraftReply) {
+        submitted.current = true;
+        onDraftReply(reply);
+        if (draftScope) discardQuestionDraft(draftScope, prompt);
+        return;
+      }
+      if (!onReply) return;
       if (
         !updateDraft((current) => ({
           ...current,
@@ -567,6 +577,7 @@ export function useQuestionFormController({
 
   return {
     active,
+    draftOnly: !!onDraftReply,
     prompt,
     question,
     questions,

@@ -536,7 +536,9 @@ to stop all work appears in the bar as a square beside the arrow. **Stop all** s
 background work only or interrupts the whole turn. Missing child-model metadata
 stays unspecified.
 
-The **Session subagents** button by the composer also opens past runs. Each row
+The **Session subagents** button by the composer also opens past runs. Tall drafts
+show a vertical stack below **Clear**. Short drafts and reading mode show one
+avatar and the number of other agents. Running agents appear first. Each row
 shows the run title, a status icon, the reported model with its provider icon,
 and the elapsed time when available. Hover over a row to read the full title and
 status. Select a row to open the run.
@@ -571,6 +573,9 @@ choose **Link**. The message retains its Markdown source. Enter inserts a
 line break. Ctrl+Enter (⌘Enter on Mac) uses the primary send or save action.
 Escape collapses the editor without discarding the draft or stopping the turn.
 
+While you read earlier messages, the compact composer folds the queue into a
+count. Focus the draft or return to the latest message to see the rows again.
+
 Shift+Tab adds the message to the active queue; it does not switch the composer
 into a queue mode. The queue sends it when the conversation is free, including
 when the previous turn finishes during submission or a provider handoff completes.
@@ -594,6 +599,11 @@ queue then continues in order. Only Stop, a failed turn, a usage limit or an
 unconfirmed delivery pause the queue for Resume.
 Long preparation keeps its reservation while the owning desktop renews its lease.
 
+Press **Stop** to hide the live thinking indicator immediately. Once the Host
+accepts the request, it cuts off streamed replies and starts stopping the provider
+and its subagents together. The Stop button stays pending until the Host confirms
+the turn has ended. If the request fails, you can retry.
+
 Changing the provider, account or model writes one row into the conversation:
 the provider icon, account and model before and after the latest switch. Switches
 made with no message between them share that row and show a count; open it for
@@ -611,6 +621,12 @@ unconfirmed delivery remain held for review instead of being resent automaticall
 Images in older saved queues are moved to ordinary local attachment files before
 queue synchronization, keeping image bytes out of the limited browser storage.
 If saving fails, the message and original image stay queued for recovery.
+
+Questions appear one at a time above the message field. Use **Next** and **Back**
+to review your choices. When an assistant writes numbered choices at the end of
+a reply, **Add to chat** puts your answers together in an editable message.
+You can add files or change the text before sending. A provider waiting for a
+direct answer still receives it through **Send answer**.
 
 Question answers are retained locally while you switch conversations or hide a
 form. The local question store has a shared limit of 64 question drafts and 4 MiB,

@@ -344,6 +344,51 @@ it("does not hide an original background provider error behind a successful clos
   await expect(f.engine.close()).rejects.toThrow("Host session shutdown failed");
 });
 
+it("Stop cuts off output and retires the original child without waiting for send or cancel", async () => {
+  const f = await fixture({ warm: true });
+  const receipt = await f.send();
+  const turn = f.starts[0];
+  const stopChildren = vi.fn(async () => {});
+  f.engine.onParentStopped = stopChildren;
+  const cancellation = deferred();
+  const physical = deferred();
+  f.releaseOnCleanup.push(() => cancellation.resolve());
+  f.kills.set(turn.handle, physical);
+  vi.mocked(f.provider.cancel).mockImplementation(() => cancellation.promise);
+  vi.mocked(f.provider.stop).mockImplementation(async () => {});
+  turn.input.onEvent({ type: "reasoning.delta", text: "Already received" });
+  await f.engine.command({
+    type: "cancel",
+    commandId: "stop-while-streaming",
+    sessionId: f.id,
+    runId: receipt.runId,
+  });
+  await vi.waitFor(() => expect(f.kill).toHaveBeenCalledWith(turn.handle));
+  await vi.waitFor(() => expect(f.provider.stop).toHaveBeenCalledOnce());
+  expect(stopChildren).toHaveBeenCalledWith(f.id);
+  const pending = await f.store.session(f.id);
+  expect(pending.status).toBe("running");
+  expect(pending.session.blocks.at(-1)).toMatchObject({
+    text: "Already received",
+    streaming: false,
+  });
+  expect(f.releases[0]).not.toHaveBeenCalled();
+  turn.input.onEvent({ type: "message.delta", text: "Too late" });
+  turn.input.onEvent({ type: "usage", processCostUsd: 0.25 });
+  turn.finished.resolve();
+  cancellation.resolve();
+  physical.resolve();
+  await f.engine.waitForRun(f.id, receipt.runId);
+  const final = await f.store.session(f.id);
+  expect(final.status).toBe("idle");
+  expect(final.session.blocks.some((block) => block.text === "Too late")).toBe(false);
+  expect(final.session.usage?.costUsd).toBe(0.25);
+  expect(final.session.blocks.at(-1)?.text).toBe("Stopped by you.");
+  expect(stopChildren).toHaveBeenCalledOnce();
+  expect(f.kill).toHaveBeenCalledOnce();
+  expect(f.releases[0]).toHaveBeenCalledOnce();
+});
+
 it("retains the accepted cancel callback until real settlement and uses only original fallback cleanup", async () => {
   const f = await fixture();
   const receipt = await f.send();

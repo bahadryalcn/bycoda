@@ -8,6 +8,11 @@ const DEVICES_KEY = "bycoda.account.devices.v1";
 
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
+function scopedKey(base: string, scope?: string | null): string {
+  const trimmed = scope?.trim();
+  return trimmed ? `${base}:${trimmed}` : base;
+}
+
 export type AccountCache = {
   context: AccountContext;
   deviceId: string | null;
@@ -29,9 +34,10 @@ function defaultStorage(): StorageLike | null {
 export function readAccountCache(
   now: number,
   storage: StorageLike | null = defaultStorage(),
+  scope: string | null = null,
 ): AccountCache | null {
   try {
-    const raw = storage?.getItem(CACHE_KEY);
+    const raw = storage?.getItem(scopedKey(CACHE_KEY, scope));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as {
       verifiedAt?: unknown;
@@ -41,12 +47,12 @@ export function readAccountCache(
     const context = AccountContext.safeParse(parsed.context);
     const verifiedAt = typeof parsed.verifiedAt === "number" ? parsed.verifiedAt : NaN;
     if (!context.success || !Number.isFinite(verifiedAt)) {
-      clearAccountCache(storage);
+      clearAccountCache(storage, scope);
       return null;
     }
     // A clock set back does not extend trust: a future timestamp counts as expired.
     if (verifiedAt > now || now - verifiedAt > ACCOUNT_CACHE_TTL_MS) {
-      clearAccountCache(storage);
+      clearAccountCache(storage, scope);
       return null;
     }
     return {
@@ -62,25 +68,29 @@ export function readAccountCache(
 export function writeAccountCache(
   cache: AccountCache,
   storage: StorageLike | null = defaultStorage(),
+  scope: string | null = null,
 ): void {
   try {
-    storage?.setItem(CACHE_KEY, JSON.stringify(cache));
+    storage?.setItem(scopedKey(CACHE_KEY, scope), JSON.stringify(cache));
   } catch {
     // A full or blocked store only costs the offline view.
   }
 }
 
-export function clearAccountCache(storage: StorageLike | null = defaultStorage()): void {
+export function clearAccountCache(
+  storage: StorageLike | null = defaultStorage(),
+  scope: string | null = null,
+): void {
   try {
-    storage?.removeItem(CACHE_KEY);
+    storage?.removeItem(scopedKey(CACHE_KEY, scope));
   } catch {
     // Nothing else to clear.
   }
 }
 
-function readDevices(storage: StorageLike | null): Record<string, string> {
+function readDevices(storage: StorageLike | null, scope: string | null): Record<string, string> {
   try {
-    const parsed: unknown = JSON.parse(storage?.getItem(DEVICES_KEY) ?? "{}");
+    const parsed: unknown = JSON.parse(storage?.getItem(scopedKey(DEVICES_KEY, scope)) ?? "{}");
     if (typeof parsed !== "object" || parsed === null) return {};
     return Object.fromEntries(
       Object.entries(parsed).filter(
@@ -100,18 +110,42 @@ function readDevices(storage: StorageLike | null): Record<string, string> {
 export function readDeviceId(
   userId: string,
   storage: StorageLike | null = defaultStorage(),
+  scope: string | null = null,
 ): string | null {
-  return readDevices(storage)[userId] ?? null;
+  return readDevices(storage, scope)[userId] ?? null;
 }
 
 export function writeDeviceId(
   userId: string,
   deviceId: string,
   storage: StorageLike | null = defaultStorage(),
+  scope: string | null = null,
 ): void {
   try {
-    storage?.setItem(DEVICES_KEY, JSON.stringify({ ...readDevices(storage), [userId]: deviceId }));
+    storage?.setItem(
+      scopedKey(DEVICES_KEY, scope),
+      JSON.stringify({ ...readDevices(storage, scope), [userId]: deviceId }),
+    );
   } catch {
     // The service will issue a new id next time.
+  }
+}
+
+export function clearDeviceId(
+  userId: string,
+  storage: StorageLike | null = defaultStorage(),
+  scope: string | null = null,
+): void {
+  try {
+    const devices = readDevices(storage, scope);
+    if (!(userId in devices)) return;
+    const { [userId]: _, ...rest } = devices;
+    if (Object.keys(rest).length === 0) {
+      storage?.removeItem(scopedKey(DEVICES_KEY, scope));
+    } else {
+      storage?.setItem(scopedKey(DEVICES_KEY, scope), JSON.stringify(rest));
+    }
+  } catch {
+    // Nothing else to clear.
   }
 }

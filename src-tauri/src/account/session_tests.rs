@@ -10,6 +10,7 @@ struct Fake {
     reply: Mutex<Option<Result<TokenSet, TokenError>>>,
     refreshes: Mutex<u32>,
     revoked: Mutex<Vec<String>>,
+    revoked_access: Mutex<Vec<Option<String>>>,
 }
 
 impl Fake {
@@ -18,6 +19,7 @@ impl Fake {
             reply: Mutex::new(Some(reply)),
             refreshes: Mutex::new(0),
             revoked: Mutex::new(Vec::new()),
+            revoked_access: Mutex::new(Vec::new()),
         })
     }
 }
@@ -27,8 +29,12 @@ impl TokenBackend for Fake {
         *self.refreshes.lock().unwrap() += 1;
         self.reply.lock().unwrap().take().expect("one refresh")
     }
-    fn revoke(&self, refresh_token: &str) {
+    fn revoke(&self, refresh_token: &str, access_token: Option<&str>) {
         self.revoked.lock().unwrap().push(refresh_token.into());
+        self.revoked_access
+            .lock()
+            .unwrap()
+            .push(access_token.map(str::to_string));
     }
 }
 
@@ -161,6 +167,10 @@ fn sign_out_revokes_and_clears_everything() {
     assert_eq!(store.get(ACCOUNT).unwrap(), None);
     assert_eq!(*fake.revoked.lock().unwrap(), vec!["refresh-1".to_string()]);
     assert_eq!(
+        *fake.revoked_access.lock().unwrap(),
+        vec![Some("access-1".to_string())]
+    );
+    assert_eq!(
         session.access_token(1).unwrap_err().kind,
         ErrorKind::SignedOut
     );
@@ -178,7 +188,7 @@ impl TokenBackend for Gate {
         self.release.lock().unwrap().recv().unwrap();
         Ok(tokens("access-2", Some("rotated")))
     }
-    fn revoke(&self, _: &str) {}
+    fn revoke(&self, _: &str, _: Option<&str>) {}
 }
 
 #[test]
@@ -239,7 +249,7 @@ impl TokenBackend for Seq {
         assert_eq!(token, expected);
         reply
     }
-    fn revoke(&self, _: &str) {}
+    fn revoke(&self, _: &str, _: Option<&str>) {}
 }
 
 #[test]

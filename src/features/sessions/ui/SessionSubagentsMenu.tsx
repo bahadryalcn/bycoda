@@ -105,6 +105,17 @@ export function SessionSubagentsMenu({
         }}
       >
         <SubagentAvatarStack agents={agents} fallbackHarness={harness} />
+        {agents.length > 1 ? (
+          <Text
+            size="caption"
+            tone="inherit"
+            className="hidden"
+            aria-hidden
+            data-composer-agent-remainder
+          >
+            +{agents.length - 1}
+          </Text>
+        ) : null}
       </Button>
       {!sessionId && open ? (
         <Text

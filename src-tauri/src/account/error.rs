@@ -40,6 +40,13 @@ impl AccountError {
         )
     }
 
+    pub(crate) fn wrong_provider() -> Self {
+        Self::new(
+            ErrorKind::Failed,
+            "This sign-in method is not enabled for this build's account provider.",
+        )
+    }
+
     pub(crate) fn signed_out() -> Self {
         Self::new(
             ErrorKind::SignedOut,

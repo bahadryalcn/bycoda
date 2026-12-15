@@ -21,14 +21,24 @@ export function createMockAccountRuntime(): {
       signedIn,
       apiBaseUrl: MOCK_BASE_URL,
       environment: "staging",
+      authProvider: "clerk",
+      storageScope: null,
     }),
-    signInStart: async () => {
+    signInStart: async (provider) => {
       signedIn = true;
-      return { handle: "mock", authorizeUrl: `${MOCK_BASE_URL}/sign-in`, expiresIn: 300 };
+      const query = provider ? `?provider=${provider}` : "";
+      return { handle: "mock", authorizeUrl: `${MOCK_BASE_URL}/sign-in${query}`, expiresIn: 300 };
     },
     signInPoll: async () => ({ status: "done" }),
     signInCancel: async () => {
       signedIn = false;
+    },
+    signInPassword: async () => {
+      signedIn = true;
+    },
+    signInOtpStart: async () => undefined,
+    signInOtpVerify: async () => {
+      signedIn = true;
     },
     accessToken: async () => {
       if (!signedIn) throw new AccountNativeError("signedOut", "Signed out.");

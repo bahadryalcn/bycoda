@@ -4396,6 +4396,20 @@ html:not(.theme-light) .markdown-code-token,
   margin-top: 1rem;
 }
 
+.agent-markdown > div:not(:empty) ~ div > [data-markdown-alert] {
+  margin-block-start: 14px;
+}
+
+.agent-markdown [data-markdown-alert] {
+  --ui-font-caption: var(--ui-font-secondary);
+  --ui-leading-caption: var(--ui-leading-secondary);
+  background: transparent;
+  border-radius: 0;
+  border-inline-start: 2px solid color-mix(in srgb, var(--color-content) 24%, transparent);
+  padding: 0;
+  padding-inline-start: var(--ui-space-3);
+}
+
 /* Nested blocks do not get Streamdown's root spacing. Keep blank-line
    paragraphs inside a quote distinct without adding space above the first. */
 .agent-markdown [data-streamdown="blockquote"] > p:not(:first-child) {

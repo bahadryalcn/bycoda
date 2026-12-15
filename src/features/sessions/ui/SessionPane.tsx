@@ -1760,9 +1760,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
     sessionId: string;
     blockId: string;
   } | null>(null);
-  const canReplyInlineChoice =
+  const canShowChoices =
     !session.pendingQuestion &&
-    !session.busy &&
     dockComposer &&
     showOwnerComposer &&
     !managed &&
@@ -1771,6 +1770,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     !sendBlockedReason &&
     !editingLastTurn &&
     !rewindingMessage;
+  const canReplyInlineChoice = canShowChoices && !session.busy;
   const projectChoiceBlocks = useSyncExternalStore(
     canReplyInlineChoice && remoteTranscript
       ? remoteTranscript.subscribe
@@ -1793,8 +1793,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
       : null,
     sameLatestInlineChoices,
   );
-  const dismissInlineChoices = useStableCallback(() => {
+  const dismissInlineChoices = useStableCallback((answer?: string) => {
     if (activeInlineChoices) {
+      if (answer) addSelectionToChat(answer, "plain");
       setDismissedChoice({ sessionId: session.id, blockId: activeInlineChoices.blockId });
     }
   });
@@ -2079,9 +2080,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       inboxCard={session.inboxCard}
       noteCard={session.noteCard}
       handoffCard={session.handoffCard}
-      inlineChoices={
-        activeInlineChoices?.questions ? undefined : (activeInlineChoices ?? undefined)
-      }
+      inlineChoices={activeInlineChoices ?? undefined}
       onInlineChoicesDismiss={dismissInlineChoices}
       question={session.pendingQuestion}
       questionOpen={!!session.pendingQuestion}
@@ -2588,6 +2587,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                           waitingSteers,
                         ),
                         session.pendingQuestion,
+                        canShowChoices && session.busy ? "streaming" : activeInlineChoices,
                       )}
                       performanceTraceId={performanceTraceId}
                       historyLoading={session.historyLoading}
@@ -2655,7 +2655,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       editingLastTurn={editingLastTurn}
                       onEditLastTurn={undefined}
                       latestTurnAccessory={latestTurnAccessory}
-                      inlineChoiceBlockId={activeInlineChoices?.blockId}
                       latestTurnReviewsChanges={showReview}
                     />
                   </PooledTranscript>

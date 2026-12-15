@@ -1,10 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
-import {
-  isAdoptedTurnStopping,
-  isRemoteTurnStopping,
-  subscribeAdoptedStopping,
-  subscribeRemoteStopping,
-} from "../../connections/public/adoptedStopping";
+import { useTurnStopping } from "./useTurnStopping";
 import {
   collapseSkillGroupRuns,
   expandSkillGroupTokens,
@@ -201,11 +196,7 @@ import { parseShellCommand } from "../model/shellRun";
 import { isProjectlessCwd } from "../model/recentSessions";
 import { clearConversationBlocker } from "../model/clearConversation";
 import { getSessions } from "../model/sessionsStore";
-import {
-  canSteerHarness,
-  isHarnessTurnStopping,
-  subscribeHarnessStopping,
-} from "../../../integrations/harness/core/registry";
+import { canSteerHarness } from "../../../integrations/harness/core/registry";
 import {
   DEFAULT_RUNTIME_MODE,
   HARNESS_TITLE,
@@ -259,7 +250,11 @@ import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
-import { composeChoiceMessage } from "../model/inlineChoiceOptions";
+import {
+  composeChoiceMessage,
+  inlineAnswerText,
+  inlineQuestionPrompt,
+} from "../model/inlineChoiceOptions";
 import {
   COMPOSER_CHOICE_OTHER,
   ComposerQuestionDock,
@@ -483,8 +478,8 @@ type Props = {
   handoffCard?: HandoffComposerCard;
   /** Trailing bracketed choices from the latest completed reply, docked directly on this composer. */
   inlineChoices?: ComposerInlineChoices;
-  onInlineChoicesDismiss?: () => void;
-  /** An open question this composer shows itself; a surface with a transcript shows it there. */
+  onInlineChoicesDismiss?: (answer?: string) => void;
+  /** Provider question taking precedence over choices parsed from the latest reply. */
   question?: UserQuestionPrompt;
   /** A question is open on this surface, wherever it shows: the composer leaves focus to it. */
   questionOpen?: boolean;
@@ -943,22 +938,7 @@ export const Composer = memo(function Composer({
     }
     previousBusyRef.current = busy;
   }, [busy]);
-  const harnessStopping = useSyncExternalStore(
-    subscribeHarnessStopping,
-    () => (sessionId ? isHarnessTurnStopping(sessionId) : false),
-    () => false,
-  );
-  const adoptedStopping = useSyncExternalStore(
-    subscribeAdoptedStopping,
-    () => (sessionId ? isAdoptedTurnStopping(sessionId) : false),
-    () => false,
-  );
-  const remoteStopping = useSyncExternalStore(
-    subscribeRemoteStopping,
-    () => (sessionId ? isRemoteTurnStopping(sessionId) : false),
-    () => false,
-  );
-  const stopping = harnessStopping || adoptedStopping || remoteStopping;
+  const stopping = useTurnStopping(sessionId);
   const stopPendingSend = () => {
     parentInputRef.current?.();
     // Retire submission intent without discarding a clipboard read or its result.
@@ -1376,20 +1356,30 @@ export const Composer = memo(function Composer({
   const modeIndent = leadingModeName ? MODE_COMMAND_INDENT : undefined;
   const liveQuestionFilesRef = useRef<QuestionDraftAttachment[]>([]);
   const liveQuestionAttachmentFlight = useRef(false);
+  const printed = !question && onInlineChoicesDismiss ? inlineChoices?.questions : undefined;
+  const choiceBlockId = inlineChoices?.blockId;
+  const printedPrompt =
+    printed && choiceBlockId ? inlineQuestionPrompt(choiceBlockId, printed) : undefined;
   const liveQuestionAttachmentsSupported =
-    attachmentsSupported && (!remote || !!remoteFeatures?.questionAttachments);
+    !printed && attachmentsSupported && (!remote || !!remoteFeatures?.questionAttachments);
   const liveQuestion = useQuestionFormController({
-    prompt: editingQueuedId || resendEdited ? undefined : (question ?? undefined),
-    draftScope: questionDraftScope ?? sessionId,
+    prompt: editingQueuedId || resendEdited ? undefined : (question ?? printedPrompt),
+    draftScope: printed
+      ? JSON.stringify(["inline", questionDraftScope ?? sessionId, choiceBlockId])
+      : (questionDraftScope ?? sessionId),
     parentSessionId: logicalParentSessionId,
-    sessionId,
+    sessionId: printed ? undefined : sessionId,
     attachmentsSupported: liveQuestionAttachmentsSupported,
     remote,
     containerRef: boxRef,
     filesRef: liveQuestionFilesRef,
     attachmentFlight: liveQuestionAttachmentFlight,
     externalDropHost: true,
-    onReply: onQuestionReply,
+    onReply: printed ? undefined : onQuestionReply,
+    dismissEntirePrompt: !!printed,
+    onDraftReply: printed
+      ? (reply) => onInlineChoicesDismiss?.(inlineAnswerText(printed, reply) || undefined)
+      : undefined,
     onInteraction: onQuestionInteraction,
   });
   const liveQuestionActive = liveQuestion.active;
@@ -2236,7 +2226,7 @@ export const Composer = memo(function Composer({
     pickMention,
   );
   const lastFocusToken = useRef(focusToken);
-  const questionShown = questionOpen || (!!question && !!onQuestionReply);
+  const questionShown = questionOpen || liveQuestionActive;
   // Reason: focus moves once when the composer may take it, and again when the question goes.
   useEffect(() => {
     const requested = lastFocusToken.current !== focusToken;
@@ -4811,6 +4801,7 @@ export const Composer = memo(function Composer({
               <ComposerQuestionDock
                 mode="live"
                 controller={liveQuestion}
+                inlineQuestions={printed}
                 onFocusComposer={() => requestAnimationFrame(() => ref.current?.focus())}
               />
             ) : inlineChoices && !editingQueuedMessage && !resendEdited ? (
@@ -5126,7 +5117,12 @@ export const Composer = memo(function Composer({
               !liveQuestionActive &&
               attachments.length === 0 &&
               !selectedChoice ? (
-                <div className="mt-1.5">{draftActions}</div>
+                <div
+                  data-composer-draft-actions
+                  className="relative me-(--ui-scrollbar-size) mt-1.5"
+                >
+                  {draftActions}
+                </div>
               ) : null}
             </div>
           </div>
@@ -5502,7 +5498,9 @@ export const Composer = memo(function Composer({
                       liveQuestion.continueCurrent();
                     }}
                   >
-                    {liveQuestion.presentation.submitLabel}
+                    {liveQuestion.draftOnly && liveQuestion.last
+                      ? t("Add to chat")
+                      : liveQuestion.presentation.submitLabel}
                   </Button>
                   {busy && onStop ? (
                     <Button
