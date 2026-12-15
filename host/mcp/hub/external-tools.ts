@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { crewMcpServers } from "../../crews/crew-native-tools";
 import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
+import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import type { HubPeek, McpHub } from "./hub";
 import type { InventoryDefinition } from "./inventory";
 import { collectMcpTools } from "./tool-pages";
@@ -8,7 +9,11 @@ import { isLegacyControlClient } from "./policy";
 import { loadsWithSession } from "./load-policy";
 import type { OAuthServerRef } from "./oauth/manager";
 import { safeUrl } from "./oauth/net";
-import { externalConnectionId, managedExternalTool } from "../../conversation/tool-management";
+import {
+  externalConnectionId,
+  managedExternalTool,
+  stableJson,
+} from "../../conversation/tool-management";
 import {
   extractSchemaPropertyNames,
   formatToolSignature,
@@ -24,11 +29,15 @@ import {
 import {
   INIT_PARAMS,
   MAX_HTTP_CACHE_ENTRIES,
+  McpConnectionError,
   McpHttpClient,
+  McpTransientError,
   type ProjectCredential,
   type Rpc,
 } from "./http-client";
+import { callLedgerPath, McpCallLedger, type CallReservation } from "./call-ledger";
 import { callFailure, callResult, type CallResult } from "./tool-results";
+import { readMedia, type MediaAnalysis } from "./tool-media";
 import {
   deviceSignInFlow,
   openSessionSignIn,
@@ -55,6 +64,9 @@ const MAX_PROFILE_TOOL_PAGES = 32;
 const PROBE_DEADLINE_MS = 10_000;
 /** An app view waits on this read; the owner's client gives up after 30 s. */
 const APP_RESOURCE_DEADLINE_MS = 20_000;
+const MAX_PLAN_READ_RETRIES = 2;
+const PLAN_RETRY_DELAYS_MS = [150, 350] as const;
+const MAX_RETRY_AFTER_MS = 5_000;
 
 export type ExternalMcpContext = {
   sessionId: string;
@@ -68,6 +80,8 @@ export type ExternalMcpContext = {
   wiresHostedServers?: boolean;
   wiredServerNames?: readonly string[];
   mcpApps?: boolean;
+  /** Host-owned route for legacy wired/app calls with no client operation ID. */
+  unkeyedScope?: string;
 };
 
 export type ServerEntry = {
@@ -120,6 +134,7 @@ export type ToolDescription = {
   signature: string;
   annotations?: Record<string, unknown>;
   inputSchema?: unknown;
+  outputSchema?: unknown;
   /** Set instead of `inputSchema` when the schema exceeds the cap. */
   schemaText?: string;
   schemaTruncated?: boolean;
@@ -138,7 +153,12 @@ export interface ExternalMcpTools {
       tool: string;
       arguments: Record<string, unknown>;
       requestId: string;
+      cachedOnly?: boolean;
+      forPlan?: boolean;
+      continuation?: boolean;
+      analysis?: MediaAnalysis;
       timeoutSeconds?: number;
+      signal?: AbortSignal;
     },
   ): Promise<CallResult>;
   classify(ctx: ExternalMcpContext, server: string, tool: string): Promise<"read" | "write">;
@@ -187,6 +207,12 @@ export type ExternalMcpToolsOptions = {
   /** Host OAuth for a session's sign-in request; without it sessions cannot start one. */
   signIn?: McpSignInFlow;
   fetch?: typeof fetch;
+  /**
+   * Durable replay protection for writes and unclassified calls once their in-memory receipt
+   * is evicted or the Host restarts. The Host always wires one; without it protection lasts
+   * only as long as the receipt.
+   */
+  ledger?: McpCallLedger;
 };
 
 type Tool = {
@@ -194,6 +220,7 @@ type Tool = {
   _meta?: unknown;
   description?: string;
   inputSchema?: unknown;
+  outputSchema?: unknown;
   annotations?: Record<string, unknown>;
 };
 
@@ -245,12 +272,59 @@ function profileLabel(result: Record<string, unknown>, bearer: string): string |
     ?.trim();
 }
 
+class MissingStdioReply extends Error {}
+
+type CallReceipt = {
+  fingerprint: string;
+  mcpApps: boolean;
+  timeoutSeconds: number;
+  result: Promise<CallResult>;
+  settled: boolean;
+  waiters: number;
+  abort: AbortController;
+  resumable: boolean;
+  dispatched: boolean;
+  continuation: boolean;
+};
+
+function cancelledError(signal?: AbortSignal): Error {
+  if (signal?.reason instanceof Error) return signal.reason;
+  return new McpConnectionError("cancelled", "MCP request cancelled.");
+}
+
+function retryDelayMs(
+  error: McpTransientError,
+  attempt: number,
+  leftMs: number,
+): number | undefined {
+  if (leftMs <= 1) return undefined;
+  const requested =
+    error.retryAfterMs !== undefined
+      ? error.retryAfterMs
+      : (PLAN_RETRY_DELAYS_MS[attempt] ?? PLAN_RETRY_DELAYS_MS[PLAN_RETRY_DELAYS_MS.length - 1]);
+  if (requested > MAX_RETRY_AFTER_MS || requested >= leftMs) return undefined;
+  return Math.max(0, requested);
+}
+
+function sleepAbortable(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(cancelledError(signal));
+  if (ms <= 0) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(cancelledError(signal));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** On-demand listing, description and calls of hub-inventory MCP servers for conversation tools. */
 export class HubExternalMcpTools implements ExternalMcpTools {
-  private readonly receipts = new Map<
-    string,
-    { fingerprint: string; result: Promise<CallResult>; settled: boolean }
-  >();
+  private readonly receipts = new Map<string, CallReceipt>();
   private readonly httpPeeks = new Map<string, HubPeek>();
   private readonly indexing = new Map<string, Promise<HubPeek>>();
   private readonly pins = new ToolAccessPins();
@@ -667,6 +741,10 @@ export class HubExternalMcpTools implements ExternalMcpTools {
           maxChars: MAX_SIGNATURE_CHARS,
         }),
         ...(tool.annotations ? { annotations: tool.annotations } : {}),
+        ...(isRecord(tool.outputSchema) &&
+        JSON.stringify(tool.outputSchema).length <= MAX_SCHEMA_BYTES
+          ? { outputSchema: tool.outputSchema }
+          : {}),
         ...(fits
           ? { inputSchema: tool.inputSchema ?? {} }
           : { schemaText: truncateGraphemes(json, MAX_SCHEMA_BYTES), schemaTruncated: true }),
@@ -764,10 +842,16 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       tool: string;
       arguments: Record<string, unknown>;
       requestId: string;
+      cachedOnly?: boolean;
+      forPlan?: boolean;
+      continuation?: boolean;
+      analysis?: MediaAnalysis;
       timeoutSeconds?: number;
+      signal?: AbortSignal;
     },
   ): Promise<CallResult> {
     if (!input.requestId) throw new Error("requestId is required.");
+    if (input.signal?.aborted) throw cancelledError(input.signal);
     const args = input.arguments ?? {};
     const serialized = JSON.stringify(args);
     if (Buffer.byteLength(serialized) > MAX_ARGUMENT_BYTES)
@@ -777,47 +861,225 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       Math.max(1, Math.round(input.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS)),
     );
     const { def, cwd } = await this.find(ctx, input.server);
+    if (input.signal?.aborted) throw cancelledError(input.signal);
+    // Everything that identifies the call and survives a Host restart; the ledger keys it.
+    const durableCall = JSON.stringify([
+      input.server,
+      input.tool,
+      ctx.unkeyedScope ? stableJson(args) : serialized,
+      ctx.projectId,
+      // Presentation is not part of a write. Keep the original workflow fingerprint.
+      false,
+      cwd,
+      def.profile?.id,
+      def.profile?.revision,
+      input.analysis,
+    ]);
     const fingerprint = createHash("sha256")
-      .update(
-        JSON.stringify([
-          input.server,
-          input.tool,
-          serialized,
-          seconds,
-          ctx.projectId,
-          ctx.mcpApps === true,
-          cwd,
-          def.profile?.id,
-          def.profile?.revision,
-          this.options.hub.configurationGeneration?.(),
-        ]),
-      )
+      .update(JSON.stringify([durableCall, this.options.hub.configurationGeneration?.()]))
       .digest("hex");
     const key = `${baseSession(ctx.sessionId)}\0${input.requestId}`;
-    const known = this.receipts.get(key);
-    if (known) {
-      if (known.fingerprint !== fingerprint)
+    const reuse = (receipt: CallReceipt) => {
+      // A completed trusted read has no remaining upstream timeout to enforce.
+      if (
+        receipt.fingerprint !== fingerprint ||
+        (receipt.resumable && receipt.mcpApps !== (ctx.mcpApps === true)) ||
+        (receipt.timeoutSeconds !== seconds && !(receipt.resumable && receipt.settled))
+      )
         throw new Error("requestId was already used for a different call.");
-      return await known.result;
-    }
-    if (this.receipts.size >= MAX_RECEIPTS) {
-      const settled = [...this.receipts].find(([, receipt]) => receipt.settled);
-      if (!settled)
-        throw new Error("Too many MCP calls are in flight. Try again after they finish.");
-      this.receipts.delete(settled[0]);
-    }
-    const receipt = {
-      fingerprint,
-      settled: false,
-      result: this.execute(ctx, def, cwd, input.tool, args, seconds * 1000),
+      return this.awaitReceipt(key, receipt, input.signal).then((value) => {
+        if (ctx.mcpApps || !value.appView) return value;
+        const { appView: _view, ...data } = value;
+        return data;
+      });
     };
+    const known = this.receipts.get(key);
+    if (known) return await reuse(known);
+    if (input.cachedOnly) throw new Error("MCP read expired or missing. Request a fresh read.");
+    const trustedRead = await this.isTrustedRead(ctx, def, cwd, input.tool, input.forPlan);
+    if (input.signal?.aborted) throw cancelledError(input.signal);
+    const raced = this.receipts.get(key);
+    if (raced) return await reuse(raced);
+    const entries = this.receipts.size >= MAX_RECEIPTS ? [...this.receipts] : [];
+    // Prefer dropping continuation pages. A stream's first receipt keys the summary, and a
+    // long read should not displace earlier write receipts that can still return a result.
+    const evicted =
+      entries.find(([, receipt]) => receipt.settled && receipt.continuation) ??
+      entries.find(([, receipt]) => receipt.settled && receipt.resumable) ??
+      entries.find(([, receipt]) => receipt.settled);
+    if (entries.length && !evicted)
+      throw new Error("Too many MCP calls are in flight. Try again after they finish.");
+    // Reserve before any await so a concurrent same-ID attempt finds this receipt; a refusal
+    // (already ran, unknown outcome, different call, ledger unavailable) sends nothing.
+    // A generated UUID is unique per invocation. Use a separate content-based
+    // ledger key only for legacy calls, never to serve a previous result.
+    const ledgerKey = ctx.unkeyedScope
+      ? JSON.stringify([baseSession(ctx.sessionId), ctx.unkeyedScope, durableCall])
+      : key;
+    if (trustedRead) this.options.ledger?.checkRead(ledgerKey);
+    const reservation: CallReservation | undefined = trustedRead
+      ? undefined
+      : this.options.ledger?.reserve(ledgerKey, durableCall, !!ctx.unkeyedScope);
+    if (evicted) this.receipts.delete(evicted[0]);
+    const abort = new AbortController();
+    const receipt: CallReceipt = {
+      fingerprint,
+      mcpApps: ctx.mcpApps === true,
+      timeoutSeconds: seconds,
+      settled: false,
+      waiters: 0,
+      abort,
+      resumable: trustedRead,
+      dispatched: false,
+      continuation: trustedRead && input.forPlan === true && input.continuation === true,
+      result: undefined as unknown as Promise<CallResult>,
+    };
+    const execution = this.execute(
+      ctx,
+      def,
+      cwd,
+      input.tool,
+      args,
+      seconds * 1000,
+      input.forPlan,
+      input.analysis,
+      abort.signal,
+      input.forPlan === true && trustedRead,
+      () => {
+        // Durable before the request leaves; a failure here stops the send.
+        reservation?.markDispatched();
+        receipt.dispatched = true;
+      },
+    );
+    // For writes, retain a failed receipt so a retry cannot repeat the side effect.
+    // For trusted reads, clear failed/cancelled attempts so the same requestId can resume
+    // without overwriting or poisoning any successful cached receipt.
+    receipt.result = execution.then(
+      (value) => {
+        receipt.settled = true;
+        if (receipt.dispatched) reservation?.settle(value.isError ? "error" : "ok");
+        else reservation?.release();
+        if (
+          (!receipt.dispatched || (receipt.resumable && value.isError)) &&
+          this.receipts.get(key) === receipt
+        ) {
+          this.receipts.delete(key);
+        }
+        return value;
+      },
+      (error: unknown) => {
+        receipt.settled = true;
+        if (receipt.dispatched) reservation?.abandon();
+        else reservation?.release();
+        if ((receipt.resumable || !receipt.dispatched) && this.receipts.get(key) === receipt) {
+          this.receipts.delete(key);
+        }
+        if (error instanceof MissingStdioReply) {
+          if (!receipt.dispatched || receipt.resumable) return callFailure(error.message);
+          return {
+            ...callFailure(
+              `${error.message} Write outcome unknown. Check the target before any new write.`,
+            ),
+            outcomeUnknown: true,
+          };
+        }
+        if (!receipt.resumable && receipt.dispatched && def.kind === "stdio")
+          throw new Error(
+            "MCP write dispatched, outcome unknown. Check the target before any new write.",
+          );
+        throw error;
+      },
+    );
+    // Keep detached/aborted receipt rejections handled when every caller leaves early.
+    void receipt.result.catch(() => undefined);
     this.receipts.set(key, receipt);
-    // A transport failure may occur after dispatch. Retain it as a receipt so a retry cannot repeat the write.
+    return await this.awaitReceipt(key, receipt, input.signal);
+  }
+
+  private async isTrustedRead(
+    ctx: ExternalMcpContext,
+    def: InventoryDefinition,
+    cwd: string | undefined,
+    toolName: string,
+    forPlan = false,
+  ): Promise<boolean> {
+    if (!trustsToolAnnotations(def.sources)) return false;
+    const credential =
+      def.kind === "http" ? await this.options.hub.projectCredentialsFor?.(cwd, def) : undefined;
+    const peek =
+      (await this.cached(def, cwd, credential)) ??
+      (forPlan ? await this.snapshot(ctx, def, cwd) : undefined);
+    if (!peek) return false;
+    let tools: Tool[];
     try {
-      return await receipt.result;
-    } finally {
-      receipt.settled = true;
+      tools = asTools(peek.tools);
+    } catch {
+      return false;
     }
+    return (
+      this.access(
+        ctx,
+        def,
+        tools.find((item) => item.name === toolName),
+      ) === "read"
+    );
+  }
+
+  private async awaitReceipt(
+    key: string,
+    receipt: CallReceipt,
+    signal?: AbortSignal,
+  ): Promise<CallResult> {
+    if (signal?.aborted) throw cancelledError(signal);
+    if (receipt.settled) return await receipt.result;
+    receipt.waiters++;
+    let waiting = true;
+    const leave = () => {
+      if (!waiting) return false;
+      waiting = false;
+      receipt.waiters--;
+      return true;
+    };
+    if (!signal) {
+      try {
+        return await receipt.result;
+      } finally {
+        leave();
+      }
+    }
+    return await new Promise<CallResult>((resolve, reject) => {
+      const onAbort = () => {
+        if (!leave()) return;
+        signal.removeEventListener("abort", onAbort);
+        if (!receipt.settled && receipt.waiters === 0) {
+          if (receipt.resumable && this.receipts.get(key) === receipt) {
+            this.receipts.delete(key);
+          }
+          // A dispatched write can still commit. Keep its true result for same-ID recovery.
+          if (receipt.resumable || !receipt.dispatched) receipt.abort.abort(signal.reason);
+          else {
+            reject(
+              new Error(
+                "MCP write dispatched, outcome unknown. Check with the same requestId only.",
+              ),
+            );
+            return;
+          }
+        }
+        reject(cancelledError(signal));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      receipt.result.then(
+        (value) => {
+          signal.removeEventListener("abort", onAbort);
+          if (leave()) resolve(value);
+        },
+        (error: unknown) => {
+          signal.removeEventListener("abort", onAbort);
+          if (leave()) reject(error);
+        },
+      );
+    });
   }
 
   private async execute(
@@ -827,38 +1089,108 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     tool: string,
     args: Record<string, unknown>,
     deadlineMs: number,
+    forPlan = false,
+    analysis?: MediaAnalysis,
+    signal?: AbortSignal,
+    retryTransient = false,
+    onDispatch?: () => void,
   ): Promise<CallResult> {
-    const params = { name: tool, arguments: args };
-    let reply: Record<string, any>;
+    const startedAt = monotonicNow();
+    const maxAttempts = retryTransient ? MAX_PLAN_READ_RETRIES + 1 : 1;
+    let reply!: Record<string, any>;
     let credential: ProjectCredential = undefined;
-    if (def.kind === "http") {
-      credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
-      const rpc = await this.http.rpc(def, cwd, deadlineMs, credential);
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      if (signal?.aborted) throw cancelledError(signal);
+      const remainingMs = Math.max(1, Math.ceil(deadlineMs - elapsedSince(startedAt)));
       try {
-        reply = await rpc("tools/call", params);
-      } finally {
-        await rpc.close?.();
+        const outcome = await this.executeOnce(
+          ctx,
+          def,
+          cwd,
+          tool,
+          args,
+          remainingMs,
+          signal,
+          onDispatch,
+        );
+        if ("failure" in outcome) return outcome.failure;
+        reply = outcome.reply;
+        credential = outcome.credential;
+        break;
+      } catch (error) {
+        if (signal?.aborted) throw cancelledError(signal);
+        const canRetry =
+          attempt + 1 < maxAttempts && retryTransient && error instanceof McpTransientError;
+        if (!canRetry) throw error;
+        const delayMs = retryDelayMs(error, attempt, deadlineMs - elapsedSince(startedAt));
+        if (delayMs === undefined) throw error;
+        await sleepAbortable(delayMs, signal);
       }
-    } else {
-      const response = await this.options.hub.request(
-        def.name,
-        baseSession(ctx.sessionId),
-        { jsonrpc: "2.0", id: randomUUID(), method: "tools/call", params },
-        cwd,
-        deadlineMs,
-      );
-      if (response?.error) return callFailure(String(response.error.message ?? "MCP call failed."));
-      reply = response?.result ?? {};
     }
+    if (signal?.aborted) throw cancelledError(signal);
     const content: unknown[] = Array.isArray(reply.content) ? reply.content : [];
     // A failed or unsupported view must never replace a successful tool result.
     const appView =
       ctx.mcpApps && reply.isError !== true
-        ? await this.readApp(ctx, def, cwd, credential, tool, { ...reply, content }).catch(
+        ? await this.readApp(ctx, def, cwd, credential, tool, { ...reply, content }, signal).catch(
             () => undefined,
           )
         : undefined;
-    return callResult(reply, content, appView);
+    if (signal?.aborted) throw cancelledError(signal);
+    return callResult(
+      reply,
+      content,
+      appView,
+      forPlan,
+      await readMedia(content, analysis, undefined, signal),
+    );
+  }
+
+  private async executeOnce(
+    ctx: ExternalMcpContext,
+    def: InventoryDefinition,
+    cwd: string | undefined,
+    tool: string,
+    args: Record<string, unknown>,
+    deadlineMs: number,
+    signal?: AbortSignal,
+    onDispatch?: () => void,
+  ): Promise<
+    { reply: Record<string, any>; credential: ProjectCredential } | { failure: CallResult }
+  > {
+    const params = { name: tool, arguments: args };
+    if (def.kind === "http") {
+      const credential = await this.options.hub.projectCredentialsFor?.(cwd, def);
+      if (signal?.aborted) throw cancelledError(signal);
+      const rpc = await this.http.rpc(def, cwd, deadlineMs, credential, false, {
+        callerSignal: signal,
+      });
+      try {
+        signal?.throwIfAborted();
+        onDispatch?.();
+        return { reply: await rpc("tools/call", params), credential };
+      } finally {
+        await rpc.close?.();
+      }
+    }
+    const response = await this.options.hub.request(
+      def.name,
+      baseSession(ctx.sessionId),
+      { jsonrpc: "2.0", id: randomUUID(), method: "tools/call", params },
+      cwd,
+      deadlineMs,
+      false,
+      signal,
+      onDispatch,
+    );
+    if (signal?.aborted) throw cancelledError(signal);
+    if (!response || response.error?.code === -32001 || response.error?.code === -32800)
+      throw new MissingStdioReply(
+        response?.error?.code === -32001 ? "MCP request timed out." : "Missing MCP reply.",
+      );
+    if (response?.error)
+      return { failure: callFailure(String(response.error.message ?? "MCP call failed.")) };
+    return { reply: response?.result ?? {}, credential: undefined };
   }
 
   private async readApp(
@@ -868,6 +1200,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     credential: ProjectCredential,
     tool: string,
     result: Record<string, unknown>,
+    signal?: AbortSignal,
   ): Promise<CallResult["appView"]> {
     const catalog = await this.cached(def, cwd, credential);
     return await readAppView(
@@ -875,8 +1208,8 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       result,
       () =>
         def.kind === "http"
-          ? this.http.rpc(def, cwd, 5000, credential)
-          : this.stdioRpc(ctx, def, cwd, 5000),
+          ? this.http.rpc(def, cwd, 5000, credential, false, { callerSignal: signal })
+          : this.stdioRpc(ctx, def, cwd, 5000, signal),
     );
   }
 
@@ -996,6 +1329,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
     def: InventoryDefinition,
     cwd: string | undefined,
     probeDeadline?: number,
+    signal?: AbortSignal,
   ): Rpc {
     const deadline = probeDeadline === undefined ? undefined : performance.now() + probeDeadline;
     return async (method, params) => {
@@ -1009,6 +1343,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
         cwd,
         remaining,
         probeDeadline !== undefined,
+        signal,
       );
       if (!response || response.error)
         throw new Error(truncateGraphemes(String(response?.error?.message ?? "MCP failed."), 300));
@@ -1027,6 +1362,8 @@ export function hubGatewayTools(hub: McpHub): HubExternalMcpTools {
       hub,
       httpAuth: (ref) => hub.httpAuth(ref),
       signIn: deviceSignInFlow(hub),
+      // Without a data directory every write fails closed instead of losing protection.
+      ledger: new McpCallLedger(hub.dataDir ? callLedgerPath(hub.dataDir) : ""),
     });
     gatewayTools.set(hub, tools);
   }

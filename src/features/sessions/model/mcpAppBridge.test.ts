@@ -99,6 +99,27 @@ describe("MCP app bridge", () => {
     expect(sent[1].error).toEqual({ code: -32000, message: "Message was not sent." });
   });
 
+  it("passes a stable operation ID separately and refuses an invalid one", async () => {
+    const { actions, start, post, reply } = setup();
+    start();
+    for (const id of [2, 3]) {
+      post({
+        id,
+        method: "tools/call",
+        params: { name: "save", _meta: { "bycoda.dev/requestId": "save-1" } },
+      });
+      await reply(id);
+      expect(actions.callTool).toHaveBeenLastCalledWith("save", {}, "save-1");
+    }
+    post({
+      id: 4,
+      method: "tools/call",
+      params: { name: "save", _meta: { "bycoda.dev/requestId": "" } },
+    });
+    expect((await reply(4)).error.code).toBe(-32602);
+    expect(actions.callTool).toHaveBeenCalledTimes(2);
+  });
+
   it("calls tools and reads ui:// resources through the card, with generic failures", async () => {
     const callTool = vi.fn(async () => {
       throw new Error("Host said: secret detail");

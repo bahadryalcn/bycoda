@@ -26,10 +26,8 @@ import {
 } from "../../../shared/ui/icons";
 import {
   createContext,
-  memo,
   useContext,
   useEffect,
-  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -94,7 +92,9 @@ import {
   type ToolCallState,
 } from "../model/transcriptActivity";
 import { bycodaToolCall, bycodaWorkSummary, type BycodaToolCall } from "../model/bycodaToolCall";
+import { mcpExecuteCall } from "../model/mcpExecuteCall";
 import { sessionWriteCall } from "../model/sessionWriteCall";
+import { McpExecuteCallRow } from "./McpExecuteCallRow";
 import { SessionWriteCallRow } from "./SessionWriteCallRow";
 import { NEAR_BOTTOM_PX } from "./transcriptScroll";
 import { useRetainedDisclosure } from "./useRetainedDisclosure";
@@ -135,7 +135,7 @@ function subagentGroups(steps: Block[]): Block[][] {
   return groups;
 }
 
-export const ActivityPhases = memo(function ActivityPhases({
+export function ActivityPhases({
   blocks,
   cwd,
   done,
@@ -175,23 +175,6 @@ export const ActivityPhases = memo(function ActivityPhases({
       />
     </div>
   );
-}, sameActivity);
-
-/**
- * A settled group is the same calls it was on the last token. Comparing the
- * blocks themselves keeps every earlier turn out of the streaming re-render,
- * which is most of what makes a long transcript stutter while the agent works.
- */
-function sameActivity(a: ActivityPhasesProps, b: ActivityPhasesProps): boolean {
-  return (
-    a.cwd === b.cwd &&
-    a.done === b.done &&
-    a.onApproval === b.onApproval &&
-    a.onOpenFile === b.onOpenFile &&
-    a.onOpenDiff === b.onOpenDiff &&
-    a.blocks.length === b.blocks.length &&
-    a.blocks.every((block, index) => block === b.blocks[index])
-  );
 }
 
 /**
@@ -218,29 +201,9 @@ type ActivityPhaseGroupProps = {
   onOpenDiff?: (path: string) => void;
 };
 
-/**
- * `buildActivityPhases` returns new phase objects for every frame, but a phase
- * that holds the same blocks renders the same, so only the live one re-renders.
- */
-function sameActivityPhaseGroup(a: ActivityPhaseGroupProps, b: ActivityPhaseGroupProps): boolean {
-  return (
-    a.cwd === b.cwd &&
-    a.active === b.active &&
-    a.onApproval === b.onApproval &&
-    a.onOpenFile === b.onOpenFile &&
-    a.onOpenDiff === b.onOpenDiff &&
-    (a.phase === b.phase ||
-      (a.phase.id === b.phase.id &&
-        a.phase.kind === b.phase.kind &&
-        a.phase.headline === b.phase.headline &&
-        a.phase.steps.length === b.phase.steps.length &&
-        a.phase.steps.every((step, index) => step === b.phase.steps[index])))
-  );
-}
-
 export const WorkFoldScrollerContext = createContext<HTMLElement | null>(null);
 
-const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
+function ActivityPhaseGroup({
   phase,
   cwd,
   active,
@@ -253,7 +216,11 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
   const waiting = phase.steps.some(needsApproval);
   const needsAttention =
     waiting ||
-    phase.steps.some((step) => step.role === "tool" && toolCallState(step) === "rejected");
+    phase.steps.some(
+      (step) =>
+        step.role === "tool" &&
+        (toolCallState(step) === "rejected" || mcpExecuteCall(step)?.phase === "failed"),
+    );
   const reveal = useTranscriptRevealTarget();
   const revealed =
     !!reveal && (phase.headline?.id === reveal || phase.steps.some((step) => step.id === reveal));
@@ -284,14 +251,16 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
     true,
   );
   useVerticalScrollFade(foldScroller ? null : phaseScroller, boundedWindow, followKey);
+  const stepGroups = subagentGroups(phase.steps);
   // Steps already here when the group mounted, or that landed while it was
   // folded, are history: only a step you watch arrive gets the entrance.
-  const settled = useRef<Set<Block["id"]> | null>(null);
-  settled.current ??= new Set(phase.steps.map((step) => step.id));
-  useEffect(() => {
-    for (const step of phase.steps) settled.current?.add(step.id);
-  }, [phase.steps]);
-  const turnFor = useStepQueue(phase.steps);
+  const [arrivals, setArrivals] = useState<StepArrivalState>(() => ({
+    seen: new Set(phase.steps.map((step) => step.id)),
+    turns: new Map(),
+    next: 0,
+  }));
+  const nextArrivals = advanceStepArrivals(arrivals, stepGroups, phase.steps, active && open);
+  if (nextArrivals !== arrivals) setArrivals(nextArrivals);
   const title = activityPhaseTitle(phase, active);
   const bycodaPhase = !!bycodaWorkSummary(phase.steps, active, t);
   // Opening a group on purpose is also how you read the line that titled it,
@@ -411,15 +380,11 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
                   ) : null}
                   <TranscriptVirtualRows
                     listId={`steps:${phase.id}`}
-                    rows={subagentGroups(phase.steps).map((group, index, groups) => {
+                    rows={stepGroups.map((group, index, groups) => {
                       const block = group[0];
-                      const arriving = active && !settled.current?.has(block.id);
+                      const turn = active ? nextArrivals.turns.get(block.id) : undefined;
                       const render = (virtual?: TranscriptVirtualElement) => (
-                        <PhaseStep
-                          virtual={virtual}
-                          live={active}
-                          turn={arriving ? turnFor(block.id) : undefined}
-                        >
+                        <PhaseStep virtual={virtual} live={active} turn={turn}>
                           {group.length > 1 ? (
                             <SubagentStack
                               blocks={group}
@@ -472,38 +437,97 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
       ) : null}
     </div>
   );
-}, sameActivityPhaseGroup);
+}
 
 type StepTurn = { wait: number; pace: number };
 
-/**
- * A group's queue of arriving steps: how long each one waits for the step
- * before it to finish, and how long its own entrance then takes. A step keeps
- * the turn it was first given however often the group renders.
- */
-function useStepQueue(steps: readonly Block[]) {
-  const queue = useRef({ next: 0, turns: new Map<Block["id"], StepTurn>() });
-  useEffect(() => {
-    const current = new Set(steps.map((step) => step.id));
-    for (const id of queue.current.turns.keys()) {
-      if (!current.has(id)) queue.current.turns.delete(id);
-    }
-  }, [steps]);
+type StepArrivalState = {
+  /** Ids already seen on a previous render: anything in here is history, never arriving again. */
+  seen: ReadonlySet<Block["id"]>;
+  /** Entrance turns for steps that arrived while this group was open and live. */
+  turns: ReadonlyMap<Block["id"], StepTurn>;
+  /** Earliest timestamp when the next arriving step may begin its entrance. */
+  next: number;
+};
 
-  return (id: Block["id"]) => {
-    const { turns } = queue.current;
-    let turn = turns.get(id);
-    if (!turn) {
+/**
+ * Advances a group's entrance queue when `steps` or `watching` changes.
+ * Returns `prev` unchanged when nothing new arrived and no stale turns remain.
+ */
+function advanceStepArrivals(
+  prev: StepArrivalState,
+  groups: readonly Block[][],
+  steps: readonly Block[],
+  watching: boolean,
+): StepArrivalState {
+  let hasNewStep = false;
+  for (const step of steps) {
+    if (!prev.seen.has(step.id)) {
+      hasNewStep = true;
+      break;
+    }
+  }
+  if (!watching) {
+    if (!hasNewStep && prev.turns.size === 0) return prev;
+    if (!hasNewStep) return { seen: prev.seen, turns: new Map(), next: prev.next };
+    const seen = new Set(prev.seen);
+    for (const step of steps) seen.add(step.id);
+    return { seen, turns: new Map(), next: prev.next };
+  }
+  if (!hasNewStep) {
+    if (prev.turns.size === 0) return prev;
+    const currentIds = new Set(steps.map((step) => step.id));
+    let hasStaleTurn = false;
+    for (const id of prev.turns.keys()) {
+      if (!currentIds.has(id)) {
+        hasStaleTurn = true;
+        break;
+      }
+    }
+    if (!hasStaleTurn) return prev;
+    const turns = new Map<Block["id"], StepTurn>();
+    for (const [id, turn] of prev.turns) {
+      if (currentIds.has(id)) turns.set(id, turn);
+    }
+    return { seen: prev.seen, turns, next: prev.next };
+  }
+  const seen = new Set(prev.seen);
+  const turns = new Map<Block["id"], StepTurn>();
+  let next = prev.next;
+  for (const group of groups) {
+    const id = group[0].id;
+    if (!seen.has(id)) {
       const now = performance.now();
-      const start = Math.max(now, queue.current.next);
+      const start = Math.max(now, next);
       const wait = start - now;
       const backlog = (STEP_QUEUE_MS - wait) / (STEP_QUEUE_MS - STEP_QUEUE_CALM_MS);
       const pace = Math.max(STEP_ENTRANCE_MIN_MS, STEP_ENTRANCE_MS * Math.min(1, backlog));
-      queue.current.next = start + pace;
-      turn = { wait, pace };
-      turns.set(id, turn);
+      next = start + pace;
+      turns.set(id, { wait, pace });
     }
-    return turn;
+  }
+  for (const step of steps) seen.add(step.id);
+  return { seen, turns, next };
+}
+
+const NOOP_SUBSCRIBE = () => () => {};
+const ALWAYS_TRUE = () => true;
+
+/** One-shot timer exposed as an external store so a waiting step advances without an effect. */
+function createStepWaitGate(waitMs: number) {
+  let ready = waitMs <= 0;
+  return {
+    subscribe(onStoreChange: () => void) {
+      if (ready) return () => {};
+      const timer = window.setTimeout(() => {
+        ready = true;
+        onStoreChange();
+      }, waitMs);
+      return () => window.clearTimeout(timer);
+    },
+    getSnapshot() {
+      return ready;
+    },
   };
 }
 
@@ -528,15 +552,14 @@ function PhaseStep({
 }) {
   useLocale();
   const [turn] = useState(arrival);
-  const [stage, setStage] = useState<"waiting" | "entering" | "settled">(() =>
-    !turn ? "settled" : turn.wait > 0 ? "waiting" : "entering",
+  const [gate] = useState(() => (turn && turn.wait > 0 ? createStepWaitGate(turn.wait) : null));
+  const [settled, setSettled] = useState(() => !turn);
+  const ready = useSyncExternalStore(
+    gate && !settled ? gate.subscribe : NOOP_SUBSCRIBE,
+    gate && !settled ? gate.getSnapshot : ALWAYS_TRUE,
+    ALWAYS_TRUE,
   );
-
-  useEffect(() => {
-    if (stage !== "waiting" || !turn) return;
-    const timer = window.setTimeout(() => setStage("entering"), turn.wait);
-    return () => window.clearTimeout(timer);
-  }, [stage, turn]);
+  const stage = settled ? "settled" : ready ? "entering" : "waiting";
 
   return (
     <div
@@ -552,7 +575,7 @@ function PhaseStep({
           e.animationName === "zen-step-in" &&
           (e.target as Element).parentElement === e.currentTarget
         ) {
-          setStage("settled");
+          setSettled(true);
         }
       }}
     >
@@ -596,7 +619,7 @@ export function ActivityPhaseIcon({
  * a paragraph. In a phase the rail draws the bullet, so the row drops its own
  * leading icon and leans on the rail instead.
  */
-export const ActivityRow = memo(function ActivityRow({
+export function ActivityRow({
   block,
   cwd,
   live = false,
@@ -649,7 +672,7 @@ export const ActivityRow = memo(function ActivityRow({
       onOpenDiff={onOpenDiff}
     />
   );
-});
+}
 
 /** A status row folded into the trail: one muted line, nothing to open. */
 function ActivityStatusRow({ block }: { block: Block }) {
@@ -1002,6 +1025,10 @@ function ActivityToolRow({
   const sessionWrite = sessionWriteCall(block);
   if (sessionWrite) {
     return <SessionWriteCallRow block={block} call={sessionWrite} live={live} bare={bare} />;
+  }
+  const mcpExecute = mcpExecuteCall(block);
+  if (mcpExecute) {
+    return <McpExecuteCallRow block={block} call={mcpExecute} live={live} bare={bare} />;
   }
   // A web search reads as its own pill and source cards; a failed or waiting one stays a plain row.
   if (isWebSearchBlock(block) && !pending && state !== "rejected") {

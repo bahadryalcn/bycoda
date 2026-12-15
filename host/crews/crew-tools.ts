@@ -82,6 +82,14 @@ function presetAllows(profile: CrewToolProfile, action: string): boolean {
 
 export function crewToolAllowed(profile: CrewToolProfile | undefined, action: string): boolean {
   if (!profile) return true;
+  if (
+    (action === "mcp.execute" ||
+      action === "mcp.types" ||
+      action === "mcp.workflow" ||
+      action === "mcp.templates") &&
+    !crewToolAllowed(profile, "mcp.tools.call")
+  )
+    return false;
   if (ALWAYS_ALLOWED.includes(action)) return true;
   if (!presetAllows(profile, action)) return false;
   return (

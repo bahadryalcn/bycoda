@@ -14,6 +14,20 @@ checkout before Git registered its directory. Stop scheduling new checkouts,
 cancel pending fetches and join started adds before rolling back the journal.
 Verify the directory, branch and registration are gone before retrying.
 
+## MCP writes lost their dispatch state
+
+Reserve before starting a write, but mark it dispatched only when the transport
+is ready to send. Release both receipts on startup failure. A lost reply after
+dispatch leaves the outcome unknown. Check recovery with the same operation ID
+across workflow and direct calls, independent of app rendering.
+
+## Sorting joined MCP counts failed on the shared key
+
+Joined counts expose the common key under each source. Resolve a bare sort
+key to the left field only when all join keys match and the row shape is
+unchanged. Preserve the declared scalar type of grouped keys so valid string
+sorts pass preflight and numeric keys still reject string methods.
+
 ## Printed questions waited for native attachment recovery
 
 Reusing the provider form for printed choices triggered a native attachment lookup

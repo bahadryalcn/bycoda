@@ -10,9 +10,10 @@ import { lastHandoffBlock } from "../model/handoff";
 import { isSessionErrorBlock } from "../model/sessionIssue";
 import { sessionErrorPresentation } from "../model/sessionErrorPresentation";
 import { rowsBesideReports } from "../model/subagentReports";
+import { turnHasUnsafeReplayTools } from "../model/turnRetrySafety";
 import type { Attachment, ComposerTurnOptions, Session } from "../model/session";
 
-type RetryBlock = "not-sent" | "unsupported" | "attachments-missing";
+type RetryBlock = "not-sent" | "unsupported" | "attachments-missing" | "has-writes";
 
 /** `agentText` marks the retry of a turn in which the owner did not write all of the text. */
 type RetryOptions = ComposerTurnOptions & { agentText?: true };
@@ -80,6 +81,10 @@ function evaluateFailedTurn(session: Session):
     output.slice(errorIndex + 1).some((block) => block.role === "assistant" && block.text.trim())
   ) {
     return null;
+  }
+  // Never replay a turn that already ran writes, commands, subagents or unclassified MCP calls.
+  if (turnHasUnsafeReplayTools(output)) {
+    return { blocked: "has-writes", errorId: error.id };
   }
   if (
     sent[0] !== user ||

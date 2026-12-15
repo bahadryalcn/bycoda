@@ -97,8 +97,8 @@ export function McpAppCard({
       platform: "desktop",
       styles: { variables: mcpAppStyleVariables(scheme.theme) },
     }),
-    callTool: async (name, args) => {
-      const params = target({ name, arguments: args });
+    callTool: async (name, args, requestId) => {
+      const params = target({ name, arguments: args, ...(requestId ? { requestId } : {}) });
       const call = (confirmed: boolean) =>
         request<McpAppCallToolResult>("sessions.mcpApp.callTool", {
           ...params,

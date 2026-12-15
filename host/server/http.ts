@@ -241,6 +241,7 @@ export function createHttpRuntime(
   const requests = new Set<Promise<void>>();
   // Signals of /rpc calls still in flight, aborted when the Host starts closing.
   const liveRequests = new Set<AbortController>();
+  const hostStop = new AbortController();
   const serverOptions = {
     requestTimeout: REQUEST_RECEIVE_TIMEOUT_MS,
     headersTimeout: 10_000,
@@ -261,11 +262,11 @@ export function createHttpRuntime(
       if (mcpMetric) {
         await perfMetrics.measure(
           mcpMetric,
-          async () => await dependencies.mcpHttp.handle(request, response, server),
+          async () => await dependencies.mcpHttp.handle(request, response, server, hostStop.signal),
         );
         return;
       }
-      if (await dependencies.mcpHttp.handle(request, response, server)) return;
+      if (await dependencies.mcpHttp.handle(request, response, server, hostStop.signal)) return;
       if (await dependencies.socialTransport.http(request, response)) return;
       if (dependencies.webControl?.handle(request, response)) return;
       if (request.url === "/lifecycle" && dependencies.lifecycle) {
@@ -474,7 +475,7 @@ export function createHttpRuntime(
         liveAbort = requestAbort;
         liveRequests.add(requestAbort);
         if (closing) requestAbort.abort(new HostStoppingError());
-        else if (response.destroyed) requestAbort.abort();
+        else if (response.destroyed || response.closed) requestAbort.abort();
         else
           response.once("close", () => {
             if (!response.writableEnded) requestAbort.abort();
@@ -721,6 +722,9 @@ export function createHttpRuntime(
               set voiceBrowserOwner(value: HttpToolRequest["voiceBrowserOwner"]) {
                 voiceBrowserOwner = value;
               },
+              get signal() {
+                return signal;
+              },
             })
           )
             return;
@@ -732,6 +736,12 @@ export function createHttpRuntime(
         if (conversationPrincipal && input.method !== "conversation.tools.call")
           throw new Error("Session conversation credentials only permit Conversation Tools.");
         if (input.method === "conversation.tools.call") {
+          const conversationRevoked = conversationPrincipal
+            ? dependencies.conversationAccess.revocationSignal?.(token)
+            : undefined;
+          const conversationSignal = conversationRevoked
+            ? AbortSignal.any([signal, conversationRevoked])
+            : signal;
           return await handleConversationTools(dependencies, {
             get conversationPrincipal() {
               return conversationPrincipal;
@@ -771,6 +781,9 @@ export function createHttpRuntime(
             },
             set voiceBrowserOwner(value: HttpToolRequest["voiceBrowserOwner"]) {
               voiceBrowserOwner = value;
+            },
+            get signal() {
+              return conversationSignal;
             },
           });
         }
@@ -1077,7 +1090,10 @@ export function createHttpRuntime(
      */
     set closing(value: typeof closing) {
       closing = value;
-      if (value) for (const live of liveRequests) live.abort(new HostStoppingError());
+      if (value) {
+        hostStop.abort(new HostStoppingError());
+        for (const live of liveRequests) live.abort(new HostStoppingError());
+      }
     },
     requests,
     server,

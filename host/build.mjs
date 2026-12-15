@@ -1,5 +1,7 @@
 import { build } from "esbuild";
 import { copyFile } from "node:fs/promises";
+import ts from "@typescript/typescript6";
+import { planLib } from "./mcp/hub/plan-lib.mjs";
 
 const options = {
   bundle: true,
@@ -34,5 +36,18 @@ await build({
   ],
   outdir: "build/host",
   outExtension: { ".js": ".mjs" },
+});
+// TypeScript's CommonJS compiler expects these paths even with a virtual compiler host.
+await build({
+  ...options,
+  entryPoints: [{ in: "host/mcp/hub/plan-worker.mjs", out: "plan-worker" }],
+  outdir: "build/host",
+  outExtension: { ".js": ".mjs" },
+  banner: {
+    js:
+      options.banner.js +
+      " const __filename = import.meta.filename, __dirname = import.meta.dirname;",
+  },
+  define: { ...options.define, __BYCODA_PLAN_LIB__: JSON.stringify(planLib(ts)) },
 });
 await copyFile("host/provider-guard.mjs", "build/host/provider-guard.mjs");

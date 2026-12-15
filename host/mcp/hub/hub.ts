@@ -501,6 +501,7 @@ export class McpHub {
     cwd?: string,
     signal?: AbortSignal,
     live = false,
+    onDispatch?: () => void,
   ): Promise<Rpc | undefined> {
     return await measure("mcp.ext.request", async () => {
       if (this.closing) throw new Error("MCP hub is shutting down.");
@@ -546,7 +547,7 @@ export class McpHub {
         });
         this.children.set(key, child);
       }
-      return await child.handle(message, signal, live);
+      return await child.handle(message, signal, live, onDispatch);
     });
   }
 
@@ -570,7 +571,8 @@ export class McpHub {
     };
   }
 
-  /** `serve` with a hard deadline; resolves to a JSON-RPC error when it passes. A late reply is dropped. */
+  /** `serve` with a hard deadline and optional cancellation; resolves to a JSON-RPC error when
+   * the deadline passes or `signal` aborts. A late reply is dropped. */
   async request(
     name: string,
     scopeKey: string,
@@ -578,10 +580,20 @@ export class McpHub {
     cwd?: string,
     deadlineMs: number = CLIENT_DEADLINE_MS,
     live = false,
+    signal?: AbortSignal,
+    onDispatch?: () => void,
   ): Promise<Rpc | undefined> {
+    if (signal?.aborted) {
+      return {
+        jsonrpc: "2.0",
+        id: message.id ?? null,
+        error: { code: -32800, message: `${name} MCP request cancelled.` },
+      };
+    }
     let timer: NodeJS.Timeout | undefined;
-    // Cancels a wait for a process slot once the caller has been answered or has timed out.
+    // Cancels slot wait, start or an in-flight request once the caller cancels or times out.
     const cancel = new AbortController();
+    let onAbort: (() => void) | undefined;
     const late = new Promise<Rpc>((resolve) => {
       timer = setTimeout(
         () => {
@@ -594,14 +606,26 @@ export class McpHub {
         },
         Math.max(1, Math.min(deadlineMs, CLIENT_DEADLINE_MS)),
       );
+      if (signal) {
+        onAbort = () => {
+          cancel.abort(signal.reason);
+          resolve({
+            jsonrpc: "2.0",
+            id: message.id ?? null,
+            error: { code: -32800, message: `${name} MCP request cancelled.` },
+          });
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
     });
     try {
-      return await Promise.race([
-        this.serve(name, scopeKey, message, cwd, cancel.signal, live),
-        late,
-      ]);
+      const served = this.serve(name, scopeKey, message, cwd, cancel.signal, live, onDispatch);
+      // Avoid an unhandled rejection if `late` wins the race and `serve` rejects afterwards.
+      void served.catch(() => undefined);
+      return await Promise.race([served, late]);
     } finally {
       clearTimeout(timer);
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
       cancel.abort();
     }
   }

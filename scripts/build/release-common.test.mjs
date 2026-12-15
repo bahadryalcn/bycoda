@@ -64,6 +64,7 @@ async function fixture(t) {
     "device-runner",
     "snapshot-worker",
     "audience-sheet-worker",
+    "plan-worker",
     "workspace-cleanup-worker",
   ])
     files[`build/host/${name}.mjs`] = `// ${name}\n`;

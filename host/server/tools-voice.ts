@@ -80,6 +80,7 @@ async function dispatchVoiceTools(
     | "result"
     | "releaseVoiceTool"
     | "voiceBrowserOwner"
+    | "signal"
   >,
 ) {
   if (request.input.method === "voice.tools.call")
@@ -570,6 +571,7 @@ async function dispatchVoiceTools(
         },
         undefined,
         authorizeGlobal,
+        request.signal,
       );
     else if (call.action === "tools.list")
       request.result = {

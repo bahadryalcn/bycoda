@@ -21,6 +21,7 @@ import {
   isMcpRoute,
   loopbackMcpUrl,
   mcpReject,
+  mcpRequestAbort,
   McpRequestGate,
   mcpUrl,
   remoteMcpOrigin,
@@ -127,6 +128,7 @@ export class McpHttp {
     request: IncomingMessage,
     response: ServerResponse,
     server: Server,
+    signal?: AbortSignal,
   ): Promise<boolean> {
     const oauthRoute = isOAuthRoute(request.url);
     if (!oauthRoute && !isMcpRoute(request.url)) return false;
@@ -146,19 +148,30 @@ export class McpHttp {
       return true;
     }
     const reject = mcpReject(request, response);
-    if (remote) return await this.remoteMcp(request, response, server, remote, reject);
+    if (remote) return await this.remoteMcp(request, response, server, remote, reject, signal);
     const url = loopbackMcpUrl(request, server, reject);
     if (url === true) return true;
     // Hubbed inherited servers authorize with the session token only, never external tokens.
     if (url.pathname.startsWith(EXT_ROUTE_PREFIX)) {
       const name = url.pathname.slice(EXT_ROUTE_PREFIX.length);
-      return await this.ext.handle(
-        request,
-        response,
-        name,
-        (token, params) => this.calls.wired(token, name, params),
-        (token, tools) => this.calls.wiredTools(token, name, tools),
-      );
+      const requestAbort = mcpRequestAbort(response, signal);
+      try {
+        return await this.ext.handle(
+          request,
+          response,
+          name,
+          (token, params, callSignal) =>
+            this.calls.wired(
+              token,
+              name,
+              params,
+              AbortSignal.any([requestAbort.signal, callSignal]),
+            ),
+          (token, tools) => this.calls.wiredTools(token, name, tools),
+        );
+      } finally {
+        requestAbort.dispose();
+      }
     }
     const admission = await this.gate.admit(
       request,
@@ -169,7 +182,7 @@ export class McpHttp {
       { issuer: url.origin, remote: false },
     );
     if (admission === true) return true;
-    return await this.jsonRpc.handle(request, response, server, admission, reject);
+    return await this.jsonRpc.handle(request, response, server, admission, reject, signal);
   }
 
   /**
@@ -183,6 +196,7 @@ export class McpHttp {
     server: Server,
     origin: string,
     reject: McpReject,
+    signal?: AbortSignal,
   ): Promise<true> {
     const url = mcpUrl(request, origin, reject);
     if (url === true) return true;
@@ -196,6 +210,6 @@ export class McpHttp {
       { issuer: origin, remote: true },
     );
     if (admission === true) return true;
-    return await this.jsonRpc.handle(request, response, server, admission, reject);
+    return await this.jsonRpc.handle(request, response, server, admission, reject, signal);
   }
 }

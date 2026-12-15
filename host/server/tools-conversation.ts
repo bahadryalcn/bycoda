@@ -32,6 +32,7 @@ import {
   isExternalMcpTool,
   isMcpConnectionTool,
   isMcpSignInTool,
+  type ExternalMcpCallContext,
 } from "../conversation/conversation-external-mcp-tools";
 import { isSecretTool } from "../secrets/secret-schemas";
 import { isPullRequestTool } from "../pull-requests/pull-request-tools";
@@ -94,6 +95,7 @@ import {
 } from "../live-stream/tools";
 import { hubGatewayTools } from "../mcp/hub/external-tools";
 import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/http/grant-scope";
+import { combineAbortSignals } from "../mcp/http/request-gate";
 import { readHarnessSkill, searchHarnessSkills } from "../skills/harness-skills";
 import type { ServerBindings } from "./bindings";
 import { currentWorkFiles, validateWorkFiles } from "../attachments/work-attachments";
@@ -159,6 +161,7 @@ export async function dispatchConversationTools(
     | "response"
     | "tokenHash"
     | "voiceBrowserOwner"
+    | "signal"
   >,
 ) {
   if (!request.conversationPrincipal)
@@ -486,11 +489,11 @@ export async function dispatchConversationTools(
         isMcpConnectionTool(action)
       ) {
         const own = (await dependencies.featureMeta(boundPrincipal.sessionId)).session;
-        request.result = await conversationExternalMcp(
-          dependencies.mcpHub,
-          () => hubGatewayTools(dependencies.mcpHub),
-          dependencies.conversationDesktop,
-        ).call(action, args, {
+        const callSignal = combineAbortSignals(
+          request.signal,
+          dependencies.conversationAccess.revocationSignal?.(request.token),
+        );
+        const callContext: ExternalMcpCallContext & { signal?: AbortSignal } = {
           principal: boundPrincipal,
           cwd: project.cwd,
           modelSettings: own.modelSettings,
@@ -506,7 +509,19 @@ export async function dispatchConversationTools(
               boundPrincipal.sessionId,
               own.modelSettings,
             ),
-        });
+          ...(typeof dependencies.engine.beginMcpExecuteProgress === "function"
+            ? {
+                onPlanProgress: (target) =>
+                  dependencies.engine.beginMcpExecuteProgress(boundPrincipal.sessionId, target),
+              }
+            : {}),
+          ...(callSignal ? { signal: callSignal } : {}),
+        };
+        request.result = await conversationExternalMcp(
+          dependencies.mcpHub,
+          () => hubGatewayTools(dependencies.mcpHub),
+          dependencies.conversationDesktop,
+        ).call(action, args, callContext);
       } else if (isSecretTool(action))
         request.result = await dependencies.conversationSecrets.call(
           action,

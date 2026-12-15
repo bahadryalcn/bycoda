@@ -283,4 +283,77 @@ describe("hubbed MCP route", () => {
     expect(response.status).toBe(202);
     expect((await hub!.status()).running).toBe(0);
   });
+
+  it("isolates in-flight call cancellation by Mcp-Session-Id without colliding on duplicate ids", async () => {
+    await start();
+    const calls: Array<{ signal: AbortSignal; release: () => void }> = [];
+    const callTool = vi.fn(
+      async (_token: string, _params: unknown, signal: AbortSignal) =>
+        await new Promise<{ content: Array<{ type: string; text: string }> }>((resolve, reject) => {
+          const entry = {
+            signal,
+            release: () => resolve({ content: [{ type: "text", text: "ok" }] }),
+          };
+          calls.push(entry);
+          signal.addEventListener("abort", () => reject(new Error("MCP request cancelled.")), {
+            once: true,
+          });
+        }),
+    );
+    const route = new ExternalMcpRoute(hub!, {
+      principalForToken: async (token) =>
+        token === SESSION ? { kind: "session", sessionId: "session-1", projectId: "p" } : undefined,
+      projectCwd: async () => undefined,
+    });
+    const other = createServer((request, response) => {
+      void route.handle(request, response, request.url!.slice(EXT_ROUTE_PREFIX.length), callTool);
+    });
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    try {
+      const url = `http://127.0.0.1:${(other.address() as { port: number }).port}${EXT_ROUTE_PREFIX}fake-a`;
+      const post = (payload: unknown, sessionId?: string) =>
+        fetch(url, {
+          method: "POST",
+          headers: {
+            ...headers(SESSION),
+            ...(sessionId !== undefined ? { "Mcp-Session-Id": sessionId } : {}),
+          },
+          body: JSON.stringify(payload),
+        });
+      const rpcCall = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "echo", arguments: {} },
+      };
+      const rpcCancel = {
+        jsonrpc: "2.0",
+        method: "notifications/cancelled",
+        params: { requestId: 1 },
+      };
+
+      const reqA = post(rpcCall, "  sess-a  ");
+      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      const reqB = post(rpcCall, "sess-b");
+      await vi.waitFor(() => expect(calls).toHaveLength(2));
+
+      expect((await post(rpcCancel, "sess-a")).status).toBe(202);
+      await vi.waitFor(() => expect(calls[0].signal.aborted).toBe(true));
+      expect(calls[1].signal.aborted).toBe(false);
+
+      const resA = await reqA;
+      expect(resA.status).toBe(200);
+      expect(await resA.json()).toMatchObject({ error: { code: -32603 } });
+
+      calls[1].release();
+      const resB = await reqB;
+      expect(resB.status).toBe(200);
+      expect(await resB.json()).toMatchObject({ result: { content: [{ text: "ok" }] } });
+    } finally {
+      await new Promise<void>((resolve) => {
+        other.close(() => resolve());
+        other.closeAllConnections();
+      });
+    }
+  });
 });

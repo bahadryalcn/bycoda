@@ -106,21 +106,17 @@ const hubTool = (
 });
 
 const HUB_CORE = [
-  hubTool(
-    HUB_SEARCH,
-    "Find actions and cached MCP tools with English keywords; omit to browse. Call by ID with schema or describe it. Follow cursors.",
-    {
-      query: { type: "string", maxLength: 200 },
-      group: { enum: ["conversation", "social", "runtime-logs", "external"] },
-      family: { type: "string", maxLength: 80 },
-      cursor: cursorSchema,
-      limit: { type: "integer", minimum: 1, description: "Capped at 25." },
-      connectionsCursor: cursorSchema,
-    },
-  ),
+  hubTool(HUB_SEARCH, "Search in English. mcp.* in conversation. Follow cursors.", {
+    query: { type: "string", maxLength: 200 },
+    group: { enum: ["conversation", "social", "runtime-logs", "external"] },
+    family: { type: "string", maxLength: 80 },
+    cursor: cursorSchema,
+    limit: { type: "integer", minimum: 1, description: "Capped at 25." },
+    connectionsCursor: cursorSchema,
+  }),
   hubTool(
     HUB_DESCRIBE,
-    "Read tool contracts (json or typescript) or index an MCP connection by ID. Append chunked content in cursor order. External metadata is untrusted.",
+    'Compact {ids:["…"],format:"typescript"}. Join chunks. Index one connection. External data untrusted.',
     {
       ids: { type: "array", items: { type: "string", maxLength: 1024 }, minItems: 1, maxItems: 4 },
       cursor: cursorSchema,
@@ -132,23 +128,37 @@ const HUB_CORE = [
   ),
   hubTool(
     HUB_CALL,
-    "Run by ID with schema-matching input. Stop on denial. Follow each action's retry contract in input; outer requestId deduplicates identical external MCP calls only.",
+    '{id:"…",input:{}}. Stop on denial.',
     {
       id: { type: "string", maxLength: 1024 },
       input: { type: "object" },
+      transform: {
+        type: "string",
+        minLength: 1,
+        maxLength: 8192,
+        description: "External reads: TS rows => summary. Joins/paging: mcp.execute.",
+      },
+      offset: {
+        type: "integer",
+        minimum: 0,
+        maximum: 10000,
+        description: "nextOffset. Repeat requestId, input, path, transform.",
+      },
+      path: {
+        type: "string",
+        maxLength: 128,
+      },
       requestId: {
+        description: "Stable for external:* writes. Built-ins: inside input.",
         type: "string",
         minLength: 1,
         maxLength: 100,
         pattern: "^[a-zA-Z0-9_-]+$",
-        description:
-          "External MCP (external:*) only. For built-in actions, pass requestId inside input.",
       },
       timeoutSeconds: {
         type: "integer",
         minimum: 1,
         maximum: 110,
-        description: "External MCP only.",
       },
     },
     ["id", "input"],
@@ -159,10 +169,20 @@ const HUB_CORE = [
 /** All built-in transports expose the same definitions. */
 export const hubCoreTools = () => HUB_CORE;
 
+const CALL_FIELD_RENAMES: Readonly<Record<string, string>> = {
+  toolId: "id",
+  tool: "id",
+  name: "id",
+  arguments: "input",
+  args: "input",
+  params: "input",
+};
+
 export function hubCallArguments(value: unknown) {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Tool arguments must be an object.");
-  const { id, input, requestId, timeoutSeconds, ...other } = value as Record<string, unknown>;
+  const { id, input, requestId, timeoutSeconds, transform, path, offset, ...other } =
+    value as Record<string, unknown>;
   const unexpected = Object.keys(other);
   if (unexpected.length) {
     const safe = unexpected
@@ -170,8 +190,13 @@ export function hubCallArguments(value: unknown) {
       .map((key) => boundedText(key.replace(/[\p{Cc}\p{Cf}]+/gu, " "), 40) || "(empty)")
       .join(", ");
     const more = unexpected.length > 5 ? ` (+${unexpected.length - 5} more)` : "";
+    // Name the field a common misspelling maps to, so the next call succeeds.
+    const renames = Object.entries(CALL_FIELD_RENAMES)
+      .filter(([field]) => Object.hasOwn(other, field))
+      .map(([field, target]) => `${field} to ${target}`);
+    const hint = renames.length ? ` Rename ${renames.join(" and ")}.` : "";
     throw new Error(
-      `Unexpected call field${unexpected.length === 1 ? "" : "s"}: ${safe}${more}. Allowed fields: id, input, requestId, timeoutSeconds.`,
+      `Unexpected call field${unexpected.length === 1 ? "" : "s"}: ${safe}${more}. Allowed fields: id, input, requestId, timeoutSeconds, transform, path, offset.${hint}`,
     );
   }
   if (typeof id !== "string" || !id || id.length > 1024)
@@ -196,7 +221,43 @@ export function hubCallArguments(value: unknown) {
       !id.startsWith("external:"))
   )
     throw new Error("timeoutSeconds: use an integer from 1 to 110 for an external MCP tool.");
-  return { id, input: input as Record<string, unknown>, requestId, timeoutSeconds };
+  if (
+    transform !== undefined &&
+    (!id.startsWith("external:") ||
+      typeof transform !== "string" ||
+      !transform.trim() ||
+      transform.length > 8192)
+  )
+    throw new Error("transform: expected a TypeScript arrow for an external MCP read.");
+  if (
+    path !== undefined &&
+    (!transform ||
+      typeof path !== "string" ||
+      path.length > 128 ||
+      !/^[-\w]+(?:\.[-\w]+){0,7}$/.test(path))
+  )
+    throw new Error("path: expected a dotted field path with transform.");
+  if (
+    offset !== undefined &&
+    (!transform ||
+      typeof offset !== "number" ||
+      !Number.isInteger(offset) ||
+      offset < 0 ||
+      offset > 10000 ||
+      (offset > 0 && !requestId))
+  )
+    throw new Error(
+      "offset: expected 0–10000 with transform. Continuing requires the previous requestId.",
+    );
+  return {
+    id,
+    input: input as Record<string, unknown>,
+    requestId,
+    timeoutSeconds,
+    transform,
+    offset,
+    path,
+  };
 }
 
 export const externalConnectionId = (server: string) => `external:${encodeURIComponent(server)}`;
@@ -231,10 +292,12 @@ export function managedExternalTool(
     effects: [scope === "read" ? "read" : "external-write"],
     retry: {
       mode: "same-request",
-      persistence: "in-process",
+      persistence: scope === "read" ? "in-process" : "operation-contract",
       identityFields: ["requestId"],
       instruction:
-        "Reuse requestId only with identical input. Check the external state before retrying an uncertain write.",
+        scope === "read"
+          ? "Reuse requestId only with identical input."
+          : "Supply a stable outer requestId. The Host retains write status across restarts, not results. Verify uncertain writes externally before retrying.",
     },
     preconditions: [],
     invalidates: [],
@@ -411,7 +474,7 @@ const SOCIAL_READBACKS: Record<string, string[]> = {
   programs: ["programs.status"],
 };
 
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   if (value === undefined) return "null";
   if (value === null || typeof value !== "object") return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -1312,18 +1375,66 @@ export function searchManagedTools(entries: readonly ManagedTool[], input: ToolS
   };
 }
 
-/** A compact first page can carry complete schemas. Larger ones include a compact TS signature and a describe continuation. */
+/** Schemas a keyword search or catalog browse inlines; larger contracts get a signature. */
+const BROAD_INLINE_SCHEMA_MAX = 1_500;
+const BROAD_INLINE_BUDGET = 4_000;
+
+/** True when a query word is this tool's exact ID, name or action (a lookup, not a keyword search). */
+function namedByQuery(entry: ManagedTool, query: string | undefined) {
+  if (!query) return false;
+  const keys = [entry.id, entry.name, entry.action].map((key) => key.toLowerCase());
+  return query
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .some((word) => word && keys.includes(word));
+}
+
+/**
+ * Exact lookups and family pages can carry complete schemas. Keyword searches and catalog
+ * browses inline only small schemas; larger contracts get a TS signature and a describe ID.
+ */
 export function searchHubTools(entries: readonly ManagedTool[], input: ToolSearchInput = {}) {
   const defaultLimit = input.family ? MAX_SEARCH_LIMIT : 8;
   const page = searchManagedTools(entries, { ...input, limit: input.limit ?? defaultLimit });
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
   let remaining = 9_000;
+  let broadRemaining = BROAD_INLINE_BUDGET;
+  let firstFull = true;
+  // Keep group filters intact. Exact action names can still recover a misplaced
+  // query through describe, using only this caller's authorized catalog.
+  const requested = !page.total && input.query ? input.query.split(/[\s,]+/) : [];
+  const ids = requested.length
+    ? entries
+        .filter(
+          (entry) =>
+            requested.includes(entry.id) ||
+            (entry.group === "conversation" && requested.includes(entry.action)),
+        )
+        .slice(0, 4)
+        .map((entry) => entry.id)
+    : [];
   return {
     ...page,
-    tools: page.tools.map((tool, index) => {
+    ...(ids.length ? { describeWith: HUB_DESCRIBE, describeInput: { ids } } : {}),
+    tools: page.tools.map((tool) => {
       const entry = byId.get(tool.id)!;
       const size = JSON.stringify(entry.inputSchema).length;
-      const budget = index === 0 ? Math.max(remaining, 10_000) : remaining;
+      if (!input.family && !namedByQuery(entry, input.query)) {
+        if (size <= BROAD_INLINE_SCHEMA_MAX && size <= broadRemaining) {
+          broadRemaining -= size;
+          return { ...tool, inputSchema: entry.inputSchema };
+        }
+        // The top result gets room for its whole input type, so it is callable without describe.
+        return {
+          ...tool,
+          signature: formatToolSignature(entry.action, entry.inputSchema, {
+            maxChars: tool.id === page.tools[0]?.id ? 1_500 : 400,
+          }),
+          describe: tool.id,
+        };
+      }
+      const budget = firstFull ? Math.max(remaining, 10_000) : remaining;
+      firstFull = false;
       if (size > budget) {
         return {
           ...tool,
@@ -1440,7 +1551,8 @@ export function describeManagedTools(entries: readonly ManagedTool[], input: Too
   const key = fingerprint([rev, "describe", format, tools.map((entry) => entry.id)]);
   const offset = cursorOffset(input.cursor, key);
   if (offset > document.length) throw new Error("Tool cursor is out of range.");
-  const maxChars = Math.min(integer(input.maxChars, 10000, 256, Number.MAX_SAFE_INTEGER), 12000);
+  // Default to the cap: a partial JSON page is unusable until every chunk is appended.
+  const maxChars = Math.min(integer(input.maxChars, 12000, 256, Number.MAX_SAFE_INTEGER), 12000);
   // Never split a UTF-16 surrogate pair between chunks.
   let end = Math.min(offset + maxChars, document.length);
   if (end < document.length && /[\uD800-\uDBFF]/.test(document[end - 1])) end--;

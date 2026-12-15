@@ -75,6 +75,7 @@ test("refuses dynamic entrypoint configuration rather than silently accepting an
 for (const [source, output, label] of [
   ["host/session-read-helper.mjs", "session-read-helper", "isolated readonly session helper"],
   ["host/devices/ssh/device-runner-entry.ts", "device-runner", "SSH device runner"],
+  ["host/mcp/hub/plan-worker.mjs", "plan-worker", "isolated MCP TypeScript worker"],
 ]) {
   test(`${label} is an explicit packaged build input`, async () => {
     const plans = hostBuildPlans(
@@ -94,3 +95,21 @@ for (const [source, output, label] of [
     );
   });
 }
+
+test("discovers worker compiler definitions without executing arbitrary config", async () => {
+  const source = await readFile(new URL("../../host/build.mjs", import.meta.url), "utf8");
+  const worker = hostBuildPlans(source).find((plan) =>
+    plan.entryPoints.some((entry) => entry.out === "plan-worker"),
+  );
+  assert.match(worker.banner.js, /__dirname/);
+  assert.equal(worker.define.__BYCODA_HOST_BUNDLE__, "true");
+  assert.match(JSON.parse(worker.define.__BYCODA_PLAN_LIB__), /interface Array<T>/);
+  assert.throws(
+    () => hostBuildPlans(source.replace("JSON.stringify(planLib(ts))", "chooseOtherLib()")),
+    /Unsupported dynamic/,
+  );
+  assert.throws(
+    () => hostBuildPlans(source.replace("options.banner.js", "options.banner.missing")),
+    /Unsupported dynamic/,
+  );
+});

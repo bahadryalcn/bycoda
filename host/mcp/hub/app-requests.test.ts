@@ -145,10 +145,18 @@ describe("sessions.mcpApp requests", () => {
   it("passes a confirmation through and bounds argument size", async () => {
     const { requests, mcp, context, ids } = await fixture();
     await requests.callTool(
-      { sessionId: "s", visualId: ids.own, name: "t", arguments: {}, confirmed: true },
+      {
+        sessionId: "s",
+        visualId: ids.own,
+        name: "t",
+        arguments: {},
+        confirmed: true,
+        requestId: "save-1",
+      },
       context,
     );
     expect((mcp.callFromApp.mock.calls[0] as unknown[] | undefined)?.[3]).toBe(true);
+    expect((mcp.callFromApp.mock.calls[0] as unknown[])[4]).toBe("save-1");
     await expect(
       requests.callTool(
         {

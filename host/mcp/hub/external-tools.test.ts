@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,8 @@ import { HubExternalMcpTools, type ExternalMcpContext } from "./external-tools";
 import { McpHub } from "./hub";
 import type { InventoryDefinition } from "./inventory";
 import type { McpLoadingPolicy } from "./load-policy";
+import { callLedgerPath, McpCallLedger } from "./call-ledger";
+import { executeWorkflow } from "./plan-workflow";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/annotated-mcp-server.mjs", import.meta.url));
 const dirs: string[] = [];
@@ -310,7 +312,7 @@ describe("HubExternalMcpTools", () => {
       isError: false,
       truncated: false,
       structuredContent: { ok: true, values: [1, 2] },
-      images: [{ type: "image", mimeType: "image/png" }],
+      media: [{ part: { type: "image", mimeType: "image/png" }, info: { width: 1, height: 1 } }],
       omittedParts: 0,
     });
     const big = await tools.call(ctx(), callInput("big", "r2"));
@@ -319,11 +321,33 @@ describe("HubExternalMcpTools", () => {
     expect(big.omittedParts).toBe(1);
   });
 
+  it("allows a different timeout only when reusing a completed trusted read", async () => {
+    const { tools } = setup((dir) => [stdio("ann", dir)]);
+    expect(await tools.classify(ctx(), "ann", "look")).toBe("read");
+    const read = callInput("look", "continued");
+    const first = await tools.call(ctx(), { ...read, timeoutSeconds: 12 });
+    expect(await tools.call(ctx(), { ...read, cachedOnly: true })).toBe(first);
+    await expect(
+      tools.call(ctx(), { ...read, arguments: { changed: true }, cachedOnly: true }),
+    ).rejects.toThrow(/different call/);
+    const write = callInput("mutate", "written");
+    await tools.call(ctx(), write);
+    await expect(tools.call(ctx(), { ...write, timeoutSeconds: 12 })).rejects.toThrow(
+      /different call/,
+    );
+  });
+
   it("is idempotent per requestId and rejects a changed input", async () => {
     const { dir, tools } = setup((d) => [stdio("ann", d)]);
     const a = await tools.call(ctx(), callInput("look", "same"));
     const b = await tools.call(ctx({ sessionId: "s1#9" }), callInput("look", "same"));
     expect(b).toEqual(a);
+    await expect(
+      tools.call(ctx(), { ...callInput("look", "same"), cachedOnly: true }),
+    ).resolves.toEqual(a);
+    await expect(
+      tools.call(ctx({ sessionId: "other" }), { ...callInput("look", "same"), cachedOnly: true }),
+    ).rejects.toThrow(/expired or missing/);
     await expect(tools.call(ctx(), callInput("mutate", "same"))).rejects.toThrow(/requestId/);
     expect(startCount(dir, "ann")).toBe(1);
   });
@@ -828,5 +852,756 @@ describe("HubExternalMcpTools", () => {
     expect(JSON.stringify(single)).not.toContain(secret);
     expect((single as { signature: string }).signature).toContain("[secret:LATE_SECRET]");
     expect((single as { access: string }).access).toBe("read");
+  });
+
+  it("aborts in-flight HTTP calls and stalled SSE streams when signal cancels", async () => {
+    const httpDef: InventoryDefinition = {
+      name: "web",
+      source: "claude",
+      sources: ["claude"],
+      aliases: [{ provider: "claude", name: "web" }],
+      kind: "http",
+      url: "https://mcp.example.test/mcp",
+    };
+    let fetchSignals: AbortSignal[] = [];
+    let streamCancelled = false;
+    let mode: "hang-fetch" | "hang-sse" | "ok" = "hang-fetch";
+    const fakeFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.id === undefined) return new Response(null, { status: 202 });
+      if (body.method === "initialize") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { protocolVersion: "2025-06-18", capabilities: { tools: {} } },
+        });
+      }
+      if (body.method === "tools/list") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { tools: [{ name: "list", annotations: { readOnlyHint: true } }] },
+        });
+      }
+      if (mode === "hang-fetch") {
+        const signal = init!.signal!;
+        fetchSignals.push(signal);
+        return await new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted-fetch")), {
+            once: true,
+          });
+        });
+      }
+      if (mode === "hang-sse") {
+        const stream = new ReadableStream({
+          cancel() {
+            streamCancelled = true;
+          },
+        });
+        return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+      }
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: { content: [{ type: "text", text: "ok" }] },
+      });
+    });
+    const { tools } = setup(() => [httpDef], undefined, { fetch: fakeFetch as typeof fetch });
+    expect(await tools.classify(ctx(), "web", "list")).toBe("read");
+
+    // Pre-aborted signal never dispatches fetch.
+    const callsBefore = fakeFetch.mock.calls.length;
+    await expect(
+      tools.call(ctx(), {
+        server: "web",
+        tool: "list",
+        arguments: {},
+        requestId: "pre-aborted",
+        forPlan: true,
+        signal: AbortSignal.abort(new Error("already cancelled")),
+      }),
+    ).rejects.toThrow(/already cancelled/);
+    expect(fakeFetch.mock.calls.length).toBe(callsBefore);
+
+    // Aborting during fetch stops the underlying HTTP request immediately.
+    const ac1 = new AbortController();
+    const pending1 = tools.call(ctx(), {
+      server: "web",
+      tool: "list",
+      arguments: {},
+      requestId: "http-cancel",
+      forPlan: true,
+      timeoutSeconds: 30,
+      signal: ac1.signal,
+    });
+    await vi.waitFor(() => expect(fetchSignals).toHaveLength(1));
+    ac1.abort(new Error("stop http"));
+    await expect(pending1).rejects.toThrow(/stop http/);
+    expect(fetchSignals[0]!.aborted).toBe(true);
+
+    // Aborting during a stalled SSE body cancels the stream reader.
+    mode = "hang-sse";
+    const ac2 = new AbortController();
+    const pending2 = tools.call(ctx(), {
+      server: "web",
+      tool: "list",
+      arguments: {},
+      requestId: "http-cancel",
+      forPlan: true,
+      timeoutSeconds: 30,
+      signal: ac2.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    ac2.abort(new Error("stop sse"));
+    await expect(pending2).rejects.toThrow(/stop sse/);
+    await vi.waitFor(() => expect(streamCancelled).toBe(true));
+
+    // Same requestId resumes cleanly once the upstream recovers.
+    mode = "ok";
+    const resumed = await tools.call(ctx(), {
+      server: "web",
+      tool: "list",
+      arguments: {},
+      requestId: "http-cancel",
+      forPlan: true,
+    });
+    expect(resumed).toMatchObject({ isError: false, text: "ok" });
+  });
+
+  it("aborts in-flight stdio calls, sends notifications/cancelled, and allows resuming trusted reads", async () => {
+    const cancelLogs: string[] = [];
+    const { hub, tools } = setup((dir) => {
+      const cancelLog = join(dir, "ann.cancels");
+      cancelLogs.push(cancelLog);
+      const base = stdio("ann", dir);
+      return [{ ...base, env: { ...base.env, FAKE_MCP_CANCEL_LOG: cancelLog } }];
+    });
+    expect(await tools.classify(ctx(), "ann", "hang")).toBe("read");
+
+    const ac = new AbortController();
+    const pending = tools.call(ctx(), {
+      server: "ann",
+      tool: "hang",
+      arguments: {},
+      requestId: "stdio-cancel",
+      forPlan: true,
+      timeoutSeconds: 30,
+      signal: ac.signal,
+    });
+    await vi.waitFor(async () => expect((await hub.status()).children[0]?.pending).toBe(1));
+    ac.abort(new Error("stop stdio"));
+    await expect(pending).rejects.toThrow(/stop stdio/);
+
+    await vi.waitFor(() => {
+      const log = readFileSync(cancelLogs[0]!, "utf8");
+      expect(log).toContain("\n");
+      expect(JSON.parse(log.split("\n")[0]!)).toMatchObject({
+        requestId: expect.stringMatching(/^hub-\d+$/),
+      });
+    });
+    expect((await hub.status()).children[0]?.pending).toBe(0);
+
+    // Subsequent call on the same child still works.
+    const ok = await tools.call(ctx(), {
+      server: "ann",
+      tool: "look",
+      arguments: {},
+      requestId: "after-cancel",
+    });
+    expect(ok.isError).toBe(false);
+  });
+
+  it("recovers the real stdio write result after the only caller leaves", async () => {
+    const { dir, tools } = setup((d) => {
+      const base = stdio("ann", d);
+      return [
+        {
+          ...base,
+          env: {
+            ...base.env,
+            FAKE_MCP_WRITE_LOG: join(d, "writes"),
+            FAKE_MCP_CANCEL_LOG: join(d, "cancels"),
+          },
+        },
+      ];
+    });
+    const controller = new AbortController();
+    const input = callInput("mutate", "save");
+    const pending = tools.call(ctx(), { ...input, signal: controller.signal });
+    await vi.waitFor(() => expect(existsSync(join(dir, "writes"))).toBe(true));
+    controller.abort();
+    await expect(pending).rejects.toThrow(/outcome unknown/);
+    writeFileSync(join(dir, "writes.ready"), "ok");
+    expect(await tools.call(ctx(), input)).toMatchObject({ text: "saved" });
+    expect(readFileSync(join(dir, "writes"), "utf8")).toBe("1");
+    expect(existsSync(join(dir, "cancels"))).toBe(false);
+  });
+
+  it("retries bounded transient network and 429 failures only on trusted forPlan reads", async () => {
+    const trustedDef: InventoryDefinition = {
+      name: "api",
+      source: "claude",
+      sources: ["claude"],
+      aliases: [{ provider: "claude", name: "api" }],
+      kind: "http",
+      url: "https://api.example.test/mcp",
+    };
+    const projectDef: InventoryDefinition = {
+      name: "proj",
+      source: "claude-project",
+      sources: ["claude-project"],
+      aliases: [{ provider: "claude", name: "proj" }],
+      kind: "http",
+      url: "https://proj.example.test/mcp",
+    };
+    let toolCalls = 0;
+    let plan: Array<"429" | "429-long" | "net" | "500" | "redirect" | "error-result" | "ok"> = [];
+    const fakeFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      if (body.id === undefined) return new Response(null, { status: 202 });
+      if (body.method === "initialize") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { protocolVersion: "2025-06-18", capabilities: { tools: {} } },
+        });
+      }
+      if (body.method === "tools/list") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: {
+            tools: [
+              { name: "read_items", annotations: { readOnlyHint: true } },
+              { name: "write_item" },
+            ],
+          },
+        });
+      }
+      toolCalls++;
+      const step = plan.shift() ?? "ok";
+      if (step === "429")
+        return new Response("slow down", { status: 429, headers: { "Retry-After": "0" } });
+      if (step === "429-long")
+        return new Response("slow down", { status: 429, headers: { "Retry-After": "60" } });
+      if (step === "net") throw new TypeError("fetch failed");
+      if (step === "redirect")
+        throw new TypeError("fetch failed", { cause: new Error("unexpected redirect") });
+      if (step === "500") return new Response("boom", { status: 500 });
+      if (step === "error-result") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { isError: true, content: [{ type: "text", text: "temporary error" }] },
+        });
+      }
+      return Response.json({
+        jsonrpc: "2.0",
+        id: body.id,
+        result: { content: [{ type: "text", text: `ok-${toolCalls}` }] },
+      });
+    });
+    const { tools } = setup(() => [trustedDef, projectDef], undefined, {
+      fetch: fakeFetch as typeof fetch,
+    });
+    // A missing catalog after connection reset must not turn a plan read into a write receipt.
+    plan = ["error-result", "ok"];
+    const cold = {
+      server: "api",
+      tool: "read_items",
+      arguments: {},
+      requestId: "cold",
+      forPlan: true,
+    };
+    expect((await tools.call(ctx(), cold)).isError).toBe(true);
+    expect((await tools.call(ctx(), cold)).isError).toBe(false);
+    toolCalls = 0;
+    expect(await tools.classify(ctx(), "api", "read_items")).toBe("read");
+    expect(await tools.classify(ctx(), "api", "write_item")).toBe("write");
+    expect(await tools.classify(ctx(), "proj", "read_items")).toBe("write");
+
+    // Long streams must keep their first receipt for summary-only follow-ups.
+    const root = {
+      server: "api",
+      tool: "read_items",
+      arguments: {},
+      requestId: "root",
+      forPlan: true,
+    };
+    const first = await tools.call(ctx(), root);
+    for (let i = 1; i < 1000; i++)
+      await tools.call(ctx(), { ...root, requestId: "page-" + i, continuation: true });
+    expect(await tools.call(ctx(), { ...root, cachedOnly: true })).toBe(first);
+    expect(toolCalls).toBe(1000);
+
+    // 1. Trusted forPlan read retries 429 + transient network error and succeeds within bound.
+    toolCalls = 0;
+    plan = ["429", "net", "ok"];
+    const recovered = await tools.call(ctx(), {
+      server: "api",
+      tool: "read_items",
+      arguments: {},
+      requestId: "plan-retry-ok",
+      forPlan: true,
+    });
+    expect(recovered).toMatchObject({ isError: false, text: "ok-3" });
+    expect(toolCalls).toBe(3);
+
+    // 2. Retry is bounded to 2 retries (3 total attempts) and failed read can resume later.
+    toolCalls = 0;
+    plan = ["429", "429", "429", "ok"];
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "read_items",
+        arguments: {},
+        requestId: "plan-retry-bounded",
+        forPlan: true,
+      }),
+    ).rejects.toThrow(/429/);
+    expect(toolCalls).toBe(3);
+    // Failed read did not poison cachedOnly (still a miss).
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "read_items",
+        arguments: {},
+        requestId: "plan-retry-bounded",
+        forPlan: true,
+        cachedOnly: true,
+      }),
+    ).rejects.toThrow(/expired or missing/);
+    expect(toolCalls).toBe(3);
+    // Resuming the same requestId succeeds and populates cache.
+    const resumed = await tools.call(ctx(), {
+      server: "api",
+      tool: "read_items",
+      arguments: {},
+      requestId: "plan-retry-bounded",
+      forPlan: true,
+    });
+    expect(resumed).toMatchObject({ isError: false, text: "ok-4" });
+    expect(toolCalls).toBe(4);
+
+    // 3. Long Retry-After fails fast instead of waiting or retrying.
+    toolCalls = 0;
+    plan = ["429-long", "ok"];
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "read_items",
+        arguments: {},
+        requestId: "plan-retry-long",
+        forPlan: true,
+      }),
+    ).rejects.toThrow(/429/);
+    expect(toolCalls).toBe(1);
+
+    // 4. Non-transient HTTP 500 and redirect failures are never retried.
+    toolCalls = 0;
+    plan = ["500", "ok"];
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "read_items",
+        arguments: {},
+        requestId: "plan-no-retry-500",
+        forPlan: true,
+      }),
+    ).rejects.toThrow(/MCP request failed/);
+    expect(toolCalls).toBe(1);
+
+    toolCalls = 0;
+    plan = ["redirect", "ok"];
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "read_items",
+        arguments: {},
+        requestId: "plan-no-retry-redirect",
+        forPlan: true,
+      }),
+    ).rejects.toThrow(/MCP request failed/);
+    expect(toolCalls).toBe(1);
+
+    // 5. Write tool never auto-retries even with forPlan:true, and retains failed receipt.
+    toolCalls = 0;
+    plan = ["429", "ok"];
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "write_item",
+        arguments: {},
+        requestId: "write-no-retry",
+        forPlan: true,
+      }),
+    ).rejects.toThrow(/429/);
+    expect(toolCalls).toBe(1);
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "write_item",
+        arguments: {},
+        requestId: "write-no-retry",
+        forPlan: true,
+      }),
+    ).rejects.toThrow(/429/);
+    expect(toolCalls).toBe(1);
+
+    // 6. Untrusted project-file read never auto-retries.
+    toolCalls = 0;
+    plan = ["429", "ok"];
+    await expect(
+      tools.call(ctx(), {
+        server: "proj",
+        tool: "read_items",
+        arguments: {},
+        requestId: "untrusted-no-retry",
+        forPlan: true,
+      }),
+    ).rejects.toThrow(/429/);
+    expect(toolCalls).toBe(1);
+
+    // 7. Ordinary read without forPlan:true never auto-retries.
+    toolCalls = 0;
+    plan = ["429", "ok"];
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "read_items",
+        arguments: {},
+        requestId: "ordinary-no-retry",
+      }),
+    ).rejects.toThrow(/429/);
+    expect(toolCalls).toBe(1);
+
+    // 8. Aborting during retry backoff stops before the next attempt.
+    toolCalls = 0;
+    plan = ["net", "ok"];
+    const ac = new AbortController();
+    const abortDuringBackoff = tools.call(ctx(), {
+      server: "api",
+      tool: "read_items",
+      arguments: {},
+      requestId: "abort-backoff",
+      forPlan: true,
+      signal: ac.signal,
+    });
+    await vi.waitFor(() => expect(toolCalls).toBe(1));
+    ac.abort(new Error("cancel retry"));
+    await expect(abortDuringBackoff).rejects.toThrow(/cancel retry/);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(toolCalls).toBe(1);
+
+    // 9. isError read result can be resumed on same requestId without poisoning successful cache.
+    toolCalls = 0;
+    plan = ["error-result", "ok"];
+    const failedRead = await tools.call(ctx(), {
+      server: "api",
+      tool: "read_items",
+      arguments: {},
+      requestId: "resume-is-error",
+      forPlan: true,
+    });
+    expect(failedRead.isError).toBe(true);
+    const okRead = await tools.call(ctx(), {
+      server: "api",
+      tool: "read_items",
+      arguments: {},
+      requestId: "resume-is-error",
+      forPlan: true,
+    });
+    expect(okRead).toMatchObject({ isError: false, text: "ok-2" });
+
+    // 10. Aborted follow-up or wrong fingerprint never poisons an existing successful receipt.
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "read_items",
+        arguments: {},
+        requestId: "resume-is-error",
+        forPlan: true,
+        signal: AbortSignal.abort(new Error("late cancel")),
+      }),
+    ).rejects.toThrow(/late cancel/);
+    await expect(
+      tools.call(ctx(), {
+        server: "api",
+        tool: "read_items",
+        arguments: { different: true },
+        requestId: "resume-is-error",
+        forPlan: true,
+      }),
+    ).rejects.toThrow(/requestId/);
+    const cached = await tools.call(ctx(), {
+      server: "api",
+      tool: "read_items",
+      arguments: {},
+      requestId: "resume-is-error",
+      forPlan: true,
+      cachedOnly: true,
+    });
+    expect(cached).toEqual(okRead);
+    expect(toolCalls).toBe(2);
+  });
+
+  it.each(["slow_read", "write"])(
+    "keeps the %s receipt alive across caller cancellation",
+    async (tool) => {
+      const httpDef: InventoryDefinition = {
+        name: "shared",
+        source: "claude",
+        sources: ["claude"],
+        aliases: [{ provider: "claude", name: "shared" }],
+        kind: "http",
+        url: "https://shared.example.test/mcp",
+      };
+      let releaseCall!: () => void;
+      let callSignal: AbortSignal | undefined;
+      const fakeFetch = vi.fn(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.id === undefined) return new Response(null, { status: 202 });
+        if (body.method === "initialize") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { protocolVersion: "2025-06-18", capabilities: { tools: {} } },
+          });
+        }
+        if (body.method === "tools/list") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: body.id,
+            result: { tools: [{ name: "slow_read", annotations: { readOnlyHint: true } }] },
+          });
+        }
+        callSignal = init?.signal ?? undefined;
+        await new Promise<void>((resolve) => {
+          releaseCall = resolve;
+        });
+        return Response.json({
+          jsonrpc: "2.0",
+          id: body.id,
+          result: { content: [{ type: "text", text: "shared-ok" }] },
+        });
+      });
+      const { tools } = setup(() => [httpDef], undefined, { fetch: fakeFetch as typeof fetch });
+      expect(await tools.classify(ctx(), "shared", "slow_read")).toBe("read");
+
+      const ac1 = new AbortController();
+      const first = tools.call(ctx(), {
+        server: "shared",
+        tool,
+        arguments: {},
+        requestId: "shared-req",
+        forPlan: true,
+        signal: ac1.signal,
+      });
+      const rejoin = () =>
+        tools.call(ctx(), {
+          server: "shared",
+          tool,
+          arguments: {},
+          requestId: "shared-req",
+          forPlan: true,
+        });
+      const second = tool === "slow_read" ? rejoin() : undefined;
+      await vi.waitFor(() => expect(callSignal).toBeDefined());
+      await expect(
+        tools.call(ctx(), {
+          server: "shared",
+          tool,
+          arguments: {},
+          requestId: "shared-req",
+          timeoutSeconds: 2,
+          cachedOnly: true,
+        }),
+      ).rejects.toThrow(/different call/);
+      ac1.abort(new Error("first caller left"));
+      await expect(first).rejects.toThrow(
+        tool === "write" ? /outcome unknown.*same requestId/ : /first caller left/,
+      );
+      expect(callSignal?.aborted).toBe(false);
+
+      releaseCall();
+      expect(await (second ?? rejoin())).toMatchObject({ isError: false, text: "shared-ok" });
+      expect(
+        fakeFetch.mock.calls.filter(
+          ([, init]) => JSON.parse(String(init?.body)).method === "tools/call",
+        ),
+      ).toHaveLength(1);
+      expect(
+        await tools.call(ctx(), {
+          server: "shared",
+          tool,
+          arguments: {},
+          requestId: "shared-req",
+          forPlan: true,
+          cachedOnly: true,
+        }),
+      ).toMatchObject({ isError: false, text: "shared-ok" });
+    },
+  );
+});
+
+describe("HubExternalMcpTools durable write replay protection", () => {
+  /** The fixture logs each real `mutate` dispatch; `writes.ready` lets it reply. */
+  const writer = (state: string): InventoryDefinition => {
+    const base = stdio("ann", state);
+    return { ...base, env: { ...base.env, FAKE_MCP_WRITE_LOG: join(state, "writes") } };
+  };
+  const writes = (state: string) => {
+    const file = join(state, "writes");
+    return existsSync(file) ? readFileSync(file, "utf8").length : 0;
+  };
+  /** A Host instance over the shared state directory, as after a restart. */
+  const host = (state: string, ledgerPath = callLedgerPath(state)) =>
+    setup(() => [writer(state)], undefined, { ledger: new McpCallLedger(ledgerPath) });
+
+  it("blocks a repeated unkeyed write across restarts and keeps app views and reads separate", async () => {
+    const state = tempDir();
+    writeFileSync(join(state, "writes.ready"), "ok");
+    const app = ctx({ unkeyedScope: "app:view-1" });
+    const first = host(state).tools;
+    await first.call(app, callInput("mutate", "generated1", { arguments: { a: 1, b: 2 } }));
+    const second = host(state).tools;
+    const retry = callInput("mutate", "generated2", { arguments: { b: 2, a: 1 } });
+    await expect(second.call(app, retry)).rejects.toThrow(/bycoda.dev\/requestId/);
+    await second.call(ctx({ unkeyedScope: "app:view-2" }), retry);
+    await second.classify(app, "ann", "look");
+    for (const id of ["read1", "read2"])
+      expect((await second.call(app, callInput("look", id))).isError).toBe(false);
+    expect(writes(state)).toBe(2);
+  });
+
+  it("recovers a workflow write through the direct route without sending it twice", async () => {
+    const state = tempDir();
+    writeFileSync(join(state, "writes.ready"), "ok");
+    const { tools } = host(state);
+    const input = callInput("mutate", "wf-direct");
+    const result = await tools.call(ctx({ mcpApps: false }), input);
+    expect(await tools.call(ctx({ mcpApps: true }), input)).toEqual(result);
+    await expect(host(state).tools.call(ctx({ mcpApps: true }), input)).rejects.toThrow(
+      /already ran/,
+    );
+    expect(writes(state)).toBe(1);
+  });
+
+  it("allows retry after a failure before stdio dispatch in the same Host", async () => {
+    const state = tempDir();
+    writeFileSync(join(state, "writes.ready"), "ok");
+    const { hub, tools } = host(state);
+    const input = callInput("mutate", "before-send");
+    vi.spyOn(hub, "serve").mockRejectedValueOnce(new Error("no slot"));
+    await expect(tools.call(ctx(), input)).rejects.toThrow("no slot");
+    expect(writes(state)).toBe(0);
+    expect((await tools.call(ctx(), input)).isError).toBe(false);
+    expect(writes(state)).toBe(1);
+  });
+
+  it("keeps a dispatched stdio timeout unknown across restart", async () => {
+    const state = tempDir();
+    const { tools } = host(state);
+    await tools.classify(ctx(), "ann", "mutate");
+    const input = callInput("mutate", "slow-write", { timeoutSeconds: 1 });
+    const result = await tools.call(ctx(), input);
+    expect(result).toMatchObject({
+      isError: true,
+      outcomeUnknown: true,
+      text: expect.stringMatching(/timed out.*outcome unknown/),
+    });
+    writeFileSync(join(state, "writes.ready"), "ok");
+    expect(await tools.call(ctx(), input)).toEqual(result);
+    await expect(host(state).tools.call(ctx(), input)).rejects.toThrow(/outcome unknown/);
+    expect(writes(state)).toBe(1);
+  });
+
+  it("never resends a finished write after receipt eviction or a Host restart", async () => {
+    const state = tempDir();
+    writeFileSync(join(state, "writes.ready"), "ok");
+    const first = host(state);
+    const save = { ...callInput("mutate", "save"), arguments: { note: "private-note-body" } };
+    const done = await first.tools.call(ctx(), save);
+    expect(done).toMatchObject({ isError: false, text: "saved" });
+    // The active receipt still returns the real result.
+    expect(await first.tools.call(ctx({ sessionId: "s1#9" }), save)).toBe(done);
+
+    for (let i = 0; i < 500; i++) await first.tools.call(ctx(), callInput("risky", `fill-${i}`));
+    await expect(first.tools.call(ctx(), save)).rejects.toThrow(/already ran.*succeeded/);
+    expect(writes(state)).toBe(1);
+
+    await first.hub.shutdown();
+    const second = host(state);
+    await expect(second.tools.call(ctx(), save)).rejects.toThrow(/already ran/);
+    await expect(
+      second.tools.call(ctx(), { ...save, arguments: { note: "changed" } }),
+    ).rejects.toThrow(/different call/);
+    // Another session's requestId is its own scope.
+    expect(await second.tools.call(ctx({ sessionId: "s2" }), save)).toMatchObject({
+      text: "saved",
+    });
+    expect(writes(state)).toBe(2);
+    expect(readFileSync(callLedgerPath(state)).toString("latin1")).not.toContain(
+      "private-note-body",
+    );
+  }, 60_000);
+
+  it("reports an unknown outcome instead of resending a write dispatched before a crash", async () => {
+    const state = tempDir();
+    const first = host(state);
+    const save = callInput("mutate", "save");
+    const [pending, joined] = [first.tools.call(ctx(), save), first.tools.call(ctx(), save)];
+    await vi.waitFor(() => expect(writes(state)).toBe(1));
+
+    // A new Host instance finds the dispatched entry without a recorded reply.
+    const second = host(state);
+    await expect(second.tools.call(ctx(), save)).rejects.toThrow(/outcome unknown/);
+
+    writeFileSync(join(state, "writes.ready"), "ok");
+    expect(await pending).toMatchObject({ text: "saved" });
+    expect(await joined).toMatchObject({ text: "saved" });
+    expect(writes(state)).toBe(1);
+  });
+
+  it("fails closed for writes and unclassified calls but keeps trusted reads", async () => {
+    const state = tempDir();
+    writeFileSync(join(state, "blocked"), "not a directory");
+    const { tools } = host(state, join(state, "blocked", "ledger.sqlite3"));
+    // Without a catalog the read is unclassified and gets write protection.
+    await expect(tools.call(ctx(), callInput("look", "early"))).rejects.toThrow(
+      /protection is unavailable/,
+    );
+    await tools.describe(ctx(), { server: "ann" });
+    expect(await tools.call(ctx(), callInput("look", "read"))).toMatchObject({ isError: false });
+    await expect(tools.call(ctx(), callInput("mutate", "save"))).rejects.toThrow(
+      /protection is unavailable/,
+    );
+    expect(writes(state)).toBe(0);
+  });
+
+  it("keeps a workflow write step from running twice across a restart", async () => {
+    const state = tempDir();
+    writeFileSync(join(state, "writes.ready"), "ok");
+    const workflow = {
+      steps: [
+        {
+          name: "save",
+          write: { server: "ann", tool: "mutate", arguments: { n: 1 }, requestId: "wf-save" },
+        },
+      ],
+    };
+    const run = (tools: HubExternalMcpTools) =>
+      executeWorkflow(
+        workflow,
+        async () => {
+          throw new Error("No plan steps here.");
+        },
+        (write) => tools.call(ctx(), write),
+      );
+    const first = host(state);
+    expect((await run(first.tools)).steps[0]?.output).toMatchObject({ text: "saved" });
+    await first.hub.shutdown();
+    await expect(run(host(state).tools)).rejects.toThrow(/step "save".*already ran/);
+    expect(writes(state)).toBe(1);
   });
 });

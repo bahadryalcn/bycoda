@@ -121,3 +121,40 @@ it("paces a burst of tool calls so each enters after the one before it", () => {
   act(() => vi.advanceTimersByTime(480));
   expect(stages()).toEqual(["settled", "settled", "entering", "entering", "entering"]);
 });
+
+it("settles entering steps on zen-step-in, and collapsing then reopening does not replay entrances", () => {
+  const head: Block[] = [
+    { id: "user", role: "user", text: "Review the diff" },
+    { id: "intro", role: "assistant", text: "Checking the repo first." },
+    tool("first"),
+  ];
+  const burst = [tool("second"), tool("third")];
+  render([...head, tool("opened")]);
+  const summary = () =>
+    container.querySelector<HTMLElement>(
+      'summary[aria-label^="Show the steps for"], summary[aria-label^="Hide the steps for"]',
+    )!;
+  act(() => summary().click());
+  render([...head, tool("opened"), ...burst]);
+  expect(stages()).toEqual(["settled", "settled", "entering", "waiting"]);
+
+  // Other animations on the step do not settle it; its own zen-step-in does.
+  const enteringStep = container.querySelectorAll<HTMLElement>(".zen-phase-step")[2]!;
+  const enteringChild = enteringStep.firstElementChild as HTMLElement;
+  const ignore = new Event("animationend", { bubbles: true });
+  Object.defineProperty(ignore, "animationName", { value: "zen-step-open" });
+  act(() => enteringChild.dispatchEvent(ignore));
+  expect(stages()).toEqual(["settled", "settled", "entering", "waiting"]);
+
+  const finish = new Event("animationend", { bubbles: true });
+  Object.defineProperty(finish, "animationName", { value: "zen-step-in" });
+  act(() => enteringChild.dispatchEvent(finish));
+  expect(stages()).toEqual(["settled", "settled", "settled", "waiting"]);
+
+  // Collapsing cancels pending waits and reopening shows already-seen steps as settled.
+  act(() => summary().click());
+  expect(stages()).toEqual([]);
+  act(() => vi.advanceTimersByTime(1_000));
+  act(() => summary().click());
+  expect(stages()).toEqual(["settled", "settled", "settled", "settled"]);
+});

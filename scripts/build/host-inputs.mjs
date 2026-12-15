@@ -1,6 +1,7 @@
 /** Discover Host build inputs without executing the build script or writing bundles. */
 import { build } from "esbuild";
 import ts from "@typescript/typescript6";
+import { planLib } from "../../host/mcp/hub/plan-lib.mjs";
 import { readFile, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,11 +25,29 @@ export function hostBuildPlans(source) {
     if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
     if (node.kind === ts.SyntaxKind.FalseKeyword) return false;
     if (ts.isIdentifier(node) && constants.has(node.text)) return constants.get(node.text);
+    if (ts.isPropertyAccessExpression(node)) {
+      const base = value(node.expression);
+      if (base && typeof base === "object" && Object.hasOwn(base, node.name.text))
+        return base[node.name.text];
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      const left = value(node.left);
+      const right = value(node.right);
+      if (typeof left === "string" && typeof right === "string") return left + right;
+    }
     if (ts.isArrayLiteralExpression(node)) return node.elements.map(value);
     if (ts.isObjectLiteralExpression(node)) {
       const result = {};
       for (const property of node.properties) {
         if (ts.isSpreadAssignment(property)) Object.assign(result, value(property.expression));
+        // Only this compiler constant is generated. Use the shared, pinned
+        // declaration loader, never evaluate a call from the inspected source.
+        else if (
+          ts.isPropertyAssignment(property) &&
+          property.name.text === "__BYCODA_PLAN_LIB__" &&
+          property.initializer.getText(tree) === "JSON.stringify(planLib(ts))"
+        )
+          result[property.name.text] = JSON.stringify(planLib(ts));
         else if (ts.isPropertyAssignment(property))
           result[property.name.text] = value(property.initializer);
         else throw new Error("Unsupported dynamic Host build option");

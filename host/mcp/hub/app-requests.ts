@@ -125,6 +125,7 @@ export function createMcpAppRequests(ports: McpAppRequestPorts) {
             input.name,
             input.arguments,
             input.confirmed === true,
+            input.requestId,
           ),
       )) as McpAppCallToolResult;
     },

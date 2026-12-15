@@ -1,7 +1,12 @@
 import { expect, it, vi } from "vitest";
 import { APP_SKILLS } from "../app-skills/app-skills";
 import { BYKIT_CHILD_HINT, BYKIT_HINT, formatBykitHint } from "../bykit/bykit-hint";
-import { hubCoreTools } from "../conversation/tool-management";
+import {
+  createManagedToolCatalog,
+  describeManagedTools,
+  hubCoreTools,
+  searchHubTools,
+} from "../conversation/tool-management";
 import { agentToolAllowed } from "../delegation/tools";
 import { externalMcpCatalog, mcpCatalog } from "./http/grant-scope";
 import { MCP_GROUPS, type McpGrant } from "./mcp-tokens";
@@ -28,6 +33,37 @@ const bridge = { command: "node", args: ["bycoda-host.mjs"] };
 const cases = ["minimal", "full", "child", "advisor"] as const;
 // The owner text names bycoda's domains once and carves out managed dev servers, devices, and browsers against raw shell commands.
 const hintCeilings = { minimal: 795, full: 1170, child: 550, advisor: 188 };
+it("bounds exact plan discovery while retaining the full JSON schema on both routes", () => {
+  const tools = createManagedToolCatalog("conversation", mcpCatalog("conversation")).filter(
+    (t) => t.id === "conversation:mcp.execute",
+  );
+  const search = searchHubTools(tools, { query: "mcp.execute" });
+  const describe = describeManagedTools(tools, { ids: ["conversation:mcp.execute"] });
+  expect(describe.nextCursor).toBeNull();
+  const schema = JSON.parse(describe.content).tools[0].inputSchema;
+  expect(schema.properties.sources.items.properties.requestId.pattern).toBeDefined();
+  expect(search.tools[0]).toMatchObject({ inputSchema: schema });
+  const signature = describeManagedTools(tools, {
+    ids: ["conversation:mcp.execute"],
+    format: "typescript",
+  });
+  expect(signature.nextCursor).toBeNull();
+  expect(signature.content).toContain("requestId");
+  expect(signature.content).toContain("transform");
+  const sizes = [search, describe, signature].map((data) => {
+    const envelope = { untrusted: true, source: "bycoda-hub", data };
+    return Buffer.byteLength(
+      JSON.stringify({
+        structuredContent: envelope,
+        content: [{ type: "text", text: JSON.stringify(envelope) }],
+      }),
+    );
+  });
+  if (process.env.BYCODA_MEASURE_GUIDANCE) console.log("Discovery bytes", sizes);
+  expect(sizes[0] + sizes[1]).toBeLessThan(34000);
+  expect(sizes[2]).toBeLessThan(sizes[1] / 2);
+});
+
 const coreCeiling = 1_850;
 const capabilities = async () => ({
   desktop: true,

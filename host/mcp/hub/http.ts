@@ -28,6 +28,7 @@ export type ExternalMcpAuth = {
 
 /** Streamable-HTTP POST route for the connections the Hub hosts, authorized with the session token. */
 export class ExternalMcpRoute {
+  private readonly calls = new Map<string, Set<AbortController>>();
   private active = 0;
   private readonly tokens = new Map<string, { start: number; count: number; active: number }>();
   private lastTokenSweep = Number.NEGATIVE_INFINITY;
@@ -42,7 +43,7 @@ export class ExternalMcpRoute {
     request: IncomingMessage,
     response: ServerResponse,
     name: string,
-    callTool?: (token: string, params: unknown) => Promise<unknown>,
+    callTool?: (token: string, params: unknown, signal: AbortSignal) => Promise<unknown>,
     /** Narrows a `tools/list` page to the tools this session may call. */
     listTools?: (token: string, tools: unknown[]) => Promise<unknown[]>,
   ): Promise<true> {
@@ -132,6 +133,17 @@ export class ExternalMcpRoute {
           400,
         );
       let reply: Record<string, unknown> | undefined;
+      const tokenHash = createHash("sha256").update(token).digest("hex");
+      const sessionId = mcpSessionId(request);
+      const sessionHash =
+        sessionId === undefined ? null : createHash("sha256").update(sessionId).digest("hex");
+      const callKey = (id: unknown) => JSON.stringify([tokenHash, sessionHash, name, id]);
+      if (callTool && message.method === "notifications/cancelled" && message.id === undefined) {
+        const id = (message.params as { requestId?: unknown } | undefined)?.requestId;
+        if (typeof id === "number" || typeof id === "string") this.cancelCall(callKey(id));
+        response.writeHead(202).end();
+        return true;
+      }
       // A client that disconnects while its call waits for a process slot stops waiting.
       const gone = new AbortController();
       const onClose = () => {
@@ -144,13 +156,18 @@ export class ExternalMcpRoute {
           message.id !== undefined &&
           (callTool || target.kind === "http")
         ) {
-          const result = callTool
-            ? await callTool(token, message.params)
-            : {
-                isError: true,
-                content: [{ type: "text", text: "MCP tool authorization is unavailable." }],
-              };
-          reply = { jsonrpc: "2.0", id: message.id, result };
+          const untrack = this.trackCall(callKey(message.id), gone);
+          try {
+            const result = callTool
+              ? await callTool(token, message.params, gone.signal)
+              : {
+                  isError: true,
+                  content: [{ type: "text", text: "MCP tool authorization is unavailable." }],
+                };
+            reply = { jsonrpc: "2.0", id: message.id, result };
+          } finally {
+            untrack();
+          }
         } else {
           reply =
             target.kind === "http"
@@ -173,16 +190,33 @@ export class ExternalMcpRoute {
           id: message.id,
           error: { code: -32603, message: safeMessage(error) },
         });
+      } finally {
+        response.off("close", onClose);
       }
       if (message.id === undefined || reply === undefined) {
         response.writeHead(202).end();
         return true;
       }
-      response.off("close", onClose);
       return this.send(response, reply);
     } finally {
       limit.release();
     }
+  }
+
+  private trackCall(key: string, controller: AbortController): () => void {
+    let controllers = this.calls.get(key);
+    if (!controllers) this.calls.set(key, (controllers = new Set()));
+    controllers.add(controller);
+    return () => {
+      controllers.delete(controller);
+      if (controllers.size === 0) this.calls.delete(key);
+    };
+  }
+
+  private cancelCall(key: string): void {
+    const controllers = this.calls.get(key);
+    if (!controllers) return;
+    for (const controller of controllers) controller.abort(new Error("MCP request cancelled."));
   }
 
   private send(response: ServerResponse, body: unknown, status = 200): true {
@@ -246,4 +280,18 @@ function safeMessage(error: unknown): string {
   return error instanceof Error && error.message.length < 200
     ? error.message
     : "MCP hub request failed.";
+}
+
+/** Optional Streamable HTTP `Mcp-Session-Id` header value, used only to scope cancellations. */
+function mcpSessionId(request: IncomingMessage): string | undefined {
+  const raw = request.headers["mcp-session-id"];
+  const value = Array.isArray(raw)
+    ? raw
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join(", ")
+    : typeof raw === "string"
+      ? raw.trim()
+      : "";
+  return value.length > 0 ? value : undefined;
 }

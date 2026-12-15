@@ -1,4 +1,4 @@
-import { MCP_APP_LIMITS } from "../../../shared/model/host-contracts/mcp-apps";
+import { MCP_APP_LIMITS, mcpOperationId } from "../../../shared/model/host-contracts/mcp-apps";
 import type { InlineVisualTheme } from "./inlineVisual";
 import { MCP_APP_PROTOCOL, mcpAppMessage, mcpRecord, type McpAppData } from "./mcpApp";
 
@@ -23,7 +23,7 @@ export type McpAppPort = { source: unknown; current(): boolean; send(payload: un
  */
 export type McpAppHostActions = {
   context(): McpAppHostContext;
-  callTool(name: string, args: Record<string, unknown>): Promise<unknown>;
+  callTool(name: string, args: Record<string, unknown>, requestId?: string): Promise<unknown>;
   readResource(uri: string): Promise<unknown>;
   updateModelContext(value: { text?: string; structured?: Record<string, unknown> }): Promise<void>;
   openLink(url: string): Promise<void>;
@@ -235,7 +235,15 @@ export class McpAppBridge {
         const args = params.arguments ?? {};
         if (typeof name !== "string" || !name.trim() || name.length > 200 || !mcpRecord(args))
           return this.fail(port, id, -32602, "tools/call needs a tool name and object arguments.");
-        return this.answer(port, id, () => actions.callTool(name, args as Record<string, unknown>));
+        const requestId = mcpOperationId(params._meta);
+        if (requestId === null) return this.fail(port, id, -32602, "Invalid bycoda.dev/requestId.");
+        return this.answer(port, id, () =>
+          actions.callTool(
+            name,
+            args as Record<string, unknown>,
+            ...(requestId ? [requestId] : []),
+          ),
+        );
       }
       case "resources/read": {
         const uri = params.uri;

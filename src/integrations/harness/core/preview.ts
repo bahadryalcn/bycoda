@@ -1,4 +1,5 @@
 import { asRecord } from "../../../shared/lib/records";
+import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import {
   retainToolInspection,
   type ToolInspection,
@@ -43,6 +44,61 @@ export function createPreviewFromTool(toolKind: (name: string) => string) {
   };
 }
 
+// Keep correlation fields only. Tool arguments and transform bodies must not
+// become searchable transcript data when a provider omits its own inspection.
+function planInspection(raw: unknown, input: Record<string, unknown>) {
+  const args = asRecord(raw);
+  const id = args?.id;
+  if (typeof id !== "string") return;
+  const source = (item: unknown) => {
+    const entry = asRecord(item);
+    if (typeof entry?.server !== "string" || typeof entry.tool !== "string") return;
+    return {
+      server: truncateGraphemes(entry.server, 100),
+      tool: truncateGraphemes(entry.tool, 200),
+      ...(typeof entry.requestId === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(entry.requestId)
+        ? { requestId: entry.requestId }
+        : {}),
+      ...(entry.stream === true ? { stream: true } : {}),
+    };
+  };
+  const plan = (value: unknown) => {
+    const sources = asRecord(value)?.sources;
+    return {
+      sources: Array.isArray(sources) ? sources.slice(0, 8).map(source).filter(Boolean) : [],
+    };
+  };
+  let summary: unknown;
+  if (id === "conversation:mcp.execute") summary = { id, input: plan(input) };
+  else if (id === "conversation:mcp.workflow" && Array.isArray(input.steps)) {
+    const steps = input.steps.slice(0, 10).map((item) => {
+      const step = asRecord(item);
+      return step?.write ? { write: source(step.write) } : { plan: plan(step?.plan) };
+    });
+    summary = { id, input: { steps } };
+  } else if (
+    id === "conversation:mcp.templates" &&
+    input.operation === "run" &&
+    typeof input.name === "string"
+  ) {
+    summary = { id, input: { operation: "run", name: truncateGraphemes(input.name, 64) } };
+  } else if (
+    id.startsWith("external:") &&
+    typeof args?.transform === "string" &&
+    args.transform.trim()
+  ) {
+    summary = {
+      id,
+      input: {},
+      transform: true,
+      ...(typeof args.requestId === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(args.requestId)
+        ? { requestId: args.requestId }
+        : {}),
+    };
+  } else return;
+  return retainToolInspection("command", JSON.stringify(summary));
+}
+
 export function extractToolPreview(
   update: Record<string, unknown>,
   tool: Record<string, unknown>,
@@ -68,6 +124,7 @@ export function extractToolPreview(
     .find((candidate) => candidate.target);
   if (hub?.target) {
     const { action, tool, input } = hub.target;
+    const inspection = planInspection(rawInput, input);
     const model = coerceString(input.model);
     const path = action.startsWith("files.") ? coerceString(input.path) : undefined;
     return {
@@ -79,6 +136,7 @@ export function extractToolPreview(
             ? "search"
             : "other",
       title: tool,
+      ...(inspection ? { inspection } : {}),
       actionTitle: specialToolTitle(hub.name!, rawInput as Record<string, unknown>),
       ...(path ? { path } : {}),
       ...(/^agents\.(delegate|consult)$/.test(action) && model && looksLikeToolPath(model)
@@ -1056,7 +1114,7 @@ function looksLikeAbsPath(value: string): boolean {
 
 function capLine(text: string): string {
   if (text.length <= MAX_LINE_CHARS) return text;
-  return `${text.slice(0, MAX_LINE_CHARS - 1)}…`;
+  return truncateGraphemes(text, MAX_LINE_CHARS);
 }
 
 function normalizePath(path: string): string {
@@ -1129,7 +1187,7 @@ function firstLine(value: string | undefined): string {
 }
 
 function stripExecutePrefix(title: string): string {
-  return title.replace(/^(?:bash|powershell|pwsh|shell|execute)\s*[:\-]\s+/i, "").trim();
+  return title.replace(/^(?:bash|powershell|pwsh|shell|execute)\s*[:-]\s+/i, "").trim();
 }
 
 function skillNameField(value: unknown): string | undefined {

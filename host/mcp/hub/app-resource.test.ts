@@ -63,7 +63,12 @@ it("hands an app the capped result in the tools/call shape", () => {
       truncated: false,
       omittedParts: 0,
       structuredContent: { rows: 1 },
-      images: [image],
+      media: [
+        {
+          part: image,
+          info: { index: 0, inline: true, type: "image", mimeType: image.mimeType, bytes: 8 },
+        },
+      ],
     }),
   ).toEqual({
     content: [{ type: "text", text: "done" }, image],

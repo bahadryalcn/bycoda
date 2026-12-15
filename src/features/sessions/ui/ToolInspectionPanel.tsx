@@ -1,12 +1,13 @@
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
+import { Badge } from "../../../shared/ui/Badge";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useT } from "../../../shared/i18n";
+import { useEffect, useRef, useState } from "react";
+import { useFormat, useT } from "../../../shared/i18n";
 import { useOutputWrap } from "../../../shared/hooks/useOutputWrap";
 import { FloatingButtonGroup } from "../../../shared/ui/FloatingButtonGroup";
 import { Check, Copy, RotateCcw, WrapText } from "../../../shared/ui/icons";
@@ -16,6 +17,7 @@ import { isExecuteTool, isWeakToolTitle } from "../../../integrations/harness/co
 import { catalogText } from "../model/catalogText";
 import type { Block } from "../model/session";
 import { toolResultTexts } from "../model/commandInspection";
+import { mcpExecuteCall, mcpExecuteMetricItems } from "../model/mcpExecuteCall";
 import { boundedToolPreview } from "../model/toolInspection";
 import { ToolInspectionDiff } from "./ToolInspectionDiff";
 import { ToolInspectionSplitDiff } from "./ToolInspectionSplitDiff";
@@ -170,6 +172,39 @@ export function approvalHasInspection(block: Block, detail: string): boolean {
   });
 }
 
+type InspectionPresentation = {
+  section: InspectionSection;
+  json: { data: unknown } | null;
+};
+
+type CachedToolInspection = {
+  sections: InspectionSection[];
+  presentation: InspectionPresentation[];
+};
+
+const toolInspectionCache = new WeakMap<Block, CachedToolInspection>();
+
+/** Cached per immutable block so copy, wrap, and resize re-renders never re-parse saved JSON. */
+function cachedToolInspection(block: Block): CachedToolInspection {
+  const cached = toolInspectionCache.get(block);
+  if (cached) return cached;
+  const sections = toolInspectionSections(block);
+  const presentation = sections.map((section) => ({
+    section,
+    json:
+      section.diff || section.error || section.truncated || section.title === "Written content"
+        ? null
+        : section.title === "Command"
+          ? isShellCommandBlock(block)
+            ? null
+            : toolCallArguments(section.text)
+          : inspectionJson(section.text),
+  }));
+  const entry = { sections, presentation };
+  toolInspectionCache.set(block, entry);
+  return entry;
+}
+
 /** Mounted only after an explicit disclosure; never reads today's file as historical output. */
 export function ToolInspectionPanel({
   block,
@@ -182,13 +217,16 @@ export function ToolInspectionPanel({
   onLoadRemoteBlock?: RemoteBlockLoader;
 }) {
   const t = useT();
+  const format = useFormat();
+  const mcpExecute = mcpExecuteCall(block);
+  const mcpMetrics = mcpExecute ? mcpExecuteMetricItems(mcpExecute, t, format) : [];
   const {
     remote,
     status: remoteStatus,
     canLoad: canLoadRemote,
     retry: retryRemote,
   } = useRemoteBlockLoad(block, { active, onLoadRemoteBlock });
-  const sections = useMemo(() => toolInspectionSections(block), [block]);
+  const { sections, presentation } = cachedToolInspection(block);
   // Copy states its own scope: shortened or summary-only text carries a notice so
   // the clipboard never presents an incomplete body as the full result.
   const copyNotices = [
@@ -221,21 +259,6 @@ export function ToolInspectionPanel({
   const copy = () => {
     feedback.copy(() => copyMessage(copyText));
   };
-  const presentation = useMemo(
-    () =>
-      sections.map((section) => ({
-        section,
-        json:
-          section.diff || section.error || section.truncated || section.title === "Written content"
-            ? null
-            : section.title === "Command"
-              ? isShellCommandBlock(block)
-                ? null
-                : toolCallArguments(section.text)
-              : inspectionJson(section.text),
-      })),
-    [block, sections],
-  );
   // JsonViewer owns its own layout, so the wrap choice only matters when some section is plain text.
   const hasWrappable = presentation.some(({ json }) => json === null);
   const layoutOf = (section: { diff?: boolean; text: string }) =>
@@ -282,7 +305,7 @@ export function ToolInspectionPanel({
   ];
 
   const hasSectionHeadings = presentation.length > 1;
-  const hasError = sections.some((section) => section.error);
+  const hasError = sections.some((section) => section.error) || mcpExecute?.phase === "failed";
   return (
     <Surface
       ref={surface}
@@ -293,6 +316,15 @@ export function ToolInspectionPanel({
       data-tool-inspection
       className="flex min-w-0 flex-col gap-2 overflow-clip"
     >
+      {mcpMetrics.length > 0 ? (
+        <div data-mcp-execute-stats className="flex flex-wrap items-center gap-1.5 px-3 pt-2">
+          {mcpMetrics.map((item) => (
+            <Badge key={item.key} size="xs" tone="neutral" data-mcp-stat={item.key}>
+              {item.value ? `${item.label}: ${item.value}` : item.label}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
       {presentation.map(({ section, json }, index) => {
         const layout = layoutOf(section);
         const inlineActions = !hasSectionHeadings && !layout && !json;

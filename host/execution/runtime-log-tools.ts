@@ -38,7 +38,9 @@ type Grant = {
   deviceHash?: string;
   caller?: () => SessionCaller | undefined;
   hubLaunch?: () => SessionHubLaunch | undefined;
+  revoked: AbortController;
 };
+const REVOKED_SESSION_MESSAGE = "Session authority revoked.";
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /** Separate read-only grants preserve Social Media authorization and never follow
@@ -117,7 +119,11 @@ export class RuntimeLogAccess {
       };
       assertSessionGrantScope(expectedScope, scope);
       const now = this.now();
-      for (const [key, grant] of this.grants) if (grant.expiresAt <= now) this.grants.delete(key);
+      for (const [key, grant] of this.grants)
+        if (grant.expiresAt <= now) {
+          this.grants.delete(key);
+          grant.revoked.abort(new Error(REVOKED_SESSION_MESSAGE));
+        }
       // Concurrent provider children may have different grants for one session.
       // Bound memory without revoking one child's still-current sibling grant.
       if (this.grants.size >= 4096) {
@@ -140,6 +146,7 @@ export class RuntimeLogAccess {
         deviceHash,
         caller,
         hubLaunch,
+        revoked: new AbortController(),
       };
       // An outer caller transaction may still roll back. Never publish its authority early.
       this.identity.store.afterCommit(() => {
@@ -174,7 +181,10 @@ export class RuntimeLogAccess {
       };
       assertAssistantThreadGrantScope(expectedScope, scope);
       for (const [key, grant] of this.grants)
-        if (grant.expiresAt <= this.now()) this.grants.delete(key);
+        if (grant.expiresAt <= this.now()) {
+          this.grants.delete(key);
+          grant.revoked.abort(new Error(REVOKED_SESSION_MESSAGE));
+        }
       if (this.grants.size >= 4096) throw new Error("Runtime log grant capacity reached.");
       const token = randomBytes(32).toString("base64url");
       const expiresAt = this.now() + 5 * 60_000;
@@ -182,6 +192,7 @@ export class RuntimeLogAccess {
         principal: { kind: "assistant-thread", threadId, projectId, provider: "assistant" },
         expiresAt,
         deviceHash,
+        revoked: new AbortController(),
       };
       this.identity.store.afterCommit(() => {
         this.grants.set(digest(token), grant);
@@ -192,12 +203,30 @@ export class RuntimeLogAccess {
 
   /** Drops one memory-only grant when the provider child that held it has ended. */
   revokeSessionGrant(token: string): void {
-    this.grants.delete(digest(token));
+    const key = digest(token);
+    const grant = this.grants.get(key);
+    this.grants.delete(key);
+    grant?.revoked.abort(new Error(REVOKED_SESSION_MESSAGE));
+  }
+
+  /** Aborts when this token's grant is revoked, expires, or fails a subsequent authority check. */
+  revocationSignal(token: string): AbortSignal {
+    const grant = this.grants.get(digest(token));
+    if (!grant) return AbortSignal.abort(new Error(REVOKED_SESSION_MESSAGE));
+    if (grant.expiresAt <= this.now()) {
+      this.grants.delete(digest(token));
+      grant.revoked.abort(new Error(REVOKED_SESSION_MESSAGE));
+    }
+    return grant.revoked.signal;
   }
 
   pruneExpiredGrants(): void {
     const now = this.now();
-    for (const [key, grant] of this.grants) if (grant.expiresAt <= now) this.grants.delete(key);
+    for (const [key, grant] of this.grants)
+      if (grant.expiresAt <= now) {
+        this.grants.delete(key);
+        grant.revoked.abort(new Error(REVOKED_SESSION_MESSAGE));
+      }
   }
 
   authorization(token: string): StoreAuthorization {
@@ -222,7 +251,12 @@ export class RuntimeLogAccess {
     const key = digest(token);
     const grant = this.grants.get(key);
     // A pure miss cannot grant authority and must not join the global SQL FIFO.
-    if (!grant || grant.expiresAt <= this.now()) return undefined;
+    if (!grant) return undefined;
+    if (grant.expiresAt <= this.now()) {
+      this.grants.delete(key);
+      grant.revoked.abort(new Error(REVOKED_SESSION_MESSAGE));
+      return undefined;
+    }
     await this.identity.store.ready;
     if (!this.identity.store.db.ownsScope && grant.principal.kind === "session") {
       try {
@@ -273,7 +307,10 @@ export class RuntimeLogAccess {
       } catch (error) {
         if (!(error instanceof SessionAuthorityUnavailable))
           this.identity.store.afterCommit(() => {
-            if (this.grants.get(key) === grant) this.grants.delete(key);
+            if (this.grants.get(key) === grant) {
+              this.grants.delete(key);
+              grant.revoked.abort(new Error(REVOKED_SESSION_MESSAGE));
+            }
           });
         return undefined;
       }

@@ -236,6 +236,14 @@ export class McpGrantScope {
         group,
         entries.filter((entry) => {
           const { action } = entry;
+          if (
+            (action === "mcp.execute" ||
+              action === "mcp.types" ||
+              action === "mcp.workflow" ||
+              action === "mcp.templates") &&
+            (identity.grant || principal?.kind !== "session" || !principal.projectId)
+          )
+            return false;
           if (hubInternalActions.has(action) || isExternalMcpTool(action)) return false;
           if (group !== "conversation") return true;
           if (delegation && CHILD_DENIED_MCP_ACTIONS.has(action)) return false;

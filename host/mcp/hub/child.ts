@@ -100,8 +100,14 @@ export class McpChild {
   }
 
   /** Returns the response for requests, or undefined for notifications. `signal` cancels the
-   * wait for a process slot or the shared start; a request already written to the child runs on. */
-  async handle(message: Rpc, signal?: AbortSignal, live = false): Promise<Rpc | undefined> {
+   * wait for a process slot, the shared start, or an in-flight request (sending
+   * `notifications/cancelled`). */
+  async handle(
+    message: Rpc,
+    signal?: AbortSignal,
+    live = false,
+    onDispatch?: () => void,
+  ): Promise<Rpc | undefined> {
     this.touch();
     const method = typeof message.method === "string" ? message.method : "";
     if (message.id === undefined) {
@@ -110,6 +116,7 @@ export class McpChild {
       this.write({ jsonrpc: "2.0", method, ...(message.params ? { params: message.params } : {}) });
       return undefined;
     }
+    if (signal?.aborted) return rpcError(message.id, -32800, "MCP request cancelled.");
     const cache = live ? undefined : await this.options.loadCache();
     if (method === "initialize") {
       this.clientParams = (message.params ?? {}) as Record<string, unknown>;
@@ -134,9 +141,16 @@ export class McpChild {
     } catch (error) {
       return this.startFailure(message.id, error, signal);
     }
-    const reply = await this.send(message).catch((error: unknown) =>
-      rpcError(message.id, -32603, `${this.name} MCP request failed: ${reason(error)}`),
-    );
+    if (signal?.aborted) return rpcError(message.id, -32800, "MCP request cancelled.");
+    // No await between reserving the write and sending it to the initialized child.
+    onDispatch?.();
+    const reply = await this.send(message, signal).catch((error: unknown) => {
+      // The gateway must distinguish transport loss from a server error reply.
+      if (onDispatch) throw error;
+      return signal?.aborted
+        ? rpcError(message.id, -32800, "MCP request cancelled.")
+        : rpcError(message.id, -32603, `${this.name} MCP request failed: ${reason(error)}`);
+    });
     return { ...reply, id: message.id };
   }
 
@@ -352,15 +366,48 @@ export class McpChild {
   }
 
   /** Remaps the id, writes one line, and resolves with the child's full reply. */
-  private send(message: Rpc): Promise<Rpc> {
+  private send(message: Rpc, signal?: AbortSignal): Promise<Rpc> {
+    if (signal?.aborted) return Promise.reject(cancelled(signal));
     const id = `hub-${++this.seq}`;
     return new Promise<Rpc>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const notifyCancelled = (why: string) => {
+        if (!this.proc) return;
+        this.write({
+          jsonrpc: "2.0",
+          method: "notifications/cancelled",
+          params: { requestId: id, reason: why },
+        });
+      };
+      const onAbort = () => {
+        if (!this.pending.delete(id)) return;
+        cleanup();
+        notifyCancelled("Request cancelled.");
+        reject(cancelled(signal));
+        if (this.pending.size === 0) this.options.onCapacityChange?.();
+      };
       const timer = setTimeout(() => {
-        this.pending.delete(id);
+        if (!this.pending.delete(id)) return;
+        cleanup();
+        notifyCancelled("Request timed out.");
         reject(new Error("request timed out"));
         if (this.pending.size === 0) this.options.onCapacityChange?.();
       }, this.options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS);
-      this.pending.set(id, { resolve, reject, timer });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      this.pending.set(id, {
+        resolve: (reply) => {
+          cleanup();
+          resolve(reply);
+        },
+        reject: (error) => {
+          cleanup();
+          reject(error);
+        },
+        timer,
+      });
       this.write({ ...message, id });
     });
   }
