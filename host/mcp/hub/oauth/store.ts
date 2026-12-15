@@ -136,6 +136,28 @@ export class OAuthStore {
     });
   }
 
+  /** Move once under the same lock as token refresh and sign-out. Never fall
+   * back to an old login after an explicit profile sign-out. */
+  async adopt(previous: string, id: string, name: string, account: string): Promise<void> {
+    await this.locked(async () => {
+      const entries = await this.load();
+      const old = entries.find((item) => item.id === previous);
+      if (!old || old.name !== name || old.account !== account || id === previous) return;
+      const remaining = entries.filter((item) => item !== old);
+      if (!remaining.some((item) => item.id === id)) {
+        if (old.state !== "none") {
+          const credential = await this.credential(previous);
+          if (!credential)
+            throw new Error("MCP sign-in credential unavailable during profile adoption.");
+          await this.values.set(vaultRef(id), JSON.stringify(credential));
+        }
+        remaining.push({ ...old, id });
+      }
+      await this.save(remaining);
+      if (old.state !== "none") await this.values.delete(vaultRef(previous)).catch(() => undefined);
+    });
+  }
+
   async mark(entry: OAuthIndexEntry): Promise<void> {
     await this.locked(async () => {
       const others = (await this.load()).filter((item) => item.id !== entry.id);

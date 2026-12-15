@@ -122,6 +122,27 @@ export class McpOAuth {
     this.now = options.now ?? Date.now;
   }
 
+  async adoptSignIns(servers: OAuthServerRef[]): Promise<Set<string>> {
+    const unavailable = new Set<string>();
+    const entries = await this.store.entries();
+    if (!entries.length) return unavailable;
+    const ids = new Set(entries.map((entry) => entry.id));
+    for (const server of servers) {
+      if (!server.connectionId || server.oauthClient) continue;
+      const account = server.account ?? DEFAULT_ACCOUNT;
+      const previous = credentialId(server.name, server.url, account);
+      const id = idFor(server);
+      if (id === previous || !ids.has(previous)) continue;
+      try {
+        await this.store.adopt(previous, id, server.name, account);
+      } catch {
+        // A locked vault must not silently turn a project login into owner access.
+        unavailable.add(server.connectionId);
+      }
+    }
+    return unavailable;
+  }
+
   private entryFor(server: OAuthServerRef) {
     return this.store.entry(idFor(server));
   }

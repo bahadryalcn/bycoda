@@ -401,6 +401,74 @@ describe("owner RPC and publication", () => {
     url,
   });
 
+  it("binds a provider login once, keeps project sign-out and never resurrects it", async () => {
+    const fake = await fakeServer();
+    const s = setup(fake);
+    const def: InventoryDefinition = {
+      ...http("remote", fake.url),
+      profile: { id: "adopted", scope: "user", enabled: true, revision: "1" },
+    };
+    const hub = new McpHub({ dataDir: s.dir, inventory: async () => [def], oauth: s.oauth });
+    const cwd = join(s.dir, "project");
+    expect((await s.signIn()).response.status).toBe(200);
+    await s.oauth.signOut(hub.oauthServerRef(http("remote", fake.url), cwd));
+    await Promise.all([hub.inventory(cwd), hub.inventory(cwd)]);
+    expect(await s.oauth.signedIn(s.server)).toBe(false);
+    expect(await hub.httpAuth(hub.oauthServerRef(def))).toEqual({
+      Authorization: "Bearer " + SECRET_ACCESS,
+    });
+    expect(await hub.httpAuth(hub.oauthServerRef(def, cwd))).toBeUndefined();
+    expect(await hub.httpAuth(hub.oauthServerRef(def, join(s.dir, "other")))).toBeDefined();
+    expect(s.vault.size).toBe(1);
+    expect(indexText(s.dir)).not.toContain(SECRET_ACCESS);
+    await s.oauth.signOut(hub.oauthServerRef(def));
+    await hub.inventory();
+    expect(await hub.httpAuth(hub.oauthServerRef(def))).toBeUndefined();
+    expect(s.vault.size).toBe(0);
+  });
+
+  it("does not attach a login to a different endpoint, client, scope or replacement", async () => {
+    const fake = await fakeServer();
+    const s = setup(fake);
+    expect((await s.signIn()).response.status).toBe(200);
+    const def: InventoryDefinition = {
+      ...http("remote", fake.url),
+      profile: { id: "adopted", scope: "user", enabled: true, revision: "1" },
+    };
+    for (const changed of [
+      { ...def, url: fake.url + "/other" },
+      { ...def, name: "other" },
+      { ...def, profile: { ...def.profile!, scope: "project" as const } },
+      { ...def, profile: { ...def.profile!, source: "changed" as const } },
+      { ...def, oauthClient: { clientId: "custom" } },
+      { ...def, managed: { name: "remote", scope: "user" as const, revision: "1", enabled: true } },
+    ]) {
+      const hub = new McpHub({ dataDir: s.dir, inventory: async () => [changed], oauth: s.oauth });
+      await hub.inventory();
+      expect(await hub.httpAuth(hub.oauthServerRef(changed))).toBeUndefined();
+      expect(await s.oauth.signedIn(s.server)).toBe(true);
+    }
+  });
+
+  it("retries a missing vault entry without losing the binding or blocking other tools", async () => {
+    const fake = await fakeServer();
+    const s = setup(fake);
+    expect((await s.signIn()).response.status).toBe(200);
+    const def: InventoryDefinition = {
+      ...http("remote", fake.url),
+      profile: { id: "adopted", scope: "user", enabled: true, revision: "1" },
+    };
+    const other = http("other", fake.url + "/other");
+    const hub = new McpHub({ dataDir: s.dir, inventory: async () => [def, other], oauth: s.oauth });
+    const [key, value] = [...s.vault.entries()][0]!;
+    s.vault.clear();
+    expect((await hub.inventory()).map((item) => item.name)).toEqual(["other"]);
+    expect(await s.oauth.signedIn(s.server)).toBe(true);
+    s.vault.set(key, value);
+    expect(await hub.inventory()).toHaveLength(2);
+    expect(await hub.httpAuth(hub.oauthServerRef(def))).toBeDefined();
+  });
+
   it("validates input, takes the URL from the inventory and returns no secrets", async () => {
     const fake = await fakeServer();
     const s = setup(fake);

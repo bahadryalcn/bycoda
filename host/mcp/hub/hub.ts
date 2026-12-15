@@ -295,10 +295,33 @@ export class McpHub {
       }
       return connections;
     };
-    return resolveMcpConnections(
+    const connections = resolveMcpConnections(
       scoped("user", imports.global, global),
       scoped("project", imports.project, project),
     ).filter((def) => includeDisabled || def.profile?.enabled !== false);
+    // Only a provider connection adopted into the user registry can inherit its
+    // old name-bound login. Never attach it to a replacement or project server.
+    const adopted = connections.filter(
+      (def) =>
+        def.kind === "http" &&
+        def.url &&
+        def.profile?.scope === "user" &&
+        !def.managed &&
+        !def.oauthClient &&
+        !def.profile.source &&
+        def.profile.enabled,
+    );
+    if (adopted.length) {
+      const unavailable = await this.oauth.adoptSignIns(
+        adopted.flatMap((def) => [
+          this.oauthServerRef(def),
+          ...(cwd ? [this.oauthServerRef(def, cwd)] : []),
+        ]),
+      );
+      if (unavailable.size)
+        return connections.filter((def) => !def.profile || !unavailable.has(def.profile.id));
+    }
+    return connections;
   }
 
   /** Provider-file connections per scope, adopted into the Hub registry. */
