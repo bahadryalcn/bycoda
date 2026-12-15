@@ -92,7 +92,7 @@ export function SubagentRunStatus({
     status === "done" && layout !== "row" ? (
       <StatusBadge status="done" size="xs" />
     ) : (
-      <span className={styles.state}>
+      <span className="inline-flex min-w-0 items-center gap-1">
         {waiting ? (
           <CircleHelp className="icon-xs shrink-0" tone="feature" />
         ) : (
@@ -148,17 +148,21 @@ export function SubagentRunStatus({
     );
   }
   return (
-    <span className={styles.status} data-subagent-state data-subagent-lifecycle={status}>
-      <span className={styles.statusLine}>
+    <span
+      className="flex min-w-0 flex-col gap-1 [grid-area:status]"
+      data-subagent-state
+      data-subagent-lifecycle={status}
+    >
+      <span className="flex min-w-0 items-center justify-between gap-1">
         {state}
         <Text size="caption" tone="muted" className="shrink-0">
           {clock}
         </Text>
       </span>
-      <span className={styles.rail}>
-        <StepStrip cells={strip.cells} className={styles.strip} />
+      <span className="flex min-w-0 items-center gap-1">
+        <StepStrip cells={strip.cells} className="flex-1" />
         {strip.total ? (
-          <Text size="caption" tone="muted" className={`${styles.count} tabular-nums`}>
+          <Text size="caption" tone="muted" className="inline-flex flex-none gap-1 tabular-nums">
             {strip.total}
             {strip.failed && status !== "failed" ? (
               <Text size="inherit" tone="danger" weight="medium">

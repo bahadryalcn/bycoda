@@ -1052,14 +1052,14 @@ describe("worker assignment prompts", () => {
             role: "user",
             text: "Check tests",
             durationMs: 73_000,
-            model: { harness: "claude", id: "claude:opus-5", name: "Opus 5.5" },
+            turnModel: { harness: "claude", id: "claude:opus-5", name: "Opus 5.5" },
           },
           tool("t1"),
           { id: "a1", role: "assistant", text: "Done." },
         ],
       }),
     );
-    expect(markup).toContain("Worked for 1m 13s");
+    expect(markup).toContain("Opus 5.5 worked for 1m 13s");
     expect(markup).toContain("Ran a command");
     expect(markup).toContain('data-chevron="inline"');
   });

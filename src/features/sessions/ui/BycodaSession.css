@@ -72,7 +72,7 @@
 /* Keep the last answer fully readable when the list reaches the bottom. */
 [data-question-options-scroll][data-more-below] {
   scroll-padding-block-end: 1rem;
-  mask-image: linear-gradient(to bottom, black calc(100% - 1rem), transparent);
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - 1rem), transparent);
 }
 
 .session-jump-to-bottom {
