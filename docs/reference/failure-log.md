@@ -7,6 +7,13 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## A failed sibling left a partial worktree on Windows
+
+When another repository had no commit, the Host could interrupt a concurrent
+checkout before Git registered its directory. Stop scheduling new checkouts,
+cancel pending fetches and join started adds before rolling back the journal.
+Verify the directory, branch and registration are gone before retrying.
+
 ## Printed questions waited for native attachment recovery
 
 Reusing the provider form for printed choices triggered a native attachment lookup

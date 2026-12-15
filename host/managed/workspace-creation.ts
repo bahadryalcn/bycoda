@@ -166,6 +166,8 @@ export async function createExtraWorktrees(input: {
               "fetch",
             )) ?? commit;
         }
+        if (failure) return;
+        run.check();
         const path = join(root, name);
         await createExtraWorktree({
           repository: repository.directory,
@@ -174,7 +176,10 @@ export async function createExtraWorktrees(input: {
           base: commit,
           journal: input.journal,
           persist: input.persist,
-          observer: { signal },
+          // A sibling failure can cancel fetches, but interrupting worktree add
+          // before Git registers the directory leaves rollback unable to find it.
+          // Join the add before rollback. Explicit cancellation still applies.
+          observer: { signal: run.signal },
         });
         await markManagedWorkspaceBranch(repository.directory, branch, workspace.id, "sibling");
         run.checkout(index + 1, 100);
