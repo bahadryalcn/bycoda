@@ -444,6 +444,7 @@ export function registerRoomManagement(
               principal,
               undefined,
               authorized,
+              admission.signal,
             );
           if (call.action === "tools.selfCheck")
             return roomToolSelfCheck(call.input, undefined, {
@@ -557,6 +558,7 @@ export function registerRoomManagement(
             principal,
             cwd,
             authorized,
+            admission.signal,
           );
         }
         if (isRoomBrowserAction(call.action))

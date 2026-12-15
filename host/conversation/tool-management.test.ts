@@ -39,6 +39,19 @@ describe("managed tool discovery", () => {
       expect(bycodaToolGuidance({ externalHub: true })).not.toContain(tool);
     }
   });
+  it("recovers only authorized exact action IDs after a wrong search group", () => {
+    const catalog = createManagedToolCatalog("conversation", [tool("mcp.execute", false)]);
+    expect(
+      searchHubTools(catalog, { group: "external", query: "mcp.execute mcp.types" }),
+    ).toMatchObject({
+      total: 0,
+      tools: [],
+      describeInput: { ids: ["conversation:mcp.execute"] },
+    });
+    expect(searchHubTools(catalog, { group: "external", query: "mcp.types" })).not.toHaveProperty(
+      "describeInput",
+    );
+  });
   it("finds project work by intent without slash commands", () => {
     const catalog = createManagedToolCatalog("conversation", [
       tool("epics.create", false),
@@ -276,10 +289,23 @@ describe("managed tool discovery", () => {
         anotherBad: 2,
       }),
     ).toThrow(
-      /Unexpected call fields: extraField, anotherBad\. Allowed fields: id, input, requestId, timeoutSeconds\./,
+      /Unexpected call fields: extraField, anotherBad\. Allowed fields: id, input, requestId, timeoutSeconds, transform, path, offset\./,
     );
   });
 
+  it("keeps the Host transform separate from a server's own arguments", () => {
+    const input = { transform: "server setting", path: "server path" };
+    const args = {
+      id: "external:example:read",
+      input,
+      transform: "rows => rows.length",
+      path: "items",
+    };
+    expect(hubCallArguments(args)).toMatchObject(args);
+    expect(() => hubCallArguments({ ...args, id: "conversation:notes.list" })).toThrow("transform");
+    expect(() => hubCallArguments({ ...args, transform: undefined })).toThrow("path");
+    expect(() => hubCallArguments({ ...args, transform: "x".repeat(8193) })).toThrow("transform");
+  });
   it("keeps first matched large schema inline up to 10,000 chars in searchHubTools", () => {
     const bigSchema = {
       type: "object",
@@ -292,6 +318,76 @@ describe("managed tool discovery", () => {
     const result = searchHubTools([entry], { query: "conversation:devices.action", limit: 1 });
     expect(result.tools[0]).toHaveProperty("inputSchema");
     expect(result.tools[0]).not.toHaveProperty("describe");
+  });
+
+  it("answers keyword searches with a complete compact signature and keeps exact lookups and family pages full", () => {
+    const fields = Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [
+        `field${index}`,
+        { type: "string", description: "Explains this plan field in detail. ".repeat(12) },
+      ]),
+    );
+    const catalog = createManagedToolCatalog("conversation", [
+      tool("mcp.execute", true, fields, "Query trusted read-only MCP tools in one plan"),
+      tool("mcp.list", true, {}, "List MCP connections"),
+    ]);
+    const plan = catalog.find((entry) => entry.action === "mcp.execute")!;
+    expect(JSON.stringify(plan.inputSchema).length).toBeGreaterThan(5_000);
+
+    const keyword = searchHubTools(catalog, { query: "query plan mcp" });
+    expect(keyword.tools[0]).toMatchObject({ id: plan.id, describe: plan.id });
+    expect(keyword.tools[0]).not.toHaveProperty("inputSchema");
+    const signature = (keyword.tools[0] as { signature: string }).signature;
+    for (let index = 0; index < 12; index++) expect(signature).toContain(`field${index}?: string`);
+    expect(signature).not.toMatch(/\.\.\.$/);
+    // Small schemas still arrive inline, ready to call.
+    expect(keyword.tools.find((entry) => entry.id === "conversation:mcp.list")).toHaveProperty(
+      "inputSchema",
+    );
+    expect(JSON.stringify(keyword).length).toBeLessThan(JSON.stringify(plan.inputSchema).length);
+
+    for (const query of ["mcp.execute", "conversation:mcp.execute", "mcp.execute mcp.list"])
+      expect(searchHubTools(catalog, { query }).tools[0], query).toMatchObject({
+        id: plan.id,
+        inputSchema: plan.inputSchema,
+      });
+    expect(searchHubTools(catalog, { family: "mcp" }).tools[0]).toMatchObject({
+      inputSchema: plan.inputSchema,
+    });
+    // Explicit describe still returns the full JSON contract in one default page.
+    const described = describeManagedTools(catalog, { ids: [plan.id] });
+    expect(described.nextCursor).toBeNull();
+    expect(JSON.parse(described.content).tools[0].inputSchema).toEqual(plan.inputSchema);
+  });
+
+  it("returns an 11,000-character describe document in one default page and still chunks on request", () => {
+    const [entry] = createManagedToolCatalog("conversation", [
+      tool("notes.read", true, { id: { type: "string", description: "n".repeat(10_500) } }),
+    ]);
+    const single = describeManagedTools([entry], { ids: [entry.id] });
+    expect(single.totalChars).toBeGreaterThan(10_000);
+    expect(single.totalChars).toBeLessThanOrEqual(12_000);
+    expect(single.nextCursor).toBeNull();
+    expect(JSON.parse(single.content).tools[0].inputSchema).toEqual(entry.inputSchema);
+    const chunked = describeManagedTools([entry], { ids: [entry.id], maxChars: 10_000 });
+    expect(chunked.nextCursor).toBeTruthy();
+    const rest = describeManagedTools([entry], {
+      ids: [entry.id],
+      maxChars: 10_000,
+      cursor: chunked.nextCursor!,
+    });
+    expect(chunked.content + rest.content).toBe(single.content);
+  });
+
+  it("names the call field a misspelled one maps to", () => {
+    expect(() =>
+      hubCallArguments({ toolId: "external:orders:list_orders", arguments: {} }),
+    ).toThrow(
+      /Unexpected call fields: toolId, arguments\. Allowed fields: id, input, requestId, timeoutSeconds, transform, path, offset\. Rename toolId to id and arguments to input\./,
+    );
+    expect(() => hubCallArguments({ id: "conversation:notes.list", input: {}, extra: 1 })).toThrow(
+      /offset\.$/,
+    );
   });
 
   it("keeps desktop tools ranked below direct APIs on generic UI queries, and top-ranked on desktop queries", () => {

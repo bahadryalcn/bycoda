@@ -9,12 +9,68 @@ permissions and target identity. Metadata never grants authority.
 HTTP and stdio publish `conversation_tools_search`, `conversation_tools_describe`
 and `conversation_tools_call`. Search ranks exact IDs, action names and text
 matches across the caller's built-in groups and indexed external MCP tools.
-It returns complete schemas within the page budget and describe IDs for larger
-contracts. Unindexed connections have their own cursor and can be indexed by
+Exact lookups and family pages include complete schemas within the page budget.
+Keyword searches and browsing inline small schemas. Larger contracts get a
+TypeScript signature and a describe ID. Use describe for the full contract.
+Unindexed connections have their own cursor and can be indexed by
 describing the connection ID. Search reads cache metadata and starts no servers.
-Describe accepts up to four tool IDs. Append its ordered JSON `content` chunks
+Describe accepts up to four tool IDs. Use `{"ids":["conversation:mcp.execute"],"format":"typescript"}`
+for a short signature with call requirements. The Hub also recovers a misplaced
+singular `id` for a `conversation:` tool with this compact format unless JSON is
+explicitly requested. Connection indexing always requires `ids`.
+With the default `ids` format, append the ordered JSON `content` chunks
 until `nextCursor` is null before parsing. Cursors bind to the catalog revision.
-Call takes `{ id, input }` and an optional `requestId` for retryable actions.
+Call takes `{ id, input }`. For an external write, including a tool without
+trusted read annotations, supply a stable `requestId` alongside `id` and `input`.
+Use a new ID for each distinct operation. An ID inside `input` belongs to the
+external tool and cannot identify the Hub call. External reads may omit the ID.
+Workflow writes use each step's `write.requestId`. A direct call with the same
+ID, tool, arguments and session can recover an in-memory result after authorization.
+Workflows have 240 seconds of active execution. Owner prompts pause that budget.
+The session relay still closes after 245 seconds of wall time, including prompts.
+Built-in actions keep their own retry contracts.
+
+Within one session, an identical call can reuse a result held in memory.
+After eviction or a Host restart, the Host retains a record of write attempts
+without storing their arguments or results. A recorded dispatch with an
+uncertain outcome blocks another dispatch. Check the external system before
+acting again. This protection is scoped to the original session and request ID.
+It does not grant approval or guarantee exactly-once execution.
+The Host normally retains records for seven days. At 20,000 records it can
+evict older entries after 24 hours. If no entry can be evicted, the Host
+refuses new writes. Changing a tool's annotation to read-only does not clear
+a previous dispatch record.
+
+Wired MCP clients and MCP Apps can supply a stable operation ID in the
+`tools/call` params, outside the tool arguments.
+
+```json
+{
+  "name": "save",
+  "arguments": { "title": "Draft" },
+  "_meta": { "bycoda.dev/requestId": "save-42" }
+}
+```
+
+Use 1–100 ASCII letters, digits, underscores or hyphens. The Host scopes this
+ID to the session and wired server or stored app view. Reuse it only for the
+same logical action with identical arguments. The Host consumes the ID locally
+and still checks permissions. An invalid ID is rejected. Without the field,
+the Host refuses an identical write in the same session and route while pending
+and for 30 seconds after completion, including across restarts. Uncertain writes
+stay blocked for the full retention period. The Host compares arguments with
+object keys sorted. To intentionally repeat an action immediately, provide a
+new operation ID. Check remote state before retrying. A JSON-RPC message ID
+alone does not identify an operation across connections.
+
+For trusted external reads in a project session with `mcp.execute`, put
+`transform` beside `input`. The Host runs the TypeScript function locally.
+For example, `path: "items"` and `transform: "rows => rows.filter(r => r.open).length"`
+count open items. Omit `path` for the root. To continue an array result, pass
+the returned `requestId` and `nextOffset` as `offset`, keeping the same input,
+path and transform. Continuations only use cached data. For source pagination
+or joins, describe `conversation:mcp.execute`.
+
 The Host dispatches through the existing action validators and execution gates.
 The session CLI accepts `<group> search`, `<group> describe` and `<group> call`
 with the corresponding JSON arguments on stdin.

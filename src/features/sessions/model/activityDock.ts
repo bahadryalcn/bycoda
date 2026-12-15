@@ -1,6 +1,14 @@
 import { subagentStepStrip, type SubagentStepStrip } from "./subagentStepStrip";
-import { t } from "../../../shared/i18n/core";
+import { formatNumber, t } from "../../../shared/i18n/core";
+import { formatBytes, formatDuration } from "../../../shared/i18n/format";
 import type { CrewMemberChild } from "../../../shared/model/host-contracts/delegation";
+import {
+  mcpExecuteCall,
+  mcpExecuteLabel,
+  mcpExecuteMetricItems,
+  type McpExecuteCall,
+  mcpProgressStage,
+} from "./mcpExecuteCall";
 import {
   hasPendingApproval,
   type Block,
@@ -311,6 +319,35 @@ export function dockOutcomeCounts(rows: readonly DockAgent[]) {
   return counts;
 }
 
+const dockFormat = { formatNumber, formatBytes, formatDuration };
+
+function mcpExecuteDockDetail(call: McpExecuteCall): string {
+  if (call.phase === "running" && call.progress) {
+    const parts: string[] = [];
+    if (call.progress.stage) parts.push(mcpProgressStage(call.progress.stage, t));
+    if (call.progress.completed !== undefined && call.progress.total !== undefined) {
+      parts.push(
+        t("{p0} of {p1}", {
+          p0: formatNumber(call.progress.completed),
+          p1: formatNumber(call.progress.total),
+        }),
+      );
+    }
+    for (const item of mcpExecuteMetricItems(call, t, dockFormat)) {
+      if (
+        item.key === "processedRows" ||
+        (item.key === "sourcePages" && call.progress.total === undefined)
+      )
+        parts.push(`${item.label}: ${item.value}`);
+    }
+    if (parts.length) return parts.join(" · ");
+  }
+  const items = mcpExecuteMetricItems(call, t, dockFormat).slice(0, 3);
+  return items
+    .map((item) => (item.value ? `${item.label}: ${item.value}` : item.label))
+    .join(" · ");
+}
+
 /** The dock row of one transcript block (native subagent or background command), if it has one. */
 export function dockAgent(block: Block, busy: boolean): DockAgent[] {
   if (isAdvisorBlock(block)) {
@@ -335,13 +372,18 @@ export function dockAgent(block: Block, busy: boolean): DockAgent[] {
   // A call still marked in flight once the session is idle is a leftover of an
   // interrupted turn: not running, and not known to have finished either.
   const status = blockLifecycle(block, busy);
+  const mcpExecute = agent ? undefined : mcpExecuteCall(block);
   return [
     {
       blockId: block.id,
       ...(agent && block.tool?.agentContext ? { contextUsed: block.tool.agentContext.used } : {}),
       ...(block.agentRun?.workflow ? { workflow: block.agentRun.workflow } : {}),
       ...(block.tool?.callId && !block.agentRun?.workflow ? { callId: block.tool.callId } : {}),
-      name: agent ? subagentName(block) : toolCallLabel(block),
+      name: agent
+        ? subagentName(block)
+        : mcpExecute
+          ? mcpExecuteLabel(mcpExecute, t)
+          : toolCallLabel(block),
       kind: agent ? "agent" : "command",
       status,
       model: agent ? subagentModelName(block) : undefined,
@@ -358,7 +400,9 @@ export function dockAgent(block: Block, busy: boolean): DockAgent[] {
             ? subagentStatusLine(block, block.agentRun?.steps ?? [], t)
             : status === "stopped"
               ? t("stopped by you")
-              : "",
+              : mcpExecute
+                ? mcpExecuteDockDetail(mcpExecute)
+                : "",
       ...(agent && block.agentRun?.startedAt !== undefined
         ? { startedAt: block.agentRun.startedAt }
         : {}),

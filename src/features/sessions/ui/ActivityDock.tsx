@@ -843,6 +843,10 @@ function DockAgentRow({
       : undefined);
   const advisor = agent.kind === "advisor";
   const card = agent.kind !== "command";
+  const commandDetail =
+    !card && agent.detail && agent.status !== "stopped" && agent.status !== "interrupted"
+      ? agent.detail
+      : undefined;
   // An advisor row opens only once its text arrived; there is nothing else behind it.
   const openable = !advisor || !!agent.advice;
   const name = advisor ? (advisorModel ?? agent.name) : agent.name;
@@ -850,7 +854,7 @@ function DockAgentRow({
     name,
     advisor ? t("Advisor") : agent.model,
     accountLabel,
-    card ? agent.detail : undefined,
+    card ? agent.detail : commandDetail,
     statusWord,
   ]
     .filter(Boolean)
@@ -905,6 +909,11 @@ function DockAgentRow({
             >
               {agent.name}
             </Text>
+            {commandDetail ? (
+              <Text size="caption" tone="muted" truncate className="shrink-0">
+                {commandDetail}
+              </Text>
+            ) : null}
           </>
         )}
         <span

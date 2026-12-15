@@ -27,6 +27,7 @@ import {
   requestLiveStreamStreamApproval,
 } from "../live-stream/tools";
 import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/http/grant-scope";
+import { combineAbortSignals } from "../mcp/http/request-gate";
 import { voiceThreadToolAllowed, voiceToolCatalog } from "../voice/voice-tools";
 import {
   projectVoiceDeviceAction,
@@ -108,6 +109,7 @@ export async function handleAssistantThreadTools(
       | "endResult"
       | "tokenHash"
       | "voiceBrowserOwner"
+      | "signal"
     >;
     boundPrincipal: Extract<
       NonNullable<HttpToolRequest["conversationPrincipal"]>,
@@ -279,6 +281,10 @@ export async function handleAssistantThreadTools(
             ports.boundPrincipal,
             (await dependencies.engine.store.project(ports.boundPrincipal.projectId)).cwd,
             authorized,
+            combineAbortSignals(
+              ports.request.signal,
+              dependencies.conversationAccess.revocationSignal?.(ports.request.token),
+            ),
           );
         if (/^(notes|inbox)\./.test(action))
           return dependencies.conversationWorkspace.call(

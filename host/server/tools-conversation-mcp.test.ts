@@ -1,8 +1,25 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ConversationDesktopRelay } from "../conversation/conversation-desktop-relay";
+import { ConversationExternalMcp } from "../conversation/conversation-external-mcp-tools";
 import type { McpHub } from "../mcp/hub/hub";
 import { mcpDelegation } from "../mcp/hub/approval-policy";
 import { dispatchConversationTools } from "./tools-conversation";
+
+const dataDirs: string[] = [];
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const dir of dataDirs.splice(0))
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+/** The gateway keeps its durable write ledger under the Hub data directory. */
+const hubDataDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), "bycoda-conversation-mcp-"));
+  dataDirs.push(dir);
+  return dir;
+};
 
 let counter = 0;
 const definition = (name: string, sources = ["claude"]) => ({
@@ -34,6 +51,7 @@ function setup(
   };
   const inventory = vi.fn(async () => [definition("fs", options.sources), definition("other")]);
   const hub = {
+    dataDir: hubDataDir(),
     inventory,
     peek: vi.fn(async () => ({ tools })),
     request: vi.fn(async () => ({
@@ -45,10 +63,12 @@ function setup(
   };
   const relay = new ConversationDesktopRelay("host");
   let live = true;
+  const revoked = new AbortController();
   const dependencies = {
     conversationAccess: {
       authorization: () => ({}),
       principalForToken: async () => (live ? principal : undefined),
+      revocationSignal: () => revoked.signal,
     },
     engine: {
       store: {
@@ -74,7 +94,7 @@ function setup(
     }),
     mcpHub: hub as unknown as McpHub,
   };
-  const dispatch = async (action: string, input: Record<string, unknown>) => {
+  const dispatch = async (action: string, input: Record<string, unknown>, signal?: AbortSignal) => {
     const request = {
       conversationPrincipal: principal,
       params: { action, input },
@@ -82,11 +102,21 @@ function setup(
       tokenHash: "hash",
       endResult: vi.fn(async () => undefined),
       result: undefined as unknown,
+      signal,
     };
     await dispatchConversationTools(dependencies as never, request as never);
     return request.result as { data: any };
   };
-  return { hub, relay, dispatch, principal, revoke: () => (live = false) };
+  return {
+    hub,
+    relay,
+    dispatch,
+    principal,
+    revoke: () => {
+      live = false;
+      revoked.abort(new Error("Session authority revoked."));
+    },
+  };
 }
 
 const write = { server: "fs", tool: "write", arguments: {}, requestId: "r1" };
@@ -195,4 +225,96 @@ it("applies the crew tool allowlist before any MCP effect", async () => {
   await dispatch("mcp.servers.list", {});
   await expect(dispatch("mcp.tools.call", { ...write, tool: "read" })).rejects.toThrow();
   expect(hub.request).not.toHaveBeenCalled();
+});
+
+it("forwards caller and session revocation signals into ExternalMcpCallContext.signal", async () => {
+  const { dispatch, revoke } = setup();
+  let captured: AbortSignal | undefined;
+  vi.spyOn(ConversationExternalMcp.prototype, "call").mockImplementation(
+    async (_action, _args, context) => {
+      captured = (context as { signal?: AbortSignal }).signal;
+      return { untrusted: true, source: "mcp-server", data: { servers: [] } };
+    },
+  );
+
+  const callerAbort = new AbortController();
+  await dispatch("mcp.servers.list", {}, callerAbort.signal);
+  expect(captured).toBeInstanceOf(AbortSignal);
+  expect(captured?.aborted).toBe(false);
+  callerAbort.abort();
+  expect(captured?.aborted).toBe(true);
+
+  const secondCaller = new AbortController();
+  await dispatch("mcp.servers.list", {}, secondCaller.signal);
+  expect(captured?.aborted).toBe(false);
+  revoke();
+  expect(captured?.aborted).toBe(true);
+});
+
+it("wires mcp.execute progress from dispatchConversationTools to engine.beginMcpExecuteProgress", async () => {
+  const { hub, principal } = setup();
+  const updates: string[] = [];
+  let released = 0;
+  const beginMcpExecuteProgress = vi.fn(() => ({
+    update: (detail: string) => updates.push(detail),
+    clear: vi.fn(),
+    release: () => {
+      released++;
+    },
+  }));
+  hub.request.mockResolvedValueOnce({
+    jsonrpc: "2.0",
+    id: "1",
+    result: { content: [{ type: "text", text: JSON.stringify([{ id: 1 }, { id: 2 }]) }] },
+  });
+  const dependencies = {
+    conversationAccess: {
+      authorization: () => ({}),
+      principalForToken: async () => principal,
+      revocationSignal: () => new AbortController().signal,
+    },
+    engine: {
+      store: {
+        db: { withAuthorization: async (_scope: unknown, run: () => Promise<unknown>) => run() },
+        project: async () => ({ cwd: "/project" }),
+        session: async () => ({ session: {} }),
+      },
+      beginMcpExecuteProgress,
+    },
+    conversationDesktop: new ConversationDesktopRelay("host"),
+    inHost: async () => false,
+    conversationDelegation: {
+      isChild: async () => false,
+      agentRole: async () => "owner",
+      mcpDelegation: async () => undefined,
+    },
+    featureMeta: async () => ({ session: { runtimeMode: "supervised" } }),
+    mcpHub: hub as unknown as McpHub,
+  };
+  const request = {
+    conversationPrincipal: principal,
+    params: {
+      action: "mcp.execute",
+      input: {
+        sources: [{ server: "fs", tool: "read", arguments: {}, requestId: "r-dispatch" }],
+      },
+    },
+    token: "token",
+    tokenHash: "hash",
+    endResult: vi.fn(async () => undefined),
+    result: undefined as unknown,
+  };
+
+  await dispatchConversationTools(dependencies as never, request as never);
+  expect(beginMcpExecuteProgress).toHaveBeenCalledWith(principal.sessionId, {
+    sources: [{ server: "fs", tool: "read", requestId: "r-dispatch" }],
+  });
+  expect(updates.length).toBeGreaterThanOrEqual(2);
+  expect(JSON.parse(updates[updates.length - 1]).progress).toMatchObject({
+    stage: "completed",
+    completed: 1,
+    total: 1,
+    stats: { processedRows: 2, sourcePages: 1 },
+  });
+  expect(released).toBe(1);
 });

@@ -23,11 +23,73 @@ export const INIT_PARAMS = {
 
 export class McpConnectionError extends Error {
   constructor(
-    readonly reason: "sign-in" | "forbidden" | "credentials" | "timeout",
+    readonly reason: "sign-in" | "forbidden" | "credentials" | "timeout" | "cancelled",
     message: string,
   ) {
     super(message);
   }
+}
+
+export class McpTransientError extends Error {
+  constructor(
+    readonly kind: "rate-limit" | "network",
+    message: string,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+  }
+}
+
+const TRANSIENT_NETWORK_CODES = new Set([
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ETIMEDOUT",
+  "EPIPE",
+  "EAI_AGAIN",
+  "ENETUNREACH",
+  "EHOSTUNREACH",
+  "ECONNABORTED",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CLOSED",
+]);
+
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const trimmed = header.trim();
+  if (!trimmed) return undefined;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds * 1000) : undefined;
+  }
+  const at = Date.parse(trimmed);
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined;
+}
+
+function isTransientNetworkError(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  let matchedCode = false;
+  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
+    if (seen.has(current)) break;
+    seen.add(current);
+    const record = current as { code?: unknown; message?: unknown; cause?: unknown };
+    if (record.code === "ERR_INVALID_URL") return false;
+    if (typeof record.message === "string" && /redirect/i.test(record.message)) return false;
+    if (typeof record.code === "string" && TRANSIENT_NETWORK_CODES.has(record.code))
+      matchedCode = true;
+    current = record.cause;
+  }
+  if (matchedCode) return true;
+  if (error instanceof TypeError && /fetch failed|network/i.test(error.message)) return true;
+  if (
+    error instanceof Error &&
+    /socket hang up|\b(ECONNRESET|ETIMEDOUT|EPIPE|EAI_AGAIN|ECONNREFUSED)\b/i.test(error.message)
+  )
+    return true;
+  return false;
 }
 
 export type Rpc = ((
@@ -103,14 +165,21 @@ export class McpHttpClient {
     deadlineMs: number,
     credential: ProjectCredential,
     fresh = false,
-    profile?: { auth: Record<string, string>; signal: AbortSignal },
+    profile?: { auth?: Record<string, string>; signal?: AbortSignal; callerSignal?: AbortSignal },
   ): Promise<Rpc> {
+    const callerSignal = profile?.callerSignal;
+    if (callerSignal?.aborted)
+      throw new McpConnectionError("cancelled", `${def.name} MCP request cancelled.`);
     const auth =
       profile?.auth ??
       credential?.values ??
       (await this.options.httpAuth?.(this.oauthRef(def, cwd)));
+    if (callerSignal?.aborted)
+      throw new McpConnectionError("cancelled", `${def.name} MCP request cancelled.`);
     if (!auth && (await this.options.hub.oauthProjectScoped?.(def, cwd)))
       throw new McpConnectionError("sign-in", `${def.name} requires project sign-in.`);
+    if (callerSignal?.aborted)
+      throw new McpConnectionError("cancelled", `${def.name} MCP request cancelled.`);
     const base = new Headers({
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
@@ -129,13 +198,16 @@ export class McpHttpClient {
     }
     if (def.profile && (auth || def.headers) && !permitsPrivateHeaders(def.url!))
       throw new Error("Private MCP headers require HTTPS or a loopback IP.");
-    const signal = profile?.signal ?? AbortSignal.timeout(Math.min(deadlineMs, CLIENT_DEADLINE_MS));
+    const timeoutSignal =
+      profile?.signal ??
+      AbortSignal.timeout(Math.ceil(Math.max(1, Math.min(deadlineMs, CLIENT_DEADLINE_MS))));
+    const signal = callerSignal ? AbortSignal.any([timeoutSignal, callerSignal]) : timeoutSignal;
     const connect = () => this.connection(def, cwd, base, credential, auth);
     if (fresh) {
       const connection = connect();
       return Object.assign(
         (method: string, params: Record<string, unknown>) =>
-          connection.send(method, params, signal),
+          connection.send(method, params, signal, callerSignal),
         { close: connection.close },
       );
     }
@@ -148,10 +220,13 @@ export class McpHttpClient {
       !(await this.options.hub.oauthProjectScoped?.(def, cwd))
         ? undefined
         : cwd;
+    if (callerSignal?.aborted)
+      throw new McpConnectionError("cancelled", `${def.name} MCP request cancelled.`);
     return this.sessions.acquire(
       JSON.stringify([this.cacheKey(def, scope, credential), def.profile?.id, fingerprint]),
       connect,
       signal,
+      callerSignal,
     );
   }
 
@@ -216,6 +291,7 @@ export class McpHttpClient {
               const bearer = /^Bearer\s+(.+)$/i.exec(currentAuth)?.[1];
               secrets.push({ name: "mcp", value: currentAuth });
               if (bearer) secrets.push({ name: "mcp", value: bearer });
+              signal.throwIfAborted();
               return await post(body, signal, false);
             }
           }
@@ -227,6 +303,15 @@ export class McpHttpClient {
         }
         throw new McpConnectionError("sign-in", `${def.name} requires sign-in.`);
       }
+      if (response.status === 429) {
+        const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+        await response.body?.cancel().catch(() => undefined);
+        throw new McpTransientError(
+          "rate-limit",
+          `${def.name} MCP rate limited (HTTP 429).`,
+          retryAfterMs,
+        );
+      }
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
         throw new Error(`${def.name} MCP returned HTTP ${response.status}.`);
@@ -237,7 +322,7 @@ export class McpHttpClient {
     const send = async (method: string, params: Record<string, unknown>, signal: AbortSignal) => {
       const requestId = ++id;
       const response = await post({ jsonrpc: "2.0", id: requestId, method, params }, signal);
-      const message = await readReply(response, requestId);
+      const message = await readReply(response, requestId, signal);
       if (message.error) {
         throw new Error(`${def.name} MCP request failed.`);
       }
@@ -250,7 +335,7 @@ export class McpHttpClient {
       await notified.body?.cancel().catch(() => undefined);
       return init;
     };
-    const request: McpHttpConnection["send"] = async (method, params, signal) => {
+    const request: McpHttpConnection["send"] = async (method, params, signal, callerSignal) => {
       try {
         signal.throwIfAborted();
         let init: Record<string, any>;
@@ -272,8 +357,12 @@ export class McpHttpClient {
         if (method === "initialize") return init;
         return await send(method, params, signal);
       } catch (error) {
+        if (callerSignal?.aborted)
+          throw new McpConnectionError("cancelled", `${def.name} MCP request cancelled.`);
         if (signal.aborted) throw new McpConnectionError("timeout", `${def.name} MCP timed out.`);
-        if (error instanceof McpConnectionError) throw error;
+        if (error instanceof McpConnectionError || error instanceof McpTransientError) throw error;
+        if (isTransientNetworkError(error))
+          throw new McpTransientError("network", `${def.name} MCP network request failed.`);
         throw new Error(`${def.name} MCP request failed.`);
       }
     };
@@ -299,16 +388,27 @@ export class McpHttpClient {
 }
 
 /** Reads the requested reply without waiting for an event stream to close. */
-async function readReply(response: Response, id: number): Promise<Record<string, any>> {
+async function readReply(
+  response: Response,
+  id: number,
+  signal: AbortSignal,
+): Promise<Record<string, any>> {
+  signal.throwIfAborted();
   const reader = response.body?.getReader();
   if (!reader) throw new Error("MCP response had no reply.");
+  const onAbort = () => {
+    void reader.cancel().catch(() => undefined);
+  };
+  signal.addEventListener("abort", onAbort, { once: true });
   const decoder = new TextDecoder();
   const streaming = (response.headers.get("content-type") ?? "").includes("text/event-stream");
   let pending = "";
   let bytes = 0;
   try {
     for (;;) {
+      signal.throwIfAborted();
       const { done, value } = await reader.read();
+      signal.throwIfAborted();
       bytes += value?.length ?? 0;
       if (bytes > MAX_HTTP_BYTES) throw new Error("MCP response is too large.");
       pending += decoder.decode(value, { stream: !done });
@@ -337,6 +437,7 @@ async function readReply(response: Response, id: number): Promise<Record<string,
     }
     throw new Error("MCP response had no reply.");
   } finally {
+    signal.removeEventListener("abort", onAbort);
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }

@@ -319,6 +319,7 @@ for (const target of targets) {
   await copyFile("build/host/device-runner.mjs", join(folder, "device-runner.mjs"));
   await copyFile("build/host/snapshot-worker.mjs", join(folder, "snapshot-worker.mjs"));
   await copyFile("build/host/audience-sheet-worker.mjs", join(folder, "audience-sheet-worker.mjs"));
+  await copyFile("build/host/plan-worker.mjs", join(folder, "plan-worker.mjs"));
   await copyFile(
     "build/host/workspace-cleanup-worker.mjs",
     join(folder, "workspace-cleanup-worker.mjs"),

@@ -549,3 +549,94 @@ describe("a request for a subagent", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+describe("write safety on failed turn retry", () => {
+  const mcpExecuteBlock: Block = {
+    id: "mcp-exec",
+    role: "tool",
+    text: "mcp execute",
+    tool: {
+      kind: "other",
+      status: "failed",
+      preview: {
+        kind: "other",
+        title: "bycoda-conversation:conversation_mcp_execute",
+        actionTitle: "mcp execute",
+      },
+      detail: "MCP plan deadline exceeded.",
+    },
+  };
+
+  it("offers existing Retry when the failed turn only ran read-only tools and mcp.execute", () => {
+    const readBlock: Block = {
+      id: "read",
+      role: "tool",
+      text: "Read notes.md",
+      tool: { kind: "read", status: "completed", preview: { kind: "read", path: "notes.md" } },
+    };
+    const deniedWrite: Block = {
+      id: "denied",
+      role: "approval",
+      text: "Edit notes.md",
+      tool: { kind: "edit", preview: { kind: "write", path: "notes.md" } },
+      approval: { requestId: 1, decided: "deny" },
+    };
+    const session = {
+      ...chat(),
+      blocks: [blocks[0], readBlock, deniedWrite, mcpExecuteBlock, blocks[1]],
+    };
+    expect(failedTurnRetry(session)?.errorId).toBe("error");
+    const onSubmit = vi.fn();
+    view(session, onSubmit);
+    const retryButton = host.querySelector<HTMLButtonElement>("[data-retry-failed-turn] button");
+    expect(retryButton?.textContent).toBe("Retry");
+    act(() => retryButton!.click());
+    expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [
+      "file edit",
+      {
+        id: "edit",
+        role: "tool" as const,
+        text: "Edit app.ts",
+        tool: {
+          kind: "edit",
+          status: "completed",
+          preview: { kind: "write" as const, path: "app.ts" },
+        },
+      },
+    ],
+    [
+      "shell command",
+      {
+        id: "shell",
+        role: "tool" as const,
+        text: "git commit",
+        tool: {
+          kind: "shell",
+          status: "completed",
+          preview: { kind: "shell" as const, title: "git commit" },
+        },
+      },
+    ],
+    [
+      "external MCP write call",
+      {
+        id: "mcp-write",
+        role: "tool" as const,
+        text: "mcp__github__create_issue",
+        tool: { kind: "mcp", status: "completed" },
+      },
+    ],
+  ])("withholds Retry so a turn with a %s is never replayed", (_name, writeBlock) => {
+    const session = { ...chat(), blocks: [blocks[0], writeBlock, mcpExecuteBlock, blocks[1]] };
+    expect(failedTurnRetry(session)).toBeNull();
+    const onSubmit = vi.fn();
+    view(session, onSubmit);
+    expect(host.querySelector("[data-retry-failed-turn]")).toBeNull();
+    expect(host.querySelector("button")).toBeNull();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+});

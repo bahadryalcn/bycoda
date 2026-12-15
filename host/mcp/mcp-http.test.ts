@@ -368,6 +368,8 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
     expect(scopedSearch.body.result.structuredContent.data.unindexedConnections).toEqual([]);
   }
   const readId = `${connection}:look`;
+  const mixed = await s.hub(gateway.token, HUB_DESCRIBE, { ids: [connection, readId] });
+  expect(mixed.body.result.content[0].text).toContain("one MCP connection ID per call");
   const indexed = await s.hub(gateway.token, HUB_DESCRIBE, { ids: [connection] });
   // A read grant sees and runs only what the server marks read-only and not destructive.
   expect(
@@ -404,6 +406,144 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   });
   expect(supervisedRead.body.result.isError).not.toBe(true);
   expect(supervisedRead.body.result.content[0].text).toContain("ok:");
+  const planId = "conversation:mcp.execute";
+  const mixedMedia = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: readId,
+    input: { media: true },
+    requestId: "mixedMedia",
+  });
+  const [summary, sound, picture] = mixedMedia.body.result.content;
+  expect(sound).toMatchObject({ type: "audio", mimeType: "audio/wav" });
+  expect(picture).toMatchObject({ type: "image", mimeType: "image/webp" });
+  expect(JSON.parse(summary.text).data).toMatchObject({
+    omittedParts: 1,
+    attachments: [{ type: "audio", channels: 1, sampleRate: 48000 }, { type: "image" }],
+  });
+  expect(JSON.stringify(mixedMedia.body.result.structuredContent)).not.toContain(sound.data);
+  const sourceMedia = {
+    server: name,
+    tool: "look",
+    arguments: { media: true },
+    requestId: "media-plan",
+    format: "media",
+  };
+  const selected = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: planId,
+    input: {
+      sources: [sourceMedia],
+      where: "r => r.type === 'audio'",
+      includeMedia: true,
+      select: ["bytes"],
+    },
+  });
+  expect(selected.body.result.content.slice(1)).toEqual([sound]);
+  expect(JSON.parse(selected.body.result.content[0].text).data.rows).toEqual([
+    { bytes: Buffer.from(sound.data, "base64").length },
+  ]);
+  const metadata = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: planId,
+    input: {
+      sources: [sourceMedia],
+      cachedOnly: true,
+      transform: "rows=>rows.map(r=>({size:r.type==='image'?r.width*r.height:r.durationMs}))",
+    },
+  });
+  expect(metadata.body.result.content).toHaveLength(1);
+  expect(JSON.parse(metadata.body.result.content[0].text).data.rows).toEqual([
+    { size: 76 },
+    { size: expect.any(Number) },
+  ]);
+  const mediaTypes = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: "conversation:mcp.types",
+    input: { server: name, tool: "look", format: "media" },
+  });
+  expect(mediaTypes.body.result.content[0].text).toContain("durationMs");
+  const inline = {
+    id: readId,
+    input: {},
+    requestId: "inline",
+    timeoutSeconds: 8,
+    transform: "rows => rows[0].values.reduce((a,b)=>a+b,0)",
+  };
+  const transformed = await s.hub(supervisedGrant.token, HUB_CALL, inline);
+  expect(JSON.parse(transformed.body.result.content[0].text).data.rows).toEqual([{ value: 3 }]);
+  const paged = {
+    id: readId,
+    input: {},
+    transform: "rows => Array.from({length:21}, (_,i)=>({i}))",
+  };
+  const firstPage = await s.hub(supervisedGrant.token, HUB_CALL, paged);
+  const { nextOffset, requestId } = JSON.parse(firstPage.body.result.content[0].text).data;
+  expect(nextOffset).toBe(20);
+  expect(requestId).toBeTruthy();
+  const nextPage = await s.hub(supervisedGrant.token, HUB_CALL, {
+    ...paged,
+    offset: nextOffset,
+    requestId,
+  });
+  expect(JSON.parse(nextPage.body.result.content[0].text).data.rows).toEqual([{ i: 20 }]);
+  expect(JSON.parse(nextPage.body.result.content[0].text).data.reused).toBe(true);
+  const missing = await s.hub(supervisedGrant.token, HUB_CALL, {
+    ...paged,
+    offset: nextOffset,
+    requestId: "missing",
+  });
+  expect(missing.body.result.content[0].text).toContain("expired or missing");
+  const deniedTransform = await s.hub(gateway.token, HUB_CALL, inline);
+  expect(deniedTransform.body.result.content[0].text).toContain("Transform requires");
+  const writeTransform = await s.hub(supervisedGrant.token, HUB_CALL, {
+    ...inline,
+    id: connection + ":mutate",
+  });
+  expect(writeTransform.body.result.content[0].text).toContain("Transform requires");
+  const types = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: "conversation:mcp.types",
+    input: { server: name, tool: "look" },
+  });
+  expect(types.body.result.content[0].text).toContain("values: number[]");
+  const source = { server: name, tool: "look", arguments: {}, requestId: "plan-read" };
+  const invalid = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: planId,
+    input: { sources: [source], transform: "rows => rows.map(r => ({value:r.missing}))" },
+  });
+  expect(invalid.body.result.content[0].text).toContain("TS2339");
+  const unread = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: planId,
+    input: { sources: [source], cachedOnly: true },
+  });
+  expect(unread.body.result.content[0].text).toContain("expired or missing");
+  const plan = {
+    id: planId,
+    input: { sources: [source], where: "(row: {ok:boolean}) => row.ok === true", select: ["ok"] },
+  };
+  const planDescription = await s.hub(supervisedGrant.token, HUB_DESCRIBE, { ids: [planId] });
+  expect(JSON.parse(planDescription.body.result.structuredContent.data.content).tools[0].id).toBe(
+    planId,
+  );
+  const planned = await s.hub(supervisedGrant.token, HUB_CALL, plan);
+  expect(planned.body.result.content[0].text).toContain('"matched":1');
+  const reused = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: planId,
+    input: { sources: [source], cachedOnly: true, limit: 0 },
+  });
+  expect(reused.body.result.content[0].text).toContain('"rows":[]');
+  const computed = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: planId,
+    input: {
+      sources: [source],
+      cachedOnly: true,
+      transform: "(rows: Row[]) => rows.map(r => ({sum:r.values.reduce((a,b)=>a+b,0)}))",
+    },
+  });
+  expect(computed.body.result.content[0].text).toContain('"sum":3');
+  const blocked = await s.hub(supervisedGrant.token, HUB_CALL, {
+    id: planId,
+    input: { sources: [{ ...source, tool: "mutate" }] },
+  });
+  expect(blocked.body.result.content[0].text).toContain("trusted read-only");
+  expect((await s.hub(gateway.token, HUB_CALL, plan)).body.result.content[0].text).toContain(
+    "Unknown or unavailable tool ID.",
+  );
   const supervisedWrite = await s.hub(supervisedGrant.token, HUB_CALL, {
     id: `${connection}:mutate`,
     input: {},
@@ -581,6 +721,29 @@ it("asks the owner before invoking a write through a wired HTTP connection", asy
   approve.mockResolvedValue({ approved: true });
   expect((await call()).body.result.isError).toBe(false);
   expect(upstreamCall).toHaveBeenCalledOnce();
+  expect((await call()).body.result.content[0].text).toContain("bycoda.dev/requestId");
+  expect(upstreamCall).toHaveBeenCalledOnce();
+
+  const keyed = (requestId: string, args = {}) =>
+    s.send(
+      token,
+      "tools/call",
+      {
+        name: "update",
+        arguments: args,
+        _meta: { "bycoda.dev/requestId": requestId },
+      },
+      `/mcp/ext/${name}`,
+    );
+  expect((await keyed("save-1")).body.result.isError).toBe(false);
+  expect((await keyed("save-1")).body.result.isError).toBe(false);
+  expect(upstreamCall).toHaveBeenCalledTimes(2);
+  expect(upstreamCall).toHaveBeenLastCalledWith({ name: "update", arguments: {} });
+  expect((await keyed("save-1", { changed: true })).body.result.isError).toBe(true);
+  expect((await keyed("")).body.result.isError).toBe(true);
+  expect(upstreamCall).toHaveBeenCalledTimes(2);
+  expect((await keyed("save-2")).body.result.isError).toBe(false);
+  expect(upstreamCall).toHaveBeenCalledTimes(3);
 
   const head = await s.store.session(created.sessionId);
   await s.store.save(
@@ -607,7 +770,7 @@ it("asks the owner before invoking a write through a wired HTTP connection", asy
   });
   const foreign = await s.server.conversationAccess.issueSessionGrant(other.sessionId);
   expect((await s.send(foreign.token, "tools/list", {}, `/mcp/ext/${name}`)).status).toBe(404);
-  expect(upstreamCall).toHaveBeenCalledOnce();
+  expect(upstreamCall).toHaveBeenCalledTimes(3);
 });
 
 it("manages a Headless Host Hub server with owner authority and a registered project", async () => {

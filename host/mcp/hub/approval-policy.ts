@@ -137,6 +137,8 @@ export function mcpDelegation(
 
 /** Connection management and sign-in stay with the owner's own conversations. */
 export const CHILD_DENIED_MCP_ACTIONS: ReadonlySet<string> = new Set([
+  "mcp.workflow",
+  "mcp.templates",
   "mcp.signIn",
   "mcp.apply",
   "mcp.setEnabled",

@@ -28,6 +28,8 @@ export type PendingEvent = {
   observedAt: number;
   /** Runs before the event is applied (accepted replay acknowledgements). */
   before?: () => Promise<void>;
+  /** Only apply while the target tool call is still live; never persist or reopen a settled tool. */
+  liveOnly?: boolean;
 };
 
 type DeltaEvent = Extract<HarnessEvent, { type: "message.delta" | "reasoning.delta" }>;
@@ -55,7 +57,11 @@ export function supersededToolUpdateRun(items: readonly PendingEvent[], from: nu
   let end = from;
   while (end + 1 < items.length && items[end + 1].runId === items[from].runId) {
     const event = items[end].event;
-    if (event.type !== "tool.updated" || !isSupersededToolUpdate(event, items[end + 1].event))
+    if (
+      Boolean(items[end].liveOnly) !== Boolean(items[end + 1].liveOnly) ||
+      event.type !== "tool.updated" ||
+      !isSupersededToolUpdate(event, items[end + 1].event)
+    )
       break;
     end++;
   }

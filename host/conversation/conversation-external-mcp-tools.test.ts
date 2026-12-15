@@ -90,6 +90,119 @@ const storeChild = (kind: "subagent" | "advisor") => async () => ({
   readOnly: kind === "advisor",
 });
 
+it("runs saved templates with fresh IDs, new inputs and current read permissions", async () => {
+  const { mcp, tools, context } = fixture({ kind: "read" });
+  const ctx = context();
+  const plan = { sources: [{ ...callArgs, tool: "list", arguments: {}, format: "text" }] };
+  await mcp.call("mcp.templates", { operation: "save", name: "daily", plan }, ctx);
+  const run = { operation: "run", name: "daily", inputs: [{ page: 1 }] };
+  await mcp.call("mcp.templates", run, ctx);
+  await mcp.call("mcp.templates", run, ctx);
+  expect(tools.call.mock.calls[0][1].arguments).toEqual({ page: 1 });
+  expect(tools.call.mock.calls[0][1].requestId).not.toBe(tools.call.mock.calls[1][1].requestId);
+  tools.classify.mockResolvedValueOnce("write");
+  await expect(mcp.call("mcp.templates", run, ctx)).rejects.toThrow(/read-only/);
+  expect(tools.call).toHaveBeenCalledTimes(2);
+});
+
+describe("MCP workflow approvals", () => {
+  const steps = [
+    { name: "first", write: callArgs },
+    {
+      name: "second",
+      write: { ...callArgs, requestId: "r2", arguments: { path: { $from: "first.text" } } },
+    },
+  ];
+  it("asks for each resolved write even in full access and stops at denial", async () => {
+    const { mcp, context, desktop, tools } = fixture({
+      answers: [{ approved: true }, { approved: false }],
+    });
+    await expect(
+      mcp.call("mcp.workflow", { steps }, context({ runtimeMode: "full-access" })),
+    ).rejects.toThrow(/denied/);
+    expect(desktop.call).toHaveBeenCalledTimes(2);
+    expect(desktop.call).toHaveBeenLastCalledWith(
+      "mcp.call.authorize",
+      expect.objectContaining({ arguments: '{"path":"done"}' }),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+    );
+    expect(tools.call).toHaveBeenCalledTimes(1);
+    await expect(
+      mcp.call("mcp.tools.call", { ...callArgs, requestId: "r3" }, context()),
+    ).rejects.toThrow(/denied/);
+    expect(desktop.call).toHaveBeenCalledTimes(3);
+  });
+  it("keeps a confirmed last write when cancellation coincides with its reply", async () => {
+    const { mcp, context, tools } = fixture();
+    const controller = new AbortController();
+    tools.call.mockImplementationOnce(async () => {
+      controller.abort();
+      return { text: "saved", isError: false, truncated: false, omittedParts: 0 };
+    });
+    await expect(
+      mcp.call(
+        "mcp.workflow",
+        { steps: steps.slice(0, 1) },
+        context({ signal: controller.signal }),
+      ),
+    ).resolves.toMatchObject({ data: { steps: [{ name: "first", output: { text: "saved" } }] } });
+    expect(tools.call).toHaveBeenCalledTimes(1);
+  });
+
+  it("excludes owner prompts from workflow execution time across steps", async () => {
+    const { mcp, context, tools, desktop } = fixture();
+    vi.useFakeTimers();
+    try {
+      desktop.call.mockImplementation(async () => {
+        await vi.advanceTimersByTimeAsync(125000);
+        return { approved: true };
+      });
+      await mcp.call("mcp.workflow", { steps }, context());
+      expect(tools.call).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not reset the active execution budget after each approval", async () => {
+    const { mcp, context, tools, desktop } = fixture();
+    vi.useFakeTimers();
+    try {
+      desktop.call.mockResolvedValue({ approved: true });
+      tools.classify.mockImplementation(async () => {
+        await vi.advanceTimersByTimeAsync(121000);
+        return "write" as const;
+      });
+      await expect(mcp.call("mcp.workflow", { steps }, context())).rejects.toThrow(
+        /timed out|cancelled/,
+      );
+      expect(tools.call).toHaveBeenCalledTimes(1);
+      expect(desktop.call).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("blocks delegated sessions and cancellation during approval", async () => {
+    const { mcp, context, desktop, tools } = fixture();
+    await expect(
+      mcp.call("mcp.workflow", { steps }, context({ delegation: storeChild("subagent") })),
+    ).rejects.toThrow();
+    expect(desktop.call).not.toHaveBeenCalled();
+    const controller = new AbortController();
+    desktop.call.mockImplementationOnce(async () => {
+      controller.abort();
+      return { approved: true };
+    });
+    await expect(
+      mcp.call("mcp.workflow", { steps }, context({ signal: controller.signal })),
+    ).rejects.toThrow();
+    expect(tools.call).not.toHaveBeenCalled();
+  });
+});
+
 describe("external MCP tool registration", () => {
   it("reads are read-scoped and calls need write scope", () => {
     expect(Object.keys(EXTERNAL_MCP_TOOLS)).toEqual([
@@ -575,6 +688,19 @@ describe("MCP App requests", () => {
     return { ...base, tools, caller, revoke: () => (live = false) };
   }
 
+  it("scopes stable app operations to the stored view", async () => {
+    const { mcp, tools, caller } = appFixture();
+    for (const visualId of ["v1", "v1", "v2"]) {
+      await mcp.callFromApp(caller({ visualId }), "write", {}, true, "save-1");
+    }
+    const ids = tools.call.mock.calls.map(
+      (call) => (call as unknown as [unknown, { requestId: string }])[1].requestId,
+    );
+    expect(ids[0]).toBe(ids[1]);
+    expect(ids[0]).not.toBe(ids[2]);
+    expect(ids[0]).not.toBe("save-1");
+  });
+
   it("asks the owner's client instead of the desktop relay and runs only once confirmed", async () => {
     const { mcp, tools, desktop, caller } = appFixture();
     await expect(mcp.callFromApp(caller(), "write", { a: 1 }, false)).resolves.toEqual({
@@ -741,5 +867,106 @@ describe("MCP App requests", () => {
       "only ui:// resources",
     );
     expect(tools.readAppResource).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("MCP execute live progress wiring", () => {
+  it("streams real executePlan progress without sensitive data and releases cleanly on completion and error", async () => {
+    const { mcp, tools, context } = fixture({ kind: "read" });
+    let page = 0;
+    tools.call.mockImplementation(async () => {
+      page++;
+      if (page === 1) {
+        return {
+          text: "",
+          structuredContent: {
+            items: [{ status: "open", secret: "row-secret-abc" }],
+            nextCursor: "c2",
+          },
+          isError: false,
+          truncated: false,
+          omittedParts: 0,
+        };
+      }
+      return {
+        text: "",
+        structuredContent: { items: [{ status: "open", secret: "row-secret-def" }] },
+        isError: false,
+        truncated: false,
+        omittedParts: 0,
+      };
+    });
+
+    const updates: string[] = [];
+    const clears: Array<string | undefined> = [];
+    let released = 0;
+    const targets: unknown[] = [];
+
+    const result = await mcp.call(
+      "mcp.execute",
+      {
+        sources: [
+          {
+            server: "github",
+            tool: "list_issues",
+            arguments: { authorization: "Bearer arg-secret-xyz" },
+            requestId: "r-prog",
+            path: "items",
+            stream: true,
+            countBy: "status",
+          },
+        ],
+      },
+      context({
+        onPlanProgress: (target) => {
+          targets.push(target);
+          return {
+            update: (detail) => updates.push(detail),
+            clear: (replacement) => clears.push(replacement),
+            release: () => {
+              released++;
+            },
+          };
+        },
+      }),
+    );
+
+    expect(result).toMatchObject({ untrusted: true, data: { total: 1 } });
+    expect(targets).toEqual([
+      { sources: [{ server: "github", tool: "list_issues", requestId: "r-prog" }] },
+    ]);
+    expect(updates.length).toBeGreaterThanOrEqual(2);
+    expect(JSON.parse(updates[0]).progress.stage).toBe("reading");
+    expect(JSON.parse(updates[updates.length - 1]).progress.stage).toBe("completed");
+    expect(JSON.parse(updates[updates.length - 1]).progress.stats.processedRows).toBe(2);
+    expect(updates.join("\n")).not.toContain("arg-secret-xyz");
+    expect(updates.join("\n")).not.toContain("row-secret-abc");
+    expect(updates.join("\n")).not.toContain("row-secret-def");
+    expect(clears).toEqual([]);
+    expect(released).toBe(1);
+
+    // Failure path clears with scrubbed error and releases.
+    tools.call.mockRejectedValueOnce(new Error("boom Bearer sk-live-secret0123456789"));
+    await expect(
+      mcp.call(
+        "mcp.execute",
+        {
+          sources: [{ server: "github", tool: "list_issues", arguments: {}, requestId: "r-fail" }],
+        },
+        context({
+          onPlanProgress: () => ({
+            update: (detail) => updates.push(detail),
+            clear: (replacement) => clears.push(replacement),
+            release: () => {
+              released++;
+            },
+          }),
+        }),
+      ),
+    ).rejects.toThrow(/boom/);
+    expect(clears).toHaveLength(1);
+    expect(clears[0]).toContain("boom");
+    expect(clears[0]).not.toContain("sk-live-secret0123456789");
+    expect(released).toBe(2);
   });
 });

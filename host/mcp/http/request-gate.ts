@@ -31,9 +31,42 @@ export function mcpReject(request: IncomingMessage, response: ServerResponse): M
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Content-Type", "application/json");
   return (status, message) => {
-    response.writeHead(status).end(JSON.stringify({ error: message }));
+    if (!response.destroyed && !response.writableEnded)
+      response.writeHead(status).end(JSON.stringify({ error: message }));
     request.resume();
     return true;
+  };
+}
+
+/** Combines zero or more optional abort signals without allocating when <= 1 is active. */
+export function combineAbortSignals(
+  ...signals: Array<AbortSignal | undefined>
+): AbortSignal | undefined {
+  const active = signals.filter((signal): signal is AbortSignal => signal !== undefined);
+  if (active.length === 0) return undefined;
+  if (active.length === 1) return active[0];
+  return AbortSignal.any(active);
+}
+
+/** Aborts when the HTTP client disconnects before the response finishes writing. */
+export function mcpRequestAbort(
+  response: ServerResponse,
+  upstream?: AbortSignal,
+): {
+  controller: AbortController;
+  signal: AbortSignal;
+  dispose: () => void;
+} {
+  const controller = new AbortController();
+  const onClose = () => {
+    if (!response.writableEnded) controller.abort(new Error("MCP request disconnected."));
+  };
+  if (response.destroyed || response.closed) onClose();
+  else response.once("close", onClose);
+  return {
+    controller,
+    signal: upstream ? AbortSignal.any([controller.signal, upstream]) : controller.signal,
+    dispose: () => response.off("close", onClose),
   };
 }
 

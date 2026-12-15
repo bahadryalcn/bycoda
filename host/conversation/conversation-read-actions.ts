@@ -42,6 +42,8 @@ export const CONVERSATION_READ_ACTIONS: ReadonlySet<string> = new Set<string>([
   ...SERVER_CONVERSATION_READS,
   ...EXTERNAL_MCP_READS,
   "mcp.list",
+  "mcp.types",
+  "mcp.execute",
   "secrets.list",
   ...Object.keys(TASK_READ_TOOLS),
   ...BROWSER_ANNOTATION_READ_ACTIONS,

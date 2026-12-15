@@ -7,8 +7,11 @@ import {
   isExternalMcpTool,
   isMcpConnectionTool,
   isMcpSignInTool,
+  type ExternalMcpCallContext,
 } from "./conversation-external-mcp-tools";
 import type { GlobalManagementPrincipal } from "./conversation-management-tools";
+
+type ExternalMcpCallContextWithSignal = ExternalMcpCallContext & { signal?: AbortSignal };
 
 /**
  * MCP actions for an assistant thread (voice and the Room). A thread has no runtime mode, so
@@ -22,13 +25,21 @@ export async function callThreadExternalMcp(
   principal: AssistantThreadPrincipal | GlobalManagementPrincipal,
   cwd: string | undefined,
   authorized: () => boolean | Promise<boolean>,
+  signal?: AbortSignal,
 ): Promise<unknown> {
   if (!isExternalMcpTool(action) && !isMcpSignInTool(action) && !isMcpConnectionTool(action))
     throw new Error("Unsupported MCP operation.");
   // An assistant thread is never a delegated child.
+  const callContext: ExternalMcpCallContextWithSignal = {
+    principal,
+    cwd,
+    authorized,
+    delegation: async () => undefined,
+    ...(signal ? { signal } : {}),
+  };
   return conversationExternalMcp(
     dependencies.mcpHub,
     () => hubGatewayTools(dependencies.mcpHub),
     dependencies.conversationDesktop,
-  ).call(action, input, { principal, cwd, authorized, delegation: async () => undefined });
+  ).call(action, input, callContext);
 }

@@ -29,8 +29,23 @@ const Untrusted = z.strictObject({
   data: JsonObjectSchema,
 });
 
+const operationId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
+
+/** Missing metadata keeps legacy behavior. Invalid IDs must never become fresh writes. */
+export function mcpOperationId(meta: unknown): string | null | undefined {
+  if (
+    !meta ||
+    typeof meta !== "object" ||
+    !Object.prototype.hasOwnProperty.call(meta, "bycoda.dev/requestId")
+  )
+    return undefined;
+  const parsed = operationId.safeParse((meta as Record<string, unknown>)["bycoda.dev/requestId"]);
+  return parsed.success ? parsed.data : null;
+}
+
 export const McpAppCallToolParamsSchema = z.strictObject({
   ...Target,
+  requestId: operationId.optional(),
   name: z.string().min(1).max(200),
   arguments: JsonObjectSchema,
   /** Set only after the owner allowed this tool in the client's own dialog, outside the frame. */

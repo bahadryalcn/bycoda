@@ -2192,7 +2192,7 @@ export async function runConversationMcp(
   input: NodeJS.ReadableStream = process.stdin,
   output: NodeJS.WritableStream = process.stdout,
   call = callConversationTool,
-  options?: { internalAction: string; codingSession?: boolean },
+  options?: { internalAction?: string; codingSession?: boolean; signal?: AbortSignal },
 ) {
   if (!options && call === callConversationTool && process.env.BYCODA_CONVERSATION_TOKEN)
     return await runMcpProxy("conversation", input as Readable, output as Writable);
@@ -2235,11 +2235,15 @@ export async function runConversationMcp(
           content: [{ type: "text", text: "Too many Conversation tool calls are in flight." }],
         });
       else
-        calls.start(request.id, async (signal) => {
+        calls.start(request.id, async (callSignal) => {
+          const signal = options?.signal
+            ? AbortSignal.any([callSignal, options.signal])
+            : callSignal;
           // A cancelled call gets no response (MCP cancellation), even if the Host finished it.
           const reply = (result: unknown) => {
             if (!signal.aborted) respond(result);
           };
+          if (signal.aborted) return;
           try {
             const name = request.params?.name;
             let action = options?.internalAction;
@@ -2261,7 +2265,9 @@ export async function runConversationMcp(
             else validateConversationTool(action, args);
             const result: any = await call(action, args, undefined, undefined, signal);
             const externalResult =
-              action === "mcp.tools.call" ? formatExternalMcpResult(result) : undefined;
+              action === "mcp.tools.call" || action === "mcp.execute"
+                ? formatExternalMcpResult(result)
+                : undefined;
             if (externalResult) {
               reply(externalResult);
               return;

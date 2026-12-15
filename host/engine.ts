@@ -196,6 +196,12 @@ import {
   PendingEvents,
   trackToolBaseline,
 } from "./engine-support/event-batch";
+import {
+  findRunningMcpExecuteBlock,
+  isRunningToolBlock,
+  type McpExecuteProgressReporter,
+  type McpExecuteProgressTarget,
+} from "./engine-support/mcp-execute-progress";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments/attachments";
 import { runHostShell } from "./execution/shell";
 import {
@@ -1035,6 +1041,8 @@ export class HostEngine {
   >();
   /** Running sessions, including streamed events not yet written to disk. */
   private live = new Map<string, LiveBatch & { timer?: ReturnType<typeof setTimeout> }>();
+  /** Tool callIds currently claimed by an active `mcp.execute` / `mcp.workflow` progress emitter. */
+  private activeProgressClaims = new Map<string, Set<string>>();
   private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private recoveryWork = new Map<string, Promise<void>>();
   /** File-history captures of turns that already settled; shutdown waits for them. */
@@ -2803,6 +2811,7 @@ export class HostEngine {
               original.activity?.bookkeepingFinished();
               if (this.running.get(id) === original) {
                 this.live.delete(id);
+                this.activeProgressClaims.delete(id);
                 this.forgetRetiredProvider(id, original.provider);
                 this.running.delete(id);
               }
@@ -4667,6 +4676,7 @@ export class HostEngine {
             const latest = await this.store.session(id);
             if (latest.runId !== runId || latest.status !== "running") return;
             this.live.delete(id);
+            this.activeProgressClaims.delete(id);
             if (stopped) {
               const settled = this.settled(
                 latest,
@@ -5175,6 +5185,179 @@ export class HostEngine {
   showNotice(id: string, text: string): void {
     const active = this.running.get(id);
     if (active) this.event(id, active.runId, { type: "status", text });
+  }
+
+  /**
+   * Streams volatile live progress into the running `mcp.execute` / `mcp.workflow` tool block
+   * of `sessionId` without writing event rows to SQLite or overwriting settled outcomes.
+   */
+  beginMcpExecuteProgress(
+    sessionId: string,
+    target: McpExecuteProgressTarget,
+  ): McpExecuteProgressReporter {
+    let bound: { runId: string; callId: string; previousDetail?: string } | undefined;
+    let lastEmittedDetail: string | undefined;
+    let pendingDetail: string | undefined;
+    let bindScheduled = false;
+    let released = false;
+
+    const tryBind = (): typeof bound => {
+      if (bound || released) return bound;
+      const active = this.running.get(sessionId);
+      const live = this.live.get(sessionId);
+      if (
+        !active ||
+        active.cancelled ||
+        active.ending ||
+        !live ||
+        live.value.runId !== active.runId ||
+        live.value.status !== "running"
+      )
+        return undefined;
+      const claims = this.activeProgressClaims.get(sessionId);
+      const block = findRunningMcpExecuteBlock(live.value.session.blocks, target, claims);
+      const callId = block?.tool?.callId;
+      if (!callId || !live.toolBaselines?.has(callId)) return undefined;
+      const set = claims ?? new Set<string>();
+      set.add(callId);
+      if (!claims) this.activeProgressClaims.set(sessionId, set);
+      bound = { runId: active.runId, callId, previousDetail: block.tool?.detail };
+      return bound;
+    };
+
+    const emitToBound = (current: NonNullable<typeof bound>, detail: string) => {
+      const active = this.running.get(sessionId);
+      const live = this.live.get(sessionId);
+      if (
+        !active ||
+        active.runId !== current.runId ||
+        active.cancelled ||
+        active.ending ||
+        !live ||
+        live.value.runId !== current.runId ||
+        live.value.status !== "running"
+      )
+        return;
+      lastEmittedDetail = detail;
+      this.store.db.outsideScope(() =>
+        this.event(
+          sessionId,
+          current.runId,
+          { type: "tool.updated", callId: current.callId, detail },
+          undefined,
+          Date.now(),
+          true,
+        ),
+      );
+    };
+
+    return {
+      update: (detail: string) => {
+        if (released) return;
+        const current = tryBind();
+        if (current) {
+          pendingDetail = undefined;
+          emitToBound(current, detail);
+          return;
+        }
+        // `tool.started` may still be draining in `sessionScope`; wait one turn on that queue.
+        pendingDetail = detail;
+        if (bindScheduled || !this.running.get(sessionId)) return;
+        bindScheduled = true;
+        void this.store.db
+          .outsideScope(() =>
+            this.sessionScope(
+              sessionId,
+              async () => {
+                bindScheduled = false;
+                if (released || pendingDetail === undefined) return;
+                const next = pendingDetail;
+                pendingDetail = undefined;
+                const resolved = tryBind();
+                if (resolved) emitToBound(resolved, next);
+              },
+              true,
+            ),
+          )
+          .catch(() => {
+            bindScheduled = false;
+          });
+      },
+      clear: (replacement?: string) => {
+        pendingDetail = undefined;
+        if (!bound || lastEmittedDetail === undefined) return;
+        const snapshot = bound;
+        const expected = lastEmittedDetail;
+        lastEmittedDetail = undefined;
+        this.clearLiveToolProgress(
+          sessionId,
+          snapshot.runId,
+          snapshot.callId,
+          expected,
+          replacement ?? snapshot.previousDetail,
+        );
+      },
+      release: () => {
+        if (released) return;
+        released = true;
+        pendingDetail = undefined;
+        if (!bound) return;
+        const claims = this.activeProgressClaims.get(sessionId);
+        claims?.delete(bound.callId);
+        if (claims && claims.size === 0) this.activeProgressClaims.delete(sessionId);
+      },
+    };
+  }
+
+  private clearLiveToolProgress(
+    id: string,
+    runId: string,
+    callId: string,
+    expectedDetail: string,
+    nextDetail: string | undefined,
+  ): void {
+    const active = this.running.get(id);
+    if (!active || active.runId !== runId || active.ending) return;
+    void this.store.db
+      .outsideScope(() =>
+        this.sessionScope(
+          id,
+          async () => {
+            const currentActive = this.running.get(id);
+            const live = this.live.get(id);
+            if (
+              !currentActive ||
+              currentActive.runId !== runId ||
+              currentActive.cancelled ||
+              currentActive.ending ||
+              !live ||
+              live.value.runId !== runId ||
+              live.value.status !== "running"
+            )
+              return;
+            const index = live.value.session.blocks.findIndex(
+              (block) => block.tool?.callId === callId,
+            );
+            if (index < 0) return;
+            const block = live.value.session.blocks[index];
+            if (!block.tool || !isRunningToolBlock(block) || block.tool.detail !== expectedDetail)
+              return;
+            const nextTool = { ...block.tool };
+            if (nextDetail) nextTool.detail = nextDetail;
+            else delete nextTool.detail;
+            const updated = { ...block, tool: nextTool };
+            const blocks = live.value.session.blocks.slice();
+            blocks[index] = updated;
+            if (live.blockChanges) live.blockChanges.set(updated.id, updated);
+            markUnsaved(live);
+            live.value = { ...live.value, session: { ...live.value.session, blocks } };
+            live.volatile = true;
+            this.scheduleFlush(id, runId);
+          },
+          true,
+        ),
+      )
+      .catch(() => {});
   }
 
   /** The turn ended (or never started): its owner's steers stay queued, the others are dropped. */
@@ -6491,7 +6674,10 @@ export class HostEngine {
           session.id,
           async () => {
             await this.flush(session.id);
-            if (this.running.get(session.id) === active) this.live.delete(session.id);
+            if (this.running.get(session.id) === active) {
+              this.live.delete(session.id);
+              this.activeProgressClaims.delete(session.id);
+            }
             const latest = await this.store.session(session.id);
             if (latest.runId === runId) {
               // Before the run settles as failed: that failure holds the queue with its reason.
@@ -6611,8 +6797,10 @@ export class HostEngine {
           await active.activity?.release();
           if (this.running.get(session.id) === active) {
             this.running.delete(session.id);
-            if (this.live.get(session.id)?.value.runId === active.runId)
+            if (this.live.get(session.id)?.value.runId === active.runId) {
               this.live.delete(session.id);
+              this.activeProgressClaims.delete(session.id);
+            }
           }
           return;
         }
@@ -6658,10 +6846,19 @@ export class HostEngine {
     event: HarnessEvent,
     before?: () => Promise<void>,
     observedAt = Date.now(),
+    liveOnly = false,
   ): void {
     const original = this.running.get(id);
     if (!original || original.runId !== runId) return;
-    if (this.pendingEvents.add(id, { runId, event, observedAt, before }))
+    if (
+      this.pendingEvents.add(id, {
+        runId,
+        event,
+        observedAt,
+        before,
+        ...(liveOnly ? { liveOnly: true } : {}),
+      })
+    )
       this.queueEvent(id, () => this.drainEvents(id), original);
   }
 
@@ -6673,18 +6870,20 @@ export class HostEngine {
     // resume identity and file attribution without reopening stopped output.
     const events = active?.cancelled
       ? pending.filter(
-          ({ event }) =>
-            event.type === "usage" ||
-            event.type === "turn.metrics" ||
-            event.type === "session.started" ||
-            event.type === "session.providerBound" ||
-            event.type === "tool.updated",
+          ({ event, liveOnly }) =>
+            !liveOnly &&
+            (event.type === "usage" ||
+              event.type === "turn.metrics" ||
+              event.type === "session.started" ||
+              event.type === "session.providerBound" ||
+              event.type === "tool.updated"),
         )
       : pending;
     return drainPendingEvents(events, {
       live: () => this.live.get(id),
       assertAuthority: (generation) => this.store.assertAuthority(id, generation),
-      applyOne: (item) => this.applyEvent(id, item.runId, item.event, item.observedAt),
+      applyOne: (item) =>
+        this.applyEvent(id, item.runId, item.event, item.observedAt, item.liveOnly),
       recorded: (runId) => this.scheduleFlush(id, runId),
     });
   }
@@ -6707,10 +6906,26 @@ export class HostEngine {
     runId: string,
     event: HarnessEvent,
     observedAt: number,
+    liveOnly = false,
   ): Promise<void> {
     const live = this.live.get(id);
     if (!live || live.value.runId !== runId || live.value.status !== "running") return;
     await this.store.assertAuthority(id, live.value.authorityGeneration);
+    if (liveOnly) {
+      if (event.type !== "tool.updated") return;
+      const active = this.running.get(id);
+      if (
+        !active ||
+        active.runId !== runId ||
+        active.cancelled ||
+        active.ending ||
+        !isLiveToolOutput(live, event)
+      )
+        return;
+      const callId = event.callId;
+      const target = live.value.session.blocks.find((block) => block.tool?.callId === callId);
+      if (!isRunningToolBlock(target)) return;
+    }
     this.captureEventFiles(id, live.value.session.cwd, runId, event);
     if (event.type === "tool.updated" && this.running.get(id)?.cancelled) return;
     const automaticApproval =

@@ -3,6 +3,7 @@ type Send = (
   method: string,
   params: Record<string, unknown>,
   signal: AbortSignal,
+  callerSignal?: AbortSignal,
 ) => Promise<Result>;
 
 export type McpHttpConnection = { send: Send; close: () => Promise<void> };
@@ -22,7 +23,12 @@ const LIFETIME_MS = 15 * 60_000;
 export class McpHttpSessions {
   private readonly entries = new Map<string, Entry>();
 
-  acquire(key: string, connect: () => McpHttpConnection, signal: AbortSignal) {
+  acquire(
+    key: string,
+    connect: () => McpHttpConnection,
+    signal: AbortSignal,
+    callerSignal?: AbortSignal,
+  ) {
     let entry = this.entries.get(key);
     if (!entry) {
       if (this.entries.size >= MAX_SESSIONS) {
@@ -40,7 +46,7 @@ export class McpHttpSessions {
     const leased = entry;
     const send = async (method: string, params: Record<string, unknown>) => {
       try {
-        return await leased.connection.send(method, params, signal);
+        return await leased.connection.send(method, params, signal, callerSignal);
       } catch (error) {
         this.retire(key, leased);
         throw error;

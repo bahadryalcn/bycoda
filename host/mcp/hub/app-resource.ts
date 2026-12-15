@@ -33,7 +33,7 @@ export function appToolResult(result: Omit<CallResult, "appView">): Record<strin
   return {
     content: [
       ...(result.text ? [{ type: "text", text: result.text }] : []),
-      ...(result.images ?? []),
+      ...(result.media?.flatMap((item) => item.part ?? []) ?? []),
     ],
     ...(result.structuredContent ? { structuredContent: result.structuredContent } : {}),
     ...(result.isError ? { isError: true } : {}),

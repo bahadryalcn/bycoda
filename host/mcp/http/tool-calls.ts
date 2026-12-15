@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mcpOperationId } from "../../../src/shared/model/host-contracts/mcp-apps";
 import type { Server } from "node:http";
 import { Readable, Writable } from "node:stream";
 import { HOST_PROTOCOL_VERSION } from "../../../src/features/connections/model/protocol";
@@ -15,6 +16,7 @@ import { runSocialMcp, normalizeSocialToolRequest } from "../../social/social-to
 import {
   conversationExternalMcp,
   formatExternalMcpResult,
+  type ExternalMcpCallContext,
 } from "../../conversation/conversation-external-mcp-tools";
 import type { ConversationWorkspaceTools } from "../../conversation/conversation-workspace-tools";
 import { agentSessionRows } from "../../sessions/agent-session-rows";
@@ -28,6 +30,13 @@ import {
   managedDiscoveryResult,
   managedMcpCatalog,
 } from "./grant-scope";
+import { combineAbortSignals } from "./request-gate";
+
+type ExternalMcpCallContextWithSignal = ExternalMcpCallContext & { signal?: AbortSignal };
+
+function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new Error("MCP request cancelled.");
+}
 
 /** Deadline chain, innermost first: logs.wait 240 s < this Host relay < the Rust relay
  * (session_tools_bridge.rs, 250 s) and the stdio proxy (mcp-proxy.ts, 250 s) < the provider's
@@ -44,6 +53,7 @@ const OWNER_WAIT_ACTIONS = new Set([
   "logs.wait",
   "mcp.apply",
   "mcp.setEnabled",
+  "mcp.workflow",
   "secrets.request",
   "servers.ssh.execute",
   "tasks.delete",
@@ -75,7 +85,9 @@ export class McpToolCalls {
     target: ManagedTool,
     call: ReturnType<typeof hubCallArguments>,
     codingSession = false,
+    signal?: AbortSignal,
   ): Promise<unknown> {
+    if (signal?.aborted) throw abortError(signal);
     const { input, requestId, timeoutSeconds } = call;
     const action = target.external ? "mcp.tools.call" : target.action;
     const name = target.external ? "conversation_mcp_tools_call" : target.name;
@@ -110,30 +122,62 @@ export class McpToolCalls {
           done();
         },
       }),
-      async (validatedAction, validatedInput, adapterRequestId?: string | NodeJS.ProcessEnv) => {
+      async (
+        validatedAction,
+        validatedInput,
+        adapterRequestId?: string | NodeJS.ProcessEnv,
+        _fetcher?: typeof fetch | NodeJS.ProcessEnv,
+        callCancel?: AbortSignal | typeof fetch,
+        socialCancel?: AbortSignal,
+      ) => {
         if (validatedAction !== action) throw new Error("Invalid Hub dispatch.");
         const callId = typeof adapterRequestId === "string" ? adapterRequestId : requestId;
+        const effectiveSignal = combineAbortSignals(
+          signal,
+          callCancel instanceof AbortSignal ? callCancel : undefined,
+          socialCancel instanceof AbortSignal ? socialCancel : undefined,
+        );
         return grant
-          ? await this.external(group, action, validatedInput, grant, token, callId)
-          : await this.sessionRpc(server, token, group, action, validatedInput, callId);
+          ? await this.external(
+              group,
+              action,
+              validatedInput,
+              grant,
+              token,
+              callId,
+              effectiveSignal,
+            )
+          : await this.sessionRpc(
+              server,
+              token,
+              group,
+              action,
+              validatedInput,
+              callId,
+              effectiveSignal,
+            );
       },
-      group === "conversation" ? { internalAction: action, codingSession } : undefined,
+      group === "conversation" ? { internalAction: action, codingSession, signal } : undefined,
     );
+    if (signal?.aborted) throw abortError(signal);
+    if (!output) throw new Error("MCP request cancelled.");
     const reply = JSON.parse(output);
     if (reply.error) throw new Error("Invalid MCP tool request.");
     return reply.result;
   }
 
   /** A `tools/call` on a wired `/mcp/ext` server, authorized with the session token only. */
-  async wired(token: string, name: string, params: unknown) {
+  async wired(token: string, name: string, params: unknown, signal?: AbortSignal) {
     try {
-      const call = params as { name?: unknown; arguments?: unknown } | undefined;
+      const call = params as { name?: unknown; arguments?: unknown; _meta?: unknown } | undefined;
+      const requestId = mcpOperationId(call?._meta);
+      if (requestId === null) throw new Error("Invalid bycoda.dev/requestId.");
       const action = "mcp.tools.call";
       const input = {
         server: name,
         tool: call?.name,
         arguments: call?.arguments ?? {},
-        requestId: randomUUID(),
+        requestId: requestId ?? randomUUID(),
       };
       validateConversationTool(action, input);
       const { conversationAccess, conversationDesktop, store, hub, mcpDelegation } = this.options;
@@ -154,24 +198,31 @@ export class McpToolCalls {
               current.provider === principal.provider
             );
           };
+          const callSignal = combineAbortSignals(
+            signal,
+            conversationAccess.revocationSignal?.(token),
+          );
+          const callContext: ExternalMcpCallContextWithSignal = {
+            principal,
+            cwd: project.cwd,
+            modelSettings: session.modelSettings,
+            runtimeMode: session.runtimeMode,
+            authorized,
+            route: "wired",
+            unkeyedWired: requestId === undefined,
+            parentSession: async (id) => {
+              const parent = await store.session(id);
+              // A parent is always in the child's project; anything else bounds the child.
+              if (parent.projectId !== projectId) return undefined;
+              return { runtimeMode: parent.session.runtimeMode, title: parent.session.title };
+            },
+            delegation: () => mcpDelegation(principal.sessionId, session.modelSettings),
+            ...(callSignal ? { signal: callSignal } : {}),
+          };
           return conversationExternalMcp(hub, () => hubGatewayTools(hub), conversationDesktop).call(
             action,
             input,
-            {
-              principal,
-              cwd: project.cwd,
-              modelSettings: session.modelSettings,
-              runtimeMode: session.runtimeMode,
-              authorized,
-              route: "wired",
-              parentSession: async (id) => {
-                const parent = await store.session(id);
-                // A parent is always in the child's project; anything else bounds the child.
-                if (parent.projectId !== projectId) return undefined;
-                return { runtimeMode: parent.session.runtimeMode, title: parent.session.title };
-              },
-              delegation: () => mcpDelegation(principal.sessionId, session.modelSettings),
-            },
+            callContext,
           );
         },
       );
@@ -224,7 +275,9 @@ export class McpToolCalls {
     action: string,
     input: Record<string, unknown>,
     requestId?: string,
+    signal?: AbortSignal,
   ) {
+    if (signal?.aborted) throw abortError(signal);
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Host unavailable.");
     const method =
@@ -233,6 +286,7 @@ export class McpToolCalls {
         : group === "social"
           ? "social.tools.call"
           : "runtimeLogs.tools.call";
+    const timeout = AbortSignal.timeout(sessionRpcTimeoutMs(action));
     const response = await fetch(`http://127.0.0.1:${address.port}/rpc`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -242,7 +296,7 @@ export class McpToolCalls {
         method,
         params: { action, input, requestId },
       }),
-      signal: AbortSignal.timeout(sessionRpcTimeoutMs(action)),
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
     const body = (await response.json()) as { result?: unknown; error?: string };
     if (!response.ok || body.error) throw new Error(body.error ?? "Host tool failed.");
@@ -257,11 +311,14 @@ export class McpToolCalls {
     grant: McpGrant,
     token: string,
     requestId?: string,
+    signal?: AbortSignal,
   ): Promise<unknown> {
+    if (signal?.aborted) throw abortError(signal);
     const o = this.options;
     const authorized = async () => !!(await this.tokens.get(token));
     if (!(await authorized())) throw new Error("External credential revoked.");
     return await o.store.db.withAuthorization(authorized, async () => {
+      if (signal?.aborted) throw abortError(signal);
       if (!externalMcpCatalog(group, grant).some((tool) => tool.action === action))
         throw new Error(
           group === "social" && externalOwnerActions.has(action)
@@ -288,6 +345,7 @@ export class McpToolCalls {
             throw new Error("This MCP tool requires a bycoda session and owner approval.");
           if (!(await authorized())) throw new Error("External credential revoked.");
           return await tools.call(context, {
+            ...(signal ? { signal } : {}),
             server,
             tool,
             arguments: input.arguments as Record<string, unknown>,

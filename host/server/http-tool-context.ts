@@ -33,4 +33,5 @@ export interface HttpToolRequest {
   releaseVoiceTool: (() => void) | undefined;
   voiceBrowserOwner: string | undefined;
   domainContext: HostDomainContext;
+  signal?: AbortSignal;
 }

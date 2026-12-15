@@ -1,5 +1,5 @@
 // Test-only stdio MCP server with tool annotations, instructions, a hanging tool and a big result.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 if (process.env.FAKE_MCP_START_LOG)
@@ -10,6 +10,11 @@ const tools = [
   {
     name: "look",
     description: "Reads",
+    outputSchema: {
+      type: "object",
+      properties: { ok: { type: "boolean" }, values: { type: "array", items: { type: "number" } } },
+      required: ["ok", "values"],
+    },
     inputSchema: { type: "object" },
     annotations: { readOnlyHint: true },
   },
@@ -24,6 +29,8 @@ const tools = [
 ];
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
+  if (message.method === "notifications/cancelled" && process.env.FAKE_MCP_CANCEL_LOG)
+    appendFileSync(process.env.FAKE_MCP_CANCEL_LOG, `${JSON.stringify(message.params ?? {})}\n`);
   if (message.id === undefined) return;
   const reply = (result) => send({ jsonrpc: "2.0", id: message.id, result });
   switch (message.method) {
@@ -41,6 +48,27 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       }
       return reply({ tools });
     case "tools/call":
+      if (message.params.name === "mutate" && process.env.FAKE_MCP_WRITE_LOG) {
+        const log = process.env.FAKE_MCP_WRITE_LOG;
+        appendFileSync(log, "1");
+        const timer = setInterval(() => {
+          if (!existsSync(log + ".ready")) return;
+          clearInterval(timer);
+          reply({ content: [{ type: "text", text: "saved" }] });
+        }, 10);
+        return;
+      }
+      if (message.params.name === "look" && message.params.arguments?.media === true) {
+        const read = (path) =>
+          readFileSync(new URL("../../../../public/" + path, import.meta.url), "base64");
+        return reply({
+          content: [
+            { type: "audio", mimeType: "audio/wav", data: read("sounds/bycoda-v2/toggle.wav") },
+            { type: "image", mimeType: "image/webp", data: read("assistant/avatars/fox.webp") },
+            { type: "audio", mimeType: "audio/wav", data: "AAAA" },
+          ],
+        });
+      }
       if (message.params.name === "hang") return;
       if (message.params.name === "big")
         return reply({
