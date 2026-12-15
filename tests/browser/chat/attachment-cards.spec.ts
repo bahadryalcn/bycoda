@@ -264,7 +264,7 @@ test("attachment cards and inline references retain kind tones and the selected 
       expect(tone.composer.background, tone.kind).toBe(tone.expectedHighlight.background);
       expect(tone.composer.shadow, tone.kind).toBe("none");
       expect(tone.transcript.color, tone.kind).toBe(tone.expectedCard.color);
-      expect(tone.transcript.background, tone.kind).toBe("rgba(0, 0, 0, 0)");
+      expect(tone.transcript.background, tone.kind).toBe(tone.expectedCard.background);
       expect(tone.transcript.shadow, tone.kind).toBe("none");
     }
     await page.screenshot({ path: `${evidence}/${theme}-1280.png`, fullPage: true });

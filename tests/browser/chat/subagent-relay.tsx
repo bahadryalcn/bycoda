@@ -284,7 +284,13 @@ function Fixture() {
           targetBlock,
         )
       : undefined;
-  const blockedReason = params.has("blocked")
+  const [blocked, setBlocked] = useState(params.has("blocked"));
+  useEffect(() => {
+    const block = () => setBlocked(true);
+    window.addEventListener("block-relay", block);
+    return () => window.removeEventListener("block-relay", block);
+  }, []);
+  const blockedReason = blocked
     ? "Messaging is unavailable in this conversation."
     : block && subagentRelayBlockText(block, t);
   const relay = useSubagentRelay({

@@ -11,6 +11,7 @@ import { SettingsView } from "./SettingsView";
 import { settingDomId } from "../../../shared/ui/settings/settingsContexts";
 import { DEFAULT_AGENT_DEFAULTS } from "../../tasks/public/agentDefaults";
 import { acceptAgentDefaults } from "../model/agentDefaultsStore";
+import { applyThemePreference } from "../model/appearance";
 import { loadKeepAwakeEnabled, loadKeepAwakeHoldAfter } from "../model/settings";
 import { resetRetainedProvidersPage } from "./ProviderSettings";
 import { navigationGroups } from "./SettingsAccountRow";
@@ -739,6 +740,7 @@ describe("settings pages", () => {
   it("applies visual theme cards and preserves custom palettes", async () => {
     // Depth is a dark-mode row; the default follows the system, which happy-dom reports as light.
     localStorage.setItem("bycoda.colorScheme", "dark");
+    applyThemePreference("dark");
     localStorage.setItem("bycoda.themeHue", "123");
     localStorage.setItem("bycoda.themeSaturation", "31");
     await render("appearance");
@@ -1814,7 +1816,10 @@ describe("settings pages", () => {
     [...new Set(SETTINGS_INDEX.map((entry) => entry.section))].map((section) => ({ section })),
   )("renders every indexed setting on the $section page", async ({ section }) => {
     // Depth is indexed but only shown in dark mode; the default follows the (light) test system.
-    if (section === "appearance") localStorage.setItem("bycoda.colorScheme", "dark");
+    if (section === "appearance") {
+      localStorage.setItem("bycoda.colorScheme", "dark");
+      applyThemePreference("dark");
+    }
     if (section === "worktrees") {
       vi.mocked(invoke).mockImplementation(async (command) =>
         command === "git_worktrees" ? { worktrees: [], defaultRoot: "/worktrees" } : undefined,

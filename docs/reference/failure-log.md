@@ -7,6 +7,14 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Idle polling and UI fixtures
+
+The idle list test counted background usage hashes after a save. Isolate that
+writer and verify both cache hits and invalidation. Inbox samples aged past
+retention, so pin the test clock near the samples. Apply the theme before
+checking scheme-specific rows. Enter drafts before disabling a relay and check
+the visible reason separately from its accessible description.
+
 ## A failed sibling left a partial worktree on Windows
 
 When another repository had no commit, the Host could interrupt a concurrent

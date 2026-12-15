@@ -17,6 +17,8 @@ vi.mock("node:crypto", async (importOriginal) => {
     },
   };
 });
+// The post-save usage mirror hashes separately and can finish during the idle poll.
+vi.mock("../usage/ledger-turn-sync", () => ({ syncSessionUsageToLedger: async () => {} }));
 vi.mock("../git/git-actions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../git/git-actions")>()),
   branchCache: { get: async () => "main" },
@@ -82,6 +84,7 @@ it("hashes a source key and an unchanged project list once, and again after a ch
 
   await store.save(session("s2", project.cwd, project.id, "Two"), {});
   const changed = await runtime.projectSessionList(project.id);
+  expect(hashes.count).toBeGreaterThan(0);
   expect(changed.etag).not.toBe(again.etag);
   expect(changed.list.map((row) => row.id).sort()).toEqual(["s1", "s2"]);
   expect(await runtime.sessionSourceKey("s1")).toBe(key);

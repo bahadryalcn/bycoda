@@ -786,25 +786,32 @@ test.describe("trigger", () => {
         await scrollToAsReader(page, summary, true);
         // A late tail adjustment can move the row even after two identical bounds.
         // Hit-test in one frame and let Playwright follow the row through the click.
-        const point = await summary.evaluate((node, part) => {
-          const box = node.getBoundingClientRect();
-          const arrows = node.querySelectorAll("svg");
-          const arrow = arrows[arrows.length - 1].getBoundingClientRect();
-          // The hover wash overhangs the clipped gutter by 6px.
-          const x = {
-            left: box.left + 8,
-            middle: box.left + box.width / 2,
-            right: box.right - 8,
-            arrow: arrow.left + arrow.width / 2,
-          }[part];
-          const y = part === "arrow" ? arrow.top + arrow.height / 2 : box.top + box.height / 2;
-          const hit = document.elementFromPoint(x, y);
-          if (!hit || !node.contains(hit)) return null;
-          return {
-            position: { x: x - box.left - node.clientLeft, y: y - box.top - node.clientTop },
-            onAction: !!hit.closest("button, a, [role=button]"),
-          };
-        }, name);
+        const hitTest = () =>
+          summary.evaluate((node, part) => {
+            const box = node.getBoundingClientRect();
+            const arrows = node.querySelectorAll("svg");
+            const arrow = arrows[arrows.length - 1].getBoundingClientRect();
+            // The hover wash overhangs the clipped gutter by 6px.
+            const x = {
+              left: box.left + 8,
+              middle: box.left + box.width / 2,
+              right: box.right - 8,
+              arrow: arrow.left + arrow.width / 2,
+            }[part];
+            const y = part === "arrow" ? arrow.top + arrow.height / 2 : box.top + box.height / 2;
+            const hit = document.elementFromPoint(x, y);
+            if (!hit || !node.contains(hit)) return null;
+            return {
+              position: { x: x - box.left - node.clientLeft, y: y - box.top - node.clientTop },
+              onAction: !!hit.closest("button, a, [role=button]"),
+            };
+          }, name);
+        let point = await hitTest();
+        if (!point) {
+          // A late layout shift can move the row behind the dock. Recenter before clicking.
+          await scrollToAsReader(page, summary, true);
+          point = await hitTest();
+        }
         expect(point, `${name} point of row ${index}`).not.toBeNull();
         // A file chip or action inside the row owns its own click; only bare row points toggle.
         if (point!.onAction) continue;

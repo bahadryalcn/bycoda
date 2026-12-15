@@ -45,6 +45,8 @@ vi.mock("../../source-control/hooks/useProjectDiffStats", () => ({
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(async () => {
+  // Keep the September fixtures inside the Inbox's 90-day retention window.
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-17T12:00:00Z"));
   await InboxNotificationMenu.preload();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();

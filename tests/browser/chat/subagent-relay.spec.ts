@@ -610,12 +610,18 @@ for (const theme of ["dark", "light"]) {
 }
 
 test("blocked shortcut and rejected submission preserve drafts", async ({ page }) => {
-  for (const mode of ["blocked", "reject"]) {
+  for (const mode of ["blockAfterDraft", "reject"]) {
     await page.goto(`/tests/browser/chat/subagent-relay.html?${mode}`);
     await page.getByRole("button", { name: "Open reviewer", exact: true }).click();
     const input = page.getByRole("dialog").getByRole("textbox");
     await input.fill("Keep this message");
-    await input.press("Control+Enter");
+    if (mode === "blockAfterDraft") {
+      await page.evaluate(() => window.dispatchEvent(new Event("block-relay")));
+      await expect(input).toBeDisabled();
+      await page.keyboard.press("Control+Enter");
+    } else {
+      await input.press("Control+Enter");
+    }
     await expect(input).toHaveValue("Keep this message");
     await expect(page.getByTestId("submission-count")).toHaveText("0");
     if (mode === "reject")
@@ -646,7 +652,11 @@ for (const theme of ["light", "dark"])
         ["stopped", "You stopped this subagent, so Claude refuses messages for it."],
       ]) {
         const panel = await open(`off=${state}`);
-        await expect(panel.getByText(reason, { exact: true })).toBeVisible();
+        await expect(panel.getByRole("textbox")).toBeDisabled();
+        await expect(panel.getByRole("textbox")).toHaveAccessibleDescription(reason);
+        await expect(
+          panel.getByText(reason, { exact: true }).and(panel.locator('[aria-hidden="true"]')),
+        ).toBeVisible();
         await expect(panel.getByRole("button", { name: "Relay via main agent" })).toBeDisabled();
       }
 

@@ -261,16 +261,6 @@
     padding-block: var(--space-1);
   }
 
-  .content[data-layout="list"] .identity {
-    flex-direction: row;
-    align-items: baseline;
-    gap: var(--space-2);
-  }
-
-  .content[data-layout="list"] .meta {
-    max-inline-size: 42%;
-  }
-
   .content[data-layout="list"] .mark {
     margin-block-start: calc((1lh - 1rem) / 2);
   }
