@@ -1358,8 +1358,11 @@ export const Composer = memo(function Composer({
   const liveQuestionAttachmentFlight = useRef(false);
   const printed = !question && onInlineChoicesDismiss ? inlineChoices?.questions : undefined;
   const choiceBlockId = inlineChoices?.blockId;
-  const printedPrompt =
-    printed && choiceBlockId ? inlineQuestionPrompt(choiceBlockId, printed) : undefined;
+  // oxlint-disable-next-line bycoda/compiler-owns-memo -- The uncompiled composer refreshes the draft reservation on prompt identity. Rebuilding it on each render causes a layout effect loop.
+  const printedPrompt = useMemo(
+    () => (printed && choiceBlockId ? inlineQuestionPrompt(choiceBlockId, printed) : undefined),
+    [choiceBlockId, printed],
+  );
   const liveQuestionAttachmentsSupported =
     !printed && attachmentsSupported && (!remote || !!remoteFeatures?.questionAttachments);
   const liveQuestion = useQuestionFormController({

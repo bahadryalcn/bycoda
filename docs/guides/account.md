@@ -224,7 +224,7 @@ omits a required variable, or supplies a non-publishable key or invalid release 
 Content-Security-Policy hosts in `src-tauri/tauri.conf.json` are static: a fork with its own API
 origin adds it to `connect-src`.
 
-### Opt-in Bycoda Supabase Auth (`/auth/v1`) and current cloud blockers
+### Opt-in Bycoda Supabase Auth (`/auth/v1`) and cloud prerequisites
 
 Opt-in desktop Supabase builds authenticate directly against the product-specific GoTrue
 `/auth/v1` gateway using **Sign in with browser** (PKCE `S256` OAuth for **Google**, **Apple**,
@@ -242,23 +242,16 @@ cache and device IDs use a matching scoped local storage namespace so Clerk and 
 sessions never overwrite or leak into each other. Local Host pairing and Ed25519 device proofs
 are untouched.
 
-The following cloud features remain blocked under Supabase Auth until `bycoda-cloud` finishes
-replacing Clerk OAuth client semantics (`B2`) and related cutover phases:
+Each Supabase device registration belongs to one session. A fresh login registers a new
+device binding. Token refresh within the same session preserves it. Requests to protected
+device routes carry `X-Bycoda-Device`. A rejected registration clears the cached binding.
 
-- **Cloud-managed Host device access sync and disable** (`PUT /v1/devices/:id/host-access` and
-  `DELETE /v1/devices/:id/host-access` in `accountDeviceAccess.ts`): `bycoda-cloud` requires a
-  matching Clerk desktop `oauthClientId` (`desktop.oauthClientId === token.clientId`). Supabase
-  GoTrue tokens verify with `tokenType: "session_token"` and `clientId: null`, so both routes
-  currently return `403 Forbidden`. Local Host pairing and device proofs still work normally.
-- **Cloud-side desktop vs portal token-type boundaries** (`requireUser` mandatory
-  `X-Bycoda-Device` enforcement on non-optional routes, `changeHostDeviceAccess` portal-only
-  check, `sign_in_events.client` desktop classification, and `requireStaff` desktop exclusion):
-  desktop continues to register its device and send `X-Bycoda-Device` on every request, while
-  server-side client-type discrimination awaits `cloud-api`'s B2 replacement for `oauth_token`
-  vs `session_token`.
-- **Existing Clerk accounts without verified mapping (`B5`)**: `bycoda-cloud` fails closed when
-  `SUPABASE_AUTH_AUTO_PROVISION=false` and never auto-links accounts by email address; signing in
-  with an unmapped Supabase identity is rejected with `401` and desktop clears the local GoTrue
-  session.
-- **Portal `/security` management, GoTrue Admin remote revocation, and `password` sign-in method
-  reporting (`B3`, `B6`)**: tracked in the remaining portal and cloud-api cutover phases.
+For cloud-managed Host access, sign in to the portal in a separate session and approve
+the desktop on `/devices`. The same page can revoke that approval. Native sessions cannot
+approve their own access or enter the staff console. Local Host pairing remains independent.
+
+Before switching an environment, verify the issuer and identity mappings, the private
+GoTrue admin endpoint, and the restricted PostgreSQL session bridge. With automatic
+provisioning off, an unmapped identity receives `401`. Matching email addresses never
+link accounts. See the cloud repository's `docs/runbooks/supabase-device-access.md`
+and `docs/runbooks/supabase-lifecycle.md` for the deployment checks.
