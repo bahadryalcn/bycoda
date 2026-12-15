@@ -84,7 +84,10 @@ let desktopConfiguration = {
   binaryPath: desktopInstalled ? "/fixture/agent-desktop.exe" : "",
   binarySha256: desktopInstalled ? "a".repeat(64) : "",
   allowedApps: [] as string[],
-  allowPhysicalInput: false,
+  allowPhysicalInput: desktopParams.has("desktop-priority"),
+  ...(desktopParams.has("desktop-priority")
+    ? { providerOrder: ["chatgpt", "cua-driver", "agent-desktop"] }
+    : {}),
   permissionMode: "ask",
   allowAllApps: false,
   driver: "agent-desktop",
@@ -121,6 +124,24 @@ function desktopFixtureRequest(input: any) {
     status: {
       installed: desktopInstalled,
       verified: desktopInstalled,
+      ...(desktopParams.has("desktop-priority")
+        ? {
+            permissions: {
+              accessibility: "not-required",
+              screenRecording: "not-required",
+              source: "agent-desktop",
+              checkedAt: new Date().toISOString(),
+            },
+            capabilities: {
+              driver: desktopConfiguration.driver,
+              ready: desktopConfiguration.enabled,
+              physicalInputEnabled: desktopConfiguration.allowPhysicalInput,
+              providers: { chatgpt: "running", "cua-driver": true, "agent-desktop": true },
+              physicalOnlyActions: [],
+              unsupportedActions: [],
+            },
+          }
+        : {}),
       enabled: desktopConfiguration.enabled,
       stopped: desktopStopped,
       active: desktopActive && desktopConfiguration.enabled && !desktopStopped,
@@ -859,7 +880,6 @@ export async function hostToolRequest(
           },
         ]
       : [];
-  if (_method === "desktop.helper.request") return { phase: "missing" };
   if (_method === "sessions.get")
     return {
       projectId: "one",
@@ -895,11 +915,19 @@ export async function hostToolRequest(
         },
       },
     };
-  if (_method === "desktop.helper.request")
+  if (_method === "desktop.helper.request" && desktopParams.has("desktop-priority"))
     return {
-      phase: input.op === "prepare" ? "preparing" : "missing",
-      ...(input.op === "prepare" ? { stage: "building" } : {}),
+      phase: "ready",
+      helper: {
+        binaryPath: "/fixture/agent-desktop.exe",
+        binarySha256: "a".repeat(64),
+        sourceRef: "fixture",
+        protocol: "2.5",
+        version: "1.0.2",
+        manifestPath: "/fixture/manifest.json",
+      },
     };
+  if (_method === "desktop.helper.request") return { phase: "missing" };
   if (_method === "desktop.request") {
     if (input.op === "configure" && (window as any).__desktopHoldConfigure) {
       await new Promise<void>((resolve) => {

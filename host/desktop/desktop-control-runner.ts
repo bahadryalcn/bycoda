@@ -3,7 +3,14 @@ import { execFile } from "node:child_process";
 export type DesktopRunner = (
   binary: string,
   args: string[],
-  options: { signal: AbortSignal; timeoutMs: number; maxBuffer: number; env: NodeJS.ProcessEnv },
+  options: {
+    signal: AbortSignal;
+    timeoutMs: number;
+    maxBuffer: number;
+    env: NodeJS.ProcessEnv;
+    checkInput?: () => Promise<void>;
+    useChatGpt?: boolean;
+  },
 ) => Promise<{ stdout: string; exitCode: number }>;
 
 export const nativeRun: DesktopRunner = (binary, args, options) =>

@@ -93,6 +93,7 @@ export const SETTINGS_SECTION_ORDER: readonly SettingsSectionId[] = [
   "skills",
   "mcp",
   "tools",
+  "computerUse",
   "policies",
   "archive",
   "experimental",

@@ -2,14 +2,22 @@ import { acceptedVoiceLanguage } from "./voiceSpokenLanguage";
 
 /** An assistant's spoken language is separate from the interface language. */
 export function voiceLanguageCode(language: string) {
-  if (!language || language === "auto") return undefined;
+  const locale = language?.trim().replace(/_/g, "-");
+  if (!locale || locale.toLowerCase() === "auto") return undefined;
   try {
-    const canonical = Intl.getCanonicalLocales(language)[0]?.split("-")[0];
+    const canonical = Intl.getCanonicalLocales(locale)[0]?.split("-")[0];
     if (canonical && canonical.length <= 3) return canonical;
   } catch {
-    // Older settings may contain a language name or underscore-separated locale.
+    // Older settings may contain a language name.
   }
-  return acceptedVoiceLanguage("", language)?.split("-")[0];
+  return acceptedVoiceLanguage("", locale)?.split("-")[0];
+}
+
+export function conversationLanguage(locale: string, languageLock: string) {
+  return (
+    voiceLanguageInstructions(languageLock) ||
+    `Reply in the language the user speaks. Follow language changes. Only if unclear, use the interface language: ${locale}.\n`
+  );
 }
 
 export function voiceLanguageInstructions(language = "auto") {

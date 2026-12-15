@@ -1,4 +1,5 @@
 import { t } from "../../../shared/i18n";
+import { VOICE_ROUTING_CAPABILITY } from "../../../shared/model/voiceRouting";
 import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/model/connections";
 import type { HostDescriptor, HostSession, RemoteMachine } from "../../connections/model/protocol";
@@ -15,6 +16,7 @@ import {
 /** Finite owner metadata reads. No model-supplied methods, writes or target switching. */
 export type AssistantHostRead = {
   environmentId: string;
+  voiceRouting?: boolean;
   epics(): Promise<HostEpic[]>;
   automations(): Promise<HostAutomation[]>;
   session(sessionId: string): Promise<HostSession>;
@@ -50,6 +52,7 @@ export async function captureAssistantHostRead(
   ) => remoteRequest<T>(id, method, params, false, false, environmentId);
   return Object.freeze({
     environmentId,
+    ...(descriptor.capabilities.includes(VOICE_ROUTING_CAPABILITY) ? { voiceRouting: true } : {}),
     epics: () => read<HostEpic[]>("epics.list", {}),
     automations: async () => {
       const rows = await read<unknown>("automations.list", {});

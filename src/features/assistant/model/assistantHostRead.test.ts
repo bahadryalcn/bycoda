@@ -68,6 +68,13 @@ it("uses the real default remoteRequest transport with one captured native ident
     "snapshot",
   ]);
 });
+it("captures voice routing only from the verified Host descriptor", async () => {
+  native.capabilities.push("voice.routing.v1");
+  const reader = await captureAssistantHostRead();
+  native.capabilities.pop();
+  expect(reader.voiceRouting).toBe(true);
+  expect((await captureAssistantHostRead()).voiceRouting).toBeUndefined();
+});
 it("does not recapture or retarget a later lookup after the native Host changes", async () => {
   const reader = await captureAssistantHostRead("host-original");
   native.environmentId = "replacement";

@@ -29,6 +29,61 @@ const signals = (extra: Partial<ModelRoutingSignals> = {}): ModelRoutingSignals 
 const input = { role: "task.worker" as const };
 
 describe("model routing selection", () => {
+  it("uses voice role pools for speed and analysis without overriding explicit choices", () => {
+    const draft = state([
+      entry("normal"),
+      entry("quick", { model: "codex:gpt-6-luna" }),
+      entry("deep", { model: "codex:gpt-6.2-astra" }),
+    ]);
+    draft.pools = draft.entries.map(({ id }) => ({ id, name: "Custom " + id, entryIds: [id] }));
+    draft.roles["voice.reply"] = { kind: "pool", poolId: "quick" };
+    draft.roles["assistant.worker"] = { kind: "pool", poolId: "normal" };
+    draft.roles["assistant.planning"] = { kind: "pool", poolId: "deep" };
+    const work = { role: "assistant.worker" as const, voicePriority: "deep" as const };
+    expect(selectModelRouting(draft, work, signals())).toMatchObject({
+      source: { poolId: "deep" },
+    });
+    expect(selectModelRouting(draft, { ...work, role: "voice.reply" }, signals())).toMatchObject({
+      source: { poolId: "deep" },
+    });
+    expect(selectModelRouting(draft, { ...work, voicePriority: "fast" }, signals())).toMatchObject({
+      source: { poolId: "quick" },
+    });
+    expect(selectModelRouting(draft, { role: "assistant.worker" }, signals())).toMatchObject({
+      source: { poolId: "normal" },
+    });
+    expect(
+      selectModelRouting(draft, { ...work, choice: { kind: "pool", poolId: "normal" } }, signals()),
+    ).toMatchObject({ source: { poolId: "normal" } });
+    const fallback = selectModelRouting(
+      draft,
+      { ...work, eligible: (t) => !t.model.includes("astra") },
+      signals(),
+    );
+    expect(fallback).toMatchObject({
+      source: { poolId: "normal" },
+      skipped: [{ entryId: "deep", reason: "missingCapability" }],
+    });
+    draft.roles["assistant.worker"] = { kind: "fixed", target: entry("pinned") };
+    expect(selectModelRouting(draft, work, signals())).toMatchObject({ source: { kind: "fixed" } });
+  });
+
+  it("prefers configured Ollama workers on fast turns only when eligible", () => {
+    const draft = state([
+      entry("quick", { model: "codex:gpt-6-luna" }),
+      entry("local", { harness: "opencode", model: "opencode:ollama/qwen" }),
+    ]);
+    const fast = { role: "assistant.worker" as const, voicePriority: "fast" as const };
+    expect(selectModelRouting(draft, fast, signals())).toMatchObject({
+      source: { entryId: "local" },
+    });
+    expect(
+      selectModelRouting(draft, fast, signals({ available: (item) => item.harness === "codex" })),
+    ).toMatchObject({ source: { entryId: "quick" } });
+    expect(selectModelRouting(draft, { role: "assistant.worker" }, signals())).toMatchObject({
+      source: { entryId: "quick" },
+    });
+  });
   it("keeps empty orders and unresolved pools unconfigured", () => {
     expect(selectModelRouting(state(), input, signals())).toEqual({
       ok: false,
@@ -329,6 +384,25 @@ describe("nested pools and project scope", () => {
     );
   };
 
+  it("requires a shared account for voice work spanning personal and work projects", () => {
+    const draft = state([{ ...entry("work"), model: "gpt-6-luna" }, entry("shared")]);
+    draft.projectKinds = { "/office": "work", "/home": "personal" };
+    const result = selectModelRouting(
+      draft,
+      {
+        role: "assistant.worker",
+        voicePriority: "fast",
+        cwd: "/office",
+        additionalCwds: ["/home"],
+      },
+      signals({ accountKind: (e) => (e.id === "work" ? "work" : undefined) }),
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      source: { entryId: "shared" },
+      skipped: [{ entryId: "work", reason: "otherScope" }],
+    });
+  });
   it("skips other-scope accounts for a tagged project only", () => {
     expect(scoped("C:/Proj/App/")).toMatchObject({
       ok: true,

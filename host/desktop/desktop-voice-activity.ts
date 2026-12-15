@@ -75,13 +75,15 @@ export async function readDesktopPresenceWithVoice(): Promise<DesktopPresence> {
 }
 
 /**
- * Owner availability for the assistant: this computer (Windows or macOS), voice, and bycoda
+ * Owner availability for the assistant: this computer, voice, and bycoda
  * use on the owner's other devices. Never a gate for physical desktop input.
  */
 export async function readOwnerAvailability(
   platform: NodeJS.Platform = process.platform,
 ): Promise<DesktopPresence> {
   const reading =
-    platform === "darwin" ? await readMacDesktopPresence() : await readDesktopPresence();
+    platform === "darwin"
+      ? await readMacDesktopPresence()
+      : await readDesktopPresence({ platform });
   return ownerDeviceActivity.apply(ownerVoiceActivity.apply(reading));
 }

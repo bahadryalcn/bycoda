@@ -13,7 +13,7 @@ export const REALTIME_SPEECH_SPEED = 1.1;
 export type RealtimeSessionOptions<Tools = readonly unknown[]> = {
   provider: RealtimeProvider;
   model: string;
-  /** Interface language; the transcription hint falls back to it. */
+  /** Interface locale for the caller’s instructions. Never a transcription override. */
   language: string;
   instructions: string;
   tools: Tools;
@@ -29,7 +29,6 @@ export type RealtimeSessionOptions<Tools = readonly unknown[]> = {
 export function realtimeSessionPayload<Tools>({
   provider,
   model,
-  language,
   instructions,
   tools,
   voice,
@@ -37,6 +36,7 @@ export function realtimeSessionPayload<Tools>({
   experimentalSemanticVad = false,
 }: RealtimeSessionOptions<Tools>) {
   const audioFormat = { type: "audio/pcm", rate: REALTIME_AUDIO_RATE };
+  const locked = voiceLanguageCode(languageLock);
   if (provider === "openai")
     return {
       type: "realtime",
@@ -53,10 +53,8 @@ export function realtimeSessionPayload<Tools>({
             model: "gpt-4o-mini-transcribe",
             // Optional vocabulary hint supported by the current transcription model.
             // No private target names and no replacement of recognized owner speech.
-            prompt: voiceTranscriptionHint(voiceLanguageCode(languageLock) ?? language),
-            ...(voiceLanguageCode(languageLock)
-              ? { language: voiceLanguageCode(languageLock) }
-              : {}),
+            prompt: voiceTranscriptionHint(locked),
+            ...(locked ? { language: locked } : {}),
           },
           turn_detection: experimentalSemanticVad
             ? {

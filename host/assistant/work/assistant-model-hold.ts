@@ -69,6 +69,8 @@ export const epicSubmittedText = (epic: AssistantEpicSubmission) =>
 function modelChoiceText(choice: Choice | undefined): string {
   if (!choice) return "";
   const account = choice.providerAccountId ?? "default";
+  if (choice.reason === "voice:fast" || choice.reason === "voice:deep")
+    return ` Using ${choice.model} (account ${account}, ${choice.reason === "voice:fast" ? "speed" : "analysis"} preferred).`;
   const skipped = choice.reason.startsWith("skipped:")
     ? choice.reason.slice(8).split(",").filter(Boolean).length
     : 0;

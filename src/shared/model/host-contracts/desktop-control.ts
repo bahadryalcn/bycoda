@@ -6,6 +6,23 @@ export const DESKTOP_PERMISSION_MODES = ["ask", "full"] as const;
 /** Native helper behind the desktop tools; the owner picks one in Computer use settings. */
 export const DESKTOP_DRIVERS = ["agent-desktop", "cua-driver"] as const;
 export type DesktopDriver = (typeof DESKTOP_DRIVERS)[number];
+export const DESKTOP_PROVIDERS = ["chatgpt", ...DESKTOP_DRIVERS] as const;
+export type DesktopProvider = (typeof DESKTOP_PROVIDERS)[number];
+const providerOrder = z
+  .array(z.enum(DESKTOP_PROVIDERS))
+  .min(DESKTOP_PROVIDERS.length)
+  .max(DESKTOP_PROVIDERS.length);
+export function desktopProviderOrder(
+  config: Pick<DesktopControlConfiguration, "driver" | "providerOrder">,
+): DesktopProvider[] {
+  if (config.providerOrder && new Set(config.providerOrder).size === DESKTOP_PROVIDERS.length)
+    return config.providerOrder;
+  return [
+    "chatgpt",
+    config.driver,
+    config.driver === "cua-driver" ? "agent-desktop" : "cua-driver",
+  ];
+}
 export const CUA_DRIVER_RELEASE = "cua-driver-rs-v0.49.11";
 /** These system shortcuts are unavailable even with a physical-input grant. */
 export function isForbiddenDesktopShortcut(value: string): boolean {
@@ -43,6 +60,7 @@ function requestSchema(bounded: boolean) {
         permissionMode: z.enum(DESKTOP_PERMISSION_MODES).optional(),
         allowAllApps: z.boolean().optional(),
         driver: z.enum(DESKTOP_DRIVERS).optional(),
+        providerOrder: providerOrder.optional(),
       }),
     }),
     z.strictObject({
@@ -135,6 +153,7 @@ export type DesktopControlConfiguration = {
   /** Only honored in full access: any running app may be targeted. */
   allowAllApps: boolean;
   driver: DesktopDriver;
+  providerOrder?: DesktopProvider[];
   version: number;
 };
 export const DesktopControlConfigurationSchema = z.strictObject({
@@ -146,6 +165,7 @@ export const DesktopControlConfigurationSchema = z.strictObject({
   permissionMode: z.enum(DESKTOP_PERMISSION_MODES),
   allowAllApps: z.boolean(),
   driver: z.enum(DESKTOP_DRIVERS),
+  providerOrder: providerOrder.optional(),
   version: z.number().int().nonnegative(),
 });
 export const DesktopControlOperationSchema = z.strictObject({
@@ -211,6 +231,14 @@ export const DesktopControlResponseSchema = z.strictObject({
           driver: z.enum(DESKTOP_DRIVERS),
           ready: z.boolean(),
           physicalInputEnabled: z.boolean(),
+          providers: z
+            .strictObject({
+              // Absent providers are not supported by this Host. False means not prepared.
+              chatgpt: z.enum(["running", "closed", "unavailable"]).optional(),
+              "cua-driver": z.boolean().optional(),
+              "agent-desktop": z.boolean(),
+            })
+            .optional(),
           physicalOnlyActions: z.array(z.string()),
           unsupportedActions: z.array(z.string()),
         })

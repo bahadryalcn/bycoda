@@ -1,4 +1,5 @@
 import type { HostStore } from "../../store";
+import { voiceRouteKey } from "../models/voice-job-routing";
 import { assistantJobProjectIds as projectIdsOf } from "../../../src/shared/model/assistantProjects";
 import type {
   AssistantJob,
@@ -85,6 +86,7 @@ export async function createAssistantProjectJob(
       0,
       input.idempotencyKey,
     );
+    if (input.voiceRouting) await deps.setRuntime(voiceRouteKey(value.id), "pending");
     if (input.after) await deps.setRuntime(jobAfterKey(value.id), { after: input.after });
     await deps.activity("job.received", "A new job was received.", { jobId: value.id });
     return value as unknown as AssistantJob;

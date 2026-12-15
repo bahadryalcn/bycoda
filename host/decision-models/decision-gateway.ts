@@ -21,7 +21,7 @@ import { ollamaSystemOneAdapter } from "./contract-adapters/ollama-systemone";
 import { systemOneAdapter } from "./contract-adapters/systemone";
 import { DecisionConfigDamagedError } from "./decision-config";
 import { EVALUATION_SET, evaluationAccuracy } from "./evaluation";
-import { planRoute } from "./router";
+import { isLocalSource, planRoute } from "./router";
 import {
   DEFAULT_THRESHOLD,
   type DecisionAnswer,
@@ -214,6 +214,7 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
     signal: AbortSignal,
     threshold: number,
     useCache: boolean,
+    localOnly = false,
   ): Promise<Map<string, ParsedAnswer>> {
     const started = monotonicNow();
     const adapter = ADAPTERS[source.adapter];
@@ -276,7 +277,7 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
       return found;
     }
     const target = await resolveTarget(source, signal);
-    if (!target) {
+    if (!target || (localOnly && !isLocalSource(target))) {
       entry({ errorCode: signal.aborted ? "timeout" : "unavailable" });
       return found;
     }
@@ -338,6 +339,7 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
     }
     const plan = planRoute(config, request.taskType, request.personalData, {
       remoteHttpsApiOnly: request.remoteHttpsApiOnly,
+      localOnly: request.localOnly,
     });
     const total = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const deadline = AbortSignal.timeout(total);
@@ -362,6 +364,7 @@ export function createDecisionGateway(deps: DecisionGatewayDeps): DecisionGatewa
         budget,
         threshold,
         true,
+        request.localOnly || (request.personalData && config.localOnlyPersonalData),
       );
       for (const name of pending) {
         const answer = found.get(name);

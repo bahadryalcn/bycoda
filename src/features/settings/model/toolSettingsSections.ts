@@ -14,6 +14,18 @@ export const TOOL_SETTINGS_SECTIONS: SettingsSection[] = [
     keywords:
       "browser device phone emulator simulator viewport live preview scale logs tail grouped development dev servers localhost refresh interval",
   },
+  {
+    id: "computerUse",
+    group: "tools",
+    get label() {
+      return t("Computer use");
+    },
+    get description() {
+      return t("The voice assistant and sessions use the same priority order.");
+    },
+    keywords:
+      "desktop control chatgpt cua driver agent-desktop priority reorder physical input voice assistant bilgisayar kullanımı öncelik",
+  },
 ];
 
 export const TOOL_SETTINGS_TAB_ANCHORS = {

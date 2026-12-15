@@ -24,6 +24,19 @@ beforeEach(() => {
   ]);
   mocks.request.mockResolvedValue({ capabilities: ["models.routing.v1"] });
 });
+it("only asks capable Hosts to rank the bound reply pool and scope it to the project", async () => {
+  mocks.resolve.mockResolvedValue({ ok: false, reason: "notConfigured" });
+  await voiceReplyModel(session, "fast");
+  expect(mocks.resolve).toHaveBeenLastCalledWith("local", { role: "voice.reply" });
+  mocks.request.mockResolvedValue({ capabilities: ["models.routing.v1", "voice.routing.v1"] });
+  await voiceReplyModel(session, "deep");
+  expect(mocks.resolve).toHaveBeenLastCalledWith("local", {
+    role: "voice.reply",
+    cwd: "/voice",
+    voicePriority: "deep",
+  });
+});
+
 it("resolves voice.reply on the local Host and retains account and low effort", async () => {
   const target = {
     harness: "claude",

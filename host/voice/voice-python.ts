@@ -142,6 +142,12 @@ for line in sys.stdin:
         hint = req.get('language') or None
         started = time.monotonic()
         probability = None
+        if req.get('endpoint') == 'detect':
+            # Cloud calls already have a transcriber. Never run Whisper for a pause check.
+            if load_turn() is not None:
+                probability = turn_complete(audio)
+            print(json.dumps({'id': req['id'], 'detected': probability is not None and probability >= 0.7}), flush=True)
+            continue
         if req.get('endpoint') and load_turn() is not None:
             # A pause: transcribe only when the sentence sounds finished.
             probability = turn_complete(audio)

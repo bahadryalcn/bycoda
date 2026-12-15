@@ -812,8 +812,8 @@ describe("settings navigation", () => {
     ]);
     expect(groups[0]?.sections.map((section) => section.id)).toEqual(["account"]);
     const ids = groups.flatMap((group) => group.sections.map((section) => section.id));
-    expect(ids).toHaveLength(25);
-    expect(new Set(ids).size).toBe(25);
+    expect(ids).toHaveLength(26);
+    expect(new Set(ids).size).toBe(26);
     expect([...ids].sort()).toEqual(SETTINGS_SECTIONS.map((section) => section.id).sort());
     for (const group of groups) {
       expect(group.sections.every((section) => section.group === group.id)).toBe(true);
@@ -868,7 +868,10 @@ describe("settings navigation", () => {
     ]);
     expect(byGroup.conversation).toEqual(["chat", "voice", "dictation", "notifications"]);
     expect(byGroup.models).toEqual(["providers", "decisionModels", "usage"]);
-    expect(byGroup.tools).toEqual(["skills", "mcp", "tools"]);
+    expect(byGroup.tools).toEqual(["skills", "mcp", "tools", "computerUse"]);
+    expect(searchSettings("Cua Driver").some((entry) => entry.section === "computerUse")).toBe(
+      true,
+    );
     expect(byGroup.workspace).toEqual(["workspace", "terminal", "worktrees"]);
     expect(byGroup.connections).toEqual(["connections", "integrations"]);
     expect(byGroup.privacy).toEqual(["groupLock", "permissions", "secrets"]);

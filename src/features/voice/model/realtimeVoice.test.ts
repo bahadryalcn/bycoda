@@ -13,18 +13,22 @@ import { stopMicrophone } from "./microphoneAccess";
 
 const localPreview = vi.hoisted(() => ({
   show: undefined as ((text: string) => void) | undefined,
+  detect: vi.fn<() => Promise<boolean>>(),
   created: vi.fn(),
   next: vi.fn(),
   close: vi.fn(),
 }));
 vi.mock("./localPreview", () => ({
   LocalPreview: class {
+    canDetect = true;
     constructor(...args: unknown[]) {
       localPreview.created(...args);
+      queueMicrotask(() => (args[2] as (() => void) | undefined)?.());
     }
     update(_rate: number, _speech: unknown, show: (text: string) => void) {
       localPreview.show = show;
     }
+    detect = localPreview.detect;
     next = localPreview.next;
     close = localPreview.close;
   },
@@ -217,6 +221,63 @@ function acceptInput(socket: Socket, text: string, id = "input1") {
     transcript: text,
   });
 }
+
+it.each(["openai", "xai"] as const)(
+  "keeps %s actions while suppressing routine speech and false playback receipts",
+  async (provider) => {
+    setup();
+    const events = {
+      ...callbacks(),
+      replyMode: () => "auto" as const,
+      replyPlayed: vi.fn(),
+      replyDisplayed: vi.fn(),
+    };
+    const voice = new RealtimeVoice(provider, events, "tr");
+    await voice.connect(secret(provider));
+    const socket = sockets.at(-1)!;
+    acceptInput(socket, "Raporu aç.");
+    const request = () =>
+      socket
+        .sent()
+        .filter((e) => e.type === "response.create")
+        .at(-1);
+    expect(request()).toEqual(
+      provider === "openai"
+        ? { type: "response.create", response: { output_modalities: ["text"] } }
+        : { type: "response.create" },
+    );
+    socket.emit({ type: "response.created", response: { id: "tool" } });
+    socket.emit({
+      type: "response.function_call_arguments.done",
+      response_id: "tool",
+      name: "app_context",
+      call_id: "read",
+      arguments: "{}",
+    });
+    socket.emit({ type: "response.done", response: { id: "tool", status: "completed" } });
+    await vi.waitFor(() =>
+      expect(socket.sent().filter((e) => e.type === "response.create")).toHaveLength(2),
+    );
+    expect(events.tool).toHaveBeenCalledOnce();
+    if (provider === "openai") expect(request().response.output_modalities).toEqual(["text"]);
+    socket.emit({ type: "response.created", response: { id: "quiet" } });
+    socket.emit({
+      type:
+        provider === "openai" ? "response.output_text.delta" : "response.audio_transcript.delta",
+      response_id: "quiet",
+      delta: "Açıldı.",
+    });
+    socket.emit({ type: "response.audio.delta", response_id: "quiet", delta: "AAAAAA==" });
+    socket.emit({ type: "response.done", response: { id: "quiet", status: "completed" } });
+    expect(events.reply).toHaveBeenCalledWith("Açıldı.", false, "quiet");
+    expect(events.replyDisplayed).toHaveBeenCalledWith("quiet");
+    expect(events.replyPlayed).not.toHaveBeenCalled();
+    expect(events.playback).not.toHaveBeenCalledWith(true);
+    acceptInput(socket, "Neden hata oldu?", "next");
+    expect(request()).toEqual({ type: "response.create" });
+    voice.close();
+  },
+);
 
 it("semantic VAD binds provider commit to acoustic onset and never manually commits", async () => {
   setup();
@@ -433,9 +494,70 @@ it.each(["openai", "xai"] as const)(
   },
 );
 
+it.each(["openai", "xai"] as const)(
+  "ends a completed %s command early but waits for the provider before acting",
+  async (provider) => {
+    const { voice, events, socket } = await localWords(provider);
+    try {
+      localPreview.detect.mockResolvedValueOnce(true);
+      speechFrames(10, 6);
+      await Promise.resolve();
+      expect(commitsOf(socket)).toHaveLength(1);
+      expect(events.tool).not.toHaveBeenCalled();
+      expect(socket.sent().some((item) => item.type === "response.create")).toBe(false);
+    } finally {
+      voice.close();
+    }
+  },
+);
+
+it("honors a fixed pause and falls back to silence when a local decision fails", async () => {
+  const { voice, socket } = await localWords("openai");
+  try {
+    voice.configureConversation({ turnEndSilence: 1.5 });
+    speechFrames(10, 10);
+    expect(localPreview.detect).not.toHaveBeenCalled();
+    voice.configureConversation({ turnEndSilence: undefined });
+    localPreview.detect.mockRejectedValueOnce(new Error("busy"));
+    speechFrames(5, 6);
+    await Promise.resolve();
+    expect(localPreview.detect).toHaveBeenCalledOnce();
+    expect(commitsOf(socket)).toHaveLength(0);
+    speechFrames(0, 25);
+    expect(commitsOf(socket)).toHaveLength(1);
+  } finally {
+    voice.close();
+  }
+});
+
+it("ignores a late pause decision after more speech or a switch to manual finish", async () => {
+  const { voice, socket } = await localWords("openai");
+  try {
+    const first = Promise.withResolvers<boolean>();
+    const second = Promise.withResolvers<boolean>();
+    localPreview.detect.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    speechFrames(10, 6);
+    speechFrames(10, 0);
+    first.resolve(true);
+    await Promise.resolve();
+    expect(commitsOf(socket)).toHaveLength(0);
+    speechFrames(4, 6);
+    voice.configureConversation({ manualTurnEnd: true });
+    second.resolve(true);
+    await Promise.resolve();
+    expect(commitsOf(socket)).toHaveLength(0);
+    expect(localPreview.detect).toHaveBeenCalledTimes(2);
+    voice.finishTurn();
+    expect(commitsOf(socket)).toHaveLength(1);
+  } finally {
+    voice.close();
+  }
+});
+
 async function localWords(provider: "openai" | "xai") {
   setup();
   localPreview.show = undefined;
+  localPreview.detect.mockReset().mockResolvedValue(false);
   const events = { ...callbacks(), partial: vi.fn() };
   const voice = new RealtimeVoice(provider, events, "en", undefined, undefined, "", "auto", {
     localPreview: { natural: false },
@@ -1672,6 +1794,52 @@ it("classifies provider permission closure as requiring owner intervention", asy
   );
 });
 
+it.each([
+  ["en", "Erinnere mich um neun Uhr.", undefined, "Erinnere mich um neun Uhr."],
+  ["en", "Crie um documento.", "pt-BR", "Crie um documento."],
+  ["tr", "Um, open my notes.", "en", "Open my notes."],
+  ["de", "Euh, ouvre mes notes.", "fr", "Ouvre mes notes."],
+] as const)(
+  "uses speech evidence for cleanup with a %s interface: %s",
+  async (ui, text, language, expected) => {
+    setup();
+    const events = callbacks();
+    const voice = new RealtimeVoice("openai", events, ui, undefined, undefined, "", "auto", {
+      removeFillers: true,
+    });
+    try {
+      await voice.connect(secret("openai"));
+      candidateInput(sockets[0], "speech");
+      sockets[0].emit({
+        type: "conversation.item.input_audio_transcription.completed",
+        item_id: "speech",
+        transcript: text,
+        language,
+      });
+      expect(events.transcript.mock.calls[0]?.[0]).toBe(expected);
+      expect(events.transcript.mock.calls[0]?.[1]).toBe(language?.split("-")[0]);
+    } finally {
+      voice.close();
+    }
+  },
+);
+
+it.each(["auto", "de-DE"])("keeps dictation language out of %s call previews", async (lock) => {
+  setup();
+  const config = { dictationLanguage: "tr" as const, natural: false };
+  const voice = new RealtimeVoice("openai", callbacks(), "en", undefined, undefined, "", lock, {
+    localPreview: config,
+  });
+  try {
+    await voice.connect(secret("openai"));
+    expect(localPreview.created.mock.lastCall?.[0]).toMatchObject({ dictationLanguage: "auto" });
+    expect(localPreview.created.mock.lastCall?.[3]).toBe(lock === "auto" ? undefined : "de");
+    expect(config.dictationLanguage).toBe("tr");
+  } finally {
+    voice.close();
+  }
+});
+
 it("authenticates per provider and disables automatic provider responses/interruption", async () => {
   setup();
   const openai = new RealtimeVoice("openai", callbacks(), "tr");
@@ -1684,7 +1852,13 @@ it("authenticates per provider and disables automatic provider responses/interru
     audio: { input: { turn_detection: null, transcription: { model: "gpt-4o-mini-transcribe" } } },
   });
   expect(update.session.instructions).toContain("interface language: tr");
-  expect(update.session.audio.input.transcription.prompt).toContain("ekipler");
+  expect(update.session.audio.input.transcription.prompt).toContain("Bycoda");
+  expect(update.session.audio.input.transcription.prompt).not.toContain("ekipler");
+  expect(realtimeSession("openai", "m", "en", undefined, "", "tr-TR")).toMatchObject({
+    audio: {
+      input: { transcription: { language: "tr", prompt: expect.stringContaining("ekipler") } },
+    },
+  });
   expect(update.session.audio.input.transcription).not.toHaveProperty("language");
   expect(realtimeSession("openai", "m", "tr", undefined, "", "de-DE")).toMatchObject({
     audio: {

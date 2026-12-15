@@ -7,6 +7,8 @@ import { HostAssistant, type AssistantPorts } from "./service";
 import { AssistantResponseSchema } from "../../src/shared/model/host-contracts/assistant";
 import { chiefContextAction, tokenBudgetMode, workerContextAction } from "./cost";
 import { AssistantModelsHeldError } from "./models/assistant-model-execution";
+import { AssistantRepository } from "./repository";
+import { voiceJobRoute, voiceRouteKey } from "./models/voice-job-routing";
 import { AssistantTextPreflightError } from "./core/assistant-text-budget";
 import { AssistantEpicMissingError } from "./work/assistant-epic-recovery";
 
@@ -1527,6 +1529,22 @@ describe("job attention", () => {
     await f.request(create);
     await f.service.tick();
     expect(await kinds(f)).toEqual([["job.waiting", "Stopped with an error: Planner crashed"]]);
+  });
+  it("persists voice routing on the accepted job across restart and idempotent replay", async () => {
+    const f = await setup();
+    await f.configure("report");
+    const input = { ...create, request: "Kısaca özetle", voiceRouting: true };
+    const job = (await f.request(input)).job!;
+    expect(job.status).toBe("queued");
+    expect(job).not.toHaveProperty("voiceRouting");
+    await f.restart();
+    const repo = new AssistantRepository(f.store);
+    const saved = () => repo.get("runtime", voiceRouteKey(job.id));
+    expect(await saved()).toMatchObject({ value: "pending" });
+    expect(await voiceJobRoute(repo, job, {} as never)).toBe("fast");
+    expect((await f.request(input)).job?.id).toBe(job.id);
+    expect(await saved()).toMatchObject({ value: "fast" });
+    expect((await f.request({ op: "snapshot" })).snapshot?.jobs).toHaveLength(1);
   });
   it("reports why a queued job is not starting", async () => {
     const f = await setup({ createEpic: async () => ({ epicId: "goal" }) });

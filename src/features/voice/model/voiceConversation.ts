@@ -1,4 +1,5 @@
 import { voiceReplyModel } from "./voiceReplyModel";
+import { voicePriority } from "../../../shared/model/voiceRouting";
 import { shouldWaitForVoice } from "./voiceSpeechPolicy";
 import { buildVoicePrompt } from "../../../shared/model/voice-realtime/voicePrompt";
 import {
@@ -217,24 +218,46 @@ export function voiceModelSettings(
   };
 }
 
-export async function voiceRequest(session: Session) {
-  const target = await voiceReplyModel(session);
+type VoicePurpose = "reply" | "workspace";
+
+export async function voiceRequest(
+  session: Session,
+  transcript = "",
+  purpose: VoicePurpose = "reply",
+) {
+  const priority = voicePriority(transcript) ?? (purpose === "reply" ? "fast" : undefined);
+  const target = await voiceReplyModel(session, priority);
   if (!canRunHarnessTextPrompt(target.harness))
     throw new Error("Select a signed-in provider that supports voice side conversations.");
   return {
     ...target,
     cwd: isRemoteProjectPath(session.cwd) ? await homeDir() : sessionWorkCwd(session),
     model: nativeModelId(target.model),
-    modelSettings: voiceModelSettings(target.modelSettings),
+    modelSettings:
+      priority === "fast" ? voiceModelSettings(target.modelSettings) : target.modelSettings,
   };
 }
+
+const warming = {
+  reply: new WeakMap<Session, Promise<void>>(),
+  workspace: new WeakMap<Session, Promise<void>>(),
+};
 
 /** Starts the side-reply process ahead of speech. A cold provider start costs
  * about ten seconds; each reply consumes the warm process, so call this again
  * after every reply. Failures only mean the next reply starts cold. */
-export async function warmVoiceReply(session: Session): Promise<void> {
+export function warmVoiceReply(session: Session, purpose: VoicePurpose = "reply"): Promise<void> {
+  const active = warming[purpose];
+  const pending = active.get(session);
+  if (pending) return pending;
+  const started = prepareVoiceReply(session, purpose).finally(() => active.delete(session));
+  active.set(session, started);
+  return started;
+}
+
+async function prepareVoiceReply(session: Session, purpose: VoicePurpose) {
   try {
-    const { harness, cwd, ...options } = await voiceRequest(session);
+    const { harness, cwd, ...options } = await voiceRequest(session, "", purpose);
     await warmupHarnessText(harness, cwd, options);
   } catch {
     /* Warmup failure leaves the next spoken turn cold. */
@@ -259,7 +282,7 @@ export async function converseWithSession(
       })
     : undefined;
   const result = await runHarnessTextPrompt({
-    ...(await voiceRequest(session)),
+    ...(await voiceRequest(session, transcript)),
     ephemeral: true,
     timeoutMs: 30_000,
     signal,

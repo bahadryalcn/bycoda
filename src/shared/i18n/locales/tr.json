@@ -1,4 +1,6 @@
 {
+  "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "ChatGPT, izin verilen uygulamalarda tıklama, klavye kısayolları ve metin girişi için Cua Driver kullanır.",
+  "The voice assistant and sessions use the same priority order.": "Sesli asistan ve oturumlar aynı öncelik sırasını kullanır.",
   "YouTube titles cannot contain < or > characters.": "YouTube başlıkları < veya > karakterlerini içeremez.",
   "YouTube descriptions cannot contain < or > characters.": "YouTube açıklamaları < veya > karakterlerini içeremez.",
   "YouTube descriptions can be at most {p0} bytes.": "YouTube açıklamaları en fazla {p0} bayt olabilir.",

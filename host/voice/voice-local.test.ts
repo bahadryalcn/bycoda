@@ -923,6 +923,20 @@ async function connectedWorker() {
   return { service, child, write, written, windowA, windowB, reply, cleanup };
 }
 
+it("checks a cloud pause without requesting a local transcript", async () => {
+  const w = await connectedWorker();
+  try {
+    const pending = w.service.transcribe(w.windowA.lease, audio, undefined, "detect");
+    await flush();
+    const request = w.written[0]!;
+    w.child.stdout.write(JSON.stringify({ id: request.id, detected: true }) + "\n");
+    await expect(pending).resolves.toEqual({ complete: true });
+    expect(request).toMatchObject({ endpoint: "detect" });
+  } finally {
+    w.cleanup();
+  }
+});
+
 it("fails only the slow request and keeps the worker and every lease", async () => {
   const w = await connectedWorker();
   try {

@@ -5,6 +5,7 @@ import {
   isForbiddenDesktopShortcut,
 } from "../../src/shared/model/host-contracts/desktop-control";
 import type { DesktopRunner } from "./desktop-control-runner";
+import { chatGptKeys, sendChatGptInput, type ChatGptInput } from "./chatgpt-input";
 import { sameDesktopApp } from "./desktop-control-permission";
 import { CuaDriverRestarted, type CuaDriverClient, type CuaToolResult } from "./cua-driver-client";
 
@@ -204,6 +205,7 @@ export function cuaTree(elements: Element[], publicId: string, title: string) {
 export function createCuaDriverRunner(
   client: CuaDriverClient,
   platform: NodeJS.Platform = process.platform,
+  sendInput: typeof sendChatGptInput = sendChatGptInput,
 ): DesktopRunner {
   const publicId = (snapshotId: string) => `c${client.generation}-${snapshotId}`;
   /** `@c2-s0000000a:7` → `s0000000a:7`, only for refs minted by the running process. */
@@ -216,7 +218,7 @@ export function createCuaDriverRunner(
       );
     return `${match[2]}:${match[3]}`;
   };
-  const seen = new Map<string, SeenSnapshot>();
+  const seen = new Map<string, SeenSnapshot & { chatWindow?: Window }>();
   const remember = (id: string, window: Window, bounds: unknown, elements: Element[]) => {
     seen.delete(id);
     seen.set(id, {
@@ -251,6 +253,19 @@ export function createCuaDriverRunner(
       expectedGeneration = client.generation;
       return value;
     };
+    const windowToken = (ref: string, window: Window) => {
+      if (!ref.endsWith(":window")) return actionToken(ref);
+      const id = ref.slice(1, -":window".length);
+      const state = seen.get(id);
+      if (
+        !id.startsWith("c" + client.generation + "-") ||
+        !state ||
+        state.pid !== window.pid ||
+        state.windowId !== window.window_id
+      )
+        throw new CommandError("stale_element_token", "Observe this window again before input.");
+      expectedGeneration = client.generation;
+    };
     const call = async (name: string, input: Record<string, unknown>) =>
       client.call(binary, name, input, { signal, expectedGeneration });
     const observe = async (name: string, input: Record<string, unknown>) => {
@@ -260,7 +275,7 @@ export function createCuaDriverRunner(
       return result;
     };
     // The driver's `app` filter matches localized display names; match the executable here.
-    const windowsOf = async (app: string) => {
+    const inventory = async () => {
       const result = await observe("list_windows", {});
       const windows = result.structuredContent?.windows;
       if (!Array.isArray(windows))
@@ -268,10 +283,10 @@ export function createCuaDriverRunner(
           "window_inventory_unavailable",
           "The desktop helper returned no window inventory.",
         );
-      return (windows as Window[]).filter(
-        (window) => sameDesktopApp(window.app_name, app, platform) && window.title.trim() !== "",
-      );
+      return (windows as Window[]).filter((window) => window.title.trim() !== "");
     };
+    const windowsOf = async (app: string) =>
+      (await inventory()).filter((window) => sameDesktopApp(window.app_name, app, platform));
     /** The driver resolves a bare name fuzzily ("notepad" can open Notepad++); require an exact app. */
     const launchTarget = async (name: string): Promise<Record<string, string>> => {
       const executable = /\.exe$/i.test(name) ? name : `${name}.exe`;
@@ -312,8 +327,7 @@ export function createCuaDriverRunner(
         );
       return { launch_path: [...paths][0] };
     };
-    const windowOf = async (app: string, windowId?: string, expectedPid?: string) => {
-      const windows = await windowsOf(app);
+    const selectWindow = (windows: Window[], windowId?: string, expectedPid?: string) => {
       if (windowId) {
         const window = windows.find(
           (item) =>
@@ -333,6 +347,8 @@ export function createCuaDriverRunner(
       if (!ranked[0]) throw new CommandError("window_not_found", "The app has no open window.");
       return ranked[0];
     };
+    const windowOf = async (app: string, windowId?: string, expectedPid?: string) =>
+      selectWindow(await windowsOf(app), windowId, expectedPid);
     const elementsOf = async (window: Window, query?: string) => {
       const result = await observe("get_window_state", {
         pid: window.pid,
@@ -426,6 +442,60 @@ export function createCuaDriverRunner(
       command,
       data,
     });
+    // A snapshot pins the exact app, window and process. A native fallback may run only
+    // before any effect and with the same grant, generation and target.
+    const throughChat = async (
+      ref: string,
+      action: ChatGptInput["action"],
+      value: string,
+      role?: string,
+    ): Promise<Envelope | undefined> => {
+      const id = ref.slice(1).split(":")[0];
+      const target = seen.get(id)?.chatWindow;
+      const native = action === "press" || action === "click";
+      if (!headed) throw new CommandError("foreground_required", "Physical input is required.");
+      if (!target || !options.useChatGpt || !id.startsWith("c" + client.generation + "-"))
+        throw new CommandError("stale_element_token", "Observe the window again.");
+      expectedGeneration = client.generation;
+      const validate = async () => {
+        signal.throwIfAborted();
+        await options.checkInput?.();
+        const windows = await inventory();
+        if (
+          !windows.some(
+            (w) =>
+              w.pid === target.pid &&
+              w.window_id === target.window_id &&
+              w.title === target.title &&
+              sameDesktopApp(w.app_name, target.app_name, platform),
+          )
+        )
+          throw new CommandError("target_changed", "The selected window changed.");
+        return windows.some((w) => sameDesktopApp(w.app_name, "ChatGPT", platform));
+      };
+      const check = async () => {
+        if (!(await validate()))
+          throw new CommandError("chatgpt_unavailable", "ChatGPT is closed.");
+      };
+      if (native && !(await validate())) return;
+      if (!native) await check();
+      const result = await sendInput({
+        windowId: target.window_id,
+        executable: target.app_name.toLowerCase().replace(/(\.exe)?$/, ".exe"),
+        action,
+        text: value,
+        role,
+        signal,
+        check,
+      });
+      if (result === "sent") return cuaActionEnvelope(command, {});
+      if (result === "unknown") return cuaActionEnvelope(command, { isError: true });
+      if (native && (result === "chatgpt_unavailable" || result === "control_unmatched")) {
+        await validate();
+        return;
+      }
+      throw new CommandError(result, "No input was sent.");
+    };
     const run = async (): Promise<Envelope> => {
       switch (command) {
         case "list-apps": {
@@ -445,16 +515,35 @@ export function createCuaDriverRunner(
           );
         }
         case "snapshot": {
-          const window = await windowOf(flag(rest, "app")!, flag(rest, "window-id"));
+          const app = flag(rest, "app")!;
+          const windows = await inventory();
+          const window = selectWindow(
+            windows.filter((item) => sameDesktopApp(item.app_name, app, platform)),
+            flag(rest, "window-id"),
+          );
+          const chat =
+            platform === "win32" &&
+            options.useChatGpt &&
+            windows.some((item) => sameDesktopApp(item.app_name, "ChatGPT", platform));
           const state = await elementsOf(window);
           const id = publicId(state.snapshotId);
           remember(id, window, state.bounds, state.elements);
+          const tree = cuaTree(state.elements, id, state.title);
+          if (chat) {
+            seen.get(id)!.chatWindow = { ...window };
+            tree.actions = ["press", "focus-window", "type at current focus (headed=true)"];
+            tree.children.unshift({
+              role: "action",
+              name: "Optional append only if one document exists (desktop.act type, headed=true)",
+              ref_id: "@" + id + ":chatgpt-document",
+            });
+          }
           return envelope({
             app: window.app_name,
             window: { id: String(window.window_id) },
             snapshot_id: id,
             complete: state.complete,
-            tree: cuaTree(state.elements, id, state.title),
+            tree: { ...tree, ref_id: "@" + id + ":window" },
           });
         }
         case "find": {
@@ -469,6 +558,7 @@ export function createCuaDriverRunner(
           const state = await elementsOf(window, name ?? search);
           const id = publicId(state.snapshotId);
           remember(id, window, state.bounds, state.elements);
+          if (platform === "win32" && options.useChatGpt) seen.get(id)!.chatWindow = { ...window };
           const matches = state.elements.filter(
             (element) =>
               (!role || element.role?.toLowerCase() === role) &&
@@ -567,11 +657,23 @@ export function createCuaDriverRunner(
           );
           const keys = cuaKeys(positional(rest)[0] ?? "");
           const ref = flag(rest, "observed-ref");
-          if (ref) actionToken(ref);
+          if (ref) windowToken(ref, window);
           if (!keys.length) throw new CommandError("invalid_key", "No key was given.");
           // The aliases turn Cmd into Win and Option into Alt, so check the chord actually sent.
           if (isForbiddenDesktopShortcut(keys.join("+")))
             throw new CommandError("invalid_key", "Alt+F4 and Win+L stay blocked.");
+          if (
+            headed &&
+            ref &&
+            options.useChatGpt &&
+            seen.get(ref.slice(1).split(":")[0])?.chatWindow
+          ) {
+            const chord = chatGptKeys(keys);
+            if (chord) {
+              const result = await throughChat(ref, "press", chord);
+              if (result) return result;
+            }
+          }
           const target = { pid: window.pid, window_id: window.window_id };
           const mode = headed ? { delivery_mode: "foreground" } : {};
           return cuaActionEnvelope(
@@ -588,7 +690,7 @@ export function createCuaDriverRunner(
             flag(rest, "expected-pid"),
           );
           const ref = flag(rest, "observed-ref");
-          if (ref) actionToken(ref);
+          if (ref) windowToken(ref, window);
           return cuaActionEnvelope(
             command,
             await call("bring_to_front", { pid: window.pid, window_id: window.window_id }),
@@ -620,6 +722,10 @@ export function createCuaDriverRunner(
         );
       }
       const [ref, value] = positional(rest);
+      if (command === "type" && (ref?.endsWith(":chatgpt-document") || ref?.endsWith(":window"))) {
+        const result = await throughChat(ref, ref.endsWith(":window") ? "type" : "append", value);
+        if (result) return result;
+      }
       const element_token = actionToken(ref);
       switch (command) {
         case "hover": {
@@ -666,7 +772,27 @@ export function createCuaDriverRunner(
               })
             : clicked;
         }
-        case "click":
+        case "click": {
+          if (headed && options.useChatGpt) {
+            const target = located(ref);
+            const { role, label, enabled } = target.element;
+            if (
+              target.chatWindow &&
+              role &&
+              label &&
+              enabled !== false &&
+              [...target.rows.values()].filter((row) => row.role === role && row.label === label)
+                .length === 1
+            ) {
+              const state = await verify(target, { enabled: true }, 0);
+              if (state.status === "satisfied" && state.index === target.row) {
+                const result = await throughChat(ref, "click", label, role);
+                if (result) return result;
+              }
+            }
+          }
+          return cuaActionEnvelope(command, await call("click", { element_token, ...mode }));
+        }
         case "toggle":
           return cuaActionEnvelope(command, await call("click", { element_token, ...mode }));
         case "double-click":

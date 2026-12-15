@@ -1,4 +1,7 @@
 import type { AssistantRepository } from "../repository";
+import type { DecisionService } from "../../decision-models/decision-types";
+import type { VoicePriority } from "../../../src/shared/model/voiceRouting";
+import { voiceJobRoute } from "./voice-job-routing";
 import type { AssistantModelPoolRole } from "../../../src/shared/model/assistantModelPool";
 import type {
   AssistantExecution,
@@ -6,6 +9,8 @@ import type {
 } from "../../../src/shared/model/host-contracts/assistant";
 import { assistantRoleExecution } from "../../../src/shared/model/assistantRoles";
 import { resolveModelChoice, type ModelRoutingService } from "../../model-routing/service";
+
+export type AssistantWorkContext = { id: string; request: string; cwds: readonly string[] };
 
 /** Concrete routing target plus the assistant profile execution policy. */
 export type AssistantPoolExecution = AssistantExecution & {
@@ -24,6 +29,7 @@ export type AssistantModelSelector = {
     role: AssistantModelPoolRole,
     profile: AssistantProfile,
     threadId?: string,
+    work?: AssistantWorkContext,
   ): Promise<AssistantExecutionChoice | null>;
   rememberThread?: (threadId: string, choice: SelectedExecution) => Promise<void>;
 };
@@ -46,9 +52,12 @@ export class AssistantModelsHeldError extends Error {
 
 export function createAssistantModelSelector(deps: {
   routing: () => ModelRoutingService;
+  decisions?: () => DecisionService;
   repository?: Pick<AssistantRepository, "get" | "put">;
 }): AssistantModelSelector {
-  const selector: AssistantModelSelector = async (role, profile, threadId) => {
+  // Share only the pending job preference. Each caller must still check account eligibility.
+  const pendingRoutes = new Map<string, ReturnType<typeof voiceJobRoute>>();
+  const selector: AssistantModelSelector = async (role, profile, threadId, work) => {
     if (threadId) {
       const saved = await deps.repository?.get<{ value: SelectedExecution }>(
         "runtime",
@@ -57,7 +66,28 @@ export function createAssistantModelSelector(deps: {
       // A pre-routing thread keeps its profile identity; never resolve a live provider thread.
       return saved?.value ?? null;
     }
-    const resolution = await resolveModelChoice(deps.routing(), { role: `assistant.${role}` });
+    const routing = deps.routing();
+    const repository = deps.repository;
+    let priority: VoicePriority | undefined;
+    const resolution = await resolveModelChoice(routing, {
+      role: `assistant.${role}`,
+      ...(work ? { cwd: work.cwds[0], additionalCwds: work.cwds.slice(1) } : {}),
+      voicePriorityFor:
+        role === "worker" && work && repository
+          ? async (state) => {
+              let pending = pendingRoutes.get(work.id);
+              if (!pending) {
+                pending = voiceJobRoute(repository, work, state, deps.decisions).finally(() => {
+                  pendingRoutes.delete(work.id);
+                });
+                pendingRoutes.set(work.id, pending);
+              }
+              const preference = await pending;
+              priority = preference === "fast" || preference === "deep" ? preference : undefined;
+              return priority;
+            }
+          : undefined,
+    });
     if (!resolution.ok) {
       if (resolution.reason === "notConfigured") return null;
       return { held: "limits", nextResetAt: resolution.nextResetAt, reason: "noEligibleEntry" };
@@ -72,9 +102,12 @@ export function createAssistantModelSelector(deps: {
         maxRunMinutes: policy.maxRunMinutes,
       },
       rowId: resolution.source.kind === "fixed" ? "fixed" : resolution.source.entryId,
-      reason: resolution.skipped.length
-        ? `skipped:${resolution.skipped.map((entry) => entry.entryId).join(",")}`
-        : "first",
+      reason:
+        priority && resolution.source.kind !== "fixed"
+          ? `voice:${priority}`
+          : resolution.skipped.length
+            ? `skipped:${resolution.skipped.map((entry) => entry.entryId).join(",")}`
+            : "first",
     };
   };
   selector.rememberThread = async (threadId, choice) => {
@@ -100,8 +133,9 @@ export async function chooseAssistantExecution(
   role: AssistantModelPoolRole,
   profile: AssistantProfile,
   threadId?: string,
+  work?: AssistantWorkContext,
 ): Promise<Extract<AssistantExecutionChoice, { execution: unknown }> | null> {
-  const choice = await selector?.(role, profile, threadId);
+  const choice = await selector?.(role, profile, threadId, work);
   if (!choice) return null;
   if ("held" in choice)
     throw new AssistantModelsHeldError(

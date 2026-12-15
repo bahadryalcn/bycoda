@@ -58,6 +58,85 @@ async function render() {
     root.render(createElement(DesktopControlSettings));
   });
 }
+it("shows the single native helper without reordering on a Mac or Linux Host", async () => {
+  mock.request.mockResolvedValue({
+    ...state,
+    configuration: { ...config, driver: "agent-desktop" },
+    status: {
+      ...state.status,
+      capabilities: { driver: "agent-desktop", providers: { "agent-desktop": true } },
+    },
+  });
+  await render();
+  expect(container.textContent).toContain("agent-desktop");
+  expect(container.textContent).toContain("Off");
+  expect(container.textContent).not.toContain("ChatGPT Computer Use");
+  expect(container.textContent).not.toContain("Cua Driver");
+  expect(container.querySelector('[aria-label="Driver"][aria-haspopup="listbox"]')).toBeNull();
+  expect(container.querySelector("[aria-keyshortcuts]")).toBeNull();
+});
+
+it("reorders the shared tools list by keyboard and saves only on confirmation", async () => {
+  const response = {
+    ...state,
+    configuration: {
+      ...config,
+      enabled: true,
+      allowPhysicalInput: true,
+      providerOrder: ["chatgpt", "cua-driver", "agent-desktop"],
+    },
+    status: {
+      ...state.status,
+      enabled: true,
+      capabilities: {
+        providers: { chatgpt: "running", "cua-driver": true, "agent-desktop": false },
+      },
+    },
+  };
+  mock.request.mockResolvedValue(response);
+  await render();
+  expect(container.textContent).toContain("Running");
+  expect(container.textContent).toContain("Not installed");
+  const grip = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Move ChatGPT Computer Use"]',
+  )!;
+  expect(grip).toBeTruthy();
+  expect(container.querySelector('[aria-label*="· Priority"]')).toBeNull();
+  grip.focus();
+  for (let step = 0; step < 2; step++) {
+    await act(async () =>
+      grip.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "ArrowDown",
+          altKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+  }
+  expect(mock.request.mock.calls.some(([request]) => request.op === "configure")).toBe(false);
+  expect(container.textContent!.indexOf("Cua Driver")).toBeLessThan(
+    container.textContent!.indexOf("ChatGPT Computer Use"),
+  );
+  await click("Save computer controls");
+  expect(mock.request).toHaveBeenCalledWith(
+    expect.objectContaining({
+      op: "configure",
+      expectedVersion: 0,
+      configuration: expect.objectContaining({
+        providerOrder: ["cua-driver", "agent-desktop", "chatgpt"],
+        enabled: true,
+        allowPhysicalInput: true,
+      }),
+    }),
+  );
+  await act(async () =>
+    root.render(createElement(DesktopControlSettings, { refreshRef: { current: null } })),
+  );
+  expect(container.querySelector('[aria-label="Move ChatGPT Computer Use"]')).toBeNull();
+});
+
 it("keeps the known computer status visible during a re-entry read", async () => {
   mock.request.mockResolvedValue({
     ...state,
@@ -134,6 +213,9 @@ it("lists approved apps outside full access and saves the mode with the version"
   await render();
   expect(container.textContent).toContain("Full access asks nothing");
   expect(container.textContent).not.toContain("Approved apps");
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Allow physical input"]')!.click(),
+  );
   await click("Save computer controls");
   const saved = mock.request.mock.calls.filter(([input]) => input.op === "configure").at(-1)?.[0];
   expect(saved).toMatchObject({
@@ -389,6 +471,7 @@ it("does not let a save's older fallback status erase the newer Stop receipt", a
             resolve = done;
           }),
   );
+  await act(async () => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   await click("Save computer controls");
   await click("Stop computer use");
   await act(async () =>

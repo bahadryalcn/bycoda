@@ -47,6 +47,7 @@ export async function createAssistantRuntime(
     | "social"
     | "terminals"
     | "roomFiles"
+    | "decisionModels"
   >,
   publish: (runtime: Awaited<ReturnType<typeof createAssistantRuntime>>) => void,
 ) {
@@ -97,6 +98,7 @@ export async function createAssistantRuntime(
     createAssistantModelSelector({
       routing: () => hostModelRoutingService(dependencies.engine.store),
       repository: new AssistantRepository(dependencies.engine.store),
+      decisions: () => dependencies.decisionModels,
     }),
     orderSessionWrite,
   );
@@ -319,6 +321,7 @@ export async function createAssistantRuntime(
   assistantPorts.onJobPause = (id) => managedAssistantSessions.pauseJob(id);
   assistantPorts.onJobResume = (id) => managedAssistantSessions.resumeJob(id);
   const desktopControl = new HostDesktopControl(dependencies.engine.store, {
+    prepared: (driver) => desktopHelper.prepared(driver),
     onOperation: (event) => assistant.recordDesktopOperation(event),
     presence: readDesktopPresenceWithVoice,
     // Headed actions on this route are explicitly requested by the device owner.

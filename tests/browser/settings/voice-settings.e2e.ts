@@ -60,7 +60,10 @@ const setupStatus = (group: Locator, text: string) =>
   group.locator('[data-setting-id="voice-setup"]').getByText(text, { exact: true });
 
 // Starts dark so 560, the width that only ever ran dark, keeps its theme.
-for (const { theme, width } of themeByWidth([1280, 800, 560], "dark")) {
+for (const { theme, width } of [
+  ...themeByWidth([1280, 800, 560], "dark"),
+  ...themeByWidth([1280, 800], "light"),
+]) {
   test(`voice settings compact geometry and shared assistant route ${theme} ${width}`, async ({
     page,
   }) => {
@@ -77,6 +80,18 @@ for (const { theme, width } of themeByWidth([1280, 800, 560], "dark")) {
     await expect(setupStatus(region, "Ready")).toBeVisible();
     await assertVoiceRows(region);
     await capture("top");
+    const reply = region.locator('[data-setting-id="voice-reply-mode"]');
+    await reply.getByRole("button", { name: "Voice reply: Automatic" }).click();
+    await page.getByRole("option", { name: "Never", exact: true }).click();
+    await expect(reply.getByRole("button", { name: "Voice reply: Never" })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("bycoda.voice")!).replyMode))
+      .toBe("silent");
+    await capture("reply-mode");
+    await reply.getByRole("button", { name: "Voice reply: Never" }).click();
+    await page.getByRole("option", { name: "Always", exact: true }).click();
+    await expect(reply.getByRole("button", { name: "Voice reply: Always" })).toBeVisible();
+    await assertVoiceRows(region);
     // The Assistant owns identity: Voice settings has no persona, style dialog or appearance fold.
     await expect(region.locator('[data-setting-id="voice-persona"]')).toHaveCount(0);
     await expect(region.locator('[data-setting-id="voice-style"]')).toHaveCount(0);
@@ -219,6 +234,7 @@ async function openVoice(
   width = 1280,
   lang = "en",
   enabled = true,
+  desktop = false,
 ) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width, height: 900 });
@@ -236,12 +252,65 @@ async function openVoice(
     );
   }, enabled);
   await page.goto(
-    `/tests/browser/settings/settings.html?section=voice&voice=${fixture}&theme=${theme}&lang=${lang}`,
+    `/tests/browser/settings/settings.html?section=voice&voice=${fixture}&theme=${theme}&lang=${lang}${desktop ? "&desktop&desktop-enabled&desktop-priority" : ""}`,
   );
   // Voice has its own page; its groups share one topics container.
   return page
     .locator(".settings-topics")
     .filter({ has: page.locator('[data-setting-id="voice-companion"]') });
+}
+
+for (const theme of ["light", "dark"]) {
+  for (const width of [1280, 800]) {
+    test(`computer use shortcut and provider drag ${theme} ${width}`, async ({ page }) => {
+      const voice = await openVoice(page, "ready", theme, width, "en", true, true);
+      const shortcut = voice.locator(".settings-row").filter({ hasText: "Computer use" });
+      await expect(voice.getByText("ChatGPT Computer Use")).toHaveCount(0);
+      const output = join(process.cwd(), "temp/verification/voice-settings");
+      await mkdir(output, { recursive: true });
+      await expect(setupStatus(voice, "Ready")).toBeVisible();
+      await shortcut.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: join(output, `${theme}-${width}-shortcut.png`),
+        animations: "disabled",
+      });
+      await shortcut.getByRole("button", { name: "Open settings" }).click();
+      const tools = page.locator('[data-settings-section="computerUse"]');
+      const list = tools.getByRole("list", { name: "Priority" });
+      const grip = list.getByRole("button", { name: "Move ChatGPT Computer Use" });
+      await expect(grip).toBeVisible();
+      await expect(
+        tools.locator(".settings-row").filter({ hasText: "Helper" }).first(),
+      ).toContainText("Ready");
+      await expect(tools.getByText("Screen recording", { exact: true })).toHaveCount(0);
+      await expect(tools.getByText("Accessibility", { exact: true })).toHaveCount(0);
+      await expect(list.getByRole("combobox")).toHaveCount(0);
+      await grip.dragTo(list.getByRole("button", { name: "Move agent-desktop" }), {
+        targetPosition: { x: 10, y: 22 },
+      });
+      await expect(list.getByRole("listitem").last()).toContainText("ChatGPT Computer Use");
+      await page.mouse.move(0, 0);
+      await page.screenshot({
+        path: join(output, `${theme}-${width}-computer-use.png`),
+        animations: "disabled",
+      });
+      await tools.getByRole("button", { name: "Save computer controls" }).click();
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (window as Window & { __desktopFixtureConfiguration?: { providerOrder?: string[] } })
+                .__desktopFixtureConfiguration?.providerOrder,
+          ),
+        )
+        .toEqual(["cua-driver", "agent-desktop", "chatgpt"]);
+      await expect(grip).toBeEnabled();
+      await grip.press("Alt+ArrowUp");
+      await expect(list.getByRole("listitem").nth(1)).toContainText("ChatGPT Computer Use");
+      await tools.getByRole("button", { name: "Discard", exact: true }).click();
+      await expect(list.getByRole("listitem").last()).toContainText("ChatGPT Computer Use");
+    });
+  }
 }
 
 test("voice provider offers only Local and Install without sign-ins or local files", async ({

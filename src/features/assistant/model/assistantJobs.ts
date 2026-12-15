@@ -332,7 +332,10 @@ export class AssistantJobBatch {
   private frozen?: readonly AssistantJobDraft[];
   readonly accepted: AssistantJob[] = [];
   private pending?: Promise<AssistantJob[]>;
-  constructor(private request: Request) {}
+  constructor(
+    private request: Request,
+    private readonly parallelProjects = false,
+  ) {}
   start(jobs: readonly AssistantJobDraft[]): Promise<AssistantJob[]> {
     if (this.pending) return this.pending;
     let normalized: AssistantJobDraft[];
@@ -415,7 +418,31 @@ export class AssistantJobBatch {
     for (let progress = true; todo.length && progress;) {
       progress = false;
       const later: AssistantJobDraft[] = [];
+      // Independent voice jobs can reach the Host together. Keep one admission per project,
+      // and flush the wave before a dependency, quick action or overlapping scope.
+      const wave: Promise<AssistantJob | AssistantJobFailure>[] = [];
+      const projects = new Set<string>();
+      const flush = async () => {
+        for (const outcome of await Promise.all(wave)) {
+          if ("reason" in outcome) failed.set(outcome.idempotencyKey, outcome);
+          else this.accepted.push(outcome);
+        }
+        wave.length = 0;
+        projects.clear();
+      };
       for (const row of todo) {
+        const targets = row.kind === "quick" ? [] : assistantJobProjectIds(row);
+        const parallel =
+          this.parallelProjects &&
+          row.kind !== "quick" &&
+          !row.afterKey &&
+          !row.after &&
+          targets.length > 0;
+        if (
+          wave.length &&
+          (!parallel || wave.length >= 3 || targets.some((id) => projects.has(id)))
+        )
+          await flush();
         const wait = row.kind === "quick" ? undefined : row.afterKey;
         const dependency = wait
           ? this.accepted.find((job) => job.idempotencyKey === wait)
@@ -431,10 +458,11 @@ export class AssistantJobBatch {
           continue;
         }
         progress = true;
-        const outcome = await this.submit(row, current.snapshot.jobs, dependency?.id);
-        if ("reason" in outcome) failed.set(row.idempotencyKey, outcome);
-        else this.accepted.push(outcome);
+        wave.push(this.submit(row, current.snapshot.jobs, dependency?.id));
+        for (const id of targets) projects.add(id);
+        if (!parallel) await flush();
       }
+      if (wave.length) await flush();
       todo = later;
     }
     // Rows left over wait for each other in a cycle; none of them can ever be created.

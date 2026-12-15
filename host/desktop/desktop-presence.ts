@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
+import { readLinuxDesktopPresence } from "./linux-desktop-presence";
 import { hostWarnDeduped, type DedupedWarn } from "../diagnostics/log-dedupe";
 
 export type DesktopPresence = { locked: boolean; supported: boolean; idleMs?: number };
@@ -159,10 +160,11 @@ export class DesktopPresenceWorker {
 const sharedWorker = new DesktopPresenceWorker();
 
 export type IoregRun = (args: string[], timeoutMs: number) => Promise<string>;
-const runIoreg: IoregRun = (args, timeoutMs) =>
+export type PresenceCommand = (file: string, args: string[], timeoutMs: number) => Promise<string>;
+const runCommand: PresenceCommand = (file, args, timeoutMs) =>
   new Promise((resolve, reject) => {
     execFile(
-      "/usr/sbin/ioreg",
+      file,
       args,
       { timeout: timeoutMs, maxBuffer: 1024 * 1024, encoding: "buffer" },
       // Lossy decoding: one invalid byte never fails the reading.
@@ -171,14 +173,13 @@ const runIoreg: IoregRun = (args, timeoutMs) =>
     );
   });
 
-/**
- * macOS reading for owner availability only: HIDIdleTime (nanoseconds since the last input) and
- * the console session's lock flag. Physical desktop-control gates keep `readDesktopPresence`,
- * which stays Windows-only. A session that is not on the console counts as locked.
- */
+const runIoreg: IoregRun = (args, timeoutMs) => runCommand("/usr/sbin/ioreg", args, timeoutMs);
+
+/** Physical input additionally requires an unambiguous console session owned by this Host user. */
 export async function readMacDesktopPresence(
   run: IoregRun = runIoreg,
   warn: DedupedWarn = hostWarnDeduped,
+  uid?: number,
 ): Promise<DesktopPresence> {
   try {
     const [hid, root] = await Promise.all([
@@ -190,7 +191,21 @@ export async function readMacDesktopPresence(
     if (idle === undefined || users === undefined) throw new Error("Invalid presence");
     const idleMs = Math.floor(Number(idle) / 1e6);
     if (!Number.isSafeInteger(idleMs) || idleMs < 0) throw new Error("Invalid presence");
+    if (uid !== undefined) {
+      const active = users
+        .split(/}\s*,\s*{/)
+        .filter((entry) => /"kCGSSessionOnConsoleKey"\s*=\s*Yes\b/.test(entry));
+      const consoleUid = /"kCGSSessionUserIDKey"\s*=\s*(\d+)\b/.exec(active[0] ?? "")?.[1];
+      if (active.length !== 1 || consoleUid !== String(uid))
+        return { supported: false, locked: true };
+      if (
+        !/"IOConsoleLocked"\s*=\s*(Yes|No)\b/.test(root) &&
+        !/"CGSSessionScreenIsLocked"\s*=\s*(Yes|No)\b/.test(active[0]!)
+      )
+        return { supported: false, locked: true };
+    }
     const locked =
+      /"IOConsoleLocked"\s*=\s*Yes/.test(root) ||
       /"CGSSessionScreenIsLocked"\s*=\s*Yes/.test(users) ||
       !/"kCGSSessionOnConsoleKey"\s*=\s*Yes/.test(users);
     return { locked, supported: true, idleMs };
@@ -208,11 +223,27 @@ export async function readDesktopPresence(
   options: {
     platform?: NodeJS.Platform;
     read?: (timeoutMs: number) => Promise<string>;
+    run?: PresenceCommand;
+    uid?: number;
+    env?: NodeJS.ProcessEnv;
     warn?: DedupedWarn;
   } = {},
 ): Promise<DesktopPresence> {
-  if ((options.platform ?? process.platform) !== "win32") return { supported: false, locked: true };
+  const platform = options.platform ?? process.platform;
   try {
+    if (platform === "darwin" || platform === "linux") {
+      const uid = options.uid ?? process.getuid?.();
+      if (uid === undefined || uid <= 0) return { supported: false, locked: true };
+      const run = options.run ?? runCommand;
+      return platform === "darwin"
+        ? await readMacDesktopPresence(
+            (args, timeout) => run("/usr/sbin/ioreg", args, timeout),
+            options.warn,
+            uid,
+          )
+        : await readLinuxDesktopPresence(run, uid, options.env ?? process.env);
+    }
+    if (platform !== "win32") return { supported: false, locked: true };
     const stdout = await (options.read ?? ((timeoutMs) => sharedWorker.read(timeoutMs)))(10000);
     const parsed: unknown = JSON.parse(stdout.trim());
     if (!parsed || typeof parsed !== "object") throw new Error("Invalid presence");

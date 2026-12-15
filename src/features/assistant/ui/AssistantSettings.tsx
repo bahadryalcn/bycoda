@@ -841,7 +841,24 @@ export function AssistantSettings({
                   </Disclosure>
                   <Group
                     title={t("Computer use")}
-                    action={<RefreshButton onClick={() => computerRefresh.current?.()} />}
+                    action={
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() =>
+                            requestLeave(() => {
+                              onClose();
+                              openSettingsSection("computerUse");
+                            })
+                          }
+                        >
+                          {t("Open settings")}
+                        </Button>
+                        <RefreshButton onClick={() => computerRefresh.current?.()} />
+                      </div>
+                    }
                   >
                     <DesktopControlSettings
                       saveRef={computerSave}

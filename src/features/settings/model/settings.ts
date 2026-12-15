@@ -72,6 +72,7 @@ export function saveStreamingTextMode(value: StreamingTextMode) {
 
 export type SettingsSectionId =
   | "tools"
+  | "computerUse"
   | ToolSettingsTab // a Tools tab opens the Tools page on that tab
   | "permissions"
   | "notifications"

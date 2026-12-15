@@ -11,6 +11,7 @@ export type PlannedSource = { source: DecisionSource; threshold: number };
 export type PlanRouteOptions = {
   /** Restrict planned sources strictly to remote HTTPS API/gateway sources. */
   remoteHttpsApiOnly?: boolean;
+  localOnly?: boolean;
 };
 
 /** Default order when a task has no route: local, then API, then gateway, then LLM. */
@@ -116,7 +117,8 @@ export function planRoute(
   } else {
     sources = KIND_ORDER.flatMap((kind) => config.sources.filter((source) => source.kind === kind));
   }
-  if (personalData && config.localOnlyPersonalData) sources = sources.filter(isLocalSource);
+  if (options.localOnly || (personalData && config.localOnlyPersonalData))
+    sources = sources.filter(isLocalSource);
   if (options.remoteHttpsApiOnly) sources = sources.filter(isRemoteHttpsApiSource);
   return sources.map((source) => ({ source, threshold }));
 }

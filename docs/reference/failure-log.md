@@ -15,6 +15,12 @@ retention, so pin the test clock near the samples. Apply the theme before
 checking scheme-specific rows. Enter drafts before disabling a relay and check
 the visible reason separately from its accessible description.
 
+## Linux desktop presence always reported an unknown session
+
+A comma-separated property filter made `loginctl` return no fields with a
+successful exit code. Pass one `--property` per field and test the actual
+filter arguments before trusting a session fixture.
+
 ## A failed sibling left a partial worktree on Windows
 
 When another repository had no commit, the Host could interrupt a concurrent

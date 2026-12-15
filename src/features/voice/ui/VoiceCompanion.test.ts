@@ -22,6 +22,7 @@ vi.mock("../../settings/model/bycodaSoundEngine", () => ({
 const page = document.body;
 const assistantHost = vi.hoisted(() => ({
   environmentId: "voice-host-original",
+  voiceRouting: false,
   messages: [] as any[],
   contexts: new Map<string, any>(),
   snapshot: {
@@ -121,7 +122,10 @@ const assistantHost = vi.hoisted(() => ({
   }),
 }));
 vi.mock("../../assistant/model/assistantHostRead", () => ({
-  captureAssistantHostRead: async () => ({ environmentId: assistantHost.environmentId }),
+  captureAssistantHostRead: async () => ({
+    environmentId: assistantHost.environmentId,
+    voiceRouting: assistantHost.voiceRouting,
+  }),
 }));
 vi.mock("../../assistant/model/assistantClient", () => ({
   useAssistantSnapshot: () => ({
@@ -422,6 +426,7 @@ let root: Root, container: HTMLDivElement;
 // Existing scenarios start after the owner skipped persona setup; first run is covered below.
 beforeEach(() => {
   assistantHost.environmentId = "voice-host-original";
+  assistantHost.voiceRouting = false;
   assistantHost.snapshot.profile.confirmJobs = true;
   assistantHost.messages = [];
   assistantHost.contexts.clear();
@@ -826,7 +831,7 @@ it("answers while the job is busy without submitting the question", async () => 
   mock.warm.mockClear();
   const { onSubmit } = await setup();
   // Warmed on start; a reply consumes the warm process, so it is warmed again.
-  expect(mock.warm).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }));
+  expect(mock.warm).toHaveBeenCalledWith(expect.objectContaining({ id: "a" }), "reply");
   const warmed = mock.warm.mock.calls.length;
   await speech("What are you working on?");
   expect(mock.warm.mock.calls.length).toBeGreaterThan(warmed);
@@ -1166,8 +1171,10 @@ it("discards a pending side reply only when newer speech is accepted", async () 
   await act(async () => {
     mock.callbacks.accept(mock.callbacks.start());
   });
+  mock.warm.mockClear();
   await act(async () => resolve({ action: "submit", reply: "" }));
   expect(onSubmit).not.toHaveBeenCalled();
+  expect(mock.warm).not.toHaveBeenCalled();
 });
 
 it("does not cancel a pending reply for an unconfirmed sound onset", async () => {
@@ -1191,8 +1198,54 @@ it("does not cancel a pending reply for an unconfirmed sound onset", async () =>
   expect(onSubmit).not.toHaveBeenCalled();
   expect(onStop).not.toHaveBeenCalled();
 });
-it("announces the end of tracked work without invoking another agent", async () => {
+it("applies local reply settings while history is still opening without a model turn", async () => {
+  await setupGlobal("a", "local");
+  expect(mock.warm).toHaveBeenCalledWith(expect.anything(), "workspace");
+  const { loadVoiceSettings } = await import("../model/voiceSettings");
+  const original = assistantHost.request.getMockImplementation()!;
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let waiting = false;
+  assistantHost.request.mockImplementation(async (input, environment) => {
+    if (input.op === "projects.list") {
+      waiting = true;
+      await pending;
+    }
+    return original(input, environment);
+  });
+  try {
+    const binding = mock.callbacks.start();
+    mock.warm.mockClear();
+    await speech("Sessiz moda geç.", binding);
+    expect(waiting).toBe(true);
+    expect(loadVoiceSettings().replyMode).toBe("silent");
+    expect(mock.assistant).not.toHaveBeenCalled();
+    expect(mock.warm).not.toHaveBeenCalled();
+  } finally {
+    assistantHost.request.mockImplementation(original);
+    await act(async () => release());
+  }
+});
+
+it("switches reply modes locally and keeps executing requests without speech", async () => {
+  const { onSubmit } = await setup();
+  const { loadVoiceSettings } = await import("../model/voiceSettings");
+  await speech("Sessiz moda geç.");
+  expect(loadVoiceSettings().replyMode).toBe("silent");
+  expect(mock.converse).not.toHaveBeenCalled();
+  await speech("Fix login");
+  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(mock.speak).not.toHaveBeenCalled();
+  await speech("Her zaman konuş");
+  expect(loadVoiceSettings().replyMode).toBe("always");
+  await speech("Fix login again");
+  expect(mock.speak).toHaveBeenCalled();
+});
+it("announces the end of tracked work in Always mode without invoking another agent", async () => {
   const { render } = await setup();
+  await speech("Always speak");
   await speech("Fix login");
   mock.speak.mockClear();
   await render("b", [
@@ -4228,6 +4281,29 @@ it("admits only one concurrent voice job review and settles both tool calls", as
   ).toHaveLength(1);
 });
 
+it.each([true, false])(
+  "sends the job routing flag only to a capable captured Host (%s)",
+  async (capable) => {
+    assistantHost.snapshot.profile.confirmJobs = false;
+    assistantHost.voiceRouting = capable;
+    localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai", replyMode: "silent" }));
+    await setup();
+    await acceptCloudSpeech("Create a job for Alpha");
+    await act(async () => {
+      const receipt = await mock.realtime.tool("give_jobs", {
+        jobs: [
+          { title: "Investigate", request: "Investigate sign-in failures", projectPath: "/a" },
+        ],
+      });
+      expect(receipt).toMatchObject({ status: "accepted" });
+    });
+    const creates = assistantHost.request.mock.calls.filter(
+      ([input]) => input.op === "jobs.create",
+    );
+    expect(creates).toHaveLength(1);
+    expect(creates[0][0].voiceRouting).toBe(capable ? true : undefined);
+  },
+);
 it("requires editable review if confirmation turns on during the batch snapshot", async () => {
   assistantHost.snapshot.profile.confirmJobs = false;
   localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));

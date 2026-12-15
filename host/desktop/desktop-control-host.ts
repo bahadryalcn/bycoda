@@ -1,5 +1,10 @@
 import { nativeRun, type DesktopRunner } from "./desktop-control-runner";
 import { CuaDriverClient } from "./cua-driver-client";
+import {
+  resolveDesktopProviders,
+  chatGptState,
+  type PreparedDriver,
+} from "./desktop-provider-order";
 import { createCuaDriverRunner, CUA_DRIVER_UNSUPPORTED_ACTIONS } from "./cua-driver-runner";
 export type { DesktopRunner } from "./desktop-control-runner";
 import {
@@ -41,6 +46,7 @@ import {
   DesktopControlRequestValidationSchema,
   DesktopControlResponseSchema,
   type DesktopControlConfiguration,
+  type DesktopDriver,
   type DesktopControlOperation,
   type DesktopControlRequest,
   type DesktopControlResponse,
@@ -53,6 +59,8 @@ export interface DesktopControlPorts {
   run?: DesktopRunner;
   /** Test seam for the cua-driver backend; defaults to its MCP stdio adapter. */
   cuaRun?: DesktopRunner;
+  prepared?: (driver: DesktopDriver) => Promise<PreparedDriver | undefined>;
+  chatState?: typeof chatGptState;
   presence?(): Promise<{ locked: boolean; supported: boolean }>;
   authorize?(principal: DesktopControlPrincipal): Promise<boolean>;
   physicalGrant?(
@@ -81,6 +89,10 @@ const envelopeSchema = z.object({
     .optional(),
 });
 type Envelope = z.infer<typeof envelopeSchema>;
+type ResolvedDesktop = DesktopControlConfiguration & { useChatGpt?: boolean };
+function snapshotHelper({ driver, binaryPath, binarySha256, useChatGpt }: ResolvedDesktop) {
+  return { driver, binaryPath, binarySha256, useChatGpt };
+}
 type Snapshot = {
   id: string;
   app: string;
@@ -89,6 +101,7 @@ type Snapshot = {
   refs: Set<string>;
   owner: string;
   configurationVersion: number;
+  helper: PreparedDriver & { driver: DesktopDriver; useChatGpt?: boolean };
   createdAt: number;
   complete?: boolean;
   /** Rendered tree for paged reads; absent for find results. */
@@ -129,7 +142,10 @@ export class HostDesktopControl {
   private readonly permissions: DesktopSystemPermissions;
   private readonly cuaClient = new CuaDriverClient();
   private readonly cuaRun: DesktopRunner;
-  private verifiedBinary?: { identity: string; digest: string };
+  private readonly verifiedBinaries = new Map<
+    DesktopDriver,
+    { identity: string; digest: string }
+  >();
   constructor(
     private readonly store: HostStore,
     private readonly ports: DesktopControlPorts = {},
@@ -398,7 +414,20 @@ export class HostDesktopControl {
     const row = await this.store.db
       .prepare("SELECT value FROM desktop_control_configuration WHERE id=1")
       .get();
-    return normalizeDesktopConfiguration(row ? JSON.parse(row.value) : {});
+    const config = normalizeDesktopConfiguration(row ? JSON.parse(row.value) : {});
+    // A Windows driver path imported on a different OS must never run as another helper.
+    if (this.nativeOnly && config.driver === "cua-driver")
+      return {
+        ...config,
+        driver: "agent-desktop" as const,
+        binaryPath: "",
+        binarySha256: "",
+        enabled: false,
+      };
+    return config;
+  }
+  private get nativeOnly() {
+    return this.platform === "darwin" || this.platform === "linux";
   }
   /** Reports the owner switch without launching the helper or asking for permission. */
   async enabledForSession(): Promise<boolean> {
@@ -464,13 +493,14 @@ export class HostDesktopControl {
       details.ctimeMs,
       details.ino,
     ]);
+    const verified = this.verifiedBinaries.get(configuration.driver);
     const digest =
-      this.verifiedBinary?.identity === identity
-        ? this.verifiedBinary.digest
+      verified?.identity === identity
+        ? verified.digest
         : createHash("sha256")
             .update(await readFile(configuration.binaryPath))
             .digest("hex");
-    this.verifiedBinary = { identity, digest };
+    this.verifiedBinaries.set(configuration.driver, { identity, digest });
     if (digest !== configuration.binarySha256.toLowerCase())
       throw new Error(
         "The desktop helper's checksum changed. Verify its installation before enabling it.",
@@ -523,7 +553,18 @@ export class HostDesktopControl {
         configuration.driver === "cua-driver" ? this.cuaRun : (this.ports.run ?? nativeRun);
       const result = await run(configuration.binaryPath, ["--session", this.namespace, ...args], {
         signal: controller.signal,
-        timeoutMs: 15000,
+        useChatGpt: (configuration as ResolvedDesktop).useChatGpt,
+        timeoutMs:
+          args[0] === "--headed" &&
+          (configuration as ResolvedDesktop).useChatGpt &&
+          ["type", "press", "click"].includes(args[1])
+            ? 45000
+            : 15000,
+        checkInput: async () => {
+          await this.available(configuration, principal);
+          if (!(await this.physicalAuthorities.getStore()?.()))
+            throw new Error("Physical input approval expired.");
+        },
         maxBuffer: args[0] === "screenshot" ? 6 * 1024 * 1024 : 1024 * 1024,
         env,
       });
@@ -919,6 +960,7 @@ export class HostDesktopControl {
       refs,
       owner: principal.id,
       configurationVersion: configuration.version,
+      helper: snapshotHelper(configuration),
       createdAt: this.now(),
       complete: observed.complete,
       text,
@@ -931,7 +973,33 @@ export class HostDesktopControl {
     principal: DesktopControlPrincipal,
     generation: number,
   ): Promise<DesktopControlResponse> {
-    const configuration = await this.configuration();
+    const saved = await this.configuration();
+    let configuration: ResolvedDesktop = saved;
+    const inspect = input.op === "status" && principal.kind === "owner";
+    const pinned = "snapshotId" in input ? this.snapshots.get(input.snapshotId) : undefined;
+    let providers;
+    if (pinned && pinned.owner === principal.id && pinned.configurationVersion === saved.version) {
+      configuration = { ...saved, ...pinned.helper };
+    } else if (
+      this.platform === "win32" &&
+      this.ports.prepared &&
+      (inspect ||
+        input.op === "status" ||
+        (saved.enabled && ("app" in input || input.op === "clipboard")))
+    ) {
+      const result = await resolveDesktopProviders(
+        saved,
+        input.op === "snapshot" || input.op === "find" ? input.app : undefined,
+        {
+          prepared: this.ports.prepared,
+          verify: (config) => this.binary(config),
+          chat: this.ports.chatState ?? chatGptState,
+        },
+        inspect,
+      );
+      configuration = { ...result.configuration, useChatGpt: result.selected === "chatgpt" };
+      if (inspect) providers = result.providers;
+    }
     switch (input.op) {
       case "status": {
         let installed = false,
@@ -946,6 +1014,7 @@ export class HostDesktopControl {
         } catch (error) {
           message = error instanceof Error ? error.message : "Desktop helper is unavailable.";
         }
+        if (inspect && this.nativeOnly) providers = { "agent-desktop": verified };
         const cua = configuration.driver === "cua-driver";
         // cua-driver uses UI Automation and needs no OS grant on Windows.
         const permissions = cua
@@ -959,8 +1028,16 @@ export class HostDesktopControl {
               verified ? configuration.binaryPath : undefined,
               verified ? configuration.binarySha256 : undefined,
             );
+        let ready = verified && configuration.enabled && !this.halted;
+        if (ready && this.nativeOnly) {
+          const presence = await this.ports.presence?.().catch(() => undefined);
+          ready =
+            !!presence?.supported &&
+            !presence.locked &&
+            !["denied", "restricted", "not-determined"].includes(permissions.accessibility);
+        }
         return {
-          configuration,
+          configuration: saved,
           status: {
             installed,
             verified,
@@ -969,8 +1046,9 @@ export class HostDesktopControl {
             active: !!this.active,
             capabilities: {
               driver: configuration.driver ?? "agent-desktop",
-              ready: verified && configuration.enabled && !this.halted,
+              ready,
               physicalInputEnabled: configuration.allowPhysicalInput,
+              ...(providers ? { providers } : {}),
               physicalOnlyActions: PHYSICAL_ONLY_DESKTOP_ACTIONS,
               unsupportedActions: cua ? CUA_DRIVER_UNSUPPORTED_ACTIONS : [],
             },
@@ -984,6 +1062,8 @@ export class HostDesktopControl {
       }
       case "configure": {
         this.owner(principal);
+        if (this.nativeOnly && input.configuration.driver === "cua-driver")
+          throw new Error("This Cua Driver package requires Windows. Choose agent-desktop.");
         if (
           input.configuration.allowedApps.some(
             (app) => app.startsWith("-") || hasControlCharacters(app, false),
@@ -997,6 +1077,12 @@ export class HostDesktopControl {
               !input.configuration.binaryPath.toLowerCase().endsWith(".exe")))
         )
           throw new Error("Choose an absolute native executable path.");
+        if (
+          input.configuration.providerOrder &&
+          new Set(input.configuration.providerOrder).size !==
+            input.configuration.providerOrder.length
+        )
+          throw new Error("Desktop providers must appear exactly once.");
         const next = normalizeDesktopConfiguration({
           ...input.configuration,
           allowedApps: [...new Set(input.configuration.allowedApps)],
@@ -1132,6 +1218,7 @@ export class HostDesktopControl {
           refs,
           owner: principal.id,
           configurationVersion: configuration.version,
+          helper: snapshotHelper(configuration),
           createdAt: this.now(),
         });
         const treeJson = JSON.stringify({ children: found.matches });

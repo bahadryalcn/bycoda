@@ -7,7 +7,15 @@ import { Button } from "../../shared/ui/Button";
 import { Disclosure } from "../../shared/ui/Disclosure";
 import { TextField } from "../../shared/ui/TextField";
 import { SearchableSelect } from "../../shared/ui/SearchableSelect";
-import { Row, Select, Toggle } from "../../shared/ui/settings";
+import {
+  Group,
+  Row,
+  Select,
+  SettingsSaveBar,
+  Toggle,
+  type PendingChange,
+} from "../../shared/ui/settings";
+import { DesktopProviderOrder } from "./ui/DesktopProviderOrder";
 import { Alert } from "../../shared/ui/Alert";
 import { Text } from "../../shared/ui/Text";
 import { Badge } from "../../shared/ui/Badge";
@@ -150,16 +158,22 @@ export function DesktopControlSettings({
       cancelled = true;
     };
   }, []);
-  const dirty =
-    !!draft &&
-    !!saved &&
-    (draft.enabled !== saved.enabled ||
-      draft.binaryPath !== saved.binaryPath ||
-      draft.binarySha256 !== saved.binarySha256 ||
-      draft.allowPhysicalInput !== saved.allowPhysicalInput ||
-      draft.permissionMode !== saved.permissionMode ||
-      draft.driver !== saved.driver ||
-      JSON.stringify(draft.allowedApps) !== JSON.stringify(saved.allowedApps));
+  const changes: PendingChange[] = [];
+  if (draft && saved) {
+    const compare = (key: keyof DesktopControlConfiguration, label: string) => {
+      if (JSON.stringify(draft[key]) !== JSON.stringify(saved[key]))
+        changes.push({ id: key, label });
+    };
+    compare("enabled", t("Enable computer use"));
+    compare("binaryPath", t("Helper file"));
+    compare("binarySha256", t("Checksum (SHA-256)"));
+    compare("allowPhysicalInput", t("Physical input"));
+    compare("permissionMode", t("Permission"));
+    compare("driver", t("Driver"));
+    compare("providerOrder", t("Priority"));
+    compare("allowedApps", t("Approved apps"));
+  }
+  const dirty = changes.length > 0;
   // Helper preparation runs on the Host and survives closing, so it does not hold the dialog.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Publishes draft state to the settings shell that owns Save.
   useEffect(() => {
@@ -235,6 +249,7 @@ export function DesktopControlSettings({
                 permissionMode: base.permissionMode,
                 // Older Hosts return no driver and reject an unknown field.
                 ...(draft.driver ? { driver: draft.driver } : {}),
+                ...(base.providerOrder ? { providerOrder: base.providerOrder } : {}),
               },
             })
           : await desktopControlRequest({
@@ -246,10 +261,10 @@ export function DesktopControlSettings({
         return;
       }
       if (op === "configure" && result.configuration && !options.switchOnly) setSaveConfirmed(true);
-      if (result.configuration && op !== "status") setSaved(result.configuration);
+      if (result.configuration && (op !== "status" || !dirty)) setSaved(result.configuration);
       if (result.configuration)
         setDraft((current) =>
-          (op === "configure" && !options.switchOnly) || !current
+          (op === "configure" && !options.switchOnly) || !current || (op === "status" && !dirty)
             ? result.configuration
             : options.switchOnly || op === "resume" || op === "stop"
               ? {
@@ -263,6 +278,7 @@ export function DesktopControlSettings({
       if (captured !== generation.current) return;
       lastDesktopState = current;
       setStatus(current.status);
+      return op === "configure" && !!result.configuration;
     } catch (cause) {
       if (captured === generation.current) {
         lastDesktopState = undefined;
@@ -290,7 +306,9 @@ export function DesktopControlSettings({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hands the current save routine to the settings shell.
   useEffect(() => {
     if (!saveRef) return;
-    saveRef.current = () => perform("configure", { rethrow: true });
+    saveRef.current = async () => {
+      await perform("configure", { rethrow: true });
+    };
   });
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Releases the shell's save callback when this panel closes.
   useEffect(
@@ -371,15 +389,18 @@ export function DesktopControlSettings({
   const embedded = !!refreshRef;
   const systemPermissions = (
     <>
-      {(!embedded || status?.permissions?.accessibility !== "not-required") && (
+      {status?.permissions?.accessibility !== "not-required" && (
         <PermissionRow id="accessibility" helperState={status?.permissions?.accessibility} />
       )}
-      {(!embedded || status?.permissions?.screenRecording !== "not-required") && (
+      {status?.permissions?.screenRecording !== "not-required" && (
         <PermissionRow id="screen-recording" helperState={status?.permissions?.screenRecording} />
       )}
     </>
   );
-  const driverField = draft && (
+  const providers = status?.capabilities?.providers;
+  const nativeOnly =
+    providers && providers["cua-driver"] === undefined && providers.chatgpt === undefined;
+  const driverField = draft && !nativeOnly && (
     <Row
       label={t("Driver")}
       info={
@@ -414,6 +435,36 @@ export function DesktopControlSettings({
       />
     </Row>
   );
+  const priorityRows =
+    draft &&
+    providers &&
+    (nativeOnly ? (
+      <Row
+        label="agent-desktop"
+        description={
+          status?.stopped
+            ? t("Stopped")
+            : !status?.enabled
+              ? t("Off")
+              : !providers["agent-desktop"]
+                ? t("Not installed")
+                : status.capabilities?.ready
+                  ? t("Ready")
+                  : t("Unavailable")
+        }
+        descriptionVisible
+      />
+    ) : (
+      <DesktopProviderOrder
+        draft={draft}
+        providers={providers}
+        disabled={pending || stopping}
+        onChange={(providerOrder) => {
+          setSaveConfirmed(false);
+          setDraft({ ...draft, providerOrder });
+        }}
+      />
+    ));
   const rows = (
     <>
       {draft && (
@@ -434,8 +485,7 @@ export function DesktopControlSettings({
         </Row>
       )}
 
-      {!embedded && driverField}
-      {(!embedded || draft?.enabled) && systemPermissions}
+      {draft?.enabled && systemPermissions}
       <DesktopHelperSetup
         key={draft?.driver ?? "agent-desktop"}
         driver={draft?.driver ?? "agent-desktop"}
@@ -576,26 +626,6 @@ export function DesktopControlSettings({
           maxLength={64}
         />
       </Row>
-      {!saveRef && (
-        <div className={styles.saveArea}>
-          <div className={styles.actions}>
-            <InfoTooltip>
-              {t("Computer controls save separately from assistant settings.")}
-            </InfoTooltip>
-            <Button
-              type="button"
-              variant="primary"
-              loading={saving}
-              disabled={checking}
-              success={saveConfirmed && !dirty && !error}
-              successLabel={t("Saved")}
-              onClick={() => void perform("configure")}
-            >
-              {t("Save computer controls")}
-            </Button>
-          </div>
-        </div>
-      )}
     </>
   );
   if (embedded)
@@ -614,14 +644,54 @@ export function DesktopControlSettings({
       </>
     );
   return (
-    <div className={styles.settings}>
-      <div className={styles.toolbar}>{refresh}</div>
-      <div {...surfaceAttributes({ layout: "settings-rows" }, styles.rows)}>
+    <div className="settings-topics">
+      <Group title={t("Desktop control")} action={refresh} layout="full">
         {rows}
-        {permissions}
-      </div>
-      {errorLine}
-      {custom}
+        {errorLine}
+      </Group>
+      {priorityRows && (
+        <Group
+          title={nativeOnly ? t("Helper") : t("Priority")}
+          layout="full"
+          info={
+            !nativeOnly ? (
+              <InfoTooltip>
+                {t("The voice assistant and sessions use the same priority order.")}
+              </InfoTooltip>
+            ) : undefined
+          }
+        >
+          {priorityRows}
+        </Group>
+      )}
+      {draft && (
+        <Group title={t("Access")} layout="full">
+          {permissions}
+          {!draft.enabled && systemPermissions}
+          <Disclosure summary={t("Advanced helper settings")} variant="row" chevron="end">
+            {driverField}
+            {custom}
+          </Disclosure>
+        </Group>
+      )}
+      {!saveRef && (
+        <SettingsSaveBar
+          id="computerUse"
+          title={t("Computer use")}
+          changes={changes}
+          pending={saving || stopping}
+          canSave={!checking}
+          saved={saveConfirmed && !dirty && !error}
+          saveLabel={t("Save computer controls")}
+          onDiscard={() => {
+            switchOnWhenReady.current = false;
+            setDraft(saved);
+            setSaveConfirmed(false);
+            setError("");
+          }}
+          onSave={async () => (await perform("configure")) === true}
+        />
+      )}
     </div>
   );
 }

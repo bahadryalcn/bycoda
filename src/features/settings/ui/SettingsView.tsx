@@ -78,6 +78,7 @@ import { ProviderDecisionModels } from "./ProviderDecisionModels";
 import { ArchivePage } from "./ArchiveSettings";
 import { ExperimentalPage } from "./ExperimentalSettings";
 import { ToolSettingsPage } from "./ToolSettings";
+import { DesktopControlSettings } from "../../host-tools";
 import { SHOW_EXCLUDED_FILES_DEFAULT } from "../model/appearance";
 
 /**
@@ -584,6 +585,7 @@ export function SettingsView({
                         {section === "general" ? (
                           <GeneralPage onOpenWhatsNew={onOpenWhatsNew} />
                         ) : null}
+                        {section === "computerUse" ? <DesktopControlSettings /> : null}
                         {section === "tools" ? (
                           <ToolSettingsPage
                             revealRequest={revealRequest + notificationSettingsRequest}
@@ -652,7 +654,9 @@ export function SettingsView({
                           </div>
                         ) : null}
                         {section === "chat" ? <ChatPage /> : null}
-                        {section === "voice" ? <VoiceSettings /> : null}
+                        {section === "voice" ? (
+                          <VoiceSettings onComputerUse={() => onReveal("computerUse", null)} />
+                        ) : null}
                         {section === "dictation" ? <DictationSettings /> : null}
                         {section === "policies" ? (
                           <div className="settings-topics">

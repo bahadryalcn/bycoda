@@ -64,6 +64,7 @@ export type VoiceSettings = {
   speakerOutputId?: string;
   turnEndSilence?: number;
   holdAnnouncements?: boolean;
+  replyMode?: import("./voiceReplyPolicy").VoiceReplyMode;
   allowBargeIn?: boolean;
   /** Opt-in: drop hesitations ("eee", "um") from the owner's recognized speech. */
   removeFillers?: boolean;
@@ -272,6 +273,11 @@ export function normalizeVoiceSettings(value: VoiceSettings): VoiceSettings {
     value.turnEndSilence >= 0.5 &&
     value.turnEndSilence <= 5
       ? { turnEndSilence: value.turnEndSilence }
+      : {}),
+    ...(value?.replyMode === "silent" ||
+    value?.replyMode === "always" ||
+    value?.replyMode === "auto"
+      ? { replyMode: value.replyMode }
       : {}),
     ...(typeof value?.holdAnnouncements === "boolean"
       ? { holdAnnouncements: value.holdAnnouncements }

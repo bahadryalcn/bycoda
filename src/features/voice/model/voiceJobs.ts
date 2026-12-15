@@ -318,7 +318,7 @@ export class VoiceJobBatch extends AssistantJobBatch {
     request: ConstructorParameters<typeof AssistantJobBatch>[0],
     private linked?: (job: AssistantJob) => Promise<void>,
   ) {
-    super(request);
+    super(request, true);
   }
   /** Every accepted job is tried even when another link fails; the first failure is reported. */
   private async linkAccepted() {

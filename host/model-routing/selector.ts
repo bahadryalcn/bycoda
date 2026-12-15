@@ -8,6 +8,7 @@ import type {
   ModelRoutingTarget,
 } from "../../src/shared/model/host-contracts/model-routing";
 import { EFFORT_LEVELS } from "../../src/shared/model/host-contracts/delegation";
+import { subagentTier } from "../../src/shared/model/automaticSubagents";
 import { isEffortSettingId } from "../../src/features/sessions/model/models";
 import type { ModelRoutingCatalog } from "./validation";
 import {
@@ -113,6 +114,60 @@ function poolModelSettings(
     : { ...entry.modelSettings, [setting.id]: EFFORT_LEVELS[best]! };
 }
 
+export function preferredVoicePool(state: ModelRoutingDraft, input: ModelRoutingResolveInput) {
+  if (
+    !input.voicePriority ||
+    !["voice.reply", "assistant.worker"].includes(input.role) ||
+    state.roles[input.role]?.kind === "fixed" ||
+    (input.choice && input.choice.kind !== "default")
+  )
+    return;
+  const binding =
+    state.roles[input.voicePriority === "fast" ? "voice.reply" : "assistant.planning"];
+  return binding?.kind === "pool" ? binding : undefined;
+}
+
+function voiceRank(entry: ModelRoutingEntry, priority: "fast" | "deep") {
+  if (
+    priority === "fast" &&
+    entry.harness === "opencode" &&
+    entry.model.startsWith("opencode:ollama/")
+  )
+    return -1;
+  const tiers = priority === "fast" ? ["light", "medium"] : ["best", "strong"];
+  const index = tiers.indexOf(subagentTier(`${entry.harness}:${entry.model}`));
+  return index < 0 ? tiers.length : index;
+}
+
+/** A stable order stays stable when unavailable accounts are skipped. A different pool
+ * can also override model settings, even when its members have the same tiers. */
+export function voicePriorityCanChangeOrder(state: ModelRoutingDraft): boolean {
+  const role = "assistant.worker";
+  const binding = state.roles[role];
+  if (binding?.kind === "fixed") return false;
+  const poolId = binding?.kind === "pool" ? binding.poolId : undefined;
+  const byId = new Map(state.entries.map((entry) => [entry.id, entry]));
+  const entries = poolId
+    ? modelRoutingPoolEntryIds(state.pools, poolId).flatMap((id) => byId.get(id) ?? [])
+    : state.entries;
+  for (const voicePriority of ["fast", "deep"] as const) {
+    const preferred = preferredVoicePool(state, { role, voicePriority });
+    if (
+      preferred &&
+      preferred.poolId !== poolId &&
+      modelRoutingPoolEntryIds(state.pools, preferred.poolId).some((id) => byId.has(id))
+    )
+      return true;
+    let previous = -Infinity;
+    for (const entry of entries) {
+      const rank = voiceRank(entry, voicePriority);
+      if (rank < previous) return true;
+      previous = rank;
+    }
+  }
+  return false;
+}
+
 /** Pure run-start selection. An omitted choice follows the role; explicit-model callers pass fixed explicitly. */
 export function selectModelRouting(
   state: ModelRoutingDraft,
@@ -144,60 +199,77 @@ export function selectModelRouting(
       skipped: [],
     };
   }
-  const effort =
-    choice.kind === "pool"
-      ? state.pools.find((pool) => pool.id === choice.poolId)?.effort
+  const priority =
+    input.role === "assistant.worker" || input.role === "voice.reply"
+      ? input.voicePriority
       : undefined;
+  const preferred = preferredVoicePool(state, input);
+  // Only use pools explicitly assigned to voice/assistant work. An item override stays pinned.
+  const routes =
+    preferred?.kind === "pool" && (choice.kind !== "pool" || choice.poolId !== preferred.poolId)
+      ? [preferred, choice]
+      : [choice];
   const byId = new Map(state.entries.map((entry) => [entry.id, entry]));
-  const entries =
-    choice.kind === "order"
-      ? state.entries
-      : modelRoutingPoolEntryIds(state.pools, choice.poolId).flatMap((id) => {
-          const entry = byId.get(id);
-          return entry ? [entry] : [];
-        });
-  if (!entries.length) return { ok: false, reason: "notConfigured", skipped: [] };
   const scope = input.cwd ? state.projectKinds?.[modelRoutingProjectKey(input.cwd)] : undefined;
+  const otherScopes = input.additionalCwds?.map(
+    (cwd) => state.projectKinds?.[modelRoutingProjectKey(cwd)],
+  );
   const skipped: ModelRoutingResolution["skipped"] = [];
   let nextResetAt: number | undefined;
-  for (const entry of entries) {
-    const status = modelRoutingEntryStatus(
-      entry,
-      signals,
-      scope,
-      state.workCaps?.reservePercent?.[entry.harness],
-    );
-    if (!status.skip) {
-      const { harness, model, providerAccountId } = entry;
-      // A pool's own per-model settings replace its older group-wide effort.
-      const own =
-        choice.kind === "pool"
-          ? modelRoutingPoolMemberSettings(state.pools, choice.poolId, entry.id)
-          : undefined;
-      const modelSettings = own
-        ? { ...entry.modelSettings, ...own }
-        : poolModelSettings(entry, effort, catalog);
-      const target = targetWithDelegation(
-        state,
-        { harness, model, providerAccountId, modelSettings },
-        false,
+  const seen = new Set<string>();
+  for (const route of routes) {
+    const poolId = route.kind === "pool" ? route.poolId : undefined;
+    const effort = poolId ? state.pools.find((pool) => pool.id === poolId)?.effort : undefined;
+    let entries = poolId
+      ? modelRoutingPoolEntryIds(state.pools, poolId).flatMap((id) => byId.get(id) ?? [])
+      : state.entries;
+    if (priority)
+      entries = [...entries].sort((a, b) => voiceRank(a, priority) - voiceRank(b, priority));
+    for (const entry of entries) {
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+      const status = modelRoutingEntryStatus(
+        entry,
+        signals,
+        scope,
+        state.workCaps?.reservePercent?.[entry.harness],
       );
-      if (!input.eligible || input.eligible(target))
-        return {
-          ok: true,
-          target,
-          source:
-            choice.kind === "order"
+      if (!status.skip && otherScopes?.length) {
+        const kind = signals.accountKind(entry);
+        if (kind && otherScopes.some((other) => other && other !== kind))
+          status.skip = "otherScope";
+      }
+      if (!status.skip) {
+        const { harness, model, providerAccountId } = entry;
+        // A pool's own per-model settings replace its older group-wide effort.
+        const own = poolId
+          ? modelRoutingPoolMemberSettings(state.pools, poolId, entry.id)
+          : undefined;
+        const modelSettings = own
+          ? { ...entry.modelSettings, ...own }
+          : poolModelSettings(entry, effort, catalog);
+        const target = targetWithDelegation(
+          state,
+          { harness, model, providerAccountId, modelSettings },
+          false,
+        );
+        if (!input.eligible || input.eligible(target))
+          return {
+            ok: true,
+            target,
+            source: !poolId
               ? { kind: "order", entryId: entry.id }
-              : { kind: "pool", poolId: choice.poolId, entryId: entry.id },
-          skipped,
-        };
-      status.skip = "missingCapability";
+              : { kind: "pool", poolId, entryId: entry.id },
+            skipped,
+          };
+        status.skip = "missingCapability";
+      }
+      skipped.push({ entryId: entry.id, reason: status.skip });
+      if (status.resetsAt !== undefined)
+        nextResetAt = Math.min(nextResetAt ?? Infinity, status.resetsAt);
     }
-    skipped.push({ entryId: entry.id, reason: status.skip });
-    if (status.resetsAt !== undefined)
-      nextResetAt = Math.min(nextResetAt ?? Infinity, status.resetsAt);
   }
+  if (!seen.size) return { ok: false, reason: "notConfigured", skipped: [] };
   return {
     ok: false,
     reason: "noEligibleEntry",

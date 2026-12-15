@@ -123,6 +123,74 @@ it.runIf(process.platform === "win32")(
   30_000,
 );
 
+it("checks the active Mac console user before allowing local control", async () => {
+  const read = (users: string, lock = "No") =>
+    readDesktopPresence({
+      platform: "darwin",
+      uid: 501,
+      warn: vi.fn(),
+      run: async (_file, args) =>
+        args.includes("IOHIDSystem")
+          ? '"HIDIdleTime" = 456000000'
+          : '"IOConsoleLocked" = ' + lock + '\n"IOConsoleUsers" = (' + users + ")",
+    });
+  const active = '{"kCGSSessionUserIDKey"=501,"kCGSSessionOnConsoleKey"=Yes}';
+  expect(await read(active)).toEqual({ supported: true, locked: false, idleMs: 456 });
+  expect((await read(active, "Yes")).locked).toBe(true);
+  expect((await read(active.replace("501", "502"))).locked).toBe(true);
+  expect((await read(active.replace("Yes", "No"))).locked).toBe(true);
+  expect((await read(active.replace("}", ',"CGSSessionScreenIsLocked"=Yes}'))).locked).toBe(true);
+  expect((await read(active + "," + active)).locked).toBe(true);
+  expect((await read('{"kCGSSessionOnConsoleKey"=Yes}')).locked).toBe(true);
+});
+
+it("accepts active Linux X11 and Wayland sessions only with independent unlock evidence", async () => {
+  const session =
+    "User=1000\nType=x11\nDisplay=:0\nState=active\nActive=yes\nRemote=no\nLockedHint=no";
+  const read = (report: string, lock = "(false,)", idle = "(uint64 321,)") =>
+    readDesktopPresence({
+      platform: "linux",
+      uid: 1000,
+      warn: vi.fn(),
+      env: { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0", XDG_RUNTIME_DIR: "/run/user/1000" },
+      run: async (file, args) => {
+        if (file === "/usr/bin/loginctl") {
+          // loginctl treats each --property as one literal field (including commas).
+          const fields = args
+            .filter((arg) => arg.startsWith("--property="))
+            .map((arg) => arg.slice("--property=".length));
+          return report
+            .split("\n")
+            .filter((line) => fields.includes(line.split("=")[0]))
+            .join("\n");
+        }
+        if (args.some((arg) => arg.endsWith(".GetActive"))) return lock;
+        if (args.includes("org.gnome.Mutter.IdleMonitor.GetIdletime")) return idle;
+        throw new Error("unavailable");
+      },
+    });
+  expect(await read(session)).toEqual({ supported: true, locked: false, idleMs: 321 });
+  expect((await read(session.replace("x11", "wayland"))).locked).toBe(false);
+  for (const changed of [
+    "Type=tty",
+    "Display=:1",
+    "State=closing",
+    "Active=no",
+    "User=1001",
+    "Remote=yes",
+    "LockedHint=yes",
+    "LockedHint=",
+  ]) {
+    expect(
+      (await read(session.replace(new RegExp(changed.split("=")[0] + "=[^\\n]+"), changed))).locked,
+      changed,
+    ).toBe(true);
+  }
+  expect((await read(session, "(true,)")).locked).toBe(true);
+  expect((await read(session, "unknown")).locked).toBe(true);
+  expect((await read(session, "(false,)", "unknown")).idleMs).toBeUndefined();
+});
+
 it("reads macOS idle time and the console lock flag for owner availability", async () => {
   const hid = '    | |     "HIDIdleTime" = 149833583\n';
   const users = (extra: string) =>

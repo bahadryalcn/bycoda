@@ -1,38 +1,5 @@
-.settings {
-  display: grid;
-  gap: 16px;
-  min-inline-size: 0;
-}
-
-/* Setting rows of this section share one list: hairlines between rows, none above the first. */
-.rows {
-  display: grid;
-  min-inline-size: 0;
-}
-.toolbar {
-  display: flex;
-  justify-content: flex-end;
-}
-
 .embeddedError {
   padding: 8px 16px;
-}
-
-.saveArea > p {
-  margin: 0;
-}
-
-.saveArea {
-  display: grid;
-  gap: 12px;
-  min-inline-size: 0;
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 /* Resume and emergency stop sit under the enable row, on the controls' right edge. */

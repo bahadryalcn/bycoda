@@ -16,6 +16,7 @@ const START_RETRIES = 4;
  */
 export class LocalPreview {
   private lease?: string;
+  private detectsTurns = false;
   private heartbeat?: ReturnType<typeof setInterval>;
   private retry?: ReturnType<typeof setTimeout>;
   private closed = false;
@@ -29,15 +30,19 @@ export class LocalPreview {
   constructor(
     private config: VoiceRuntimeConfig,
     private language: string | undefined,
+    private onDetectorReady?: () => void,
+    private languageLock?: string,
   ) {
     this.start(START_RETRIES);
   }
 
   private start(retries: number) {
     localVoiceBackend.start(this.config, true).then(
-      ({ lease }) => {
+      ({ lease, detectOnly }) => {
         if (this.closed) return this.release(lease);
         this.lease = lease;
+        this.detectsTurns = detectOnly === true;
+        if (this.detectsTurns) this.onDetectorReady?.();
         this.heartbeat = setInterval(() => {
           localVoiceBackend.keepAlive(lease).catch(() => this.close());
         }, KEEP_ALIVE_MS);
@@ -67,8 +72,11 @@ export class LocalPreview {
     if (!audio) return;
     this.previewed = audio.length;
     const hint = this.language && /^[a-z]{2}$/.test(this.language) ? this.language : undefined;
-    this.running = localVoiceBackend
-      .transcribe(lease, pcmBase64(resamplePcm(audio, rate)), hint)
+    const pcm = pcmBase64(resamplePcm(audio, rate));
+    const request = this.languageLock
+      ? localVoiceBackend.transcribe(lease, pcm, hint, this.languageLock)
+      : localVoiceBackend.transcribe(lease, pcm, hint);
+    this.running = request
       .then(
         (result) => {
           const text = result.text.trim();
@@ -80,6 +88,30 @@ export class LocalPreview {
       .finally(() => {
         this.running = undefined;
       });
+  }
+
+  get canDetect() {
+    return this.detectsTurns && !this.closed;
+  }
+
+  /** Reuse the preview lease, yielding to a busy recognizer and the normal silence timer. */
+  async detect(rate: number, audio: Int16Array): Promise<boolean> {
+    const { lease, turn } = this;
+    if (!lease || !this.canDetect || this.running) return false;
+    let complete = false;
+    // The local detector uses at most the last eight seconds.
+    const tail = audio.subarray(-8 * rate);
+    this.running = localVoiceBackend
+      .detectTurn(lease, pcmBase64(resamplePcm(tail, rate)))
+      .then((result) => {
+        complete = result.complete === true;
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.running = undefined;
+      });
+    await this.running;
+    return complete && !this.closed && this.turn === turn;
   }
 
   /** The current speech ended or was dropped. */

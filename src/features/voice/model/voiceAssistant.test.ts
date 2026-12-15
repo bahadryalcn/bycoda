@@ -108,7 +108,7 @@ it("dispatches an allowed tool and explains the actual observed result", async (
       '{"type":"tool","name":"app_tool_call","args":{"family":"conversation","action":"notes.create","input":{"id":"note-1","title":"Plan"}}}',
     )
     .mockResolvedValueOnce('{"type":"reply","text":"Not oluşturuldu."}');
-  const request = input();
+  const request = input({ transcript: "Hızlıca bir not oluştur" });
   expect(await converseWithAssistant(request)).toEqual({
     action: "reply",
     reply: "Not oluşturuldu.",
@@ -204,6 +204,47 @@ it("refuses functions absent from the supplied application catalog", async () =>
   const result = await converseWithAssistant(request);
   expect(result.reply).toContain("unavailable function");
   expect(request.execute).not.toHaveBeenCalled();
+});
+
+it("preserves the configured effort for unclassified workspace work", async () => {
+  run.mockResolvedValueOnce('{"type":"reply","text":"Done."}');
+  await converseWithAssistant(
+    input({ transcript: "Vergleiche die Datenbankentwürfe und die Migrationsrisiken." }),
+  );
+  expect(run.mock.calls[0][0].modelSettings).toEqual(session.modelSettings);
+});
+
+it("ends a stalled series of identical calls with one summary and no additional handoff", async () => {
+  const request = input();
+  run.mockImplementation(async ({ prompt }) =>
+    prompt.includes("No function can be called now")
+      ? '{"type":"reply","text":"One note created."}'
+      : JSON.stringify({
+          type: "tool",
+          name: "app_tool_call",
+          args: {
+            action: "notes.create",
+            requestId: String(run.mock.calls.length),
+            input: { title: "A" },
+          },
+        }),
+  );
+  const result = await converseWithAssistant(request);
+  expect(result.reply).toBe("One note created.");
+  expect(result.requestIds).toEqual(["1"]);
+  expect(request.execute).toHaveBeenCalledOnce();
+  expect(run).toHaveBeenCalledTimes(4);
+  expect(run.mock.calls.at(-1)?.[0].prompt).toContain("AVAILABLE FUNCTIONS: []");
+});
+
+it("stops an alternating loop but lets new actions proceed after a retry", async () => {
+  const request = input();
+  const call = (id: string) => JSON.stringify({ type: "tool", name: "app_context", args: { id } });
+  for (const id of ["a", "a", "b", "a", "b"]) run.mockResolvedValueOnce(call(id));
+  run.mockResolvedValueOnce('{"type":"reply","text":"Two records checked."}');
+  await converseWithAssistant(request);
+  expect(request.execute).toHaveBeenCalledTimes(2);
+  expect(run.mock.calls.at(-1)?.[0].prompt).toContain("AVAILABLE FUNCTIONS: []");
 });
 
 it("does not repeat a mutation when the model invents a new retry ID", async () => {

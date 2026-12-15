@@ -79,6 +79,8 @@ import {
 } from "../model/voicePresence";
 import { voiceSleepRequested } from "../model/voiceWakePhrase";
 import { shouldSilentlyAcknowledgeVoice, shouldWaitForVoice } from "../model/voiceSpeechPolicy";
+import { directVoiceCommand, speakVoiceTurn } from "../model/voiceReplyPolicy";
+import { saveVoiceSettingsPatch } from "../model/voiceSettingsSave";
 import {
   classifyVoiceFailure,
   voiceDroppedToolsSeed,
@@ -444,6 +446,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   }, [props, pinned]);
   const [muted, setMuted] = useState(false);
   const [speakerMuted, setSpeakerMuted] = useState(false);
+  const silentMode = settings.replyMode === "silent";
+  const holdUpdates = settings.holdAnnouncements || silentMode;
   const [toolActivities, setToolActivities] = useState<readonly VoiceToolActivityEntry[]>([]);
   const toolActivity = useRef<VoiceToolActivity | null>(null);
   if (!toolActivity.current) toolActivity.current = new VoiceToolActivity(setToolActivities);
@@ -622,7 +626,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         )
         .then(() => {
           if (generation.current === epoch && turnRevision.current === revision)
-            reply(t("Stop requested. Assistant work is paused."));
+            reply(
+              t("Stop requested. Assistant work is paused."),
+              undefined,
+              false,
+              undefined,
+              true,
+            );
         })
         .catch((cause) => {
           if (generation.current === epoch)
@@ -915,7 +925,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         const id = ledger.start(pending.work);
         if (id) ledger.settle(id, receipt);
         const spoken = voiceJobsAcceptedSpeech(jobs);
-        if (!client.current?.speak(spoken))
+        if (loadVoiceSettings().replyMode !== "always") setMessage(spoken);
+        else if (!client.current?.speak(spoken))
           announce({ id: `review:${pending.review.id}:started`, data: spoken, speech: spoken });
       }
     } catch (cause) {
@@ -1222,7 +1233,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     status,
     phase,
     muted,
-    speakerMuted,
+    speakerMuted: speakerMuted || silentMode,
     hold: settings.holdAnnouncements === true,
     playback: playbackRef,
     pendingChoice,
@@ -1245,6 +1256,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     localLine.current?.abort();
     localLine.current = null;
   }
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Synchronize live engine output when the saved reply mode changes.
+  useEffect(() => {
+    if (silentMode) {
+      stopLocalLine();
+      if (client.current instanceof LocalVoice) client.current.silence();
+    }
+    client.current?.setOutputMuted(speakerMutedRef.current || silentMode);
+  }, [silentMode]);
   function stopSpeaking() {
     stopLocalLine();
     client.current?.silence();
@@ -1441,7 +1460,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         presence,
         muted,
         speakerMuted,
-        holdAnnouncements: settings.holdAnnouncements,
+        holdAnnouncements: holdUpdates,
         phase,
       })
     )
@@ -1564,7 +1583,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     presence,
     muted,
     speakerMuted,
-    settings.holdAnnouncements,
+    holdUpdates,
     phase,
     realtime,
     narrationDedupe,
@@ -1586,7 +1605,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         presence,
         muted,
         speakerMuted,
-        holdAnnouncements: settings.holdAnnouncements,
+        holdAnnouncements: holdUpdates,
         phase,
         playback,
       }) &&
@@ -1614,8 +1633,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         .catch(() => {});
       return true;
     },
-    // A submitted session turn already has its own "Agent turn ended" announcement.
-    skip: (entry) => entry.tool === "submit_work" || !voiceWorkVisible(entry),
+    // Never accumulate silent completions to play after a later mode change.
+    // In Always mode a submitted session has its own "Agent turn ended" announcement.
+    skip: (entry) =>
+      silentMode ||
+      !voiceWorkVisible(entry) ||
+      (settings.replyMode === "always"
+        ? entry.tool === "submit_work"
+        : entry.progress === "finished"),
   });
   const sequence = useRef(0);
   const consumedSequence = useRef(0);
@@ -2544,6 +2569,39 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       voiceError(cause, t("The voice question context could not be verified for saving.")),
     );
   }
+  // Called only after the exact speech candidate and its capture target have been admitted.
+  const consumeDirectCommand = useStableCallback((text: string) => {
+    if (pendingChoice.current || pendingJobs.current || !voiceDisclosureCurrent()) return false;
+    const command = directVoiceCommand(text);
+    if (!command) return false;
+    unansweredTurn.current = "";
+    setTranscript(text);
+    try {
+      if (command === "mini" || command === "fullscreen" || command === "window") {
+        changeCompanionView({ mode: command });
+      } else {
+        if (!saveVoiceSettingsPatch({ replyMode: command })) {
+          setError(t("Save failed"));
+        } else {
+          setMessage(
+            t("{p0} · {p1}", {
+              p0: t("Voice reply"),
+              p1:
+                command === "silent"
+                  ? t("Never")
+                  : command === "always"
+                    ? t("Always")
+                    : t("Automatic"),
+            }),
+          );
+        }
+      }
+    } catch (error) {
+      setError(voiceEngineMessage(error instanceof Error ? error.message : String(error)));
+    }
+    setPhase("listening");
+    return true;
+  });
   function interceptSpeech(text: string) {
     if (!voiceDisclosureCurrent()) return true;
     if (voiceSleepRequested(text, snapshotRef.current?.profile)) {
@@ -2578,7 +2636,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     }
     return false;
   }
-  function reply(text: string, session?: Session, append = false, played?: () => void) {
+  function reply(
+    text: string,
+    session?: Session,
+    append = false,
+    played?: () => void,
+    needsAttention = false,
+  ) {
     if (!voiceDisclosureCurrent()) return;
     const epoch = generation.current,
       turn = sequence.current,
@@ -2587,6 +2651,17 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       !append && session && currentTarget()?.id !== session.id ? `${session.title}: ${text}` : text;
     setReplyId(undefined);
     setMessage((current) => (append && current ? `${current} ${spoken}` : spoken));
+    if (
+      !speakVoiceTurn(
+        ownerSpeech.current,
+        loadVoiceSettings().replyMode,
+        needsAttention || /[?？]\s*$/u.test(text),
+      )
+    ) {
+      // Visible text counts for acknowledgement detection, never as a playback receipt.
+      lastDeliveredAssistant.current = append ? `${lastDeliveredAssistant.current} ${text}` : text;
+      return;
+    }
     const delivered = () => {
       if (
         generation.current !== epoch ||
@@ -2609,7 +2684,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   }
   useEffect(() => {
     for (const [id, job] of jobs.current) {
-      if (settings.holdAnnouncements) continue;
+      if (holdUpdates) continue;
       const session = findSession(id);
       if (!session) {
         jobs.current.delete(id);
@@ -2632,6 +2707,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         // Do not interrupt the user's newer question; results remain in their original session.
         if (phase === "listening" && !sideRequest.current) {
           jobs.current.delete(id);
+          if (settings.replyMode !== "always") continue;
           // A followed session's finish is also narrated by the Host: one of the two speaks.
           const keys = voiceTurnEndedKeys(id);
           if (narrationDedupe.hostCovers(keys)) continue;
@@ -2646,7 +2722,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         }
       }
     }
-  }, [props.sessions, target, phase]);
+  }, [props.sessions, target, phase, holdUpdates, settings.replyMode]);
   useEffect(() => {
     if (!open) return;
     const clamp = () => {
@@ -2701,6 +2777,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     sideRequest.current = controller;
     let sessionToWarm: Session | undefined;
     try {
+      // View and reply-mode changes use only local settings, never conversation history.
+      if (activeHistoryBinding.current?.current && !activeHistoryBinding.current.current()) return;
+      if (consumeDirectCommand(text)) return;
       let acceptedScope: VoiceHistoryScope | undefined;
       try {
         acceptedScope = (await turnHistory.current)?.scope;
@@ -2722,9 +2801,25 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         setError(t("Select a session and speak again."));
         return;
       }
-      sessionToWarm = session;
       setTranscript(text);
       setError("");
+      const immediate = immediateVoiceDecision(text, session);
+      if (
+        latest.current.workspace &&
+        (immediate?.action === "silence" || (immediate?.action === "stop" && binding.sessionId))
+      ) {
+        if (!voiceDisclosureCurrent() || (acceptedScope && !acceptedScope.current())) {
+          stopCapture("ready", true);
+          return;
+        }
+        if (immediate.action === "silence") client.current?.silence();
+        else if (binding.sessionId !== session.id) setError(t("Select a session and speak again."));
+        else {
+          latest.current.onStop(session.id);
+          reply(immediate.reply, session);
+        }
+        return;
+      }
       const acceptedTarget = (binding as CapturedSpeechBinding)[speechTarget];
       const historyKey = latest.current.workspace
         ? (acceptedTarget?.globalScope ?? scopeRef.current)
@@ -2847,16 +2942,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         );
       };
       if (latest.current.workspace) {
-        const immediate = immediateVoiceDecision(text, session);
-        if (immediate?.action === "silence") {
-          client.current?.silence();
-          return;
-        }
-        if (immediate?.action === "stop" && binding.sessionId) {
-          latest.current.onStop(binding.sessionId);
-          reply(immediate.reply, session);
-          return;
-        }
+        sessionToWarm = session;
         const decision = await converseWithAssistant({
           session,
           transcript: text,
@@ -2898,21 +2984,24 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         return;
       }
       let streamed = false;
-      const decision = await converseWithSession(
-        session,
-        text,
-        promptExchanges,
-        controller.signal,
-        (sentence) => {
-          // Speak from the first finished sentence; a newer utterance aborts the rest.
-          if (generation.current !== epoch || binding.sequence !== sequence.current) return;
-          reply(sentence, session, streamed, () =>
-            recordResponse({ role: "assistant", text: sentence }),
-          );
-          streamed = true;
-        },
-        ownerInstructions(),
-      );
+      if (!immediate) sessionToWarm = session;
+      const decision =
+        immediate ??
+        (await converseWithSession(
+          session,
+          text,
+          promptExchanges,
+          controller.signal,
+          (sentence) => {
+            // Speak from the first finished sentence; a newer utterance aborts the rest.
+            if (generation.current !== epoch || binding.sequence !== sequence.current) return;
+            reply(sentence, session, streamed, () =>
+              recordResponse({ role: "assistant", text: sentence }),
+            );
+            streamed = true;
+          },
+          ownerInstructions(),
+        ));
       if (
         controller.signal.aborted ||
         generation.current !== epoch ||
@@ -3022,6 +3111,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
               ? t("The chat took the work. You can keep talking.")
               : t("The request was not accepted. Check the session."),
             session,
+            false,
+            undefined,
+            !accepted,
           );
       } else {
         // A streamed reply is already shown and queued for speech.
@@ -3040,7 +3132,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         if (generation.current === epoch) setPhase("listening");
       }
       // A reply consumes the warm provider process; prepare the next one now.
-      if (sessionToWarm && generation.current === epoch) void warmVoiceReply(sessionToWarm);
+      if (sessionToWarm && generation.current === epoch && !controller.signal.aborted)
+        void warmVoiceReply(sessionToWarm, latest.current.workspace ? "workspace" : "reply");
     }
   }
   function thisController() {
@@ -3406,7 +3499,12 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
                 );
               pending.attempted = true;
             }
-            return assistantRequest(request, owner.environmentId);
+            return assistantRequest(
+              owner.voiceRouting && request.op === "jobs.create" && request.kind !== "quick"
+                ? { ...request, voiceRouting: true }
+                : request,
+              owner.environmentId,
+            );
           },
           async (accepted) => {
             const original = await capturedOwner;
@@ -3595,6 +3693,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     noticeTimer.current = setTimeout(() => {
       // A played reply or new owner speech clears lostSpeech; a newer connection owns the notice.
       if (generation.current !== epoch || !lostSpeech.current) return;
+      if (loadVoiceSettings().replyMode === "silent") {
+        lostSpeech.current = false;
+        setSpeechLostInLiveCall(true);
+        return;
+      }
       if (attempt < 2) {
         voice.speak(notice, false, { readTools: true });
         watchLostSpeechNotice(voice, notice, epoch, attempt + 1);
@@ -3630,6 +3733,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             () =>
               generation.current === epoch &&
               (started || lostSpeech.current) &&
+              !speakerMutedRef.current &&
+              loadVoiceSettings().replyMode !== "silent" &&
               !mutedRef.current &&
               voice.quiet,
           );
@@ -3765,6 +3870,24 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (value === "speaking") setMessage("");
           setPhase(value);
         },
+        replyMode: () => loadVoiceSettings().replyMode ?? "auto",
+        replyDisplayed: (responseId) => {
+          const pending = pendingReplies.get(responseId);
+          pendingReplies.delete(responseId);
+          if (
+            pending &&
+            generation.current === epoch &&
+            pending.turn === sequence.current &&
+            pending.binding === activeHistoryBinding.current &&
+            voiceDisclosureCurrent()
+          ) {
+            lastDeliveredAssistant.current = pending.text;
+            unansweredTurn.current = "";
+            lostSpeech.current = false;
+            voice.cancelNotice();
+            transcriptStore.current?.finish();
+          }
+        },
         reply: (text, append, responseId) => {
           if (generation.current === epoch && voiceDisclosureCurrent()) {
             let whole: string | undefined;
@@ -3810,7 +3933,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         replyDiscarded: (responseId) => {
           pendingReplies.delete(responseId);
         },
-        transcript: (text) => {
+        transcript: (text, asrLanguage) => {
           if (generation.current === epoch) {
             setSpeechLostInLiveCall(false);
             ownerSpeech.current = text;
@@ -3820,7 +3943,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             // The owner's words are answered next, so the request to repeat them is over.
             stopLocalLine();
             setReplyCutOff(false);
-            void spokenLanguage.current!.record(text).catch(() => {});
+            lastSpokenCode.current =
+              asrLanguage ?? acceptedVoiceLanguage(text)?.split("-")[0] ?? lastSpokenCode.current;
+            void spokenLanguage.current!.record(text, asrLanguage).catch(() => {});
             rememberTurn("user", text);
             const history = activeHistoryBinding.current,
               store = transcriptStore.current;
@@ -3838,7 +3963,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         partial: (utterance) => {
           if (!utterance || generation.current === epoch) setPartialSpeech(utterance);
         },
-        consumeOwnerTranscript: (text) => !voiceDisclosureCurrent() || consumeOwnerRule(text),
+        consumeOwnerTranscript: (text) =>
+          !voiceDisclosureCurrent() || consumeDirectCommand(text) || consumeOwnerRule(text),
         captureTurn: () => {
           const snapshot = currentSpeechTarget();
           return () => captureTurn(snapshot);
@@ -3908,7 +4034,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       },
     );
     client.current = voice;
-    voice.setOutputMuted(speakerMutedRef.current);
+    voice.setOutputMuted(speakerMutedRef.current || saved.replyMode === "silent");
     if (restoreMuted) voice.mute(true);
     let connectionScope: VoiceHistoryScope | undefined;
     const canShare = () =>
@@ -4278,13 +4404,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     globalThis.speechSynthesis?.getVoices();
     // The reply provider starts in parallel with the local models.
     const warmTarget = currentTarget() ?? latest.current.assistantSession;
-    if (warmTarget) void warmVoiceReply(warmTarget);
+    const purpose = latest.current.workspace ? "workspace" : "reply";
+    if (warmTarget) void warmVoiceReply(warmTarget, purpose);
     const voice = new LocalVoice(
       {
         start: () => {
           const session = currentTarget();
           // No-op when already warm; otherwise the provider starts while the user talks.
-          if (session) void warmVoiceReply(session);
+          if (session) void warmVoiceReply(session, purpose);
           return {
             sessionId: session?.id,
             sequence: sequence.current,
@@ -4350,7 +4477,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       },
     );
     client.current = voice;
-    voice.setOutputMuted(speakerMutedRef.current);
+    voice.setOutputMuted(speakerMutedRef.current || loadVoiceSettings().replyMode === "silent");
     try {
       await beginVoiceRuntime(voice, "local");
       if (generation.current !== epoch) return;
@@ -4368,7 +4495,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     capturePresence,
     status,
     muted,
-    speakerMuted,
+    speakerMuted: speakerMuted || silentMode,
     available: Boolean(target) || Boolean(props.workspace),
     lastAdmittedSpeechAt,
     briefingDelivering: briefingRetry.delivering,
@@ -4430,7 +4557,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       briefingAbort.current.abort();
       setPlayback(false);
     }
-    client.current?.setOutputMuted(speakerMutedRef.current);
+    client.current?.setOutputMuted(
+      speakerMutedRef.current || loadVoiceSettings().replyMode === "silent",
+    );
     setSpeakerMuted(speakerMutedRef.current);
   }
   function setCompact(value: boolean) {

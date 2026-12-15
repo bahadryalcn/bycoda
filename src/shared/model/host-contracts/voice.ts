@@ -119,7 +119,7 @@ export const VOICE_RPC_SCHEMAS = {
       lease: id,
       audio,
       language,
-      endpoint: z.boolean().optional(),
+      endpoint: z.union([z.boolean(), z.literal("detect")]).optional(),
       languageLock: z.string().min(2).max(3).optional(),
     }),
     result: JsonValueSchema,

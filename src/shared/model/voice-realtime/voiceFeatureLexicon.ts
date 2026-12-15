@@ -400,9 +400,11 @@ const hintVocabulary = new Set(
 );
 
 /** Public product vocabulary only: never include private names, drafts or history. */
-export function voiceTranscriptionHint(language: string): string {
-  const code = language.toLowerCase().split("-")[0];
-  return `Bycoda. ${hintLabels[code] ?? hintLabels.en}. ${hintSuffix}`;
+export function voiceTranscriptionHint(language?: string): string {
+  const code = language?.toLowerCase().split(/[-_]/)[0];
+  const labels =
+    code && Object.prototype.hasOwnProperty.call(hintLabels, code) ? hintLabels[code] : undefined;
+  return labels ? `Bycoda. ${labels}. ${hintSuffix}` : `Bycoda. ${hintSuffix}`;
 }
 
 /** A hint word, or its singular as recognizers reshape it ("crew" for "crews", "ekip" for "ekipler"). */
@@ -418,7 +420,7 @@ export function isVoiceTranscriptionHintEcho(text: string): boolean {
 }
 
 export const VOICE_FEATURE_CONTEXT =
-  "Interpret application feature names in the user's language and mixed-language speech. For example, Turkish ekipler/takımlar refer to Crews and görevler to Tasks. Discover the canonical capability; do not invent a feature or silently rewrite an ambiguous proper name. Ask one brief clarification when the feature or target remains ambiguous.";
+  "Interpret application feature names in the user's language and mixed-language speech. Discover the canonical capability; do not invent a feature or silently rewrite an ambiguous proper name. Ask one brief clarification when the feature or target remains ambiguous.";
 
 const actions: Record<string, string[]> = {
   list: [

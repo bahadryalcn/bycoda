@@ -60,6 +60,95 @@ afterEach(async () => {
 });
 const owner = { kind: "owner" as const, id: "owner" };
 const agent = { kind: "assistant" as const, id: "voice-session" };
+it("persists owner priority, skips a missing driver, and pins the verified helper through an action", async () => {
+  const chatState = vi.fn(async () => "closed" as const);
+  let alternate: { binaryPath: string; binarySha256: string } | undefined;
+  const cuaRun = vi.fn<DesktopRunner>();
+  const f = await setup({ platform: "win32", chatState, prepared: async () => alternate, cuaRun });
+  const config = {
+    enabled: true,
+    binaryPath: f.binary,
+    binarySha256: f.digest,
+    driver: "agent-desktop",
+    allowPhysicalInput: true,
+    allowedApps: ["Notepad"],
+  };
+  const configure = (providerOrder: string[]) =>
+    f.request({ op: "configure", expectedVersion: 0, configuration: { ...config, providerOrder } });
+  await expect(configure(["chatgpt", "chatgpt", "agent-desktop"])).rejects.toThrow("exactly once");
+  const order = ["chatgpt", "cua-driver", "agent-desktop"];
+  await configure(order);
+  await f.restart();
+  const status = await f.request({ op: "status" });
+  expect(status.configuration?.providerOrder).toEqual(order);
+  expect(status.status?.capabilities?.providers).toEqual({
+    chatgpt: "closed",
+    "cua-driver": false,
+    "agent-desktop": true,
+  });
+  const snapshot = await f.snapshot();
+  alternate = { binaryPath: f.binary, binarySha256: f.digest };
+  const result = await f.request(
+    {
+      op: "act",
+      requestId: "once",
+      snapshotId: snapshot.snapshotId,
+      ref: "@s1:e1",
+      action: "click",
+    },
+    agent,
+  );
+  expect(result.operation?.ok).toBe(true);
+  expect(cuaRun).not.toHaveBeenCalled();
+  expect((await f.request({ op: "status" })).status?.capabilities?.driver).toBe("cua-driver");
+  expect(
+    (await f.request({ op: "status" }, agent)).status?.capabilities?.providers,
+  ).toBeUndefined();
+  await expect(configure(order)).rejects.toThrow("changed");
+});
+it.each(["darwin", "linux"] as const)(
+  "uses only the native helper for desktop actions on %s",
+  async (platform) => {
+    const chatState = vi.fn(async () => "running" as const);
+    const prepared = vi.fn(async () => undefined);
+    const cuaRun = vi.fn<DesktopRunner>();
+    const f = await setup({ platform, chatState, prepared, cuaRun });
+    await f.configure();
+    const status = (await f.request({ op: "status" })).status!;
+    expect(status.capabilities?.providers).toEqual({ "agent-desktop": true });
+    const snapshot = await f.snapshot();
+    const action = await f.request(
+      {
+        op: "act",
+        requestId: "one",
+        snapshotId: snapshot.snapshotId,
+        ref: "@s1:e1",
+        action: "click",
+      },
+      agent,
+    );
+    expect(action.operation?.ok).toBe(true);
+    expect(f.calls.some((args) => args.includes("click"))).toBe(true);
+    await expect(
+      f.request({
+        op: "configure",
+        expectedVersion: 1,
+        configuration: {
+          enabled: true,
+          binaryPath: f.binary,
+          binarySha256: f.digest,
+          driver: "cua-driver",
+          allowedApps: [],
+          allowPhysicalInput: false,
+        },
+      }),
+    ).rejects.toThrow("Windows");
+    expect(chatState).not.toHaveBeenCalled();
+    expect(prepared).not.toHaveBeenCalledWith("cua-driver");
+    expect(cuaRun).not.toHaveBeenCalled();
+  },
+);
+
 it("reads finite owner indicator state without hashing or executing a configured helper", async () => {
   const f = await setup();
   await f.configure();
@@ -911,6 +1000,7 @@ it("blocks unknown/locked presence and rejects changed executable bytes", async 
   await f.configure();
   await expect(f.snapshot()).rejects.toThrow("unknown");
   expect(f.calls).toHaveLength(0);
+  expect((await f.request({ op: "status" })).status?.capabilities?.ready).toBe(false);
   const changed = await setup();
   await changed.configure();
   writeFileSync(changed.binary, "replaced bytes");
@@ -1221,7 +1311,7 @@ it("keeps Host presence headless and treats unsupported, failed and malformed re
     read: async () => '{"locked":false,"supported":true,"idleMs":20}',
   });
   expect(read).toEqual({ locked: false, supported: true, idleMs: 20 });
-  expect(await readDesktopPresence({ platform: "linux" })).toEqual({
+  expect(await readDesktopPresence({ platform: "freebsd" })).toEqual({
     locked: true,
     supported: false,
   });

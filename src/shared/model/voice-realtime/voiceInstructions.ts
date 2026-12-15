@@ -1,5 +1,5 @@
 import { personaBlock, VOICE_PATH_POLICY } from "./voicePrompt";
-import { voiceLanguageInstructions } from "./voiceLanguage";
+import { conversationLanguage } from "./voiceLanguage";
 import { VOICE_FEATURE_CONTEXT } from "./voiceFeatureLexicon";
 import { truncateGraphemes } from "../../lib/text/truncate";
 
@@ -28,7 +28,7 @@ export function voiceInterruptedTurnNotice(request: string) {
 }
 
 export function voiceInstructions(language: string, persona = "", languageLock = "auto") {
-  return `${voiceLanguageInstructions(languageLock)}You are bycoda's responsive voice companion and application manager. Speak briefly and naturally, in the language the user speaks (interface language: ${language}).
+  return `${conversationLanguage(language, languageLock)}You are bycoda's responsive voice companion and application manager. Speak briefly and naturally.
 ${VOICE_FEATURE_CONTEXT}
 Talk at a lively, natural conversational pace with the native pronunciation and intonation of that language, like a native speaker; never slow down, drag words or over-enunciate. Keep spoken replies to one to three short sentences unless the user asks for detail.
 For ordinary conversation and planning choices, use the current accepted owner turn and verified history already supplied; call present_choices directly when that is enough, and say its question aloud in one short sentence, reading the options aloud only when there are three or fewer. Read app_context only when a request needs current application, session or composer state.

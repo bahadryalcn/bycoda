@@ -136,12 +136,15 @@ export function assistantExecutionPorts(
     if (job.kind === "quick")
       throw new AssistantJobScopeError("Global quick jobs cannot launch or recover an epic.");
     const ids = assistantJobProjectIds(job),
-      known = new Set((await store.projects()).map((project) => project.id));
+      known = new Map((await store.projects()).map((project) => [project.id, project.cwd]));
     if (ids.length > 20 || ids.some((id) => !known.has(id)))
       throw new AssistantJobScopeError(
         "The assistant job requires current Host projects within its saved scope.",
       );
-    return ids;
+    return {
+      projectIds: ids,
+      work: { id: job.id, request: job.request, cwds: ids.map((id) => known.get(id)!) },
+    };
   };
   const savedEpic = async (
     id: string,
@@ -303,7 +306,7 @@ export function assistantExecutionPorts(
       try {
         if (!profile.execution)
           throw new Error("Choose an execution provider and model before starting jobs.");
-        const projectIds = await knownJobProjects(job);
+        const { projectIds, work } = await knownJobProjects(job);
         if (!assistantProjectMutationAllowed(profile, projectIds))
           throw new Error("Assistant permission does not allow work in these projects.");
         const id = `assistant-${job.id}`;
@@ -314,14 +317,18 @@ export function assistantExecutionPorts(
         }
         // Routing picks worker and planner by their role bindings and remaining limits;
         // without one the profile's own role fields apply exactly as before.
-        const worker = await chooseAssistantExecution(models, "worker", profile);
-        let planner = null;
-        try {
-          planner = await chooseAssistantExecution(models, "planning", profile);
-        } catch (error) {
-          // No planning row means no separate planner; limits still hold the job.
+        // Finish both preflights before admission or retry. Worker holds still take precedence.
+        const [workerResult, plannerResult] = await Promise.allSettled([
+          chooseAssistantExecution(models, "worker", profile, undefined, work),
+          chooseAssistantExecution(models, "planning", profile, undefined, work),
+        ]);
+        if (workerResult.status === "rejected") throw workerResult.reason;
+        if (plannerResult.status === "rejected") {
+          const error = plannerResult.reason;
           if (!(error instanceof AssistantModelsHeldError && error.held === "noRow")) throw error;
         }
+        const worker = workerResult.value;
+        const planner = plannerResult.status === "fulfilled" ? plannerResult.value : null;
         const execution = worker?.execution ?? profile.execution;
         const planning =
           planner?.execution ??
@@ -412,8 +419,8 @@ export function assistantExecutionPorts(
     epicStatus: async (id, profile, knownSessionIds, job) => {
       let epic = (await epics.list()).find((value) => value.id === id);
       if (!epic) throw new AssistantEpicMissingError(id);
+      const work = job ? (await knownJobProjects(job)).work : undefined;
       if (job) {
-        await knownJobProjects(job);
         assertAssistantEpicProjects(job, epic);
       } else if (profile) throw new Error("Epic admission requires its exact saved assistant job.");
       const children = (await tasks.list(undefined, false)).filter((task) =>
@@ -430,7 +437,7 @@ export function assistantExecutionPorts(
       // Work that has not started follows the owner's pool order past a limited model;
       // started work keeps its model and resumes on it when the limit resets.
       if (profile && !["done", "cancelled"].includes(epic.status))
-        await repointUnstartedEpicTasks({ tasks, selector: models, profile, children }).catch(
+        await repointUnstartedEpicTasks({ tasks, selector: models, profile, children, work }).catch(
           (error) => console.error("Could not re-point unstarted epic tasks:", String(error)),
         );
       // Admission uses the policy saved on the canonical epic. Status reads

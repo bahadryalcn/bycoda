@@ -3,6 +3,7 @@ import { Button } from "../../shared/ui/Button";
 import { useLocale, useLocaleDirection, useT } from "../../shared/i18n";
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import {
+  AppWindow,
   Archive,
   ArrowLeft,
   ArrowRight,
@@ -48,6 +49,7 @@ import {
 
 export const SETTINGS_SECTION_ICONS: Record<SettingsSectionId, IconComponent> = {
   tools: Wrench,
+  computerUse: AppWindow,
   browser: MonitorSmartphone,
   devices: Smartphone,
   logs: ListBullet,
@@ -102,6 +104,7 @@ export function SettingsNav({ section: requestedSection, onSelect, onClose }: Pr
   const sections = groups.flatMap((group) => group.sections);
   // The account row sits outside the list; keep one list row tabbable while it is active.
   const stop = sections.some((item) => item.id === section) ? section : sections[0]?.id;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Scroll the selected navigation row into view after a settings shortcut changes the section.
   useEffect(() => {
     rows.current.get(section)?.scrollIntoView?.({ block: "nearest" });
   }, [section]);

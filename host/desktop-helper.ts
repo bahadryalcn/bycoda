@@ -57,6 +57,10 @@ export class HostDesktopHelper {
       "cua-driver": new HelperSlot({ outsideScope: ports.outsideScope, ...cuaPorts, ...cua }),
     };
   }
+  /** Read-only lookup for routing. Never prepares or starts a helper. */
+  async prepared(driver: DesktopDriver) {
+    return this.slots[driver].identity();
+  }
   async request(raw: unknown, authorized: () => Promise<boolean>): Promise<DesktopHelperResponse> {
     const request = DesktopHelperRequestSchema.parse(raw);
     return this.slots[request.driver ?? "agent-desktop"].request(request, authorized);
@@ -80,6 +84,11 @@ class HelperSlot {
       stage: "ready",
       helper: { binaryPath, binarySha256, sourceRef, protocol, version, manifestPath },
     };
+  }
+  async identity() {
+    if (this.closing || this.work) return undefined;
+    await this.refresh();
+    return this.state.phase === "ready" ? this.state.helper : undefined;
   }
   private async refresh() {
     const prepared = await (this.ports.read ?? readAgentDesktop)();

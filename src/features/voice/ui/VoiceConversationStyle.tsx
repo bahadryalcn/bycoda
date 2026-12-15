@@ -55,6 +55,26 @@ export function VoiceConversationStyle({
       }
     >
       <Row
+        id="voice-reply-mode"
+        label={t("Voice reply")}
+        modified={(settings.replyMode ?? "auto") !== "auto"}
+        onReset={() => change({ replyMode: "auto" })}
+      >
+        <Select
+          hideLabel
+          label={t("Voice reply")}
+          value={settings.replyMode ?? "auto"}
+          options={[
+            { value: "auto", label: t("Automatic") },
+            { value: "silent", label: t("Never") },
+            { value: "always", label: t("Always") },
+          ]}
+          onChange={(value) =>
+            change({ replyMode: value === "silent" || value === "always" ? value : "auto" })
+          }
+        />
+      </Row>
+      <Row
         id="voice-turn-silence"
         label={t("Wait before replying")}
         modified={manual || pause !== DEFAULT_TURN_END_SILENCE}

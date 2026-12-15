@@ -1,4 +1,6 @@
 {
+  "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "ChatGPT usa Cua Driver para hacer clic, usar atajos y escribir en las aplicaciones permitidas.",
+  "The voice assistant and sessions use the same priority order.": "El asistente de voz y las sesiones usan el mismo orden de prioridad.",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "Teléfonos y equipos con acceso a {p0}. Los dispositivos revocados deben vincularse otra vez.",
   "Manage devices": "Administrar dispositivos",
   "This desktop cannot manage devices on {p0}.": "Este equipo no puede administrar dispositivos en {p0}.",

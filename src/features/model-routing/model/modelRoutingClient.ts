@@ -86,7 +86,13 @@ export function useModelRoutingStatus(machineId: string | undefined, supported: 
 /** Asks the Host which model a role (or one item's choice) would run on right now. */
 export async function resolveModelRouting(
   machineId: string,
-  input: { role: ModelRoutingRole; choice?: ModelRoutingItemChoice; fixed?: ModelRoutingTarget },
+  input: {
+    role: ModelRoutingRole;
+    choice?: ModelRoutingItemChoice;
+    fixed?: ModelRoutingTarget;
+    cwd?: string;
+    voicePriority?: import("../../../shared/model/voiceRouting").VoicePriority;
+  },
 ): Promise<ModelRoutingResolution> {
   return ModelRoutingResolveResultSchema.parse(
     await remoteRequest(machineId, "modelRouting.resolve", input),

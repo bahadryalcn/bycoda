@@ -1,4 +1,6 @@
 {
+  "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "ChatGPT は Cua Driver を使い、許可されたアプリでクリック、ショートカット操作、文字入力を行います。",
+  "The voice assistant and sessions use the same priority order.": "音声アシスタントとセッションは同じ優先順位を使用します。",
   "YouTube titles cannot contain < or > characters.": "YouTube のタイトルに < や > の文字は使用できません。",
   "YouTube descriptions cannot contain < or > characters.": "YouTube の説明に < や > の文字は使用できません。",
   "YouTube descriptions can be at most {p0} bytes.": "YouTube の説明は最大 {p0} バイトまでです。",

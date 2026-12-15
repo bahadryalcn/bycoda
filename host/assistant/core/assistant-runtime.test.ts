@@ -491,6 +491,27 @@ it("creates the epic from the selected pool row with its provider account and pl
     },
   });
 });
+it("starts both model selections together and waits for planner quota before creating work", async () => {
+  const f = fixture();
+  let planningStarted = false;
+  let overlapped = false;
+  const models = async (role: string) => {
+    if (role === "planning") {
+      planningStarted = true;
+      return { held: "limits" as const, nextResetAt: 8000 };
+    }
+    await Promise.resolve();
+    overlapped = planningStarted;
+    return poolChoice("claude:worker");
+  };
+  const ports = assistantExecutionPorts(f.store, f.epics, f.tasks, undefined, undefined, models);
+  await expect(ports.createEpic!({ job: poolJob, profile: poolProfile })).rejects.toMatchObject({
+    held: "limits",
+    nextResetAt: 8000,
+  });
+  expect(f.create).not.toHaveBeenCalled();
+  expect(overlapped).toBe(true);
+});
 it("creates no separate planner when the pool has no planning row", async () => {
   const f = fixture();
   const models = vi.fn(async (role: string) =>

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { HostStore } from "../store";
 import { HostDesktopControl } from "./desktop-control-host";
+import { matchesAppAccess } from "./chatgpt-input";
 import type { CuaDriverClient, CuaToolResult } from "./cua-driver-client";
 import { createCuaDriverRunner, cuaActionEnvelope, cuaKeys, cuaTree } from "./cua-driver-runner";
 
@@ -90,6 +91,7 @@ const run = (client: ReturnType<typeof fakeClient>, args: string[]) =>
   runnerOf(client)("C:\\cua-driver.exe", ["--session", "ns", ...args], {
     signal: new AbortController().signal,
     timeoutMs: 5000,
+    useChatGpt: true,
     maxBuffer: 1024 * 1024,
     env: {},
   }).then((result) => ({ ...result, envelope: JSON.parse(result.stdout) }));
@@ -189,6 +191,189 @@ it("refuses unmapped actions without dispatching anything", async () => {
   });
 });
 
+it("binds Computer Use access to the exact editor, ephemeral thread and empty form", () => {
+  const params = {
+    threadId: "thread",
+    serverName: "cua_repl",
+    environmentId: "local",
+    mode: "form",
+    requestedSchema: { type: "object", properties: {} },
+    _meta: {
+      codex_approval_kind: "mcp_tool_call",
+      connector_id: "computer-use",
+      tool_params: { app: "winword.exe" },
+    },
+  };
+  const accepts = (overrides: Record<string, unknown>) =>
+    matchesAppAccess({ ...params, ...overrides }, "thread", "winword.exe");
+  expect(accepts({})).toBe(true);
+  for (const override of [
+    { threadId: "other" },
+    { serverName: "other" },
+    { environmentId: "remote" },
+    { mode: "url" },
+    { requestedSchema: { type: "object", properties: { secret: { type: "string" } } } },
+    { _meta: { ...params._meta, connector_id: "other" } },
+    { _meta: { ...params._meta, tool_params: { app: "other.exe" } } },
+    { _meta: { ...params._meta, tool_params: { app: "winword.exe", persist: true } } },
+  ])
+    expect(accepts(override)).toBe(false);
+});
+
+it("offers window input even when a document has no accessible controls", async () => {
+  const client = fakeClient({
+    get_window_state: () => ({ structuredContent: { snapshot_id: "s0000000a", elements: [] } }),
+  });
+  const { envelope } = await run(client, ["snapshot", "--app", "notepad"]);
+  const ref = envelope.data.tree.ref_id;
+  expect(ref).toBe("@c1-s0000000a:window");
+  const press = [
+    "--headed",
+    "press",
+    "--app",
+    "notepad",
+    "--window-id",
+    "42",
+    "--expected-pid=7",
+    "--observed-ref=" + ref,
+    "--",
+    "Ctrl+V",
+  ];
+  expect((await run(client, press)).envelope.ok).toBe(true);
+  expect(client.calls.at(-1)).toMatchObject({
+    name: "hotkey",
+    args: { pid: 7, window_id: 42, keys: ["ctrl", "v"], delivery_mode: "foreground" },
+  });
+  client.generation++;
+  expect((await run(client, press)).envelope.error.code).toBe("stale_element_token");
+});
+
+it("routes approved Word body input through open ChatGPT and never replays uncertain input", async () => {
+  let open = true;
+  const word = { ...notepad, app_name: "WINWORD.EXE", title: "Document1 - Word" };
+  const client = fakeClient({
+    list_windows: () => ({
+      structuredContent: {
+        windows: open ? [word, { ...notepad, app_name: "ChatGPT.exe", window_id: 66 }] : [word],
+      },
+    }),
+  });
+  const sent: string[] = [];
+  runners.set(
+    client,
+    createCuaDriverRunner(client as unknown as CuaDriverClient, "win32", async (input) => {
+      await input.check();
+      sent.push(input.text);
+      return "unknown";
+    }),
+  );
+  const snapshot = async () =>
+    (await run(client, ["snapshot", "--app", "winword"])).envelope.data.tree;
+  const doc = (await snapshot()).children.find((n: { role: string }) => n.role === "action");
+  expect(doc?.ref_id).toBe("@c1-s0000000a:chatgpt-document");
+  expect(client.calls.filter((call) => call.name === "list_windows")).toHaveLength(1);
+  const args = ["type", "--", doc.ref_id, "örnek metin"];
+  expect((await run(client, args)).envelope.error.code).toBe("foreground_required");
+  expect((await run(client, ["--headed", ...args])).envelope.error.disposition.retry).toBe(
+    "unsafe",
+  );
+  open = false;
+  expect((await run(client, ["--headed", ...args])).envelope.error.code).toBe(
+    "chatgpt_unavailable",
+  );
+  expect((await snapshot()).children.some((n: { role: string }) => n.role === "action")).toBe(
+    false,
+  );
+  expect(sent).toEqual(["örnek metin"]);
+  expect(client.calls.some((c) => c.name === "type_text")).toBe(false);
+});
+
+it("uses a bound ChatGPT window for arbitrary apps without changing focus to a document", async () => {
+  const app = { ...notepad, app_name: "Sample Studio.exe", title: "Canvas" };
+  const windows = [app, { ...notepad, app_name: "ChatGPT.exe", window_id: 51 }];
+  const client = fakeClient({
+    list_windows: () => ({ structuredContent: { windows } }),
+    verify_state: () => ({
+      structuredContent: {
+        status: "satisfied",
+        predicates: [{ observed_json: '{"element_index":2}' }],
+      },
+    }),
+  });
+  const inputs: unknown[] = [];
+  runners.set(
+    client,
+    createCuaDriverRunner(client as unknown as CuaDriverClient, "win32", async (input) => {
+      await input.check();
+      inputs.push([input.executable, input.action, input.text]);
+      return "sent";
+    }),
+  );
+  const { tree } = (await run(client, ["snapshot", "--app", "Sample Studio"])).envelope.data;
+  const ref = tree.ref_id;
+  const press = [
+    "--headed",
+    "press",
+    "--app=Sample Studio",
+    "--window-id=42",
+    "--expected-pid=7",
+    "--observed-ref=" + ref,
+    "--",
+    "Ctrl+Shift+S",
+  ];
+  expect((await run(client, press)).envelope.ok).toBe(true);
+  expect((await run(client, ["--headed", "type", "--", ref, "draft"])).envelope.ok).toBe(true);
+  expect((await run(client, ["--headed", "click", "--", "@c1-s0000000a:2"])).envelope.ok).toBe(
+    true,
+  );
+  expect(inputs).toEqual([
+    ["sample studio.exe", "press", "Control_L+Shift_L+s"],
+    ["sample studio.exe", "type", "draft"],
+    ["sample studio.exe", "click", "Save as"],
+  ]);
+  expect((await run(client, ["type", "--", ref, "x"])).envelope.error.code).toBe(
+    "foreground_required",
+  );
+  expect((await run(client, [...press.slice(0, -1), "Cmd+L"])).envelope.error.code).toBe(
+    "invalid_key",
+  );
+  app.title = "Changed";
+  expect((await run(client, press)).envelope.error.code).toBe("target_changed");
+  expect(inputs).toHaveLength(3);
+});
+
+it("does not retry denied or uncertain keys through another provider", async () => {
+  const client = fakeClient({
+    list_windows: () => ({
+      structuredContent: {
+        windows: [notepad, { ...notepad, app_name: "ChatGPT.exe", window_id: 51 }],
+      },
+    }),
+  });
+  let outcome: "unknown" | "chatgpt_permission_denied" | "chatgpt_unavailable" = "unknown";
+  runners.set(
+    client,
+    createCuaDriverRunner(client as unknown as CuaDriverClient, "win32", async () => outcome),
+  );
+  const ref = (await run(client, ["snapshot", "--app=notepad"])).envelope.data.tree.ref_id;
+  const press = [
+    "--headed",
+    "press",
+    "--app=notepad",
+    "--window-id=42",
+    "--observed-ref=" + ref,
+    "--",
+    "Enter",
+  ];
+  expect((await run(client, press)).envelope.error.disposition.retry).toBe("unsafe");
+  outcome = "chatgpt_permission_denied";
+  expect((await run(client, press)).envelope.error.code).toBe(outcome);
+  expect(client.calls.filter((c) => c.name === "press_key")).toHaveLength(0);
+  outcome = "chatgpt_unavailable";
+  expect((await run(client, press)).envelope.ok).toBe(true);
+  expect(client.calls.filter((c) => c.name === "press_key")).toHaveLength(1);
+});
+
 it("sends key chords to the exact window", async () => {
   const client = fakeClient();
   await run(client, [
@@ -260,6 +445,79 @@ it("maps refused and failed driver results to safe and uncertain dispositions", 
     disposition: { delivery: "delivery_uncertain", retry: "unsafe" },
   });
   expect(cuaTree([], "c1-s1", "Empty")).toEqual({ role: "window", name: "Empty", children: [] });
+});
+
+it("keeps non-editor app input bound to an approved Host snapshot and deduplicates the effect", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bycoda-window-input-"));
+  const binary = join(dir, "driver.exe");
+  writeFileSync(binary, "fixture");
+  const store = new HostStore(join(dir, "host.db"));
+  const client = fakeClient({
+    list_windows: () => ({
+      structuredContent: {
+        windows: [
+          { ...notepad, app_name: "Design Studio.exe", title: "Sketch" },
+          { ...notepad, app_name: "ChatGPT.exe", window_id: 77 },
+        ],
+      },
+    }),
+  });
+  const sent: string[] = [];
+  const control = new HostDesktopControl(store, {
+    presence: async () => ({ supported: true, locked: false }),
+    prepared: async () => undefined,
+    chatState: async () => "running",
+    cuaRun: createCuaDriverRunner(client as unknown as CuaDriverClient, "win32", async (input) => {
+      await input.check();
+      sent.push(input.executable, input.text);
+      return "sent";
+    }),
+    platform: "win32",
+  });
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  cleanups.push(() => store.close());
+  cleanups.push(() => control.close());
+  await control.ready;
+  await control.request(
+    {
+      op: "configure",
+      expectedVersion: 0,
+      configuration: {
+        enabled: true,
+        driver: "cua-driver",
+        binaryPath: binary,
+        binarySha256: createHash("sha256").update("fixture").digest("hex"),
+        allowedApps: ["Design Studio"],
+        allowPhysicalInput: true,
+      },
+    },
+    { kind: "owner", id: "owner" },
+  );
+  const voice = { kind: "assistant" as const, id: "voice" };
+  const { snapshot } = await control.request({ op: "snapshot", app: "Design Studio" }, voice);
+  expect(snapshot?.treeJson).toContain("type at current focus");
+  const input = {
+    op: "act",
+    action: "type",
+    headed: true,
+    requestId: "input",
+    snapshotId: snapshot!.snapshotId,
+    ref: "@" + snapshot!.snapshotId + ":window",
+    text: "Sketch 2",
+  };
+  const denied = await control.request({ ...input, requestId: "denied" }, voice);
+  expect(denied.operation?.errorCode).toBe("physical_input_not_granted");
+  expect(sent).toHaveLength(0);
+  for (let n = 0; n < 2; n++) {
+    const result = await control.request(
+      input,
+      voice,
+      () => true,
+      () => true,
+    );
+    expect(result.operation?.ok).toBe(true);
+  }
+  expect(sent).toEqual(["design studio.exe", "Sketch 2"]);
 });
 
 it("routes HostDesktopControl through cua-driver when the owner selects it", async () => {

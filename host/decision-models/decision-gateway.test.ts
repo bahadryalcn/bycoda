@@ -382,6 +382,25 @@ describe("decide: personal data, keys and retries", () => {
     expect(result.answers.answer).toMatchObject({ value: "Onboarding" });
   });
 
+  it("keeps a local-only voice decision on loopback even after runtime discovery or failure", async () => {
+    const api: DecisionSource = { ...localClef, kind: "api", id: "api", endpoint: REMOTE };
+    for (const endpoint of [LOCAL, REMOTE]) {
+      const { gateway, fetcher } = build(
+        config([api, { ...localClef, endpoint: undefined }], { localOnlyPersonalData: false }),
+        {
+          resolveEndpoint: async () => endpoint,
+          fetchImpl: () => jsonResponse({ answers: {} }),
+        },
+      );
+      const result = await gateway.decide(
+        request({ taskType: "generic", personalData: true, localOnly: true }),
+      );
+      expect(result.answers.screen).toEqual({ error: "unavailable" });
+      expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(
+        endpoint === LOCAL ? [LOCAL] : [],
+      );
+    }
+  });
   it("returns unavailable for personal data when only remote sources are routed", async () => {
     const api: DecisionSource = {
       id: "api",

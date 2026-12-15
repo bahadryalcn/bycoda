@@ -88,6 +88,23 @@ it("persists pool effort and resolves it against the chosen model's supported se
       target: { modelSettings: { reasoningEffort: "low", fast: "on" } },
     });
 });
+it("reuses the run-start catalog for pool effort and eligibility across voice jobs", async () => {
+  const next = draft();
+  next.pools = [{ id: "speed", name: "Speed", entryIds: ["a"], effort: "low" }];
+  next.roles["voice.reply"] = { kind: "pool", poolId: "speed" };
+  await setup().service.save(0, next);
+  const catalog = vi.fn(async () => ({ models: { codex: [{ id: "x" }] } }));
+  const service = createHostModelRoutingService({
+    store,
+    catalog,
+    command: vi.fn().mockRejectedValue(new Error("offline")),
+    readLimits: vi.fn().mockResolvedValue({ providers: [], sampledAt: Date.now() }),
+  });
+  for (let i = 0; i < 2; i++)
+    await expect(service.resolve({ role: "voice.reply" })).resolves.toMatchObject({ ok: true });
+  expect(catalog).toHaveBeenCalledOnce();
+});
+
 function setup() {
   const signals = vi.fn(async () => ({
     available: () => true,

@@ -1,4 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isRemoteProjectPath } from "../../../shared/lib/paths";
+import { VOICE_ROUTING_CAPABILITY, type VoicePriority } from "../../../shared/model/voiceRouting";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import { remoteRequest } from "../../connections/public/connections";
@@ -14,7 +16,10 @@ import {
 import type { Session } from "../../sessions/public/session";
 
 /** Resolve once per spoken turn. Discovery failure keeps the focused model; quota holds do not. */
-export async function voiceReplyModel(session: Session): Promise<ModelRoutingTarget> {
+export async function voiceReplyModel(
+  session: Session,
+  priority?: VoicePriority,
+): Promise<ModelRoutingTarget> {
   const fallback: ModelRoutingTarget = {
     harness: session.harness,
     model: session.model,
@@ -34,7 +39,15 @@ export async function voiceReplyModel(session: Session): Promise<ModelRoutingTar
       {},
     );
     if (!host.capabilities?.includes(HOST_MODEL_ROUTING)) return fallback;
-    resolution = await resolveModelRouting(local.id, { role: "voice.reply" });
+    resolution = await resolveModelRouting(local.id, {
+      role: "voice.reply",
+      ...(host.capabilities.includes(VOICE_ROUTING_CAPABILITY)
+        ? {
+            ...(session.cwd && !isRemoteProjectPath(session.cwd) ? { cwd: session.cwd } : {}),
+            ...(priority ? { voicePriority: priority } : {}),
+          }
+        : {}),
+    });
   } catch {
     return fallback;
   }

@@ -6,6 +6,7 @@ import captureUrl from "./voiceCapture.js?url&no-inline";
 import type { RealtimeProvider, RealtimeSecret } from "./realtimeVoiceClient";
 import type { TranscriptUtterance } from "./liveTranscript";
 import { LocalPreview } from "./localPreview";
+import { speakVoiceTurn, type VoiceReplyMode } from "./voiceReplyPolicy";
 import type { VoiceRuntimeConfig } from "./localVoiceClient";
 import {
   VoiceVad,
@@ -204,9 +205,12 @@ type Callbacks = {
   /** Assistant speech as text; `append` continues the current reply. */
   reply: (text: string, append: boolean, responseId: string) => void;
   replyPlayed?: (responseId: string) => void;
+  /** Displayed text must not generate a playback receipt. */
+  replyDisplayed?: (responseId: string) => void;
+  replyMode?: () => VoiceReplyMode;
   replyDiscarded?: (responseId: string) => void;
   /** The user's words, when the provider transcribes them. */
-  transcript?: (text: string) => void;
+  transcript?: (text: string, asrLanguage?: string) => void;
   /** Words of the pending turn so far, for display only; undefined once they are settled. */
   partial?: (utterance: TranscriptUtterance | undefined) => void;
   /** A pending card may consume speech without authorizing a new model turn. */
@@ -389,12 +393,15 @@ export class RealtimeVoice {
     timer: ReturnType<typeof setTimeout>;
   };
   private pendingTurn = false;
+  private quietTurn = false;
+  private textResponses = new Set<string>();
   /** Since when the socket has kept a large unsent backlog. */
   private congestedSince?: number;
   /** Backlog size at the last check; a smaller value means the upload advanced. */
   private congestedBytes = 0;
   private expectedResponse?: {
     tools: boolean;
+    textOnly?: boolean;
     cancelled?: boolean;
     cancelOnCreated?: boolean;
     /** A recovery notice: its tools may only read. */
@@ -528,10 +535,38 @@ export class RealtimeVoice {
     )
       return false;
     this.conversation = options;
-    this.vad?.setEndSilence(options.turnEndSilence ?? REALTIME_END_SILENCE);
+    this.configureEndpoint();
     this.vad?.setManualTurnEnd(this.pushToTalkActive || options.manualTurnEnd === true);
     return true;
   }
+  private configureEndpoint() {
+    const { turnEndSilence, manualTurnEnd, experimentalSemanticVad } = this.conversation;
+    const smart =
+      this.preview?.canDetect &&
+      turnEndSilence === undefined &&
+      !manualTurnEnd &&
+      !experimentalSemanticVad;
+    this.vad?.setEndSilence(
+      turnEndSilence ?? REALTIME_END_SILENCE,
+      smart ? (audio, id) => this.checkPause(audio, id) : undefined,
+    );
+  }
+
+  private checkPause(audio: Int16Array, id: number) {
+    const vad = this.vad;
+    if (!vad || !this.input || !this.preview || !this.localWordsAllowed() || this.heldTurn) return;
+    // The detector only controls timing. Provider transcription still gates every action.
+    void this.preview.detect(this.input.sampleRate, audio).then(
+      (finished) => {
+        if (finished && this.vad === vad && this.localWordsAllowed() && vad.commit(id)) {
+          this.speaking = false;
+          this.queueCandidate(audio);
+        }
+      },
+      () => {},
+    );
+  }
+
   finishTurn() {
     if (!this.closed && !this.muted && !this.capturePaused) this.vad?.flush();
   }
@@ -762,11 +797,19 @@ export class RealtimeVoice {
           !this.closed &&
           this.conversation.localPreview &&
           !this.conversation.experimentalSemanticVad
-        )
+        ) {
+          const config = this.conversation.localPreview;
+          // A separate dictation language must not force a cloud call's live captions.
+          const lock = voiceLanguageCode(this.languageLock);
           this.preview = new LocalPreview(
-            this.conversation.localPreview,
-            voiceLanguageCode(this.languageLock),
+            config.dictationLanguage && config.dictationLanguage !== lock
+              ? { ...config, dictationLanguage: "auto" }
+              : config,
+            lock,
+            () => this.configureEndpoint(),
+            lock,
           );
+        }
         this.source.connect(this.capture);
         this.capture.connect(this.input.destination);
         this.capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
@@ -1104,6 +1147,7 @@ export class RealtimeVoice {
         if (!this.expectedResponse.cancelled) this.settleAwaitingTurns();
         this.responseTools.set(id, this.expectedResponse.tools && !this.expectedResponse.cancelled);
         if (this.expectedResponse.readOnly) this.readOnlyResponses.add(id);
+        if (this.expectedResponse.textOnly) this.textResponses.add(id);
         if (this.expectedResponse.cancelled) this.suppressed.add(id);
         if (this.expectedResponse.cancelOnCreated) this.cancelResponse(id);
         this.expectedResponse = undefined;
@@ -1204,12 +1248,23 @@ export class RealtimeVoice {
       case "conversation.item.input_audio_transcription.failed":
         this.acceptTranscript({ ...event, transcript: "" });
         break;
+      case "response.output_text.delta":
+      case "response.text.delta":
+        if (!this.textResponses.has(String(event.response_id))) break;
+        if (typeof event.delta === "string" && this.allowedResponse(event.response_id)) {
+          this.callbacks.reply(event.delta, this.replyStarted, String(event.response_id));
+          this.replyStarted = true;
+        }
+        break;
       case "response.output_audio_transcript.delta":
       case "response.audio_transcript.delta":
         if (event.response_id === this.narration?.responseId) break;
         if (typeof event.delta === "string" && this.allowedResponse(event.response_id)) {
           this.callbacks.reply(event.delta, this.replyStarted, String(event.response_id));
-          if (!this.replyPlayback.has(String(event.response_id)))
+          if (
+            !this.textResponses.has(String(event.response_id)) &&
+            !this.replyPlayback.has(String(event.response_id))
+          )
             this.replyPlayback.set(String(event.response_id), {
               pending: 0,
               done: false,
@@ -1220,7 +1275,11 @@ export class RealtimeVoice {
         break;
       case "response.output_audio.delta":
       case "response.audio.delta":
-        if (typeof event.delta === "string" && this.allowedResponse(event.response_id))
+        if (
+          typeof event.delta === "string" &&
+          this.allowedResponse(event.response_id) &&
+          !this.textResponses.has(String(event.response_id))
+        )
           this.play(event.delta, event);
         break;
       case "response.function_call_arguments.done":
@@ -1230,6 +1289,15 @@ export class RealtimeVoice {
         const id = (event.response as { id?: string } | undefined)?.id;
         if (!id || !this.responseTools.has(id)) break;
         const narration = this.narration?.responseId === id;
+        if (this.textResponses.delete(id)) {
+          if (
+            this.allowedResponse(id) &&
+            this.replyStarted &&
+            (event.response as { status?: string }).status === "completed"
+          )
+            this.callbacks.replyDisplayed?.(id);
+          else this.callbacks.replyDiscarded?.(id);
+        }
         if (!narration) this.callbacks.replyDone?.();
         if (narration && (event.response as { status?: string }).status !== "completed")
           this.silence(id);
@@ -1738,10 +1806,12 @@ export class RealtimeVoice {
     this.clearPartial();
     if (this.conversation.experimentalSemanticVad) this.semanticInput = undefined;
     const spoken = speechTranscript(typeof event.transcript === "string" ? event.transcript : "");
-    // A hesitation alone ("eee") is discarded like empty speech once the owner opted in.
+    // A word such as "um" may be meaningful in the spoken language. UI locale is not evidence.
+    const asrLanguage =
+      typeof event.language === "string" ? voiceLanguageCode(event.language) : undefined;
     const text = this.conversation.removeFillers
       ? removeSpeechFillers(spoken, {
-          language: voiceLanguageCode(this.languageLock) ?? this.language,
+          language: voiceLanguageCode(this.languageLock) ?? asrLanguage,
         })
       : spoken;
     if (
@@ -1773,7 +1843,10 @@ export class RealtimeVoice {
     activate?.();
     this.callbacks.turnStart?.(text);
     if (this.closed) return;
-    this.callbacks.transcript?.(text);
+    if (asrLanguage) this.callbacks.transcript?.(text, asrLanguage);
+    else this.callbacks.transcript?.(text);
+    this.quietTurn =
+      !!this.callbacks.replyMode && !speakVoiceTurn(text, this.callbacks.replyMode());
     this.silence();
     if (this.responding) {
       const pendingResponse = !!this.expectedResponse;
@@ -2002,10 +2075,22 @@ export class RealtimeVoice {
       !this.pendingTurn && this.continueReadOnly
         ? { tools: true, readOnly: true }
         : { tools: true };
+    const quiet =
+      this.callbacks.replyMode?.() === "silent" ||
+      (!this.expectedResponse.readOnly && this.quietTurn);
     this.continueAfterTools = false;
     this.pendingTurn = false;
     this.continueReadOnly = false;
-    this.send({ type: "response.create" });
+    this.requestResponse(quiet);
+  }
+
+  private requestResponse(quiet: boolean, disableTools = false) {
+    if (this.expectedResponse) this.expectedResponse.textOnly = quiet;
+    const response = {
+      ...(quiet && this.provider === "openai" ? { output_modalities: ["text"] } : {}),
+      ...(disableTools ? { tool_choice: "none" } : {}),
+    };
+    this.send({ type: "response.create", ...(Object.keys(response).length ? { response } : {}) });
   }
 
   /** A pending continuation belongs to the same reply, even before response.created. */
@@ -2209,7 +2294,7 @@ export class RealtimeVoice {
         },
       });
       this.expectedResponse = { tools: true, readOnly: true };
-      this.send({ type: "response.create" });
+      this.requestResponse(this.callbacks.replyMode?.() === "silent");
       return;
     }
     const text = this.updates.splice(0).join("\n");
@@ -2227,7 +2312,7 @@ export class RealtimeVoice {
       },
     });
     this.expectedResponse = { tools: false };
-    this.send({ type: "response.create", response: { tool_choice: "none" } });
+    this.requestResponse(this.callbacks.replyMode?.() === "silent", true);
   }
 
   mute(value: boolean) {
@@ -2606,6 +2691,7 @@ export class RealtimeVoice {
     this.expectedResponse = undefined;
     this.calls.clear();
     this.responseTools.clear();
+    this.textResponses.clear();
     this.readOnlyResponses.clear();
     this.notice = undefined;
     this.recoveryNotes = [];

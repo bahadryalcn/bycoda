@@ -6,7 +6,13 @@ export type { CloudDictationProvider } from "./dictationModels";
 
 export type LocalVoiceTranscript = { text: string; language: string; inferenceMs: number };
 /** `turn`: the recognizer can judge from a pause whether the sentence is finished. */
-export type LocalVoiceInfo = { lease: string; model: string; device: string; turn?: boolean };
+export type LocalVoiceInfo = {
+  lease: string;
+  model: string;
+  device: string;
+  turn?: boolean;
+  detectOnly?: boolean;
+};
 export type VoiceRuntimeConfig = {
   dictationLanguage?: VoiceSettings["dictationLanguage"];
   dictationSilenceFilter?: boolean;
@@ -119,6 +125,8 @@ export const localVoiceBackend = {
       ...(language ? { language } : {}),
       ...(languageLock ? { languageLock } : {}),
     }),
+  detectTurn: (lease: string, audio: string) =>
+    request<{ complete: boolean }>("voice.local.transcribe", { lease, audio, endpoint: "detect" }),
   /** At a pause: text only when the sentence sounds finished, else `complete: false`. */
   endpoint: (lease: string, audio: string, language?: string, languageLock?: string) =>
     request<LocalVoiceTranscript | { complete: false }>("voice.local.transcribe", {

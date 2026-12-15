@@ -11,7 +11,7 @@ export const SPOKEN_LANGUAGES = {
 } as const;
 export type SpokenLanguage = (typeof SPOKEN_LANGUAGES)[keyof typeof SPOKEN_LANGUAGES];
 type RecordRequest = Extract<AssistantRequest, { op: "voice.language.record" }>;
-const aliases: Record<string, keyof typeof SPOKEN_LANGUAGES> = {
+const aliases: Partial<Record<string, keyof typeof SPOKEN_LANGUAGES>> = {
   turkish: "tr",
   english: "en",
   german: "de",
@@ -27,10 +27,12 @@ export function acceptedVoiceLanguage(
   asrLanguage?: string,
 ): SpokenLanguage | undefined {
   if (asrLanguage) {
-    const raw = asrLanguage.trim().toLocaleLowerCase();
-    const code = aliases[raw] ?? raw.split(/[-_]/)[0];
+    const raw = asrLanguage.trim().toLowerCase();
+    const code: string = aliases[raw] ?? raw.split(/[-_]/)[0];
     if (Object.prototype.hasOwnProperty.call(SPOKEN_LANGUAGES, code))
       return SPOKEN_LANGUAGES[code as keyof typeof SPOKEN_LANGUAGES];
+    // A recognized language outside the persistence contract must not be relabeled by a keyword.
+    if (/^[a-z]{2,3}$/.test(code) && code !== "und") return undefined;
   }
   if ((text.match(/[\u3040-\u30ff]/g) ?? []).length >= 2) return "ja-JP";
   if (

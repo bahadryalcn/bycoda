@@ -5,6 +5,7 @@ const backend = vi.hoisted(() => ({
   release: vi.fn(async () => {}),
   keepAlive: vi.fn(async () => ({ ready: true })),
   transcribe: vi.fn(),
+  detectTurn: vi.fn(),
   cloudTranscribe: vi.fn(),
   setup: vi.fn(),
 }));
@@ -31,6 +32,43 @@ afterEach(() => {
   backend.keepAlive.mockResolvedValue({ ready: true });
 });
 
+it("detects the end locally using only eight seconds and ignores an obsolete result", async () => {
+  backend.start.mockResolvedValue({ lease: "preview", detectOnly: true });
+  const ready = vi.fn();
+  const preview = new LocalPreview({}, "tr", ready);
+  await settle();
+  expect(ready).toHaveBeenCalledOnce();
+  const pending = Promise.withResolvers<{ complete: boolean }>();
+  backend.detectTurn.mockReturnValueOnce(pending.promise);
+  const audio = new Int16Array(RATE * 10);
+  const first = preview.detect(RATE, audio);
+  expect(await preview.detect(RATE, audio)).toBe(false);
+  expect(backend.detectTurn).toHaveBeenCalledOnce();
+  expect(atob(backend.detectTurn.mock.calls[0][1])).toHaveLength(RATE * 8 * 2);
+  preview.next();
+  pending.resolve({ complete: true });
+  expect(await first).toBe(false);
+  backend.detectTurn.mockResolvedValue({ complete: true });
+  expect(await preview.detect(RATE, audio)).toBe(true);
+  expect(backend.transcribe).not.toHaveBeenCalled();
+  preview.close();
+});
+
+it("does not probe an older host or let a detector error interrupt speech", async () => {
+  const older = new LocalPreview({}, "en");
+  await settle();
+  expect(await older.detect(RATE, new Int16Array(RATE))).toBe(false);
+  expect(backend.detectTurn).not.toHaveBeenCalled();
+  older.close();
+  backend.start.mockResolvedValue({ lease: "new", detectOnly: true });
+  backend.detectTurn.mockRejectedValue(new Error("busy"));
+  const preview = new LocalPreview({}, "en");
+  await settle();
+  expect(await preview.detect(RATE, new Int16Array(RATE))).toBe(false);
+  expect(preview.running).toBeUndefined();
+  preview.close();
+});
+
 it("shows words from the installed recognizer and never uses a provider or setup", async () => {
   const preview = new LocalPreview({ natural: false }, "en");
   expect(backend.start).toHaveBeenCalledExactlyOnceWith({ natural: false }, true);
@@ -49,6 +87,20 @@ it("shows words from the installed recognizer and never uses a provider or setup
   expect(backend.release).toHaveBeenCalledExactlyOnceWith("preview");
   expect(backend.cloudTranscribe).not.toHaveBeenCalled();
   expect(backend.setup).not.toHaveBeenCalled();
+});
+
+it("locks live words to the call's spoken language when explicitly chosen", async () => {
+  const preview = new LocalPreview({}, "es", undefined, "es");
+  await settle();
+  preview.update(RATE, speech(1), vi.fn());
+  await settle();
+  expect(backend.transcribe).toHaveBeenCalledExactlyOnceWith(
+    "preview",
+    expect.any(String),
+    "es",
+    "es",
+  );
+  preview.close();
 });
 
 it("drops words that arrive after their speech ended", async () => {

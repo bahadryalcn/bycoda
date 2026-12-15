@@ -70,6 +70,28 @@ it("uses an isolated signed-in provider request while the coding session remains
   expect(session.busy).toBe(true);
 });
 
+it("shares only overlapping workspace warmups and preserves the configured settings", async () => {
+  warmup.mockClear();
+  const session = {
+    id: "workspace",
+    cwd: "/project",
+    harness: "codex",
+    model: "gpt-6-astra",
+    modelSettings: { effort: "max", thinking: "true" },
+  } as unknown as Session;
+  await Promise.all([warmVoiceReply(session, "workspace"), warmVoiceReply(session, "workspace")]);
+  expect(warmup).toHaveBeenCalledOnce();
+  expect(warmup).toHaveBeenCalledWith(
+    "codex",
+    "/project",
+    expect.objectContaining({
+      modelSettings: session.modelSettings,
+    }),
+  );
+  await warmVoiceReply(session, "workspace");
+  expect(warmup).toHaveBeenCalledTimes(2);
+});
+
 it("replies with low effort on a process warmed with the same model and settings", async () => {
   run.mockResolvedValue('{"action":"reply","reply":"Hazırım."}');
   const session = {

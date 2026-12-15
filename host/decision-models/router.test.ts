@@ -36,6 +36,19 @@ describe("isLocalSource", () => {
 });
 
 describe("planRoute", () => {
+  it("never sends voice classification to a remote source even with general local-only disabled", () => {
+    const config = {
+      ...defaultDecisionConfig(),
+      sources: [api, localButRemote, localClef, llm],
+      localOnlyPersonalData: false,
+    };
+    expect(planRoute(config, "generic", true, { localOnly: true }).map((x) => x.source.id)).toEqual(
+      ["local-clef"],
+    );
+    expect(planRoute({ ...config, sources: [api] }, "generic", true, { localOnly: true })).toEqual(
+      [],
+    );
+  });
   it("orders sources without a route as local, API, gateway, LLM", () => {
     const config = { ...defaultDecisionConfig(), sources: allSources };
     const ids = planRoute(config, "generic", false).map((entry) => entry.source.id);

@@ -2456,7 +2456,8 @@
                     "type": "array"
                   },
                   "request": { "type": "string" },
-                  "title": { "type": "string" }
+                  "title": { "type": "string" },
+                  "voiceRouting": { "const": true, "type": "boolean" }
                 },
                 "required": ["op", "title", "request", "projectId", "idempotencyKey"],
                 "type": "object"
@@ -38932,7 +38933,16 @@
                   "binarySha256": { "type": "string" },
                   "driver": { "enum": ["agent-desktop", "cua-driver"], "type": "string" },
                   "enabled": { "type": "boolean" },
-                  "permissionMode": { "enum": ["ask", "full"], "type": "string" }
+                  "permissionMode": { "enum": ["ask", "full"], "type": "string" },
+                  "providerOrder": {
+                    "items": {
+                      "enum": ["chatgpt", "agent-desktop", "cua-driver"],
+                      "type": "string"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  }
                 },
                 "required": [
                   "enabled",
@@ -39110,6 +39120,12 @@
               "driver": { "enum": ["agent-desktop", "cua-driver"], "type": "string" },
               "enabled": { "type": "boolean" },
               "permissionMode": { "enum": ["ask", "full"], "type": "string" },
+              "providerOrder": {
+                "items": { "enum": ["chatgpt", "agent-desktop", "cua-driver"], "type": "string" },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
               "version": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
             },
             "required": [
@@ -39213,6 +39229,16 @@
                   "driver": { "enum": ["agent-desktop", "cua-driver"], "type": "string" },
                   "physicalInputEnabled": { "type": "boolean" },
                   "physicalOnlyActions": { "items": { "type": "string" }, "type": "array" },
+                  "providers": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agent-desktop": { "type": "boolean" },
+                      "chatgpt": { "enum": ["running", "closed", "unavailable"], "type": "string" },
+                      "cua-driver": { "type": "boolean" }
+                    },
+                    "required": ["agent-desktop"],
+                    "type": "object"
+                  },
                   "ready": { "type": "boolean" },
                   "unsupportedActions": { "items": { "type": "string" }, "type": "array" }
                 },
@@ -51213,7 +51239,8 @@
               "text.routingSetup"
             ],
             "type": "string"
-          }
+          },
+          "voicePriority": { "enum": ["fast", "deep"], "type": "string" }
         },
         "required": ["role"],
         "type": "object"
@@ -96961,7 +96988,7 @@
         "additionalProperties": false,
         "properties": {
           "audio": { "maxLength": 1000000, "minLength": 1, "type": "string" },
-          "endpoint": { "type": "boolean" },
+          "endpoint": { "anyOf": [{ "type": "boolean" }, { "const": "detect", "type": "string" }] },
           "language": { "maxLength": 32, "minLength": 1, "type": "string" },
           "languageLock": { "maxLength": 3, "minLength": 2, "type": "string" },
           "lease": { "maxLength": 200, "minLength": 1, "type": "string" }
@@ -101910,7 +101937,9 @@
               "additionalProperties": false,
               "properties": {
                 "audio": { "maxLength": 1000000, "minLength": 1, "type": "string" },
-                "endpoint": { "type": "boolean" },
+                "endpoint": {
+                  "anyOf": [{ "type": "boolean" }, { "const": "detect", "type": "string" }]
+                },
                 "language": { "maxLength": 32, "minLength": 1, "type": "string" },
                 "languageLock": { "maxLength": 3, "minLength": 2, "type": "string" },
                 "lease": { "maxLength": 200, "minLength": 1, "type": "string" }
@@ -103275,7 +103304,8 @@
                           "type": "array"
                         },
                         "request": { "type": "string" },
-                        "title": { "type": "string" }
+                        "title": { "type": "string" },
+                        "voiceRouting": { "const": true, "type": "boolean" }
                       },
                       "required": ["op", "title", "request", "projectId", "idempotencyKey"],
                       "type": "object"
@@ -103848,7 +103878,16 @@
                         "binarySha256": { "type": "string" },
                         "driver": { "enum": ["agent-desktop", "cua-driver"], "type": "string" },
                         "enabled": { "type": "boolean" },
-                        "permissionMode": { "enum": ["ask", "full"], "type": "string" }
+                        "permissionMode": { "enum": ["ask", "full"], "type": "string" },
+                        "providerOrder": {
+                          "items": {
+                            "enum": ["chatgpt", "agent-desktop", "cua-driver"],
+                            "type": "string"
+                          },
+                          "maxItems": 3,
+                          "minItems": 3,
+                          "type": "array"
+                        }
                       },
                       "required": [
                         "enabled",
@@ -113194,7 +113233,8 @@
                     "text.routingSetup"
                   ],
                   "type": "string"
-                }
+                },
+                "voicePriority": { "enum": ["fast", "deep"], "type": "string" }
               },
               "required": ["role"],
               "type": "object"
@@ -134394,5 +134434,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "c90ba45fb1e0769cb81e3d226d2a86abd308f991f028cc7a74b9ef40877e0a18"
+  "schemaHash": "7e9bd481e0d408eadababef305e2193fe0353879e00fff4467617940a31ec6d6"
 }

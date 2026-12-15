@@ -221,7 +221,7 @@ export async function converseWithAssistant(
   const limit = input.maxToolCalls ?? 12;
   if (!Number.isInteger(limit) || limit < 1 || limit > 20)
     throw new Error("Voice tool calls must be limited to 1–20 per spoken turn.");
-  const selected = await voiceRequest(input.session);
+  const selected = await voiceRequest(input.session, input.transcript, "workspace");
   input.signal.throwIfAborted();
   const observations: unknown[] = [];
   try {
@@ -251,7 +251,7 @@ async function runTurn(
   const allowed = new Set(input.tools.map((tool) => tool.name));
   const startedAt = monotonicNow();
   let progressSent = false;
-  const attempts = new Map<string, unknown>();
+  const attempts = new Map<string, number>();
   // Outcomes of durable handoffs this turn made, and whether any other change may have happened
   // without a confirmed result. Either one rules out a further handoff at the cap.
   const turnState: TurnState = { handoffs: [], unconfirmed: false };
@@ -263,6 +263,7 @@ async function runTurn(
     timeoutMs: 30_000,
     signal: input.signal,
   };
+  let replayed = false;
   for (let turn = 0; turn <= limit; turn++) {
     input.signal.throwIfAborted();
     const output = await runHarnessTextPrompt({
@@ -278,13 +279,27 @@ async function runTurn(
     }
     if (!allowed.has(decision.name))
       throw new Error("The voice assistant requested an unavailable function.");
-    if (turn === limit)
+    // Two consecutive replays make no progress, even if the model alternates between tools.
+    const key = callKey(decision.name, decision.args);
+    const previous = attempts.get(key);
+    if (turn === limit || (replayed && previous !== undefined))
       return finishAtLimit(input, observations, request, attempts, turnState, decision);
+    replayed = previous !== undefined;
+    if (previous !== undefined) {
+      // Keep the original receipt. A new model-generated request ID was never dispatched.
+      observations.push({
+        name: decision.name,
+        reusedObservation: previous + 1,
+        executedAgain: false,
+      });
+      continue;
+    }
+    attempts.set(key, observations.length);
     if (!progressSent && turn > 0 && elapsedSince(startedAt) >= VOICE_PROGRESS_AFTER_MS) {
       progressSent = true;
       input.onProgress?.(voiceProgressText(input.transcript, input.language));
     }
-    const result = await performTracked(input, decision, attempts, turnState);
+    const result = await performTracked(input, decision, turnState);
     input.signal.throwIfAborted();
     observations.push({
       name: decision.name,
@@ -306,35 +321,23 @@ const unconfirmedResult = (result: unknown) =>
 /**
  * perform() plus the turn's evidence: each durable handoff's outcome, and whether any other
  * change is unconfirmed. After an unconfirmed handoff, a new one is never sent, whatever its
- * arguments; an exact repeat still reuses its first observation.
+ * arguments. The caller handles exact repeats before dispatch.
  */
 async function performTracked(
   input: VoiceAssistantInput,
   decision: ToolDecision,
-  attempts: Map<string, unknown>,
   state: TurnState,
 ) {
   const durable = isVoiceDurableHandoff(decision.name, decision.args);
-  const blocked =
-    durable &&
-    state.handoffs.includes("uncertain") &&
-    !attempts.has(callKey(decision.name, decision.args));
-  const result = blocked ? HANDOFF_BLOCKED : await perform(input, decision, attempts);
-  if (blocked) return result;
+  if (durable && state.handoffs.includes("uncertain")) return HANDOFF_BLOCKED;
+  const result = await perform(input, decision);
   if (durable) state.handoffs.push(voiceHandoffOutcome(result, decision.name, decision.args));
   else if (voiceCallMayMutate(decision.name, decision.args) && unconfirmedResult(result))
     state.unconfirmed = true;
   return result;
 }
 
-/** Runs one admitted call once per spoken turn; an identical repeat reuses its first observation. */
-async function perform(
-  input: VoiceAssistantInput,
-  decision: ToolDecision,
-  attempts: Map<string, unknown>,
-) {
-  const key = callKey(decision.name, decision.args);
-  if (attempts.has(key)) return attempts.get(key);
+async function perform(input: VoiceAssistantInput, decision: ToolDecision) {
   input.signal.throwIfAborted();
   let result: unknown;
   try {
@@ -364,8 +367,6 @@ async function perform(
       retry: "Read the operation state before retrying. No automatic resend was made.",
     };
   }
-  // Record even failures: a changed model-generated retry ID is not a new intent.
-  attempts.set(key, result);
   return result;
 }
 
@@ -402,7 +403,7 @@ async function finishAtLimit(
   input: VoiceAssistantInput,
   observations: unknown[],
   request: TextRequest,
-  attempts: Map<string, unknown>,
+  attempts: ReadonlyMap<string, number>,
   state: TurnState,
   stopped: ToolDecision,
 ): Promise<VoiceAssistantResult> {
@@ -412,6 +413,7 @@ async function finishAtLimit(
     requestIds: observedRequestIds(observations),
   });
   const canHandOff =
+    !attempts.has(callKey(stopped.name, stopped.args)) &&
     !state.handoffs.length &&
     !state.unconfirmed &&
     voiceCallMayMutate(stopped.name, stopped.args) &&
@@ -425,7 +427,7 @@ async function finishAtLimit(
       isVoiceDurableHandoff(decision.name, decision.args) &&
       !attempts.has(callKey(decision.name, decision.args))
     ) {
-      const result = await performTracked(input, decision, attempts, state);
+      const result = await performTracked(input, decision, state);
       input.signal.throwIfAborted();
       observations.push({
         name: decision.name,

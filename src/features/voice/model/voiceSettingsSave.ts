@@ -60,6 +60,7 @@ const rowIds: Partial<Record<keyof VoiceSettings, string>> = {
   allowBargeIn: "voice-barge-in",
   removeFillers: "voice-remove-fillers",
   holdAnnouncements: "voice-hold-announcements",
+  replyMode: "voice-reply-mode",
   idleSleepMinutes: "voice-idle-sleep",
   returnCall: "voice-return-call",
   wakeEnabled: "voice-wake",

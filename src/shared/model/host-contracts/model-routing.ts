@@ -281,6 +281,7 @@ export const ModelRoutingStatusResultSchema = z.strictObject({
 });
 export const ModelRoutingResolveParamsSchema = z.strictObject({
   role: ModelRoutingRoleSchema,
+  voicePriority: z.enum(["fast", "deep"]).optional(),
   /** The item's choice; omitted means `default`. */
   choice: ModelRoutingItemChoiceSchema.optional(),
   /** The item's own model, required when the effective choice is `fixed`. */

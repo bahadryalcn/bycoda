@@ -5,6 +5,7 @@ import type {
 import type { HostProviderAccountCatalog } from "../providers/provider-accounts";
 import {
   modelRoutingEntryStatus,
+  preferredVoicePool,
   selectModelRouting,
   type ModelRoutingResolveInput,
   type ModelRoutingSignals,
@@ -15,7 +16,7 @@ import { validateModelRoutingDraft, type ModelRoutingCatalog } from "./validatio
 export interface ModelRoutingPorts {
   store: ModelRoutingStore;
   accounts(): Promise<HostProviderAccountCatalog>;
-  catalog(): Promise<ModelRoutingCatalog | undefined>;
+  catalog(options?: { runStart: boolean }): Promise<ModelRoutingCatalog | undefined>;
   /** `awaitQuota` lets the settings status read wait (bounded) for a first quota sample. */
   signals(
     state: ModelRoutingDraft,
@@ -55,9 +56,21 @@ export function createModelRoutingService(ports: ModelRoutingPorts): ModelRoutin
       // Fixed choices bypass availability and quota, including signal I/O.
       const choice =
         !input.choice || input.choice.kind === "default" ? state.roles[input.role] : input.choice;
-      const poolEffort =
-        choice?.kind === "pool" && state.pools.find((pool) => pool.id === choice.poolId)?.effort;
-      const [signals, catalog] = await Promise.all([
+      const prepare = async () => {
+        const request =
+          input.voicePriorityFor && choice?.kind !== "fixed"
+            ? { ...input, voicePriority: await input.voicePriorityFor(state) }
+            : input;
+        const poolEffort = [choice, preferredVoicePool(state, request)].some(
+          (route) =>
+            route?.kind === "pool" && state.pools.find((pool) => pool.id === route.poolId)?.effort,
+        );
+        const catalog = poolEffort
+          ? await ports.catalog({ runStart: true }).catch(() => undefined)
+          : undefined;
+        return { request, catalog };
+      };
+      const [signals, { request, catalog }] = await Promise.all([
         choice?.kind === "fixed"
           ? {
               available: () => true,
@@ -66,9 +79,9 @@ export function createModelRoutingService(ports: ModelRoutingPorts): ModelRoutin
               accountKind: () => undefined,
             }
           : ports.signals(state),
-        poolEffort ? ports.catalog().catch(() => undefined) : undefined,
+        prepare(),
       ]);
-      return selectModelRouting(state, input, signals, catalog);
+      return selectModelRouting(state, request, signals, catalog);
     },
   };
 }

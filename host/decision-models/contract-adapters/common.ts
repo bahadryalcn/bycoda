@@ -139,6 +139,8 @@ export function assertValidRequest(request: DecisionRequest): void {
     throw new DecisionRequestError("personalData must be a boolean.");
   if (request.remoteHttpsApiOnly !== undefined && typeof request.remoteHttpsApiOnly !== "boolean")
     throw new DecisionRequestError("remoteHttpsApiOnly must be a boolean.");
+  if (request.localOnly !== undefined && typeof request.localOnly !== "boolean")
+    throw new DecisionRequestError("localOnly must be a boolean.");
   if (!isRecord(request.state)) throw new DecisionRequestError("state must be an object.");
   let stateJson: string;
   try {

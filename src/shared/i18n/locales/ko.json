@@ -1,4 +1,6 @@
 {
+  "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "ChatGPT는 허용된 앱에서 클릭, 단축키, 텍스트 입력에 Cua Driver를 사용합니다.",
+  "The voice assistant and sessions use the same priority order.": "음성 도우미와 세션은 같은 우선순위를 사용합니다.",
   "Quit {p0}": "{p0} 종료",
   "Show {p0}": "{p0} 보기",
   "Hide {p0}": "{p0} 가리기",

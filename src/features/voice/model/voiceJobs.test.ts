@@ -23,6 +23,33 @@ const drafts = [
     idempotencyKey: "original-key",
   },
 ];
+it("admits up to three disjoint projects together, then waits for overlap and real dependencies", async () => {
+  const active = new Set<string>();
+  const groups: string[][] = [];
+  const starts: string[] = [];
+  const request = vi.fn(async (input: AssistantRequest): Promise<any> => {
+    if (input.op !== "jobs.create" || input.kind === "quick") return { snapshot: { jobs: [] } };
+    if (!active.size) groups.push([]);
+    groups[groups.length - 1].push(input.idempotencyKey);
+    active.add(input.projectId);
+    starts.push(input.after ?? "");
+    await Promise.resolve();
+    active.delete(input.projectId);
+    return { job: { ...input, id: "job-" + input.idempotencyKey, status: "queued" } };
+  });
+  const batch = new VoiceJobBatch(request);
+  const rows = ["a", "b", "c", "d", "d", "e"].map((projectId, i) => ({
+    ...drafts[0],
+    id: String(i),
+    idempotencyKey: "key" + i,
+    projectId,
+    ...(i === 5 ? { afterKey: "key4" } : {}),
+  }));
+  const result = await batch.start(rows);
+  expect(groups).toEqual([["key0", "key1", "key2"], ["key3"], ["key4"], ["key5"]]);
+  expect(starts[5]).toBe("job-key4");
+  expect(result.map((job) => job.idempotencyKey)).toEqual(rows.map((row) => row.idempotencyKey));
+});
 it("retries an uncertain transcript link for the same accepted job without recreating work", async () => {
   const job = { ...drafts[0], id: "canonical-job", status: "queued" } as AssistantJob;
   const request = vi.fn(async (input: AssistantRequest): Promise<any> =>

@@ -13,6 +13,12 @@ export type ModelRoutingResolveInput = {
   fixed?: ModelRoutingTarget;
   /** The run's project folder; selects its scope so other-scope accounts are skipped. */
   cwd?: string;
+  additionalCwds?: readonly string[];
+  voicePriority?: import("../../../src/shared/model/voiceRouting").VoicePriority;
+  /** Host-only advice can run alongside admission probes on the same routing snapshot. */
+  voicePriorityFor?: (
+    state: ModelRoutingState,
+  ) => Promise<ModelRoutingResolveInput["voicePriority"]>;
   /** In-process feature capability/identity filter; never accepted over RPC. */
   eligible?: (target: ModelRoutingTarget) => boolean;
 };

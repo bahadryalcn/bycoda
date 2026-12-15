@@ -295,10 +295,13 @@ again restores **Save**. Each section retains its own version and permission che
 Changing sections does not save drafts. Search
 projects by name or folder path. **Computer use** shows the on/off switch.
 Save applies the switch. **Stop computer use** takes effect immediately.
-In Room, open **Advanced helper settings** to choose the driver, review
-approved apps and check the helper file and its checksum.
-Physical input appears there for custom grants. The driver list shows Bycoda Host adapters. The Computer Use
-plugin in the Codex app runs in a Codex session.
+**Open settings** opens **Settings > Tools > Computer use**. On Windows, drag
+providers into priority order and save. Sessions and voice share this choice.
+In Room, open **Advanced helper settings** to review approved apps and check
+the helper file and its checksum. Physical input appears there for custom grants.
+macOS and Linux use agent-desktop. Windows also supports Cua Driver and the
+ChatGPT Computer Use integration through a local Codex session. See
+[desktop permissions and supported actions](voice.md#controlling-apps-by-voice).
 Closing settings or running setup again asks before discarding unsaved profile,
 project or computer drafts. **Keep editing** retains those drafts without saving them.
 Pending saves and helper preparation keep settings open.

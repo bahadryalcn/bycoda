@@ -23,6 +23,16 @@ function fixture(existing: Partial<AssistantJob>[]) {
   } as Input;
   return { deps, input, put };
 }
+it("marks only new voice jobs for classification in the creation transaction", async () => {
+  const { deps, input } = fixture([]);
+  const setRuntime = vi.fn(async () => undefined);
+  await createAssistantProjectJob({ ...deps, setRuntime }, input, ["project"]);
+  expect(setRuntime).not.toHaveBeenCalled();
+  await createAssistantProjectJob({ ...deps, setRuntime }, { ...input, voiceRouting: true }, [
+    "project",
+  ]);
+  expect(setRuntime).toHaveBeenCalledWith("voiceRoute:new", "pending");
+});
 const running = {
   id: "first",
   title: "Mini golf",

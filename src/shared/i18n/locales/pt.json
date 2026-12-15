@@ -1,4 +1,6 @@
 {
+  "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "O ChatGPT usa o Cua Driver para clicar, usar atalhos e escrever nas aplicações permitidas.",
+  "The voice assistant and sessions use the same priority order.": "O assistente de voz e as sessões usam a mesma ordem de prioridade.",
   "YouTube titles cannot contain < or > characters.": "Os títulos do YouTube não podem conter os caracteres < ou >.",
   "YouTube descriptions cannot contain < or > characters.": "As descrições do YouTube não podem conter os caracteres < ou >.",
   "YouTube descriptions can be at most {p0} bytes.": "As descrições do YouTube podem ter no máximo {p0} bytes.",

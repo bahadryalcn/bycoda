@@ -1,4 +1,6 @@
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
+import { Button } from "../../../shared/ui/Button";
+import { ChevronRight } from "../../../shared/ui/icons";
 import { TextField } from "../../../shared/ui/TextField";
 import { t } from "../../../shared/i18n";
 import { useAssistantSnapshot } from "../../assistant/model/assistantClient";
@@ -28,7 +30,7 @@ import { saveVoiceSettingsPatch } from "../model/voiceSettingsSave";
 type Change = (patch: Partial<Preferences>) => void;
 
 /** Spoken conversations, playback, appearance and activation. */
-export function VoiceSettings() {
+export function VoiceSettings({ onComputerUse }: { onComputerUse: () => void }) {
   const { snapshot: assistant } = useAssistantSnapshot();
   const settings = useVoiceSettings();
   const change: Change = saveVoiceSettingsPatch;
@@ -43,6 +45,7 @@ export function VoiceSettings() {
         change={change}
         setup={setup}
         companion={companion}
+        onComputerUse={onComputerUse}
       />
       {companion ? (
         <Group title={t("Audio devices")}>
@@ -76,7 +79,9 @@ function VoiceAssistantGroup({
   change,
   setup,
   companion,
+  onComputerUse,
 }: {
+  onComputerUse: () => void;
   providers: ReturnType<typeof useVoiceProviders>;
   settings: Preferences;
   change: Change;
@@ -111,6 +116,21 @@ function VoiceAssistantGroup({
           onChange={(enabled) => change({ enabled })}
         />
       </Row>
+      {companion ? (
+        <Row
+          label={t("Computer use")}
+          description={t("The voice assistant and sessions use the same priority order.")}
+        >
+          <Button
+            variant="ghost"
+            size="sm"
+            endIcon={<ChevronRight className="icon-sm" />}
+            onClick={onComputerUse}
+          >
+            {t("Open settings")}
+          </Button>
+        </Row>
+      ) : null}
       {companion && local ? (
         <VoiceSetupRow setup={setup} settings={settings} change={change} />
       ) : null}

@@ -18,11 +18,17 @@ import {
 import { VoiceSpeechService, type VoiceSpeechDependencies } from "./voice-speech";
 
 /** `turn`: the recognizer can judge from a pause whether the sentence is finished. */
-export type LocalVoiceInfo = { lease: string; model: string; device: string; turn?: boolean };
+export type LocalVoiceInfo = {
+  lease: string;
+  model: string;
+  device: string;
+  turn?: boolean;
+  detectOnly?: boolean;
+};
 /** `complete: false` (endpoint checks only): the speaker paused mid-sentence; no text. */
 export type LocalVoiceTranscript =
   | { text: string; language: string; inferenceMs: number; complete?: true }
-  | { complete: false };
+  | { complete: boolean };
 
 const voiceStartLog = createLogger("host.voice");
 const SLOW_VOICE_START_MS = 5_000;
@@ -374,7 +380,7 @@ export class LocalVoiceService {
       }, 15_000);
       this.idle.unref();
     }
-    return { ...info, lease };
+    return { ...info, lease, ...(recognitionOnly && info.turn ? { detectOnly: true } : {}) };
   }
 
   /** The reply voice settings in effect: the runtime's own, or those a phone call brought. */
@@ -527,7 +533,7 @@ export class LocalVoiceService {
       throw new Error("Invalid voice language.");
     const data = {
       ...validateVoiceAudio(audio, language),
-      ...(endpoint === true ? { endpoint } : {}),
+      ...(endpoint === true || endpoint === "detect" ? { endpoint } : {}),
       ...(languageLock ? { languageLock } : {}),
     };
     if (this.outstanding >= MAX_OUTSTANDING_REQUESTS) throw busyError();
@@ -662,7 +668,9 @@ export class LocalVoiceService {
           }
           this.watchWorker(child, true);
           if (!pending) return;
-          if (message.complete === false) pending.resolve({ complete: false });
+          if (typeof message.detected === "boolean")
+            pending.resolve({ complete: message.detected });
+          else if (message.complete === false) pending.resolve({ complete: false });
           else if (typeof message.text === "string" && message.text.length <= 16000)
             pending.resolve({
               text: message.text,

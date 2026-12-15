@@ -22,6 +22,8 @@ export type DecisionRequest = {
    * sources may answer. Local models, LLM harnesses, HTTP and loopback endpoints are excluded.
    */
   remoteHttpsApiOnly?: boolean;
+  /** Internal callers can require local processing regardless of the owner's general policy. */
+  localOnly?: boolean;
 };
 
 export type DecisionErrorCode = "below_threshold" | "unavailable";

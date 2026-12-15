@@ -511,6 +511,31 @@ it("shows the permission picker only once a worker execution exists", async () =
   );
 });
 
+it("opens shared Computer use settings only after resolving the assistant draft", async () => {
+  const { onClose } = await render();
+  const destinations: unknown[] = [];
+  const opened = (event: Event) => destinations.push((event as CustomEvent).detail);
+  window.addEventListener("bycoda:open-settings", opened);
+  try {
+    await press("Change project scope");
+    expect(footerText()).toContain("1 unsaved change");
+    const open = [...page("access").querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Open settings",
+    )!;
+    expect(open.disabled).toBe(false);
+    await act(async () => open.click());
+    await press("Keep editing");
+    expect(destinations).toEqual([]);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(async () => open.click());
+    await press("Discard and leave");
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(destinations).toEqual(["computerUse"]);
+  } finally {
+    window.removeEventListener("bycoda:open-settings", opened);
+  }
+});
+
 it("links to Models roles without a pool editor or writable pool request", async () => {
   const { onClose } = await render();
   await press("Work");

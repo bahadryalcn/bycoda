@@ -328,9 +328,12 @@ only the older voice persona's saved rules still reach the prompt. Names and rul
 operation authority and cannot approve external sends or bypass permission gates.
 
 Spoken language defaults to **Auto**, independently of the interface language.
+In Auto, OpenAI receives a short product vocabulary without an interface-language
+lock. Live captions follow the call's language setting independently of Dictation.
+When speech recognition supplies no language, automatic calls keep ambiguous words
+such as German or Portuguese “um” during filler removal.
 A chosen language overrides detection for Local conversations and OpenAI transcription.
-Local conversations use it even when Dictation has a different language. Local playback
-keeps that language. Voice previews let you hear the
+Local playback keeps that language. Voice previews let you hear the
 configured provider without opening the microphone. Auto remembers the last supported
 language from accepted owner speech, using actual recognition metadata or a confident
 text match. Ambiguous words preserve the previous language. Room briefings use that
@@ -685,6 +688,13 @@ another provider or reconnect and reopen the list.
   `OPENAI_API_KEY` on bycoda Host); no separate key is entered in bycoda. Grok
   sign-ins expire after a few hours: open Grok Build once to refresh it.
 
+In a desktop cloud call with automatic timing, the installed Smart Turn model
+can check a short pause locally while the preview recognizer is idle. A finished
+sentence can go to the provider sooner. If you continue speaking, the earlier
+decision expires. A busy or missing detector leaves the usual silence timer in
+charge. Fixed pauses, manual turns, push-to-talk and provider turn detection keep
+their own timing. The provider still transcribes the request before any action.
+
 On a paired phone, **Voice and microphone > Call mode > Computer default** follows
 the voice provider last synced by the desktop. If that provider is unavailable
 or the desktop has not synced yet, the computer prefers a signed-in OpenAI
@@ -800,10 +810,11 @@ and takes about 0.3 seconds per sentence on the GPU. On the CPU, recognition kee
 the small model. When Whisper is unsure which language you spoke, it uses the
 app language.
 
-Spoken replies use the session's model with low reasoning effort and no extended
-thinking. Voice starts the reply provider in advance, while the models load and
-again after every reply, so a reply does not wait for the provider to start (about
-ten seconds). Measured on an RTX 4070 with recorded Turkish speech, a reply starts
+In local voice mode, short side replies default to low reasoning effort. Workspace
+requests keep the selected model's reasoning settings unless routed for speed.
+Voice starts the reply provider while the models load and prepares it again after
+a model reply. Overlapping warmups for the same session and purpose share one
+startup. Measured on an RTX 4070 with recorded Turkish speech, a reply starts
 speaking about 3.5–4.5 s after you stop talking: about 0.6 s to end the turn and
 transcribe it, 2.5–4 s until the provider's first sentence and about 0.5–0.8 s to
 synthesize it. The provider's response time dominates and varies.
@@ -938,14 +949,94 @@ A newer accepted transcript cancels an older
 pending side reply and prevents a stale decision from submitting work. An acoustic
 onset alone does not cancel the reply or stop playback.
 
+### When the assistant speaks
+
+Choose **Settings > Voice assistant > Conversation > Voice reply**. **Automatic**
+keeps recognizable routine commands quiet and answers questions aloud. Local
+replies can also ask for missing details or report a rejected submission.
+**Never** leaves text, activity and approval controls on screen while you keep
+talking. **Always** includes spoken confirmations. Add “quietly” or “sessizce”
+to silence one request. Say “Sessiz moda geç”, “Sadece gerektiğinde konuş” or
+“Her zaman konuş” on its own to save a different mode. Speaker mute is separate.
+
+For quiet turns the Local voice skips synthesis and OpenAI Realtime requests text
+output. Grok can still generate audio, which the app discards. A quiet turn can
+still run tools. It keeps the same permissions and review requirements.
+
+### Controlling apps by voice
+
+Open **Settings > Tools > Computer use** on the computer running the apps.
+The **Computer use** shortcut in Voice assistant opens the same page. A local,
+unlocked desktop is required. An active phone or another computer cannot unlock it.
+Use the exact app name from the desktop. Each action uses the same driver and
+window as its snapshot.
+
+- **macOS** uses agent-desktop. Grant Accessibility to the launching app and
+  Screen Recording for screenshots. The Host user must own the active console.
+- **Linux** uses agent-desktop with AT-SPI. The Host needs the local graphical
+  session, a matching logind session and a working GNOME or FreeDesktop screen
+  lock service. X11 supports pointer input. Wayland supports accessible controls
+  and GNOME keyboard input, with fewer window and pointer actions.
+- **Windows** lets you rank ChatGPT Computer Use, Cua Driver and agent-desktop.
+  Drag the handles or focus one and press Alt + Up or Down, then choose
+  **Save computer controls**. Sessions and voice share this order. The Host
+  skips unavailable options before starting input.
+
+On Windows, the same controls work across permitted apps. With physical input
+enabled, an open ChatGPT window and the local Codex Computer Use plugin can
+handle keyboard shortcuts, typing at the current focus and foreground clicks
+on uniquely matched controls. The Host uses a temporary local Codex session
+and checks the selected window and input permission again before acting.
+Appending to a single document is a separate action. Normal typing leaves
+the caret where it is and does not select a document.
+
+The native driver provides window discovery, screenshots, accessibility
+controls, scrolling and dragging. It can handle a shortcut or click when
+ChatGPT cannot start or match the control before input. Missing permissions,
+a changed window or uncertain delivery stop the action. Check the result
+before repeating a request. Clipboard access is a separate operation.
+
+### Choosing models for voice work
+
+In **Settings > Models > Automatic models > Jobs > Assistant and voice**, choose
+pools for Voice reply, Assistant worker and Assistant planning. Quick tracked
+requests try the Voice reply pool first. Deep analysis tries the Assistant
+planning pool. Ordinary jobs and fallback use the Assistant worker selection.
+Local voice replies can also use the planning pool for complex questions.
+
+Fast requests favor eligible OpenCode Ollama entries within a pool, then lighter
+models. Deep requests favor stronger models. Fixed models, explicit job choices,
+account scope, quota rules and running work stay in effect. Live audio keeps
+its provider. Computer Use priority controls the desktop tool independently.
+
+For an ambiguous tracked job, the Host skips classification when both speed
+and depth keep the same pool and model order. Otherwise, concurrent requests
+for the same job share one local decision using up to 480 characters of the job
+brief. If the answer is uncertain, unavailable or late (400 ms), the saved
+order applies. A preference needs at least 85% confidence. The Host checks
+account eligibility while it waits for advice. It prepares the planner and
+worker selections together and checks both before creating the job's epic.
+Clear requests such as “Open Photo Studio” skip classification. This
+classification stays local. The chosen worker may still use its configured
+cloud provider.
+
+The app submits up to three independent project requests at once. Overlapping
+projects and quick actions are submitted in sequence. Ordered jobs wait for the
+preceding job's receipt and the Host checks completion before starting them.
+Actual concurrency depends on the Host's limits and available workers.
+
 An ordinary build or fix request ("make me a small game") goes to a normal coding
-session in the matching project and the assistant says in one sentence where it
-sent it. Ask the assistant to handle several jobs independently, in order or in
+session in the matching project. Ask the assistant to handle several jobs independently, in order or in
 the background to have the Host track them after you hang up. For example,
 “Investigate the sync error and update the setup guide in parallel. Tell me when
 both are done.” A short answer to its question (a project name, "yes", "start") continues
 the request it belongs to. While it waits for your answer or approval the status
 line says so, and while a tool runs it names the tool.
+
+Local voice reuses the first result if the model requests the same action again
+within a turn. Two consecutive requests for results it already has end the loop
+with a summary. This includes alternating between two previous actions. The
+assistant does not send those actions to another agent.
 
 If a Local turn reaches its tool limit during an unfinished change, the assistant
 can make one additional handoff to a project job or coding session. It still
@@ -1217,15 +1308,16 @@ amount, hover, drag one element onto another and bring the window to the front. 
 chords, hover, drag and window focus need the physical-input grant; scroll runs
 headless. All of them pass the same permission mode, presence and Stop checks. Alt+F4
 and Win+L stay blocked. Free mouse coordinates, held keys, resizing or moving windows,
-and system surfaces are not available. Physical input is available on
-Windows only. On Windows an app is named by its executable (Chrome is `chrome`, Edge is
+and system surfaces are not available. Physical input depends on the local session,
+OS permissions and driver support described under [Controlling apps by voice](#controlling-apps-by-voice).
+On Windows an app is named by its executable (Chrome is `chrome`, Edge is
 `msedge`; case and `.exe` do not matter). Launch finds installed apps through their
 Windows registration, and an app that is already running is used as is instead of being
 started again. The owner configures the verified helper in **Computer use** settings;
 the permission follows the assistant's permission in **Access** settings.
 
-**Driver** in **Computer use** settings chooses the native helper. **agent-desktop** is
-the default. **Cua Driver** (Windows) is downloaded once from its pinned release and
+macOS and Linux use **agent-desktop**. Windows also offers a choice of drivers in
+**Computer use** settings. **Cua Driver** is downloaded once from its pinned release and
 checked against the release checksum; it reads and acts through UI Automation in the
 background, so the target app does not take focus and needs no OS grant. If an app ignores
 background input, the action reports that delivery failed; with the physical-input grant

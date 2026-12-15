@@ -539,6 +539,7 @@ export const AssistantRequestValidationSchema = z.union([
       projectId: id,
       projectIds: z.array(id).min(1).max(20).optional(),
       idempotencyKey: id,
+      voiceRouting: z.literal(true).optional(),
       after: id.optional(),
     }),
     z

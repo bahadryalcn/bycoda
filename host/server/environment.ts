@@ -1,3 +1,4 @@
+import { VOICE_ROUTING_CAPABILITY } from "../../src/shared/model/voiceRouting";
 import {
   HOST_OPERATOR_CAPABILITY,
   HOST_ORCHESTRATE_CAPABILITY,
@@ -148,6 +149,7 @@ export function createEnvironmentRuntime(
         "browser.activityRead.v1",
         "devices.holder.v1",
         "assistant.v1",
+        VOICE_ROUTING_CAPABILITY,
         "desktop.control.v1",
         HOST_WS_READ_CAPABILITY,
         "transport.ws.sessions.v2",

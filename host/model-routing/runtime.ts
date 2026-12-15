@@ -148,7 +148,8 @@ export function createHostModelRoutingService(ports: {
   const service = createModelRoutingService({
     store: ports.store,
     accounts: () => hostProviderAccounts(),
-    catalog,
+    // Run-start effort and availability share one bounded fetch. Saves validate live data.
+    catalog: (options) => (options?.runStart ? readCatalog(false) : catalog()),
     async signals(state, options) {
       const fresh = options?.awaitQuota === true;
       const accountsRead = hostProviderAccounts();
